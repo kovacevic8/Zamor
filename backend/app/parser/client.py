@@ -3,14 +3,19 @@
 Three implementations live here:
 
 - `FakeLLMClient`: queued responses, records every call. Used by all tests. Never touches the
-  network.
+  network. Optional `model` / `fallback_model` names let tests check which model an attempt is
+  attributed to.
 - `StubLLMClient`: deterministic, no network, no key. Used for local dev and Playwright when
   `LLM_PROVIDER=stub`. It returns a low-confidence draft that always validates.
 - `AnthropicClient`: the real provider. Model id and API key are passed in by the caller (from
   `app.core.config.Settings`); nothing is hard-coded here.
 
-Request construction (`build_request_kwargs`) and response extraction (`extract_tool_input`) are
-pure helpers so they can be unit-tested without a network call.
+Every client answers `model_for(use_fallback)` with the model id a request goes to; the service
+records it per attempt before sending, so the retry is attributed to the fallback model.
+
+Request construction (`build_request_kwargs`), model choice (`choose_model`) and response
+extraction (`extract_tool_input`) are pure helpers so they can be unit-tested without a network
+call.
 """
 
 import re
@@ -37,6 +42,11 @@ class LLMClientError(Exception):
 
 class LLMClient(Protocol):
     model: str
+    """Primary model id. Use `model_for` to attribute a request to the model it went to."""
+
+    def model_for(self, use_fallback: bool) -> str:
+        """The model id a request with this `use_fallback` flag goes to."""
+        ...
 
     def complete_structured(
         self,
@@ -51,14 +61,28 @@ class LLMClient(Protocol):
         ...
 
 
+def choose_model(model: str, fallback_model: str | None, use_fallback: bool) -> str:
+    """Pure: the model a request goes to (the fallback only when asked for and configured)."""
+    return fallback_model if use_fallback and fallback_model else model
+
+
 class FakeLLMClient:
     """Deterministic test double: returns queued responses in order and records calls."""
 
-    model = "fake"
-
-    def __init__(self, responses: Sequence[dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        responses: Sequence[dict[str, Any]],
+        *,
+        model: str = "fake",
+        fallback_model: str | None = None,
+    ) -> None:
         self._responses = list(responses)
         self.calls: list[dict[str, Any]] = []
+        self.model = model
+        self.fallback_model = fallback_model
+
+    def model_for(self, use_fallback: bool) -> str:
+        return choose_model(self.model, self.fallback_model, use_fallback)
 
     def complete_structured(
         self,
@@ -128,6 +152,9 @@ class StubLLMClient:
 
     model = "stub"
 
+    def model_for(self, use_fallback: bool) -> str:
+        return self.model
+
     def complete_structured(
         self,
         *,
@@ -184,9 +211,8 @@ def build_request_kwargs(
     json_schema: dict[str, Any],
 ) -> dict[str, Any]:
     """Pure: the keyword arguments for `messages.create` (forced tool call, one user turn)."""
-    chosen = fallback_model if use_fallback and fallback_model else model
     return {
-        "model": chosen,
+        "model": choose_model(model, fallback_model, use_fallback),
         "max_tokens": MAX_OUTPUT_TOKENS,
         "system": system,
         "messages": [{"role": "user", "content": user}],
@@ -226,6 +252,9 @@ class AnthropicClient:
         self.model = model
         self.fallback_model = fallback_model
         self._client = anthropic.Anthropic(api_key=api_key, timeout=timeout_s, max_retries=2)
+
+    def model_for(self, use_fallback: bool) -> str:
+        return choose_model(self.model, self.fallback_model, use_fallback)
 
     def complete_structured(
         self,

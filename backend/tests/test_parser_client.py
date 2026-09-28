@@ -13,6 +13,7 @@ from app.parser.client import (
     LLMClientError,
     StubLLMClient,
     build_request_kwargs,
+    choose_model,
     extract_tool_input,
 )
 from app.parser.prompt import build_user_message
@@ -42,6 +43,38 @@ def test_fake_client_has_model_and_records_use_fallback() -> None:
     assert fake.calls[1]["use_fallback"] is True
     assert fake.calls[0]["system"] == "s"
     assert fake.calls[0]["tool_name"] == "t"
+
+
+def test_fake_client_model_for_defaults_to_fake_for_both_attempts() -> None:
+    fake = FakeLLMClient([])
+    assert fake.model == "fake"
+    assert fake.fallback_model is None
+    assert fake.model_for(False) == "fake"
+    assert fake.model_for(True) == "fake"
+
+
+def test_fake_client_model_for_uses_the_configured_names() -> None:
+    fake = FakeLLMClient([], model="primary", fallback_model="fallback")
+    assert fake.model == "primary"
+    assert fake.model_for(False) == "primary"
+    assert fake.model_for(True) == "fallback"
+    assert FakeLLMClient([], model="primary").model_for(True) == "primary"
+
+
+@pytest.mark.parametrize(
+    ("model", "fallback_model", "use_fallback", "expected"),
+    [
+        ("a", "b", False, "a"),
+        ("a", "b", True, "b"),
+        ("a", None, True, "a"),
+        ("a", None, False, "a"),
+        ("a", "", True, "a"),
+    ],
+)
+def test_choose_model(
+    model: str, fallback_model: str | None, use_fallback: bool, expected: str
+) -> None:
+    assert choose_model(model, fallback_model, use_fallback) == expected
 
 
 # --- StubLLMClient ---------------------------------------------------------------------------
@@ -85,6 +118,12 @@ def test_stub_uses_athlete_text_as_name_raw_and_falls_back_when_empty() -> None:
     assert _stub_output("")["activities"][0]["name_raw"] == "logged session"
     long_text = "a" * 300
     assert _stub_output(long_text)["activities"][0]["name_raw"] == "a" * 120
+
+
+def test_stub_model_for_is_constant() -> None:
+    stub = StubLLMClient()
+    assert stub.model_for(False) == "stub"
+    assert stub.model_for(True) == "stub"
 
 
 def test_stub_is_deterministic() -> None:
@@ -191,3 +230,19 @@ def test_anthropic_client_stores_models_from_caller() -> None:
     )
     assert client.model == "model-a"
     assert client.fallback_model == "model-b"
+
+
+def test_anthropic_client_model_for_names_the_fallback_only_on_retry() -> None:
+    client = AnthropicClient(api_key="not-a-real-key", model="model-a", fallback_model="model-b")
+    assert client.model_for(False) == "model-a"
+    assert client.model_for(True) == "model-b"
+    for use_fallback in (False, True):
+        sent = _request(model="model-a", fallback_model="model-b", use_fallback=use_fallback)
+        assert sent["model"] == client.model_for(use_fallback)
+
+
+def test_anthropic_client_model_for_without_fallback_keeps_primary() -> None:
+    client = AnthropicClient(api_key="not-a-real-key", model="model-a")
+    assert client.fallback_model is None
+    assert client.model_for(False) == "model-a"
+    assert client.model_for(True) == "model-a"

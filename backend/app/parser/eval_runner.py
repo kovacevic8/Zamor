@@ -411,9 +411,9 @@ def main(
     kb = load_knowledge_base()
     results = run_eval(cases, client, kb)
     summary = summarize(results)
-    print(render_markdown(results, summary, model=client.model, kb_version=kb.version))
+    print(render_markdown(results, summary, model=client.model_for(False), kb_version=kb.version))
     if args.json_out is not None:
-        payload = to_json(results, summary, model=client.model, kb_version=kb.version)
+        payload = to_json(results, summary, model=client.model_for(False), kb_version=kb.version)
         args.json_out.write_text(
             json.dumps(payload, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
         )

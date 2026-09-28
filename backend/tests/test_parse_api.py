@@ -398,6 +398,9 @@ class _ProviderTimeoutError(LLMClientError):
 class _FailingClient:
     model = "failing"
 
+    def model_for(self, use_fallback: bool) -> str:
+        return self.model
+
     def complete_structured(self, **_: Any) -> dict[str, Any]:
         raise _ProviderTimeoutError("provider request failed (APITimeoutError)")
 

@@ -10,7 +10,7 @@ import pytest
 from app.knowledge.models import KnowledgeBase
 from app.parser.client import FakeLLMClient, LLMClientError
 from app.parser.context import AthleteContext
-from app.parser.prompt import CLOSE_TAG, OPEN_TAG
+from app.parser.prompt import CLOSE_TAG, OPEN_TAG, PREVIOUS_CLOSE_TAG, PREVIOUS_OPEN_TAG
 from app.parser.service import PROMPT_VERSION, TOOL_NAME, parse_session
 from app.safety.language import find_violations
 from app.schemas.common import Handedness, Sport
@@ -128,8 +128,49 @@ def test_invalid_then_valid_succeeds_and_retry_prompt_quotes_errors(kb: Knowledg
     assert "activities" in outcome.attempts[0].errors[0]
     assert TEXT in retry_user
     assert f"{OPEN_TAG}\n{TEXT}\n{CLOSE_TAG}" in retry_user
-    assert json.dumps(INVALID_EMPTY, ensure_ascii=False) in retry_user
+    previous_json = json.dumps(INVALID_EMPTY, ensure_ascii=False)
+    assert f"{PREVIOUS_OPEN_TAG}\n{previous_json}\n{PREVIOUS_CLOSE_TAG}" in retry_user
+    assert retry_user.index(CLOSE_TAG) < retry_user.index(PREVIOUS_OPEN_TAG)
+    assert "data to correct" in retry_user
     assert fake.calls[1]["system"] == fake.calls[0]["system"]
+    assert fake.calls[1]["use_fallback"] is True
+
+
+# --- Model attribution per attempt ------------------------------------------------------------
+
+
+def test_retry_attempt_is_attributed_to_the_fallback_model(kb: KnowledgeBase) -> None:
+    fake = FakeLLMClient([INVALID_EMPTY, _session()], model="primary", fallback_model="fallback")
+    outcome = parse_session(TEXT, _context(), fake, kb)
+
+    assert outcome.status == "success"
+    assert [a.model for a in outcome.attempts] == ["primary", "fallback"]
+    assert outcome.model == "fallback"
+
+
+def test_double_failure_is_attributed_to_the_fallback_model(kb: KnowledgeBase) -> None:
+    fake = FakeLLMClient([INVALID_EMPTY, INVALID_LOAD], model="primary", fallback_model="fallback")
+    outcome = parse_session(TEXT, _context(), fake, kb)
+
+    assert outcome.status == "failure"
+    assert [a.model for a in outcome.attempts] == ["primary", "fallback"]
+    assert outcome.model == "fallback"
+
+
+def test_single_attempt_is_attributed_to_the_primary_model(kb: KnowledgeBase) -> None:
+    fake = FakeLLMClient([_session()], model="primary", fallback_model="fallback")
+    outcome = parse_session(TEXT, _context(), fake, kb)
+
+    assert [a.model for a in outcome.attempts] == ["primary"]
+    assert outcome.model == "primary"
+
+
+def test_retry_without_a_fallback_model_keeps_the_primary_name(kb: KnowledgeBase) -> None:
+    fake = FakeLLMClient([INVALID_EMPTY, _session()])
+    outcome = parse_session(TEXT, _context(), fake, kb)
+
+    assert [a.model for a in outcome.attempts] == ["fake", "fake"]
+    assert outcome.model == "fake"
     assert fake.calls[1]["use_fallback"] is True
 
 
@@ -308,6 +349,13 @@ def test_closing_tag_inside_text_cannot_break_the_delimiter(kb: KnowledgeBase) -
 class _FailingClient:
     model = "failing"
 
+    def __init__(self) -> None:
+        self.events: list[tuple[str, bool | None]] = []
+
+    def model_for(self, use_fallback: bool) -> str:
+        self.events.append(("model_for", use_fallback))
+        return self.model
+
     def complete_structured(
         self,
         *,
@@ -317,12 +365,21 @@ class _FailingClient:
         json_schema: dict[str, Any],
         use_fallback: bool = False,
     ) -> dict[str, Any]:
+        self.events.append(("request", None))
         raise LLMClientError("provider request failed (APITimeoutError)")
 
 
 def test_client_error_propagates(kb: KnowledgeBase) -> None:
     with pytest.raises(LLMClientError):
         parse_session(TEXT, _context(), _FailingClient(), kb)
+
+
+def test_model_is_resolved_before_the_request_is_sent(kb: KnowledgeBase) -> None:
+    """A raised attempt already knows its model: `model_for` runs before the request."""
+    client = _FailingClient()
+    with pytest.raises(LLMClientError):
+        parse_session(TEXT, _context(), client, kb)
+    assert client.events == [("model_for", False), ("request", None)]
 
 
 def test_exhausted_fake_raises_runtime_error(kb: KnowledgeBase) -> None:

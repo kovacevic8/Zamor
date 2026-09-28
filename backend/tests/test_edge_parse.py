@@ -275,6 +275,9 @@ def test_every_draft_activity_carries_confidence_and_source_and_the_draft_is_sav
 class _FailingClient:
     model = "failing"
 
+    def model_for(self, use_fallback: bool) -> str:
+        return self.model
+
     def complete_structured(self, **_: Any) -> dict[str, Any]:
         raise LLMClientError("provider request failed (APITimeoutError)")
 

@@ -3,7 +3,8 @@
 Flow (see docs/PARSER_CONTRACT.md):
 1. Build the system prompt and a user message with the text inside `<athlete_log>` tags.
 2. Call the client with tool-use against the `ParsedSession` JSON schema.
-3. Validate. On failure retry once (fallback model), quoting the validation errors.
+3. Validate. On failure retry once (fallback model), quoting the validation errors and the
+   previous output as delimited data. Each attempt records the model it went to.
 4. Second failure -> `ParseFailure` with the raw output preserved.
 5. Replace unknown knowledge-base ids with null (lower confidence, add an assumption).
 6. Scrub `notes` / `assumptions` / `clarification` that break the safety language rules.
@@ -30,7 +31,7 @@ from app.parser.prompt import (
 from app.safety.language import find_violations
 from app.schemas.parsed_session import ParsedSession, ParseFailure
 
-PROMPT_VERSION = "1.0.0"
+PROMPT_VERSION = "1.0.1"
 TOOL_NAME = "record_parsed_session"
 UNKNOWN_ID_CONFIDENCE_PENALTY = 0.2
 MAX_ASSUMPTIONS = 10
@@ -47,6 +48,7 @@ class ParseAttempt:
     """Validation errors; empty on success."""
     latency_ms: int
     model: str
+    """Model id the request went to (`client.model_for(use_fallback)`)."""
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,7 @@ class ParseOutcome:
     prompt_version: str
     kb_version: str
     model: str
-    """Model of the last attempt."""
+    """Model of the last attempt (the fallback model when the retry used one)."""
     safety_scrubbed: list[str]
     """Paths removed by the safety scrub, e.g. "notes", "activities[0].assumptions[1]"."""
 
@@ -93,6 +95,7 @@ def _run_attempt(
     json_schema: dict[str, Any],
     use_fallback: bool,
 ) -> _AttemptResult:
+    model = client.model_for(use_fallback)  # resolved before the request so a raise knows it
     started = time.perf_counter()
     raw: object = client.complete_structured(
         system=system,
@@ -102,7 +105,6 @@ def _run_attempt(
         use_fallback=use_fallback,
     )
     latency_ms = max(0, round((time.perf_counter() - started) * 1000))
-    model = getattr(client, "model", "unknown")
 
     if not isinstance(raw, dict):
         errors = [f"<root>: model output was not a JSON object (got {type(raw).__name__})"]
