@@ -34,6 +34,14 @@ The orchestrator updates this file at the end of every task and phase.
   `noUncheckedIndexedAccess` on and `@types/node ^24` (Node 24 here); timezone is a free-text
   IANA name auto-filled from the device, validated server-side; icons are file conventions only
   (`metadata.icons` makes Next 16 drop file-based icons).
+- 2026-09-28 (Phase 1, T4b, easy to reverse): auth gating in the frontend is a cookie-presence
+  check in `frontend/src/proxy.ts` (redirect to `/login?next=`), plus a redirect on any 401 from
+  the API; answering a clarification appends `Clarification - <question> <answer>` to the text and
+  re-runs parse (one more parse run); draft edits before save are local state; "Log out" lives in
+  the app header; Playwright runs the backend with SQLite (`DB_AUTO_CREATE=true`),
+  `LLM_PROVIDER=stub` and `COOKIE_SECURE=false` on plain http.
+- 2026-09-28 (Phase 1, note): the gold set grew from 12 to 36 cases; AC1.4 is verified against
+  all 36 (superset of "all 12 gold inputs" in the roadmap text).
 - 2026-09-28 (Phase 1, orchestrator, easy to reverse): synchronous SQLAlchemy 2 + psycopg 3;
   SQLite in-memory for unit/API tests; `DB_AUTO_CREATE` for SQLite local dev / e2e;
   `LLM_PROVIDER=stub` deterministic client for local dev and Playwright; in-memory login rate
