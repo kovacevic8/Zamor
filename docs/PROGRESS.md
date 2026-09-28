@@ -56,6 +56,14 @@ The orchestrator updates this file at the end of every task and phase.
   the rewrite is one shared bucket, so production requires a reverse proxy that sets the header.
   The dev/e2e recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only.
   `TRUSTED_PROXY_IPS` accepts a comma-separated string or a JSON list.
+- 2026-09-28 (product owner, after Phase 1 review): gold-set policy cases are decided case by case
+  after the live eval; any gold-set change must state its reason in this file. Per-IP login limiting
+  is accepted as is for now (pre-launch checklist item). Parse-run retention: parse runs not linked
+  to a saved session, and runs superseded by a clarification re-parse, get `input_text` and
+  `raw_output` scrubbed after 30 days; this is the first task of Phase 2. Session-level corrections:
+  `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface` and `notes` is the
+  second task of Phase 2 (session RPE drives the session load Phase 2 computes). Counsel review of
+  the under-13 posture goes on the pre-launch checklist and does not block development.
 - 2026-09-28 (Phase 1, orchestrator, easy to reverse): synchronous SQLAlchemy 2 + psycopg 3;
   SQLite in-memory for unit/API tests; `DB_AUTO_CREATE` for SQLite local dev / e2e;
   `LLM_PROVIDER=stub` deterministic client for local dev and Playwright; in-memory login rate
@@ -108,6 +116,23 @@ The orchestrator updates this file at the end of every task and phase.
 ## Open questions for the product owner
 - Auth provider: in-house (Phase 1 default) vs. a hosted provider (Clerk, Auth0, Supabase) later?
 - Which academy / college program will be the first validation cohort?
+
+## Pre-launch checklist (does not block development)
+- [ ] Put an appending reverse proxy in front of Next.js and set `TRUSTED_PROXY_IPS` to the peer
+      the backend sees, so the per-IP login limit is effective (see Decisions, 2026-09-28).
+- [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
+      (GDPR/UK GDPR, FERPA/NCAA, HIPAA applicability, FDA general-wellness positioning).
+- [ ] Sport-scientist review of the tennis knowledge-base entries before any load feature reaches
+      real athletes (KB v0.1.0 weights are unvalidated expert estimates).
+- [ ] Production settings: real `JWT_SECRET`, `APP_ENV=production`, `DB_AUTO_CREATE=false`
+      (the app refuses to start otherwise), `COOKIE_SECURE=true`, CORS allowlist.
+
+## Phase 2 — pre-plan (decided 2026-09-28, not started)
+1. Retention job: scrub `input_text`/`raw_output` of parse runs older than 30 days that are not
+   linked to a saved session or were superseded by a clarification re-parse (backend-engineer).
+2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
+   correction rows (backend-engineer, then frontend-engineer for the detail screen).
+3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
 
 ## Phase 1 — plan (2026-09-28)
 
