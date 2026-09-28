@@ -99,6 +99,7 @@ Rules:
 - `date_of_birth` is required. Age is computed against today's date **in the given `timezone`**.
   Age < 13 -> `403 signup_under_13` and nothing is stored. 13..17 -> `is_minor = true`.
   18+ -> `is_minor = false`. The 13th birthday itself counts as 13; the 18th as 18.
+- A `date_of_birth` in the future (UTC date) is a validation error (`422`), not `signup_under_13`.
 - `timezone` must be an IANA name (`zoneinfo.available_timezones()`), default `"UTC"`.
 - `handedness` may be null (unknown). `units` only affects display; stored values are metric.
 - On success the response sets the auth cookie; the client is logged in immediately.

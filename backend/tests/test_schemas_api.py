@@ -1,6 +1,6 @@
 """Contract tests for the Phase 1 API DTOs (auth.py, session.py)."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -107,6 +107,20 @@ def test_signup_requires_date_of_birth() -> None:
     del body["date_of_birth"]
     with pytest.raises(ValidationError, match="date_of_birth"):
         SignupRequest.model_validate(body)
+
+
+def test_signup_rejects_future_date_of_birth_but_accepts_today() -> None:
+    """The DTO compares against the UTC date; age rules (under 13, minor) live in the service."""
+    today = datetime.now(UTC).date()
+    with pytest.raises(ValidationError, match="date_of_birth cannot be in the future"):
+        SignupRequest.model_validate(
+            make_signup(date_of_birth=(today + timedelta(days=1)).isoformat())
+        )
+    with pytest.raises(ValidationError, match="date_of_birth cannot be in the future"):
+        SignupRequest.model_validate(make_signup(date_of_birth="2999-01-01"))
+    req = SignupRequest.model_validate(make_signup(date_of_birth=today.isoformat()))
+    assert req.date_of_birth == today
+    assert SignupRequest.model_validate(make_signup()).date_of_birth == date(2005, 4, 12)
 
 
 def test_signup_rejects_unknown_timezone() -> None:

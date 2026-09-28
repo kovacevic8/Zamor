@@ -216,3 +216,78 @@ def make_create_payload(
         "original_text": original_text,
         "parse_run_id": parse_run_id,
     }
+
+
+# --- API round-trip helpers (shared by the edge-case suites) ---------------------------------
+
+SESSIONS_URL = "/api/v1/sessions"
+PARSE_URL = "/api/v1/sessions/parse"
+GOLD_PATH = BACKEND_DIR.parent / "evals" / "parser" / "gold.jsonl"
+
+
+def load_gold_cases() -> list[dict[str, Any]]:
+    """Every case in `evals/parser/gold.jsonl` (blank lines ignored)."""
+    import json
+
+    lines = GOLD_PATH.read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def gold_case(case_id: str) -> dict[str, Any]:
+    return next(c for c in load_gold_cases() if c["id"] == case_id)
+
+
+def api_create_session(client: TestClient, **kwargs: Any) -> dict[str, Any]:
+    """`POST /sessions` with `make_create_payload(**kwargs)`; asserts 201 and returns the body."""
+    res = client.post(SESSIONS_URL, json=make_create_payload(**kwargs))
+    assert res.status_code == 201, res.text
+    body: dict[str, Any] = res.json()
+    return body
+
+
+def api_patch_activity(
+    client: TestClient, session_id: str, position: int | str, body: dict[str, Any]
+) -> Any:
+    return client.patch(f"{SESSIONS_URL}/{session_id}/activities/{position}", json=body)
+
+
+def api_parse(
+    client: TestClient,
+    fake_llm: FakeLLMProvider,
+    text: str,
+    responses: Sequence[dict[str, Any]],
+    session_date: str | None = None,
+) -> Any:
+    """Queue `responses` on the fake LLM and call `POST /sessions/parse`."""
+    fake_llm.set(responses)
+    return client.post(PARSE_URL, json={"text": text, "session_date": session_date})
+
+
+def seed_parse_run(
+    db: Session,
+    athlete_id: str,
+    text: str,
+    *,
+    status: str = "success",
+    errors: list[str] | None = None,
+) -> str:
+    """Insert a `parse_runs` row directly (for tests that need one without calling the parser)."""
+    import uuid
+
+    from app.db.models import ParseRun
+
+    run = ParseRun(
+        athlete_id=uuid.UUID(athlete_id),
+        input_text=text,
+        model="fake",
+        prompt_version="1.0.0",
+        kb_version="0.1.0",
+        raw_output={"sport": "tennis", "echo": text},
+        status=status,
+        errors=errors,
+        latency_ms=12,
+        attempts=1,
+    )
+    db.add(run)
+    db.commit()
+    return str(run.id)

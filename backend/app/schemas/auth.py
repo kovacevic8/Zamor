@@ -3,7 +3,7 @@
 Output models never include `password_hash` or `token_version`; a test guards this.
 """
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from functools import cache
 from typing import Annotated
 from uuid import UUID
@@ -36,7 +36,10 @@ class SignupRequest(BaseModel):
     password: Password
     display_name: DisplayName
     date_of_birth: date = Field(
-        description="Required. Under-13 signups are rejected; 13-17 are stored as minors."
+        description=(
+            "Required; must not be in the future (UTC date). "
+            "Under-13 signups are rejected; 13-17 are stored as minors."
+        )
     )
     primary_sport: Sport = Sport.TENNIS
     handedness: Handedness | None = None
@@ -52,6 +55,14 @@ class SignupRequest(BaseModel):
     @classmethod
     def _timezone_must_exist(cls, value: str) -> str:
         return _validate_timezone(value)
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def _date_of_birth_not_in_future(cls, value: date) -> date:
+        """A future date is a 422, not `signup_under_13` (age is computed later, per timezone)."""
+        if value > datetime.now(UTC).date():
+            raise ValueError("date_of_birth cannot be in the future")
+        return value
 
 
 class LoginRequest(BaseModel):

@@ -1,9 +1,18 @@
 """Business errors: `{"detail": {"code": ..., "message": ...}}` exactly as in docs/API.md.
 
 Clients switch on `code`; `message` may be shown verbatim (safety-reviewed copy).
+
+Request validation errors (`422`) are `{"detail": [{loc, msg, type}, ...]}` and nothing else per
+entry: FastAPI's default handler also echoes `input` (the submitted value, e.g. a password or an
+athlete's text) and `ctx`; ours never does, and never logs the request body.
 """
 
-from fastapi import HTTPException
+from collections.abc import Mapping
+from typing import Any
+
+from fastapi import HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from app.schemas.auth import ErrorDetail
@@ -104,3 +113,23 @@ def wrong_password() -> ApiError:
 def error_responses(*status_codes: int) -> dict[int | str, dict[str, object]]:
     """OpenAPI `responses` entries for the given business-error status codes."""
     return {code: {"model": ErrorResponse} for code in status_codes}
+
+
+def _public_validation_entry(error: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep only `loc`, `msg`, `type`; drop `input`, `ctx` and `url` (docs/API.md "Errors")."""
+    raw_loc = error.get("loc", ())
+    loc: list[str | int] = [part if isinstance(part, str | int) else str(part) for part in raw_loc]
+    return {"loc": loc, "msg": str(error.get("msg", "")), "type": str(error.get("type", ""))}
+
+
+async def request_validation_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """Global `RequestValidationError` handler registered in `create_app()`.
+
+    Typed `(Request, Exception)` to satisfy Starlette's `ExceptionHandler`; it is only ever
+    registered for `RequestValidationError`. It never logs the body or the submitted values.
+    """
+    entries = exc.errors() if isinstance(exc, RequestValidationError) else []
+    return JSONResponse(
+        status_code=422,
+        content={"detail": [_public_validation_entry(entry) for entry in entries]},
+    )

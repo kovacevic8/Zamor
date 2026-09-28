@@ -1,0 +1,602 @@
+"""Auth edge cases not covered by `test_auth.py` (docs/API.md "Authentication" / "Auth
+endpoints", AC1.1, AC1.2, "no PII in logs", "UserOut never contains secrets").
+
+Every clock is injected; no test depends on the wall-clock date.
+"""
+
+import logging
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import jwt
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings, get_settings
+from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.security import JWT_ALGORITHM, create_access_token
+from app.db.models import User
+from tests.conftest import DEFAULT_PASSWORD, make_client, signup, signup_payload
+
+SIGNUP = "/api/v1/auth/signup"
+LOGIN = "/api/v1/auth/login"
+LOGOUT_ALL = "/api/v1/auth/logout-all"
+CHANGE_PASSWORD = "/api/v1/auth/change-password"
+ME = "/api/v1/auth/me"
+
+NOT_AUTHENTICATED = {
+    "detail": {"code": "not_authenticated", "message": "Please log in to continue."}
+}
+
+
+@pytest.fixture()
+def settings() -> Settings:
+    return get_settings()
+
+
+def _login(client: TestClient, email: str = "ana@example.com", password: str = "wrong") -> Any:
+    return client.post(LOGIN, json={"email": email, "password": password})
+
+
+def _only_user(db: Session) -> User:
+    user = db.scalar(select(User))
+    assert user is not None
+    return user
+
+
+# --- cookies ---------------------------------------------------------------------------------
+
+
+def test_login_sets_cookie_with_the_documented_attributes(
+    fastapi_app: FastAPI, settings: Settings
+) -> None:
+    """docs/API.md lists the cookie attributes once; login must set the same ones as signup."""
+    with make_client(fastapi_app) as first:
+        assert signup(first).status_code == 201
+    with make_client(fastapi_app) as second:
+        res = _login(second, password=DEFAULT_PASSWORD)
+        assert res.status_code == 200, res.text
+        cookie = res.headers["set-cookie"].lower()
+        assert cookie.startswith(f"{settings.cookie_name}=")
+        assert "httponly" in cookie
+        assert "secure" in cookie
+        assert "samesite=lax" in cookie
+        assert "path=/" in cookie
+        assert f"max-age={settings.jwt_expire_minutes * 60}" in cookie
+        assert "expires=" not in cookie or "max-age=" in cookie
+        assert second.get(ME).status_code == 200
+
+
+def test_duplicate_signup_sets_no_cookie_and_keeps_the_first_login(client: TestClient) -> None:
+    first = signup(client).json()
+    res = signup(client, display_name="Impostor")
+    assert res.status_code == 409
+    assert "set-cookie" not in res.headers
+    assert client.get(ME).json() == first  # still the original account
+
+
+# --- signup validation boundaries ------------------------------------------------------------
+
+
+def test_signup_email_with_surrounding_whitespace_and_uppercase(fastapi_app: FastAPI) -> None:
+    with make_client(fastapi_app) as first:
+        res = signup(first, email="  Zed.Q@Example.COM  ")
+        assert res.status_code == 201, res.text
+        assert res.json()["user"]["email"] == "zed.q@example.com"
+    with make_client(fastapi_app) as second:
+        assert (
+            _login(second, email="ZED.Q@EXAMPLE.COM", password=DEFAULT_PASSWORD).status_code == 200
+        )
+        assert (
+            _login(second, email=" zed.q@example.com ", password=DEFAULT_PASSWORD).status_code
+            == 200
+        )
+    with make_client(fastapi_app) as third:
+        assert signup(third, email="zed.q@example.com").status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("length", "expected_status"),
+    [(7, 422), (8, 201), (128, 201), (129, 422)],
+)
+def test_password_length_boundaries(
+    fastapi_app: FastAPI, length: int, expected_status: int
+) -> None:
+    password = "p" * length
+    with make_client(fastapi_app) as client:
+        res = signup(client, email=f"len{length}@example.com", password=password)
+        assert res.status_code == expected_status, res.text
+        if expected_status == 201:
+            assert client.get(ME).status_code == 200
+            with make_client(fastapi_app) as again:
+                ok = _login(again, email=f"len{length}@example.com", password=password)
+                assert ok.status_code == 200
+        else:
+            assert isinstance(res.json()["detail"], list)
+            assert "set-cookie" not in res.headers
+
+
+@pytest.mark.parametrize("display_name", ["", "   ", "\t\n", "x" * 81])
+def test_display_name_blank_or_too_long_is_422(client: TestClient, display_name: str) -> None:
+    res = signup(client, display_name=display_name)
+    assert res.status_code == 422
+    assert isinstance(res.json()["detail"], list)
+    assert client.get(ME).status_code == 401
+
+
+def test_display_name_is_stripped_and_80_chars_is_accepted(fastapi_app: FastAPI) -> None:
+    with make_client(fastapi_app) as client:
+        res = signup(client, display_name="  Ana  ")
+        assert res.status_code == 201
+        assert res.json()["athlete"]["display_name"] == "Ana"
+    with make_client(fastapi_app) as client:
+        res = signup(client, email="long@example.com", display_name="n" * 80)
+        assert res.status_code == 201
+        assert res.json()["athlete"]["display_name"] == "n" * 80
+
+
+@pytest.mark.parametrize(
+    ("timezone", "expected_status"),
+    [
+        ("Europe/Zagreb", 201),
+        ("America/Argentina/Buenos_Aires", 201),
+        ("UTC", 201),
+        ("Mars/Olympus", 422),
+        ("", 422),
+        ("Europe/Zagreb ", 422),
+    ],
+)
+def test_timezone_must_be_an_iana_name(
+    client: TestClient, timezone: str, expected_status: int
+) -> None:
+    res = signup(client, timezone=timezone)
+    assert res.status_code == expected_status, res.text
+    if expected_status == 201:
+        assert res.json()["athlete"]["timezone"] == timezone
+    else:
+        assert isinstance(res.json()["detail"], list)
+
+
+def test_timezone_defaults_to_utc(client: TestClient) -> None:
+    payload = signup_payload()
+    del payload["timezone"]
+    res = client.post(SIGNUP, json=payload)
+    assert res.status_code == 201, res.text
+    assert res.json()["athlete"]["timezone"] == "UTC"
+
+
+# --- AC1.2: leap-day birthday through the API ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("now_utc", "expected_status", "expected_is_minor"),
+    [
+        (datetime(2025, 2, 28, 12, 0, tzinfo=UTC), 403, None),  # day before the 13th "birthday"
+        (datetime(2025, 3, 1, 12, 0, tzinfo=UTC), 201, True),  # 13 (non-leap year rolls to Mar 1)
+        (datetime(2028, 2, 29, 12, 0, tzinfo=UTC), 201, True),  # 16th birthday on a real Feb 29
+        (datetime(2030, 2, 28, 12, 0, tzinfo=UTC), 201, True),  # still 17
+        (datetime(2030, 3, 1, 12, 0, tzinfo=UTC), 201, False),  # 18
+    ],
+)
+def test_leap_day_date_of_birth_age_boundaries(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    now_utc: datetime,
+    expected_status: int,
+    expected_is_minor: bool | None,
+) -> None:
+    monkeypatch.setattr("app.services.auth.utcnow", lambda: now_utc)
+    res = signup(client, date_of_birth="2012-02-29", timezone="UTC")
+    assert res.status_code == expected_status, res.text
+    if expected_status == 201:
+        assert res.json()["athlete"]["is_minor"] is expected_is_minor
+        assert res.json()["athlete"]["date_of_birth"] == "2012-02-29"
+    else:
+        assert res.json()["detail"]["code"] == "signup_under_13"
+
+
+def test_future_date_of_birth_is_a_validation_error(
+    client: TestClient, db_session: Session
+) -> None:
+    """docs/API.md: a future `date_of_birth` is a `422` validation error, not `signup_under_13`
+    (a negative age is not "under 13", and that message would mislead). It is rejected by the
+    DTO, so the service clock is irrelevant; the far-future date never becomes "today". Nothing
+    is stored and the entry is `{loc, msg, type}` only."""
+    res = signup(client, date_of_birth="2999-01-01")
+    assert res.status_code == 422, res.text
+    entries = res.json()["detail"]
+    assert isinstance(entries, list) and len(entries) == 1
+    (entry,) = entries
+    assert set(entry) == {"loc", "msg", "type"}
+    assert entry["loc"] == ["body", "date_of_birth"]
+    assert "date_of_birth cannot be in the future" in entry["msg"]
+    assert "set-cookie" not in res.headers
+    assert client.get(ME).status_code == 401
+    assert db_session.scalar(select(User)) is None
+
+
+# --- token_version -------------------------------------------------------------------------
+
+
+def test_logout_all_twice_then_login_again_and_token_version_counts_each(
+    fastapi_app: FastAPI, settings: Settings, db_session: Session
+) -> None:
+    with make_client(fastapi_app) as phone, make_client(fastapi_app) as laptop:
+        signup(phone)
+        assert _login(laptop, password=DEFAULT_PASSWORD).status_code == 200
+        first_laptop_token = laptop.cookies.get(settings.cookie_name)
+
+        assert phone.post(LOGOUT_ALL).status_code == 204
+        assert phone.get(ME).status_code == 401
+        assert laptop.get(ME).status_code == 401  # every device
+        db_session.expire_all()
+        assert _only_user(db_session).token_version == 1
+
+        # Logging in again works and issues a token carrying the new version.
+        assert _login(laptop, password=DEFAULT_PASSWORD).status_code == 200
+        assert laptop.get(ME).status_code == 200
+        assert laptop.cookies.get(settings.cookie_name) != first_laptop_token
+
+        assert laptop.post(LOGOUT_ALL).status_code == 204
+        assert laptop.get(ME).status_code == 401
+        db_session.expire_all()
+        assert _only_user(db_session).token_version == 2
+
+        # Tokens from both earlier generations are dead.
+        assert first_laptop_token is not None
+        laptop.cookies.set(settings.cookie_name, first_laptop_token)
+        assert laptop.get(ME).status_code == 401
+        laptop.cookies.clear()  # drop the hand-set cookie before the next login sets its own
+        assert _login(laptop, password=DEFAULT_PASSWORD).status_code == 200
+        assert laptop.get(ME).status_code == 200
+
+
+# --- JWT claim edge cases ------------------------------------------------------------------
+
+
+def _claims(user: User, **overrides: Any) -> dict[str, Any]:
+    issued = datetime.now(UTC)
+    base: dict[str, Any] = {
+        "sub": str(user.id),
+        "tv": user.token_version,
+        "iat": int(issued.timestamp()),
+        "exp": int((issued + timedelta(minutes=5)).timestamp()),
+    }
+    base.update(overrides)
+    return {k: v for k, v in base.items() if v is not ...}
+
+
+def _encode(claims: dict[str, Any], settings: Settings) -> str:
+    return jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm=JWT_ALGORITHM)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"sub": "not-a-uuid"},
+        {"sub": 12345},
+        {"sub": ...},  # missing
+        {"tv": ...},  # missing
+        {"tv": "0"},
+        {"tv": True},
+        {"tv": None},
+        {"iat": ...},  # missing
+        {"exp": ...},  # missing
+    ],
+    ids=[
+        "sub-not-uuid",
+        "sub-int",
+        "sub-missing",
+        "tv-missing",
+        "tv-string",
+        "tv-bool",
+        "tv-null",
+        "iat-missing",
+        "exp-missing",
+    ],
+)
+def test_tokens_with_malformed_claims_are_401(
+    client: TestClient, settings: Settings, db_session: Session, mutation: dict[str, Any]
+) -> None:
+    signup(client)
+    user = _only_user(db_session)
+    # Sanity: a hand-built token with correct claims is accepted, so a 401 below is the claim.
+    client.cookies.set(settings.cookie_name, _encode(_claims(user), settings))
+    assert client.get(ME).status_code == 200
+
+    client.cookies.set(settings.cookie_name, _encode(_claims(user, **mutation), settings))
+    res = client.get(ME)
+    assert res.status_code == 401
+    assert res.json() == NOT_AUTHENTICATED
+
+
+def test_unsigned_none_algorithm_token_is_401(
+    client: TestClient, settings: Settings, db_session: Session
+) -> None:
+    signup(client)
+    user = _only_user(db_session)
+    unsigned = jwt.encode(_claims(user), None, algorithm="none")
+    client.cookies.set(settings.cookie_name, unsigned)
+    res = client.get(ME)
+    assert res.status_code == 401
+    assert res.json() == NOT_AUTHENTICATED
+
+
+def test_expiry_boundary_via_injected_issue_time(
+    client: TestClient, settings: Settings, db_session: Session
+) -> None:
+    """`exp` = issue time + JWT_EXPIRE_MINUTES. Issue times are injected so that the token is
+    about to expire (valid), expired one second ago (401) or expires exactly now (401: PyJWT
+    treats `exp <= now` as expired, and time only moves forward)."""
+    signup(client)
+    user = _only_user(db_session)
+    lifetime = timedelta(minutes=settings.jwt_expire_minutes)
+    real_now = datetime.now(UTC)
+
+    about_to_expire = create_access_token(
+        user.id, user.token_version, settings, now=real_now - lifetime + timedelta(seconds=30)
+    )
+    client.cookies.set(settings.cookie_name, about_to_expire)
+    assert client.get(ME).status_code == 200
+
+    expired_a_second_ago = create_access_token(
+        user.id, user.token_version, settings, now=real_now - lifetime - timedelta(seconds=1)
+    )
+    client.cookies.set(settings.cookie_name, expired_a_second_ago)
+    assert client.get(ME).status_code == 401
+
+    expires_now = create_access_token(
+        user.id, user.token_version, settings, now=real_now - lifetime
+    )
+    client.cookies.set(settings.cookie_name, expires_now)
+    assert client.get(ME).status_code == 401
+
+
+# --- rate limiting ----------------------------------------------------------------------------
+
+
+class _FakeClock:
+    def __init__(self) -> None:
+        self.now = 1_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture()
+def limited_client(fastapi_app: FastAPI) -> Iterator[tuple[TestClient, SlidingWindowRateLimiter]]:
+    limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=60, clock=_FakeClock())
+    fastapi_app.state.login_rate_limiter = limiter
+    with make_client(fastapi_app) as c:
+        signup(c)
+        signup(c, email="bo@example.com", display_name="Bo")
+        c.post("/api/v1/auth/logout")
+        yield c, limiter
+
+
+def test_email_rate_limit_keys_are_independent(
+    limited_client: tuple[TestClient, SlidingWindowRateLimiter],
+) -> None:
+    """Blocking email A must not block email B; only the shared IP bucket can do that."""
+    client, limiter = limited_client
+    for _ in range(3):
+        assert _login(client, email="ana@example.com").status_code == 401
+    blocked = _login(client, email="ana@example.com", password=DEFAULT_PASSWORD)
+    assert blocked.status_code == 429
+    retry_after = blocked.headers["retry-after"]
+    assert retry_after.isdigit() and int(retry_after) >= 1
+
+    # The IP bucket filled up at the same time (same limit); isolate the per-email question.
+    limiter.reset("ip:testclient")
+    assert _login(client, email="ana@example.com", password=DEFAULT_PASSWORD).status_code == 429
+    assert _login(client, email="bo@example.com").status_code == 401  # B is not blocked
+    assert _login(client, email="bo@example.com", password=DEFAULT_PASSWORD).status_code == 200
+    assert client.get(ME).json()["user"]["email"] == "bo@example.com"
+    assert limiter.check("email:ana@example.com") is not None
+    assert limiter.check("email:bo@example.com") is None
+
+
+def test_rate_limited_response_has_no_cookie_and_records_nothing_new(
+    limited_client: tuple[TestClient, SlidingWindowRateLimiter],
+) -> None:
+    client, limiter = limited_client
+    for _ in range(3):
+        _login(client)
+    before = limiter.check("email:ana@example.com")
+    res = _login(client, password=DEFAULT_PASSWORD)
+    assert res.status_code == 429
+    assert "set-cookie" not in res.headers
+    assert res.json()["detail"]["code"] == "rate_limited"
+    assert limiter.check("email:ana@example.com") == before  # a 429 is not another failure
+
+
+# --- no surface exposes other athletes ---------------------------------------------------------
+
+
+PHASE_1_ROUTES: set[tuple[str, str]] = {
+    ("GET", "/health"),
+    ("POST", "/api/v1/load/preview"),
+    ("POST", "/api/v1/auth/signup"),
+    ("POST", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/logout"),
+    ("POST", "/api/v1/auth/logout-all"),
+    ("POST", "/api/v1/auth/change-password"),
+    ("GET", "/api/v1/auth/me"),
+    ("POST", "/api/v1/sessions/parse"),
+    ("POST", "/api/v1/sessions"),
+    ("GET", "/api/v1/sessions"),
+    ("GET", "/api/v1/sessions/{session_id}"),
+    ("PATCH", "/api/v1/sessions/{session_id}/activities/{position}"),
+    ("DELETE", "/api/v1/sessions/{session_id}"),
+}
+
+
+def _collect_refs(node: Any, refs: set[str]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "$ref" and isinstance(value, str):
+                refs.add(value.rsplit("/", 1)[-1])
+            _collect_refs(value, refs)
+    elif isinstance(node, list):
+        for item in node:
+            _collect_refs(item, refs)
+
+
+def test_no_route_lists_users_or_athletes(client: TestClient) -> None:
+    """Phase 1 has no sharing surface (docs/API.md "Minors"): the only route that returns a
+    profile is `/auth/me`, and there is no listing endpoint for users or athletes."""
+    spec = client.get("/openapi.json").json()
+    routes = {
+        (method.upper(), path)
+        for path, operations in spec["paths"].items()
+        for method in operations
+    }
+    assert routes == PHASE_1_ROUTES
+    for _, path in routes:
+        assert "athlete" not in path and "user" not in path
+
+    schemas = spec["components"]["schemas"]
+    referencing_athlete_out = {
+        name for name, schema in schemas.items() if "AthleteOut" in _refs_of(schema)
+    }
+    assert referencing_athlete_out == {"AuthResponse"}
+    for path, operations in spec["paths"].items():
+        for method, operation in operations.items():
+            refs: set[str] = set()
+            _collect_refs(operation.get("responses", {}), refs)
+            if "AuthResponse" in refs:
+                assert path.startswith("/api/v1/auth/"), (method, path)
+
+
+def _refs_of(schema: dict[str, Any]) -> set[str]:
+    refs: set[str] = set()
+    _collect_refs(schema, refs)
+    return refs
+
+
+# --- secrets never leave the server ----------------------------------------------------------
+
+
+def _property_names(spec: dict[str, Any]) -> dict[str, set[str]]:
+    return {
+        name: set(schema.get("properties", {}))
+        for name, schema in spec["components"]["schemas"].items()
+    }
+
+
+def test_openapi_schemas_never_expose_password_hash_or_token_version(client: TestClient) -> None:
+    spec = client.get("/openapi.json").json()
+    properties = _property_names(spec)
+    for schema_name, names in properties.items():
+        for name in names:
+            assert "password_hash" not in name and "token_version" not in name, (
+                schema_name,
+                name,
+            )
+            assert "hash" not in name.lower() and "token" not in name.lower(), (schema_name, name)
+    # Plain `password` fields exist only on the three request bodies, never on a response model.
+    with_password = {
+        schema for schema, names in properties.items() if any("password" in n for n in names)
+    }
+    assert with_password == {"SignupRequest", "LoginRequest", "ChangePasswordRequest"}
+    assert properties["UserOut"] == {"id", "email", "created_at"}
+    assert "is_active" not in properties["UserOut"]
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "secret", "needs_auth"),
+    [
+        (SIGNUP, {"password": "Zq7!pXw-correct horse"}, "Zq7!pXw-correct horse", False),
+        (SIGNUP, signup_payload(password="Zq7!pXw"), "Zq7!pXw", False),
+        (SIGNUP, signup_payload(password="Q" * 129), "Q" * 129, False),
+        (LOGIN, {"password": "Zq7!pXw-correct horse"}, "Zq7!pXw-correct horse", False),
+        (LOGIN, {"email": "ana@example.com", "password": "Q" * 129}, "Q" * 129, False),
+        (CHANGE_PASSWORD, {"new_password": "Zq7!pXw-brand new"}, "Zq7!pXw-brand new", True),
+        (
+            CHANGE_PASSWORD,
+            {"current_password": DEFAULT_PASSWORD, "new_password": "Zq7!pXw"},
+            "Zq7!pXw",
+            True,
+        ),
+    ],
+    ids=[
+        "signup-missing-email",
+        "signup-password-too-short",
+        "signup-password-too-long",
+        "login-missing-email",
+        "login-password-too-long",
+        "change-password-missing-current",
+        "change-password-new-too-short",
+    ],
+)
+def test_validation_errors_never_echo_a_submitted_password(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+    path: str,
+    body: dict[str, Any],
+    secret: str,
+    needs_auth: bool,
+) -> None:
+    """docs/API.md: the password "is never returned, stored in plain text, or written to any
+    log", and 422 entries are `{loc, msg, type}`. A validation error must not bounce the
+    submitted password back in the response body (FastAPI's default `input` echo does)."""
+    if needs_auth:
+        assert signup(client).status_code == 201
+    with caplog.at_level(logging.DEBUG):
+        res = client.post(path, json=body)
+    assert res.status_code == 422, res.text
+    assert isinstance(res.json()["detail"], list)
+    assert secret not in res.text
+    assert secret not in caplog.text
+
+
+def test_logs_never_contain_profile_fields_or_credentials(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """docs/API.md "Logging": ids, status codes, latencies and error codes only."""
+    email = "zyxxlq.qwertyuiop@example.com"
+    display_name = "Zyxxlq Qwertyuiop"
+    dob = "1997-03-09"
+    wrong_password = "wrong-password-Zq7"
+    new_password = "a brand new one Zq7"
+    with caplog.at_level(logging.DEBUG):
+        assert (
+            signup(client, email=email, display_name=display_name, date_of_birth=dob).status_code
+            == 201
+        )
+        assert signup(client, email=email, display_name=display_name).status_code == 409
+        assert _login(client, email=email, password=wrong_password).status_code == 401
+        assert _login(client, email=email, password=DEFAULT_PASSWORD).status_code == 200
+        assert (
+            client.post(
+                CHANGE_PASSWORD,
+                json={"current_password": DEFAULT_PASSWORD, "new_password": new_password},
+            ).status_code
+            == 200
+        )
+        assert client.post(LOGOUT_ALL).status_code == 204
+        assert client.get(ME).status_code == 401
+        assert (
+            signup(client, email="kid@example.com", date_of_birth="2020-01-01").status_code == 403
+        )
+    assert caplog.records, "expected at least the auth service's id-only log lines"
+    for forbidden in (email, display_name, dob, DEFAULT_PASSWORD, wrong_password, new_password):
+        assert forbidden not in caplog.text, forbidden
+    assert "kid@example.com" not in caplog.text
+    assert "2020-01-01" not in caplog.text
+
+
+def test_signup_and_me_responses_carry_no_internal_user_fields(client: TestClient) -> None:
+    body = signup(client).json()
+    assert set(body["user"]) == {"id", "email", "created_at"}
+    assert set(body["athlete"]) == {
+        "id", "display_name", "date_of_birth", "is_minor", "primary_sport", "handedness",
+        "timezone", "units",
+    }  # fmt: skip
+    assert uuid.UUID(body["athlete"]["id"]) != uuid.UUID(body["user"]["id"])
+    assert client.get(ME).json() == body
