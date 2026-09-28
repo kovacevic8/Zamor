@@ -91,8 +91,9 @@ def _host_key(value: str) -> str:
 def get_client_ip(request: Request, settings: SettingsDep) -> str | None:
     """The address the login limiter buckets by, or None when it cannot be known.
 
-    The peer address is the client, unless it is one of `Settings.trusted_proxy_ips` (the
-    Next.js server that rewrites `/api/*`): then the client is the RIGHTMOST non-empty entry of
+    The peer address is the client, unless it is one of `Settings.trusted_proxy_ips` (a reverse
+    proxy that APPENDS to `X-Forwarded-For`; the Next.js rewrite alone does not, see docs/API.md
+    "Trusted proxies"): then the client is the RIGHTMOST non-empty entry of
     `X-Forwarded-For`, the one that proxy itself appended; earlier entries are client-controlled
     and never used. A header sent by an untrusted peer is ignored. A trusted proxy that sends no
     header, or whose entry is not a valid IP address, yields None, and the login service then

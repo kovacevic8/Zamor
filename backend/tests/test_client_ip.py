@@ -4,7 +4,8 @@
 (browser -> Next.js server -> rewrite -> backend) every request arrives from the Next.js server's
 address, so the peer address alone would put every athlete in one bucket: one attacker's
 failures would lock everyone out. The TestClient's peer host is "testclient"; listing it in
-`trusted_proxy_ips` makes the app honour `X-Forwarded-For` exactly as it does behind the rewrite.
+`trusted_proxy_ips` makes the app honour `X-Forwarded-For` as it would behind an appending
+reverse proxy (the Next.js rewrite alone does not append; see docs/API.md "Trusted proxies").
 Clocks are frozen; no test depends on the wall clock.
 """
 

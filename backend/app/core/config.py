@@ -37,9 +37,11 @@ class Settings(BaseSettings):
     login_rate_limit_attempts: int = 10
     login_rate_limit_window_seconds: int = 900
     trusted_proxy_ips: Annotated[list[str], NoDecode] = []
-    """Peer addresses whose `X-Forwarded-For` header is believed (the Next.js server that
-    rewrites `/api/*` to the backend). `TRUSTED_PROXY_IPS` is comma-separated ("127.0.0.1, ::1")
-    or a JSON list; empty means the peer address itself is the client and the header is ignored.
+    """Peer addresses whose `X-Forwarded-For` header is believed. List a peer only if an
+    appending reverse proxy fronts it; the Next.js rewrite alone passes the header through
+    unchanged (docs/API.md "Trusted proxies"). `TRUSTED_PROXY_IPS` is comma-separated
+    ("127.0.0.1, ::1") or a JSON list; empty means the peer address itself is the client and
+    the header is ignored.
     See `app.api.deps.get_client_ip` and docs/API.md "POST /auth/login"."""
 
     @field_validator("anthropic_api_key", mode="before")

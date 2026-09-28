@@ -6,7 +6,7 @@ The orchestrator updates this file at the end of every task and phase.
 | Phase | Status | Branch | Notes |
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
-| 1 — Conversational logger | ⏳ not started | | |
+| 1 — Conversational logger | 🟡 built and review-approved; AC1.8 live eval pending | phase-1 | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1 |
 | 2 — Load intelligence | ⏳ not started | | |
 | 3 — Memory & self-report | ⏳ not started | | |
 | 4 — Tennis depth | ⏳ not started | | |
@@ -149,6 +149,16 @@ Not used in Phase 1: `load-engine-engineer` (no load in UI, AC1.11), `knowledge-
 - [x] `make db-up` then `make test-db` (Postgres migration up/down + Postgres-specific tests):
       run by the orchestrator on 2026-09-28 against docker compose Postgres 16, 1 passed
       (`tests/test_migrations.py::test_migrations_upgrade_downgrade_and_round_trip`).
+
+- [ ] AC1.8 live eval: product owner runs `make eval-parser` with `ANTHROPIC_API_KEY` in `.env`
+      and records the results in "AC1.8 live eval results" below. Phase 1 is marked complete
+      once canonical_id >= 85% and numeric >= 90% (or the gold set / prompt is revised and re-run).
+
+### Next steps
+- Merge `phase-1` into `main` after the AC1.8 live eval is recorded (do not merge before).
+- Phase 2 (load intelligence) starts with `/build-phase 2`; note the frontend test that pins the
+  Phase 1 route set (`tests/test_edge_auth.py::test_no_route_lists_users_or_athletes`) must be
+  updated deliberately when load endpoints are added.
 
 Confirmed decisions are recorded under "Decisions" above.
 
