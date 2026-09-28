@@ -42,6 +42,12 @@ The orchestrator updates this file at the end of every task and phase.
   `LLM_PROVIDER=stub` and `COOKIE_SECURE=false` on plain http.
 - 2026-09-28 (Phase 1, note): the gold set grew from 12 to 36 cases; AC1.4 is verified against
   all 36 (superset of "all 12 gold inputs" in the roadmap text).
+- 2026-09-28 (Phase 1, review round 1): `PROMPT_VERSION` 1.0.0 -> 1.0.1 (retry message wraps the
+  previous raw output in `<previous_output>` delimiters labelled as data; one Security sentence
+  added to the system prompt). Eval results are compared per prompt version.
+- 2026-09-28 (Phase 1, review round 1): login rate limiting behind the Next.js rewrite uses the
+  rightmost `X-Forwarded-For` entry only when the peer is in `TRUSTED_PROXY_IPS`; when the client
+  IP is unknown only the per-email bucket applies (no shared bucket).
 - 2026-09-28 (Phase 1, orchestrator, easy to reverse): synchronous SQLAlchemy 2 + psycopg 3;
   SQLite in-memory for unit/API tests; `DB_AUTO_CREATE` for SQLite local dev / e2e;
   `LLM_PROVIDER=stub` deterministic client for local dev and Playwright; in-memory login rate
@@ -152,7 +158,19 @@ frontend 71 unit tests, 10 Playwright tests.
 | PO: token_version | `tests/test_auth.py::test_logout_all_invalidates_previously_issued_cookie`, `test_change_password_rotates_token_and_keeps_current_device_logged_in`; `tests/test_edge_auth.py::test_logout_all_twice_then_login_again_and_token_version_counts_each`. |
 | PO: JWT secret | `tests/test_config.py::test_production_with_default_jwt_secret_raises`, `test_production_with_empty_jwt_secret_raises`, `test_jwt_secret_never_appears_in_repr`. |
 
+
+### Phase 1 — review log
+- Round 1 (2026-09-28): code-reviewer CHANGES REQUIRED (must-fix: shared IP rate-limit bucket
+  behind the rewrite; retry attempt attributed to the primary model). safety-reviewer CHANGES
+  REQUIRED (must-fix: `hide_parameters` on the engine so SQL errors never log athlete text;
+  dictation privacy notice next to the mic). Should-fix items taken: client-side under-13 pre-check,
+  session source badge on review, "Weight lifted" labels, safe error display, clarification length
+  guard, stable draft keys, e2e safe-copy on error states, `ParseFailure.raw_text` scrub,
+  production guard for `DB_AUTO_CREATE`, deterministic correction order, shared field constraints,
+  migration drift check, benign pain-mention gold case. Deferred to limitations: `name_raw` scrub,
+  unlinked parse-run retention, `date_of_birth` in `AthleteOut`, signup enumeration/rate limit.
+
 #### AC1.8 live eval results
-_Not yet run. Fill in: date, model, prompt_version 1.0.0, canonical_id accuracy, numeric accuracy,
+_Not yet run. Fill in: date, model, prompt_version 1.0.1, canonical_id accuracy, numeric accuracy,
 per-case misses. Command: `make eval-parser` (or `cd backend && uv run python -m
 app.parser.eval_runner ../evals/parser/gold.jsonl --json ../evals/parser/results.json`)._
