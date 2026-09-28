@@ -1,11 +1,13 @@
 """Contract tests for the Phase 1 API DTOs (auth.py, session.py)."""
 
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from types import NoneType, UnionType
+from typing import Annotated, Any, Union, get_args, get_origin
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
+from pydantic.fields import FieldInfo
 
 from app.schemas.auth import (
     AthleteOut,
@@ -290,6 +292,52 @@ def test_activity_patch_fields_set_distinguishes_explicit_null() -> None:
 def test_activity_patch_keeps_parsed_activity_constraints(body: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         ActivityPatch.model_validate(body)
+
+
+def _effective_constraints(info: FieldInfo) -> tuple[Any, list[Any]]:
+    """(base type, constraint metadata) of a field with `Optional[...]` and `Annotated[...]`
+    unwrapped and a nested `FieldInfo` flattened to its constraints, so a required
+    `ParsedActivity` field and its optional `ActivityPatch` twin compare equal."""
+    annotation = info.annotation
+    metadata: list[Any] = []
+    if get_origin(annotation) in (Union, UnionType):
+        (annotation,) = [arg for arg in get_args(annotation) if arg is not NoneType]
+    if get_origin(annotation) is Annotated:
+        annotation, *extra = get_args(annotation)
+        for item in extra:
+            metadata.extend(item.metadata if isinstance(item, FieldInfo) else [item])
+    metadata.extend(info.metadata)
+    return annotation, metadata
+
+
+def test_activity_patch_constraints_are_parsed_activity_constraints() -> None:
+    """`ActivityPatch` reuses the `Annotated` aliases of `ParsedActivity`: every field has the
+    same base type and the same constraint metadata, so the two cannot drift."""
+    for name, patch_field in ActivityPatch.model_fields.items():
+        parsed_field = ParsedActivity.model_fields[name]
+        assert _effective_constraints(patch_field) == _effective_constraints(parsed_field), name
+    # The helper really sees constraints (it is not comparing empty lists).
+    assert _effective_constraints(ActivityPatch.model_fields["sets"])[1] != []
+    assert _effective_constraints(ActivityPatch.model_fields["name_raw"])[1] != []
+
+
+def _core_schema(prop: dict[str, Any]) -> dict[str, Any]:
+    if "anyOf" in prop:
+        (prop,) = [branch for branch in prop["anyOf"] if branch != {"type": "null"}]
+    return {k: v for k, v in prop.items() if k not in ("title", "description", "default")}
+
+
+def test_activity_patch_json_schema_matches_parsed_activity_and_documented_bounds() -> None:
+    parsed = ParsedActivity.model_json_schema()["properties"]
+    patch = ActivityPatch.model_json_schema()["properties"]
+    for name in ActivityPatch.model_fields:
+        assert _core_schema(patch[name]) == _core_schema(parsed[name]), name
+    assert _core_schema(parsed["sets"]) == {"type": "integer", "minimum": 1, "maximum": 50}
+    assert _core_schema(parsed["reps"]) == {"type": "integer", "minimum": 1, "maximum": 200}
+    assert _core_schema(parsed["load_kg"]) == {"type": "number", "minimum": 0.0, "maximum": 600.0}
+    assert _core_schema(parsed["count"]) == {"type": "integer", "minimum": 1, "maximum": 5000}
+    assert _core_schema(parsed["count_unit"]) == {"type": "string", "minLength": 1, "maxLength": 40}
+    assert _core_schema(parsed["assumptions"])["maxItems"] == 10
 
 
 # --- sessions -----------------------------------------------------------------------------

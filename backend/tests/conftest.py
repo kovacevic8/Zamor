@@ -36,6 +36,7 @@ TEST_ENV: dict[str, str] = {
     "COOKIE_SECURE": "true",
     "LLM_PROVIDER": "stub",
     "DB_AUTO_CREATE": "false",
+    "TRUSTED_PROXY_IPS": "",  # the TestClient's peer host is the client unless a test says so
 }
 os.environ.update(TEST_ENV)
 get_settings.cache_clear()

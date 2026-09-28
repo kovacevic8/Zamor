@@ -1,10 +1,11 @@
 """Application settings from environment variables / .env (never hard-code secrets)."""
 
+import json
 from functools import lru_cache
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEV_JWT_SECRET = SecretStr("dev-only-insecure-jwt-secret-change-me-0000")
 """Development-only fallback (>= 32 bytes so PyJWT does not warn about a short HS256 key).
@@ -19,7 +20,8 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "production"] = "development"
     database_url: str = "postgresql+psycopg://athleteos:athleteos@localhost:5432/athleteos"
     db_auto_create: bool = False
-    """When true the app runs `Base.metadata.create_all` at startup (SQLite local dev, e2e)."""
+    """When true the app runs `Base.metadata.create_all` at startup (SQLite local dev, e2e).
+    Refused when APP_ENV=production: production schemas come from Alembic migrations."""
 
     anthropic_api_key: SecretStr | None = None
     parser_model: str = "claude-haiku-4-5-20251001"
@@ -34,6 +36,11 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     login_rate_limit_attempts: int = 10
     login_rate_limit_window_seconds: int = 900
+    trusted_proxy_ips: Annotated[list[str], NoDecode] = []
+    """Peer addresses whose `X-Forwarded-For` header is believed (the Next.js server that
+    rewrites `/api/*` to the backend). `TRUSTED_PROXY_IPS` is comma-separated ("127.0.0.1, ::1")
+    or a JSON list; empty means the peer address itself is the client and the header is ignored.
+    See `app.api.deps.get_client_ip` and docs/API.md "POST /auth/login"."""
 
     @field_validator("anthropic_api_key", mode="before")
     @classmethod
@@ -46,6 +53,24 @@ class Settings(BaseSettings):
         """An empty JWT_SECRET env value counts as "missing" (falls back to the dev default)."""
         return DEV_JWT_SECRET if value in ("", None) else value
 
+    @field_validator("trusted_proxy_ips", mode="before")
+    @classmethod
+    def _parse_trusted_proxy_ips(cls, value: object) -> object:
+        """Accept a comma-separated string or a JSON list; strip whitespace, drop empties."""
+        if value is None:
+            return []
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return []
+            if text.startswith("["):
+                value = json.loads(text)
+            else:
+                return [part.strip() for part in text.split(",") if part.strip()]
+        if isinstance(value, list | tuple | set | frozenset):
+            return [str(item).strip() for item in value if str(item).strip()]
+        return value
+
     @model_validator(mode="after")
     def _production_requires_real_jwt_secret(self) -> Self:
         if self.app_env == "production":
@@ -54,6 +79,14 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "JWT_SECRET must be set to a non-default value when APP_ENV=production"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _production_never_auto_creates_tables(self) -> Self:
+        if self.app_env == "production" and self.db_auto_create:
+            raise ValueError(
+                "DB_AUTO_CREATE must be false when APP_ENV=production; use Alembic migrations"
+            )
         return self
 
 

@@ -3,24 +3,30 @@
 `POST /api/v1/sessions/parse` is covered in T3b once the parser exists.
 """
 
+import logging
+import traceback
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import Engine, select, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
 from app.db.models import Activity, Correction, ParseRun, TrainingSession
+from app.db.session import build_engine
 from tests.conftest import (
     athlete_id_of,
     make_activity,
+    make_client,
     make_create_payload,
     make_session,
+    signup,
 )
 
 SESSIONS = "/api/v1/sessions"
@@ -633,3 +639,168 @@ def test_app_uses_real_engine_and_auto_create_when_get_db_is_not_overridden(
         get_settings.cache_clear()
         get_engine.cache_clear()
         get_session_factory.cache_clear()
+
+
+# --- correction order within one PATCH (docs/API.md "GET /sessions/{id}") ------------------------
+
+STRENGTH_ROW: dict[str, Any] = {
+    "kind": "strength",
+    "duration_min": None,
+    "intensity": None,
+    "sets": 3,
+    "reps": 8,
+    "load_kg": 60,
+}
+FROZEN = datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
+
+
+def test_corrections_from_one_patch_follow_parsed_activity_field_order(
+    auth_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One PATCH writes every correction with the same `created_at`; the response and the detail
+    endpoint order them by the field's position in `ParsedActivity` (sets, reps, load_kg), not by
+    the key order of the request body or whatever the database returns for a tie."""
+    monkeypatch.setattr("app.services.sessions.utcnow", lambda: FROZEN)
+    created = create(auth_client, activities=[make_activity(**STRENGTH_ROW)])
+    res = patch(auth_client, created["id"], 0, {"load_kg": 70, "reps": 10, "sets": 4})
+    assert res.status_code == 200, res.text
+    corrections = res.json()["corrections"]
+    assert [c["field"] for c in corrections] == ["sets", "reps", "load_kg"]
+    assert {c["created_at"] for c in corrections} == {"2026-10-01T08:00:00Z"}
+    detail = auth_client.get(f"{SESSIONS}/{created['id']}").json()
+    assert [c["field"] for c in detail["corrections"]] == ["sets", "reps", "load_kg"]
+    assert [(c["before"], c["after"]) for c in detail["corrections"]] == [
+        (3, 4),
+        (8, 10),
+        (60, 70),
+    ]
+
+
+def test_same_timestamp_corrections_order_by_field_whatever_the_insertion_order(
+    auth_client: TestClient, db_session: Session
+) -> None:
+    """Rows inserted in reverse schema order with one `created_at` still read back in schema
+    order, and an older row on a later field still comes first: `created_at` leads, the field's
+    position in `ParsedActivity` breaks ties."""
+    created = create(auth_client, activities=[make_activity(**STRENGTH_ROW)])
+    activity_id = uuid.UUID(created["activities"][0]["id"])
+    athlete_id = uuid.UUID(athlete_id_of(auth_client))
+    older = FROZEN - timedelta(minutes=5)
+    rows: list[tuple[str, Any, Any, datetime]] = [
+        ("load_kg", 60, 70, FROZEN),
+        ("reps", 8, 10, FROZEN),
+        ("sets", 3, 4, FROZEN),
+        ("rpe", None, 7, older),
+    ]
+    for field, before, after, stamp in rows:
+        db_session.add(
+            Correction(
+                athlete_id=athlete_id,
+                activity_id=activity_id,
+                field=field,
+                before=before,
+                after=after,
+                created_at=stamp,
+                updated_at=stamp,
+            )
+        )
+        db_session.commit()  # one commit per row: insertion order is load_kg, reps, sets, rpe
+    detail = auth_client.get(f"{SESSIONS}/{created['id']}").json()
+    assert [c["field"] for c in detail["corrections"]] == ["rpe", "sets", "reps", "load_kg"]
+
+
+# --- database errors never leak athlete text (docs/API.md "Logging") ----------------------------
+
+LEAK_PHRASE = "XYZZY-4471 pickled kumquat"
+
+
+def _leaky_payload() -> dict[str, Any]:
+    """Two activities: with both forced to position 0 (below) their INSERT trips the
+    `(session_id, position)` unique constraint, a genuine `IntegrityError` whose bound
+    parameters are the athlete's own words."""
+    return make_create_payload(
+        activities=[
+            make_activity(name_raw=f"drills {LEAK_PHRASE}"),
+            make_activity(name_raw=f"serves {LEAK_PHRASE}"),
+        ],
+        original_text=f"45 min {LEAK_PHRASE}",
+    )
+
+
+@pytest.fixture()
+def duplicate_activity_positions(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import sessions as session_service
+
+    original = session_service._activity_row
+    monkeypatch.setattr(
+        session_service, "_activity_row", lambda parsed, position: original(parsed, 0)
+    )
+
+
+def test_db_error_response_and_logs_never_contain_athlete_text(
+    fastapi_app: FastAPI,
+    duplicate_activity_positions: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A flush that fails inside a request is a plain 500: neither the body nor anything logged
+    while handling it contains the athlete's text, and nothing is stored."""
+    with TestClient(
+        fastapi_app, base_url="https://testserver", raise_server_exceptions=False
+    ) as quiet:
+        assert signup(quiet).status_code == 201
+        with caplog.at_level(logging.DEBUG):
+            res = quiet.post(SESSIONS, json=_leaky_payload())
+        assert res.status_code == 500
+        assert LEAK_PHRASE not in res.text
+        assert LEAK_PHRASE not in caplog.text
+        assert quiet.get(SESSIONS).json()["total"] == 0  # rolled back
+
+
+def test_db_error_traceback_hides_bound_parameters(
+    fastapi_app: FastAPI,
+    duplicate_activity_positions: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Starlette re-raises the exception for the ASGI server to log with its traceback (uvicorn's
+    "Exception in ASGI application"). With `hide_parameters=True` on the engine that traceback
+    names the statement but never its values."""
+    with make_client(fastapi_app) as loud:
+        assert signup(loud).status_code == 201
+        with pytest.raises(IntegrityError) as excinfo:
+            loud.post(SESSIONS, json=_leaky_payload())
+    rendered = "".join(traceback.format_exception(excinfo.value))
+    assert "INSERT INTO activities" in rendered
+    assert "hide_parameters=True" in rendered
+    assert LEAK_PHRASE not in rendered
+    with caplog.at_level(logging.DEBUG):
+        logging.getLogger("tests.asgi").error(
+            "Exception in ASGI application", exc_info=excinfo.value
+        )
+    assert "hide_parameters=True" in caplog.text
+    assert LEAK_PHRASE not in caplog.text
+
+
+def test_engine_hides_bound_parameters_in_error_messages(engine: Engine) -> None:
+    """`build_engine` sets `hide_parameters=True` on every backend: a failing statement's
+    exception carries the SQL, never the bound values."""
+    params = {"t": LEAK_PHRASE, "e": "leak@example.com", "h": "$argon2id$leaked-hash"}
+    with engine.connect() as conn, pytest.raises(OperationalError) as excinfo:
+        conn.execute(
+            text(
+                "INSERT INTO no_such_table (original_text, email, password_hash) "
+                "VALUES (:t, :e, :h)"
+            ),
+            params,
+        )
+    message = str(excinfo.value)
+    assert "no_such_table" in message
+    assert "hide_parameters=True" in message
+    for value in params.values():
+        assert value not in message
+    assert engine.hide_parameters is True
+
+    postgres = build_engine("postgresql+psycopg://athleteos:athleteos@localhost:5432/athleteos")
+    try:
+        assert postgres.hide_parameters is True  # engines are lazy: no connection is made
+    finally:
+        postgres.dispose()

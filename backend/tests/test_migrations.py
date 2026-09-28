@@ -6,13 +6,17 @@ when DATABASE_URL does not point at Postgres, so a misconfigured `make test-db` 
 
 import uuid
 from datetime import UTC, date, datetime
+from typing import Any
 
 import pytest
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
 from alembic import command
+from app.db.base import Base
 from app.db.models import Activity, Athlete, TrainingSession, User
 from tests.conftest import BACKEND_DIR, POSTGRES_URL_FROM_ENV
 
@@ -44,18 +48,33 @@ def _tables(url: str) -> set[str]:
         engine.dispose()
 
 
+def _schema_drift(url: str) -> list[Any]:
+    """What autogenerate would emit for the migrated database against `Base.metadata`.
+    Empty means the hand-written migrations and the ORM models agree (columns, types,
+    nullability, indexes, constraints)."""
+    engine = create_engine(url)
+    try:
+        with engine.connect() as conn:
+            context = MigrationContext.configure(conn, opts={"compare_type": True})
+            return list(compare_metadata(context, Base.metadata))
+    finally:
+        engine.dispose()
+
+
 def test_migrations_upgrade_downgrade_and_round_trip(postgres_url: str) -> None:
     cfg = alembic_config(postgres_url)
     command.downgrade(cfg, "base")  # clean slate even after a previously failed run
     try:
         command.upgrade(cfg, "head")
         assert _tables(postgres_url) >= PHASE1_TABLES
+        assert _schema_drift(postgres_url) == []  # migrations match the ORM models
 
         command.downgrade(cfg, "base")
         assert _tables(postgres_url) - {"alembic_version"} == set()
 
         command.upgrade(cfg, "head")
         assert _tables(postgres_url) >= PHASE1_TABLES
+        assert _schema_drift(postgres_url) == []
 
         engine = create_engine(postgres_url)
         try:

@@ -35,6 +35,12 @@ CSRF posture: same-origin only (the Next.js dev/prod server rewrites `/api/*` to
 `SameSite=Lax`, JSON request bodies, CORS allowlist from `CORS_ORIGINS`. Cross-site form posts
 cannot carry a JSON body, and cross-site `fetch` is rejected by CORS.
 
+Trusted proxies: in that topology the Next.js server is the only peer the backend ever sees, so
+set `TRUSTED_PROXY_IPS` to its address(es) and make sure it appends the client address to
+`X-Forwarded-For`. The backend believes that header only from those peers (and only its
+rightmost entry); otherwise the per-IP login limit degrades to the per-email limit (see
+`POST /auth/login`). Nothing else keys on the client address.
+
 ## Errors
 
 Two shapes, and only two:
@@ -48,7 +54,7 @@ Two shapes, and only two:
 |---|---|---|---|
 | `not_authenticated` | 401 | No/invalid/expired cookie, inactive user, `tv` mismatch | "Please log in to continue." |
 | `invalid_credentials` | 401 | Unknown email **or** wrong password (identical response for both) | "Email or password is incorrect." |
-| `rate_limited` | 429 | More than `LOGIN_RATE_LIMIT_ATTEMPTS` failed logins for the same email **or** the same client IP within `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | "Too many login attempts. Please try again in a few minutes." |
+| `rate_limited` | 429 | More than `LOGIN_RATE_LIMIT_ATTEMPTS` failed logins for the same email **or** (when it is known) the same client IP within `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | "Too many login attempts. Please try again in a few minutes." |
 | `email_taken` | 409 | Signup with an email that already exists (compared lowercased) | "An account with this email already exists." |
 | `signup_under_13` | 403 | Age < 13 at signup | "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join." |
 | `not_found` | 404 | Resource does not exist **or belongs to another athlete** (never 403) | "Not found." |
@@ -58,6 +64,10 @@ Two shapes, and only two:
 | `wrong_password` | 400 | `current_password` on change-password does not match | "Current password is incorrect." |
 
 `429` responses include a `Retry-After` header (seconds).
+
+A `422` entry's `msg` may quote a fragment of the offending **non-secret** input (Pydantic's UUID
+and email parsing messages do, e.g. for a malformed `parse_run_id`). Submitted passwords are never
+echoed, in a response or a log (test-guarded); `input` and `ctx` are always stripped.
 
 ## Models (quick reference)
 
@@ -131,9 +141,18 @@ Body: `LoginRequest` (`{"email": "...", "password": "..."}`; email lowercased).
   (default 900) for the same email **or** the same client IP -> `429 rate_limited` until the
   window passes. A successful login clears the counter for that email. The Phase 1 limiter is
   in-memory (per process).
+- The client IP is the peer address of the connection, unless that peer is listed in
+  `TRUSTED_PROXY_IPS` (the Next.js server in the topology above): then it is the **rightmost**
+  entry of `X-Forwarded-For`, the one that proxy appended. Entries to its left are
+  client-controlled and ignored, and the header from any other peer is ignored entirely. A
+  trusted proxy that sends no header leaves the IP unknown; then only the per-email bucket
+  applies (there is deliberately no shared "unknown" bucket, which any caller could fill to lock
+  everyone out).
 
 ### `POST /auth/logout` -> `204`
-Clears the cookie (`Max-Age=0`). Idempotent; returns 204 even without a valid cookie.
+Clears only the cookie (`Max-Age=0`) on this device. The token itself is not revoked: a captured
+token stays valid until its `exp`. Use `POST /auth/logout-all` to invalidate every issued token.
+Idempotent; returns 204 even without a valid cookie.
 
 ### `POST /auth/logout-all` -> `204`
 Requires auth. Increments `users.token_version` (every token issued so far becomes invalid,
@@ -246,6 +265,12 @@ Failure example (`status: "failure"`, `attempts: 2`):
 }
 ```
 
+`failure.raw_text` is the model's last raw output rendered as a string, for the "we couldn't
+structure that" state. Like every AI text shown to an athlete it goes through
+`app/safety/language.py`: if it trips a rule, the response carries `SAFE_FALLBACK` in its place,
+while `parse_runs.raw_output` keeps the full output for parser review and `failure.errors` is
+unchanged.
+
 The frontend shows a "we couldn't structure that" state and keeps the athlete's text in the box;
 it never blocks the athlete from editing and retrying.
 
@@ -335,7 +360,9 @@ Own sessions only, ordered by `session_date` desc, then `created_at` desc.
 
 `SessionDetail` = `SessionSummary` + `notes`, `original_text`, `parse_run_id`, `activities`
 (`ActivityOut[]`, ordered by `position`), `corrections` (`CorrectionOut[]`, oldest first, newest
-last), `updated_at`. Another athlete's id, or an unknown id -> `404 not_found`.
+last; rows written by one PATCH share a `created_at` and are ordered by the field's position in
+`ParsedActivity`, e.g. `sets`, `reps`, `load_kg`), `updated_at`. Another athlete's id, or an
+unknown id -> `404 not_found`.
 
 ```json
 {
@@ -401,7 +428,8 @@ Semantics:
   count/count_unit together, `load_kg` needs sets/reps, strength needs sets+reps or a duration).
   Failure -> `422 invalid_activity` with the validation message; nothing is stored.
 - For every applied field whose value differs from the stored value, one `corrections` row is
-  inserted (`field`, `before`, `after` as JSON values; `null` is a valid before/after).
+  inserted (`field`, `before`, `after` as JSON values; `null` is a valid before/after), in
+  `ParsedActivity` field order and all with the same `created_at`.
   Sending the same value as stored writes no row.
 - `activity_count` is unchanged; `sessions.updated_at` is bumped.
 - `position` out of range, or session not owned -> `404 not_found`.
@@ -432,4 +460,6 @@ feature may expose a minor's data to any other user.
 Application logs contain ids (user id, athlete id, session id, parse_run id), status codes,
 latencies and error codes only. They never contain athlete text, `original_text`, `raw_output`,
 emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
-include request bodies in their messages.
+include request bodies in their messages. SQLAlchemy engines are created with
+`hide_parameters=True`, so a failing statement's exception (which the ASGI server logs with its
+traceback) names the SQL but never its bound values (test-guarded).

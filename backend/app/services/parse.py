@@ -22,12 +22,23 @@ from app.knowledge.models import KnowledgeBase
 from app.parser.client import LLMClient, LLMClientError
 from app.parser.context import AthleteContext
 from app.parser.service import ParseOutcome, parse_session
+from app.safety.language import SAFE_FALLBACK, find_violations
 from app.schemas.common import Handedness, Sport
 from app.schemas.parsed_session import ParsedSession, ParseFailure
 from app.schemas.session import ParseRequest, ParseResponse
 from app.services.auth import today_in_timezone, utcnow
 
 logger = logging.getLogger(__name__)
+
+
+def safe_failure(failure: ParseFailure) -> tuple[ParseFailure, bool]:
+    """`raw_text` is unvalidated model output that the browser shows; it goes through the
+    language checker like every other AI text. On a violation the response carries
+    `SAFE_FALLBACK` instead (the `parse_runs.raw_output` row keeps the full output for parser
+    review; `errors` are untouched). Returns the failure and whether it was replaced."""
+    if find_violations(failure.raw_text):
+        return failure.model_copy(update={"raw_text": SAFE_FALLBACK}), True
+    return failure, False
 
 
 def build_athlete_context(athlete: Athlete, now: datetime | None = None) -> AthleteContext:
@@ -95,6 +106,7 @@ def parse_text(
 
     draft: ParsedSession | None = None
     failure: ParseFailure | None = None
+    failure_scrubbed = False
     if isinstance(outcome.result, ParsedSession):
         # Precedence: request date, then the parser's date, then today in the athlete's tz.
         session_date = payload.session_date
@@ -104,18 +116,19 @@ def parse_text(
             session_date = context.today
         draft = outcome.result.model_copy(update={"session_date": session_date})
     else:
-        failure = outcome.result
+        failure, failure_scrubbed = safe_failure(outcome.result)
 
     run = _record_parse_run(db, athlete, payload.text, outcome)
     logger.info(
         "parse completed athlete_id=%s parse_run_id=%s status=%s attempts=%d latency_ms=%d "
-        "scrubbed=%d provider=%s",
+        "scrubbed=%d failure_text_scrubbed=%d provider=%s",
         athlete.id,
         run.id,
         outcome.status,
         len(outcome.attempts),
         outcome.latency_ms,
         len(outcome.safety_scrubbed),
+        int(failure_scrubbed),
         settings.llm_provider,
     )
     return ParseResponse(

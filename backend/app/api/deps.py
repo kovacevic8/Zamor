@@ -65,11 +65,28 @@ def get_login_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
 LoginRateLimiterDep = Annotated[SlidingWindowRateLimiter, Depends(get_login_rate_limiter)]
 
 
-def get_client_ip(request: Request) -> str:
-    return request.client.host if request.client is not None else "unknown"
+def get_client_ip(request: Request, settings: SettingsDep) -> str | None:
+    """The address the login limiter buckets by, or None when it cannot be known.
+
+    The peer address is the client, unless it is one of `Settings.trusted_proxy_ips` (the
+    Next.js server that rewrites `/api/*`): then the client is the RIGHTMOST non-empty entry of
+    `X-Forwarded-For`, the one that proxy itself appended; earlier entries are client-controlled
+    and never used. A header sent by an untrusted peer is ignored. A trusted proxy that sends no
+    header yields None, and the login service then applies only the per-email bucket rather than
+    one shared "unknown" bucket that any caller could fill for everyone (docs/API.md).
+    """
+    peer = request.client.host if request.client is not None else None
+    if peer is None or peer not in settings.trusted_proxy_ips:
+        return peer
+    forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
+    for entry in reversed(forwarded.split(",")):
+        candidate = entry.strip()
+        if candidate:
+            return candidate
+    return None
 
 
-ClientIpDep = Annotated[str, Depends(get_client_ip)]
+ClientIpDep = Annotated[str | None, Depends(get_client_ip)]
 
 KnowledgeBaseDep = Annotated[KnowledgeBase, Depends(get_knowledge_base)]
 

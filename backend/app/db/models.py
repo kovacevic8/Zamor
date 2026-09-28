@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    Case,
     Date,
     Float,
     ForeignKey,
@@ -19,10 +20,26 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    case,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UTCDateTime, UUIDPrimaryKeyMixin, json_type
+from app.schemas.parsed_session import ParsedActivity
+
+ACTIVITY_FIELD_ORDER: tuple[str, ...] = tuple(ParsedActivity.model_fields)
+"""The `ParsedActivity` fields in schema order. Corrections written by one PATCH are written in
+this order and share one `created_at`, so it is also their tie-break when read back
+(docs/API.md "GET /sessions/{id}")."""
+
+
+def correction_field_rank() -> Case[int]:
+    """SQL rank of `Correction.field` in `ACTIVITY_FIELD_ORDER` (unknown fields sort last)."""
+    return case(
+        {name: index for index, name in enumerate(ACTIVITY_FIELD_ORDER)},
+        value=Correction.field,
+        else_=len(ACTIVITY_FIELD_ORDER),
+    )
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -142,7 +159,8 @@ class Activity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     session: Mapped[TrainingSession] = relationship(back_populates="activities")
     corrections: Mapped[list["Correction"]] = relationship(
         back_populates="activity",
-        order_by="Correction.created_at",
+        # Oldest first; rows sharing a `created_at` (one PATCH) follow `ACTIVITY_FIELD_ORDER`.
+        order_by=lambda: (Correction.created_at, correction_field_rank()),
         cascade="all, delete-orphan",
     )
 

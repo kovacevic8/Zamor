@@ -13,13 +13,19 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from app.schemas.common import ActivityKind, Intensity, Side, Source, Sport, Surface
 from app.schemas.parsed_session import (
+    Assumptions,
     CanonicalId,
     Confidence,
+    Count,
+    CountUnit,
     DurationMin,
+    LoadKg,
     ParsedActivity,
     ParsedSession,
     ParseFailure,
+    Reps,
     Rpe,
+    Sets,
     ShortText,
 )
 
@@ -83,7 +89,8 @@ class ActivityOut(ParsedActivity):
 
 
 class ActivityPatch(BaseModel):
-    """Partial update of one activity. Every `ParsedActivity` field, optional.
+    """Partial update of one activity. Every `ParsedActivity` field, optional, with the same
+    constraints (the `Annotated` aliases are shared with `ParsedActivity`; test-guarded).
 
     Semantics (implemented by the session service, not here):
     - Only fields present in `model_fields_set` are applied. A field that is absent from the
@@ -100,17 +107,17 @@ class ActivityPatch(BaseModel):
     canonical_id: CanonicalId | None = None
     kind: ActivityKind | None = None
     duration_min: DurationMin | None = None
-    sets: Annotated[int, Field(ge=1, le=50)] | None = None
-    reps: Annotated[int, Field(ge=1, le=200)] | None = None
-    load_kg: Annotated[float, Field(ge=0.0, le=600.0)] | None = None
-    count: Annotated[int, Field(ge=1, le=5000)] | None = None
-    count_unit: Annotated[str, StringConstraints(min_length=1, max_length=40)] | None = None
+    sets: Sets | None = None
+    reps: Reps | None = None
+    load_kg: LoadKg | None = None
+    count: Count | None = None
+    count_unit: CountUnit | None = None
     intensity: Intensity | None = None
     rpe: Rpe | None = None
     side: Side | None = None
     confidence: Confidence | None = None
     source: Source | None = None
-    assumptions: Annotated[list[ShortText], Field(max_length=10)] | None = None
+    assumptions: Assumptions | None = None
 
     @model_validator(mode="after")
     def _at_least_one_field(self) -> Self:

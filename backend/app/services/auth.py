@@ -107,14 +107,19 @@ def login(
     db: Session,
     payload: LoginRequest,
     limiter: SlidingWindowRateLimiter,
-    client_ip: str,
+    client_ip: str | None,
     settings: Settings,
 ) -> tuple[User, Athlete]:
     """Verify credentials. Rate limit is checked before credentials; unknown email and wrong
-    password are indistinguishable (same response, comparable timing)."""
+    password are indistinguishable (same response, comparable timing).
+
+    `client_ip` None means the address is unknown (`app.api.deps.get_client_ip`): only the
+    per-email bucket applies. There is deliberately no shared "unknown" bucket, which any caller
+    could fill to lock everyone out.
+    """
     email_key = _email_key(payload.email)
-    ip_key = _ip_key(client_ip)
-    for key in (email_key, ip_key):
+    keys = [email_key] if client_ip is None else [email_key, _ip_key(client_ip)]
+    for key in keys:
         retry_after = limiter.check(key)
         if retry_after is not None:
             raise errors.rate_limited(retry_after)
@@ -123,8 +128,8 @@ def login(
     stored_hash = user.password_hash if user is not None else dummy_password_hash()
     password_ok = verify_password(stored_hash, payload.password)
     if user is None or not password_ok or not user.is_active:
-        limiter.record_failure(email_key)
-        limiter.record_failure(ip_key)
+        for key in keys:
+            limiter.record_failure(key)
         raise errors.invalid_credentials()
 
     limiter.reset(email_key)

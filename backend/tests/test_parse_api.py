@@ -24,7 +24,7 @@ from app.api.errors import ApiError
 from app.core.config import get_settings
 from app.db.models import ParseRun, TrainingSession
 from app.parser.client import AnthropicClient, LLMClientError, StubLLMClient
-from app.safety.language import find_violations
+from app.safety.language import SAFE_FALLBACK, find_violations
 from app.schemas.parsed_session import ParsedSession
 from tests.conftest import (
     FakeLLMProvider,
@@ -376,6 +376,38 @@ def test_unsafe_notes_are_scrubbed_from_the_draft(
     assert res.status_code == 200, res.text
     assert res.json()["status"] == "success"
     assert res.json()["draft"]["notes"] is None
+
+
+def test_unsafe_failure_raw_text_is_replaced_in_the_response_only(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session
+) -> None:
+    """`failure.raw_text` is unvalidated model output the browser shows, so it goes through the
+    language checker like any AI text: on a violation the response carries `SAFE_FALLBACK`,
+    while `parse_runs.raw_output` keeps the full output and `errors` are unchanged."""
+    unsafe = {**INVALID_EMPTY, "notes": "Your injury risk is high"}
+    res = parse(auth_client, fake_llm, TEXT, [unsafe, unsafe])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "failure" and body["attempts"] == 2
+    failure = body["failure"]
+    assert failure["raw_text"] == SAFE_FALLBACK
+    assert find_violations(failure["raw_text"]) == []
+    assert "injury risk" not in res.text
+    assert failure["errors"] and any("activities" in e for e in failure["errors"])
+
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert run.status == "failure"
+    assert run.raw_output == unsafe  # the stored row is not rewritten
+    assert run.errors == failure["errors"]
+
+
+def test_safe_failure_raw_text_is_returned_verbatim(
+    auth_client: TestClient, fake_llm: FakeLLMProvider
+) -> None:
+    benign = {**INVALID_EMPTY, "notes": "Felt a bit tired, worth reviewing next week"}
+    res = parse(auth_client, fake_llm, TEXT, [benign, benign])
+    assert res.status_code == 200, res.text
+    assert json.loads(res.json()["failure"]["raw_text"]) == benign
 
 
 # --- 503: provider unavailable, nothing stored ------------------------------------------------

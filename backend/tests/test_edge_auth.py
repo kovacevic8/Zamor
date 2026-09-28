@@ -5,6 +5,7 @@ Every clock is injected; no test depends on the wall-clock date.
 """
 
 import logging
+import traceback
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -15,11 +16,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import SlidingWindowRateLimiter
-from app.core.security import JWT_ALGORITHM, create_access_token
+from app.core.security import JWT_ALGORITHM, create_access_token, hash_password
 from app.db.models import User
 from tests.conftest import DEFAULT_PASSWORD, make_client, signup, signup_payload
 
@@ -600,3 +602,23 @@ def test_signup_and_me_responses_carry_no_internal_user_fields(client: TestClien
     }  # fmt: skip
     assert uuid.UUID(body["athlete"]["id"]) != uuid.UUID(body["user"]["id"])
     assert client.get(ME).json() == body
+
+
+def test_database_errors_never_render_email_or_password_hash(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """A genuine unique-email `IntegrityError` from the users table (the signup race) carries the
+    INSERT statement but, with `hide_parameters=True` on the engine, none of its bound values."""
+    email = "zyxxlq.leak@example.com"
+    hashed = hash_password("a-password-Zq7-never-logged")
+    with session_factory() as db:
+        db.add(User(email=email, password_hash=hashed))
+        db.commit()
+        db.add(User(email=email, password_hash=hashed))
+        with pytest.raises(IntegrityError) as excinfo:
+            db.commit()
+    rendered = "".join(traceback.format_exception(excinfo.value))
+    assert "INSERT INTO users" in rendered
+    assert "hide_parameters=True" in rendered
+    assert email not in rendered
+    assert hashed not in rendered

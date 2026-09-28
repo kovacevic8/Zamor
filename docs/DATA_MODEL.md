@@ -39,8 +39,12 @@ are documented in `docs/API.md`.
 - Foreign keys: `athletes -> users`, `sessions/parse_runs/corrections -> athletes`,
   `activities -> sessions`, `corrections -> activities` are `ON DELETE CASCADE`;
   `sessions.parse_run_id -> parse_runs` is `ON DELETE SET NULL`.
+- `corrections` written by one PATCH share one `created_at` and are written in `ParsedActivity`
+  field order (`ACTIVITY_FIELD_ORDER` in `backend/app/db/models.py`); that order is also the
+  tie-break when they are read back (relationship `order_by` and the API's `corrections` list).
 - Migrations: `backend/alembic/versions/0001_phase1_tables.py` (reversible); the ORM models in
-  `backend/app/db/models.py` are the reference and the migration is checked against them.
+  `backend/app/db/models.py` are the reference and `make test-db` asserts that Alembic's
+  autogenerate finds no drift between the migrated schema and the models.
 
 ### Deletion (Phase 1)
 `DELETE /api/v1/sessions/{id}` hard-deletes the session row, its `activities` and their

@@ -35,7 +35,10 @@ def build_engine(database_url: str) -> Engine:
         if _is_sqlite_memory(database_url):
             # One shared connection, otherwise every checkout would see a fresh empty database.
             kwargs["poolclass"] = StaticPool
-    engine = create_engine(database_url, **kwargs)
+    # `hide_parameters`: a failing statement's exception must never render its bound values
+    # (athlete text, emails, password hashes) into the traceback the server logs
+    # (docs/API.md "Logging"). Applies to every backend.
+    engine = create_engine(database_url, hide_parameters=True, **kwargs)
     if _is_sqlite(database_url):
 
         @event.listens_for(engine, "connect")

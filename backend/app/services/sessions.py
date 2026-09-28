@@ -14,7 +14,14 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api import errors
-from app.db.models import Activity, Athlete, Correction, ParseRun, TrainingSession
+from app.db.models import (
+    ACTIVITY_FIELD_ORDER,
+    Activity,
+    Athlete,
+    Correction,
+    ParseRun,
+    TrainingSession,
+)
 from app.schemas.common import Source, Sport, Surface
 from app.schemas.parsed_session import ParsedActivity
 from app.schemas.session import (
@@ -30,8 +37,9 @@ from app.services.auth import today_in_timezone, utcnow
 
 logger = logging.getLogger(__name__)
 
-ACTIVITY_FIELDS: tuple[str, ...] = tuple(ParsedActivity.model_fields)
-"""The `ParsedActivity` columns, in schema order (also the order corrections are written)."""
+_FIELD_RANK: dict[str, int] = {name: index for index, name in enumerate(ACTIVITY_FIELD_ORDER)}
+"""Position of each `ParsedActivity` field in `ACTIVITY_FIELD_ORDER` (the order corrections are
+written by one PATCH, and their tie-break on read)."""
 
 
 def _owned_session_query(athlete: Athlete, session_id: uuid.UUID) -> Select[TrainingSession]:
@@ -55,7 +63,7 @@ def _activity_row(parsed: ParsedActivity, position: int) -> Activity:
 
 
 def _activity_as_dict(activity: Activity) -> dict[str, Any]:
-    return {field: getattr(activity, field) for field in ACTIVITY_FIELDS}
+    return {field: getattr(activity, field) for field in ACTIVITY_FIELD_ORDER}
 
 
 def _validation_summary(exc: ValidationError) -> str:
@@ -160,7 +168,7 @@ def patch_activity(
     after_values = merged.model_dump(mode="json")
     timestamp = now if now is not None else utcnow()
     changed: list[str] = []
-    for field in ACTIVITY_FIELDS:
+    for field in ACTIVITY_FIELD_ORDER:
         if field not in changes or before_values[field] == after_values[field]:
             continue
         setattr(activity, field, after_values[field])
@@ -220,13 +228,20 @@ def to_summary(session: TrainingSession) -> SessionSummary:
 
 def to_detail(session: TrainingSession) -> SessionDetail:
     activities = sorted(session.activities, key=lambda a: a.position)
+    # Oldest first. Rows written by one PATCH share a `created_at`, so the field's position in
+    # `ACTIVITY_FIELD_ORDER` breaks the tie (the DB relationship orders the same way; sorting
+    # here keeps the API order independent of the backend). `sorted` is stable, so equal keys
+    # keep activity `position` order.
     corrections = sorted(
         (
             (activity.position, correction)
             for activity in activities
             for correction in activity.corrections
         ),
-        key=lambda item: item[1].created_at,
+        key=lambda item: (
+            item[1].created_at,
+            _FIELD_RANK.get(item[1].field, len(ACTIVITY_FIELD_ORDER)),
+        ),
     )
     return SessionDetail(
         id=session.id,
