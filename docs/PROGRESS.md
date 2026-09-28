@@ -59,6 +59,26 @@ The orchestrator updates this file at the end of every task and phase.
   submit), and deleting either scrubs the run for both. A parse run whose status is `failure` can
   also be referenced on save. Both are documented by tests in `tests/test_edge_sessions.py`;
   revisit when idempotent saves are designed.
+- Parse runs that never led to a saved session (abandoned drafts, failed parses, and the earlier
+  run of every clarification re-parse) keep `input_text`/`raw_output` until account deletion
+  (Phase 6, DB-level cascade). No retention window yet.
+- `parse_runs.raw_output` intentionally keeps model text the safety scrub removed, for
+  parser-quality review only. It is internal: never rendered to any user, coach or guardian, never
+  logged, exported, used for evals or training. Operator access only.
+- `name_raw` and `count_unit` are treated as the athlete's own words and are not passed through the
+  language checker (the model can author them; revisit with personal vocabulary in Phase 3).
+- Dictation uses the browser's Web Speech API; the browser vendor may process the audio. AthleteOS
+  receives only the text, and only when the athlete taps Parse.
+- The authoritative under-13 check is server-side; a rejected signup's fields are received
+  transiently (never stored or logged). Counsel review of the COPPA posture is pending (see
+  docs/SAFETY_AND_LANGUAGE.md).
+- Phase 1 has no pain/soreness feature: a pain mention in athlete text may be echoed verbatim in
+  `notes`; the "talk to a qualified professional" copy arrives with Phase 3 wellness features.
+- Signup `409 email_taken` reveals account existence; there is no rate limit on signup or parse
+  (LLM-cost abuse surface) yet.
+- `AthleteOut` returns `date_of_birth` to the athlete on auth responses although the UI does not
+  use it (data-minimisation candidate).
+- No account deletion or export until Phase 6; per-session delete is the only erasure path.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
