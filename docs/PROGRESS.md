@@ -55,6 +55,10 @@ The orchestrator updates this file at the end of every task and phase.
 ## Known limitations
 - All knowledge-base weights are unvalidated expert estimates (KB v0.1.0).
 - `load_kg` does not yet influence regional weights (no 1RM / bodyweight normalization).
+- `parse_run_id` is not single-use: the same run can be attached to two sessions (double
+  submit), and deleting either scrubs the run for both. A parse run whose status is `failure` can
+  also be referenced on save. Both are documented by tests in `tests/test_edge_sessions.py`;
+  revisit when idempotent saves are designed.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
