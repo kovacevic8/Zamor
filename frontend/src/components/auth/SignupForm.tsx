@@ -37,6 +37,8 @@ type SignupFormProps = {
 
 export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
   const [errors, setErrors] = useState<Partial<Record<SignupField, string>>>({});
+  // A whole-form problem found before any request (under 13): rendered like a server error.
+  const [formError, setFormError] = useState<SubmitError | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const timezoneRef = useRef<HTMLInputElement>(null);
 
@@ -55,10 +57,16 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
     const result = validateSignup(readFields(form, FIELDS));
     if (!result.ok) {
       setErrors(result.errors);
-      focusFirstInvalid(form, result.errors, FIELDS);
+      setFormError(result.formError);
+      // An under-13 date of birth is well-formed, so mark it for focus like a field error.
+      const focusErrors = result.formError
+        ? { ...result.errors, date_of_birth: result.errors.date_of_birth ?? result.formError.message }
+        : result.errors;
+      focusFirstInvalid(form, focusErrors, FIELDS);
       return;
     }
     setErrors({});
+    setFormError(undefined);
     setPending(true);
     try {
       await onSubmit(result.values);
@@ -73,6 +81,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
     if (errors[field]) {
       setErrors((current) => ({ ...current, [field]: undefined }));
     }
+    if (field === "date_of_birth" && formError) setFormError(undefined);
   }
 
   return (
@@ -180,7 +189,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         error={errors.units}
       />
 
-      <SubmitErrorMessage error={submitError} />
+      <SubmitErrorMessage error={formError ?? submitError} />
 
       <Button type="submit" loading={pending} fullWidth>
         Create account

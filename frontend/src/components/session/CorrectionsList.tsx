@@ -1,7 +1,11 @@
 import type { CorrectionOut } from "@/lib/api/types";
 import { formatCorrectionValue, formatDateTime } from "@/lib/format";
+import { activityFieldLabel } from "@/lib/labels";
 
-/** Append-only list of the athlete's corrections: field, before -> after, when. */
+/**
+ * Append-only list of the athlete's corrections: field, before -> after, when. The field is
+ * shown by its human label; the API field name stays available in the `title`.
+ */
 export function CorrectionsList({ corrections }: { corrections: readonly CorrectionOut[] }) {
   if (corrections.length === 0) {
     return <p className="text-sm text-muted">No corrections yet.</p>;
@@ -14,7 +18,9 @@ export function CorrectionsList({ corrections }: { corrections: readonly Correct
           className="rounded-lg border border-border bg-surface px-3 py-2 text-sm"
         >
           <span className="text-muted">Activity {String(correction.activity_position + 1)}</span>{" "}
-          <code className="font-mono">{correction.field}</code>{" "}
+          <span className="font-medium" title={correction.field} data-field={correction.field}>
+            {activityFieldLabel(correction.field)}
+          </span>{" "}
           <span>
             {formatCorrectionValue(correction.before)} -&gt; {formatCorrectionValue(correction.after)}
           </span>

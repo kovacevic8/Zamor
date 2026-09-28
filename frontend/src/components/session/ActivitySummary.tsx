@@ -28,7 +28,7 @@ export function activitySummaryRows(activity: ParsedActivity): Row[] {
     rows.push({ label: "Sets x reps", value: `${String(activity.sets)} x ${String(activity.reps ?? "?")}` });
   }
   if (activity.load_kg !== null && activity.load_kg !== undefined) {
-    rows.push({ label: "Weight", value: `${String(activity.load_kg)} kg` });
+    rows.push({ label: "Weight lifted", value: `${String(activity.load_kg)} kg` });
   }
   if (activity.count !== null && activity.count !== undefined) {
     rows.push({ label: "Count", value: `${String(activity.count)} ${activity.count_unit ?? ""}`.trim() });

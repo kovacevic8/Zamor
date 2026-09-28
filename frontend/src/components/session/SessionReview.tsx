@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button, ConfidenceBadge, ErrorMessage } from "@/components/ui";
+import { Button, ConfidenceBadge, ErrorMessage, SourceBadge } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import type { ParsedSession, SessionCreateRequest } from "@/lib/api/types";
 import {
@@ -24,6 +24,23 @@ import { SessionFields } from "./SessionFields";
 
 export const REVIEW_FIX_MESSAGE = "Some fields need a second look before saving.";
 export const SAVE_FAILED_MESSAGE = "Couldn't save the session. Please try again.";
+
+/**
+ * One activity of the draft with a client-side key that survives removals, so React keeps each
+ * card's internal state (e.g. the "More" disclosure) with the activity it belongs to.
+ */
+type DraftActivity = { key: string; form: ActivityForm };
+
+let draftKeyCounter = 0;
+
+function nextDraftKey(): string {
+  draftKeyCounter += 1;
+  return `draft-activity-${String(draftKeyCounter)}`;
+}
+
+function toDraftActivities(draft: ParsedSession): DraftActivity[] {
+  return draft.activities.map((activity) => ({ key: nextDraftKey(), form: activityToForm(activity) }));
+}
 
 type SessionReviewProps = {
   /** The parser's draft. Mount with `key={parseRunId}` so a new draft resets the edits. */
@@ -58,9 +75,7 @@ export function SessionReview({
 }: SessionReviewProps) {
   const [sessionForm, setSessionForm] = useState<SessionForm>(() => sessionToForm(draft));
   const [sessionErrors, setSessionErrors] = useState<SessionFormErrors>({});
-  const [activities, setActivities] = useState<ActivityForm[]>(() =>
-    draft.activities.map(activityToForm),
-  );
+  const [activities, setActivities] = useState<DraftActivity[]>(() => toDraftActivities(draft));
   const [activityErrors, setActivityErrors] = useState<ActivityFormErrors[]>([]);
   const [clarificationSkipped, setClarificationSkipped] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -76,7 +91,9 @@ export function SessionReview({
 
   function updateActivity(index: number, patch: Partial<ActivityForm>) {
     setActivities((current) =>
-      current.map((activity, i) => (i === index ? { ...activity, ...patch } : activity)),
+      current.map((activity, i) =>
+        i === index ? { ...activity, form: { ...activity.form, ...patch } } : activity,
+      ),
     );
   }
 
@@ -87,7 +104,7 @@ export function SessionReview({
 
   async function handleSave() {
     const nextSessionErrors = validateSessionForm(sessionForm);
-    const nextActivityErrors = activities.map(validateActivityForm);
+    const nextActivityErrors = activities.map((activity) => validateActivityForm(activity.form));
     setSessionErrors(nextSessionErrors);
     setActivityErrors(nextActivityErrors);
     if (hasErrors(nextSessionErrors) || nextActivityErrors.some(hasErrors)) {
@@ -98,7 +115,7 @@ export function SessionReview({
 
     const session = buildParsedSession(
       sessionForm,
-      activities.map(formToActivity),
+      activities.map((activity) => formToActivity(activity.form)),
       draft.overall_confidence,
     );
     setSaving(true);
@@ -127,6 +144,8 @@ export function SessionReview({
         <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
           <span>Overall parse:</span>
           <ConfidenceBadge value={draft.overall_confidence} />
+          {/* Every Phase 1 session is what the athlete reported (docs/API.md, POST /sessions). */}
+          <SourceBadge source="reported" />
         </p>
       </div>
 
@@ -158,13 +177,13 @@ export function SessionReview({
           Activities
         </h2>
         <ol className="flex flex-col gap-3">
-          {activities.map((activity, index) => (
+          {activities.map(({ key, form }, index) => (
             <ActivityCard
-              key={index}
+              key={key}
               index={index}
-              confidence={activity.confidence}
-              source={activity.source}
-              assumptions={activity.assumptions}
+              confidence={form.confidence}
+              source={form.source}
+              assumptions={form.assumptions}
               actions={
                 activities.length > 1 ? (
                   <Button variant="ghost" className="px-2 text-sm" onClick={() => removeActivity(index)}>
@@ -175,7 +194,7 @@ export function SessionReview({
             >
               <ActivityFields
                 idPrefix={`review-activity-${String(index)}`}
-                form={activity}
+                form={form}
                 errors={activityErrors[index] ?? {}}
                 onChange={(patch) => updateActivity(index, patch)}
               />

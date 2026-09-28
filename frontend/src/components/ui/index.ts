@@ -11,7 +11,6 @@ export { Input } from "./Input";
 export type { InputProps } from "./Input";
 export { Label } from "./Label";
 export { SourceBadge } from "./SourceBadge";
-export type { EstimateSource } from "./SourceBadge";
 export { Spinner } from "./Spinner";
 export { TextArea } from "./TextArea";
 export type { TextAreaProps } from "./TextArea";

@@ -40,9 +40,21 @@ export type LoginField = keyof LoginValues;
 export type SignupFormInput = Record<SignupField, string>;
 export type LoginFormInput = Record<LoginField, string>;
 
+/** Youngest age that may create an account (docs/SAFETY_AND_LANGUAGE.md, "Minors"). */
+export const MIN_SIGNUP_AGE = 13;
+
+/** Copy from docs/API.md for `signup_under_13`; shown regardless of the server's message. */
+export const UNDER_13_MESSAGE =
+  "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join.";
+
 export type ValidationResult<Values, Field extends string> =
   | { ok: true; values: Values }
-  | { ok: false; errors: Partial<Record<Field, string>> };
+  | {
+      ok: false;
+      errors: Partial<Record<Field, string>>;
+      /** A whole-form problem (e.g. under 13) rendered like a request error, without a request. */
+      formError?: SubmitError;
+    };
 
 const SPORTS = new Set<string>(SPORT_OPTIONS.map((option) => option.value));
 const UNITS = new Set<string>(UNITS_OPTIONS.map((option) => option.value));
@@ -89,6 +101,38 @@ export function validateDateOfBirth(raw: string, today: string = todayIso()): st
   return undefined;
 }
 
+type YearMonthDay = [year: number, month: number, day: number];
+
+function isoDateParts(value: string): YearMonthDay | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/**
+ * Whole years between two `YYYY-MM-DD` dates; a birthday counts from the day itself
+ * (the 13th birthday is 13). Null when either date cannot be read.
+ */
+export function ageOn(dateOfBirth: string, today: string): number | null {
+  const born = isoDateParts(dateOfBirth);
+  const now = isoDateParts(today);
+  if (!born || !now) return null;
+  const [birthYear, birthMonth, birthDay] = born;
+  const [year, month, day] = now;
+  const beforeBirthday = month < birthMonth || (month === birthMonth && day < birthDay);
+  return year - birthYear - (beforeBirthday ? 1 : 0);
+}
+
+/**
+ * Client-side pre-check of the server's under-13 rule, against the device date. Undefined
+ * when the athlete is old enough or the age cannot be told; the server remains authoritative.
+ */
+export function under13Error(dateOfBirth: string, today: string = todayIso()): SubmitError | undefined {
+  const age = ageOn(dateOfBirth, today);
+  if (age === null || age >= MIN_SIGNUP_AGE) return undefined;
+  return { code: "signup_under_13", message: UNDER_13_MESSAGE };
+}
+
 export function validateTimezone(raw: string): string | undefined {
   const tz = raw.trim();
   if (tz.length === 0) return "Enter your timezone, like Europe/Zagreb.";
@@ -127,6 +171,10 @@ export function validateSignup(
     errors.handedness = "Choose left, right, or leave it blank.";
   }
 
+  // Never send an under-13 child's email or password to the server: block here first.
+  const formError = dob ? undefined : under13Error(input.date_of_birth, today);
+
+  if (formError) return { ok: false, errors, formError };
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   return {

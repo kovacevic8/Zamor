@@ -7,7 +7,9 @@ import type {
   ActivityKind,
   Handedness,
   Intensity,
+  ParsedActivity,
   Side,
+  Source,
   Sport,
   Surface,
   Units,
@@ -71,6 +73,42 @@ export const SIDE_LABELS: Record<Side, string> = {
   right: "Right",
   both: "Both",
 };
+
+/** Where an estimate came from (backend/app/schemas/common.py). Shown next to every estimate. */
+export const SOURCE_LABELS: Record<Source, string> = {
+  reported: "Reported by you",
+  wearable: "From a wearable",
+  video: "From video",
+  ai_estimated: "Estimated by AI",
+};
+
+/**
+ * Human names for the fields of an activity, keyed by the API field name (corrections rows,
+ * form labels). Exhaustive over `ParsedActivity` so a new backend field fails `tsc` here.
+ * `load_kg` is the weight the athlete lifted, never "load" (AC1.11).
+ */
+export const ACTIVITY_FIELD_LABELS: Record<keyof ParsedActivity, string> = {
+  name_raw: "Activity name",
+  canonical_id: "Matched activity",
+  kind: "Type",
+  duration_min: "Duration (min)",
+  sets: "Sets",
+  reps: "Reps",
+  load_kg: "Weight lifted (kg)",
+  count: "Count",
+  count_unit: "Count unit",
+  intensity: "Intensity",
+  rpe: "RPE",
+  side: "Side",
+  confidence: "Confidence",
+  source: "Source",
+  assumptions: "Assumptions",
+};
+
+/** Label for a correction's `field` (a plain string in the API); unknown names are humanized. */
+export function activityFieldLabel(field: string): string {
+  return (ACTIVITY_FIELD_LABELS as Record<string, string | undefined>)[field] ?? humanize(field);
+}
 
 export function optionsFrom<Value extends string>(
   labels: Record<Value, string>,

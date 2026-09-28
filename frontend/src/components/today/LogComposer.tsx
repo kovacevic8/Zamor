@@ -3,11 +3,22 @@
 import { useRef, type FormEvent, type ReactNode } from "react";
 import { Button, Input, TextArea } from "@/components/ui";
 import { MicButton } from "./MicButton";
+import { useDictationSupported } from "./useSpeechRecognition";
 
 export const LOG_LABEL = "What did you do today?";
 export const LOG_PLACEHOLDER =
   "e.g. 90 min on clay, side to side drills, then 3x8 squats at 60 kg";
 export const LOG_MAX_CHARS = 4000;
+
+/**
+ * Shown whenever the mic is available. Dictation runs through the browser's Web Speech API,
+ * and Chrome, Edge and Safari send the audio to the browser vendor's speech service; the
+ * athlete should know that before tapping the mic. AthleteOS itself only ever receives text.
+ */
+export const DICTATION_PRIVACY_HINT =
+  "Dictation uses your browser's speech recognition, so your browser may send audio to its speech provider to turn it into text. Only the text in this box is sent to AthleteOS, and only when you tap Parse or answer a follow-up question.";
+
+const DICTATION_HINT_ID = "log-dictation-hint";
 
 /** Appends a dictation transcript to what was in the box when the mic was started. */
 export function joinDictation(base: string, transcript: string): string {
@@ -38,6 +49,7 @@ export function LogComposer({
   onParse,
 }: LogComposerProps) {
   const dictationBase = useRef("");
+  const dictationSupported = useDictationSupported();
   const canParse = text.trim().length > 0 && !parsing;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -73,12 +85,18 @@ export function LogComposer({
         />
         <MicButton
           className="pb-0.5"
+          aria-describedby={dictationSupported ? DICTATION_HINT_ID : undefined}
           onStart={() => {
             dictationBase.current = text;
           }}
           onTranscript={(transcript) => onTextChange(joinDictation(dictationBase.current, transcript))}
         />
       </div>
+      {dictationSupported ? (
+        <p id={DICTATION_HINT_ID} className="text-xs text-muted">
+          {DICTATION_PRIVACY_HINT}
+        </p>
+      ) : null}
       {error}
       <Button type="submit" fullWidth loading={parsing} disabled={!canParse}>
         Parse

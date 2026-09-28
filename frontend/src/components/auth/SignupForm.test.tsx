@@ -3,6 +3,19 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SignupForm } from "./SignupForm";
 import { UNDER_13_MESSAGE } from "./SubmitErrorMessage";
+import { todayIso } from "./validation";
+
+/** `YYYY-MM-DD` exactly `years` years before today on the device (same month and day). */
+function yearsAgo(years: number): string {
+  const [year, month, day] = todayIso().split("-");
+  return `${String(Number(year) - years)}-${String(month)}-${String(day)}`;
+}
+
+async function fillAdultFields(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText("Name"), "Ana");
+  await user.type(screen.getByLabelText("Email"), "ana@example.com");
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+}
 
 describe("SignupForm", () => {
   it("shows validation messages and does not submit when required fields are empty", async () => {
@@ -77,6 +90,49 @@ describe("SignupForm", () => {
     await user.click(screen.getByRole("button", { name: "Create account" }));
 
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ handedness: null }));
+  });
+
+  it("blocks an under-13 date of birth on the device before anything is sent", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<SignupForm onSubmit={onSubmit} />);
+
+    await fillAdultFields(user);
+    fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: yearsAgo(12) } });
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Not quite yet");
+    expect(alert).toHaveTextContent(UNDER_13_MESSAGE);
+    expect(screen.getByLabelText("Date of birth")).toHaveFocus();
+
+    // Changing the date clears the block; the 13th birthday itself counts as 13.
+    fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: yearsAgo(13) } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ date_of_birth: yearsAgo(13) }));
+  });
+
+  it("submits when the athlete turned 13 today", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<SignupForm onSubmit={onSubmit} />);
+
+    await fillAdultFields(user);
+    fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: yearsAgo(13) } });
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(UNDER_13_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("keeps the hint that AthleteOS is for athletes aged 13 and up", () => {
+    render(<SignupForm onSubmit={vi.fn()} />);
+    expect(screen.getByLabelText("Date of birth")).toHaveAccessibleDescription(
+      "AthleteOS is for athletes aged 13 and up.",
+    );
   });
 
   it("shows the under-13 message when the server rejects the signup", () => {

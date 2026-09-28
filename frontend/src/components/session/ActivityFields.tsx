@@ -167,7 +167,7 @@ export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFie
           <Input
             id={id("load_kg")}
             name="load_kg"
-            label="Weight (kg)"
+            label="Weight lifted (kg)"
             type="number"
             inputMode="decimal"
             min={LIMITS.load_kg.min}

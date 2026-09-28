@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { ErrorMessage } from "@/components/ui";
-import type { SubmitError } from "./validation";
+import { UNDER_13_MESSAGE, type SubmitError } from "./validation";
 
-/** Copy from docs/API.md for `signup_under_13`; shown regardless of the server's message. */
-export const UNDER_13_MESSAGE =
-  "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join.";
+// The under-13 copy lives in validation.ts so the client-side pre-check shows the same text.
+export { UNDER_13_MESSAGE };
 
 /** "try again in about 2 minutes" / "about 45 seconds"; nothing when the wait is unknown. */
 export function retryHint(retryAfter: number | undefined): string | null {

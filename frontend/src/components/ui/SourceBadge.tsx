@@ -1,20 +1,14 @@
+import type { Source } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
-
-/** Values of `Source` in backend/app/schemas/common.py. Shown next to every estimate. */
-export type EstimateSource = "reported" | "wearable" | "video" | "ai_estimated";
-
-const SOURCE_LABELS: Record<EstimateSource, string> = {
-  reported: "Reported by you",
-  wearable: "From a wearable",
-  video: "From video",
-  ai_estimated: "Estimated by AI",
-};
+import { SOURCE_LABELS } from "@/lib/labels";
 
 type SourceBadgeProps = {
-  source: EstimateSource;
+  /** The generated `Source` enum: a new backend member fails `tsc` in `SOURCE_LABELS`. */
+  source: Source;
   className?: string;
 };
 
+/** Where an estimate came from. Shown next to every confidence badge. */
 export function SourceBadge({ source, className }: SourceBadgeProps) {
   return (
     <span

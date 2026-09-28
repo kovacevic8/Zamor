@@ -11,7 +11,9 @@ import { defineConfig } from "@playwright/test";
 const BACKEND_COMMAND = [
   "cd ../backend",
   "rm -f e2e.db",
-  "DATABASE_URL=sqlite+pysqlite:///./e2e.db DB_AUTO_CREATE=true LLM_PROVIDER=stub COOKIE_SECURE=false uv run uvicorn app.main:app --port 8000",
+  // LOGIN_RATE_LIMIT_ATTEMPTS: parallel specs share one login bucket per IP.
+  // TRUSTED_PROXY_IPS: the Next dev server proxies /api/*; unknown settings are ignored.
+  "DATABASE_URL=sqlite+pysqlite:///./e2e.db DB_AUTO_CREATE=true LLM_PROVIDER=stub COOKIE_SECURE=false LOGIN_RATE_LIMIT_ATTEMPTS=1000 TRUSTED_PROXY_IPS=127.0.0.1,::1 uv run uvicorn app.main:app --port 8000",
 ].join(" && ");
 
 export default defineConfig({

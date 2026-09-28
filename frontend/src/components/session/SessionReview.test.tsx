@@ -76,9 +76,49 @@ describe("SessionReview", () => {
     for (const option of ["Hitting", "Fitness", "Mixed"]) {
       expect(within(answers).getByRole("button", { name: option })).toHaveAttribute("aria-pressed", "false");
     }
-    expect(screen.getByText("Overall parse:")).toBeInTheDocument();
+    // The session as a whole shows confidence and source, like the detail screen does.
+    const overall = screen.getByText("Overall parse:").parentElement!;
+    expect(within(overall).getByText("Low confidence")).toBeInTheDocument();
+    expect(within(overall).getByText("Reported by you")).toBeInTheDocument();
     // One activity: no "Remove activity" so the draft always keeps at least one.
     expect(screen.queryByRole("button", { name: "Remove activity" })).not.toBeInTheDocument();
+  });
+
+  it("removing the first of three activities keeps the other cards, in order, with their own state", async () => {
+    const user = userEvent.setup();
+    const base = stubDraft.activities[0]!;
+    const draft: ParsedSession = {
+      ...stubDraft,
+      clarification: null,
+      activities: [
+        { ...base, name_raw: "Rallying" },
+        { ...base, name_raw: "Squats", kind: "strength", duration_min: null, sets: 3, reps: 8, load_kg: 60 },
+        { ...base, name_raw: "Serves", count: 50, count_unit: "serves" },
+      ],
+    };
+    const { onSave } = renderReview({ draft });
+
+    // Cards are the list items named "Activity N"; assumption bullets are list items too.
+    const cards = () => screen.getAllByRole("listitem", { name: /^Activity \d+$/ });
+    const names = () => cards().map((card) => within(card).getByLabelText("Activity name"));
+    expect(names().map((input) => (input as HTMLInputElement).value)).toEqual(["Rallying", "Squats", "Serves"]);
+    const detailsOpen = () => cards().map((card) => card.querySelector("details")!.hasAttribute("open"));
+    // "More" opens itself for the strength and count cards only.
+    expect(detailsOpen()).toEqual([false, true, true]);
+
+    const first = screen.getByRole("listitem", { name: "Activity 1" });
+    await user.click(within(first).getByRole("button", { name: "Remove activity" }));
+
+    expect(cards()).toHaveLength(2);
+    expect(names().map((input) => (input as HTMLInputElement).value)).toEqual(["Squats", "Serves"]);
+    // With stable keys the cards keep their own disclosure state instead of inheriting it by index.
+    expect(detailsOpen()).toEqual([true, true]);
+    const newFirst = screen.getByRole("listitem", { name: "Activity 1" });
+    expect(within(newFirst).getByLabelText("Activity name")).toHaveValue("Squats");
+    expect(within(newFirst).getByLabelText(/^Weight lifted \(kg\)/)).toHaveValue(60);
+
+    await user.click(screen.getByRole("button", { name: "Save session" }));
+    expect(onSave.mock.calls[0]![0].session.activities.map((a) => a.name_raw)).toEqual(["Squats", "Serves"]);
   });
 
   it("passes edited fields to onSave with the parsed text and parse run id", async () => {

@@ -7,10 +7,17 @@ type MicButtonProps = {
   onStart?: () => void;
   onTranscript: (transcript: string) => void;
   className?: string;
+  /** Id of the element that explains where dictated audio goes (the privacy hint). */
+  "aria-describedby"?: string;
 };
 
 /** Dictation toggle. Renders nothing when the browser has no Web Speech API. */
-export function MicButton({ onStart, onTranscript, className }: MicButtonProps) {
+export function MicButton({
+  onStart,
+  onTranscript,
+  className,
+  "aria-describedby": describedBy,
+}: MicButtonProps) {
   const { supported, listening, toggle } = useSpeechRecognition({ onStart, onTranscript });
   if (!supported) return null;
 
@@ -21,6 +28,7 @@ export function MicButton({ onStart, onTranscript, className }: MicButtonProps) 
         onClick={toggle}
         aria-pressed={listening}
         aria-label={listening ? "Stop dictation" : "Start dictation"}
+        aria-describedby={describedBy}
         className={cn(
           "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors",
           listening

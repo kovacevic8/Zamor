@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpeechRecognitionEventLike, SpeechRecognitionLike } from "@/lib/speech";
-import { LogComposer, joinDictation } from "./LogComposer";
+import { DICTATION_PRIVACY_HINT, LogComposer, joinDictation } from "./LogComposer";
 
 /** A controllable stand-in for the browser's SpeechRecognition. */
 class FakeRecognition implements SpeechRecognitionLike {
@@ -71,10 +71,26 @@ describe("LogComposer dictation", () => {
     FakeRecognition.instances = [];
   });
 
-  it("hides the mic button when the browser has no Web Speech API", () => {
+  it("hides the mic button and the dictation privacy hint when the browser has no Web Speech API", () => {
     render(<Harness />);
     expect(screen.queryByRole("button", { name: /dictation/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(DICTATION_PRIVACY_HINT)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Parse" })).toBeDisabled();
+  });
+
+  it("shows the dictation privacy hint whenever the mic is shown and links it to the mic button", () => {
+    vi.stubGlobal("SpeechRecognition", FakeRecognition);
+    render(<Harness />);
+
+    const hint = screen.getByText(DICTATION_PRIVACY_HINT);
+    expect(hint).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start dictation" })).toHaveAccessibleDescription(
+      DICTATION_PRIVACY_HINT,
+    );
+    // Plain wording: the hint explains where audio goes without alarm or medical framing.
+    expect(hint.textContent).toMatch(/browser may send audio to its speech provider/);
+    expect(hint.textContent).toMatch(/Only the text in this box is sent to AthleteOS/);
+    expect(hint.textContent).not.toMatch(/risk|injur|load/i);
   });
 
   it("shows the mic when SpeechRecognition exists and appends interim then final results", async () => {

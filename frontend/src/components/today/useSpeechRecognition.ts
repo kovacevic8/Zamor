@@ -19,11 +19,16 @@ const isSupportedOnClient = () => getSpeechRecognitionCtor() !== null;
 const isSupportedOnServer = () => false;
 
 /**
- * Browser dictation through the Web Speech API. `supported` is false on the server and during
- * hydration (so both renders match) and stays false when the browser has no implementation.
+ * Whether this browser can dictate. False on the server and during hydration (so both renders
+ * match) and stays false when the browser has no Web Speech API implementation.
  */
+export function useDictationSupported(): boolean {
+  return useSyncExternalStore(noSubscription, isSupportedOnClient, isSupportedOnServer);
+}
+
+/** Browser dictation through the Web Speech API. See `useDictationSupported` for `supported`. */
 export function useSpeechRecognition({ onStart, onTranscript }: Options) {
-  const supported = useSyncExternalStore(noSubscription, isSupportedOnClient, isSupportedOnServer);
+  const supported = useDictationSupported();
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const handlersRef = useRef({ onStart, onTranscript });

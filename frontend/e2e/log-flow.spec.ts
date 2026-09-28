@@ -86,7 +86,8 @@ test("log, review, correct, save, and see the session in history", async ({ page
     page.getByRole("status").filter({ hasText: "Changes saved. 1 correction recorded." }),
   ).toBeVisible();
   const corrections = page.getByRole("list", { name: "Corrections" });
-  await expect(corrections).toContainText("duration_min 45 -> 50");
+  await expect(corrections).toContainText("Duration (min) 45 -> 50");
+  await expect(corrections.locator("[title='duration_min']")).toHaveText("Duration (min)");
   await expect(page.getByRole("listitem").filter({ hasText: "Rallying" }).getByText("50 min")).toBeVisible();
   await checkScreen(page);
 });
@@ -109,6 +110,10 @@ test("a clarification answer re-parses and the draft stays saveable", async ({ p
   await expect(hitting).toHaveAttribute("aria-pressed", "true");
   // The re-parsed draft carries the clarification line in the athlete's text.
   await expect(page.getByLabel("Activity name")).toHaveValue(/Clarification - What was this mostly\? Hitting/);
+  await expect(page.getByRole("heading", { level: 1, name: "Review your session" })).toBeVisible();
+  await expect(page.getByText("Reported by you").first()).toBeVisible();
+  // The re-parsed review is a screen too: it must fit 375px and stay free of banned wording.
+  await checkScreen(page);
 
   await page.getByRole("button", { name: "Back to text" }).click();
   await expect(page.getByLabel("What did you do today?")).toHaveValue(

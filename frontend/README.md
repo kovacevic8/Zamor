@@ -37,8 +37,12 @@ every run begins with an empty database, and `npm run dev`. If a server is alrea
 its port it is reused (`reuseExistingServer`, off in CI), so you can keep your own dev servers
 running. Specs: `e2e/smoke.spec.ts` (shell, nav, 44px targets), `e2e/auth.spec.ts` (gating,
 wrong password, log out), `e2e/log-flow.spec.ts` (AC1.10: log -> review -> correct -> save ->
-history -> correct again -> corrections list). Every screen is checked for horizontal overflow
-at 375px and for banned wording (AC1.11 / safety: no "AU", "load", "risk", "injur").
+history -> correct again -> corrections list; clarification re-parse), `e2e/parse-errors.spec.ts`
+(`POST /sessions/parse` mocked with `page.route`: 503 `parser_unavailable` and a `failure`
+body; the text stays, the raw model output never renders). Every screen is checked for
+horizontal overflow at 375px and for banned wording (AC1.11 / safety: no "AU", "load", "risk",
+"injur"). The backend is started with `LOGIN_RATE_LIMIT_ATTEMPTS=1000` (parallel specs share
+one login bucket) and `TRUSTED_PROXY_IPS=127.0.0.1,::1`.
 
 Backend connection: the browser only ever calls this origin. `next.config.ts` rewrites
 `/api/:path*` to `${API_URL}/api/:path*` (default `http://localhost:8000`), so the httpOnly
@@ -106,6 +110,8 @@ once); `(auth)/layout.tsx` is the minimal shell without navigation. `/` redirect
   `EmptyState`.
 - `src/components/auth/` — `SignupForm`, `LoginForm` (validation + `onSubmit(values)` +
   `submitError`), `LoginScreen`/`SignupScreen` (own the request and the `?next=` redirect).
+  `validateSignup` pre-checks the age against the device date: under 13 -> the `signup_under_13`
+  copy is shown and nothing is sent (the server's check stays authoritative).
 - `src/components/layout/` — `AppHeader`, `BottomNav`, `AthleteProvider`.
 - `src/components/today/` — `TodayScreen` (compose <-> review on one route), `LogComposer`
   (textarea, date, Parse), `MicButton` + `useSpeechRecognition` (Web Speech API), `RecentSessions`.
@@ -124,11 +130,15 @@ once); `(auth)/layout.tsx` is the minimal shell without navigation. `/` redirect
 
 ## Screen specs (Phase 1)
 **Today** — h1 "What did you do today?", large textarea (label hidden, 16px text, 5 rows), mic
-button (Web Speech API when available; hidden otherwise; interim results appended live), date
-(defaults to today, sent as `session_date`), "Parse" button, recent sessions below.
+button (Web Speech API when available; hidden otherwise; interim results appended live) with a
+one-line privacy hint whenever the mic is shown (the browser may send audio to its speech
+provider; only the text in the box reaches AthleteOS, and only on Parse), date (defaults to
+today, sent as `session_date`), "Parse" button, recent sessions below.
 Keyboard-friendly. A successful parse switches the same route to Session Review; "Back to text"
 returns with the text intact. `parser_unavailable` shows the server's message; a `failure`
-parse shows "we couldn't structure that" and keeps the text.
+parse shows "we couldn't structure that" and keeps the text. Only `parser_unavailable` and
+`validation_error` messages are shown verbatim; every other error (including runtime errors)
+becomes the generic retry copy.
 **Session Review** — clarification question (if any) as tappable options at the top: tapping one
 appends `Clarification - <question> <answer>` to the text and re-parses (the new draft replaces
 the old; the choice stays selected meanwhile); "Skip for now" hides it; the draft is saveable
@@ -137,14 +147,19 @@ notes). One card per activity: name_raw, mapped activity ("Matched to Tennis sid
 with "Not this? Remove match", or "Not recognized"), type, duration, RPE, intensity chips
 ("Very easy / Easy / Moderate / Hard / All out"), a "More" disclosure for sets, reps, weight,
 count, side; confidence badge (High ≥ 0.8, Medium ≥ 0.5, Low) + source badge; assumptions as a
-small list; "Remove activity" (never below one). "Save session" posts `SessionCreateRequest`
+small list; "Remove activity" (never below one; cards are keyed by a client-side id so the
+remaining cards keep their own state); overall confidence + source badge ("Reported by you") at
+the top. A clarification answer that would push the text past 4000 characters is not appended:
+a short message says so and the draft stays saveable. "Save session" posts `SessionCreateRequest`
 (edited draft + the exact text that was parsed + `parse_run_id`) and opens the session.
 **History** — reverse-chronological list with date, sport, duration ("45 min" / "duration not
 set"), activity count; "Show more" pages by offset until `total`. Empty state links to /today.
 **Session detail** — read-only header, "What you wrote" disclosure, activity cards with an
 "Edit" toggle revealing the same fields as review; "Save changes" sends one
 `PATCH /sessions/{id}/activities/{position}` per edited activity with only the changed fields
-(explicit null when cleared), then re-fetches; "Corrections" lists field, before -> after, time;
+(explicit null when cleared), then re-fetches; "Corrections" lists field (human label from `ACTIVITY_FIELD_LABELS` in
+`src/lib/labels.ts`, e.g. "Duration (min)", "Weight lifted (kg)"; the API name is in the `title`),
+before -> after, time;
 "Delete session" asks for confirmation, then `DELETE` and back to History. 404 -> not-found
 state with a link to History.
 
