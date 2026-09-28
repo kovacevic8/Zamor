@@ -56,17 +56,28 @@ class Settings(BaseSettings):
     @field_validator("trusted_proxy_ips", mode="before")
     @classmethod
     def _parse_trusted_proxy_ips(cls, value: object) -> object:
-        """Accept a comma-separated string or a JSON list; strip whitespace, drop empties."""
+        """Accept a comma-separated string or a JSON list; strip whitespace, drop empties.
+
+        A string that is valid JSON but not a list (`"10.0.0.1"`, `{"proxy": ...}`, `42`) is
+        rejected rather than silently treated as one address. Addresses themselves never parse as
+        JSON (`127.0.0.1` and `::1` are not JSON), so they take the comma-separated path.
+        """
         if value is None:
             return []
         if isinstance(value, str):
             text = value.strip()
             if not text:
                 return []
-            if text.startswith("["):
+            try:
                 value = json.loads(text)
-            else:
+            except json.JSONDecodeError:
+                if text.startswith("["):
+                    raise  # meant as a JSON list but malformed: fail loudly, as before
                 return [part.strip() for part in text.split(",") if part.strip()]
+            if not isinstance(value, list):
+                raise ValueError(
+                    "TRUSTED_PROXY_IPS must be a comma-separated string or a JSON list"
+                )
         if isinstance(value, list | tuple | set | frozenset):
             return [str(item).strip() for item in value if str(item).strip()]
         return value

@@ -8,7 +8,9 @@ failures would lock everyone out. The TestClient's peer host is "testclient"; li
 Clocks are frozen; no test depends on the wall clock.
 """
 
+import logging
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -18,6 +20,7 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_client_ip, get_settings_dep
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import SlidingWindowRateLimiter
+from app.main import create_app
 from tests.conftest import DEFAULT_PASSWORD, make_client, signup
 
 LOGIN = "/api/v1/auth/login"
@@ -83,8 +86,71 @@ def test_trusted_proxy_without_a_usable_header_is_unknown() -> None:
     assert get_client_ip(_request("127.0.0.1", " , "), settings) is None
 
 
+@pytest.mark.parametrize(
+    "forwarded",
+    [
+        ("garbage",),
+        ("1.1.1.1, not-an-ip",),  # only the rightmost entry counts, and it is not an IP
+        ("10.0.0.1:8080",),  # host:port is not an address either
+        ("[::1]",),
+        ("1.1.1.1", "not-an-ip"),  # last header line, last entry
+    ],
+)
+def test_trusted_proxy_with_a_non_ip_forwarded_entry_is_unknown(
+    forwarded: tuple[str, ...],
+) -> None:
+    """A forwarded entry that is not a valid IP address never becomes a bucket key: the result
+    is None and the login service applies the per-email bucket alone."""
+    settings = _settings(trusted_proxy_ips=["127.0.0.1"])
+    assert get_client_ip(_request("127.0.0.1", *forwarded), settings) is None
+
+
 def test_missing_peer_is_unknown() -> None:
     assert get_client_ip(_request(None, "10.0.0.1"), _settings(trusted_proxy_ips=[])) is None
+
+
+# --- get_client_ip: canonical addresses (dual-stack binds, IPv4-mapped IPv6) -------------------
+
+
+def test_ipv4_mapped_peer_matches_an_ipv4_trusted_proxy() -> None:
+    """A dual-stack `::` bind reports an IPv4 peer as `::ffff:a.b.c.d`; `TRUSTED_PROXY_IPS=
+    127.0.0.1` still matches it, so the header is honoured."""
+    settings = _settings(trusted_proxy_ips=["127.0.0.1"])
+    assert get_client_ip(_request("::ffff:127.0.0.1", "10.0.0.1"), settings) == "10.0.0.1"
+
+
+def test_ipv4_mapped_trusted_entry_matches_an_ipv4_peer() -> None:
+    settings = _settings(trusted_proxy_ips=["::ffff:127.0.0.1"])
+    assert get_client_ip(_request("127.0.0.1", "10.0.0.1"), settings) == "10.0.0.1"
+
+
+@pytest.mark.parametrize(
+    ("forwarded", "expected"),
+    [
+        ("::ffff:9.9.9.9", "9.9.9.9"),
+        ("2001:0DB8:0000:0000:0000:0000:0000:0001", "2001:db8::1"),  # one form per address
+        ("::FFFF:203.0.113.9", "203.0.113.9"),
+    ],
+)
+def test_forwarded_entry_is_returned_in_canonical_form(forwarded: str, expected: str) -> None:
+    """One client, one bucket: every spelling of an address maps to the same key."""
+    settings = _settings(trusted_proxy_ips=["127.0.0.1"])
+    assert get_client_ip(_request("127.0.0.1", forwarded), settings) == expected
+
+
+def test_untrusted_peer_is_returned_in_canonical_form() -> None:
+    settings = _settings(trusted_proxy_ips=["127.0.0.1"])
+    assert get_client_ip(_request("::ffff:203.0.113.9", "10.0.0.1"), settings) == "203.0.113.9"
+    assert get_client_ip(_request("203.0.113.9", "10.0.0.1"), settings) == "203.0.113.9"
+    assert get_client_ip(_request("2001:DB8::1"), settings) == "2001:db8::1"
+
+
+def test_non_ip_peer_is_returned_unchanged_and_can_still_be_trusted() -> None:
+    """The TestClient's peer host is "testclient": not an address, but still the bucket key
+    when untrusted and still matchable in `trusted_proxy_ips`."""
+    assert get_client_ip(_request(PROXY, "10.0.0.1"), _settings(trusted_proxy_ips=[])) == PROXY
+    trusted = _settings(trusted_proxy_ips=[PROXY])
+    assert get_client_ip(_request(PROXY, "10.0.0.1"), trusted) == "10.0.0.1"
 
 
 # --- settings parsing ---------------------------------------------------------------------------
@@ -127,9 +193,15 @@ def limited_app(fastapi_app: FastAPI) -> Iterator[tuple[FastAPI, SlidingWindowRa
     yield fastapi_app, limiter
 
 
-def _trust(app: FastAPI, *proxies: str) -> None:
-    """Serve settings whose `trusted_proxy_ips` is exactly `proxies` (whatever the env says)."""
+@contextmanager
+def _trusting(app: FastAPI, *proxies: str) -> Iterator[None]:
+    """Serve settings whose `trusted_proxy_ips` is exactly `proxies` (whatever the environment
+    says) inside the block, and remove the override on the way out."""
     app.dependency_overrides[get_settings_dep] = lambda: _settings(trusted_proxy_ips=list(proxies))
+    try:
+        yield
+    finally:
+        del app.dependency_overrides[get_settings_dep]
 
 
 def _login(
@@ -143,8 +215,7 @@ def test_forwarded_addresses_get_independent_buckets_behind_a_trusted_proxy(
     limited_app: tuple[FastAPI, SlidingWindowRateLimiter],
 ) -> None:
     app, limiter = limited_app
-    _trust(app, PROXY)
-    with make_client(app) as client:
+    with _trusting(app, PROXY), make_client(app) as client:
         for i in range(3):
             res = _login(client, f"guess{i}@example.com", forwarded="10.0.0.1")
             assert res.status_code == 401
@@ -155,6 +226,7 @@ def test_forwarded_addresses_get_independent_buckets_behind_a_trusted_proxy(
         # ...while another client behind the same proxy is not.
         ok = _login(client, "ana@example.com", DEFAULT_PASSWORD, forwarded="10.0.0.2")
         assert ok.status_code == 200
+    assert get_settings_dep not in app.dependency_overrides
     assert limiter.check("ip:10.0.0.1") is not None
     assert limiter.check("ip:10.0.0.2") is None
     assert limiter.check(f"ip:{PROXY}") is None  # the proxy's own address is never a bucket
@@ -164,8 +236,7 @@ def test_rightmost_forwarded_entry_is_the_bucket_behind_a_trusted_proxy(
     limited_app: tuple[FastAPI, SlidingWindowRateLimiter],
 ) -> None:
     app, limiter = limited_app
-    _trust(app, PROXY)
-    with make_client(app) as client:
+    with _trusting(app, PROXY), make_client(app) as client:
         for i in range(3):
             res = _login(client, f"guess{i}@example.com", forwarded="1.1.1.1, 2.2.2.2")
             assert res.status_code == 401
@@ -183,8 +254,7 @@ def test_header_is_ignored_when_the_peer_is_not_a_trusted_proxy(
 ) -> None:
     """No trusted proxies: the peer host is the bucket and `X-Forwarded-For` cannot split it."""
     app, limiter = limited_app
-    _trust(app)  # explicitly none, whatever the environment says
-    with make_client(app) as client:
+    with _trusting(app), make_client(app) as client:  # explicitly none, whatever the env says
         for i in range(3):
             res = _login(client, f"guess{i}@example.com", forwarded=f"10.0.0.{i}")
             assert res.status_code == 401
@@ -203,8 +273,7 @@ def test_trusted_proxy_without_the_header_applies_only_the_email_bucket(
     do not lock out an unrelated 12th email, while the per-email limit still applies."""
     limiter = SlidingWindowRateLimiter(max_attempts=10, window_seconds=60, clock=lambda: 1_000.0)
     fastapi_app.state.login_rate_limiter = limiter
-    _trust(fastapi_app, PROXY)
-    with make_client(fastapi_app) as client:
+    with _trusting(fastapi_app, PROXY), make_client(fastapi_app) as client:
         assert signup(client).status_code == 201
         client.post(LOGOUT)
         for i in range(11):
@@ -218,3 +287,74 @@ def test_trusted_proxy_without_the_header_applies_only_the_email_bucket(
         assert blocked.headers["retry-after"].isdigit()
     for key in (f"ip:{PROXY}", "ip:None", "ip:unknown", "ip:"):
         assert limiter.check(key) is None
+
+
+def test_non_ip_forwarded_entry_applies_only_the_email_bucket_behind_a_trusted_proxy(
+    limited_app: tuple[FastAPI, SlidingWindowRateLimiter],
+) -> None:
+    """Garbage in the header from a trusted proxy is not a bucket anyone shares."""
+    app, limiter = limited_app
+    with _trusting(app, PROXY), make_client(app) as client:
+        for i in range(3):
+            res = _login(client, f"guess{i}@example.com", forwarded="not-an-ip")
+            assert res.status_code == 401
+        ok = _login(client, "ana@example.com", DEFAULT_PASSWORD, forwarded="not-an-ip")
+        assert ok.status_code == 200
+    for key in ("ip:not-an-ip", "ip:None", f"ip:{PROXY}"):
+        assert limiter.check(key) is None
+
+
+# --- startup warning: production without trusted proxies ---------------------------------------
+
+PROXY_WARNING = (
+    "login IP rate limit keys on the peer address; behind a reverse proxy this is one shared "
+    "bucket. Set TRUSTED_PROXY_IPS."
+)
+
+
+def _startup_proxy_warnings(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, **env: str
+) -> list[logging.LogRecord]:
+    """Build the app from `env` (on top of the test environment) and run its lifespan once via a
+    `TestClient` context, then return the proxy warnings it logged. `DB_AUTO_CREATE=false` keeps
+    the lifespan away from the database; the settings cache is cleared again on the way out so
+    the next test reads the restored environment."""
+    monkeypatch.setenv("DB_AUTO_CREATE", "false")
+    monkeypatch.setenv("JWT_SECRET", "a-real-secret-set-by-ops-0123456789")
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+    try:
+        with caplog.at_level(logging.WARNING), make_client(create_app()):
+            pass
+    finally:
+        get_settings.cache_clear()
+    return [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING and PROXY_WARNING in record.getMessage()
+    ]
+
+
+def test_production_without_trusted_proxies_warns_once_at_startup(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    hits = _startup_proxy_warnings(monkeypatch, caplog, APP_ENV="production", TRUSTED_PROXY_IPS="")
+    assert len(hits) == 1
+    assert hits[0].name == "app.main"
+
+
+@pytest.mark.parametrize(
+    ("app_env", "trusted"),
+    [
+        ("development", ""),
+        ("test", ""),
+        ("production", "127.0.0.1"),
+        ("production", '["::1"]'),
+    ],
+)
+def test_no_startup_warning_outside_production_or_with_trusted_proxies(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, app_env: str, trusted: str
+) -> None:
+    hits = _startup_proxy_warnings(monkeypatch, caplog, APP_ENV=app_env, TRUSTED_PROXY_IPS=trusted)
+    assert hits == []

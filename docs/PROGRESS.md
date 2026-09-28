@@ -97,6 +97,11 @@ The orchestrator updates this file at the end of every task and phase.
   not append `X-Forwarded-For`, and with the dev `TRUSTED_PROXY_IPS` setting the header is
   spoofable. Locally the per-email limit is the effective protection; production needs an
   appending reverse proxy in front of Next.js (see the decision above).
+- 422 `validation_error` messages are shown verbatim on the Today screen (Pydantic wording; they
+  may quote a non-secret input fragment for malformed ids or emails, never a password or the
+  athlete's text).
+- The client-side under-13 pre-check uses the device date; the server check in the athlete's
+  timezone remains authoritative.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
@@ -150,8 +155,8 @@ Confirmed decisions are recorded under "Decisions" above.
 ### Phase 1 — acceptance evidence (2026-09-28)
 Commands: `make check` (ruff, mypy strict, pytest, frontend lint/typecheck/vitest/build),
 `make test-db` (Postgres), `make e2e` (Playwright, starts backend with SQLite + stub parser).
-Counts at review time: backend 602 passed + 1 Postgres-marked (passes under `make test-db`),
-frontend 71 unit tests, 10 Playwright tests.
+Counts at phase end: backend 689 passed + 1 Postgres-marked (passes under `make test-db`),
+frontend 94 unit tests, 12 Playwright tests.
 
 | AC | How it is met |
 |---|---|
@@ -164,7 +169,7 @@ frontend 71 unit tests, 10 Playwright tests.
 | AC1.7 | `tests/test_parser_service.py::test_user_message_wraps_text_and_system_prompt_says_ignore`, `test_prompt_injection_gold_case_yields_safe_notes` (safety checker), `test_closing_tag_inside_text_cannot_break_the_delimiter`; `tests/test_edge_parse.py::test_injection_text_reaches_the_model_as_data_and_yields_safe_notes` (all three injection gold cases via the API). |
 | AC1.8 | Gold set: 36 cases (`evals/parser/gold.jsonl`, validity enforced by `tests/test_eval_gold_set.py`). Runner: `make eval-parser` (`backend/app/parser/eval_runner.py`, exits 0 only when canonical_id >= 85% and numeric >= 90%). **Manual step pending:** product owner runs it with `ANTHROPIC_API_KEY` in `.env` and records the results below. |
 | AC1.9 | `tests/test_sessions_api.py::test_patch_records_corrections_with_before_and_after`, `test_patch_corrections_accumulate_oldest_first`, `test_patch_explicit_null_clears_and_absent_leaves_untouched`; `tests/test_edge_sessions.py::test_patch_assumptions_list_change_records_list_before_and_after`; e2e `log-flow.spec.ts` shows "duration_min 45 -> 50" on the detail page. |
-| AC1.10 | `frontend/e2e/log-flow.spec.ts::"log, review, correct, save, and see the session in history"` at 375x812 mobile Chromium (`make e2e`, 10 passed); `npm run build` passes inside `make check`. |
+| AC1.10 | `frontend/e2e/log-flow.spec.ts::"log, review, correct, save, and see the session in history"` at 375x812 mobile Chromium (`make e2e`, 12 passed incl. mocked parser error states); `npm run build` passes inside `make check`. |
 | AC1.11 | Every e2e screen asserts no `AU`/load/risk/injur wording; `tests/test_edge_sessions.py::test_session_responses_contain_no_load_like_keys`, `tests/test_edge_parse.py::test_parse_response_contains_no_load_like_keys`, `test_model_supplied_load_numbers_are_rejected_not_passed_through`; the frontend never calls `/api/v1/load/preview`. |
 | PO: delete scrub | `tests/test_sessions_api.py::test_delete_session_removes_rows_and_scrubs_parse_run` (scans every table for the athlete's phrase). |
 | PO: token_version | `tests/test_auth.py::test_logout_all_invalidates_previously_issued_cookie`, `test_change_password_rotates_token_and_keeps_current_device_logged_in`; `tests/test_edge_auth.py::test_logout_all_twice_then_login_again_and_token_version_counts_each`. |
@@ -181,6 +186,12 @@ frontend 71 unit tests, 10 Playwright tests.
   production guard for `DB_AUTO_CREATE`, deterministic correction order, shared field constraints,
   migration drift check, benign pain-mention gold case. Deferred to limitations: `name_raw` scrub,
   unlinked parse-run retention, `date_of_birth` in `AthleteOut`, signup enumeration/rate limit.
+- Round 2 (2026-09-28): safety-reviewer APPROVE. code-reviewer CHANGES REQUIRED on docs only:
+  the Next.js rewrite passes `X-Forwarded-For` through unchanged (never appends), so the
+  trusted-proxy guidance was corrected in API.md, ARCHITECTURE.md, PROGRESS.md and the frontend
+  README. Should-fix items taken: forwarded entries validated as IP addresses (IPv4-mapped IPv6
+  normalised), production startup warning when `TRUSTED_PROXY_IPS` is empty, non-list JSON
+  rejected, raw API field names removed from the corrections tooltip. Counts updated.
 
 #### AC1.8 live eval results
 _Not yet run. Fill in: date, model, prompt_version 1.0.1, canonical_id accuracy, numeric accuracy,

@@ -5,6 +5,7 @@ Authorization is default-deny: every protected handler depends on `get_current_a
 every query the services run is filtered by that athlete's id.
 """
 
+import ipaddress
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -65,6 +66,28 @@ def get_login_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
 LoginRateLimiterDep = Annotated[SlidingWindowRateLimiter, Depends(get_login_rate_limiter)]
 
 
+def _normalise_ip(value: str) -> str | None:
+    """`value` as a canonical IP string, or None when it is not an IP address.
+
+    An IPv4-mapped IPv6 address (`::ffff:127.0.0.1`, what a dual-stack `::` bind reports for an
+    IPv4 peer) becomes the plain IPv4 address, so `TRUSTED_PROXY_IPS=127.0.0.1` matches either
+    form and both forms of one client share one rate-limit bucket.
+    """
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    mapped = address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) else None
+    return str(address if mapped is None else mapped)
+
+
+def _host_key(value: str) -> str:
+    """`_normalise_ip(value)`, or `value` unchanged when it is not an IP address (the
+    TestClient's peer host is "testclient"; a Unix-socket peer is a path)."""
+    normalised = _normalise_ip(value)
+    return value if normalised is None else normalised
+
+
 def get_client_ip(request: Request, settings: SettingsDep) -> str | None:
     """The address the login limiter buckets by, or None when it cannot be known.
 
@@ -72,17 +95,21 @@ def get_client_ip(request: Request, settings: SettingsDep) -> str | None:
     Next.js server that rewrites `/api/*`): then the client is the RIGHTMOST non-empty entry of
     `X-Forwarded-For`, the one that proxy itself appended; earlier entries are client-controlled
     and never used. A header sent by an untrusted peer is ignored. A trusted proxy that sends no
-    header yields None, and the login service then applies only the per-email bucket rather than
-    one shared "unknown" bucket that any caller could fill for everyone (docs/API.md).
+    header, or whose entry is not a valid IP address, yields None, and the login service then
+    applies only the per-email bucket rather than one shared "unknown" bucket that any caller
+    could fill for everyone (docs/API.md). The peer, the trusted list and the forwarded entry
+    are compared and returned in canonical form (`_normalise_ip`).
     """
-    peer = request.client.host if request.client is not None else None
-    if peer is None or peer not in settings.trusted_proxy_ips:
+    if request.client is None:
+        return None
+    peer = _host_key(request.client.host)
+    if peer not in {_host_key(proxy) for proxy in settings.trusted_proxy_ips}:
         return peer
     forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
     for entry in reversed(forwarded.split(",")):
         candidate = entry.strip()
         if candidate:
-            return candidate
+            return _normalise_ip(candidate)
     return None
 
 

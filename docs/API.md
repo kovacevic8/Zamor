@@ -156,9 +156,12 @@ Body: `LoginRequest` (`{"email": "...", "password": "..."}`; email lowercased).
   `TRUSTED_PROXY_IPS` (see "Trusted proxies" above for when that is safe): then it is the **rightmost**
   entry of `X-Forwarded-For`, the one that proxy appended. Entries to its left are
   client-controlled and ignored, and the header from any other peer is ignored entirely. A
-  trusted proxy that sends no header leaves the IP unknown; then only the per-email bucket
-  applies (there is deliberately no shared "unknown" bucket, which any caller could fill to lock
-  everyone out).
+  trusted proxy that sends no header, or whose rightmost entry is not a valid IP address
+  (e.g. `host:port` or garbage), leaves the IP unknown; then only the per-email bucket applies
+  (there is deliberately no shared "unknown" bucket, which any caller could fill to lock everyone
+  out). Addresses are compared and keyed in canonical form, with IPv4-mapped IPv6
+  (`::ffff:a.b.c.d`) collapsed to IPv4. `TRUSTED_PROXY_IPS` accepts a comma-separated string or
+  a JSON list; other JSON values are rejected at startup.
 
 ### `POST /auth/logout` -> `204`
 Clears only the cookie (`Max-Age=0`) on this device. The token itself is not revoked: a captured

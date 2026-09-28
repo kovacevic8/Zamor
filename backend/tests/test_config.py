@@ -117,3 +117,50 @@ def test_non_production_with_db_auto_create_ok(
     settings = make_settings()
     assert settings.app_env == app_env
     assert settings.db_auto_create is True
+
+
+# --- TRUSTED_PROXY_IPS shape ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"proxy": "10.0.0.1"}',  # a JSON object
+        '"10.0.0.1"',  # a JSON string
+        "42",  # a JSON number
+        "null",
+    ],
+)
+def test_trusted_proxy_ips_rejects_json_that_is_not_a_list(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    """Valid JSON that is not a list is a configuration mistake, not one address."""
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", raw)
+    with pytest.raises(
+        ValidationError, match="TRUSTED_PROXY_IPS must be a comma-separated string or a JSON list"
+    ):
+        make_settings()
+
+
+def test_trusted_proxy_ips_malformed_json_list_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Something that starts like a JSON list but does not parse fails loudly rather than being
+    split on commas into bogus entries."""
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "[10.0.0.1, ::1]")
+    with pytest.raises(ValidationError):
+        make_settings()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("127.0.0.1", ["127.0.0.1"]),  # not JSON (extra data after `127.0`)
+        ("::1", ["::1"]),
+        ("proxy.internal, 10.0.0.2", ["proxy.internal", "10.0.0.2"]),
+        ('["10.0.0.1", "::1"]', ["10.0.0.1", "::1"]),
+    ],
+)
+def test_trusted_proxy_ips_addresses_and_json_lists_still_parse(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: list[str]
+) -> None:
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", raw)
+    assert make_settings().trusted_proxy_ips == expected

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -10,10 +11,19 @@ from app.api.routes import auth, health, load, sessions
 from app.core.config import get_settings
 from app.core.rate_limit import SlidingWindowRateLimiter
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    if settings.app_env == "production" and not settings.trusted_proxy_ips:
+        # Every request then arrives from the reverse proxy's address (docs/API.md "Trusted
+        # proxies"); the per-IP login limit degrades to one bucket shared by all clients.
+        logger.warning(
+            "login IP rate limit keys on the peer address; behind a reverse proxy this is one "
+            "shared bucket. Set TRUSTED_PROXY_IPS."
+        )
     if settings.db_auto_create:
         # Local SQLite dev / e2e only; production schemas come from Alembic migrations.
         from app.db.session import create_all, get_engine
