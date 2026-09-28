@@ -46,5 +46,6 @@ cookies, CORS allowlist from settings, no PII in logs (log ids, not text), secre
 Login rate limiting keys on the email and, when known, the client IP: behind the Next.js rewrite
 the backend believes `X-Forwarded-For` only from peers listed in `TRUSTED_PROXY_IPS`, and then
 uses its rightmost entry (the one that proxy appended); an unknown IP falls back to the per-email
-limit alone. Database engines are created with `hide_parameters=True`, so SQL errors never carry
-athlete text, emails or hashes into logs.
+limit alone (this is the case behind the Next.js rewrite, which does not set `X-Forwarded-For`;
+a production reverse proxy must). Database engines are created with `hide_parameters=True`, so
+SQL errors never carry athlete text, emails or hashes into logs.

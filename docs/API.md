@@ -41,6 +41,8 @@ set `TRUSTED_PROXY_IPS` to its address(es) and make sure it appends the client a
 rightmost entry); otherwise the per-IP login limit degrades to the per-email limit (see
 `POST /auth/login`). Nothing else keys on the client address.
 
+Verified 2026-09-28: the Next.js dev rewrite forwards `x-forwarded-host` only, not `x-forwarded-for`, so behind it the backend sees no client address and applies the per-email limit alone. A production reverse proxy that sets `X-Forwarded-For` (listed in `TRUSTED_PROXY_IPS`) is required for the per-IP limit.
+
 ## Errors
 
 Two shapes, and only two:
