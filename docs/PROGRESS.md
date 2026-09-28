@@ -14,6 +14,22 @@ The orchestrator updates this file at the end of every task and phase.
 | 6 — Integrations & twin | ⏳ not started | | |
 
 ## Decisions
+- 2026-09-28 (Phase 1, product owner): `DELETE /api/v1/sessions/{id}` hard-deletes the session,
+  its activities and corrections, and **scrubs** the linked `parse_runs` row (`input_text`,
+  `raw_output`, `errors` set to null, `scrubbed_at` set); only non-identifying metadata is kept
+  (model, prompt_version, kb_version, status, latency_ms, attempts). Test proves the text is gone.
+- 2026-09-28 (Phase 1, product owner): JWT access token, 7-day expiry (`JWT_EXPIRE_MINUTES`),
+  plus `users.token_version` embedded in the token and checked on every request. Password change
+  and `POST /api/v1/auth/logout-all` increment it (invalidating every other device).
+- 2026-09-28 (Phase 1, product owner): `JWT_SECRET` comes from `.env`; the app refuses to start
+  when `APP_ENV=production` and the secret is missing or the dev default. Tests use a fixed
+  test secret.
+- 2026-09-28 (Phase 1, orchestrator, easy to reverse): synchronous SQLAlchemy 2 + psycopg 3;
+  SQLite in-memory for unit/API tests; `DB_AUTO_CREATE` for SQLite local dev / e2e;
+  `LLM_PROVIDER=stub` deterministic client for local dev and Playwright; in-memory login rate
+  limiter; business errors as `{"detail": {"code", "message"}}`; limit/offset pagination;
+  Next.js rewrite `/api/*` -> backend so cookies are same-origin; `session_date` defaults to
+  today in the athlete's timezone; `is_minor` computed at signup and stored.
 - 2026-09: Deterministic load engine separated from LLM parsing (ADR 0001).
 - 2026-09: Tests use SQLite in-memory for unit/API tests; Postgres-specific behavior is covered by
   `make test-db` (added in Phase 1) against docker compose Postgres (ADR 0002).
@@ -21,6 +37,8 @@ The orchestrator updates this file at the end of every task and phase.
 ## Known limitations
 - All knowledge-base weights are unvalidated expert estimates (KB v0.1.0).
 - `load_kg` does not yet influence regional weights (no 1RM / bodyweight normalization).
+- Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
+  across workers; replace with a shared store before multi-instance deployment.
 
 ## Open questions for the product owner
 - Auth provider: in-house (Phase 1 default) vs. a hosted provider (Clerk, Auth0, Supabase) later?
@@ -62,20 +80,8 @@ independent tasks can run in parallel.
 Not used in Phase 1: `load-engine-engineer` (no load in UI, AC1.11), `knowledge-curator`
 (only if gold-set expansion needs a KB entry; gold cases otherwise use existing ids or null).
 
-### Decisions proposed for Phase 1 (easy to reverse; recorded under "Decisions" when confirmed)
-- Synchronous SQLAlchemy 2 sessions (FastAPI runs sync handlers in a threadpool); psycopg 3 driver.
-- Tests: SQLite in-memory via `create_all`; Alembic up/down covered by `postgres`-marked tests
-  run by `make test-db` (ADR 0002). `pytest` default deselects `postgres` tests.
-  Docker Desktop is available locally (CLI at `~/.docker/bin`), so `make test-db` runs against
-  docker compose Postgres as part of Phase 1 verification.
-- `DB_AUTO_CREATE=true` (default false) runs `create_all` at startup for SQLite local dev / e2e.
-- `LLM_PROVIDER=stub` returns a deterministic draft with no network, for `make dev` without a key
-  and for Playwright. Default `anthropic`; missing key -> parse returns 503 with a clear message.
-- Login rate limit: in-memory sliding window per email and per IP (10 attempts / 15 min, settings).
-- JWT: PyJWT HS256, 7-day expiry (settings), cookie `httpOnly; Secure; SameSite=Lax; Path=/`.
-  Logout clears the cookie (stateless; no server-side revocation list in Phase 1).
-- Business errors use `{"detail": {"code": "...", "message": "..."}}`; validation stays 422.
-- `session_date` defaults to today in the athlete's timezone when neither client nor parser set it.
-- Pagination: `limit` (default 20, max 100) + `offset`, response includes `total`.
-- Frontend calls the API through a Next.js rewrite (`/api/*` -> backend) so cookies are same-origin.
-- `is_minor` is computed from date of birth at signup and stored (recomputed in Phase 5 guardian work).
+### Pending steps (Phase 1 is not complete until these pass)
+- [ ] `make db-up` then `make test-db` (Postgres migration up/down + Postgres-specific tests).
+      Docker Desktop is being installed by the product owner; the orchestrator runs both once told.
+
+Confirmed decisions are recorded under "Decisions" above.
