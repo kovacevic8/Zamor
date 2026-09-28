@@ -1,0 +1,190 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Button, FieldError, Input, Select } from "@/components/ui";
+import { focusFirstInvalid, readFields } from "./formUtils";
+import { SubmitErrorMessage } from "./SubmitErrorMessage";
+import {
+  DISPLAY_NAME_MAX,
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  SPORT_OPTIONS,
+  UNITS_OPTIONS,
+  detectTimezone,
+  todayIso,
+  validateSignup,
+  type SignupField,
+  type SignupValues,
+  type SubmitError,
+} from "./validation";
+
+const FIELDS: readonly SignupField[] = [
+  "display_name",
+  "email",
+  "password",
+  "date_of_birth",
+  "primary_sport",
+  "handedness",
+  "timezone",
+  "units",
+];
+
+type SignupFormProps = {
+  onSubmit: (values: SignupValues) => void | Promise<void>;
+  /** Error from the last submit attempt (e.g. an ApiError). */
+  submitError?: SubmitError;
+};
+
+export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
+  const [errors, setErrors] = useState<Partial<Record<SignupField, string>>>({});
+  const [pending, setPending] = useState(false);
+  const timezoneRef = useRef<HTMLInputElement>(null);
+
+  // The browser's timezone is only known on the client; fill it in after mount so the server
+  // and client render the same markup.
+  useEffect(() => {
+    const input = timezoneRef.current;
+    if (input && input.value.length === 0) {
+      input.value = detectTimezone();
+    }
+  }, []);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const result = validateSignup(readFields(form, FIELDS));
+    if (!result.ok) {
+      setErrors(result.errors);
+      focusFirstInvalid(form, result.errors, FIELDS);
+      return;
+    }
+    setErrors({});
+    setPending(true);
+    try {
+      await onSubmit(result.values);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function clearError(event: FormEvent<HTMLFormElement>) {
+    const target = event.target as HTMLInputElement | HTMLSelectElement;
+    const field = target.name as SignupField;
+    if (errors[field]) {
+      setErrors((current) => ({ ...current, [field]: undefined }));
+    }
+  }
+
+  return (
+    <form noValidate onSubmit={handleSubmit} onChange={clearError} className="flex flex-col gap-5">
+      <Input
+        id="signup-display-name"
+        name="display_name"
+        label="Name"
+        hint="What we'll call you in the app."
+        autoComplete="name"
+        maxLength={DISPLAY_NAME_MAX}
+        required
+        error={errors.display_name}
+      />
+      <Input
+        id="signup-email"
+        name="email"
+        type="email"
+        label="Email"
+        autoComplete="email"
+        autoCapitalize="none"
+        inputMode="email"
+        required
+        error={errors.email}
+      />
+      <Input
+        id="signup-password"
+        name="password"
+        type="password"
+        label="Password"
+        hint={`${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`}
+        autoComplete="new-password"
+        minLength={PASSWORD_MIN}
+        maxLength={PASSWORD_MAX}
+        required
+        error={errors.password}
+      />
+      <Input
+        id="signup-date-of-birth"
+        name="date_of_birth"
+        type="date"
+        label="Date of birth"
+        hint="AthleteOS is for athletes aged 13 and up."
+        autoComplete="bday"
+        max={todayIso()}
+        required
+        error={errors.date_of_birth}
+      />
+      <Select
+        id="signup-primary-sport"
+        name="primary_sport"
+        label="Main sport"
+        options={SPORT_OPTIONS}
+        defaultValue="tennis"
+        error={errors.primary_sport}
+      />
+      <fieldset className="flex flex-col gap-1">
+        <legend className="text-sm font-medium">
+          Dominant hand <span className="font-normal text-muted">(optional)</span>
+        </legend>
+        <div
+          className="flex flex-wrap gap-2"
+          role="radiogroup"
+          aria-describedby={errors.handedness ? "signup-handedness-error" : undefined}
+        >
+          {[
+            { value: "", label: "Not sure" },
+            { value: "right", label: "Right" },
+            { value: "left", label: "Left" },
+          ].map((option) => (
+            <label
+              key={option.value}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-surface px-4 text-sm has-checked:border-primary has-checked:bg-primary-soft has-checked:font-semibold"
+            >
+              <input
+                type="radio"
+                name="handedness"
+                value={option.value}
+                defaultChecked={option.value === ""}
+                className="h-4 w-4 accent-primary"
+              />
+              {option.label}
+            </label>
+          ))}
+        </div>
+        <FieldError id="signup-handedness-error">{errors.handedness}</FieldError>
+      </fieldset>
+      <Input
+        ref={timezoneRef}
+        id="signup-timezone"
+        name="timezone"
+        label="Timezone"
+        hint="Filled in from your device. Change it if it's wrong."
+        autoComplete="off"
+        autoCapitalize="none"
+        required
+        error={errors.timezone}
+      />
+      <Select
+        id="signup-units"
+        name="units"
+        label="Units"
+        options={UNITS_OPTIONS}
+        defaultValue="metric"
+        error={errors.units}
+      />
+
+      <SubmitErrorMessage error={submitError} />
+
+      <Button type="submit" loading={pending} fullWidth>
+        Create account
+      </Button>
+    </form>
+  );
+}
