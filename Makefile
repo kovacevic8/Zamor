@@ -1,0 +1,52 @@
+# AthleteOS task runner. `make check` is the definition of done.
+.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser e2e test-db
+
+BACKEND := cd backend &&
+HAS_FRONTEND := $(wildcard frontend/package.json)
+
+setup:
+	$(BACKEND) uv sync
+ifneq ($(HAS_FRONTEND),)
+	cd frontend && npm install
+endif
+
+test:
+	$(BACKEND) uv run pytest
+
+lint:
+	$(BACKEND) uv run ruff check . && uv run ruff format --check .
+
+format:
+	$(BACKEND) uv run ruff format . && uv run ruff check --fix .
+
+typecheck:
+	$(BACKEND) uv run mypy
+
+frontend-check:
+ifneq ($(HAS_FRONTEND),)
+	cd frontend && npm run lint && npm run typecheck && npm run test && npm run build
+else
+	@echo "frontend not scaffolded yet (Phase 1) - skipping"
+endif
+
+check: lint typecheck test frontend-check
+	@echo "All checks passed."
+
+dev:
+	$(BACKEND) uv run uvicorn app.main:app --reload --port 8000
+
+db-up:
+	docker compose up -d db
+
+db-down:
+	docker compose down
+
+eval-parser:
+	@test -f backend/app/parser/eval_runner.py || (echo "eval runner is built in Phase 1" && exit 1)
+	$(BACKEND) uv run python -m app.parser.eval_runner ../evals/parser/gold.jsonl
+
+e2e:
+	cd frontend && npm run test:e2e
+
+test-db:
+	@echo "Added in Phase 1 (ADR 0002): runs pytest -m postgres against docker compose Postgres"

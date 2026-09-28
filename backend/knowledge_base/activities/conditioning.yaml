@@ -1,0 +1,118 @@
+# Conditioning and running. Expert estimates pending review.
+activities:
+  - id: easy_run
+    name: Easy run
+    sport: running
+    kind: conditioning
+    aliases: [easy run, jog, jogging, recovery run, easy jog, easy mileage]
+    base_unit: minutes
+    unit_scale: 0.8
+    movement_patterns: [jog]
+    regions:
+      calves: {muscular: 0.6, impact: 0.6}
+      achilles: {tendon: 0.6}
+      knee: {impact: 0.4}
+      ankle_foot: {impact: 0.6}
+      quadriceps: {muscular: 0.4}
+      hip_flexors: {muscular: 0.4}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Repetitive low-to-moderate impact; aerobic emphasis.
+
+  - id: interval_run
+    name: Running intervals
+    sport: running
+    kind: conditioning
+    aliases: [intervals, interval run, tempo intervals, track intervals, reps on the track]
+    base_unit: minutes
+    unit_scale: 1.2
+    movement_patterns: [jog, sprint, acceleration]
+    regions:
+      calves: {muscular: 0.8, impact: 0.8}
+      achilles: {tendon: 0.8}
+      hamstrings: {muscular: 0.6}
+      quadriceps: {muscular: 0.6}
+      hip_flexors: {muscular: 0.6}
+      ankle_foot: {impact: 0.6}
+      whole_body: {metabolic: 1.0, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Duration should include only work plus short recoveries as reported.
+
+  - id: hill_sprints
+    name: Hill sprints
+    sport: running
+    kind: conditioning
+    aliases: [hill sprint, hill sprints, hill repeats, uphill sprints]
+    base_unit: count
+    unit_scale: 0.6
+    movement_patterns: [sprint, acceleration]
+    regions:
+      hip_glutes: {muscular: 1.0}
+      hamstrings: {muscular: 0.8}
+      calves: {muscular: 0.8, tendon: 0.6}
+      achilles: {tendon: 0.6}
+      hip_flexors: {muscular: 0.6}
+      whole_body: {neuromuscular: 1.0, metabolic: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Count = number of sprints. Posterior-chain and neuromuscular emphasis; lower impact than flat sprints.
+
+  - id: flat_sprints
+    name: Flat sprints / accelerations
+    sport: running
+    kind: conditioning
+    aliases: [sprints, sprint work, accelerations, flying sprints, 20m sprints, 10m sprints]
+    base_unit: count
+    unit_scale: 0.5
+    movement_patterns: [sprint, acceleration, deceleration]
+    regions:
+      hamstrings: {muscular: 1.0, tendon: 0.6}
+      hip_flexors: {muscular: 0.6}
+      calves: {muscular: 0.6, tendon: 0.8}
+      achilles: {tendon: 0.8}
+      quadriceps: {deceleration: 0.6}
+      whole_body: {neuromuscular: 1.0}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Count = number of sprints; high-speed hamstring exposure.
+
+  - id: jump_rope
+    name: Jump rope
+    sport: other
+    kind: conditioning
+    aliases: [skipping rope, jump rope, skipping, rope]
+    base_unit: minutes
+    unit_scale: 0.9
+    movement_patterns: [skipping_hops, landing]
+    regions:
+      calves: {muscular: 0.8, impact: 0.6}
+      achilles: {tendon: 0.8}
+      ankle_foot: {impact: 0.6}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: High ground-contact count at low amplitude.
+
+  - id: easy_bike
+    name: Easy cycling
+    sport: other
+    kind: conditioning
+    aliases: [bike, cycling, spin, stationary bike, easy bike, spin bike]
+    base_unit: minutes
+    unit_scale: 0.7
+    movement_patterns: [cycling]
+    regions:
+      quadriceps: {muscular: 0.6}
+      hip_glutes: {muscular: 0.4}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Low impact.

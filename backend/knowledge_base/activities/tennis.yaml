@@ -1,0 +1,184 @@
+# Tennis activities. Weights are relative demand in [0, 1], NOT forces.
+# All entries are expert estimates pending sport-scientist review (see ../README.md).
+activities:
+  - id: tennis_serve_practice
+    name: Serve practice
+    sport: tennis
+    kind: sport_drill
+    aliases: [serving, serves, serve practice, basket serves, serve basket]
+    base_unit: count
+    unit_scale: 0.15
+    movement_patterns: [overhead_serve_throw, trunk_rotation, jump, landing, shoulder_rotation]
+    regions:
+      shoulder: {muscular: 0.8, joint: 0.8, tendon: 0.6, repetition: 1.0}
+      elbow: {joint: 0.6, tendon: 0.6, repetition: 0.8}
+      forearm_wrist: {muscular: 0.4, repetition: 0.6}
+      trunk_obliques: {rotational: 1.0, muscular: 0.6}
+      lumbar: {rotational: 0.6, joint: 0.4}
+      knee: {impact: 0.4, tendon: 0.4}
+      calves: {impact: 0.4}
+      whole_body: {neuromuscular: 0.6, metabolic: 0.2}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: The serve is the stroke with the highest shoulder and trunk rotational demand; weights are coarse.
+
+  - id: tennis_side_to_side_drill
+    name: Side-to-side groundstroke drill
+    sport: tennis
+    kind: sport_drill
+    aliases: [side to side, side to side hitting, side-to-side drill, x drill, corners drill, two corners]
+    base_unit: minutes
+    unit_scale: 1.3
+    movement_patterns: [lateral_push_off, crossover_step, deceleration, acceleration, change_of_direction, trunk_rotation, striking]
+    regions:
+      quadriceps: {muscular: 0.8, deceleration: 1.0}
+      hip_glutes: {muscular: 0.8, deceleration: 0.8}
+      hip_adductors: {muscular: 0.8, deceleration: 0.8}
+      hamstrings: {muscular: 0.4}
+      knee: {joint: 0.6, deceleration: 0.8}
+      calves: {muscular: 0.6, tendon: 0.6}
+      achilles: {tendon: 0.6}
+      ankle_foot: {joint: 0.6, deceleration: 0.6}
+      trunk_obliques: {rotational: 0.6}
+      shoulder: {repetition: 0.4}
+      forearm_wrist: {repetition: 0.4}
+      whole_body: {metabolic: 1.0, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Assumes moderate-to-large court coverage at the stated intensity, not stationary basket feeding.
+
+  - id: tennis_groundstroke_rally
+    name: Groundstroke rallying
+    sport: tennis
+    kind: sport_drill
+    aliases: [rallying, rally, hitting, baseline hitting, crosscourt rally, groundstrokes, cross court]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [lateral_push_off, crossover_step, deceleration, trunk_rotation, striking]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.6}
+      hip_glutes: {muscular: 0.6}
+      hip_adductors: {muscular: 0.4, deceleration: 0.4}
+      calves: {muscular: 0.4, tendon: 0.4}
+      trunk_obliques: {rotational: 0.8}
+      shoulder: {muscular: 0.4, repetition: 0.6}
+      elbow: {repetition: 0.4}
+      forearm_wrist: {muscular: 0.4, repetition: 0.6}
+      whole_body: {metabolic: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Movement demand varies strongly with rally tempo; intensity multiplier carries most of that.
+
+  - id: tennis_volley_drill
+    name: Volley drill
+    sport: tennis
+    kind: sport_drill
+    aliases: [volleys, volleying, net drill, volley practice]
+    base_unit: minutes
+    unit_scale: 0.9
+    movement_patterns: [lateral_push_off, deceleration, striking, isometric_hold]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.6}
+      hip_glutes: {muscular: 0.4}
+      shoulder: {muscular: 0.4, repetition: 0.4}
+      forearm_wrist: {muscular: 0.6, repetition: 0.6}
+      elbow: {repetition: 0.4}
+      whole_body: {metabolic: 0.4, neuromuscular: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: Wide variation between static feeding and approach-and-volley patterns.
+
+  - id: tennis_return_drill
+    name: Return of serve drill
+    sport: tennis
+    kind: sport_drill
+    aliases: [returns, return practice, returning serve, return drill]
+    base_unit: minutes
+    unit_scale: 0.9
+    movement_patterns: [lateral_push_off, jump, deceleration, trunk_rotation, striking]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.6}
+      hip_glutes: {muscular: 0.4}
+      trunk_obliques: {rotational: 0.8}
+      shoulder: {repetition: 0.4}
+      forearm_wrist: {repetition: 0.6}
+      whole_body: {neuromuscular: 0.6, metabolic: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: Split-step and reactive first step dominate; short rallies.
+
+  - id: tennis_point_play
+    name: Point play / practice sets
+    sport: tennis
+    kind: sport_drill
+    aliases: [points, point play, practice points, practice set, tiebreaks, live ball]
+    base_unit: minutes
+    unit_scale: 1.1
+    movement_patterns: [lateral_push_off, crossover_step, deceleration, acceleration, change_of_direction, trunk_rotation, striking, overhead_serve_throw]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.8}
+      hip_glutes: {muscular: 0.6, deceleration: 0.6}
+      hip_adductors: {muscular: 0.6, deceleration: 0.6}
+      calves: {muscular: 0.6, tendon: 0.6}
+      knee: {joint: 0.4, deceleration: 0.6}
+      ankle_foot: {deceleration: 0.6}
+      trunk_obliques: {rotational: 0.8}
+      shoulder: {muscular: 0.6, repetition: 0.6}
+      forearm_wrist: {repetition: 0.6}
+      whole_body: {metabolic: 0.8, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Mixed serve, return and rally demands; similar profile to match play at training intensity.
+
+  - id: tennis_match
+    name: Tennis match
+    sport: tennis
+    kind: match
+    aliases: [match, tennis match, tournament match, competitive match, singles match]
+    base_unit: minutes
+    unit_scale: 1.1
+    movement_patterns: [lateral_push_off, crossover_step, deceleration, acceleration, change_of_direction, trunk_rotation, striking, overhead_serve_throw]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.8}
+      hip_glutes: {muscular: 0.6, deceleration: 0.6}
+      hip_adductors: {muscular: 0.6, deceleration: 0.6}
+      calves: {muscular: 0.6, tendon: 0.6}
+      knee: {joint: 0.4, deceleration: 0.6}
+      ankle_foot: {deceleration: 0.6}
+      trunk_obliques: {rotational: 0.8}
+      shoulder: {muscular: 0.6, repetition: 0.8}
+      elbow: {repetition: 0.4}
+      forearm_wrist: {repetition: 0.6}
+      whole_body: {metabolic: 0.8, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Match duration includes rest between points and changeovers; unit_scale reflects this.
+
+  - id: tennis_footwork_drill
+    name: Tennis footwork drill
+    sport: tennis
+    kind: sport_drill
+    aliases: [footwork, ladder footwork, spider drill, cone footwork, movement drill, split step drill]
+    base_unit: minutes
+    unit_scale: 1.2
+    movement_patterns: [lateral_push_off, crossover_step, acceleration, deceleration, change_of_direction, skipping_hops]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.8}
+      hip_glutes: {muscular: 0.6}
+      hip_adductors: {muscular: 0.6, deceleration: 0.6}
+      calves: {muscular: 0.8, tendon: 0.8}
+      achilles: {tendon: 0.8}
+      ankle_foot: {joint: 0.6, impact: 0.6}
+      knee: {deceleration: 0.6}
+      whole_body: {metabolic: 0.8, neuromuscular: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: No striking; high density of ground contacts and direction changes.

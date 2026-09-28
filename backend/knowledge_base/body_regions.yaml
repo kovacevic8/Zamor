@@ -1,0 +1,18 @@
+body_regions:
+  - {id: shoulder, name: Shoulder}
+  - {id: elbow, name: Elbow}
+  - {id: forearm_wrist, name: Forearm and wrist}
+  - {id: upper_back, name: Upper back and scapular muscles}
+  - {id: chest, name: Chest}
+  - {id: trunk_obliques, name: Trunk and obliques}
+  - {id: lumbar, name: Lower back}
+  - {id: hip_glutes, name: Glutes and hip abductors}
+  - {id: hip_adductors, name: Adductors and groin}
+  - {id: hip_flexors, name: Hip flexors}
+  - {id: quadriceps, name: Quadriceps}
+  - {id: hamstrings, name: Hamstrings}
+  - {id: knee, name: Knee (incl. patellar tendon)}
+  - {id: calves, name: Calves}
+  - {id: achilles, name: Achilles tendon}
+  - {id: ankle_foot, name: Ankle and foot}
+  - {id: whole_body, name: Whole body (systemic), description: Used for metabolic and global neuromuscular demand.}

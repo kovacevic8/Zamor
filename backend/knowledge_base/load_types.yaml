@@ -1,0 +1,28 @@
+load_types:
+  - id: muscular
+    name: Muscular
+    description: "Approximate demand on major muscle groups."
+  - id: joint
+    name: Joint
+    description: "Repeated or high-force exposure at major joints."
+  - id: tendon
+    name: Tendon
+    description: "Repetitive elastic or high-rate loading."
+  - id: rotational
+    name: Rotational
+    description: "Trunk and hip rotation demand."
+  - id: deceleration
+    name: Deceleration
+    description: "Braking and change-of-direction demand."
+  - id: impact
+    name: Impact
+    description: "Landing, foot-strike and ground contact."
+  - id: neuromuscular
+    name: Neuromuscular
+    description: "High-intensity strength, speed and explosive work."
+  - id: metabolic
+    name: Metabolic
+    description: "Cardiovascular and energetic demand."
+  - id: repetition
+    name: Repetition
+    description: "Volume of repeated sport actions (serves, throws, jumps)."

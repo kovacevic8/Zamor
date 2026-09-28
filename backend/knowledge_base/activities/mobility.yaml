@@ -1,0 +1,32 @@
+# Mobility, prehab and recovery. Expert estimates pending review.
+activities:
+  - id: shoulder_band_routine
+    name: Shoulder band routine
+    sport: other
+    kind: mobility
+    aliases: [shoulder routine, band routine, shoulder prehab, external rotations, band external rotation, ers]
+    base_unit: minutes
+    unit_scale: 0.3
+    movement_patterns: [shoulder_rotation, isometric_hold]
+    regions:
+      shoulder: {muscular: 0.6}
+      upper_back: {muscular: 0.4}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: Low-load rotator cuff and scapular work.
+
+  - id: general_mobility
+    name: Mobility / stretching
+    sport: other
+    kind: mobility
+    aliases: [mobility, stretching, stretch, yoga, foam rolling, warm up, warmup, cool down]
+    base_unit: minutes
+    unit_scale: 0.2
+    movement_patterns: [isometric_hold]
+    regions:
+      whole_body: {muscular: 0.2}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: Very low load; tracked mainly for completeness.

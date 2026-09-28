@@ -1,0 +1,27 @@
+movement_patterns:
+  - {id: lateral_push_off, name: Lateral push-off}
+  - {id: crossover_step, name: Crossover / recovery step}
+  - {id: deceleration, name: Deceleration / braking}
+  - {id: acceleration, name: Acceleration}
+  - {id: sprint, name: Sprint}
+  - {id: jog, name: Jog / easy running}
+  - {id: change_of_direction, name: Change of direction}
+  - {id: jump, name: Jump}
+  - {id: landing, name: Landing}
+  - {id: trunk_rotation, name: Trunk rotation}
+  - {id: overhead_serve_throw, name: Overhead serve / throw}
+  - {id: striking, name: Striking (racket or bat)}
+  - {id: squat, name: Squat}
+  - {id: hinge, name: Hip hinge}
+  - {id: lunge_split, name: Lunge / split stance}
+  - {id: horizontal_push, name: Horizontal push}
+  - {id: vertical_push, name: Vertical push}
+  - {id: horizontal_pull, name: Horizontal pull}
+  - {id: vertical_pull, name: Vertical pull}
+  - {id: anti_rotation, name: Anti-rotation}
+  - {id: isometric_hold, name: Isometric hold}
+  - {id: cycling, name: Cycling}
+  - {id: skipping_hops, name: Skipping / low hops}
+  - {id: eccentric_knee_flexion, name: Eccentric knee flexion}
+  - {id: hip_adduction, name: Hip adduction}
+  - {id: shoulder_rotation, name: Shoulder internal/external rotation}
