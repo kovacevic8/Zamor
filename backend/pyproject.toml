@@ -46,4 +46,5 @@ packages = ["app"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers"
+markers = ["postgres: needs a running Postgres (make test-db)"]
+addopts = "-q --strict-markers -m 'not postgres'"

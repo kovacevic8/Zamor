@@ -91,7 +91,8 @@ Not used in Phase 1: `load-engine-engineer` (no load in UI, AC1.11), `knowledge-
 (only if gold-set expansion needs a KB entry; gold cases otherwise use existing ids or null).
 
 ### Pending steps (Phase 1 is not complete until these pass)
-- [ ] `make db-up` then `make test-db` (Postgres migration up/down + Postgres-specific tests).
-      Docker Desktop is being installed by the product owner; the orchestrator runs both once told.
+- [x] `make db-up` then `make test-db` (Postgres migration up/down + Postgres-specific tests):
+      run by the orchestrator on 2026-09-28 against docker compose Postgres 16, 1 passed
+      (`tests/test_migrations.py::test_migrations_upgrade_downgrade_and_round_trip`).
 
 Confirmed decisions are recorded under "Decisions" above.

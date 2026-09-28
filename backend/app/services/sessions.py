@@ -1,0 +1,259 @@
+"""Session CRUD and activity corrections (docs/API.md "Session endpoints").
+
+Every query is filtered by the calling athlete's id. A row owned by someone else is
+indistinguishable from a missing one (404, never 403). No load numbers are computed here.
+"""
+
+import logging
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.api import errors
+from app.db.models import Activity, Athlete, Correction, ParseRun, TrainingSession
+from app.schemas.common import Source, Sport, Surface
+from app.schemas.parsed_session import ParsedActivity
+from app.schemas.session import (
+    ActivityOut,
+    ActivityPatch,
+    CorrectionOut,
+    SessionCreateRequest,
+    SessionDetail,
+    SessionListResponse,
+    SessionSummary,
+)
+from app.services.auth import today_in_timezone, utcnow
+
+logger = logging.getLogger(__name__)
+
+ACTIVITY_FIELDS: tuple[str, ...] = tuple(ParsedActivity.model_fields)
+"""The `ParsedActivity` columns, in schema order (also the order corrections are written)."""
+
+
+def _owned_session_query(athlete: Athlete, session_id: uuid.UUID) -> Select[TrainingSession]:
+    return (
+        select(TrainingSession)
+        .where(TrainingSession.id == session_id, TrainingSession.athlete_id == athlete.id)
+        .options(selectinload(TrainingSession.activities).selectinload(Activity.corrections))
+    )
+
+
+def _get_owned_session(db: Session, athlete: Athlete, session_id: uuid.UUID) -> TrainingSession:
+    session = db.scalar(_owned_session_query(athlete, session_id))
+    if session is None:
+        raise errors.not_found()
+    return session
+
+
+def _activity_row(parsed: ParsedActivity, position: int) -> Activity:
+    values = parsed.model_dump(mode="json")
+    return Activity(position=position, **values)
+
+
+def _activity_as_dict(activity: Activity) -> dict[str, Any]:
+    return {field: getattr(activity, field) for field in ACTIVITY_FIELDS}
+
+
+def _validation_summary(exc: ValidationError) -> str:
+    parts: list[str] = []
+    for err in exc.errors():
+        message = str(err.get("msg", "invalid value"))
+        message = message.removeprefix("Value error, ")
+        loc = ".".join(str(item) for item in err.get("loc", ()))
+        parts.append(f"{loc}: {message}" if loc else message)
+    return "; ".join(parts) or "invalid activity"
+
+
+def create_session(
+    db: Session,
+    athlete: Athlete,
+    payload: SessionCreateRequest,
+    now: datetime | None = None,
+) -> TrainingSession:
+    """Persist a confirmed draft. `clarification` is ignored; `source` is always `reported`."""
+    if payload.parse_run_id is not None:
+        run = db.scalar(
+            select(ParseRun.id).where(
+                ParseRun.id == payload.parse_run_id, ParseRun.athlete_id == athlete.id
+            )
+        )
+        if run is None:
+            raise errors.parse_run_not_found()
+
+    parsed = payload.session
+    session_date = (
+        parsed.session_date
+        if parsed.session_date is not None
+        else today_in_timezone(athlete.timezone, now if now is not None else utcnow())
+    )
+    session = TrainingSession(
+        athlete_id=athlete.id,
+        session_date=session_date,
+        sport=parsed.sport.value,
+        duration_min=parsed.duration_min,
+        session_rpe=parsed.session_rpe,
+        surface=parsed.surface.value if parsed.surface is not None else None,
+        notes=parsed.notes,
+        original_text=payload.original_text,
+        parse_run_id=payload.parse_run_id,
+        overall_confidence=parsed.overall_confidence,
+        source=Source.REPORTED.value,
+    )
+    for position, activity in enumerate(parsed.activities):
+        session.activities.append(_activity_row(activity, position))
+    db.add(session)
+    db.commit()
+    logger.info(
+        "session created athlete_id=%s session_id=%s activities=%d parse_run_id=%s",
+        athlete.id,
+        session.id,
+        len(parsed.activities),
+        payload.parse_run_id,
+    )
+    return _get_owned_session(db, athlete, session.id)
+
+
+def list_sessions(db: Session, athlete: Athlete, limit: int, offset: int) -> SessionListResponse:
+    base = select(TrainingSession).where(TrainingSession.athlete_id == athlete.id)
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    rows = db.scalars(
+        base.options(selectinload(TrainingSession.activities))
+        .order_by(TrainingSession.session_date.desc(), TrainingSession.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return SessionListResponse(
+        items=[to_summary(row) for row in rows], total=total, limit=limit, offset=offset
+    )
+
+
+def get_session(db: Session, athlete: Athlete, session_id: uuid.UUID) -> TrainingSession:
+    return _get_owned_session(db, athlete, session_id)
+
+
+def patch_activity(
+    db: Session,
+    athlete: Athlete,
+    session_id: uuid.UUID,
+    position: int,
+    patch: ActivityPatch,
+    now: datetime | None = None,
+) -> TrainingSession:
+    """Apply the fields present in `patch`, re-validate, and record one correction per change."""
+    session = _get_owned_session(db, athlete, session_id)
+    activity = next((a for a in session.activities if a.position == position), None)
+    if activity is None:
+        raise errors.not_found()
+
+    current = _activity_as_dict(activity)
+    changes = {field: getattr(patch, field) for field in patch.model_fields_set}
+    try:
+        merged = ParsedActivity.model_validate({**current, **changes})
+    except ValidationError as exc:
+        raise errors.invalid_activity(_validation_summary(exc)) from None
+
+    before_values = ParsedActivity.model_validate(current).model_dump(mode="json")
+    after_values = merged.model_dump(mode="json")
+    timestamp = now if now is not None else utcnow()
+    changed: list[str] = []
+    for field in ACTIVITY_FIELDS:
+        if field not in changes or before_values[field] == after_values[field]:
+            continue
+        setattr(activity, field, after_values[field])
+        db.add(
+            Correction(
+                athlete_id=athlete.id,
+                activity_id=activity.id,
+                field=field,
+                before=before_values[field],
+                after=after_values[field],
+                created_at=timestamp,
+                updated_at=timestamp,
+            )
+        )
+        changed.append(field)
+    if changed:
+        activity.updated_at = timestamp
+    session.updated_at = timestamp
+    db.commit()
+    logger.info(
+        "activity patched athlete_id=%s session_id=%s position=%d fields=%s",
+        athlete.id,
+        session.id,
+        position,
+        ",".join(changed),
+    )
+    return _get_owned_session(db, athlete, session.id)
+
+
+def delete_session(
+    db: Session,
+    athlete: Athlete,
+    session_id: uuid.UUID,
+    now: datetime | None = None,
+) -> None:
+    """Hard-delete the session (activities and corrections cascade); scrub its parse run."""
+    session = _get_owned_session(db, athlete, session_id)
+    if session.parse_run_id is not None:
+        run = db.scalar(
+            select(ParseRun).where(
+                ParseRun.id == session.parse_run_id, ParseRun.athlete_id == athlete.id
+            )
+        )
+        if run is not None:
+            run.input_text = None
+            run.raw_output = None
+            run.errors = None
+            run.scrubbed_at = now if now is not None else utcnow()
+    db.delete(session)
+    db.commit()
+    logger.info("session deleted athlete_id=%s session_id=%s", athlete.id, session_id)
+
+
+def to_summary(session: TrainingSession) -> SessionSummary:
+    return SessionSummary.model_validate(session)
+
+
+def to_detail(session: TrainingSession) -> SessionDetail:
+    activities = sorted(session.activities, key=lambda a: a.position)
+    corrections = sorted(
+        (
+            (activity.position, correction)
+            for activity in activities
+            for correction in activity.corrections
+        ),
+        key=lambda item: item[1].created_at,
+    )
+    return SessionDetail(
+        id=session.id,
+        session_date=session.session_date,
+        sport=Sport(session.sport),
+        duration_min=session.duration_min,
+        session_rpe=session.session_rpe,
+        surface=Surface(session.surface) if session.surface is not None else None,
+        activity_count=len(activities),
+        overall_confidence=session.overall_confidence,
+        source=Source(session.source),
+        created_at=session.created_at,
+        updated_at=session.updated_at,
+        notes=session.notes,
+        original_text=session.original_text,
+        parse_run_id=session.parse_run_id,
+        activities=[ActivityOut.model_validate(activity) for activity in activities],
+        corrections=[
+            CorrectionOut(
+                id=correction.id,
+                activity_id=correction.activity_id,
+                activity_position=position,
+                field=correction.field,
+                before=correction.before,
+                after=correction.after,
+                created_at=correction.created_at,
+            )
+            for position, correction in corrections
+        ],
+    )

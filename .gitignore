@@ -9,6 +9,9 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+# local sqlite databases (DB_AUTO_CREATE dev / e2e)
+backend/*.db
+backend/*.db-journal
 # node
 node_modules/
 .next/

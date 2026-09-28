@@ -1,0 +1,166 @@
+"""Phase 1 tables (docs/DATA_MODEL.md).
+
+Enum-valued columns store the lowercase `StrEnum` values from `app.schemas.common` as plain
+strings; validation happens at the DTO layer. `activities` mirrors `ParsedActivity` exactly:
+if that schema changes, this module, the migration and `docs/DATA_MODEL.md` change together.
+"""
+
+import uuid
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import (
+    Boolean,
+    Date,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, TimestampMixin, UTCDateTime, UUIDPrimaryKeyMixin, json_type
+
+
+class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "users"
+
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True, index=True)
+    """Always stored lowercased (the DTO lowercases; the unique index enforces one account)."""
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    """argon2id hash. The plain password is never stored, returned or logged."""
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    """Embedded in every JWT as `tv`; incremented by change-password and logout-all."""
+
+    athlete: Mapped["Athlete"] = relationship(back_populates="user", uselist=False)
+
+
+class Athlete(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "athletes"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    display_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    date_of_birth: Mapped[date] = mapped_column(Date, nullable=False)
+    is_minor: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    primary_sport: Mapped[str] = mapped_column(String(32), nullable=False)
+    handedness: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    units: Mapped[str] = mapped_column(String(16), nullable=False)
+
+    user: Mapped[User] = relationship(back_populates="athlete")
+
+
+class ParseRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One parser call (success or failure). Scrubbed, never deleted, when its session goes."""
+
+    __tablename__ = "parse_runs"
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    input_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    kb_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    raw_output: Mapped[dict[str, Any] | None] = mapped_column(
+        json_type(none_as_null=True), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    errors: Mapped[list[str] | None] = mapped_column(json_type(none_as_null=True), nullable=True)
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    scrubbed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class TrainingSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A saved training entry. Table name `sessions`; the class name avoids clashing with the
+    SQLAlchemy `Session`."""
+
+    __tablename__ = "sessions"
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    session_date: Mapped[date] = mapped_column(Date, nullable=False)
+    sport: Mapped[str] = mapped_column(String(32), nullable=False)
+    duration_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    session_rpe: Mapped[float | None] = mapped_column(Float, nullable=True)
+    surface: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    original_text: Mapped[str] = mapped_column(Text, nullable=False)
+    parse_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("parse_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    overall_confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+
+    activities: Mapped[list["Activity"]] = relationship(
+        back_populates="session",
+        order_by="Activity.position",
+        cascade="all, delete-orphan",
+    )
+
+    @property
+    def activity_count(self) -> int:
+        return len(self.activities)
+
+
+class Activity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Mirrors `ParsedActivity` column for column (plus identity and order)."""
+
+    __tablename__ = "activities"
+    __table_args__ = (
+        UniqueConstraint("session_id", "position", name="uq_activities_session_id_position"),
+    )
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    name_raw: Mapped[str] = mapped_column(String(300), nullable=False)
+    canonical_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    duration_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sets: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    load_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    count_unit: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    intensity: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    rpe: Mapped[float | None] = mapped_column(Float, nullable=True)
+    side: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    assumptions: Mapped[list[str]] = mapped_column(json_type(), nullable=False, default=list)
+
+    session: Mapped[TrainingSession] = relationship(back_populates="activities")
+    corrections: Mapped[list["Correction"]] = relationship(
+        back_populates="activity",
+        order_by="Correction.created_at",
+        cascade="all, delete-orphan",
+    )
+
+
+class Correction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Append-only record of one athlete correction to one activity field."""
+
+    __tablename__ = "corrections"
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    activity_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("activities.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    field: Mapped[str] = mapped_column(String(40), nullable=False)
+    before: Mapped[Any] = mapped_column(json_type(), nullable=False)
+    """JSON value before the correction; JSON `null` when the field was unset."""
+    after: Mapped[Any] = mapped_column(json_type(), nullable=False)
+
+    activity: Mapped[Activity] = relationship(back_populates="corrections")

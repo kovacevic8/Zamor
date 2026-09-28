@@ -25,6 +25,23 @@ are set according to `status`.
 Phase 1 API DTOs live in `backend/app/schemas/auth.py` and `backend/app/schemas/session.py` and
 are documented in `docs/API.md`.
 
+### Column notes (Phase 1 implementation)
+- Ids are SQLAlchemy `Uuid` (native `uuid` on Postgres, `CHAR(32)` on SQLite); timestamps are
+  `DateTime(timezone=True)` and always read back as UTC-aware values on both backends.
+- Enum columns (`sport`, `kind`, `intensity`, `side`, `source`, `surface`, `handedness`, `units`,
+  `parse_runs.status`) are `String` holding the lowercase `StrEnum` values; the DTO layer validates.
+- JSON columns are `JSON` on SQLite and `JSONB` on Postgres. `corrections.before` / `after` are
+  NOT NULL and store JSON `null` when the field was unset; `parse_runs.raw_output` / `errors`
+  are nullable and use SQL NULL when scrubbed.
+- Indexes / constraints: `users.email` unique; `athletes.user_id` unique; `sessions.athlete_id`,
+  `parse_runs.athlete_id`, `activities.session_id`, `corrections.athlete_id`,
+  `corrections.activity_id` indexed; `activities (session_id, position)` unique.
+- Foreign keys: `athletes -> users`, `sessions/parse_runs/corrections -> athletes`,
+  `activities -> sessions`, `corrections -> activities` are `ON DELETE CASCADE`;
+  `sessions.parse_run_id -> parse_runs` is `ON DELETE SET NULL`.
+- Migrations: `backend/alembic/versions/0001_phase1_tables.py` (reversible); the ORM models in
+  `backend/app/db/models.py` are the reference and the migration is checked against them.
+
 ### Deletion (Phase 1)
 `DELETE /api/v1/sessions/{id}` hard-deletes the session row, its `activities` and their
 `corrections` (cascade). The linked `parse_runs` row is **scrubbed**, not deleted: `input_text`,

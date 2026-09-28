@@ -1,0 +1,158 @@
+"""Signup, login, password change and token invalidation (docs/API.md "Auth endpoints").
+
+Every function takes an injectable `now` so tests never depend on the wall clock. Log lines
+carry ids only: never emails, passwords, hashes or tokens.
+"""
+
+import logging
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api import errors
+from app.core.config import Settings
+from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.security import (
+    dummy_password_hash,
+    hash_password,
+    needs_rehash,
+    verify_password,
+)
+from app.db.models import Athlete, User
+from app.schemas.auth import ChangePasswordRequest, LoginRequest, SignupRequest
+
+logger = logging.getLogger(__name__)
+
+MIN_SIGNUP_AGE = 13
+ADULT_AGE = 18
+
+
+def utcnow() -> datetime:
+    """Wall clock, isolated so tests can monkeypatch `app.services.auth.utcnow`."""
+    return datetime.now(UTC)
+
+
+def compute_age(date_of_birth: date, today: date) -> int:
+    """Completed years between `date_of_birth` and `today`; the birthday itself counts."""
+    years = today.year - date_of_birth.year
+    if (today.month, today.day) < (date_of_birth.month, date_of_birth.day):
+        years -= 1
+    return years
+
+
+def today_in_timezone(timezone: str, now: datetime | None = None) -> date:
+    instant = now if now is not None else utcnow()
+    return instant.astimezone(ZoneInfo(timezone)).date()
+
+
+def _email_key(email: str) -> str:
+    return f"email:{email}"
+
+
+def _ip_key(client_ip: str) -> str:
+    return f"ip:{client_ip}"
+
+
+def get_athlete_for_user(db: Session, user: User) -> Athlete:
+    athlete = db.scalar(select(Athlete).where(Athlete.user_id == user.id))
+    if athlete is None:  # every user is created with an athlete row; defensive default-deny
+        raise errors.not_authenticated()
+    return athlete
+
+
+def signup(
+    db: Session,
+    payload: SignupRequest,
+    settings: Settings,
+    now: datetime | None = None,
+) -> tuple[User, Athlete]:
+    """Create a user + athlete. Under-13 -> 403 and nothing stored; 13-17 -> `is_minor`."""
+    today = today_in_timezone(payload.timezone, now)
+    age = compute_age(payload.date_of_birth, today)
+    if age < MIN_SIGNUP_AGE:
+        raise errors.signup_under_13()
+
+    if db.scalar(select(User.id).where(User.email == payload.email)) is not None:
+        raise errors.email_taken()
+
+    user = User(email=payload.email, password_hash=hash_password(payload.password))
+    athlete = Athlete(
+        user=user,
+        display_name=payload.display_name,
+        date_of_birth=payload.date_of_birth,
+        is_minor=age < ADULT_AGE,
+        primary_sport=payload.primary_sport.value,
+        handedness=payload.handedness.value if payload.handedness is not None else None,
+        timezone=payload.timezone,
+        units=payload.units.value,
+    )
+    db.add(user)
+    db.add(athlete)
+    try:
+        db.commit()
+    except IntegrityError:
+        # Lost a race with a concurrent signup for the same email.
+        db.rollback()
+        raise errors.email_taken() from None
+    db.refresh(user)
+    db.refresh(athlete)
+    logger.info("user signed up user_id=%s athlete_id=%s", user.id, athlete.id)
+    return user, athlete
+
+
+def login(
+    db: Session,
+    payload: LoginRequest,
+    limiter: SlidingWindowRateLimiter,
+    client_ip: str,
+    settings: Settings,
+) -> tuple[User, Athlete]:
+    """Verify credentials. Rate limit is checked before credentials; unknown email and wrong
+    password are indistinguishable (same response, comparable timing)."""
+    email_key = _email_key(payload.email)
+    ip_key = _ip_key(client_ip)
+    for key in (email_key, ip_key):
+        retry_after = limiter.check(key)
+        if retry_after is not None:
+            raise errors.rate_limited(retry_after)
+
+    user = db.scalar(select(User).where(User.email == payload.email))
+    stored_hash = user.password_hash if user is not None else dummy_password_hash()
+    password_ok = verify_password(stored_hash, payload.password)
+    if user is None or not password_ok or not user.is_active:
+        limiter.record_failure(email_key)
+        limiter.record_failure(ip_key)
+        raise errors.invalid_credentials()
+
+    limiter.reset(email_key)
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(payload.password)
+        db.commit()
+        db.refresh(user)
+    athlete = get_athlete_for_user(db, user)
+    logger.info("user logged in user_id=%s", user.id)
+    return user, athlete
+
+
+def change_password(db: Session, user: User, payload: ChangePasswordRequest) -> User:
+    """Store the new hash and bump `token_version` (invalidates every issued token)."""
+    if not verify_password(user.password_hash, payload.current_password):
+        raise errors.wrong_password()
+    user.password_hash = hash_password(payload.new_password)
+    user.token_version += 1
+    db.commit()
+    db.refresh(user)
+    logger.info("password changed user_id=%s token_version=%s", user.id, user.token_version)
+    return user
+
+
+def logout_all(db: Session, user: User) -> User:
+    """Bump `token_version` so every previously issued token stops working."""
+    user.token_version += 1
+    db.commit()
+    db.refresh(user)
+    logger.info("logout-all user_id=%s token_version=%s", user.id, user.token_version)
+    return user
