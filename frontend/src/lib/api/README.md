@@ -3,12 +3,26 @@
 - `client.ts` — `apiFetch<T>(path, init)` and `ApiError`. Paths are relative to `/api/v1`
   (`apiFetch("/auth/me")`). The request goes to the Next.js origin, which rewrites `/api/*` to
   the backend (`next.config.ts`, `API_URL`), so the httpOnly auth cookie is first-party.
-- `schema.d.ts` — **generated, not committed by hand.** Run `npm run gen:api` with the backend
-  up (`make dev`) to regenerate it from `http://localhost:8000/openapi.json`. Endpoint request and
-  response types come from this file; never hand-write types the backend already defines
-  (see `docs/API.md`). Generation and the typed endpoint helpers land in Phase 1 task T4b.
+- `endpoints.ts` — one typed function per Phase 1 endpoint: `signup`, `login`, `logout`, `me`,
+  `parseSession`, `createSession`, `listSessions(limit, offset)`, `getSession(id)`,
+  `patchActivity(id, position, patch)`, `deleteSession(id)`. Screens import these, never
+  `apiFetch` directly. `POST /load/preview` is deliberately not wrapped (AC1.11).
+- `types.ts` — named aliases into the generated schema (`ParsedSession`, `SessionDetail`,
+  `Sport`, ...). Nothing is hand-written; a backend change becomes a type error after
+  regeneration. Enum labels live in `src/lib/labels.ts` as `Record<Enum, string>` so a new
+  enum member fails to compile until it has a label.
+- `schema.d.ts` — **generated and committed.** Run `npm run gen:api` with the backend up
+  (`make dev`, or the SQLite/stub command in `frontend/README.md`) to regenerate it from
+  `http://localhost:8000/openapi.json`. Never edit it by hand; it is excluded from ESLint.
+  Regenerate whenever `backend/app/schemas/` changes and commit the result.
 
-Errors: every failure is an `ApiError { status, code, message, details }`. `code` is one of the
-documented business codes (`invalid_credentials`, `signup_under_13`, ...), `validation_error`
-(FastAPI 422 list), `network_error` (fetch failed) or `http_error` (anything else). Switch on
-`code`, never on `message`.
+Errors: every failure is an `ApiError { status, code, message, details, retryAfter }`. `code`
+is one of the documented business codes (`invalid_credentials`, `signup_under_13`, ...),
+`validation_error` (FastAPI 422 list), `network_error` (fetch failed) or `http_error` (anything
+else). `retryAfter` is the `Retry-After` header in seconds when the server sent one (429
+`rate_limited`). Switch on `code`, never on `message`.
+
+401 handling: client components pass caught errors to the handler returned by
+`useUnauthorizedRedirect()` (`src/lib/useUnauthorizedRedirect.ts`). For a 401 it calls
+`POST /auth/logout` (clears a stale cookie so the proxy cannot bounce the athlete straight
+back in) and redirects to `/login?next=<current path>`.

@@ -1,16 +1,48 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button } from "@/components/ui";
+import { logout } from "@/lib/api/endpoints";
+import { useAthlete } from "./AthleteProvider";
 
 /** Slim top bar. Page titles live in each page's <h1>, so the brand is not a heading. */
 export function AppHeader() {
+  const router = useRouter();
+  const { status, athlete } = useAthlete();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    try {
+      await logout();
+    } catch {
+      // The cookie may already be gone; either way the athlete asked to leave.
+    }
+    router.replace("/login");
+    router.refresh();
+  }
+
   return (
     <header className="sticky top-0 z-10 border-b border-border bg-background/95 pt-[var(--safe-top)] backdrop-blur">
-      <div className="mx-auto flex h-12 w-full max-w-lg items-center justify-between px-4">
+      <div className="mx-auto flex h-12 w-full max-w-lg items-center justify-between gap-2 px-4">
         <Link
           href="/today"
           className="inline-flex min-h-11 items-center rounded-md text-base font-bold tracking-tight text-foreground"
         >
           AthleteOS
         </Link>
+        <div className="flex min-w-0 items-center gap-2">
+          {status === "ready" ? (
+            <span className="truncate text-sm text-muted" data-testid="athlete-name">
+              {athlete.display_name}
+            </span>
+          ) : null}
+          <Button variant="ghost" onClick={handleLogout} loading={loggingOut} className="px-3">
+            Log out
+          </Button>
+        </div>
       </div>
     </header>
   );

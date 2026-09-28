@@ -1,0 +1,355 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Button,
+  Card,
+  ConfidenceBadge,
+  EmptyState,
+  ErrorMessage,
+  SourceBadge,
+  Spinner,
+} from "@/components/ui";
+import { isApiError } from "@/lib/api/client";
+import { deleteSession, getSession, patchActivity } from "@/lib/api/endpoints";
+import type { SessionDetail } from "@/lib/api/types";
+import { formatActivityCount, formatDate, formatDuration } from "@/lib/format";
+import { SPORT_LABELS, SURFACE_LABELS, labelFor } from "@/lib/labels";
+import {
+  activityDiff,
+  activityToForm,
+  formToActivity,
+  hasErrors,
+  validateActivityForm,
+  type ActivityForm,
+  type ActivityFormErrors,
+} from "@/lib/session/activityForm";
+import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
+import { ActivityCard } from "./ActivityCard";
+import { ActivityFields } from "./ActivityFields";
+import { ActivitySummary } from "./ActivitySummary";
+import { CorrectionsList } from "./CorrectionsList";
+
+type LoadState =
+  | { status: "loading" }
+  | { status: "not_found" }
+  | { status: "error"; message: string }
+  | { status: "ready"; session: SessionDetail };
+
+export const NO_CHANGES_MESSAGE = "Nothing changed, so nothing was saved.";
+
+/** A saved session: header, original text, activities with per-card edit, corrections, delete. */
+export function SessionDetailScreen({ id }: { id: string }) {
+  const router = useRouter();
+  const redirectIfUnauthorized = useUnauthorizedRedirect();
+  const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [editing, setEditing] = useState<Record<number, ActivityForm>>({});
+  const [errors, setErrors] = useState<Record<number, ActivityFormErrors>>({});
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const load = useCallback(
+    (): Promise<SessionDetail | null> =>
+      getSession(id)
+        .then((session) => {
+          setState({ status: "ready", session });
+          return session;
+        })
+        .catch((error: unknown) => {
+          if (redirectIfUnauthorized(error)) return null;
+          if (isApiError(error) && error.status === 404) {
+            setState({ status: "not_found" });
+          } else {
+            setState({
+              status: "error",
+              message: isApiError(error) ? error.message : "Couldn't fetch this session.",
+            });
+          }
+          return null;
+        }),
+    [id, redirectIfUnauthorized],
+  );
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  function retry() {
+    setState({ status: "loading" });
+    void load();
+  }
+
+  if (state.status === "loading") {
+    return (
+      <div className="flex justify-center py-10">
+        <Spinner label="Fetching session" />
+      </div>
+    );
+  }
+
+  if (state.status === "not_found") {
+    return (
+      <>
+        <h1 className="mb-4 text-2xl font-bold tracking-tight">Session</h1>
+        <EmptyState
+          title="We couldn't find that session"
+          description="It may have been deleted, or the link is out of date."
+          action={
+            <Link
+              href="/history"
+              className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-2 hover:underline"
+            >
+              Back to History
+            </Link>
+          }
+        />
+      </>
+    );
+  }
+
+  if (state.status === "error") {
+    return (
+      <>
+        <h1 className="mb-4 text-2xl font-bold tracking-tight">Session</h1>
+        <ErrorMessage>{state.message}</ErrorMessage>
+        <Button variant="secondary" className="mt-4" onClick={retry}>
+          Try again
+        </Button>
+      </>
+    );
+  }
+
+  const { session } = state;
+  const editingPositions = Object.keys(editing).map(Number);
+  const anyEditing = editingPositions.length > 0;
+
+  function toggleEdit(position: number) {
+    setNotice(null);
+    setSaveError(null);
+    setEditing((current) => {
+      const next = { ...current };
+      if (position in next) {
+        delete next[position];
+      } else {
+        const activity = session.activities[position];
+        if (activity) next[position] = activityToForm(activity);
+      }
+      return next;
+    });
+    setErrors((current) => {
+      const next = { ...current };
+      delete next[position];
+      return next;
+    });
+  }
+
+  async function handleSaveChanges() {
+    const nextErrors: Record<number, ActivityFormErrors> = {};
+    for (const position of editingPositions) {
+      const form = editing[position];
+      if (!form) continue;
+      const formErrors = validateActivityForm(form);
+      if (hasErrors(formErrors)) nextErrors[position] = formErrors;
+    }
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setSaveError("Some fields need a second look before saving.");
+      return;
+    }
+
+    const patches = editingPositions.flatMap((position) => {
+      const form = editing[position];
+      const stored = session.activities[position];
+      if (!form || !stored) return [];
+      const patch = activityDiff(stored, formToActivity(form));
+      return Object.keys(patch).length === 0 ? [] : [{ position, patch }];
+    });
+
+    if (patches.length === 0) {
+      setEditing({});
+      setNotice(NO_CHANGES_MESSAGE);
+      return;
+    }
+
+    setSaving(true);
+    setSaveError(null);
+    setNotice(null);
+    try {
+      for (const { position, patch } of patches) {
+        await patchActivity(session.id, position, patch);
+      }
+    } catch (error) {
+      if (redirectIfUnauthorized(error)) return;
+      setSaveError(isApiError(error) ? error.message : "Couldn't save your changes. Please try again.");
+      setSaving(false);
+      return;
+    }
+    const before = session.corrections.length;
+    const refreshed = await load();
+    setSaving(false);
+    setEditing({});
+    if (refreshed) {
+      const added = refreshed.corrections.length - before;
+      setNotice(
+        added === 1 ? "Changes saved. 1 correction recorded." : `Changes saved. ${String(added)} corrections recorded.`,
+      );
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteSession(session.id);
+    } catch (error) {
+      if (redirectIfUnauthorized(error)) return;
+      setDeleteError(isApiError(error) ? error.message : "Couldn't delete the session. Please try again.");
+      setDeleting(false);
+      return;
+    }
+    router.replace("/history");
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{formatDate(session.session_date)}</h1>
+        <p className="mt-1 text-sm text-muted">
+          {labelFor(SPORT_LABELS, session.sport)} · {formatDuration(session.duration_min)} ·{" "}
+          {formatActivityCount(session.activity_count)}
+        </p>
+      </div>
+
+      <Card as="section" aria-labelledby="session-summary-heading">
+        <h2 id="session-summary-heading" className="text-lg font-semibold">
+          Session
+        </h2>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-muted">Sport</dt>
+          <dd className="font-medium">{labelFor(SPORT_LABELS, session.sport)}</dd>
+          <dt className="text-muted">Date</dt>
+          <dd className="font-medium">{formatDate(session.session_date)}</dd>
+          <dt className="text-muted">Duration</dt>
+          <dd className="font-medium">{formatDuration(session.duration_min)}</dd>
+          <dt className="text-muted">Session RPE</dt>
+          <dd className="font-medium">{session.session_rpe ?? "Not set"}</dd>
+          <dt className="text-muted">Surface</dt>
+          <dd className="font-medium">{labelFor(SURFACE_LABELS, session.surface)}</dd>
+          {session.notes ? (
+            <>
+              <dt className="text-muted">Notes</dt>
+              <dd className="font-medium whitespace-pre-wrap">{session.notes}</dd>
+            </>
+          ) : null}
+        </dl>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <ConfidenceBadge value={session.overall_confidence} />
+          <SourceBadge source={session.source} />
+        </div>
+        <details className="mt-3 rounded-lg border border-border">
+          <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium">
+            What you wrote
+          </summary>
+          <blockquote className="px-3 pb-3 text-sm whitespace-pre-wrap text-muted">
+            {session.original_text}
+          </blockquote>
+        </details>
+      </Card>
+
+      <section aria-labelledby="detail-activities-heading" className="flex flex-col gap-3">
+        <h2 id="detail-activities-heading" className="text-lg font-semibold">
+          Activities
+        </h2>
+        <ol className="flex flex-col gap-3">
+          {session.activities.map((activity) => {
+            const form = editing[activity.position];
+            return (
+              <ActivityCard
+                key={activity.id}
+                index={activity.position}
+                title={activity.name_raw}
+                confidence={activity.confidence}
+                source={activity.source}
+                assumptions={activity.assumptions ?? []}
+                actions={
+                  <Button
+                    variant={form ? "ghost" : "secondary"}
+                    className="px-3 text-sm"
+                    aria-pressed={Boolean(form)}
+                    onClick={() => toggleEdit(activity.position)}
+                  >
+                    {form ? "Cancel edit" : "Edit"}
+                  </Button>
+                }
+              >
+                {form ? (
+                  <ActivityFields
+                    idPrefix={`detail-activity-${String(activity.position)}`}
+                    form={form}
+                    errors={errors[activity.position] ?? {}}
+                    onChange={(patch) =>
+                      setEditing((current) => ({
+                        ...current,
+                        [activity.position]: { ...form, ...patch },
+                      }))
+                    }
+                  />
+                ) : (
+                  <ActivitySummary activity={activity} />
+                )}
+              </ActivityCard>
+            );
+          })}
+        </ol>
+        {saveError ? <ErrorMessage>{saveError}</ErrorMessage> : null}
+        {notice ? (
+          <p role="status" className="rounded-lg border border-primary bg-primary-soft px-4 py-3 text-sm">
+            {notice}
+          </p>
+        ) : null}
+        {anyEditing ? (
+          <Button fullWidth loading={saving} onClick={handleSaveChanges}>
+            Save changes
+          </Button>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="corrections-heading" className="flex flex-col gap-3">
+        <h2 id="corrections-heading" className="text-lg font-semibold">
+          Corrections
+        </h2>
+        <CorrectionsList corrections={session.corrections} />
+      </section>
+
+      <section aria-labelledby="delete-heading" className="flex flex-col gap-3">
+        <h2 id="delete-heading" className="sr-only">
+          Delete session
+        </h2>
+        {confirmingDelete ? (
+          <Card>
+            <p className="text-sm">Delete this session? This can&rsquo;t be undone.</p>
+            {deleteError ? <ErrorMessage className="mt-3">{deleteError}</ErrorMessage> : null}
+            <div className="mt-3 flex gap-2">
+              <Button variant="secondary" onClick={() => setConfirmingDelete(false)} disabled={deleting}>
+                Keep it
+              </Button>
+              <Button variant="secondary" className="text-error" loading={deleting} onClick={handleDelete}>
+                Yes, delete
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <Button variant="secondary" fullWidth onClick={() => setConfirmingDelete(true)}>
+            Delete session
+          </Button>
+        )}
+      </section>
+    </div>
+  );
+}

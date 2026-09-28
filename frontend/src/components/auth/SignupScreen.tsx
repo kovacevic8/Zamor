@@ -1,14 +1,29 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { signup } from "@/lib/api/endpoints";
+import { nextPathFromLocation } from "@/lib/nextPath";
 import { SignupForm } from "./SignupForm";
-import type { SignupValues } from "./validation";
+import { toSubmitError } from "./submitError";
+import type { SignupValues, SubmitError } from "./validation";
 
-/** Owns the request state for the signup page. T4b wires `POST /auth/signup` here. */
+/** Owns the `POST /auth/signup` request; the cookie is set by the response, so on success the athlete is logged in. */
 export function SignupScreen() {
+  const router = useRouter();
+  const [submitError, setSubmitError] = useState<SubmitError | undefined>(undefined);
+
   async function handleSubmit(values: SignupValues): Promise<void> {
-    // TODO(T4b): apiFetch("/auth/signup", { method: "POST", body: values }) then router.push("/today").
-    void values;
+    setSubmitError(undefined);
+    try {
+      await signup(values);
+    } catch (error) {
+      setSubmitError(toSubmitError(error));
+      return;
+    }
+    router.replace(nextPathFromLocation());
+    router.refresh();
   }
 
-  return <SignupForm onSubmit={handleSubmit} />;
+  return <SignupForm onSubmit={handleSubmit} submitError={submitError} />;
 }

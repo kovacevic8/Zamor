@@ -4,63 +4,34 @@
  * duplicate emails are all decided there).
  */
 
+import type {
+  Handedness,
+  LoginRequest,
+  SignupRequest,
+  Sport,
+  Units,
+} from "@/lib/api/types";
+import { SPORT_OPTIONS, UNITS_OPTIONS } from "@/lib/labels";
+
+export { SPORT_OPTIONS, UNITS_OPTIONS };
+export type { Handedness, Sport, Units };
+
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
 export const DISPLAY_NAME_MAX = 80;
 
-export type Handedness = "left" | "right";
-export type Units = "metric" | "imperial";
-export type Sport =
-  | "tennis"
-  | "running"
-  | "strength"
-  | "soccer"
-  | "basketball"
-  | "swimming"
-  | "baseball"
-  | "golf"
-  | "other";
-
-/** Order matters: tennis first because it is the default and the first supported sport. */
-export const SPORT_OPTIONS: ReadonlyArray<{ value: Sport; label: string }> = [
-  { value: "tennis", label: "Tennis" },
-  { value: "running", label: "Running" },
-  { value: "strength", label: "Strength" },
-  { value: "soccer", label: "Soccer" },
-  { value: "basketball", label: "Basketball" },
-  { value: "swimming", label: "Swimming" },
-  { value: "baseball", label: "Baseball" },
-  { value: "golf", label: "Golf" },
-  { value: "other", label: "Other" },
-];
-
-export const UNITS_OPTIONS: ReadonlyArray<{ value: Units; label: string }> = [
-  { value: "metric", label: "Metric (kg, km)" },
-  { value: "imperial", label: "Imperial (lb, mi)" },
-];
-
-/** Body of `POST /auth/signup` (SignupRequest). */
-export type SignupValues = {
-  email: string;
-  password: string;
-  display_name: string;
-  date_of_birth: string;
-  primary_sport: Sport;
-  handedness: Handedness | null;
-  timezone: string;
-  units: Units;
-};
+/** Body of `POST /auth/signup`: the generated `SignupRequest` with every field filled in. */
+export type SignupValues = Required<Pick<SignupRequest, "handedness">> & Omit<SignupRequest, "handedness">;
 
 /** Body of `POST /auth/login` (LoginRequest). */
-export type LoginValues = {
-  email: string;
-  password: string;
-};
+export type LoginValues = LoginRequest;
 
 /** Error shape the forms display; structurally compatible with `ApiError`. */
 export type SubmitError = {
   code: string;
   message: string;
+  /** Seconds until the next attempt is allowed (429 `rate_limited`), when known. */
+  retryAfter?: number;
 };
 
 export type SignupField = keyof SignupValues;

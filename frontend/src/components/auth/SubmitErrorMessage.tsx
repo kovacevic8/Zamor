@@ -6,6 +6,16 @@ import type { SubmitError } from "./validation";
 export const UNDER_13_MESSAGE =
   "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join.";
 
+/** "try again in about 2 minutes" / "about 45 seconds"; nothing when the wait is unknown. */
+export function retryHint(retryAfter: number | undefined): string | null {
+  if (retryAfter === undefined || retryAfter <= 0) return null;
+  if (retryAfter >= 90) {
+    const minutes = Math.round(retryAfter / 60);
+    return `You can try again in about ${String(minutes)} minutes.`;
+  }
+  return `You can try again in about ${String(retryAfter)} seconds.`;
+}
+
 type SubmitErrorMessageProps = {
   error: SubmitError | undefined;
 };
@@ -26,6 +36,15 @@ export function SubmitErrorMessage({ error }: SubmitErrorMessageProps) {
           </Link>
         </ErrorMessage>
       );
+    case "rate_limited": {
+      const hint = retryHint(error.retryAfter);
+      return (
+        <ErrorMessage>
+          {error.message}
+          {hint ? ` ${hint}` : null}
+        </ErrorMessage>
+      );
+    }
     default:
       return <ErrorMessage>{error.message}</ErrorMessage>;
   }

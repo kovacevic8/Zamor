@@ -4,6 +4,7 @@ import {
   NETWORK_ERROR_MESSAGE,
   apiFetch,
   isApiError,
+  parseRetryAfter,
   toApiError,
 } from "./client";
 
@@ -106,6 +107,32 @@ describe("apiFetch", () => {
     expect(error).toMatchObject({ status: 0, code: "network_error", message: NETWORK_ERROR_MESSAGE });
   });
 
+  it("exposes Retry-After as retryAfter seconds on 429 rate_limited", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: { code: "rate_limited", message: "Too many login attempts. Please try again in a few minutes." },
+        }),
+        { status: 429, headers: { "Content-Type": "application/json", "Retry-After": "37" } },
+      ),
+    );
+
+    const error = await apiFetch("/auth/login", { method: "POST", body: {} }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 429, code: "rate_limited", retryAfter: 37 });
+  });
+
+  it("leaves retryAfter undefined when the header is absent", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(401, { detail: { code: "invalid_credentials", message: "Email or password is incorrect." } }),
+    );
+
+    const error = await apiFetch("/auth/login", { method: "POST", body: {} }).catch((e) => e);
+
+    expect((error as ApiError).retryAfter).toBeUndefined();
+  });
+
   it("falls back to http_error when the body is not the documented shape", async () => {
     fetchMock.mockResolvedValue(new Response("<html>Bad gateway</html>", { status: 502 }));
 
@@ -127,5 +154,16 @@ describe("toApiError", () => {
     const error = toApiError(422, { detail: [{ loc: ["body"] }] });
     expect(error.code).toBe("validation_error");
     expect(error.message.length).toBeGreaterThan(0);
+  });
+});
+
+describe("parseRetryAfter", () => {
+  it("parses whole seconds and rejects garbage", () => {
+    expect(parseRetryAfter("60")).toBe(60);
+    expect(parseRetryAfter(" 5 ")).toBe(5);
+    expect(parseRetryAfter("0")).toBe(0);
+    expect(parseRetryAfter("soon")).toBeUndefined();
+    expect(parseRetryAfter(null)).toBeUndefined();
+    expect(parseRetryAfter(undefined)).toBeUndefined();
   });
 });

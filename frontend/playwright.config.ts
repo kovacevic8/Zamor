@@ -1,16 +1,27 @@
 import { defineConfig } from "@playwright/test";
 
 /**
- * End-to-end tests run against the Next.js dev server on a 375x812 mobile viewport
- * (the design baseline, see frontend/README.md). T4b adds the backend web server.
+ * End-to-end tests on a 375x812 mobile viewport (the design baseline, frontend/README.md).
+ *
+ * Two servers are started: the FastAPI backend with SQLite + the deterministic stub parser
+ * (no network, no API key; `rm -f e2e.db` gives every run a clean database) and `next dev`,
+ * which proxies `/api/*` to the backend so the auth cookie is first-party.
+ * `reuseExistingServer` lets a developer keep `make dev`-style servers running locally.
  */
+const BACKEND_COMMAND = [
+  "cd ../backend",
+  "rm -f e2e.db",
+  "DATABASE_URL=sqlite+pysqlite:///./e2e.db DB_AUTO_CREATE=true LLM_PROVIDER=stub COOKIE_SECURE=false uv run uvicorn app.main:app --port 8000",
+].join(" && ");
+
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: process.env.CI ? "github" : "list",
-  timeout: 30_000,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
   use: {
     baseURL: "http://localhost:3000",
     trace: "retain-on-failure",
@@ -27,10 +38,18 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: "npm run dev",
-    url: "http://localhost:3000/login",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: BACKEND_COMMAND,
+      url: "http://localhost:8000/health",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      command: "npm run dev",
+      url: "http://localhost:3000/login",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+  ],
 });

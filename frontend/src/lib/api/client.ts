@@ -20,6 +20,8 @@ export type ApiErrorInit = {
   message: string;
   /** Raw `detail` payload (e.g. the FastAPI validation list) for callers that map field errors. */
   details?: unknown;
+  /** Seconds from the `Retry-After` header (429 `rate_limited`), when the server sent one. */
+  retryAfter?: number;
   cause?: unknown;
 };
 
@@ -27,13 +29,15 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: unknown;
+  readonly retryAfter: number | undefined;
 
-  constructor({ status, code, message, details, cause }: ApiErrorInit) {
+  constructor({ status, code, message, details, retryAfter, cause }: ApiErrorInit) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -59,12 +63,25 @@ function validationMessage(entries: unknown[]): string {
   return messages.length > 0 ? messages.join(" ") : VALIDATION_ERROR_MESSAGE;
 }
 
+/** Parses a `Retry-After` header given in seconds; `undefined` for missing or non-numeric values. */
+export function parseRetryAfter(value: string | null | undefined): number | undefined {
+  if (value === null || value === undefined) return undefined;
+  const seconds = Number.parseInt(value.trim(), 10);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+}
+
 /** Builds the ApiError for a non-2xx response from whatever body the server sent. */
-export function toApiError(status: number, payload: unknown): ApiError {
+export function toApiError(status: number, payload: unknown, retryAfter?: number): ApiError {
   const detail = isRecord(payload) ? payload.detail : undefined;
 
   if (isRecord(detail) && typeof detail.code === "string" && typeof detail.message === "string") {
-    return new ApiError({ status, code: detail.code, message: detail.message, details: detail });
+    return new ApiError({
+      status,
+      code: detail.code,
+      message: detail.message,
+      details: detail,
+      retryAfter,
+    });
   }
   if (Array.isArray(detail)) {
     return new ApiError({
@@ -72,16 +89,18 @@ export function toApiError(status: number, payload: unknown): ApiError {
       code: "validation_error",
       message: validationMessage(detail),
       details: detail,
+      retryAfter,
     });
   }
   if (typeof detail === "string") {
-    return new ApiError({ status, code: "http_error", message: detail, details: detail });
+    return new ApiError({ status, code: "http_error", message: detail, details: detail, retryAfter });
   }
   return new ApiError({
     status,
     code: "http_error",
     message: `Something went wrong (HTTP ${status}). Please try again.`,
     details: payload,
+    retryAfter,
   });
 }
 
@@ -126,7 +145,7 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit = {}): Promis
 
   const payload = await readJson(response);
   if (!response.ok) {
-    throw toApiError(response.status, payload);
+    throw toApiError(response.status, payload, parseRetryAfter(response.headers.get("Retry-After")));
   }
   return payload as T;
 }
