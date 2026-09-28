@@ -6,8 +6,9 @@ from typing import Literal, Self
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEV_JWT_SECRET = SecretStr("dev-only-insecure-jwt-secret")
-"""Development-only fallback. The app refuses to start with it when APP_ENV=production."""
+DEV_JWT_SECRET = SecretStr("dev-only-insecure-jwt-secret-change-me-0000")
+"""Development-only fallback (>= 32 bytes so PyJWT does not warn about a short HS256 key).
+The app refuses to start with it when APP_ENV=production."""
 
 
 class Settings(BaseSettings):

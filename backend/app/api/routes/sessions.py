@@ -1,7 +1,8 @@
-"""Session endpoints (docs/API.md). `POST /parse` is added in T3b.
+"""Session endpoints (docs/API.md).
 
-Every handler depends on `CurrentAthlete`, so an unauthenticated call is a 401 before any
-service runs; the services filter every query by that athlete.
+Every handler depends on `CurrentAthlete` first, so an unauthenticated call is a 401 before any
+other dependency (including the LLM client) or service runs; the services filter every query by
+that athlete.
 """
 
 import uuid
@@ -9,17 +10,33 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
 
-from app.api.deps import CurrentAthlete, DbDep
+from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep, LLMClientDep, SettingsDep
 from app.api.errors import error_responses
 from app.schemas.session import (
     ActivityPatch,
+    ParseRequest,
+    ParseResponse,
     SessionCreateRequest,
     SessionDetail,
     SessionListResponse,
 )
+from app.services import parse as parse_service
 from app.services import sessions as session_service
 
 router = APIRouter(prefix="/api/v1/sessions", tags=["sessions"])
+
+
+@router.post("/parse", response_model=ParseResponse, responses=error_responses(401, 503))
+def parse_session_text(
+    payload: ParseRequest,
+    athlete: CurrentAthlete,
+    db: DbDep,
+    client: LLMClientDep,
+    kb: KnowledgeBaseDep,
+    settings: SettingsDep,
+) -> ParseResponse:
+    """Turn free text into a draft. Saves nothing except a `parse_runs` row."""
+    return parse_service.parse_text(db, athlete, payload, client, kb, settings)
 
 
 @router.post(

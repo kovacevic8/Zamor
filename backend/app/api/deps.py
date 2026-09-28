@@ -1,4 +1,5 @@
-"""FastAPI dependencies: settings, DB session, current user / athlete, login rate limiter.
+"""FastAPI dependencies: settings, DB session, current user / athlete, login rate limiter,
+knowledge base and the LLM client used by the parser.
 
 Authorization is default-deny: every protected handler depends on `get_current_athlete`, and
 every query the services run is filtered by that athlete's id.
@@ -16,6 +17,9 @@ from app.core.rate_limit import SlidingWindowRateLimiter
 from app.core.security import decode_access_token
 from app.db.models import Athlete, User
 from app.db.session import get_db
+from app.knowledge.loader import get_knowledge_base
+from app.knowledge.models import KnowledgeBase
+from app.parser.client import AnthropicClient, LLMClient, StubLLMClient
 
 
 def get_settings_dep() -> Settings:
@@ -66,3 +70,27 @@ def get_client_ip(request: Request) -> str:
 
 
 ClientIpDep = Annotated[str, Depends(get_client_ip)]
+
+KnowledgeBaseDep = Annotated[KnowledgeBase, Depends(get_knowledge_base)]
+
+
+def get_llm_client(settings: SettingsDep) -> LLMClient:
+    """The parser's LLM client, chosen by `LLM_PROVIDER` (docs/API.md "POST /sessions/parse").
+
+    `stub` -> `StubLLMClient` (deterministic, no network). `anthropic` -> `AnthropicClient`
+    built from `Settings`; without an API key the parser is unavailable (503) and nothing is
+    stored. Tests override this dependency with a `FakeLLMClient`.
+    """
+    if settings.llm_provider == "stub":
+        return StubLLMClient()
+    if settings.anthropic_api_key is None:
+        raise errors.parser_unavailable()
+    return AnthropicClient(
+        api_key=settings.anthropic_api_key.get_secret_value(),
+        model=settings.parser_model,
+        fallback_model=settings.parser_fallback_model,
+        timeout_s=settings.parser_timeout_seconds,
+    )
+
+
+LLMClientDep = Annotated[LLMClient, Depends(get_llm_client)]

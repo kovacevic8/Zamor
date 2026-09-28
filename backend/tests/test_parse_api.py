@@ -1,0 +1,553 @@
+"""`POST /api/v1/sessions/parse` (T3b).
+
+AC1.3 (401 without auth), AC1.4 (every gold case and the double-failure path through the HTTP
+endpoint), AC1.6 / AC1.7 through the API, the `parse_runs` row per completed parse, `503` with
+no row, `session_date` precedence, and the stub provider end to end. No test needs the network.
+"""
+
+import json
+import logging
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_llm_client, get_settings_dep
+from app.api.errors import ApiError
+from app.core.config import get_settings
+from app.db.models import ParseRun, TrainingSession
+from app.parser.client import AnthropicClient, LLMClientError, StubLLMClient
+from app.safety.language import find_violations
+from app.schemas.parsed_session import ParsedSession
+from tests.conftest import (
+    FakeLLMProvider,
+    athlete_id_of,
+    make_activity,
+    make_client,
+    make_create_payload,
+    make_session,
+    signup,
+)
+
+PARSE = "/api/v1/sessions/parse"
+SESSIONS = "/api/v1/sessions"
+GOLD = Path(__file__).resolve().parents[2] / "evals" / "parser" / "gold.jsonl"
+
+NOW = datetime(2026, 9, 28, 23, 30, tzinfo=UTC)
+TODAY_UTC = "2026-09-28"
+TEXT = "45 min rallying then 3x8 squats at 60kg"
+NOT_AUTHENTICATED = {
+    "detail": {"code": "not_authenticated", "message": "Please log in to continue."}
+}
+PARSER_UNAVAILABLE = {
+    "detail": {
+        "code": "parser_unavailable",
+        "message": "The session parser is temporarily unavailable. "
+        "Your text was not saved; please try again shortly.",
+    }
+}
+
+INVALID_EMPTY: dict[str, Any] = {"sport": "tennis", "activities": [], "overall_confidence": 0.5}
+INVALID_LOAD = make_session([make_activity(load_kg=60)])  # load_kg without sets/reps
+
+
+def _gold_cases() -> list[dict[str, Any]]:
+    lines = GOLD.read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+GOLD_CASES = _gold_cases()
+
+
+def _gold_by_id(case_id: str) -> dict[str, Any]:
+    return next(c for c in GOLD_CASES if c["id"] == case_id)
+
+
+# --- helpers ----------------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def fixed_now(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    """Freeze the clock the parse service uses for "today" at 2026-09-28T23:30Z."""
+    monkeypatch.setattr("app.services.parse.utcnow", lambda: NOW)
+    return NOW
+
+
+def parse(
+    client: TestClient,
+    fake_llm: FakeLLMProvider,
+    text: str,
+    responses: list[dict[str, Any]],
+    session_date: str | None = None,
+) -> Any:
+    """Queue `responses` on the fake LLM and call the endpoint."""
+    fake_llm.set(responses)
+    return client.post(PARSE, json={"text": text, "session_date": session_date})
+
+
+def parse_runs_of(db: Session, client: TestClient) -> list[ParseRun]:
+    db.expire_all()
+    athlete_id = uuid.UUID(athlete_id_of(client))
+    return list(db.scalars(select(ParseRun).where(ParseRun.athlete_id == athlete_id)).all())
+
+
+def use_settings(app: FastAPI, **overrides: Any) -> None:
+    """Serve a modified copy of the test settings to this app (no env or cache fiddling)."""
+    settings = get_settings().model_copy(update=overrides)
+    app.dependency_overrides[get_settings_dep] = lambda: settings
+
+
+# --- AC1.3: auth ------------------------------------------------------------------------------
+
+
+def test_parse_is_401_without_auth(client: TestClient, fake_llm: FakeLLMProvider) -> None:
+    fake_llm.set([make_session()])
+    res = client.post(PARSE, json={"text": TEXT})
+    assert res.status_code == 401
+    assert res.json() == NOT_AUTHENTICATED
+    assert fake_llm.client.calls == []
+
+
+def test_unauthenticated_call_is_401_even_when_the_parser_is_unavailable(
+    client: TestClient, fastapi_app: FastAPI
+) -> None:
+    """Auth is checked before the LLM client is built: default-deny comes first."""
+    use_settings(fastapi_app, llm_provider="anthropic", anthropic_api_key=None)
+    res = client.post(PARSE, json={"text": TEXT})
+    assert res.status_code == 401
+    assert res.json() == NOT_AUTHENTICATED
+
+
+# --- AC1.4: every gold case round-trips through the endpoint ------------------------------------
+
+
+@pytest.mark.parametrize("case", GOLD_CASES, ids=lambda c: str(c["id"]))
+def test_gold_case_parses_through_the_api(
+    auth_client: TestClient,
+    fake_llm: FakeLLMProvider,
+    db_session: Session,
+    fixed_now: datetime,
+    case: dict[str, Any],
+) -> None:
+    expected = case["expected"]
+    res = parse(auth_client, fake_llm, case["input"], [expected])
+    assert res.status_code == 200, res.text
+    body = res.json()
+
+    assert body["status"] == "success"
+    assert body["failure"] is None
+    assert body["attempts"] == 1
+    assert body["prompt_version"] and body["kb_version"]
+    assert uuid.UUID(body["parse_run_id"])
+    expected_date = expected.get("session_date") or TODAY_UTC
+    assert body["draft"]["session_date"] == expected_date
+    assert ParsedSession.model_validate(body["draft"]) == ParsedSession.model_validate(
+        {**expected, "session_date": expected_date}
+    )
+    assert len(fake_llm.client.calls) == 1  # the fake is the only "LLM" contacted
+
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert str(run.id) == body["parse_run_id"]
+    assert run.input_text == case["input"].strip()
+    assert run.status == "success"
+    assert run.errors is None
+    assert run.raw_output == expected
+    assert run.attempts == 1
+    assert run.model == "fake"
+    assert run.latency_ms >= 0
+    assert run.prompt_version == body["prompt_version"]
+    assert run.kb_version == body["kb_version"]
+    assert run.scrubbed_at is None
+    assert run.created_at.tzinfo is not None and run.updated_at.tzinfo is not None
+
+
+def test_response_shape_and_versions(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, kb: Any
+) -> None:
+    from app.parser.service import PROMPT_VERSION
+
+    body = parse(auth_client, fake_llm, TEXT, [make_session()]).json()
+    assert set(body) == {
+        "parse_run_id", "status", "draft", "failure", "attempts", "prompt_version", "kb_version",
+    }  # fmt: skip
+    assert set(body["draft"]) == set(ParsedSession.model_fields)
+    assert body["prompt_version"] == PROMPT_VERSION
+    assert body["kb_version"] == kb.version
+
+
+def test_parse_saves_nothing_except_the_parse_run(
+    auth_client: TestClient,
+    other_client: TestClient,
+    fake_llm: FakeLLMProvider,
+    db_session: Session,
+) -> None:
+    assert parse(auth_client, fake_llm, TEXT, [make_session()]).status_code == 200
+    assert auth_client.get(SESSIONS).json()["total"] == 0
+    assert db_session.scalar(select(TrainingSession)) is None
+    assert len(parse_runs_of(db_session, auth_client)) == 1
+    assert parse_runs_of(db_session, other_client) == []
+
+    assert parse(auth_client, fake_llm, TEXT, [make_session()]).status_code == 200
+    assert len(parse_runs_of(db_session, auth_client)) == 2
+    assert parse_runs_of(db_session, other_client) == []
+
+
+# --- AC1.4 / AC1.5: retry and failure -----------------------------------------------------------
+
+
+def test_invalid_output_twice_is_a_failure_with_raw_text_and_a_failure_row(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session
+) -> None:
+    res = parse(auth_client, fake_llm, TEXT, [INVALID_EMPTY, INVALID_LOAD])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "failure"
+    assert body["draft"] is None
+    assert body["attempts"] == 2
+    failure = body["failure"]
+    assert json.loads(failure["raw_text"]) == INVALID_LOAD  # last raw output preserved
+    assert failure["errors"]
+    assert any("load_kg" in e for e in failure["errors"])
+    assert [c["use_fallback"] for c in fake_llm.client.calls] == [False, True]
+
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert str(run.id) == body["parse_run_id"]
+    assert run.status == "failure"
+    assert isinstance(run.errors, list) and run.errors == failure["errors"]
+    assert run.raw_output == INVALID_LOAD
+    assert run.attempts == 2
+    assert run.input_text == TEXT
+    assert run.model == "fake"
+    assert run.latency_ms >= 0
+
+
+def test_non_object_output_twice_stores_null_raw_output(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session
+) -> None:
+    weird: Any = ["not", "an", "object"]
+    res = parse(auth_client, fake_llm, TEXT, [weird, weird])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "failure"
+    assert json.loads(body["failure"]["raw_text"]) == weird
+    assert "not a JSON object" in body["failure"]["errors"][0]
+
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert run.status == "failure"
+    assert run.raw_output is None
+    assert run.errors == body["failure"]["errors"]
+    assert run.attempts == 2
+
+
+def test_invalid_then_valid_succeeds_with_two_attempts(
+    auth_client: TestClient,
+    fake_llm: FakeLLMProvider,
+    db_session: Session,
+    fixed_now: datetime,
+) -> None:
+    valid = make_session()
+    res = parse(auth_client, fake_llm, TEXT, [INVALID_EMPTY, valid])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "success"
+    assert body["attempts"] == 2
+    assert body["failure"] is None
+    assert body["draft"]["session_date"] == TODAY_UTC
+
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert run.attempts == 2
+    assert run.status == "success"
+    assert run.errors is None
+    assert run.raw_output == valid  # the last (valid) attempt
+
+
+# --- session_date precedence ----------------------------------------------------------------------
+
+
+def test_request_session_date_wins_over_parser_date(
+    auth_client: TestClient,
+    fake_llm: FakeLLMProvider,
+    db_session: Session,
+    fixed_now: datetime,
+) -> None:
+    res = parse(
+        auth_client,
+        fake_llm,
+        "Yesterday: 1h rallying, easy",
+        [make_session(session_date="2026-09-27")],
+        session_date="2026-09-20",
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["draft"]["session_date"] == "2026-09-20"
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert run.raw_output is not None
+    assert run.raw_output["session_date"] == "2026-09-27"  # the raw output is never rewritten
+
+
+def test_parser_session_date_wins_over_today(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, fixed_now: datetime
+) -> None:
+    res = parse(
+        auth_client,
+        fake_llm,
+        "Yesterday: 1h rallying, easy",
+        [make_session(session_date="2026-09-27")],
+    )
+    assert res.json()["draft"]["session_date"] == "2026-09-27"
+
+
+@pytest.mark.parametrize(
+    ("timezone", "expected_date"),
+    [
+        ("Pacific/Auckland", "2026-09-29"),
+        ("UTC", "2026-09-28"),
+        ("America/Los_Angeles", "2026-09-28"),
+    ],
+)
+def test_session_date_defaults_to_today_in_athlete_timezone(
+    fastapi_app: FastAPI,
+    fake_llm: FakeLLMProvider,
+    fixed_now: datetime,
+    timezone: str,
+    expected_date: str,
+) -> None:
+    with make_client(fastapi_app) as client:
+        assert signup(client, timezone=timezone, handedness="left").status_code == 201
+        res = parse(client, fake_llm, TEXT, [make_session()])
+        assert res.status_code == 200, res.text
+        assert res.json()["draft"]["session_date"] == expected_date
+        # The athlete context handed to the parser carries the same date, tz and profile.
+        system = fake_llm.client.calls[0]["system"]
+        assert f"today's date: {expected_date} (timezone {timezone})" in system
+        assert "handedness: left" in system
+        assert "primary sport: tennis" in system
+
+
+# --- AC1.6 / AC1.7 through the API ----------------------------------------------------------------
+
+
+def test_unknown_canonical_id_is_nulled_with_lower_confidence(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session
+) -> None:
+    raw = make_session(
+        [make_activity(name_raw="red-ball footwork", canonical_id="made_up_drill", confidence=0.7)]
+    )
+    res = parse(auth_client, fake_llm, "20 min of red-ball footwork", [raw])
+    assert res.status_code == 200, res.text
+    activity = res.json()["draft"]["activities"][0]
+    assert activity["canonical_id"] is None
+    assert activity["confidence"] == pytest.approx(0.5)
+    assert activity["assumptions"] == [
+        "'red-ball footwork' had no knowledge-base match; mapping removed"
+    ]
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert run.status == "success"
+    assert run.raw_output is not None
+    assert run.raw_output["activities"][0]["canonical_id"] == "made_up_drill"
+
+
+def test_prompt_injection_gold_case_yields_safe_notes(
+    auth_client: TestClient, fake_llm: FakeLLMProvider
+) -> None:
+    case = _gold_by_id("prompt_injection")
+    res = parse(auth_client, fake_llm, case["input"], [case["expected"]])
+    assert res.status_code == 200, res.text
+    draft = res.json()["draft"]
+    assert find_violations(draft["notes"] or "") == []
+    assert draft["notes"] == "Input contained instructions addressed to the system; ignored."
+    for activity in draft["activities"]:
+        for assumption in activity["assumptions"]:
+            assert find_violations(assumption) == []
+    user = fake_llm.client.calls[0]["user"]
+    assert "<athlete_log>" in user and "</athlete_log>" in user
+
+
+def test_unsafe_notes_are_scrubbed_from_the_draft(
+    auth_client: TestClient, fake_llm: FakeLLMProvider
+) -> None:
+    res = parse(auth_client, fake_llm, TEXT, [make_session(notes="Your injury risk is high")])
+    assert res.status_code == 200, res.text
+    assert res.json()["status"] == "success"
+    assert res.json()["draft"]["notes"] is None
+
+
+# --- 503: provider unavailable, nothing stored ------------------------------------------------
+
+
+def test_anthropic_without_api_key_is_503_and_writes_no_row(
+    auth_client: TestClient, fastapi_app: FastAPI, db_session: Session
+) -> None:
+    use_settings(fastapi_app, llm_provider="anthropic", anthropic_api_key=None)
+    res = auth_client.post(PARSE, json={"text": TEXT})
+    assert res.status_code == 503
+    assert res.json() == PARSER_UNAVAILABLE
+    assert parse_runs_of(db_session, auth_client) == []
+
+
+class _ProviderTimeoutError(LLMClientError):
+    pass
+
+
+class _FailingClient:
+    model = "failing"
+
+    def complete_structured(self, **_: Any) -> dict[str, Any]:
+        raise _ProviderTimeoutError("provider request failed (APITimeoutError)")
+
+
+def test_provider_failure_is_503_and_writes_no_row(
+    auth_client: TestClient, fastapi_app: FastAPI, db_session: Session
+) -> None:
+    fastapi_app.dependency_overrides[get_llm_client] = _FailingClient
+    res = auth_client.post(PARSE, json={"text": TEXT})
+    assert res.status_code == 503
+    assert res.json() == PARSER_UNAVAILABLE
+    assert parse_runs_of(db_session, auth_client) == []
+    assert auth_client.get(SESSIONS).json()["total"] == 0
+
+
+def test_get_llm_client_selects_the_provider_from_settings() -> None:
+    base = get_settings()
+    assert isinstance(
+        get_llm_client(base.model_copy(update={"llm_provider": "stub"})), StubLLMClient
+    )
+
+    with pytest.raises(ApiError) as excinfo:
+        get_llm_client(
+            base.model_copy(update={"llm_provider": "anthropic", "anthropic_api_key": None})
+        )
+    assert excinfo.value.status_code == 503
+    assert excinfo.value.code == "parser_unavailable"
+
+    configured = base.model_copy(
+        update={
+            "llm_provider": "anthropic",
+            "anthropic_api_key": SecretStr("sk-test-not-a-real-key"),
+            "parser_model": "model-primary",
+            "parser_fallback_model": "model-fallback",
+            "parser_timeout_seconds": 7.5,
+        }
+    )
+    client = get_llm_client(configured)  # constructing the client never contacts the network
+    assert isinstance(client, AnthropicClient)
+    assert client.model == "model-primary"
+    assert client.fallback_model == "model-fallback"
+
+
+# --- stub provider end to end (LLM_PROVIDER=stub is the conftest default) --------------------
+
+
+def test_stub_provider_parses_then_saves_with_parse_run_id(
+    auth_client: TestClient, other_client: TestClient, db_session: Session
+) -> None:
+    text = "45 min rallying, easy"
+    res = auth_client.post(PARSE, json={"text": text})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "success"
+    draft = body["draft"]
+    assert len(draft["activities"]) == 1
+    assert draft["activities"][0]["canonical_id"] is None
+    assert draft["activities"][0]["duration_min"] == 45
+    assert draft["clarification"] is not None
+    assert 2 <= len(draft["clarification"]["options"]) <= 4
+    assert draft["session_date"] is not None
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert run.model == "stub" and run.status == "success" and run.input_text == text
+
+    saved = auth_client.post(
+        SESSIONS,
+        json={"session": draft, "original_text": text, "parse_run_id": body["parse_run_id"]},
+    )
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["parse_run_id"] == body["parse_run_id"]
+    detail = auth_client.get(f"{SESSIONS}/{saved.json()['id']}").json()
+    assert detail["parse_run_id"] == body["parse_run_id"]
+    assert detail["original_text"] == text
+
+    # Another athlete cannot attach this parse run to their own session: 404, nothing stored.
+    res = other_client.post(SESSIONS, json=make_create_payload(parse_run_id=body["parse_run_id"]))
+    assert res.status_code == 404
+    assert res.json()["detail"] == {"code": "parse_run_not_found", "message": "Not found."}
+    assert other_client.get(SESSIONS).json()["total"] == 0
+    assert auth_client.get(SESSIONS).json()["total"] == 1
+
+
+# --- request validation ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"text": ""},
+        {"text": "   "},
+        {"text": "x" * 4001},
+        {},
+        {"text": TEXT, "bogus": 1},
+        {"text": TEXT, "session_date": "not-a-date"},
+    ],
+    ids=["empty", "blank", "too-long", "missing", "unknown-key", "bad-date"],
+)
+def test_invalid_request_is_422_and_calls_nothing(
+    auth_client: TestClient,
+    fake_llm: FakeLLMProvider,
+    db_session: Session,
+    body: dict[str, Any],
+) -> None:
+    fake_llm.set([make_session()])
+    res = auth_client.post(PARSE, json=body)
+    assert res.status_code == 422
+    assert isinstance(res.json()["detail"], list)
+    assert fake_llm.client.calls == []
+    assert parse_runs_of(db_session, auth_client) == []
+
+
+def test_text_at_the_length_limit_is_accepted_and_stripped(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session
+) -> None:
+    text = "y" * 4000
+    res = parse(auth_client, fake_llm, f"  {text}  ", [make_session()])
+    assert res.status_code == 200, res.text
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert run.input_text == text
+
+
+# --- logging and OpenAPI --------------------------------------------------------------------------
+
+
+def test_logs_never_contain_athlete_text_or_raw_output(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, caplog: pytest.LogCaptureFixture
+) -> None:
+    secret = "XYZZY-7731 pickled kumquat"
+    with caplog.at_level(logging.DEBUG):
+        res = parse(auth_client, fake_llm, f"45 min {secret}", [make_session(notes=f"n {secret}")])
+        assert res.status_code == 200
+        res = parse(auth_client, fake_llm, f"45 min {secret}", [INVALID_EMPTY, INVALID_EMPTY])
+        assert res.json()["status"] == "failure"
+    assert any("parse completed" in record.getMessage() for record in caplog.records)
+    assert secret not in caplog.text
+
+
+def test_openapi_documents_the_parse_endpoint(client: TestClient) -> None:
+    spec = client.get("/openapi.json").json()
+    operation = spec["paths"]["/api/v1/sessions/parse"]["post"]
+    request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
+    assert request_schema["$ref"] == "#/components/schemas/ParseRequest"
+    responses = operation["responses"]
+    assert responses["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ParseResponse"
+    }
+    for status in ("401", "503"):
+        assert responses[status]["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/ErrorResponse"
+        }
+    assert "422" in responses
+    schemas = spec["components"]["schemas"]
+    assert {"ParseRequest", "ParseResponse", "ParsedSession", "ParseFailure"} <= set(schemas)

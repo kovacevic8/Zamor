@@ -7,7 +7,7 @@ kept in `POSTGRES_URL_FROM_ENV` for the `postgres`-marked tests (`make test-db`)
 """
 
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -17,10 +17,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.deps import get_llm_client
 from app.core.config import get_settings
 from app.db.session import build_engine, create_all, get_db
 from app.knowledge.loader import load_knowledge_base
 from app.knowledge.models import KnowledgeBase
+from app.parser.client import FakeLLMClient
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -121,6 +123,36 @@ def other_client(fastapi_app: FastAPI) -> Iterator[TestClient]:
         res = signup(c, email="bo@example.com", display_name="Bo")
         assert res.status_code == 201, res.text
         yield c
+
+
+# --- LLM client override --------------------------------------------------------------------
+
+
+class FakeLLMProvider:
+    """`get_llm_client` override serving a `FakeLLMClient` whose responses a test queues.
+
+    `set(responses)` installs a fresh fake (returned, and also available as `.client`) so every
+    parse call in a test starts with exactly the responses it queued and its own `calls` log.
+    Nothing here touches the network.
+    """
+
+    def __init__(self) -> None:
+        self.client = FakeLLMClient([])
+
+    def __call__(self) -> FakeLLMClient:
+        return self.client
+
+    def set(self, responses: Sequence[dict[str, Any]]) -> FakeLLMClient:
+        self.client = FakeLLMClient(list(responses))
+        return self.client
+
+
+@pytest.fixture()
+def fake_llm(fastapi_app: FastAPI) -> FakeLLMProvider:
+    """Route `POST /sessions/parse` to a `FakeLLMClient` (see `FakeLLMProvider.set`)."""
+    provider = FakeLLMProvider()
+    fastapi_app.dependency_overrides[get_llm_client] = provider
+    return provider
 
 
 # --- payload helpers ------------------------------------------------------------------------
