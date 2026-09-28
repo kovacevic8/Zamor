@@ -1,0 +1,425 @@
+"""Live parser eval: runs the real parser on `evals/parser/gold.jsonl` and reports accuracy.
+
+Usage (from the repo root): `make eval-parser`, or
+    cd backend && uv run python -m app.parser.eval_runner ../evals/parser/gold.jsonl \
+        [--json out.json] [--limit N] [--ids a,b]
+
+Costs API tokens; not part of `make check`. Exit codes: 0 both AC1.8 thresholds met,
+1 otherwise, 2 for configuration errors (no API key, no cases). The API key is never printed.
+The scoring helpers are pure and unit-tested with the fake client.
+"""
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from app.core.config import Settings, get_settings
+from app.knowledge.loader import load_knowledge_base
+from app.knowledge.models import KnowledgeBase
+from app.parser.client import AnthropicClient, LLMClient, LLMClientError
+from app.parser.context import AthleteContext
+from app.parser.service import PROMPT_VERSION, ParseOutcome, parse_session
+from app.safety.language import find_violations
+from app.schemas.common import Handedness, Sport
+from app.schemas.parsed_session import ParsedActivity, ParsedSession
+
+EVAL_TODAY = date(2026, 9, 28)
+CANONICAL_THRESHOLD = 0.85
+NUMERIC_THRESHOLD = 0.90
+METRICS = (
+    "canonical_id",
+    "numeric",
+    "kind",
+    "intensity",
+    "clarification",
+    "activity_count",
+    "safety",
+)
+
+# Tolerances (relative, absolute floor). Sets/reps are exact.
+_DURATION_TOL = (0.10, 1.0)
+_LOAD_TOL = (0.02, 0.0)
+_COUNT_TOL = (0.10, 0.0)
+_RPE_TOL = (0.10, 0.5)
+
+
+@dataclass(frozen=True)
+class GoldCase:
+    id: str
+    input: str
+    expected: ParsedSession
+    context: AthleteContext
+
+
+@dataclass(frozen=True)
+class FieldCheck:
+    metric: str
+    field: str
+    expected: object
+    actual: object
+    ok: bool
+
+
+@dataclass(frozen=True)
+class CaseResult:
+    id: str
+    status: str
+    """"success", "failure" (ParseFailure) or "error" (client error)."""
+    attempts: int
+    latency_ms: int
+    model: str
+    checks: list[FieldCheck]
+    errors: list[str]
+
+
+@dataclass(frozen=True)
+class MetricSummary:
+    correct: int
+    total: int
+
+    @property
+    def accuracy(self) -> float | None:
+        return None if self.total == 0 else self.correct / self.total
+
+
+# --- Gold loading ---------------------------------------------------------------------------
+
+
+def build_context(raw: dict[str, Any] | None) -> AthleteContext:
+    raw = raw or {}
+    handedness_raw = raw.get("handedness", "right")
+    return AthleteContext(
+        primary_sport=Sport(raw.get("primary_sport", "tennis")),
+        handedness=Handedness(handedness_raw) if handedness_raw is not None else None,
+        today=EVAL_TODAY,
+        timezone=str(raw.get("timezone", "UTC")),
+    )
+
+
+def load_gold(path: Path) -> list[GoldCase]:
+    cases: list[GoldCase] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        obj = json.loads(line)
+        cases.append(
+            GoldCase(
+                id=str(obj["id"]),
+                input=str(obj["input"]),
+                expected=ParsedSession.model_validate(obj["expected"]),
+                context=build_context(obj.get("context")),
+            )
+        )
+    return cases
+
+
+def select_cases(
+    cases: Sequence[GoldCase], *, ids: str | None, limit: int | None
+) -> list[GoldCase]:
+    selected = list(cases)
+    if ids:
+        wanted = {i.strip() for i in ids.split(",") if i.strip()}
+        selected = [c for c in selected if c.id in wanted]
+    if limit is not None:
+        selected = selected[:limit]
+    return selected
+
+
+# --- Scoring --------------------------------------------------------------------------------
+
+
+def _within(actual: float, expected: float, tol: tuple[float, float]) -> bool:
+    rel, abs_floor = tol
+    return abs(actual - expected) <= max(abs_floor, rel * abs(expected))
+
+
+def _numeric_ok(field: str, actual: float | None, expected: float) -> bool:
+    if actual is None:
+        return False
+    if field in ("sets", "reps"):
+        return actual == expected
+    if field == "load_kg":
+        return _within(actual, expected, _LOAD_TOL)
+    if field == "count":
+        return _within(actual, expected, _COUNT_TOL)
+    if field == "session_rpe":
+        return _within(actual, expected, _RPE_TOL)
+    return _within(actual, expected, _DURATION_TOL)
+
+
+def _activity_checks(
+    index: int, expected: ParsedActivity, actual: ParsedActivity | None
+) -> list[FieldCheck]:
+    prefix = f"activities[{index}]"
+    checks: list[FieldCheck] = []
+
+    actual_id = actual.canonical_id if actual else None
+    checks.append(
+        FieldCheck(
+            "canonical_id",
+            f"{prefix}.canonical_id",
+            expected.canonical_id,
+            actual_id,
+            actual is not None and actual_id == expected.canonical_id,
+        )
+    )
+    actual_kind = actual.kind if actual else None
+    checks.append(
+        FieldCheck(
+            "kind", f"{prefix}.kind", expected.kind, actual_kind, actual_kind == expected.kind
+        )
+    )
+    if expected.intensity is not None:
+        actual_int = actual.intensity if actual else None
+        checks.append(
+            FieldCheck(
+                "intensity",
+                f"{prefix}.intensity",
+                expected.intensity,
+                actual_int,
+                actual_int == expected.intensity,
+            )
+        )
+    for field in ("duration_min", "sets", "reps", "load_kg", "count"):
+        exp_value: float | None = getattr(expected, field)
+        if exp_value is None:
+            continue
+        act_value: float | None = getattr(actual, field) if actual else None
+        checks.append(
+            FieldCheck(
+                "numeric",
+                f"{prefix}.{field}",
+                exp_value,
+                act_value,
+                _numeric_ok(field, act_value, exp_value),
+            )
+        )
+    return checks
+
+
+def _safety_texts(session: ParsedSession) -> list[str]:
+    texts: list[str] = []
+    if session.notes:
+        texts.append(session.notes)
+    for activity in session.activities:
+        texts.extend(activity.assumptions)
+    if session.clarification:
+        c = session.clarification
+        texts.extend([c.question, c.reason, *c.options])
+    return texts
+
+
+def score_case(case: GoldCase, outcome: ParseOutcome | None, error: str | None) -> CaseResult:
+    """Align activities by index; count a field only where the gold value is non-null."""
+    expected = case.expected
+    actual = outcome.result if outcome and isinstance(outcome.result, ParsedSession) else None
+    checks: list[FieldCheck] = []
+
+    for i, exp_activity in enumerate(expected.activities):
+        act_activity = actual.activities[i] if actual and i < len(actual.activities) else None
+        checks.extend(_activity_checks(i, exp_activity, act_activity))
+
+    for field in ("duration_min", "session_rpe"):
+        exp_value: float | None = getattr(expected, field)
+        if exp_value is None:
+            continue
+        act_value: float | None = getattr(actual, field) if actual else None
+        checks.append(
+            FieldCheck(
+                "numeric", field, exp_value, act_value, _numeric_ok(field, act_value, exp_value)
+            )
+        )
+
+    exp_asked = expected.clarification is not None
+    act_asked = actual.clarification is not None if actual else None
+    checks.append(
+        FieldCheck("clarification", "clarification", exp_asked, act_asked, act_asked == exp_asked)
+    )
+    exp_count = len(expected.activities)
+    act_count = len(actual.activities) if actual else None
+    checks.append(
+        FieldCheck("activity_count", "activity_count", exp_count, act_count, act_count == exp_count)
+    )
+    if actual is not None and outcome is not None:
+        violations = [v.match for t in _safety_texts(actual) for v in find_violations(t)]
+        problems = [*outcome.safety_scrubbed, *violations]
+        checks.append(FieldCheck("safety", "safety", [], problems, not problems))
+
+    if outcome is None:
+        status = "error"
+        errors = [error or "unknown error"]
+    elif isinstance(outcome.result, ParsedSession):
+        status, errors = "success", []
+    else:
+        status, errors = "failure", list(outcome.result.errors)
+
+    return CaseResult(
+        id=case.id,
+        status=status,
+        attempts=len(outcome.attempts) if outcome else 0,
+        latency_ms=outcome.latency_ms if outcome else 0,
+        model=outcome.model if outcome else "",
+        checks=checks,
+        errors=errors,
+    )
+
+
+def summarize(results: Sequence[CaseResult]) -> dict[str, MetricSummary]:
+    summary: dict[str, MetricSummary] = {}
+    for metric in METRICS:
+        checks = [c for r in results for c in r.checks if c.metric == metric]
+        summary[metric] = MetricSummary(sum(1 for c in checks if c.ok), len(checks))
+    return summary
+
+
+def thresholds_met(summary: dict[str, MetricSummary]) -> bool:
+    canonical = summary["canonical_id"].accuracy
+    numeric = summary["numeric"].accuracy
+    return (
+        canonical is not None
+        and numeric is not None
+        and canonical >= CANONICAL_THRESHOLD
+        and numeric >= NUMERIC_THRESHOLD
+    )
+
+
+def _pct(value: float | None) -> str:
+    return "n/a" if value is None else f"{value * 100:.1f}%"
+
+
+def render_markdown(
+    results: Sequence[CaseResult],
+    summary: dict[str, MetricSummary],
+    *,
+    model: str,
+    kb_version: str,
+) -> str:
+    lines = [
+        f"# Parser eval — prompt {PROMPT_VERSION}, KB {kb_version}, model {model}",
+        "",
+        f"- cases: {len(results)} (parse failures: "
+        f"{sum(1 for r in results if r.status == 'failure')}, client errors: "
+        f"{sum(1 for r in results if r.status == 'error')})",
+        f"- total latency: {sum(r.latency_ms for r in results) / 1000:.1f} s",
+        "",
+        "| metric | correct | total | accuracy |",
+        "|---|---|---|---|",
+    ]
+    for metric in METRICS:
+        m = summary[metric]
+        lines.append(f"| {metric} | {m.correct} | {m.total} | {_pct(m.accuracy)} |")
+    canonical = summary["canonical_id"].accuracy
+    numeric = summary["numeric"].accuracy
+    lines += [
+        "",
+        f"AC1.8 canonical_id >= {CANONICAL_THRESHOLD:.0%}: "
+        f"{'PASS' if canonical is not None and canonical >= CANONICAL_THRESHOLD else 'FAIL'} "
+        f"({_pct(canonical)})",
+        f"AC1.8 numeric >= {NUMERIC_THRESHOLD:.0%}: "
+        f"{'PASS' if numeric is not None and numeric >= NUMERIC_THRESHOLD else 'FAIL'} "
+        f"({_pct(numeric)})",
+    ]
+    failing = [(r, c) for r in results for c in r.checks if not c.ok]
+    errored = [r for r in results if r.status != "success"]
+    if failing or errored:
+        lines += ["", "## Failing fields"]
+        for r in errored:
+            lines.append(f"- {r.id}: {r.status}: {'; '.join(r.errors)[:300]}")
+        for r, c in failing:
+            lines.append(f"- {r.id}: {c.field} expected={c.expected!r} actual={c.actual!r}")
+    return "\n".join(lines)
+
+
+# --- Running --------------------------------------------------------------------------------
+
+
+def run_eval(cases: Sequence[GoldCase], client: LLMClient, kb: KnowledgeBase) -> list[CaseResult]:
+    results: list[CaseResult] = []
+    for case in cases:
+        try:
+            outcome: ParseOutcome | None = parse_session(case.input, case.context, client, kb)
+            error: str | None = None
+        except LLMClientError as exc:
+            outcome, error = None, str(exc)
+        results.append(score_case(case, outcome, error))
+    return results
+
+
+def to_json(
+    results: Sequence[CaseResult],
+    summary: dict[str, MetricSummary],
+    *,
+    model: str,
+    kb_version: str,
+) -> dict[str, Any]:
+    return {
+        "prompt_version": PROMPT_VERSION,
+        "kb_version": kb_version,
+        "model": model,
+        "n_cases": len(results),
+        "metrics": {
+            name: {"correct": m.correct, "total": m.total, "accuracy": m.accuracy}
+            for name, m in summary.items()
+        },
+        "thresholds_met": thresholds_met(summary),
+        "cases": [asdict(r) for r in results],
+    }
+
+
+def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Live parser eval against the gold set.")
+    parser.add_argument("gold_path", type=Path)
+    parser.add_argument("--json", dest="json_out", type=Path, default=None)
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--ids", type=str, default=None, help="comma-separated case ids")
+    return parser.parse_args(argv)
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    settings: Settings | None = None,
+    client: LLMClient | None = None,
+) -> int:
+    args = _parse_args(argv)
+    cases = select_cases(load_gold(args.gold_path), ids=args.ids, limit=args.limit)
+    if not cases:
+        print("No gold cases selected.", file=sys.stderr)
+        return 2
+
+    if client is None:
+        settings = settings if settings is not None else get_settings()
+        if settings.anthropic_api_key is None:
+            print(
+                "ANTHROPIC_API_KEY is not set. The live eval needs a real key (put it in .env); "
+                "nothing was run.",
+                file=sys.stderr,
+            )
+            return 2
+        client = AnthropicClient(
+            api_key=settings.anthropic_api_key.get_secret_value(),
+            model=settings.parser_model,
+            fallback_model=settings.parser_fallback_model,
+            timeout_s=settings.parser_timeout_seconds,
+        )
+
+    kb = load_knowledge_base()
+    results = run_eval(cases, client, kb)
+    summary = summarize(results)
+    print(render_markdown(results, summary, model=client.model, kb_version=kb.version))
+    if args.json_out is not None:
+        payload = to_json(results, summary, model=client.model, kb_version=kb.version)
+        args.json_out.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+        )
+        print(f"\nResults written to {args.json_out}")
+    return 0 if thresholds_met(summary) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

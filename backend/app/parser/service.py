@@ -1,0 +1,251 @@
+"""`parse_session`: athlete text -> validated `ParsedSession` (or `ParseFailure`).
+
+Flow (see docs/PARSER_CONTRACT.md):
+1. Build the system prompt and a user message with the text inside `<athlete_log>` tags.
+2. Call the client with tool-use against the `ParsedSession` JSON schema.
+3. Validate. On failure retry once (fallback model), quoting the validation errors.
+4. Second failure -> `ParseFailure` with the raw output preserved.
+5. Replace unknown knowledge-base ids with null (lower confidence, add an assumption).
+6. Scrub `notes` / `assumptions` / `clarification` that break the safety language rules.
+
+Nothing here logs the athlete's text; log lines carry lengths and ids only.
+"""
+
+import logging
+import time
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import ValidationError
+
+from app.knowledge.models import KnowledgeBase
+from app.parser.client import LLMClient
+from app.parser.context import AthleteContext
+from app.parser.prompt import (
+    build_retry_message,
+    build_system_prompt,
+    build_user_message,
+    render_raw_output,
+)
+from app.safety.language import find_violations
+from app.schemas.parsed_session import ParsedSession, ParseFailure
+
+PROMPT_VERSION = "1.0.0"
+TOOL_NAME = "record_parsed_session"
+UNKNOWN_ID_CONFIDENCE_PENALTY = 0.2
+MAX_ASSUMPTIONS = 10
+_NAME_IN_ASSUMPTION_MAX_CHARS = 80
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ParseAttempt:
+    raw_output: dict[str, Any] | None
+    """What the client returned, unvalidated. None when it was not a JSON object."""
+    errors: list[str]
+    """Validation errors; empty on success."""
+    latency_ms: int
+    model: str
+
+
+@dataclass(frozen=True)
+class ParseOutcome:
+    result: ParsedSession | ParseFailure
+    attempts: list[ParseAttempt]
+    prompt_version: str
+    kb_version: str
+    model: str
+    """Model of the last attempt."""
+    safety_scrubbed: list[str]
+    """Paths removed by the safety scrub, e.g. "notes", "activities[0].assumptions[1]"."""
+
+    @property
+    def status(self) -> Literal["success", "failure"]:
+        return "success" if isinstance(self.result, ParsedSession) else "failure"
+
+    @property
+    def latency_ms(self) -> int:
+        return sum(a.latency_ms for a in self.attempts)
+
+
+def format_validation_errors(exc: ValidationError) -> list[str]:
+    """`activities.2.load_kg: Value error, load_kg requires sets and reps` style lines."""
+    lines: list[str] = []
+    for err in exc.errors(include_url=False, include_context=False, include_input=False):
+        loc = ".".join(str(part) for part in err["loc"]) or "<root>"
+        lines.append(f"{loc}: {err['msg']}")
+    return lines
+
+
+@dataclass(frozen=True)
+class _AttemptResult:
+    attempt: ParseAttempt
+    session: ParsedSession | None
+    raw: object
+
+
+def _run_attempt(
+    client: LLMClient,
+    *,
+    system: str,
+    user: str,
+    json_schema: dict[str, Any],
+    use_fallback: bool,
+) -> _AttemptResult:
+    started = time.perf_counter()
+    raw: object = client.complete_structured(
+        system=system,
+        user=user,
+        tool_name=TOOL_NAME,
+        json_schema=json_schema,
+        use_fallback=use_fallback,
+    )
+    latency_ms = max(0, round((time.perf_counter() - started) * 1000))
+    model = getattr(client, "model", "unknown")
+
+    if not isinstance(raw, dict):
+        errors = [f"<root>: model output was not a JSON object (got {type(raw).__name__})"]
+        return _AttemptResult(ParseAttempt(None, errors, latency_ms, model), None, raw)
+
+    raw_output: dict[str, Any] = dict(raw)
+    try:
+        session = ParsedSession.model_validate(raw_output)
+    except ValidationError as exc:
+        errors = format_validation_errors(exc)
+        return _AttemptResult(ParseAttempt(raw_output, errors, latency_ms, model), None, raw)
+    return _AttemptResult(ParseAttempt(raw_output, [], latency_ms, model), session, raw)
+
+
+def _truncate(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def apply_kb_constraint(session: ParsedSession, kb: KnowledgeBase) -> ParsedSession:
+    """Null out ids the knowledge base does not know; lower confidence; add an assumption."""
+    data = session.model_dump()
+    changed = False
+    for item in data["activities"]:
+        canonical_id = item["canonical_id"]
+        if canonical_id is None or canonical_id in kb.activities:
+            continue
+        changed = True
+        item["canonical_id"] = None
+        item["confidence"] = round(
+            max(0.0, float(item["confidence"]) - UNKNOWN_ID_CONFIDENCE_PENALTY), 3
+        )
+        name = _truncate(str(item["name_raw"]), _NAME_IN_ASSUMPTION_MAX_CHARS)
+        note = f"'{name}' had no knowledge-base match; mapping removed"
+        assumptions: list[str] = list(item["assumptions"])
+        if len(assumptions) >= MAX_ASSUMPTIONS:
+            assumptions[-1] = note
+        else:
+            assumptions.append(note)
+        item["assumptions"] = assumptions
+    if not changed:
+        return session
+    return ParsedSession.model_validate(data)
+
+
+def scrub_unsafe_text(session: ParsedSession) -> tuple[ParsedSession, list[str]]:
+    """Remove free-text fields that violate docs/SAFETY_AND_LANGUAGE.md. Returns the paths."""
+    scrubbed: list[str] = []
+    data = session.model_dump()
+
+    if data["notes"] and find_violations(data["notes"]):
+        data["notes"] = None
+        scrubbed.append("notes")
+
+    for i, item in enumerate(data["activities"]):
+        kept: list[str] = []
+        for j, assumption in enumerate(item["assumptions"]):
+            if find_violations(assumption):
+                scrubbed.append(f"activities[{i}].assumptions[{j}]")
+            else:
+                kept.append(assumption)
+        item["assumptions"] = kept
+
+    clarification = data["clarification"]
+    if clarification is not None:
+        texts = [clarification["question"], clarification["reason"], *clarification["options"]]
+        if any(find_violations(t) for t in texts):
+            data["clarification"] = None
+            scrubbed.append("clarification")
+
+    if not scrubbed:
+        return session, []
+    return ParsedSession.model_validate(data), scrubbed
+
+
+def parse_session(
+    text: str,
+    athlete_context: AthleteContext,
+    client: LLMClient,
+    kb: KnowledgeBase,
+) -> ParseOutcome:
+    """Turn athlete text into a `ParsedSession`; never raises on bad model output.
+
+    Client errors (`LLMClientError`, or `RuntimeError` from an exhausted fake) propagate.
+    """
+    system = build_system_prompt(athlete_context, kb)
+    json_schema = ParsedSession.model_json_schema()
+    attempts: list[ParseAttempt] = []
+
+    first = _run_attempt(
+        client,
+        system=system,
+        user=build_user_message(text),
+        json_schema=json_schema,
+        use_fallback=False,
+    )
+    attempts.append(first.attempt)
+    session = first.session
+
+    if session is None:
+        second = _run_attempt(
+            client,
+            system=system,
+            user=build_retry_message(text, first.raw, first.attempt.errors),
+            json_schema=json_schema,
+            use_fallback=True,
+        )
+        attempts.append(second.attempt)
+        session = second.session
+        if session is None:
+            logger.info(
+                "parse_session failed validation twice: text_len=%d kb=%s prompt=%s",
+                len(text),
+                kb.version,
+                PROMPT_VERSION,
+            )
+            failure = ParseFailure(
+                raw_text=render_raw_output(second.raw), errors=second.attempt.errors
+            )
+            return ParseOutcome(
+                result=failure,
+                attempts=attempts,
+                prompt_version=PROMPT_VERSION,
+                kb_version=kb.version,
+                model=attempts[-1].model,
+                safety_scrubbed=[],
+            )
+
+    session = apply_kb_constraint(session, kb)
+    session, scrubbed = scrub_unsafe_text(session)
+    logger.info(
+        "parse_session ok: attempts=%d activities=%d scrubbed=%d text_len=%d kb=%s prompt=%s",
+        len(attempts),
+        len(session.activities),
+        len(scrubbed),
+        len(text),
+        kb.version,
+        PROMPT_VERSION,
+    )
+    return ParseOutcome(
+        result=session,
+        attempts=attempts,
+        prompt_version=PROMPT_VERSION,
+        kb_version=kb.version,
+        model=attempts[-1].model,
+        safety_scrubbed=scrubbed,
+    )
