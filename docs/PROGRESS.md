@@ -66,6 +66,8 @@ Not used in Phase 1: `load-engine-engineer` (no load in UI, AC1.11), `knowledge-
 - Synchronous SQLAlchemy 2 sessions (FastAPI runs sync handlers in a threadpool); psycopg 3 driver.
 - Tests: SQLite in-memory via `create_all`; Alembic up/down covered by `postgres`-marked tests
   run by `make test-db` (ADR 0002). `pytest` default deselects `postgres` tests.
+  Docker Desktop is available locally (CLI at `~/.docker/bin`), so `make test-db` runs against
+  docker compose Postgres as part of Phase 1 verification.
 - `DB_AUTO_CREATE=true` (default false) runs `create_all` at startup for SQLite local dev / e2e.
 - `LLM_PROVIDER=stub` returns a deterministic draft with no network, for `make dev` without a key
   and for Playwright. Default `anthropic`; missing key -> parse returns 503 with a clear message.
