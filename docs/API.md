@@ -35,13 +35,22 @@ CSRF posture: same-origin only (the Next.js dev/prod server rewrites `/api/*` to
 `SameSite=Lax`, JSON request bodies, CORS allowlist from `CORS_ORIGINS`. Cross-site form posts
 cannot carry a JSON body, and cross-site `fetch` is rejected by CORS.
 
-Trusted proxies: in that topology the Next.js server is the only peer the backend ever sees, so
-set `TRUSTED_PROXY_IPS` to its address(es) and make sure it appends the client address to
-`X-Forwarded-For`. The backend believes that header only from those peers (and only its
-rightmost entry); otherwise the per-IP login limit degrades to the per-email limit (see
-`POST /auth/login`). Nothing else keys on the client address.
-
-Verified 2026-09-28: the Next.js dev rewrite forwards `x-forwarded-host` only, not `x-forwarded-for`, so behind it the backend sees no client address and applies the per-email limit alone. A production reverse proxy that sets `X-Forwarded-For` (listed in `TRUSTED_PROXY_IPS`) is required for the per-IP limit.
+Trusted proxies: the backend believes `X-Forwarded-For` only from peers listed in
+`TRUSTED_PROXY_IPS`, and then uses only its **rightmost** entry (the address the trusted proxy
+itself appended). Verified 2026-09-28 against Next.js 16.3: the rewrite does **not** append to
+`X-Forwarded-For`; it copies the incoming request headers through unchanged and adds only
+`x-forwarded-host`. Consequences:
+- With an appending reverse proxy (nginx, a load balancer, a hosting edge) in front of Next.js,
+  and Next.js not reachable by clients directly, list the peer the backend sees (the Next.js
+  server) in `TRUSTED_PROXY_IPS`: the rightmost entry is then the one that proxy appended.
+- Without such a proxy, do **not** list the Next.js address: a client-supplied header would pass
+  through unchanged and any caller could fill or evade another address's bucket. Leave
+  `TRUSTED_PROXY_IPS` empty; the backend then keys on the peer address, which behind the rewrite
+  is one shared bucket for everyone, so production requires the reverse proxy above. The backend
+  logs a warning at startup when `APP_ENV=production` and `TRUSTED_PROXY_IPS` is empty.
+- The Playwright/dev recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only:
+  there the header is spoofable and the per-email limit is the effective protection.
+Nothing else keys on the client address.
 
 ## Errors
 
@@ -144,7 +153,7 @@ Body: `LoginRequest` (`{"email": "...", "password": "..."}`; email lowercased).
   window passes. A successful login clears the counter for that email. The Phase 1 limiter is
   in-memory (per process).
 - The client IP is the peer address of the connection, unless that peer is listed in
-  `TRUSTED_PROXY_IPS` (the Next.js server in the topology above): then it is the **rightmost**
+  `TRUSTED_PROXY_IPS` (see "Trusted proxies" above for when that is safe): then it is the **rightmost**
   entry of `X-Forwarded-For`, the one that proxy appended. Entries to its left are
   client-controlled and ignored, and the header from any other peer is ignored entirely. A
   trusted proxy that sends no header leaves the IP unknown; then only the per-email bucket

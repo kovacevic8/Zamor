@@ -48,12 +48,14 @@ The orchestrator updates this file at the end of every task and phase.
 - 2026-09-28 (Phase 1, review round 1): login rate limiting behind the Next.js rewrite uses the
   rightmost `X-Forwarded-For` entry only when the peer is in `TRUSTED_PROXY_IPS`; when the client
   IP is unknown only the per-email bucket applies (no shared bucket).
-- 2026-09-28 (Phase 1, verified by the orchestrator): the Next.js rewrite sends `x-forwarded-host`
-  but NOT `x-forwarded-for` to the backend. With `TRUSTED_PROXY_IPS=127.0.0.1,::1` the backend
-  therefore sees a trusted peer without a client address and applies the per-email login limit only.
-  Production must front the API with a reverse proxy that sets `X-Forwarded-For` (and list it in
-  `TRUSTED_PROXY_IPS`) for the per-IP limit to apply. `TRUSTED_PROXY_IPS` accepts a comma-separated
-  string or a JSON list.
+- 2026-09-28 (Phase 1, verified by the orchestrator and code review): the Next.js 16.3 rewrite
+  does not append to `X-Forwarded-For`; it passes the incoming headers through unchanged (adding
+  only `x-forwarded-host`). Listing the Next.js address in `TRUSTED_PROXY_IPS` is therefore safe
+  only when an appending reverse proxy sits in front of Next.js; otherwise the header is
+  client-spoofable. Without a trusted proxy the backend keys on the peer address, which behind
+  the rewrite is one shared bucket, so production requires a reverse proxy that sets the header.
+  The dev/e2e recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only.
+  `TRUSTED_PROXY_IPS` accepts a comma-separated string or a JSON list.
 - 2026-09-28 (Phase 1, orchestrator, easy to reverse): synchronous SQLAlchemy 2 + psycopg 3;
   SQLite in-memory for unit/API tests; `DB_AUTO_CREATE` for SQLite local dev / e2e;
   `LLM_PROVIDER=stub` deterministic client for local dev and Playwright; in-memory login rate
@@ -91,8 +93,10 @@ The orchestrator updates this file at the end of every task and phase.
 - `AthleteOut` returns `date_of_birth` to the athlete on auth responses although the UI does not
   use it (data-minimisation candidate).
 - No account deletion or export until Phase 6; per-session delete is the only erasure path.
-- Per-IP login limiting is inactive behind the Next.js rewrite in local dev (the rewrite does not
-  set `X-Forwarded-For`); only the per-email limit applies there. See the decision above.
+- Per-IP login limiting is not effective behind the Next.js rewrite on its own: the rewrite does
+  not append `X-Forwarded-For`, and with the dev `TRUSTED_PROXY_IPS` setting the header is
+  spoofable. Locally the per-email limit is the effective protection; production needs an
+  appending reverse proxy in front of Next.js (see the decision above).
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 

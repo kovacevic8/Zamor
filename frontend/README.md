@@ -42,7 +42,10 @@ history -> correct again -> corrections list; clarification re-parse), `e2e/pars
 body; the text stays, the raw model output never renders). Every screen is checked for
 horizontal overflow at 375px and for banned wording (AC1.11 / safety: no "AU", "load", "risk",
 "injur"). The backend is started with `LOGIN_RATE_LIMIT_ATTEMPTS=1000` (parallel specs share
-one login bucket) and `TRUSTED_PROXY_IPS=127.0.0.1,::1`.
+one login bucket) and `TRUSTED_PROXY_IPS=127.0.0.1,::1` (a local convenience only: Next.js passes
+a client-supplied `X-Forwarded-For` through unchanged, so this makes the header spoofable in
+dev; in production list the Next.js address only behind an appending reverse proxy, see
+`docs/API.md` "Trusted proxies").
 
 Backend connection: the browser only ever calls this origin. `next.config.ts` rewrites
 `/api/:path*` to `${API_URL}/api/:path*` (default `http://localhost:8000`), so the httpOnly
