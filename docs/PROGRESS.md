@@ -24,6 +24,10 @@ The orchestrator updates this file at the end of every task and phase.
 - 2026-09-28 (Phase 1, product owner): `JWT_SECRET` comes from `.env`; the app refuses to start
   when `APP_ENV=production` and the secret is missing or the dev default. Tests use a fixed
   test secret.
+- 2026-09-28 (Phase 1, T1, easy to reverse): `sessions.source` is `reported` for every Phase 1
+  session (activities keep their own `source`); `ParsedSession.clarification` is accepted on save
+  but never stored; a `503 parser_unavailable` (no key / provider failed before any output)
+  writes no `parse_runs` row, every completed parse (success or failure) writes one.
 - 2026-09-28 (Phase 1, orchestrator, easy to reverse): synchronous SQLAlchemy 2 + psycopg 3;
   SQLite in-memory for unit/API tests; `DB_AUTO_CREATE` for SQLite local dev / e2e;
   `LLM_PROVIDER=stub` deterministic client for local dev and Playwright; in-memory login rate

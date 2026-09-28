@@ -55,3 +55,17 @@ class Side(StrEnum):
     LEFT = "left"
     RIGHT = "right"
     BOTH = "both"
+
+
+class Handedness(StrEnum):
+    """Dominant hand of the athlete (used as parser context and, later, for asymmetry)."""
+
+    LEFT = "left"
+    RIGHT = "right"
+
+
+class Units(StrEnum):
+    """Display units preference. Stored values are always metric."""
+
+    METRIC = "metric"
+    IMPERIAL = "imperial"

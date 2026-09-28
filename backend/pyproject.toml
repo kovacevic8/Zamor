@@ -4,10 +4,17 @@ version = "0.1.0"
 description = "AthleteOS backend: session parsing, deterministic load engine, API"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.20.0",
+    "anthropic>=1.8.0",
+    "argon2-cffi>=25.1.0",
+    "email-validator>=2.3.0",
     "fastapi>=0.141.1",
+    "psycopg[binary]>=3.3.6",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
+    "pyjwt>=2.15.0",
     "pyyaml>=6.0.3",
+    "sqlalchemy>=2.1.1",
     "uvicorn[standard]>=0.54.0",
 ]
 
