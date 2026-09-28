@@ -22,7 +22,7 @@ describe("CorrectionsList", () => {
     expect(screen.getByText("No corrections yet.")).toBeInTheDocument();
   });
 
-  it("labels the field in plain words and keeps the API name in the title", () => {
+  it("labels the field in plain words and keeps the API name only in data-field", () => {
     render(
       <CorrectionsList
         corrections={[
@@ -37,14 +37,16 @@ describe("CorrectionsList", () => {
     expect(items[0]).toHaveTextContent("Activity 1 Duration (min) 45 -> 50");
     expect(items[1]).toHaveTextContent("Activity 2 Weight lifted (kg) empty -> 60");
     expect(items[2]).toHaveTextContent("Activity 1 Matched activity back_squat -> empty");
-    expect(screen.getByTitle("duration_min")).toHaveTextContent("Duration (min)");
-    expect(screen.getByTitle("load_kg")).toHaveTextContent("Weight lifted (kg)");
-    // Never "load" on screen (AC1.11); the raw field name is only in the title attribute.
+    expect(screen.getByText("Duration (min)")).toHaveAttribute("data-field", "duration_min");
+    expect(screen.getByText("Weight lifted (kg)")).toHaveAttribute("data-field", "load_kg");
+    // Never "load" on screen (AC1.11): the raw field name lives only in data-field, never in a
+    // title attribute (which would surface as a hover tooltip).
+    expect(screen.queryByTitle("load_kg")).not.toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Corrections" }).textContent).not.toMatch(/load/i);
   });
 
   it("falls back to a readable name for a field the client does not know", () => {
     render(<CorrectionsList corrections={[correction({ field: "some_new_field", before: 1, after: 2 })]} />);
-    expect(screen.getByTitle("some_new_field")).toHaveTextContent("Some new field");
+    expect(screen.getByText("Some new field")).toHaveAttribute("data-field", "some_new_field");
   });
 });

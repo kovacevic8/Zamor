@@ -87,7 +87,7 @@ test("log, review, correct, save, and see the session in history", async ({ page
   ).toBeVisible();
   const corrections = page.getByRole("list", { name: "Corrections" });
   await expect(corrections).toContainText("Duration (min) 45 -> 50");
-  await expect(corrections.locator("[title='duration_min']")).toHaveText("Duration (min)");
+  await expect(corrections.locator("[data-field='duration_min']")).toHaveText("Duration (min)");
   await expect(page.getByRole("listitem").filter({ hasText: "Rallying" }).getByText("50 min")).toBeVisible();
   await checkScreen(page);
 });

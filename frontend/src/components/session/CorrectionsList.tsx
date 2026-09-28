@@ -4,7 +4,8 @@ import { activityFieldLabel } from "@/lib/labels";
 
 /**
  * Append-only list of the athlete's corrections: field, before -> after, when. The field is
- * shown by its human label; the API field name stays available in the `title`.
+ * shown by its human label; the API field name is kept only in `data-field` (never rendered
+ * or shown as a tooltip) so tests and tooling can find it.
  */
 export function CorrectionsList({ corrections }: { corrections: readonly CorrectionOut[] }) {
   if (corrections.length === 0) {
@@ -18,7 +19,7 @@ export function CorrectionsList({ corrections }: { corrections: readonly Correct
           className="rounded-lg border border-border bg-surface px-3 py-2 text-sm"
         >
           <span className="text-muted">Activity {String(correction.activity_position + 1)}</span>{" "}
-          <span className="font-medium" title={correction.field} data-field={correction.field}>
+          <span className="font-medium" data-field={correction.field}>
             {activityFieldLabel(correction.field)}
           </span>{" "}
           <span>
