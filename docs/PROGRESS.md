@@ -25,3 +25,55 @@ The orchestrator updates this file at the end of every task and phase.
 ## Open questions for the product owner
 - Auth provider: in-house (Phase 1 default) vs. a hosted provider (Clerk, Auth0, Supabase) later?
 - Which academy / college program will be the first validation cohort?
+
+## Phase 1 — plan (2026-09-28)
+
+Branch `phase-1`. Orchestrator runs `make check` after every task and commits when green.
+Agents never edit the same files in the same step. Interfaces below are fixed before code so
+independent tasks can run in parallel.
+
+### Fixed interfaces (contracts)
+- **Parser -> API** (`backend/app/parser/service.py`, owned by parser-engineer):
+  `parse_session(text, athlete_context, client, kb) -> ParseOutcome` where
+  `ParseOutcome.result: ParsedSession | ParseFailure`, `ParseOutcome.attempts: list[ParseAttempt]`
+  (`raw_output`, `errors`, `latency_ms`, `model`), `prompt_version`, `kb_version`.
+  `AthleteContext` (`backend/app/parser/context.py`): `primary_sport`, `handedness`, `today`,
+  `timezone`, `vocabulary` (empty list in Phase 1). `ParsedSession`/`ParseFailure` are unchanged.
+- **LLM clients** (`backend/app/parser/client.py`): `AnthropicClient(api_key, model,
+  fallback_model, timeout_s)` and `StubLLMClient()` (deterministic, no network, for local dev and
+  Playwright). The API picks one from `Settings.llm_provider` (`anthropic` | `stub`).
+- **HTTP API**: documented in `docs/API.md` (written in T1 before endpoints exist).
+- **DB tables**: exactly `docs/DATA_MODEL.md` Phase 1; `activities` columns mirror `ParsedActivity`.
+
+### Tasks
+| # | Task | Owner | Files in scope | ACs | Depends on | Parallel with |
+|---|---|---|---|---|---|---|
+| T1 | Contracts + deps: add all Phase 1 backend deps (sqlalchemy, alembic, psycopg, argon2-cffi, pyjwt, anthropic), new settings (`jwt_secret`, `jwt_expire_minutes`, `cookie_secure`, `llm_provider`, rate-limit values, `db_auto_create`), API DTO schemas, `docs/API.md`, `docs/DATA_MODEL.md` touch-ups | backend-engineer | `backend/pyproject.toml`, `backend/uv.lock`, `backend/app/core/config.py`, `backend/app/schemas/auth.py`, `backend/app/schemas/session.py`, `docs/API.md`, `docs/DATA_MODEL.md` | (enables all) | — | — |
+| T2 | Parser: prompt (`PROMPT_VERSION`), `<athlete_log>` delimiters, tool-use against `ParsedSession` schema, one retry with validation errors, KB id constraint, safety scrub of `notes`/assumptions/clarification, `AnthropicClient`, `StubLLMClient`, `eval_runner.py`, gold set >= 30 cases, `docs/PARSER_CONTRACT.md` update | parser-engineer | `backend/app/parser/**`, `evals/parser/**`, `backend/tests/test_parser_*.py`, `docs/PARSER_CONTRACT.md` | AC1.4–AC1.8 | T1 | T3a, T4a |
+| T3a | Persistence + auth + session CRUD (no parse endpoint yet): SQLAlchemy models, Alembic (reversible), `get_db`, argon2id, JWT cookie, login rate limit, under-13 block / `is_minor`, `POST/GET/GET{id}/PATCH/DELETE` sessions, corrections rows, `make test-db` + `postgres`-marked migration test | backend-engineer | `backend/app/db/**`, `backend/alembic/**`, `backend/alembic.ini`, `backend/app/api/**`, `backend/app/services/**`, `backend/app/core/security.py`, `backend/app/core/rate_limit.py`, `backend/app/main.py`, `backend/tests/conftest.py`, `backend/tests/test_auth.py`, `backend/tests/test_sessions_api.py`, `backend/tests/test_migrations.py`, `Makefile` (test-db) | AC1.1–AC1.3, AC1.9 | T1 | T2, T4a |
+| T3b | Parse endpoint: `POST /api/v1/sessions/parse` wiring parser -> `parse_runs` row -> draft response; `parse_run_id` ownership check on save; LLM client dependency | backend-engineer | `backend/app/api/routes/sessions.py`, `backend/app/api/deps.py`, `backend/app/services/parse.py`, `backend/tests/test_sessions_api.py` | AC1.3 (parse), AC1.4 (via API) | T2, T3a | T4a |
+| T4a | Frontend scaffold: create-next-app, Tailwind, Vitest, Playwright, ESLint, `tsc`, PWA manifest, Next rewrite `/api/*` -> backend, layout/nav, shared UI primitives, auth screens (unwired form components + unit tests) | frontend-engineer | `frontend/**` | AC1.10 (setup) | T1 (API doc) | T2, T3a |
+| T4b | Frontend screens wired: generated API types (`gen:api`), typed client, Sign up / Log in, Today (textarea + Web Speech mic), Session Review (cards, chips, confidence badge, assumptions, clarification options, inline edit), History, Session detail with corrections; Playwright e2e at 375px (backend with `LLM_PROVIDER=stub` + SQLite) | frontend-engineer | `frontend/**` | AC1.10, AC1.11 | T3b, T4a | T5a |
+| T5a | Backend edge-case tests: authz matrix per endpoint, password never logged/returned, DOB boundaries (13th birthday today, 18th birthday), correction before/after types, pagination bounds, rate-limit reset, parse failure persisted | test-engineer | `backend/tests/**` (+ `evals/parser/gold.jsonl` additions only) | AC1.1–AC1.9 | T3b | T4b |
+| T5b | Frontend unit-test gaps (confidence badge thresholds, clarification options, edit form validation) | test-engineer | `frontend/**/*.test.tsx` | AC1.10 | T4b | — |
+| T6 | Review: code-reviewer (full diff `main...HEAD`) and safety-reviewer (signup copy, under-13 message, prompt, review-screen copy, cookies/minors). Fix Must-fix items via owning agents, re-run `make check`, repeat until APPROVE (max 3 rounds) | code-reviewer, safety-reviewer | read-only | all | T5a, T5b | reviewers run in parallel |
+| T7 | Record AC evidence in `docs/PROGRESS.md`, decisions, limitations, final commit | orchestrator | `docs/PROGRESS.md` | all | T6 | — |
+
+Not used in Phase 1: `load-engine-engineer` (no load in UI, AC1.11), `knowledge-curator`
+(only if gold-set expansion needs a KB entry; gold cases otherwise use existing ids or null).
+
+### Decisions proposed for Phase 1 (easy to reverse; recorded under "Decisions" when confirmed)
+- Synchronous SQLAlchemy 2 sessions (FastAPI runs sync handlers in a threadpool); psycopg 3 driver.
+- Tests: SQLite in-memory via `create_all`; Alembic up/down covered by `postgres`-marked tests
+  run by `make test-db` (ADR 0002). `pytest` default deselects `postgres` tests.
+- `DB_AUTO_CREATE=true` (default false) runs `create_all` at startup for SQLite local dev / e2e.
+- `LLM_PROVIDER=stub` returns a deterministic draft with no network, for `make dev` without a key
+  and for Playwright. Default `anthropic`; missing key -> parse returns 503 with a clear message.
+- Login rate limit: in-memory sliding window per email and per IP (10 attempts / 15 min, settings).
+- JWT: PyJWT HS256, 7-day expiry (settings), cookie `httpOnly; Secure; SameSite=Lax; Path=/`.
+  Logout clears the cookie (stateless; no server-side revocation list in Phase 1).
+- Business errors use `{"detail": {"code": "...", "message": "..."}}`; validation stays 422.
+- `session_date` defaults to today in the athlete's timezone when neither client nor parser set it.
+- Pagination: `limit` (default 20, max 100) + `offset`, response includes `total`.
+- Frontend calls the API through a Next.js rewrite (`/api/*` -> backend) so cookies are same-origin.
+- `is_minor` is computed from date of birth at signup and stored (recomputed in Phase 5 guardian work).
