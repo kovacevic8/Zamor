@@ -108,3 +108,31 @@ Not used in Phase 1: `load-engine-engineer` (no load in UI, AC1.11), `knowledge-
       (`tests/test_migrations.py::test_migrations_upgrade_downgrade_and_round_trip`).
 
 Confirmed decisions are recorded under "Decisions" above.
+
+### Phase 1 — acceptance evidence (2026-09-28)
+Commands: `make check` (ruff, mypy strict, pytest, frontend lint/typecheck/vitest/build),
+`make test-db` (Postgres), `make e2e` (Playwright, starts backend with SQLite + stub parser).
+Counts at review time: backend 602 passed + 1 Postgres-marked (passes under `make test-db`),
+frontend 71 unit tests, 10 Playwright tests.
+
+| AC | How it is met |
+|---|---|
+| AC1.1 | `tests/test_auth.py`: `test_signup_returns_profile_and_sets_secure_httponly_cookie`, `test_login_works_and_sets_cookie`, `test_logout_clears_cookie_and_me_returns_401`, `test_password_is_never_stored_returned_or_logged` (argon2id hash, caplog at DEBUG), `test_user_out_never_contains_secrets`; `tests/test_edge_auth.py::test_validation_errors_never_echo_a_submitted_password`, `test_logs_never_contain_profile_fields_or_credentials`; e2e `auth.spec.ts`. |
+| AC1.2 | `tests/test_auth.py::test_signup_age_rules` (13th birthday today -> minor; turns 13 tomorrow -> 403 `signup_under_13`, nothing stored; 17 minor; 18 adult), `test_signup_age_uses_today_in_the_given_timezone`; `tests/test_edge_auth.py::test_leap_day_date_of_birth_age_boundaries`, `test_future_date_of_birth_is_a_validation_error`. |
+| AC1.3 | `tests/test_sessions_api.py::test_every_session_endpoint_is_401_without_auth` (POST/GET/GET id/PATCH/DELETE), `test_another_athletes_session_is_404_not_403`, `test_create_session_with_foreign_or_unknown_parse_run_is_404`; `tests/test_parse_api.py::test_parse_is_401_without_auth`; `tests/test_edge_sessions.py::test_patch_by_another_athlete_writes_no_correction_and_rows_belong_to_the_owner`, `test_delete_by_another_athlete_leaves_the_parse_run_unscrubbed`. |
+| AC1.4 | `tests/test_parser_service.py::test_gold_case_round_trips_through_parse_session` (all 36 gold cases with `FakeLLMClient`), `test_invalid_twice_returns_parse_failure_with_raw_text`; through the API: `tests/test_parse_api.py::test_gold_case_parses_through_the_api`, `test_invalid_output_twice_is_a_failure_with_raw_text_and_a_failure_row`. |
+| AC1.5 | `tests/test_parser_service.py::test_invalid_then_valid_succeeds_and_retry_prompt_quotes_errors` (second prompt contains the validation errors, `use_fallback=True`); `tests/test_parse_api.py::test_invalid_then_valid_succeeds_with_two_attempts`. |
+| AC1.6 | `tests/test_parser_service.py::test_unknown_canonical_id_is_nulled_with_lower_confidence`, `test_unknown_id_confidence_floors_at_zero`, `test_unknown_id_respects_ten_assumption_cap`; `tests/test_parse_api.py::test_unknown_canonical_id_is_nulled_with_lower_confidence`. |
+| AC1.7 | `tests/test_parser_service.py::test_user_message_wraps_text_and_system_prompt_says_ignore`, `test_prompt_injection_gold_case_yields_safe_notes` (safety checker), `test_closing_tag_inside_text_cannot_break_the_delimiter`; `tests/test_edge_parse.py::test_injection_text_reaches_the_model_as_data_and_yields_safe_notes` (all three injection gold cases via the API). |
+| AC1.8 | Gold set: 36 cases (`evals/parser/gold.jsonl`, validity enforced by `tests/test_eval_gold_set.py`). Runner: `make eval-parser` (`backend/app/parser/eval_runner.py`, exits 0 only when canonical_id >= 85% and numeric >= 90%). **Manual step pending:** product owner runs it with `ANTHROPIC_API_KEY` in `.env` and records the results below. |
+| AC1.9 | `tests/test_sessions_api.py::test_patch_records_corrections_with_before_and_after`, `test_patch_corrections_accumulate_oldest_first`, `test_patch_explicit_null_clears_and_absent_leaves_untouched`; `tests/test_edge_sessions.py::test_patch_assumptions_list_change_records_list_before_and_after`; e2e `log-flow.spec.ts` shows "duration_min 45 -> 50" on the detail page. |
+| AC1.10 | `frontend/e2e/log-flow.spec.ts::"log, review, correct, save, and see the session in history"` at 375x812 mobile Chromium (`make e2e`, 10 passed); `npm run build` passes inside `make check`. |
+| AC1.11 | Every e2e screen asserts no `AU`/load/risk/injur wording; `tests/test_edge_sessions.py::test_session_responses_contain_no_load_like_keys`, `tests/test_edge_parse.py::test_parse_response_contains_no_load_like_keys`, `test_model_supplied_load_numbers_are_rejected_not_passed_through`; the frontend never calls `/api/v1/load/preview`. |
+| PO: delete scrub | `tests/test_sessions_api.py::test_delete_session_removes_rows_and_scrubs_parse_run` (scans every table for the athlete's phrase). |
+| PO: token_version | `tests/test_auth.py::test_logout_all_invalidates_previously_issued_cookie`, `test_change_password_rotates_token_and_keeps_current_device_logged_in`; `tests/test_edge_auth.py::test_logout_all_twice_then_login_again_and_token_version_counts_each`. |
+| PO: JWT secret | `tests/test_config.py::test_production_with_default_jwt_secret_raises`, `test_production_with_empty_jwt_secret_raises`, `test_jwt_secret_never_appears_in_repr`. |
+
+#### AC1.8 live eval results
+_Not yet run. Fill in: date, model, prompt_version 1.0.0, canonical_id accuracy, numeric accuracy,
+per-case misses. Command: `make eval-parser` (or `cd backend && uv run python -m
+app.parser.eval_runner ../evals/parser/gold.jsonl --json ../evals/parser/results.json`)._
