@@ -155,6 +155,12 @@ The orchestrator updates this file at the end of every task and phase.
   rolling averages) is the value-weighted mean of the regional exposure confidences; the
   session-RPE-derived numbers themselves have no confidence of their own. The weekly explain
   sheet says so.
+- Phase 2: weekly `source` is the least certain source among the week's sessions regardless of
+  each session's share of the total; one AI-estimated session marks every weekly stat "Estimated
+  by AI". The weekly explain sheet's session rows show which session.
+- Phase 2: the frontend shows an engine `reason` string verbatim only for a `reason_code` unknown
+  to the build (unreachable with the current backend); any new engine reason text must be
+  copy-reviewed before it is added.
 - Phase 2: session-level `notes` corrections store the note text in `corrections.before/after`
   (deleted with the session); Phase 6 export and deletion must cover it.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
@@ -281,7 +287,7 @@ Commands: `make check`, `make test-db`, `make e2e`. Counts: backend 875 passed +
 | AC2.4 | `frontend/e2e/load-flow.spec.ts::"session load, weekly total, body map and the unmapped-drill picker"`: session card, weekly total and region show "Estimated", "AU" and a confidence badge; "How was this calculated?" sheets list activities/sessions, the engine formula, KB and engine versions and assumptions. Unit: `LoadStat.test.tsx`, `ExplainPanel.test.tsx`, `SessionDetailScreen.test.tsx`, `copy.test.tsx` (banned wording). |
 | AC2.5 | `frontend/e2e/body-a11y.spec.ts`: 17 `[data-region-id]` elements each carry a number, 16 region buttons have aria-labels with the value and confidence, keyboard selection works, axe reports no serious/critical issues on Week and Body. Unit: `BodyMap.test.tsx` + axe in `BodyScreen.test.tsx`. |
 | AC2.6 | Unmapped activities are listed on Body and in explain sheets with "Help us understand this drill"; the picker maps the item via `PATCH /sessions/{id}/activities/{position}` and the estimate recomputes: e2e `load-flow.spec.ts`; backend `tests/test_edge_load.py::test_mapping_an_unmapped_activity_through_the_picker_recomputes`, `tests/test_load_api.py::test_activity_patch_to_an_unmapped_id_lists_it_as_unmapped`, `tests/test_kb_api.py`. |
-| AC2.7 | safety-reviewer APPROVE (round 1, 2026-10-09); should-fix wording items applied after the code review. |
+| AC2.7 | safety-reviewer APPROVE (rounds 1 and 2, 2026-10-09); wording items applied. Copy guards: `frontend/src/components/load/copy.test.tsx`, `tests/test_safety_copy.py`, `tests/test_edge_load.py` (safety sweep over load responses), `tests/test_load_api.py` (deferred-hook logs carry ids only). |
 | Pre-plan 1 | 30-day retention: `tests/test_retention.py` (15 tests), `tests/test_edge_load.py::test_deleting_the_session_scrubs_its_run_and_the_job_then_leaves_it_alone`; `make scrub-parse-runs`. |
 | Pre-plan 2 | `PATCH /sessions/{id}`: `tests/test_session_patch.py` (18 tests), migration 0002 in `tests/test_migrations.py`; UI "Edit session" in e2e `load-flow.spec.ts`. |
 | Postgres | `tests/test_migrations.py` (0001-0004 up/down, drift check) via `make test-db`: 4 passed. |
