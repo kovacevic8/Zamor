@@ -56,6 +56,11 @@ The orchestrator updates this file at the end of every task and phase.
   the rewrite is one shared bucket, so production requires a reverse proxy that sets the header.
   The dev/e2e recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only.
   `TRUSTED_PROXY_IPS` accepts a comma-separated string or a JSON list.
+- 2026-10-09 (Phase 2 T3b, orchestrator, additive): `LoadEstimate.source` (and
+  `load_estimates.source`, migration 0004) is the least certain source among the session's inputs,
+  ordered reported < wearable < video < ai_estimated, so every stored estimate carries both a
+  confidence and a source (CLAUDE.md rule 3). Region exposures inside `regional` keep confidence
+  only; their source is the estimate's.
 - 2026-10-09 (Phase 2 T1, easy to reverse): a parse run exactly `retention_days` old counts as
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
