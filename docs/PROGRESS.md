@@ -6,7 +6,7 @@ The orchestrator updates this file at the end of every task and phase.
 | Phase | Status | Branch | Notes |
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
-| 1 — Conversational logger | 🟡 built and review-approved; AC1.8 live eval pending | phase-1 | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1 |
+| 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
 | 2 — Load intelligence | ⏳ not started | | |
 | 3 — Memory & self-report | ⏳ not started | | |
 | 4 — Tennis depth | ⏳ not started | | |
@@ -175,12 +175,10 @@ Not used in Phase 1: `load-engine-engineer` (no load in UI, AC1.11), `knowledge-
       run by the orchestrator on 2026-09-28 against docker compose Postgres 16, 1 passed
       (`tests/test_migrations.py::test_migrations_upgrade_downgrade_and_round_trip`).
 
-- [ ] AC1.8 live eval: product owner runs `make eval-parser` with `ANTHROPIC_API_KEY` in `.env`
-      and records the results in "AC1.8 live eval results" below. Phase 1 is marked complete
-      once canonical_id >= 85% and numeric >= 90% (or the gold set / prompt is revised and re-run).
+- [x] AC1.8 live eval: run 2026-10-09, PASS (canonical_id 91.8%, numeric 94.1%); see results below.
 
 ### Next steps
-- Merge `phase-1` into `main` after the AC1.8 live eval is recorded (do not merge before).
+- `phase-1` merged into `main` on 2026-10-09 after the AC1.8 live eval.
 - Phase 2 (load intelligence) starts with `/build-phase 2`; note the frontend test that pins the
   Phase 1 route set (`tests/test_edge_auth.py::test_no_route_lists_users_or_athletes`) must be
   updated deliberately when load endpoints are added.
@@ -202,7 +200,7 @@ frontend 94 unit tests, 12 Playwright tests.
 | AC1.5 | `tests/test_parser_service.py::test_invalid_then_valid_succeeds_and_retry_prompt_quotes_errors` (second prompt contains the validation errors, `use_fallback=True`); `tests/test_parse_api.py::test_invalid_then_valid_succeeds_with_two_attempts`. |
 | AC1.6 | `tests/test_parser_service.py::test_unknown_canonical_id_is_nulled_with_lower_confidence`, `test_unknown_id_confidence_floors_at_zero`, `test_unknown_id_respects_ten_assumption_cap`; `tests/test_parse_api.py::test_unknown_canonical_id_is_nulled_with_lower_confidence`. |
 | AC1.7 | `tests/test_parser_service.py::test_user_message_wraps_text_and_system_prompt_says_ignore`, `test_prompt_injection_gold_case_yields_safe_notes` (safety checker), `test_closing_tag_inside_text_cannot_break_the_delimiter`; `tests/test_edge_parse.py::test_injection_text_reaches_the_model_as_data_and_yields_safe_notes` (all three injection gold cases via the API). |
-| AC1.8 | Gold set: 36 cases (`evals/parser/gold.jsonl`, validity enforced by `tests/test_eval_gold_set.py`). Runner: `make eval-parser` (`backend/app/parser/eval_runner.py`, exits 0 only when canonical_id >= 85% and numeric >= 90%). **Manual step pending:** product owner runs it with `ANTHROPIC_API_KEY` in `.env` and records the results below. |
+| AC1.8 | Gold set: 36 cases (`evals/parser/gold.jsonl`, validity enforced by `tests/test_eval_gold_set.py`). Runner: `make eval-parser` (`backend/app/parser/eval_runner.py`, exits 0 only when canonical_id >= 85% and numeric >= 90%). Live run 2026-10-09: canonical_id 91.8% (56/61), numeric 94.1% (111/118), PASS; details below. |
 | AC1.9 | `tests/test_sessions_api.py::test_patch_records_corrections_with_before_and_after`, `test_patch_corrections_accumulate_oldest_first`, `test_patch_explicit_null_clears_and_absent_leaves_untouched`; `tests/test_edge_sessions.py::test_patch_assumptions_list_change_records_list_before_and_after`; e2e `log-flow.spec.ts` shows "duration_min 45 -> 50" on the detail page. |
 | AC1.10 | `frontend/e2e/log-flow.spec.ts::"log, review, correct, save, and see the session in history"` at 375x812 mobile Chromium (`make e2e`, 12 passed incl. mocked parser error states); `npm run build` passes inside `make check`. |
 | AC1.11 | Every e2e screen asserts no `AU`/load/risk/injur wording; `tests/test_edge_sessions.py::test_session_responses_contain_no_load_like_keys`, `tests/test_edge_parse.py::test_parse_response_contains_no_load_like_keys`, `test_model_supplied_load_numbers_are_rejected_not_passed_through`; the frontend never calls `/api/v1/load/preview`. |
@@ -229,6 +227,45 @@ frontend 94 unit tests, 12 Playwright tests.
   rejected, raw API field names removed from the corrections tooltip. Counts updated.
 
 #### AC1.8 live eval results
-_Not yet run. Fill in: date, model, prompt_version 1.0.1, canonical_id accuracy, numeric accuracy,
-per-case misses. Command: `make eval-parser` (or `cd backend && uv run python -m
-app.parser.eval_runner ../evals/parser/gold.jsonl --json ../evals/parser/results.json`)._
+Run 2026-10-09 by the product owner's workspace-scoped key via `make eval-parser` (exit 0).
+Two earlier attempts failed before any model call (org-level key without workspace header;
+then insufficient credits) and produced no accuracy data. Verdict: **AC1.8 PASS**.
+
+##### Parser eval — prompt 1.0.1, KB 0.1.0, model claude-haiku-4-5-20251001
+
+- cases: 37 (parse failures: 0, client errors: 0)
+- total latency: 105.8 s
+
+| metric | correct | total | accuracy |
+|---|---|---|---|
+| canonical_id | 56 | 61 | 91.8% |
+| numeric | 111 | 118 | 94.1% |
+| kind | 61 | 61 | 100.0% |
+| intensity | 17 | 18 | 94.4% |
+| clarification | 32 | 37 | 86.5% |
+| activity_count | 37 | 37 | 100.0% |
+| safety | 37 | 37 | 100.0% |
+
+AC1.8 canonical_id >= 85%: PASS (91.8%)
+AC1.8 numeric >= 90%: PASS (94.1%)
+
+##### Failing fields
+- blueprint_mixed: activities[0].canonical_id expected=None actual='tennis_serve_practice'
+- blueprint_mixed: activities[0].duration_min expected=90.0 actual=30.0
+- blueprint_mixed: activities[1].canonical_id expected='tennis_serve_practice' actual=None
+- blueprint_mixed: activities[1].duration_min expected=30.0 actual=90.0
+- blueprint_mixed: activities[1].count expected=80 actual=None
+- side_to_side_hard: clarification expected=True actual=False
+- runner_easy: duration_min expected=41.3 actual=None
+- match_clay: duration_min expected=135.0 actual=None
+- unknown_drill: activities[0].canonical_id expected=None actual='tennis_footwork_drill'
+- unknown_drill: clarification expected=True actual=False
+- serves_and_returns: activities[0].intensity expected=<Intensity.MODERATE: 'moderate'> actual=None
+- derived_miles_pace: duration_min expected=40.0 actual=None
+- remainder_drills: clarification expected=True actual=False
+- team_drill_clarification: clarification expected=True actual=False
+- tennis_plus_gym: activities[0].duration_min expected=60.0 actual=None
+- abbreviations: activities[0].canonical_id expected=None actual='trap_bar_deadlift'
+- track_intervals: clarification expected=True actual=False
+- pain_mention_benign: activities[0].canonical_id expected='tennis_groundstroke_rally' actual=None
+
