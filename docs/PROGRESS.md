@@ -136,6 +136,10 @@ The orchestrator updates this file at the end of every task and phase.
   across workers; replace with a shared store before multi-instance deployment.
 
 ## Open questions for the product owner
+- Phase 2 descriptors: a previous week that was logged but carries 0 AU (sessions without an RPE)
+  gives `change_vs_previous_week_pct = null` (no baseline) but enters the 4-week average as a 0
+  term (docs/LOAD_MODEL.md 6.7). Should 0-load weeks be excluded from the 4-week baseline too, so
+  that RPE-less logging never reads as a load drop? (Engine change + doc + version bump if yes.)
 - Auth provider: in-house (Phase 1 default) vs. a hosted provider (Clerk, Auth0, Supabase) later?
 - Which academy / college program will be the first validation cohort?
 
