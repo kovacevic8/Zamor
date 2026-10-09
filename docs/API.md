@@ -591,9 +591,12 @@ Rules that hold for every number these endpoints return:
 
 ### `GET /load/weekly?start=YYYY-MM-DD` -> `200 WeeklySummary`
 
-`start` is required (missing or malformed -> `422`); the week is `start .. start+6`. The
-frontend defaults it to the Monday of the current week in the athlete's timezone. The response
-is `WeeklySummary` (docs/LOAD_MODEL.md section 6, also referred to as `WeeklyLoadResponse`).
+`start` is required (missing or malformed -> `422`); the week is `start .. start+6`. `start`
+must lie in `0001-01-29 .. 9999-12-25` (so that `start+6` and the baseline windows back to
+`start-28` stay inside the `date` type); any other value is a request-validation `422` on
+`["query", "start"]`. The frontend defaults it to the Monday of the current week in the
+athlete's timezone. The response is `WeeklySummary` (docs/LOAD_MODEL.md section 6, also referred
+to as `WeeklyLoadResponse`).
 
 Inputs: the athlete's sessions dated inside the week are the week; **every** session of the
 athlete dated before `start` is the history, which feeds only `ewma_7` / `ewma_28` and the two

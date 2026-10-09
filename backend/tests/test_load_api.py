@@ -585,6 +585,36 @@ def test_weekly_requires_a_valid_start(auth_client: TestClient, params: dict[str
     assert set(entry) == {"loc", "msg", "type"}
 
 
+@pytest.mark.parametrize("start", ["0001-01-01", "0001-01-28", "9999-12-26", "9999-12-31"])
+def test_weekly_start_outside_the_engines_date_range_is_422(
+    auth_client: TestClient, start: str
+) -> None:
+    """The week reaches `start+6` and the baseline windows `start-28`; a well-formed `start`
+    whose derived dates leave the `date` type is a request-validation 422 with the documented
+    shape (docs/API.md "GET /load/weekly"), never an unhandled OverflowError (500)."""
+    res = weekly(auth_client, start)
+    assert res.status_code == 422, res.text
+    (entry,) = res.json()["detail"]
+    assert entry["loc"] == ["query", "start"]
+    assert entry["type"] == "value_error"
+    assert set(entry) == {"loc", "msg", "type"}
+    assert "0001-01-29" in entry["msg"] and "9999-12-25" in entry["msg"]
+    assert start not in entry["msg"]  # the accepted range is stated; the input is not echoed
+
+
+@pytest.mark.parametrize("start", ["0001-01-29", "0001-02-05", "9999-12-25"])
+def test_weekly_start_at_the_edges_of_the_accepted_range_is_200(
+    auth_client: TestClient, start: str
+) -> None:
+    """The bounds are the tightest ones: the first and last `start` the engine can handle
+    (and one a week inside the lower bound) are ordinary empty weeks."""
+    res = weekly(auth_client, start)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["start"] == start
+    assert len(body["days"]) == 7 and body["days_logged"] == 0
+
+
 # --- authorization: 401 without a cookie, 404 (never 403) across athletes ------------------
 
 

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Correction, TrainingSession
+from app.db.models import Correction, LoadEstimateRow, TrainingSession
 from app.services import sessions as session_service
 from tests.conftest import (
     SESSIONS_URL,
@@ -459,11 +459,23 @@ def test_on_session_changed_hook_runs_after_every_write(
     assert len(calls) == 3
 
 
-def test_default_hook_is_a_no_op(auth_client: TestClient, db_session: Session) -> None:
+def test_default_hook_stores_the_sessions_estimate_and_leaves_the_session_unchanged(
+    auth_client: TestClient, db_session: Session
+) -> None:
+    """Phase 2 T3: the default hook writes the session's single `load_estimates` row
+    (docs/API.md "Load endpoints"); the session itself and its response are untouched."""
     created = api_create_session(auth_client)
     row = db_session.get(TrainingSession, uuid.UUID(created["id"]))
     assert row is not None
+    assert _count(db_session, LoadEstimateRow) == 1  # written by the create's own hook call
     assert session_service.on_session_changed(db_session, row) is None
+    assert _count(db_session, LoadEstimateRow) == 1  # replaced in place, not duplicated
+    estimate = db_session.scalar(
+        select(LoadEstimateRow).where(LoadEstimateRow.session_id == uuid.UUID(created["id"]))
+    )
+    assert estimate is not None
+    assert str(estimate.athlete_id) == athlete_id_of(auth_client)
+    assert estimate.regional["region_totals"]["quadriceps"] == pytest.approx(15.21)
     assert auth_client.get(f"{SESSIONS_URL}/{created['id']}").json() == created
 
 

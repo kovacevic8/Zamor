@@ -12,9 +12,11 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query
+from pydantic import AfterValidator
 
 from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep
 from app.api.errors import error_responses
+from app.load_engine.aggregate import COMPARISON_WEEKS, WEEK_DAYS
 from app.load_engine.regional import compute_regional_exposure
 from app.load_engine.session_rpe import session_rpe_load
 from app.schemas.load import (
@@ -27,6 +29,41 @@ from app.schemas.parsed_session import ParsedSession
 from app.services import load as load_service
 
 router = APIRouter(prefix="/api/v1/load", tags=["load"])
+
+# `GET /load/weekly` accepts `start` only where every date the engine derives from it is a
+# valid `datetime.date`. The week reaches forward to `start + 6`; the comparison baselines
+# (the previous week and the 4-week average, windows starting at `start - 7 * k` for
+# k = 1..COMPARISON_WEEKS) reach back to `start - 28`, and every window is walked forward from
+# its first day. Outside this range Python's date arithmetic raises OverflowError, which would
+# surface as a 500 instead of one of the two documented error shapes (docs/API.md "Errors").
+# The bounds are derived from the engine constants so they track the engine; they are the
+# tightest ones, so every `start` the engine can handle is accepted (0001-01-29 .. 9999-12-25).
+WEEKLY_START_MIN = dt.date.min + dt.timedelta(days=WEEK_DAYS * COMPARISON_WEEKS)
+WEEKLY_START_MAX = dt.date.max - dt.timedelta(days=WEEK_DAYS - 1)
+
+
+def _check_weekly_start(start: dt.date) -> dt.date:
+    """Pydantic after-validator: a `ValueError` renders as a request-validation `422`
+    (`loc == ["query", "start"]`, `type == "value_error"`); the input is not echoed."""
+    if not WEEKLY_START_MIN <= start <= WEEKLY_START_MAX:
+        raise ValueError(
+            f"start must be between {WEEKLY_START_MIN.isoformat()} and "
+            f"{WEEKLY_START_MAX.isoformat()}"
+        )
+    return start
+
+
+WeeklyStart = Annotated[
+    dt.date,
+    AfterValidator(_check_weekly_start),
+    Query(
+        description=(
+            "First day of the 7-day window (YYYY-MM-DD); the week is start..start+6. "
+            f"Accepted range {WEEKLY_START_MIN.isoformat()} .. {WEEKLY_START_MAX.isoformat()}; "
+            "any other value is a 422."
+        )
+    ),
+]
 
 
 @router.post("/preview", response_model=SessionLoadPreview)
@@ -47,12 +84,7 @@ def weekly_load(
     athlete: CurrentAthlete,
     db: DbDep,
     kb: KnowledgeBaseDep,
-    start: Annotated[
-        dt.date,
-        Query(
-            description="First day of the 7-day window (YYYY-MM-DD); the week is start..start+6."
-        ),
-    ],
+    start: WeeklyStart,
 ) -> WeeklySummary:
     """The athlete's week of stored estimates aggregated: daily totals, monotony, strain, EWMA,
     sport mix, per-region totals with contributors, unmapped activities and completeness."""
