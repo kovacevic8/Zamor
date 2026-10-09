@@ -1,10 +1,16 @@
 import pytest
+from pydantic import ValidationError
 
 from app.knowledge.models import KnowledgeBase, MappingConfidence
 from app.load_engine.explain import FORMULA_TEXT, explain_activities
 from app.load_engine.regional import compute_regional_exposure, intensity_from_rpe
 from app.schemas.common import Intensity
-from app.schemas.load import RegionalLoadResult, RegionExposure
+from app.schemas.load import (
+    RegionalLoadResult,
+    RegionExposure,
+    UnmappedActivity,
+    reason_code_from_text,
+)
 from app.schemas.parsed_session import ParsedSession
 from tests.conftest import make_activity, make_session
 
@@ -245,6 +251,117 @@ def test_activity_factors_default_to_empty_for_old_results() -> None:
         {"kb_version": "0.1.0", "exposures": [], "region_totals": {}, "unmapped": []}
     )
     assert old.activity_factors == []
+
+
+# --- unmapped reason codes (engine 0.2.1, LOAD_MODEL.md 6.11) -------------------------------
+
+
+def test_each_unmapped_cause_gets_its_stable_reason_code(kb: KnowledgeBase) -> None:
+    """no canonical_id -> no_match; id not in the KB -> unknown_id; no value for the entry's
+    base unit (count for serves, reps for a lift) -> missing_quantity. The text stays."""
+    session = ParsedSession.model_validate(
+        make_session(
+            [
+                make_activity(name_raw="mystery drill", canonical_id=None),
+                make_activity(name_raw="ghost", canonical_id="does_not_exist"),
+                make_activity(
+                    name_raw="serves", canonical_id="tennis_serve_practice", duration_min=10
+                ),
+                make_activity(
+                    name_raw="trap bar",
+                    canonical_id="trap_bar_deadlift",
+                    kind="strength",
+                    duration_min=5,
+                ),
+            ]
+        )
+    )
+    result = compute_regional_exposure(session, kb)
+    assert [(u.activity_index, u.reason_code) for u in result.unmapped] == [
+        (0, "no_match"),
+        (1, "unknown_id"),
+        (2, "missing_quantity"),
+        (3, "missing_quantity"),
+    ]
+    assert [u.reason for u in result.unmapped] == [
+        "no confident knowledge-base match",
+        "unknown canonical_id 'does_not_exist'",
+        "missing quantity for base unit 'count'",
+        "missing quantity for base unit 'reps'",
+    ]
+    # the legacy text-derivation agrees with every code the engine emits today
+    for u in result.unmapped:
+        assert reason_code_from_text(u.reason) == u.reason_code
+    assert result.exposures == [] and result.activity_factors == []
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("no confident knowledge-base match", "no_match"),
+        ("unknown canonical_id 'nope'", "unknown_id"),
+        ("missing quantity for base unit 'count'", "missing_quantity"),
+        ("missing quantity for base unit 'reps'", "missing_quantity"),
+        ("missing quantity for base unit 'minutes'", "missing_quantity"),
+        ("some text an older engine wrote", "no_match"),
+        ("", "no_match"),
+    ],
+)
+def test_legacy_unmapped_json_without_reason_code_gets_one_from_the_text(
+    reason: str, expected: str
+) -> None:
+    """`load_estimates.regional` rows written before engine 0.2.1 have no `reason_code`; the
+    before-validator derives it from the text prefix so `RegionalLoadResult` still validates."""
+    legacy = {"activity_index": 1, "name_raw": "x", "reason": reason}
+    assert reason_code_from_text(reason) == expected
+    assert UnmappedActivity.model_validate(legacy).reason_code == expected
+    old = RegionalLoadResult.model_validate(
+        {"kb_version": "0.1.0", "exposures": [], "region_totals": {}, "unmapped": [legacy]}
+    )
+    assert old.unmapped[0].reason_code == expected
+    assert old.unmapped[0].reason == reason
+    assert old.unmapped[0].activity_index == 1
+
+
+def test_unmapped_reason_code_is_kept_when_given_validated_and_round_trips() -> None:
+    explicit = UnmappedActivity.model_validate(
+        {"activity_index": 0, "name_raw": "x", "reason": "whatever", "reason_code": "unknown_id"}
+    )
+    assert explicit.reason_code == "unknown_id"  # an explicit code is never overridden
+    dumped = explicit.model_dump(mode="json")
+    assert dumped == {
+        "activity_index": 0,
+        "name_raw": "x",
+        "reason": "whatever",
+        "reason_code": "unknown_id",
+    }
+    assert UnmappedActivity.model_validate(dumped) == explicit
+    with pytest.raises(ValidationError):
+        UnmappedActivity.model_validate(
+            {"activity_index": 0, "name_raw": "x", "reason": "whatever", "reason_code": "bogus"}
+        )
+    with pytest.raises(ValidationError):  # the validator never invents a reason
+        UnmappedActivity.model_validate({"activity_index": 0, "name_raw": "x"})
+    with pytest.raises(ValidationError):  # nor derives a code from a non-string reason
+        UnmappedActivity.model_validate({"activity_index": 0, "name_raw": "x", "reason": None})
+
+
+def test_stored_regional_json_round_trips_with_reason_codes(kb: KnowledgeBase) -> None:
+    """What `services/load.py` stores (`model_dump(mode="json")`) validates back unchanged."""
+    session = ParsedSession.model_validate(
+        make_session([make_activity(), make_activity(name_raw="mystery", canonical_id=None)])
+    )
+    result = compute_regional_exposure(session, kb)
+    dumped = result.model_dump(mode="json")
+    assert dumped["unmapped"] == [
+        {
+            "activity_index": 1,
+            "name_raw": "mystery",
+            "reason": "no confident knowledge-base match",
+            "reason_code": "no_match",
+        }
+    ]
+    assert RegionalLoadResult.model_validate(dumped) == result
 
 
 # --- explain_activities (Phase 2) -----------------------------------------------------------

@@ -113,6 +113,20 @@ def _assert_invariants(summary: WeeklySummary) -> None:
         assert values == sorted(values)
     keys = [(-r.total, r.region_id) for r in summary.regions]
     assert keys == sorted(keys)
+    # session references (LOAD_MODEL.md 6.11): one per session, ordered, counts agree
+    assert len(summary.sessions) == sum(d.sessions for d in summary.days)
+    order = [(r.session_date, r.session_id) for r in summary.sessions]
+    assert order == sorted(order)
+    assert len(set(order)) == len(order)
+    for day in summary.days:
+        assert sum(1 for r in summary.sessions if r.session_date == day.date) == day.sessions
+    assert sum(r.session_rpe_load or 0.0 for r in summary.sessions) == pytest.approx(
+        summary.total_session_rpe_load
+    )
+    assert sum(r.unmapped for r in summary.sessions) == len(summary.unmapped)
+    assert sum(1 for r in summary.sessions if r.stale) == summary.stale_estimates
+    assert {u.session_id for u in summary.unmapped} <= {r.session_id for r in summary.sessions}
+    assert all(r.unmapped >= 0 for r in summary.sessions)
     assert summary.unit == "AU"
     assert summary.label == "Estimated"
 
@@ -161,7 +175,17 @@ def test_week_with_monday_and_thursday_sessions_hand_computed(kb: KnowledgeBase)
     assert s.stale_estimates == 0
     assert s.unmapped == []
     assert s.kb_version == kb.version
-    assert s.engine_version == "0.2.0"
+    assert s.engine_version == "0.2.1"
+
+    # one reference per session, in date order; confidence = 0.8 x 0.75 = 0.6 for the default drill
+    assert [
+        (r.session_id, r.session_date, r.sport, r.session_rpe_load, r.stale, r.unmapped)
+        for r in s.sessions
+    ] == [
+        (UUID(int=1), MONDAY, Sport.TENNIS, 960.0, False, 0),
+        (UUID(int=2), MONDAY + D(days=3), Sport.TENNIS, 300.0, False, 0),
+    ]
+    assert [r.confidence for r in s.sessions] == pytest.approx([0.6, 0.6])
 
 
 def test_single_session_week_monotony_is_one_over_sqrt_six(kb: KnowledgeBase) -> None:
@@ -203,6 +227,7 @@ def test_empty_week(kb: KnowledgeBase) -> None:
     assert s.change_vs_4_week_average_pct is None
     assert s.sport_mix == []
     assert s.regions == []
+    assert s.sessions == []
     assert s.unmapped == []
     assert s.stale_estimates == 0
     assert s.confidence is None
@@ -508,9 +533,79 @@ def test_unmapped_activities_pass_through_with_session_reference(kb: KnowledgeBa
     ]
     assert s.unmapped[0].reason == "unknown canonical_id 'nope'"
     assert s.unmapped[1].reason == "no confident knowledge-base match"
+    assert [u.reason_code for u in s.unmapped] == ["unknown_id", "no_match"]
     # the ghost-only session produced no exposure, so it is logged but contributes no region
     assert s.days_logged == 2
     assert _region(s, "quadriceps").sessions == 1
+    # ... and the session references carry the per-session unmapped counts
+    assert [(r.session_id, r.unmapped, r.confidence) for r in s.sessions] == [
+        (UUID(int=3), 1, None),
+        (UUID(int=7), 1, pytest.approx(0.6)),
+    ]
+
+
+def test_every_reason_code_passes_through_to_the_week_unchanged(kb: KnowledgeBase) -> None:
+    """The weekly refs carry the engine's `reason_code` verbatim (no re-derivation from text)."""
+    week = [
+        _input(
+            kb,
+            1,
+            MONDAY,
+            100.0,
+            [
+                make_activity(name_raw="mystery", canonical_id=None),
+                make_activity(name_raw="ghost", canonical_id="nope"),
+                make_activity(
+                    name_raw="serves", canonical_id="tennis_serve_practice", duration_min=10
+                ),
+            ],
+        )
+    ]
+    s = _summary(kb, week)
+    _assert_invariants(s)
+    assert [(u.activity_position, u.reason_code, u.reason) for u in s.unmapped] == [
+        (0, "no_match", "no confident knowledge-base match"),
+        (1, "unknown_id", "unknown canonical_id 'nope'"),
+        (2, "missing_quantity", "missing quantity for base unit 'count'"),
+    ]
+    assert s.sessions[0].unmapped == 3
+    assert s.sessions[0].confidence is None  # nothing mapped
+    assert s.regions == []
+
+
+def test_session_references_are_ordered_by_date_then_id_with_counts(kb: KnowledgeBase) -> None:
+    week = [
+        _input(
+            kb,
+            9,
+            MONDAY + D(days=3),
+            300.0,
+            [
+                make_activity(),
+                make_activity(name_raw="mystery", canonical_id=None),
+                make_activity(name_raw="ghost", canonical_id="nope"),
+            ],
+            stale=True,
+        ),
+        _input(kb, 2, MONDAY, None, sport="strength"),  # same day as id 1 -> id order
+        _input(kb, 1, MONDAY, 960.0),
+    ]
+    s = _summary(kb, week)
+    _assert_invariants(s)
+    assert [
+        (r.session_id, r.session_date, r.sport, r.session_rpe_load, r.stale, r.unmapped)
+        for r in s.sessions
+    ] == [
+        (UUID(int=1), MONDAY, Sport.TENNIS, 960.0, False, 0),
+        (UUID(int=2), MONDAY, Sport.STRENGTH, None, False, 0),
+        (UUID(int=9), MONDAY + D(days=3), Sport.TENNIS, 300.0, True, 2),
+    ]
+    # every session maps the default drill, so each has the 0.8 x 0.75 = 0.6 confidence
+    assert [r.confidence for r in s.sessions] == pytest.approx([0.6, 0.6, 0.6])
+    assert s.stale_estimates == 1
+    assert len(s.unmapped) == 2 and {u.session_id for u in s.unmapped} == {UUID(int=9)}
+    assert [d.sessions for d in s.days] == [2, 0, 0, 1, 0, 0, 0]
+    assert s.total_session_rpe_load == 1260
 
 
 def test_stale_estimates_are_counted(kb: KnowledgeBase) -> None:
@@ -629,7 +724,10 @@ def test_unmapped_only_session_has_no_confidence(kb: KnowledgeBase) -> None:
     regional = compute_regional_exposure(parsed, kb)
     assert regional.unmapped == [
         UnmappedActivity(
-            activity_index=0, name_raw="mystery", reason="no confident knowledge-base match"
+            activity_index=0,
+            name_raw="mystery",
+            reason="no confident knowledge-base match",
+            reason_code="no_match",
         )
     ]
     assert session_estimate_confidence(regional) is None

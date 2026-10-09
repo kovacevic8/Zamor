@@ -5,13 +5,32 @@ confidence, `kb_version` and (from Phase 2) `engine_version` so the UI can expla
 """
 
 import datetime as dt
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.knowledge.models import MappingConfidence
 from app.schemas.common import ActivityKind, Intensity, Source, Sport
+
+UnmappedReason = Literal["no_match", "unknown_id", "missing_quantity"]
+"""Stable key for why an activity produced no exposure (docs/LOAD_MODEL.md section 6.11):
+`no_match` (no `canonical_id`), `unknown_id` (id not in the knowledge base),
+`missing_quantity` (no value for the KB entry's base unit). `reason` is the human text."""
+
+
+def reason_code_from_text(reason: str) -> UnmappedReason:
+    """The `reason_code` for a reason text written by an engine older than 0.2.1.
+
+    Stored `RegionalLoadResult` JSON computed before `reason_code` existed only has the text;
+    the prefixes below are the ones `load_engine/regional.py` has emitted since v0.
+    """
+    if reason.startswith("unknown canonical_id"):
+        return "unknown_id"
+    if reason.startswith("missing quantity"):
+        return "missing_quantity"
+    return "no_match"
+
 
 # --- per-session regional exposure (Phase 0/1, extended with activity_factors in Phase 2) -----
 
@@ -41,7 +60,24 @@ class UnmappedActivity(BaseModel):
 
     activity_index: int = Field(ge=0)
     name_raw: str
-    reason: str
+    reason: str = Field(description="Human-readable reason; `reason_code` is the stable key.")
+    reason_code: UnmappedReason
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_reason_code_for_legacy_rows(cls, data: Any) -> Any:
+        """Rows stored before engine 0.2.1 carry no `reason_code`: derive it from `reason`.
+
+        Only fills the field when it is absent and `reason` is a string; everything else is left
+        to normal validation (an explicit code is kept as given, a missing `reason` still fails).
+        """
+        if (
+            isinstance(data, dict)
+            and "reason_code" not in data
+            and isinstance(data.get("reason"), str)
+        ):
+            return {**data, "reason_code": reason_code_from_text(data["reason"])}
+        return data
 
 
 class ActivityFactors(BaseModel):
@@ -167,6 +203,21 @@ class UnmappedActivityRef(BaseModel):
     activity_position: int = Field(ge=0)
     name_raw: str
     reason: str
+    reason_code: UnmappedReason
+
+
+class WeeklySessionRef(BaseModel):
+    """One session of the week, so the UI can link days and unmapped items back to sessions."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: UUID
+    session_date: dt.date
+    sport: Sport
+    session_rpe_load: float | None = Field(ge=0.0)
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    stale: bool
+    unmapped: int = Field(ge=0, description="Number of unmapped activities in this session.")
 
 
 class WeeklySummary(BaseModel):
@@ -188,6 +239,9 @@ class WeeklySummary(BaseModel):
     change_vs_4_week_average_pct: float | None
     sport_mix: list[SportShare]
     regions: list[RegionSummary]
+    sessions: list[WeeklySessionRef] = Field(
+        description="The week's sessions, ordered by session_date then session_id."
+    )
     unmapped: list[UnmappedActivityRef]
     stale_estimates: int = Field(ge=0)
     kb_version: str

@@ -166,7 +166,8 @@ the athlete sees a weekly view with a body map and "why is this high?". Prefligh
 `make test-db` (it was not at planning time).
 
 ### Fixed interfaces (contracts written before code)
-- **Engine version:** `ENGINE_VERSION = "0.2.0"` in `backend/app/load_engine/` (load-engine-engineer).
+- **Engine version:** `ENGINE_VERSION = "0.2.1"` in `backend/app/load_engine/` (load-engine-engineer;
+  0.2.0 at planning, bumped for the output-shape additions below).
   Every stored estimate records `kb_version` and `engine_version`; a mismatch marks it `stale`.
 - **`RegionalLoadResult.activity_factors`** (new optional list, default empty, in
   `backend/app/schemas/load.py`): per mapped activity the factors the engine used (`activity_index`,
@@ -186,7 +187,9 @@ the athlete sees a weekly view with a body map and "why is this high?". Prefligh
   ratio labelled as risk), `sport_mix[]` (`sport`, `load`, `pct`), `regions[]` (`region_id`, `name`,
   `total`, `confidence`, `by_load_type{}`, `top_contributors[]` with `canonical_id`, `name`, `value`,
   `pct` summing to 100 +- 0.1), `unmapped[]` (`session_id`, `session_date`, `activity_position`,
-  `name_raw`, `reason`), `stale_estimates` (count), `kb_version`, `engine_version`, `unit: "AU"`,
+  `name_raw`, `reason`, `reason_code` in `no_match | unknown_id | missing_quantity`), `sessions[]`
+  (`session_id`, `session_date`, `sport`, `session_rpe_load`, `confidence`, `stale`, `unmapped`
+  count; added in T2b), `stale_estimates` (count), `kb_version`, `engine_version`, `unit: "AU"`,
   `label: "Estimated"`, `confidence?`.
 - **`GET /api/v1/load/sessions/{id}`** -> `SessionLoadExplanation`: the `LoadEstimate` plus one row
   per activity (`position`, `name_raw`, `canonical_id`, mapped `name`, the `activity_factors` entry
@@ -234,7 +237,8 @@ Optional (not required by Phase 2 ACs): `knowledge-curator` adds `conventional_d
   feedback table in Phase 2 (personal vocabulary arrives in Phase 3).
 - Body map: inline SVG, front and back silhouettes, 16 regions + a separate systemic stat; every
   region shows its number and name; colour is a secondary cue only.
-- `ENGINE_VERSION` starts at `0.2.0`; `/api/v1/load/preview` stays unauthenticated and stateless.
+- `ENGINE_VERSION` started at `0.2.0` and is `0.2.1` after T2b; `/api/v1/load/preview` stays
+  unauthenticated and stateless.
 
 ## Phase 1 — plan (2026-09-28)
 

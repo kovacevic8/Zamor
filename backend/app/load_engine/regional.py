@@ -74,8 +74,10 @@ def compute_regional_exposure(session: ParsedSession, kb: KnowledgeBase) -> Regi
     """Estimate body-region x load-type exposure for every mapped activity of a session.
 
     Pure and deterministic: the same session and knowledge base always give the same result.
-    Unmapped activities are reported, never silently dropped. `activity_factors` records the
-    numbers used for each mapped activity so the UI can show "How was this calculated?".
+    Unmapped activities are reported, never silently dropped, each with a human `reason` and a
+    stable `reason_code` (`no_match`, `unknown_id`, `missing_quantity`; LOAD_MODEL.md 6.11).
+    `activity_factors` records the numbers used for each mapped activity so the UI can show
+    "How was this calculated?".
     """
     contributions: dict[tuple[str, str], list[tuple[Contribution, float]]] = defaultdict(list)
     unmapped: list[UnmappedActivity] = []
@@ -88,6 +90,7 @@ def compute_regional_exposure(session: ParsedSession, kb: KnowledgeBase) -> Regi
                     activity_index=index,
                     name_raw=activity.name_raw,
                     reason="no confident knowledge-base match",
+                    reason_code="no_match",
                 )
             )
             continue
@@ -98,6 +101,7 @@ def compute_regional_exposure(session: ParsedSession, kb: KnowledgeBase) -> Regi
                     activity_index=index,
                     name_raw=activity.name_raw,
                     reason=f"unknown canonical_id '{activity.canonical_id}'",
+                    reason_code="unknown_id",
                 )
             )
             continue
@@ -108,6 +112,7 @@ def compute_regional_exposure(session: ParsedSession, kb: KnowledgeBase) -> Regi
                     activity_index=index,
                     name_raw=activity.name_raw,
                     reason=f"missing quantity for base unit '{definition.base_unit}'",
+                    reason_code="missing_quantity",
                 )
             )
             continue

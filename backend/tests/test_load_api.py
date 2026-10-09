@@ -308,6 +308,7 @@ def test_weekly_returns_days_totals_monotony_strain_and_regions(
             "activity_position": 1,
             "name_raw": "mystery shadow drill",
             "reason": "no confident knowledge-base match",
+            "reason_code": "no_match",
         }
     ]
 

@@ -55,12 +55,14 @@ touches a database or a clock. All outputs are relative descriptors in AU with `
 injury-risk indicator**, and no acute:chronic ratio is produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.2.0"` (`load_engine/__init__.py`). The 0.2.0 bump marks the aggregation
-outputs and `activity_factors` below; the v0 regional formulas are unchanged. Policy: any change
-to a formula, factor table (multipliers, mapping factors, defaulted-intensity penalty) or
-aggregation rule bumps `ENGINE_VERSION` and updates this document. A stored estimate is **stale**
-when its `kb_version` or `engine_version` differs from the current ones (`is_stale`); stale
-estimates are recomputed, never silently reinterpreted.
+`ENGINE_VERSION = "0.2.1"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
+of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
+formulas are unchanged). Policy: any change to a formula, factor table (multipliers, mapping
+factors, defaulted-intensity penalty), aggregation rule or output shape bumps `ENGINE_VERSION`
+and updates this document. A stored estimate is **stale** when its `kb_version` or
+`engine_version` differs from the current ones (`is_stale`); stale estimates are recomputed,
+never silently reinterpreted.
 
 ### 6.2 Per-activity factors
 `RegionalLoadResult.activity_factors` records, for every mapped activity (in activity order), the
@@ -139,3 +141,19 @@ Inputs are sorted by `(session_date, session_id)` and every list output has a de
 same inputs give byte-identical JSON (AC2.1). `weekly_summary` raises `ValueError` instead of
 silently filtering when a week session falls outside `start..start+6`, a history session is not
 before `start`, or a session id appears twice. No rounding happens in the engine.
+
+### 6.11 Session references and reason codes
+`WeeklySummary.sessions` lists every session of the week (`WeeklySessionRef`: `session_id`,
+`session_date`, `sport`, `session_rpe_load`, `confidence`, `stale` and `unmapped`, that session's
+number of unmapped activities), ordered by `session_date` then `session_id`, so the UI can link a
+day, a region or an unmapped item back to the session it came from; by construction
+`len(sessions) = sum(days[].sessions)`, `sum(sessions[].unmapped) = len(unmapped)`,
+`sum(sessions[].session_rpe_load or 0) = total_session_rpe_load` and the stale flags count up to
+`stale_estimates`. Every unmapped activity (`RegionalLoadResult.unmapped[]` and
+`WeeklySummary.unmapped[]`) carries, next to its human `reason` text, a stable `reason_code`:
+`no_match` (the parser gave no `canonical_id`), `unknown_id` (the id is not in the current
+knowledge base) or `missing_quantity` (no value for the KB entry's base unit: minutes,
+sets x reps or count). The code is what the UI switches on; the text may be reworded without a
+version bump. Estimates stored before 0.2.1 have no `reason_code` in their JSON, so
+`UnmappedActivity` derives it from the text prefix on load (`reason_code_from_text` in
+`schemas/load.py`) until the stale row is recomputed.

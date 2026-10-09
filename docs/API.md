@@ -581,8 +581,9 @@ Rules that hold for every number these endpoints return:
   the ones it was computed with. Only `POST /load/recompute` replaces stale rows.
 - **Unmapped activities are returned, never dropped** (AC2.6): an activity with no
   `canonical_id`, an id the current knowledge base does not know, or no quantity for the KB
-  entry's base unit is listed with a `reason`; `GET /kb/activities` feeds the "help us understand
-  this drill" picker, whose choice is saved as a `canonical_id` correction through the activity
+  entry's base unit is listed with a human `reason` and a stable `reason_code` (`no_match`,
+  `unknown_id`, `missing_quantity`); `GET /kb/activities` feeds the "help us understand this
+  drill" picker, whose choice is saved as a `canonical_id` correction through the activity
   PATCH, which recomputes.
 - **Logging:** ids, counts and versions only (session id, athlete id, `kb_version`,
   `engine_version`, numbers of mapped/unmapped/stale/recomputed rows); never activity names,
@@ -636,18 +637,23 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
       "sessions": 2
     }
   ],
+  "sessions": [
+    {"session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58", "session_date": "2026-10-05", "sport": "tennis", "session_rpe_load": 960.0, "confidence": 0.6, "stale": false, "unmapped": 1},
+    {"session_id": "9b2e6c41-5d7a-4f80-b3c2-1e4d5f6a7b89", "session_date": "2026-10-08", "sport": "tennis", "session_rpe_load": 300.0, "confidence": 0.6, "stale": false, "unmapped": 0}
+  ],
   "unmapped": [
     {
       "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
       "session_date": "2026-10-05",
       "activity_position": 1,
       "name_raw": "mystery shadow drill",
-      "reason": "no confident knowledge-base match"
+      "reason": "no confident knowledge-base match",
+      "reason_code": "no_match"
     }
   ],
   "stale_estimates": 0,
   "kb_version": "0.1.0",
-  "engine_version": "0.2.0",
+  "engine_version": "0.2.1",
   "unit": "AU",
   "label": "Estimated",
   "confidence": 0.6
@@ -675,7 +681,12 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   knowledge-base activity: `value`, `pct` of the region total, `sessions` it appeared in;
   **all** contributors, sorted by value desc then id, the UI truncates). `sum(by_load_type) =
   sum(contributor values) = total` and the `pct`s sum to 100 +- float noise (AC2.2).
-- `unmapped[]`: every unmapped activity of the week with its session reference (AC2.6).
+- `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
+  `session_rpe_load`, `confidence`, `stale`, `unmapped` = that session's unmapped count), ordered
+  by date then id, so the UI can link days, regions and unmapped items back to a session.
+- `unmapped[]`: every unmapped activity of the week with its session reference, its human
+  `reason` and a stable `reason_code` (`no_match`, `unknown_id`, `missing_quantity`) for the UI
+  to switch on (AC2.6).
 - `stale_estimates`: how many of the week's stored rows are stale (see "Rules").
 - `confidence`: value-weighted mean of the region confidences; null without regions.
 
@@ -690,7 +701,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
     "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
     "session_date": "2026-10-05",
     "kb_version": "0.1.0",
-    "engine_version": "0.2.0",
+    "engine_version": "0.2.1",
     "session_rpe_load": 630.0,
     "regional": {
       "kb_version": "0.1.0",
@@ -699,7 +710,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
          "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 8.45}]}
       ],
       "region_totals": {"quadriceps": 15.21},
-      "unmapped": [{"activity_index": 1, "name_raw": "mystery shadow drill", "reason": "no confident knowledge-base match"}],
+      "unmapped": [{"activity_index": 1, "name_raw": "mystery shadow drill", "reason": "no confident knowledge-base match", "reason_code": "no_match"}],
       "activity_factors": [
         {"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "base_unit": "minutes",
          "base_units": 5.0, "intensity": "high", "intensity_defaulted": false,
@@ -743,7 +754,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   ],
   "formula": "exposure = base_units x intensity_multiplier x unit_scale x weight; session load = duration_min x session_rpe",
   "kb_version": "0.1.0",
-  "engine_version": "0.2.0"
+  "engine_version": "0.2.1"
 }
 ```
 
@@ -759,7 +770,9 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   section 4 used) and only **its own** `exposures` (value = its contribution); an unmapped one
   carries `unmapped_reason` and empty `exposures`. `name` is the knowledge-base display name
   whenever the id is known to the current KB, `assumptions` are the parser's notes for that
-  activity.
+  activity. The stable key for an unmapped row is `estimate.regional.unmapped[].reason_code`
+  (`no_match`, `unknown_id`, `missing_quantity`, matched by `activity_index`); `unmapped_reason`
+  is the human text.
 - `formula` is the fixed text from docs/LOAD_MODEL.md section 6.2.
 
 ### `POST /load/recompute?force=false` -> `200 RecomputeResponse`
@@ -769,7 +782,7 @@ creates the missing ones; `force=true` recomputes every session. Idempotent: a s
 without changes recomputes 0. No body.
 
 ```json
-{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.0"}
+{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.1"}
 ```
 
 `recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left

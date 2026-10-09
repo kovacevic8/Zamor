@@ -25,6 +25,7 @@ from app.schemas.load import (
     SessionLoadInput,
     SportShare,
     UnmappedActivityRef,
+    WeeklySessionRef,
     WeeklySummary,
 )
 
@@ -240,6 +241,25 @@ def _region_name(kb: KnowledgeBase, region_id: str) -> str:
     return entry.name if entry is not None else region_id
 
 
+def _sessions(week: Sequence[SessionLoadInput]) -> list[WeeklySessionRef]:
+    """One reference per session of the week, in the caller's (already sorted) order.
+
+    `unmapped` is the session's own count, so the counts sum to `len(WeeklySummary.unmapped)`.
+    """
+    return [
+        WeeklySessionRef(
+            session_id=session.session_id,
+            session_date=session.session_date,
+            sport=session.sport,
+            session_rpe_load=session.session_rpe_load,
+            confidence=session.confidence,
+            stale=session.stale,
+            unmapped=len(session.regional.unmapped),
+        )
+        for session in week
+    ]
+
+
 def _unmapped(week: Sequence[SessionLoadInput]) -> list[UnmappedActivityRef]:
     return [
         UnmappedActivityRef(
@@ -248,6 +268,7 @@ def _unmapped(week: Sequence[SessionLoadInput]) -> list[UnmappedActivityRef]:
             activity_position=item.activity_index,
             name_raw=item.name_raw,
             reason=item.reason,
+            reason_code=item.reason_code,
         )
         for session in week
         for item in sorted(session.regional.unmapped, key=lambda u: u.activity_index)
@@ -323,6 +344,7 @@ def weekly_summary(
         change_vs_4_week_average_pct=change_pct(total, four_week_average),
         sport_mix=_sport_mix(week, total),
         regions=regions,
+        sessions=_sessions(week),
         unmapped=_unmapped(week),
         stale_estimates=sum(1 for session in week if session.stale),
         kb_version=kb_version,
