@@ -1,6 +1,19 @@
-"""Outputs of the deterministic load engine. All values are relative (arbitrary units, AU)."""
+"""Outputs of the deterministic load engine. All values are relative (arbitrary units, AU).
+
+Nothing here is a force, a tissue stress or an injury-risk score. Every estimate carries its
+confidence, `kb_version` and (from Phase 2) `engine_version` so the UI can explain it.
+"""
+
+import datetime as dt
+from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.knowledge.models import MappingConfidence
+from app.schemas.common import ActivityKind, Intensity, Sport
+
+# --- per-session regional exposure (Phase 0/1, extended with activity_factors in Phase 2) -----
 
 
 class Contribution(BaseModel):
@@ -31,6 +44,37 @@ class UnmappedActivity(BaseModel):
     reason: str
 
 
+class ActivityFactors(BaseModel):
+    """The factors the engine used for one mapped activity ("How was this calculated?").
+
+    scaled_units = base_units x intensity_multiplier x unit_scale; every exposure of the activity
+    is scaled_units x the KB weight. See docs/LOAD_MODEL.md section 4.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    activity_index: int = Field(ge=0)
+    canonical_id: str
+    base_unit: Literal["minutes", "reps", "count"]
+    base_units: float = Field(ge=0.0, description="duration_min | sets x reps | count")
+    intensity: Intensity
+    intensity_defaulted: bool = Field(
+        description="True when no activity intensity, activity RPE or session RPE was given."
+    )
+    intensity_multiplier: float = Field(gt=0.0)
+    unit_scale: float = Field(gt=0.0)
+    mapping_confidence: MappingConfidence
+    mapping_factor: float = Field(ge=0.0, le=1.0)
+    scaled_units: float = Field(
+        ge=0.0, description="base_units x intensity_multiplier x unit_scale (AU)."
+    )
+    confidence: float = Field(
+        ge=0.0,
+        le=1.0,
+        description="activity confidence x mapping_factor x (0.8 if intensity defaulted).",
+    )
+
+
 class RegionalLoadResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -38,6 +82,10 @@ class RegionalLoadResult(BaseModel):
     exposures: list[RegionExposure]
     region_totals: dict[str, float]
     unmapped: list[UnmappedActivity]
+    activity_factors: list[ActivityFactors] = Field(
+        default_factory=list,
+        description="One entry per mapped activity, in activity order (empty for old estimates).",
+    )
     unit: str = "AU"
     label: str = "Estimated relative exposure"
 
@@ -49,3 +97,172 @@ class SessionLoadPreview(BaseModel):
         default=None, description="duration x session RPE, in AU. Null if either is missing."
     )
     regional: RegionalLoadResult
+
+
+# --- weekly aggregation (Phase 2) ----------------------------------------------------------
+
+
+class SessionLoadInput(BaseModel):
+    """The per-session facts the API passes to `load_engine.aggregate` (one per stored estimate)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: UUID
+    session_date: dt.date
+    sport: Sport
+    session_rpe_load: float | None = Field(ge=0.0)
+    regional: RegionalLoadResult
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    stale: bool
+
+
+class DailyLoad(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date: dt.date
+    session_rpe_load: float = Field(ge=0.0, description="Sum over the day's sessions (AU).")
+    sessions: int = Field(ge=0)
+    logged: bool
+
+
+class SportShare(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sport: Sport
+    session_rpe_load: float = Field(ge=0.0)
+    pct: float = Field(ge=0.0, description="Share of the weekly total; the shares sum to 100.")
+
+
+class Contributor(BaseModel):
+    """One knowledge-base activity's share of a region's weekly exposure."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    canonical_id: str
+    name: str
+    value: float = Field(ge=0.0)
+    pct: float = Field(ge=0.0, description="Share of the region total; the shares sum to 100.")
+    sessions: int = Field(ge=1, description="Distinct sessions in which this activity appeared.")
+
+
+class RegionSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    region_id: str
+    name: str
+    total: float = Field(ge=0.0)
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    by_load_type: dict[str, float]
+    top_contributors: list[Contributor] = Field(
+        description="All contributors, sorted by value desc then canonical_id; the UI truncates."
+    )
+    sessions: int = Field(ge=1)
+
+
+class UnmappedActivityRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: UUID
+    session_date: dt.date
+    activity_position: int = Field(ge=0)
+    name_raw: str
+    reason: str
+
+
+class WeeklySummary(BaseModel):
+    """Engine output for one 7-day window. Relative descriptors only; not an injury-risk score."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: dt.date
+    end: dt.date
+    days: list[DailyLoad] = Field(min_length=7, max_length=7)
+    total_session_rpe_load: float = Field(ge=0.0)
+    days_logged: int = Field(ge=0, le=7)
+    completeness: float = Field(ge=0.0, le=1.0, description="days_logged / 7")
+    monotony: float | None = Field(description="Null when the daily SD is 0.")
+    strain: float | None
+    ewma_7: float | None
+    ewma_28: float | None
+    change_vs_previous_week_pct: float | None
+    change_vs_4_week_average_pct: float | None
+    sport_mix: list[SportShare]
+    regions: list[RegionSummary]
+    unmapped: list[UnmappedActivityRef]
+    stale_estimates: int = Field(ge=0)
+    kb_version: str
+    engine_version: str
+    unit: str = "AU"
+    label: str = "Estimated"
+    confidence: float | None = Field(ge=0.0, le=1.0)
+
+
+class LoadEstimate(BaseModel):
+    """A stored per-session estimate (table `load_estimates`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: UUID
+    session_date: dt.date
+    kb_version: str
+    engine_version: str
+    session_rpe_load: float | None = Field(ge=0.0)
+    regional: RegionalLoadResult
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    computed_at: dt.datetime
+    stale: bool
+    unit: str = "AU"
+    label: str = "Estimated"
+
+
+class ActivityExplanation(BaseModel):
+    """One row of "How was this calculated?" for one activity of a session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    position: int = Field(ge=0)
+    name_raw: str
+    canonical_id: str | None
+    name: str | None = Field(description="Knowledge-base name when the id is known.")
+    factors: ActivityFactors | None
+    unmapped_reason: str | None
+    assumptions: list[str]
+    exposures: list[RegionExposure] = Field(
+        description="Only this activity's contributions; value is its own contribution."
+    )
+
+
+class SessionLoadExplanation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    estimate: LoadEstimate
+    activities: list[ActivityExplanation]
+    formula: str
+    kb_version: str
+    engine_version: str
+
+
+class RecomputeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recomputed: int = Field(ge=0)
+    skipped: int = Field(ge=0)
+    kb_version: str
+    engine_version: str
+
+
+class KBActivityOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+    sport: Sport
+    kind: ActivityKind
+    base_unit: str
+
+
+class KBActivitiesResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kb_version: str
+    items: list[KBActivityOut]
