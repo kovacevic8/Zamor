@@ -1,11 +1,14 @@
 """`load_estimates.source`: every stored estimate carries a source next to its confidence
 (CLAUDE.md rule 3; docs/DATA_MODEL.md "Phase 2", docs/LOAD_MODEL.md section 6.3).
 
-Upgrade adds the NOT NULL column with a server default of `'reported'` so existing rows are
-backfilled (an estimate written before this revision could only have come from reported
-inputs), then drops the server default so the application always writes the value explicitly
-(the ORM model declares none). Downgrade drops the column; the rows stay. Never edit once
-applied; add a new revision instead.
+Upgrade adds the NOT NULL column with a server default of `'reported'` so existing rows get a
+value, then drops the server default so the application always writes the value explicitly
+(the ORM model declares none). The `'reported'` backfill is a placeholder, not a derived value:
+a row written before this revision may have come from activities with non-reported sources
+(`wearable`, `video`, `ai_estimated`), which the engine folds into the estimate's source. Such
+rows carry `engine_version` 0.2.0 or older, so against engine 0.2.1+ reads report them as stale
+and `POST /load/recompute` replaces the placeholder with the computed source. Downgrade drops
+the column; the rows stay. Never edit once applied; add a new revision instead.
 
 Revision ID: 0004
 Revises: 0003

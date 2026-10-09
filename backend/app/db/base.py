@@ -17,7 +17,10 @@ from sqlalchemy.types import TypeDecorator, TypeEngine
 
 
 def utcnow() -> datetime:
-    """Timezone-aware current time in UTC (the only clock the persistence layer uses)."""
+    """Timezone-aware current time in UTC: the one wall clock of the persistence layer and the
+    services. Services import it as a module-level name (`from app.db.base import utcnow`) so a
+    test freezes one service's clock by monkeypatching that module's attribute
+    (`app.services.sessions.utcnow`, `app.services.auth.utcnow`, ...)."""
     return datetime.now(UTC)
 
 

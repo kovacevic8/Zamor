@@ -27,8 +27,10 @@ from tests.conftest import (
     SESSIONS_URL,
     api_create_session,
     api_patch_activity,
+    api_patch_session,
     athlete_id_of,
     make_activity,
+    make_create_payload,
 )
 
 WEEKLY_URL = "/api/v1/load/weekly"
@@ -824,3 +826,126 @@ def test_estimate_source_survives_lazy_computation_and_recompute(
     assert recompute(auth_client, force=True).json()["recomputed"] == 1
     assert row_for(db_session, created["id"]).source == "video"
     assert explain(auth_client, created["id"]).json()["estimate"]["source"] == "video"
+
+
+# --- hook resilience: a failing estimate never fails the session write ----------------------
+
+
+def _break_estimates(monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+    """Make the hook's estimate computation raise, with athlete text in the exception message
+    so the tests can prove the log line carries ids and the exception class only.
+
+    `store_estimate`: the call raises outright; `get_knowledge_base`: the knowledge base cannot
+    be loaded; `after_apply`: the new row is already attached to the session when the commit
+    fails, so the rollback has pending state to discard."""
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError(f"boom {SECRET}")
+
+    def attach_then_boom(
+        db: Session, session: TrainingSession, kb: KnowledgeBase, *, now: datetime | None = None
+    ) -> Any:
+        load_service._apply_estimate(session, kb, now=now)
+        raise RuntimeError(f"boom {SECRET}")
+
+    if failure == "get_knowledge_base":
+        monkeypatch.setattr(session_service, "get_knowledge_base", boom)
+    elif failure == "after_apply":
+        monkeypatch.setattr(load_service, "store_estimate", attach_then_boom)
+    else:
+        monkeypatch.setattr(load_service, "store_estimate", boom)
+
+
+def _deferred_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if "load estimate deferred" in r.getMessage()]
+
+
+@pytest.mark.parametrize("failure", ["store_estimate", "get_knowledge_base", "after_apply"])
+def test_create_is_201_when_the_estimate_fails_and_the_row_is_computed_on_first_read(
+    auth_client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+) -> None:
+    _break_estimates(monkeypatch, failure)
+    with caplog.at_level(logging.DEBUG):
+        res = auth_client.post(
+            SESSIONS_URL,
+            json=make_create_payload(
+                session_date=iso(MONDAY),
+                duration_min=60,
+                session_rpe=5,
+                original_text=f"60 min {SECRET}",
+                notes=f"notes {SECRET}",
+                activities=[make_activity(name_raw=f"drills {SECRET}")],
+            ),
+        )
+    assert res.status_code == 201, res.text
+    created = res.json()
+    assert created["activity_count"] == 1 and len(created["activities"]) == 1
+    assert count_rows(db_session) == 0  # deferred: the hook left no row behind
+    assert auth_client.get(f"{SESSIONS_URL}/{created['id']}").json() == created
+
+    deferred = _deferred_records(caplog)
+    assert len(deferred) == 1 and deferred[0].levelno == logging.WARNING
+    message = deferred[0].getMessage()
+    assert f"session_id={created['id']}" in message
+    assert f"athlete_id={athlete_id_of(auth_client)}" in message
+    assert "error=RuntimeError" in message
+    assert SECRET not in caplog.text and "kumquat" not in caplog.text
+    assert "boom" not in caplog.text  # the exception message is never logged, only its class
+
+    monkeypatch.undo()
+    assert explain(auth_client, created["id"]).json()["estimate"]["session_rpe_load"] == 300
+    assert count_rows(db_session) == 1
+
+
+def test_weekly_computes_the_deferred_row_lazily(
+    auth_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _break_estimates(monkeypatch, "store_estimate")
+    created = create_on(auth_client, MONDAY, duration_min=60, session_rpe=5)
+    assert count_rows(db_session) == 0
+    monkeypatch.undo()
+
+    body = weekly(auth_client, MONDAY).json()
+    assert body["total_session_rpe_load"] == 300
+    assert [s["session_id"] for s in body["sessions"]] == [created["id"]]
+    assert body["stale_estimates"] == 0
+    assert row_for(db_session, created["id"]).session_rpe_load == 300
+
+
+@pytest.mark.parametrize("failure", ["store_estimate", "after_apply"])
+def test_patches_are_200_when_the_estimate_fails_and_the_outdated_row_is_dropped(
+    auth_client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+) -> None:
+    created = create_on(auth_client, MONDAY, duration_min=60, session_rpe=5)
+    assert row_for(db_session, created["id"]).session_rpe_load == 300
+
+    _break_estimates(monkeypatch, failure)
+    with caplog.at_level(logging.DEBUG):
+        res = api_patch_session(auth_client, created["id"], {"session_rpe": 7, "notes": SECRET})
+        assert res.status_code == 200, res.text
+        assert res.json()["session_rpe"] == 7
+        assert [c["field"] for c in res.json()["corrections"]] == ["session_rpe", "notes"]
+        # The 300 AU row described the session before the patch; serving it as current would
+        # be wrong, so the hook drops it and the next read computes the current estimate.
+        assert count_rows(db_session) == 0
+        res = api_patch_activity(auth_client, created["id"], 0, {"rpe": 6})
+        assert res.status_code == 200, res.text
+        assert res.json()["activities"][0]["rpe"] == 6
+        assert count_rows(db_session) == 0
+    deferred = _deferred_records(caplog)
+    assert len(deferred) == 2
+    assert all(f"session_id={created['id']}" in r.getMessage() for r in deferred)
+    assert SECRET not in caplog.text and "boom" not in caplog.text
+
+    monkeypatch.undo()
+    assert weekly(auth_client, MONDAY).json()["total_session_rpe_load"] == 420  # 60 x 7, current
+    assert row_for(db_session, created["id"]).session_rpe_load == 420
+    assert explain(auth_client, created["id"]).json()["estimate"]["stale"] is False

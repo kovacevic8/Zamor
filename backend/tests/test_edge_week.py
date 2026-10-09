@@ -35,6 +35,7 @@ SESSION_REF_KEYS = {
     "sport",
     "session_rpe_load",
     "confidence",
+    "source",
     "stale",
     "unmapped",
 }

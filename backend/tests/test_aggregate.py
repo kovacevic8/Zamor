@@ -13,6 +13,7 @@ import pytest
 from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
 from app.load_engine.aggregate import (
+    SOURCE_CERTAINTY_ORDER,
     change_pct,
     daily_series,
     daily_totals,
@@ -48,6 +49,7 @@ def _input(
     activities: list[dict[str, Any]] | None = None,
     *,
     sport: str = "tennis",
+    source: Source = Source.REPORTED,
     stale: bool = False,
 ) -> SessionLoadInput:
     """A `SessionLoadInput` built the way the API will: regional via the engine, load given."""
@@ -60,6 +62,7 @@ def _input(
         session_rpe_load=load,
         regional=regional,
         confidence=session_estimate_confidence(regional),
+        source=source,
         stale=stale,
     )
 
@@ -118,6 +121,14 @@ def _assert_invariants(summary: WeeklySummary) -> None:
     order = [(r.session_date, r.session_id) for r in summary.sessions]
     assert order == sorted(order)
     assert len(set(order)) == len(order)
+    # source (LOAD_MODEL.md 6.3): every reference carries one; the week's is the least certain
+    assert all(isinstance(r.source, Source) for r in summary.sessions)
+    if summary.sessions:
+        assert summary.source is max(
+            (r.source for r in summary.sessions), key=SOURCE_CERTAINTY_ORDER.index
+        )
+    else:
+        assert summary.source is None
     for day in summary.days:
         assert sum(1 for r in summary.sessions if r.session_date == day.date) == day.sessions
     assert sum(r.session_rpe_load or 0.0 for r in summary.sessions) == pytest.approx(
@@ -175,7 +186,7 @@ def test_week_with_monday_and_thursday_sessions_hand_computed(kb: KnowledgeBase)
     assert s.stale_estimates == 0
     assert s.unmapped == []
     assert s.kb_version == kb.version
-    assert s.engine_version == "0.2.1"
+    assert s.engine_version == "0.2.2"
 
     # one reference per session, in date order; confidence = 0.8 x 0.75 = 0.6 for the default drill
     assert [
@@ -186,6 +197,9 @@ def test_week_with_monday_and_thursday_sessions_hand_computed(kb: KnowledgeBase)
         (UUID(int=2), MONDAY + D(days=3), Sport.TENNIS, 300.0, False, 0),
     ]
     assert [r.confidence for r in s.sessions] == pytest.approx([0.6, 0.6])
+    # reported inputs: every reference and the week itself are `reported`
+    assert [r.source for r in s.sessions] == [Source.REPORTED, Source.REPORTED]
+    assert s.source is Source.REPORTED
 
 
 def test_single_session_week_monotony_is_one_over_sqrt_six(kb: KnowledgeBase) -> None:
@@ -231,6 +245,7 @@ def test_empty_week(kb: KnowledgeBase) -> None:
     assert s.unmapped == []
     assert s.stale_estimates == 0
     assert s.confidence is None
+    assert s.source is None
     assert s.kb_version == kb.version
     assert s.engine_version == ENGINE_VERSION
 
@@ -364,6 +379,7 @@ def test_contributor_ties_break_on_canonical_id_and_unknown_ids_keep_their_id_as
                 session_rpe_load=10.0,
                 regional=regional,
                 confidence=0.5,
+                source=Source.REPORTED,
                 stale=True,
             )
         ],
@@ -711,6 +727,7 @@ def test_session_estimate_confidence(kb: KnowledgeBase) -> None:
             session_rpe_load=100.0,
             regional=regional,
             confidence=session_estimate_confidence(regional),
+            source=Source.REPORTED,
             stale=False,
         )
     ]
@@ -764,3 +781,72 @@ def test_estimate_source_is_the_least_certain_input(
 
 def test_estimate_source_accepts_plain_strings_as_the_orm_stores_them() -> None:
     assert estimate_source([Source("reported"), Source("video")], Source("wearable")) is VIDEO
+
+
+# --- weekly source: the least certain session estimate of the week (LOAD_MODEL.md 6.3) ---------
+
+
+def test_all_reported_week_has_source_reported(kb: KnowledgeBase) -> None:
+    week = [_input(kb, 1, MONDAY, 960.0), _input(kb, 2, MONDAY + D(days=3), 300.0)]
+    s = _summary(kb, week)
+    _assert_invariants(s)
+    assert s.source is REPORTED
+    assert [r.source for r in s.sessions] == [REPORTED, REPORTED]
+
+
+def test_one_ai_estimated_session_makes_the_week_ai_estimated(kb: KnowledgeBase) -> None:
+    """max over [reported, ai_estimated, reported] by certainty order = ai_estimated."""
+    week = [
+        _input(kb, 1, MONDAY, 960.0),
+        _input(kb, 2, MONDAY + D(days=2), 300.0, source=AI_ESTIMATED),
+        _input(kb, 3, MONDAY + D(days=4), 200.0),
+    ]
+    s = _summary(kb, week)
+    _assert_invariants(s)
+    assert s.source is AI_ESTIMATED
+    # the reference of that session carries it; the others keep their own
+    assert [(r.session_id, r.source) for r in s.sessions] == [
+        (UUID(int=1), REPORTED),
+        (UUID(int=2), AI_ESTIMATED),
+        (UUID(int=3), REPORTED),
+    ]
+
+
+def test_wearable_and_video_week_has_source_video(kb: KnowledgeBase) -> None:
+    """max over [wearable, video] = video, whichever order the sessions come in."""
+    week = [
+        _input(kb, 1, MONDAY, 100.0, source=WEARABLE),
+        _input(kb, 2, MONDAY + D(days=1), 100.0, source=VIDEO),
+    ]
+    s = _summary(kb, week)
+    _assert_invariants(s)
+    assert s.source is VIDEO
+    assert [r.source for r in s.sessions] == [WEARABLE, VIDEO]
+    assert _summary(kb, list(reversed(week))).source is VIDEO
+
+
+def test_empty_week_has_no_source(kb: KnowledgeBase) -> None:
+    s = _summary(kb, [])
+    _assert_invariants(s)
+    assert s.source is None
+
+
+def test_history_does_not_influence_the_weekly_source(kb: KnowledgeBase) -> None:
+    """History feeds only the EWMA and comparison descriptors (6.6, 6.7), never the source."""
+    history = [_input(kb, 9, MONDAY - D(days=3), 500.0, source=AI_ESTIMATED)]
+    s = _summary(kb, [_input(kb, 1, MONDAY, 100.0)], history)
+    _assert_invariants(s)
+    assert s.source is REPORTED
+    assert s.ewma_7 is not None  # the history was used for the EWMA ...
+    assert _summary(kb, [], history).source is None  # ... but an empty week has no source
+
+
+def test_session_input_and_references_require_a_source(kb: KnowledgeBase) -> None:
+    """`source` is required (CLAUDE.md rule 3): an input without one is rejected, not defaulted."""
+    data = _input(kb, 1, MONDAY, 100.0).model_dump()
+    del data["source"]
+    with pytest.raises(ValueError, match="source"):
+        SessionLoadInput.model_validate(data)
+    # a plain string, as the ORM stores it, is accepted and becomes the enum member
+    data["source"] = "wearable"
+    assert SessionLoadInput.model_validate(data).source is WEARABLE

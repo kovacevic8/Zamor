@@ -569,11 +569,15 @@ Rules that hold for every number these endpoints return:
   and versions always give byte-identical JSON (AC2.1).
 - **Stored per session, recomputed on every write.** `POST /sessions`,
   `PATCH /sessions/{id}/activities/{position}` and `PATCH /sessions/{id}` each replace the
-  session's single `load_estimates` row after they commit (`on_session_changed`). `DELETE
-  /sessions/{id}` removes it with the session.
+  session's single `load_estimates` row after they commit (`on_session_changed`). If that
+  recomputation fails, the write still succeeds (`201` / `200`): the estimate is deferred, the
+  previous row (if any) is dropped so an estimate of the pre-write session is never served, and
+  the next read computes it (lazy computation below). `DELETE /sessions/{id}` removes it with
+  the session.
 - **Lazy computation.** A session saved before Phase 2 (or whose write-time computation was
-  skipped) has no row until it is first read: `GET /load/weekly` and `GET /load/sessions/{id}`
-  compute and store the missing row before answering; `POST /load/recompute` fills every gap.
+  skipped or failed) has no row until it is first read: `GET /load/weekly` and
+  `GET /load/sessions/{id}` compute and store the missing row before answering;
+  `POST /load/recompute` fills every gap.
 - **Stale, never silently reinterpreted.** A stored row whose `kb_version` or `engine_version`
   differs from the current ones is **stale**. Reads use it as stored and say so
   (`LoadEstimate.stale`, `WeeklySummary.stale_estimates`); the response's top-level
@@ -641,8 +645,8 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
     }
   ],
   "sessions": [
-    {"session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58", "session_date": "2026-10-05", "sport": "tennis", "session_rpe_load": 960.0, "confidence": 0.6, "stale": false, "unmapped": 1},
-    {"session_id": "9b2e6c41-5d7a-4f80-b3c2-1e4d5f6a7b89", "session_date": "2026-10-08", "sport": "tennis", "session_rpe_load": 300.0, "confidence": 0.6, "stale": false, "unmapped": 0}
+    {"session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58", "session_date": "2026-10-05", "sport": "tennis", "session_rpe_load": 960.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 1},
+    {"session_id": "9b2e6c41-5d7a-4f80-b3c2-1e4d5f6a7b89", "session_date": "2026-10-08", "sport": "tennis", "session_rpe_load": 300.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 0}
   ],
   "unmapped": [
     {
@@ -656,10 +660,11 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
   ],
   "stale_estimates": 0,
   "kb_version": "0.1.0",
-  "engine_version": "0.2.1",
+  "engine_version": "0.2.2",
   "unit": "AU",
   "label": "Estimated",
-  "confidence": 0.6
+  "confidence": 0.6,
+  "source": "reported"
 }
 ```
 
@@ -673,7 +678,8 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
 - `monotony` (mean / population SD of the 7 daily totals) is **null when the SD is 0** (every
   day equal, including an empty week); `strain` (total x monotony) is then null too.
 - `ewma_7` / `ewma_28`: EWMA at `end` over the gap-free daily series from the athlete's earliest
-  session to `end` (rest days = 0); null only when the athlete has no session at all.
+  logged day before `start` (else `start`) to `end` (rest days = 0); null only when the athlete
+  has no session at all (docs/LOAD_MODEL.md section 6.6).
 - `change_vs_previous_week_pct` / `change_vs_4_week_average_pct`: descriptors
   ("this week vs your 4-week average"), null when the baseline has no logged week or is 0.
   Never a ratio labelled as risk.
@@ -685,13 +691,17 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   **all** contributors, sorted by value desc then id, the UI truncates). `sum(by_load_type) =
   sum(contributor values) = total` and the `pct`s sum to 100 +- float noise (AC2.2).
 - `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
-  `session_rpe_load`, `confidence`, `stale`, `unmapped` = that session's unmapped count), ordered
-  by date then id, so the UI can link days, regions and unmapped items back to a session.
+  `session_rpe_load`, `confidence`, `source` (the stored estimate's), `stale`, `unmapped` = that
+  session's unmapped count), ordered by date then id, so the UI can link days, regions and
+  unmapped items back to a session.
 - `unmapped[]`: every unmapped activity of the week with its session reference, its human
   `reason` and a stable `reason_code` (`no_match`, `unknown_id`, `missing_quantity`) for the UI
   to switch on (AC2.6).
 - `stale_estimates`: how many of the week's stored rows are stale (see "Rules").
 - `confidence`: value-weighted mean of the region confidences; null without regions.
+- `source`: the least certain source among the week's sessions (`reported < wearable < video <
+  ai_estimated`, the max of `sessions[].source`); null for an empty week. History does not
+  influence it (docs/LOAD_MODEL.md section 6.3).
 
 ### `GET /load/sessions/{id}` -> `200 SessionLoadExplanation`
 
@@ -704,7 +714,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
     "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
     "session_date": "2026-10-05",
     "kb_version": "0.1.0",
-    "engine_version": "0.2.1",
+    "engine_version": "0.2.2",
     "session_rpe_load": 630.0,
     "regional": {
       "kb_version": "0.1.0",
@@ -757,7 +767,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   ],
   "formula": "exposure = base_units x intensity_multiplier x unit_scale x weight; session load = duration_min x session_rpe",
   "kb_version": "0.1.0",
-  "engine_version": "0.2.1"
+  "engine_version": "0.2.2"
 }
 ```
 
@@ -785,7 +795,7 @@ creates the missing ones; `force=true` recomputes every session. Idempotent: a s
 without changes recomputes 0. No body.
 
 ```json
-{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.1"}
+{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.2"}
 ```
 
 `recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left

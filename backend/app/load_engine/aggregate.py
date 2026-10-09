@@ -40,7 +40,8 @@ SOURCE_CERTAINTY_ORDER: tuple[Source, ...] = (
     Source.VIDEO,
     Source.AI_ESTIMATED,
 )
-"""Sources from most to least certain; an estimate inherits the least certain of its inputs."""
+"""Sources from most to least certain; an estimate inherits the least certain of its inputs and
+a week the least certain of its sessions' estimates (docs/LOAD_MODEL.md section 6.3)."""
 
 
 def change_pct(current: float, previous: float | None) -> float | None:
@@ -253,6 +254,7 @@ def _sessions(week: Sequence[SessionLoadInput]) -> list[WeeklySessionRef]:
             sport=session.sport,
             session_rpe_load=session.session_rpe_load,
             confidence=session.confidence,
+            source=session.source,
             stale=session.stale,
             unmapped=len(session.regional.unmapped),
         )
@@ -282,6 +284,15 @@ def _weekly_confidence(regions: Sequence[RegionSummary]) -> float | None:
     if mass <= 0:
         return None
     return sum(r.total * r.confidence for r in scored if r.confidence is not None) / mass
+
+
+def _weekly_source(week: Sequence[SessionLoadInput]) -> Source | None:
+    """The least certain source among the week's session estimates, ordered
+    reported < wearable < video < ai_estimated (docs/LOAD_MODEL.md section 6.3); None for a
+    week without sessions. Only the week's own sessions count: history never influences it."""
+    if not week:
+        return None
+    return max((session.source for session in week), key=SOURCE_CERTAINTY_ORDER.index)
 
 
 def weekly_summary(
@@ -350,4 +361,5 @@ def weekly_summary(
         kb_version=kb_version,
         engine_version=engine_version,
         confidence=_weekly_confidence(regions),
+        source=_weekly_source(week),
     )

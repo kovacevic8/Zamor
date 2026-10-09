@@ -16,12 +16,14 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api import errors
+from app.db.base import utcnow
 from app.db.models import (
     ACTIVITY_FIELD_ORDER,
     SESSION_FIELD_ORDER,
     Activity,
     Athlete,
     Correction,
+    LoadEstimateRow,
     ParseRun,
     TrainingSession,
     field_rank,
@@ -40,7 +42,7 @@ from app.schemas.session import (
     SessionSummary,
 )
 from app.services import load as load_service
-from app.services.auth import today_in_timezone, utcnow
+from app.services.auth import today_in_timezone
 
 logger = logging.getLogger(__name__)
 
@@ -53,8 +55,47 @@ def on_session_changed(db: Session, session: TrainingSession) -> None:
     the engine version, so every committed write replaces the one row. `session` is freshly
     reloaded (activities and corrections attached, owner-checked) and `db` has no pending
     changes; the hook commits its own. Tests may monkeypatch this name to observe or skip it.
+
+    The session write is already committed, so a failure here never fails the request: the
+    estimate is deferred. The hook rolls back, drops the session's previous row (if any) so an
+    estimate of the session as it was before this write is never served as current, logs ids
+    and the exception class (never its message, which may quote athlete text) and returns; the
+    next read computes the row lazily (docs/API.md "Load endpoints", "Lazy computation").
     """
-    load_service.store_estimate(db, session, get_knowledge_base())
+    session_id, athlete_id = session.id, session.athlete_id
+    try:
+        load_service.store_estimate(db, session, get_knowledge_base())
+    except Exception as exc:
+        db.rollback()
+        logger.warning(
+            "load estimate deferred athlete_id=%s session_id=%s error=%s",
+            athlete_id,
+            session_id,
+            type(exc).__name__,
+        )
+        _discard_estimate(db, session_id, athlete_id)
+
+
+def _discard_estimate(db: Session, session_id: uuid.UUID, athlete_id: uuid.UUID) -> None:
+    """Delete the session's stored estimate (if any) after a failed recompute: no row is better
+    than one computed from the session before this write, and the lazy path recomputes it."""
+    try:
+        row = db.scalar(
+            select(LoadEstimateRow).where(
+                LoadEstimateRow.session_id == session_id, LoadEstimateRow.athlete_id == athlete_id
+            )
+        )
+        if row is not None:
+            db.delete(row)
+            db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.warning(
+            "load estimate discard failed athlete_id=%s session_id=%s error=%s",
+            athlete_id,
+            session_id,
+            type(exc).__name__,
+        )
 
 
 def _owned_session_query(athlete: Athlete, session_id: uuid.UUID) -> Select[TrainingSession]:

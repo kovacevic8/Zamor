@@ -1,7 +1,8 @@
 """Outputs of the deterministic load engine. All values are relative (arbitrary units, AU).
 
 Nothing here is a force, a tissue stress or an injury-risk score. Every estimate carries its
-confidence, `kb_version` and (from Phase 2) `engine_version` so the UI can explain it.
+confidence, its source, `kb_version` and (from Phase 2) `engine_version` so the UI can
+explain it.
 """
 
 import datetime as dt
@@ -149,6 +150,12 @@ class SessionLoadInput(BaseModel):
     session_rpe_load: float | None = Field(ge=0.0)
     regional: RegionalLoadResult
     confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source = Field(
+        description=(
+            "The stored estimate's source: the least certain source among the session's "
+            "inputs, ordered reported < wearable < video < ai_estimated."
+        )
+    )
     stale: bool
 
 
@@ -216,6 +223,12 @@ class WeeklySessionRef(BaseModel):
     sport: Sport
     session_rpe_load: float | None = Field(ge=0.0)
     confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source = Field(
+        description=(
+            "The session estimate's source: the least certain source among its inputs, "
+            "ordered reported < wearable < video < ai_estimated."
+        )
+    )
     stale: bool
     unmapped: int = Field(ge=0, description="Number of unmapped activities in this session.")
 
@@ -249,6 +262,12 @@ class WeeklySummary(BaseModel):
     unit: str = "AU"
     label: str = "Estimated"
     confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source | None = Field(
+        description=(
+            "The least certain source among the week's sessions, ordered "
+            "reported < wearable < video < ai_estimated; null for a week without sessions."
+        )
+    )
 
 
 class LoadEstimate(BaseModel):

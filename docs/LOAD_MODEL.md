@@ -49,20 +49,23 @@ entries; (2) compare against next-day regional soreness reports (Phase 3) and we
 ## 6. Weekly aggregation (Phase 2)
 Implemented in `load_engine/aggregate.py` as pure functions over the stored per-session
 estimates (`SessionLoadInput`: session id, date, sport, session-RPE load, regional result,
-confidence, stale flag). The API loads an athlete's estimates and passes them in; the engine never
-touches a database or a clock. All outputs are relative descriptors in AU with `kb_version`,
-`engine_version`, `unit: "AU"`, `label: "Estimated"` and a confidence. **None of them is an
-injury-risk indicator**, and no acute:chronic ratio is produced (see section 2).
+confidence, source, stale flag). The API loads an athlete's estimates and passes them in; the
+engine never touches a database or a clock. All outputs are relative descriptors in AU with
+`kb_version`, `engine_version`, `unit: "AU"`, `label: "Estimated"`, a confidence and a source
+(section 6.3). **None of them is an injury-risk indicator**, and no acute:chronic ratio is
+produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.2.1"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.2.2"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
-formulas are unchanged). Policy: any change to a formula, factor table (multipliers, mapping
-factors, defaulted-intensity penalty), aggregation rule or output shape bumps `ENGINE_VERSION`
-and updates this document. A stored estimate is **stale** when its `kb_version` or
-`engine_version` differs from the current ones (`is_stale`); stale estimates are recomputed,
-never silently reinterpreted.
+formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
+reference (section 6.3; again an output-shape change only: no formula or factor changed, so
+recomputing a stale 0.2.1 row gives the same numbers). Policy: any change to a formula, factor
+table (multipliers, mapping factors, defaulted-intensity penalty), aggregation rule or output
+shape bumps `ENGINE_VERSION` and updates this document. A stored estimate is **stale** when its
+`kb_version` or `engine_version` differs from the current ones (`is_stale`); stale estimates are
+recomputed, never silently reinterpreted.
 
 ### 6.2 Per-activity factors
 `RegionalLoadResult.activity_factors` records, for every mapped activity (in activity order), the
@@ -83,6 +86,13 @@ mean); null when nothing was mapped.
   source. Region exposures inside `regional` carry confidence only; their source is the
   estimate's. Every stored estimate therefore has both a confidence and a source (CLAUDE.md
   rule 3).
+- Weekly `source` (`WeeklySummary.source`, engine 0.2.2): the least certain source among the
+  week's session estimates, i.e. the maximum of `sessions[].source` in the same order
+  `reported < wearable < video < ai_estimated`; null for a week without sessions. Only the
+  week's own sessions count: history (sessions before the week) feeds the EWMA and comparison
+  descriptors and never influences the source. Each session reference (section 6.11) carries
+  its estimate's `source`, so the UI can show which session made the week less certain. The
+  weekly numbers therefore also carry both a confidence and a source.
 
 ### 6.4 Week, daily totals, completeness
 A week is the 7 days `start .. start+6`. For each day: `session_rpe_load` = sum of the day's
@@ -144,8 +154,9 @@ before `start`, or a session id appears twice. No rounding happens in the engine
 
 ### 6.11 Session references and reason codes
 `WeeklySummary.sessions` lists every session of the week (`WeeklySessionRef`: `session_id`,
-`session_date`, `sport`, `session_rpe_load`, `confidence`, `stale` and `unmapped`, that session's
-number of unmapped activities), ordered by `session_date` then `session_id`, so the UI can link a
+`session_date`, `sport`, `session_rpe_load`, `confidence`, `source` (the stored estimate's, see
+section 6.3; from engine 0.2.2), `stale` and `unmapped`, that session's number of unmapped
+activities), ordered by `session_date` then `session_id`, so the UI can link a
 day, a region or an unmapped item back to the session it came from; by construction
 `len(sessions) = sum(days[].sessions)`, `sum(sessions[].unmapped) = len(unmapped)`,
 `sum(sessions[].session_rpe_load or 0) = total_session_rpe_load` and the stale flags count up to

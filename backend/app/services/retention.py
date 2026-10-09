@@ -58,6 +58,11 @@ def scrub_stale_parse_runs(
             update(ParseRun)
             .where(criteria)
             .values(
+                # `input_text` is Text, so Python None can only mean SQL NULL. `raw_output` and
+                # `errors` are JSON columns, where None is ambiguous (SQL NULL or the JSON
+                # literal `null`, decided by the type's `none_as_null` flag); `null()` names
+                # SQL NULL explicitly so the scrub does not depend on that flag and a scrubbed
+                # row reads back as None.
                 input_text=None,
                 raw_output=null(),
                 errors=null(),

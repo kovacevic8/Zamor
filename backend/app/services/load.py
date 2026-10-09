@@ -21,6 +21,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api import errors
+from app.db.base import utcnow
 from app.db.models import ACTIVITY_FIELD_ORDER, Athlete, LoadEstimateRow, TrainingSession
 from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
@@ -45,7 +46,6 @@ from app.schemas.load import (
     WeeklySummary,
 )
 from app.schemas.parsed_session import ParsedActivity, ParsedSession
-from app.services.auth import utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +126,6 @@ def _apply_estimate(
     if row is None:
         row = LoadEstimateRow(session_id=session.id, athlete_id=session.athlete_id)
         session.load_estimate = row
-    row.athlete_id = session.athlete_id
     row.kb_version = estimate.kb_version
     row.engine_version = estimate.engine_version
     row.session_rpe_load = estimate.session_rpe_load
@@ -196,6 +195,7 @@ def _to_input(
         session_rpe_load=estimate.session_rpe_load,
         regional=estimate.regional,
         confidence=estimate.confidence,
+        source=estimate.source,
         stale=estimate.stale,
     )
 
