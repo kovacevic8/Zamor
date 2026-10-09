@@ -4,12 +4,12 @@ import { NextResponse, type NextRequest } from "next/server";
  * Auth gating (Next 16 request proxy). This is a cookie-presence check only: the backend
  * validates the token on every API call, and a 401 in the app redirects to /login again.
  *
- * - /today, /history, /sessions/* without the auth cookie -> /login?next=<path>
+ * - /today, /week, /body, /history, /sessions/* without the auth cookie -> /login?next=<path>
  * - /login, /signup with the cookie -> /today
  */
 export const AUTH_COOKIE = "athleteos_access";
 
-const PROTECTED_PREFIXES = ["/today", "/history", "/sessions"] as const;
+const PROTECTED_PREFIXES = ["/today", "/week", "/body", "/history", "/sessions"] as const;
 const AUTH_PATHS = ["/login", "/signup"] as const;
 
 export function isProtectedPath(pathname: string): boolean {
@@ -45,5 +45,13 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ["/today/:path*", "/history/:path*", "/sessions/:path*", "/login", "/signup"],
+  matcher: [
+    "/today/:path*",
+    "/week/:path*",
+    "/body/:path*",
+    "/history/:path*",
+    "/sessions/:path*",
+    "/login",
+    "/signup",
+  ],
 };

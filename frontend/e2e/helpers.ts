@@ -60,3 +60,19 @@ export async function checkScreen(page: Page): Promise<void> {
   await expectFitsViewport(page);
   await expectSafeCopy(page);
 }
+
+/**
+ * Phase 2 screens show estimates ("AU", "load") by design, so they get the wording rules of
+ * docs/SAFETY_AND_LANGUAGE.md instead of the Phase 1 no-load rule: never risk, injury,
+ * danger, diagnosis or alarm framing.
+ */
+export async function expectNoAlarmWording(page: Page): Promise<void> {
+  const text = await page.locator("body").innerText();
+  expect(text).not.toMatch(/risk|injur|danger|diagnos|red[\s-]?zone/i);
+}
+
+/** The checks every Phase 2 (load) screen must pass. */
+export async function checkLoadScreen(page: Page): Promise<void> {
+  await expectFitsViewport(page);
+  await expectNoAlarmWording(page);
+}

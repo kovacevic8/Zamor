@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { describeFactors, explainRegion, explainSession, explainWeekStat, weekAssumptions } from "./explain";
+import { SESSION_LOAD_EXPLANATION_FIXTURE, STALE_WEEKLY_LOAD_FIXTURE, WEEKLY_LOAD_FIXTURE } from "./fixtures";
+
+describe("explainSession", () => {
+  it("lists every activity with plain-words factors, assumptions and versions", () => {
+    const content = explainSession(SESSION_LOAD_EXPLANATION_FIXTURE);
+    expect(content.kbVersion).toBe("0.1.0");
+    expect(content.engineVersion).toBe("0.2.0");
+    expect(content.confidence).toBe(0.66);
+    expect(content.formula.join(" ")).toContain("duration (minutes) x session RPE");
+    expect(content.activities).toHaveLength(3);
+
+    const [sideToSide, points, footwork] = content.activities;
+    expect(sideToSide?.nameRaw).toBe("side to side 20 min hard");
+    expect(sideToSide?.mappedName).toBe("Side-to-side groundstroke drill");
+    expect(sideToSide?.factorLines).toEqual([
+      "Amount: 20 minutes",
+      "Intensity: Hard (from what you logged), x1.3",
+      "Unit scale for this activity: x1.3",
+      "Scaled units: 33.8",
+      "Match to the knowledge base: moderate (x0.75)",
+      "Confidence: 64% (medium confidence)",
+    ]);
+    expect(sideToSide?.regionLines[0]).toBe("Quadriceps: 61 AU");
+    expect(sideToSide?.regionLines).toContain("Whole body (systemic): 54 AU");
+    expect(points?.assumptions).toContain("Used the session RPE (7) as the intensity.");
+    expect(footwork?.unmappedReason).toBe("no confident knowledge-base match");
+    expect(footwork?.factorLines).toEqual([]);
+    expect(content.unmapped).toEqual([{ name: "red-ball footwork", reason: "no confident knowledge-base match" }]);
+  });
+
+  it("flags a stale estimate and a missing session load", () => {
+    const content = explainSession({
+      ...SESSION_LOAD_EXPLANATION_FIXTURE,
+      estimate: { ...SESSION_LOAD_EXPLANATION_FIXTURE.estimate, stale: true, session_rpe_load: null },
+    });
+    expect(content.assumptions).toContain("No session load: the session is missing a duration or a session RPE.");
+    expect(content.assumptions.some((line) => line.includes("older rule set"))).toBe(true);
+  });
+});
+
+describe("describeFactors", () => {
+  it("says when the intensity was assumed and names the unit", () => {
+    const lines = describeFactors({
+      activity_index: 0,
+      canonical_id: "tennis_serve_practice",
+      base_unit: "count",
+      base_units: 80,
+      intensity: "moderate",
+      intensity_defaulted: true,
+      intensity_multiplier: 1,
+      unit_scale: 0.15,
+      mapping_confidence: "moderate",
+      mapping_factor: 0.75,
+      scaled_units: 12,
+      confidence: 0.54,
+    });
+    expect(lines[0]).toBe("Amount: 80 (count)");
+    expect(lines[1]).toBe("Intensity: Moderate (assumed), x1");
+    expect(
+      describeFactors({
+        activity_index: 1,
+        canonical_id: "back_squat",
+        base_unit: "reps",
+        base_units: 25,
+        intensity: "high",
+        intensity_defaulted: false,
+        intensity_multiplier: 1.3,
+        unit_scale: 1,
+        mapping_confidence: "high",
+        mapping_factor: 0.9,
+        scaled_units: 32.5,
+        confidence: 0.81,
+      })[0],
+    ).toBe("Amount: 25 reps (sets x reps)");
+  });
+});
+
+describe("explainWeekStat", () => {
+  it("names the stat, gives the rule and the week's assumptions", () => {
+    const total = explainWeekStat(WEEKLY_LOAD_FIXTURE, "total");
+    expect(total.subject).toBe("Weekly total");
+    expect(total.formula[0]).toContain("Session load = duration (minutes) x session RPE");
+    expect(total.assumptions[0]).toBe("3 of 7 days logged. Days with nothing logged count as 0.");
+    expect(total.assumptions.some((line) => line.startsWith("By sport: Tennis: 990 AU (73%)"))).toBe(true);
+    expect(total.assumptions).toContain(
+      "1 activity could not be matched and is not included in the region estimates.",
+    );
+    expect(total.kbVersion).toBe("0.1.0");
+    expect(total.engineVersion).toBe("0.2.0");
+
+    const monotony = explainWeekStat(WEEKLY_LOAD_FIXTURE, "monotony");
+    expect(monotony.formula.join(" ")).toContain("standard deviation");
+    expect(monotony.assumptions.some((line) => line.includes("left blank"))).toBe(true);
+
+    const ewma = explainWeekStat(WEEKLY_LOAD_FIXTURE, "ewma_28");
+    expect(ewma.subject).toBe("4-week average");
+    expect(ewma.formula.join(" ")).toContain("about 28 days");
+  });
+
+  it("mentions stale estimates when there are any", () => {
+    expect(weekAssumptions(STALE_WEEKLY_LOAD_FIXTURE)).toContain(
+      "2 sessions were estimated with an older rule set.",
+    );
+  });
+});
+
+describe("explainRegion", () => {
+  it("lists the contributors as activities with their share", () => {
+    const quads = WEEKLY_LOAD_FIXTURE.regions.find((r) => r.region_id === "quadriceps")!;
+    const content = explainRegion(WEEKLY_LOAD_FIXTURE, quads);
+    expect(content.subject).toBe("Quadriceps");
+    expect(content.activities.map((a) => a.nameRaw)).toEqual([
+      "Side-to-side groundstroke drill",
+      "Back squat",
+      "Point play / practice sets",
+    ]);
+    expect(content.activities[0]?.factorLines[0]).toBe("Contributed 190 AU (46% of this region)");
+    expect(content.assumptions[0]).toBe("By load type: Muscular: 236 AU; Deceleration: 146 AU; Neuromuscular: 30 AU.");
+    expect(content.confidence).toBe(0.62);
+  });
+});

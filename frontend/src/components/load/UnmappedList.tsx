@@ -1,0 +1,80 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Button, Card } from "@/components/ui";
+import { describeUnmappedReason } from "@/lib/load/format";
+import type { WeeklyUnmappedActivity } from "@/lib/load/types";
+import { dayShort } from "@/lib/load/week";
+import { ActivityPicker, PICKER_TITLE } from "./ActivityPicker";
+
+type UnmappedListProps = {
+  items: WeeklyUnmappedActivity[];
+  /** Called with the athlete's choice; the parent saves it and refreshes the week. */
+  onPick: (item: WeeklyUnmappedActivity, canonicalId: string) => void;
+  /** Disables the actions while a choice is being saved. */
+  busy?: boolean;
+};
+
+export const ALL_MATCHED_MESSAGE = "Every activity this week was matched to the knowledge base.";
+
+/**
+ * Activities the engine could not match (AC2.6). Each one says why and offers
+ * "Help us understand this drill", which opens the knowledge-base picker.
+ */
+export function UnmappedList({ items, onPick, busy = false }: UnmappedListProps) {
+  const [picking, setPicking] = useState<WeeklyUnmappedActivity | null>(null);
+
+  return (
+    <section aria-labelledby="unmapped-heading" className="flex flex-col gap-2">
+      <h2 id="unmapped-heading" className="text-base font-semibold">
+        Not included yet
+      </h2>
+      {items.length === 0 ? (
+        <p className="text-sm text-muted">{ALL_MATCHED_MESSAGE}</p>
+      ) : (
+        <>
+          <p className="text-sm text-muted">
+            These activities are not part of the region estimates until we know what they are.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {items.map((item) => (
+              <Card as="li" key={`${item.session_id}-${String(item.activity_position)}`} className="flex flex-col gap-2">
+                <div>
+                  <p className="font-semibold">{item.name_raw}</p>
+                  <p className="text-sm text-muted">
+                    {dayShort(item.session_date)} ·{" "}
+                    <span title={item.reason}>{describeUnmappedReason(item.reason)}</span>
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="secondary" disabled={busy} onClick={() => setPicking(item)}>
+                    {PICKER_TITLE}
+                  </Button>
+                  <Link
+                    href={`/sessions/${encodeURIComponent(item.session_id)}`}
+                    className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-primary underline-offset-2 hover:underline"
+                  >
+                    Open session
+                  </Link>
+                </div>
+              </Card>
+            ))}
+          </ul>
+        </>
+      )}
+      {picking ? (
+        <ActivityPicker
+          open
+          nameRaw={picking.name_raw}
+          onClose={() => setPicking(null)}
+          onPick={(canonicalId) => {
+            const item = picking;
+            setPicking(null);
+            onPick(item, canonicalId);
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}

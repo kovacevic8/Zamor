@@ -4,7 +4,7 @@ import { AthleteProvider } from "@/components/layout/AthleteProvider";
 import { BottomNav } from "@/components/layout/BottomNav";
 
 /**
- * Shell for the signed-in screens (/today, /history, /sessions/[id]): header, content with
+ * Shell for the signed-in screens (/today, /week, /body, /history, /sessions/[id]): header, content with
  * 16px gutters and safe-area padding, bottom navigation. Auth screens use (auth)/layout.tsx.
  */
 export default function AppLayout({ children }: { children: ReactNode }) {

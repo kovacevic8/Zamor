@@ -1,0 +1,246 @@
+/**
+ * Builds the content of the "How was this calculated?" panel from the API responses, in plain
+ * words (docs/LOAD_MODEL.md). Three sources share one shape so `ExplainPanel` stays generic:
+ * a week-level statistic, one body region of the week, and one session's estimate.
+ */
+import { INTENSITY_LABELS, SPORT_LABELS, labelFor } from "@/lib/labels";
+import type { Intensity, Sport } from "@/lib/api/types";
+import { confidenceWord, describeUnmappedReason, formatAu, formatDaysLogged, formatPct } from "./format";
+import { loadTypeLabel, regionName } from "./regions";
+import type {
+  ActivityFactors,
+  RegionExposure,
+  RegionSummary,
+  SessionLoadExplanation,
+  WeeklyLoadResponse,
+} from "./types";
+
+export type ExplainActivity = {
+  key: string;
+  /** What the athlete wrote. */
+  nameRaw: string;
+  /** Knowledge-base name when matched. */
+  mappedName: string | null;
+  /** Plain-words factor lines ("Amount: 20 minutes", ...). Empty when unmapped. */
+  factorLines: string[];
+  unmappedReason: string | null;
+  assumptions: string[];
+  /** Per-region totals this activity produced, largest first. */
+  regionLines: string[];
+};
+
+export type ExplainContent = {
+  /** The stat being explained, e.g. "Weekly total". */
+  subject: string;
+  /** One sentence on what the number means. */
+  summary: string;
+  /** The rule, one line per step. */
+  formula: string[];
+  activities: ExplainActivity[];
+  assumptions: string[];
+  unmapped: Array<{ name: string; reason: string }>;
+  kbVersion: string;
+  engineVersion: string;
+  confidence: number | null;
+};
+
+export type WeekStatKey = "total" | "monotony" | "strain" | "ewma_7" | "ewma_28";
+
+export const WEEK_STAT_SUBJECTS: Record<WeekStatKey, string> = {
+  total: "Weekly total",
+  monotony: "Monotony",
+  strain: "Strain",
+  ewma_7: "Recent average",
+  ewma_28: "4-week average",
+};
+
+const SESSION_LOAD_RULE = "Session load = duration (minutes) x session RPE (0-10 scale).";
+const WEEKLY_TOTAL_RULE = "Weekly total = the session loads of every session in the week, added up.";
+const MONOTONY_RULE =
+  "Monotony = average daily total / the day-to-day spread (standard deviation) of the daily totals over the 7 days.";
+const STRAIN_RULE = "Strain = weekly total x monotony.";
+const EWMA_RULE =
+  "Rolling average: each day's total is blended with the previous average, so recent days count more than older ones.";
+const REGION_RULE =
+  "For each matched activity: amount (minutes, reps or count) x intensity multiplier x unit scale = scaled units.";
+const REGION_WEIGHT_RULE =
+  "Region exposure = scaled units x the knowledge-base weight for that region and load type, added up across the week.";
+const CONFIDENCE_RULE =
+  "Confidence = the activity's parse confidence x the match factor, x 0.8 when the intensity had to be assumed.";
+
+const WEEK_STAT_SUMMARY: Record<WeekStatKey, string> = {
+  total: "How much training was logged this week, in relative units.",
+  monotony: "How evenly the week's training was spread across days. Higher means the days were more alike.",
+  strain: "The weekly total weighted by how evenly it was spread.",
+  ewma_7: "Your average daily total over roughly the last 7 days, measured at the end of this week.",
+  ewma_28: "Your average daily total over roughly the last 4 weeks, measured at the end of this week.",
+};
+
+const WEEK_STAT_FORMULA: Record<WeekStatKey, string[]> = {
+  total: [SESSION_LOAD_RULE, WEEKLY_TOTAL_RULE],
+  monotony: [SESSION_LOAD_RULE, MONOTONY_RULE],
+  strain: [SESSION_LOAD_RULE, MONOTONY_RULE, STRAIN_RULE],
+  ewma_7: [SESSION_LOAD_RULE, EWMA_RULE, "Window: about 7 days (weight 2/8 on the newest day)."],
+  ewma_28: [SESSION_LOAD_RULE, EWMA_RULE, "Window: about 28 days (weight 2/29 on the newest day)."],
+};
+
+/** Assumptions that apply to every week-level number. */
+export function weekAssumptions(week: WeeklyLoadResponse): string[] {
+  const lines = [
+    `${formatDaysLogged(week.days_logged)}. Days with nothing logged count as 0.`,
+    "Sessions without a duration or a session RPE add nothing to the session load.",
+    "Knowledge-base weights are expert estimates, not measurements.",
+  ];
+  if (week.unmapped.length > 0) {
+    lines.push(
+      week.unmapped.length === 1
+        ? "1 activity could not be matched and is not included in the region estimates."
+        : `${String(week.unmapped.length)} activities could not be matched and are not included in the region estimates.`,
+    );
+  }
+  if (week.stale_estimates > 0) {
+    lines.push(
+      week.stale_estimates === 1
+        ? "1 session was estimated with an older rule set."
+        : `${String(week.stale_estimates)} sessions were estimated with an older rule set.`,
+    );
+  }
+  return lines;
+}
+
+function sportMixLines(week: WeeklyLoadResponse): string[] {
+  return week.sport_mix.map(
+    (item) =>
+      `${labelFor(SPORT_LABELS, item.sport as Sport)}: ${formatAu(item.session_rpe_load)} (${formatPct(item.pct)})`,
+  );
+}
+
+export function explainWeekStat(week: WeeklyLoadResponse, stat: WeekStatKey): ExplainContent {
+  const assumptions = weekAssumptions(week);
+  if (stat === "monotony" || stat === "strain") {
+    assumptions.push("Monotony is left blank when every day has the same total (the spread is zero).");
+  }
+  if (stat === "ewma_7" || stat === "ewma_28") {
+    assumptions.push("The average runs over your whole history, so earlier weeks count too.");
+  }
+  if (stat === "total" && week.sport_mix.length > 0) {
+    assumptions.push(`By sport: ${sportMixLines(week).join("; ")}.`);
+  }
+  return {
+    subject: WEEK_STAT_SUBJECTS[stat],
+    summary: WEEK_STAT_SUMMARY[stat],
+    formula: WEEK_STAT_FORMULA[stat],
+    activities: [],
+    assumptions,
+    unmapped: week.unmapped.map((item) => ({ name: item.name_raw, reason: item.reason })),
+    kbVersion: week.kb_version,
+    engineVersion: week.engine_version,
+    confidence: week.confidence,
+  };
+}
+
+export function explainRegion(week: WeeklyLoadResponse, region: RegionSummary): ExplainContent {
+  const name = regionName(region.region_id, region.name);
+  const byType = Object.entries(region.by_load_type)
+    .sort(([, a], [, b]) => b - a)
+    .map(([type, value]) => `${loadTypeLabel(type)}: ${formatAu(value)}`);
+  return {
+    subject: name,
+    summary: `Estimated exposure of ${name.toLowerCase()} across the week, from the activities matched to the knowledge base.`,
+    formula: [REGION_RULE, REGION_WEIGHT_RULE, CONFIDENCE_RULE],
+    activities: region.top_contributors.map((contributor) => ({
+      key: contributor.canonical_id,
+      nameRaw: contributor.name,
+      mappedName: contributor.name,
+      factorLines: [
+        `Contributed ${formatAu(contributor.value)} (${formatPct(contributor.pct)} of this region)`,
+        contributor.sessions === 1 ? "In 1 session" : `In ${String(contributor.sessions)} sessions`,
+      ],
+      unmappedReason: null,
+      assumptions: [],
+      regionLines: [],
+    })),
+    assumptions: [
+      ...(byType.length > 0 ? [`By load type: ${byType.join("; ")}.`] : []),
+      ...weekAssumptions(week),
+    ],
+    unmapped: week.unmapped.map((item) => ({ name: item.name_raw, reason: item.reason })),
+    kbVersion: week.kb_version,
+    engineVersion: week.engine_version,
+    confidence: region.confidence,
+  };
+}
+
+function amountLine(factors: ActivityFactors): string {
+  const amount = String(factors.base_units);
+  switch (factors.base_unit) {
+    case "minutes":
+      return `Amount: ${amount} minutes`;
+    case "reps":
+      return `Amount: ${amount} reps (sets x reps)`;
+    case "count":
+      return `Amount: ${amount} (count)`;
+    default:
+      return `Amount: ${amount} ${factors.base_unit}`;
+  }
+}
+
+/** The engine's factors for one activity as short plain-words lines. */
+export function describeFactors(factors: ActivityFactors): string[] {
+  const intensity = labelFor(INTENSITY_LABELS, factors.intensity as Intensity);
+  return [
+    amountLine(factors),
+    `Intensity: ${intensity} (${factors.intensity_defaulted ? "assumed" : "from what you logged"}), x${String(factors.intensity_multiplier)}`,
+    `Unit scale for this activity: x${String(factors.unit_scale)}`,
+    `Scaled units: ${String(factors.scaled_units)}`,
+    `Match to the knowledge base: ${factors.mapping_confidence} (x${String(factors.mapping_factor)})`,
+    `Confidence: ${formatPct(factors.confidence * 100)} (${confidenceWord(factors.confidence)})`,
+  ];
+}
+
+function regionTotalsOf(exposures: RegionExposure[]): string[] {
+  const totals = new Map<string, number>();
+  for (const row of exposures) {
+    totals.set(row.region_id, (totals.get(row.region_id) ?? 0) + row.value);
+  }
+  return [...totals.entries()]
+    .sort(([, a], [, b]) => b - a)
+    .map(([region_id, value]) => `${regionName(region_id)}: ${formatAu(value)}`);
+}
+
+export function explainSession(explanation: SessionLoadExplanation): ExplainContent {
+  const { estimate } = explanation;
+  const assumptions: string[] = [
+    estimate.session_rpe_load === null
+      ? "No session load: the session is missing a duration or a session RPE."
+      : "Session load uses the session's duration and RPE as you logged them.",
+    "Knowledge-base weights are expert estimates, not measurements.",
+  ];
+  if (estimate.stale) {
+    assumptions.push("This estimate was computed with an older rule set. Recompute to refresh it.");
+  }
+  return {
+    subject: "This session",
+    summary: "Session load from duration and RPE, plus the estimated exposure of each body region from the matched activities.",
+    formula: [SESSION_LOAD_RULE, REGION_RULE, REGION_WEIGHT_RULE, CONFIDENCE_RULE],
+    activities: explanation.activities.map((activity) => ({
+      key: `${String(activity.position)}-${activity.name_raw}`,
+      nameRaw: activity.name_raw,
+      mappedName: activity.name ?? (activity.canonical_id ? regionName(activity.canonical_id) : null),
+      factorLines: activity.factors ? describeFactors(activity.factors) : [],
+      unmappedReason: activity.unmapped_reason,
+      assumptions: activity.assumptions,
+      regionLines: regionTotalsOf(activity.exposures),
+    })),
+    assumptions,
+    unmapped: estimate.regional.unmapped.map((item) => ({ name: item.name_raw, reason: item.reason })),
+    kbVersion: explanation.kb_version,
+    engineVersion: explanation.engine_version,
+    confidence: estimate.confidence,
+  };
+}
+
+/** Plain-words reason for an unmapped activity, for lists and the panel. */
+export function unmappedReasonText(reason: string): string {
+  return describeUnmappedReason(reason);
+}

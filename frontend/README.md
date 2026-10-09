@@ -52,7 +52,7 @@ Backend connection: the browser only ever calls this origin. `next.config.ts` re
 auth cookie set by FastAPI is first-party. `API_URL` is read on the Next.js server only; it is
 never exposed to the client.
 
-Auth gating: `src/proxy.ts` (Next 16 request proxy) redirects `/today`, `/history`,
+Auth gating: `src/proxy.ts` (Next 16 request proxy) redirects `/today`, `/week`, `/body`, `/history`,
 `/sessions/*` to `/login?next=<path>` when the `athleteos_access` cookie is absent, and
 `/login` / `/signup` to `/today` when it is present. This is a presence check only; the backend
 validates the token, and any 401 from the API clears the cookie (`POST /auth/logout`) and
@@ -100,13 +100,15 @@ Keep this README (merge, don't overwrite). Then add dev deps: `vitest`, `@vitejs
 ## Structure
 ```
 src/app/(auth)/login, signup      src/app/(app)/today        src/app/(app)/sessions/[id]
-src/app/(app)/history             src/components/            src/lib/api/ (typed client + schema.d.ts)
+src/app/(app)/week, body          src/app/(app)/history      src/components/
+src/lib/api/ (typed client + schema.d.ts)                    src/lib/load/ (Phase 2 DTOs, fixtures, hooks)
 src/proxy.ts (auth gating)
 ```
-Route groups do not affect URLs: `/login`, `/signup`, `/today`, `/history`, `/sessions/:id`.
-`(app)/layout.tsx` is the signed-in shell (header with the athlete's name and "Log out", 16px
-gutters, safe-area padding, bottom navigation) wrapped in `AthleteProvider` (`GET /auth/me`
-once); `(auth)/layout.tsx` is the minimal shell without navigation. `/` redirects to `/today`.
+Route groups do not affect URLs: `/login`, `/signup`, `/today`, `/week`, `/body`, `/history`,
+`/sessions/:id`. `(app)/layout.tsx` is the signed-in shell (header with the athlete's name and
+"Log out", 16px gutters, safe-area padding, bottom navigation Today / Week / Body / History)
+wrapped in `AthleteProvider` (`GET /auth/me` once); `(auth)/layout.tsx` is the minimal shell
+without navigation. `/` redirects to `/today`.
 
 - `src/components/ui/` — shared primitives: `Button`, `Input`, `TextArea`, `Select`, `Label`,
   `FieldError`, `Chip`, `ConfidenceBadge`, `SourceBadge`, `Card`, `Spinner`, `ErrorMessage`,
@@ -122,6 +124,19 @@ once); `(auth)/layout.tsx` is the minimal shell without navigation. `/` redirect
   `ActivityCard`, `ActivityFields` (shared by review and detail edit), `ActivitySummary`,
   `ClarificationCard`, `CorrectionsList`, `SessionDetailScreen`, `SessionListItem`.
 - `src/components/history/` — `HistoryScreen`.
+- `src/components/load/` (Phase 2) — `WeekScreen`, `BodyScreen`, `WeekSelector`, `WeekStrip`,
+  `WeekSummary`, `CompletenessIndicator`, `LoadStat`, `BodyMap`, `RegionList`, `RegionBreakdown`,
+  `ExplainPanel`, `UnmappedList`, `ActivityPicker`, `StaleNotice`, `Sheet` (accessible bottom
+  sheet shared by the panel and the picker).
+- `src/lib/load/` (Phase 2) — `types.ts` (**temporary** hand-written DTOs mirroring the fixed
+  interfaces in `docs/PROGRESS.md`; T4b replaces them with aliases into the generated schema),
+  `fixtures.ts` (a tennis week, a stale variant, an empty week, a session explanation, the 26
+  knowledge-base activities), `client.ts` (`LoadClient` interface; the current implementation
+  resolves the fixtures, **T4b swaps it for `endpoints.ts` calls** without touching the hooks or
+  components), `hooks.ts` (`useWeeklyLoad(start)`, `useSessionLoad(id)`, `useKbActivities()`,
+  `useRecompute()`, all returning `{ data, loading, error, reload }`), `format.ts` (`formatAu`,
+  `describeChange`, ...), `explain.ts` (builds "How was this calculated?" content), `week.ts`
+  (Monday-of-week, `?start=` handling), `regions.ts` (the 17 body-region ids and load types).
 - `src/lib/api/` — `client.ts` (`apiFetch`, `ApiError`), `endpoints.ts` (one typed function per
   endpoint), `types.ts` (named aliases into the generated `schema.d.ts`).
 - `src/lib/session/activityForm.ts` — the editable form model for a draft and the friendly
@@ -167,7 +182,44 @@ before -> after, time;
 state with a link to History.
 
 No load numbers, units ("AU") or load/risk wording anywhere in Phase 1 (AC1.11); the e2e suite
-asserts this on every screen. The button that pages History is "Show more" for that reason.
+asserts this on every Phase 1 screen. The button that pages History is "Show more" for that reason.
+
+## Screen specs (Phase 2, load intelligence)
+Both screens keep the shown week in `?start=YYYY-MM-DD` (previous / next week links, "Back to
+this week"). Without the parameter the URL is replaced with Monday of the current week **in the
+device timezone** (`src/lib/load/useWeekStart.ts`, client-side only, so the page needs the
+`Suspense` boundary that `useSearchParams` requires). Every load number is a `LoadStat`:
+"Estimated <label>", the value with its unit (AU), a confidence badge (or "Confidence not
+available"), and "How was this calculated?" which opens the `ExplainPanel` (AC2.4): what the
+number means, the rule in plain words, the activities with the engine's factors, assumptions,
+what was not included, knowledge-base and engine versions. Comparisons are relative descriptors
+only ("About 40% above your previous week", nearest 5%, "about the same" under 5%); monotony is
+the one unitless value (a ratio) and is blank when the daily spread is zero.
+
+**Week** (`/week`) — `WeekStrip` (seven columns, bar height plus the number as text, "–" and
+"not logged" for empty days; tapping a day shows its detail or a "Log a session" link),
+`WeekSummary` (weekly total, "3 of 7 days logged" + progress bar, comparisons, monotony and
+strain, recent / 4-week rolling averages, by-sport list with AU and %), `StaleNotice` with
+"Recompute" when `stale_estimates > 0`.
+
+**Body** (`/body`) — `BodyMap`: inline SVG, front and back silhouettes, 16 regions as rounded
+shapes (symmetric regions are one id drawn twice), each a focusable `role="button"` with the
+value and confidence in its accessible name and the number drawn on the shape; fill opacity is a
+secondary cue with a legend (AC2.5). "Whole body (systemic)" is a `LoadStat` under the map,
+never a shape. `RegionBreakdown` for the selected region (by load type and contributors with
+bars **and** numbers and percentages, session count), `RegionList` (largest first, confidence
+badges, the regions with nothing listed as text), `UnmappedList` (AC2.6: each unmatched activity
+with the reason in plain words, "Open session", and "Help us understand this drill" which opens
+the searchable `ActivityPicker`; the choice goes through `loadClient.mapActivity`, which T4b
+points at `PATCH /sessions/{id}/activities/{position}`).
+
+Tests: `src/lib/load/*.test.ts` (formatting, week maths, fixture consistency incl. contributor
+percentages summing to 100, explanation builders, hooks) and `src/components/load/*.test.tsx`
+(every component; `WeekScreen`/`BodyScreen` rendered with fixtures and checked with axe-core via
+`vitest-axe`, `src/test/axe.ts`; `copy.test.tsx` scans every new source file and the rendered
+screens for banned wording). E2E: `smoke.spec.ts` covers the four-item navigation and both
+screens at 375px with `checkLoadScreen` (fits the viewport, no alarm wording); the AC2.4/2.5/2.6
+Playwright flows arrive in T4b together with the API wiring.
 
 ## UX rules
 Mobile-first (375px), tap targets ≥ 44px, no medical language, never color-only meaning,

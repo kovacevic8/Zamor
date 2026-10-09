@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 type NavItem = {
-  href: "/today" | "/history";
+  href: "/today" | "/week" | "/body" | "/history";
   label: string;
   icon: ReactNode;
 };
@@ -31,6 +31,33 @@ const NAV_ITEMS: NavItem[] = [
       <svg {...ICON_PROPS}>
         <path d="M12 20h9" />
         <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+      </svg>
+    ),
+  },
+  {
+    href: "/week",
+    label: "Week",
+    icon: (
+      <svg {...ICON_PROPS}>
+        <rect x="3" y="5" width="18" height="16" rx="2" />
+        <path d="M3 10h18" />
+        <path d="M8 3v4" />
+        <path d="M16 3v4" />
+      </svg>
+    ),
+  },
+  {
+    href: "/body",
+    label: "Body",
+    icon: (
+      <svg {...ICON_PROPS}>
+        <circle cx="12" cy="5" r="2.5" />
+        <path d="M8 10h8" />
+        <path d="M12 10v6" />
+        <path d="M12 16l-3 5" />
+        <path d="M12 16l3 5" />
+        <path d="M8 10l-2 4" />
+        <path d="M16 10l2 4" />
       </svg>
     ),
   },

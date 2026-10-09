@@ -13,6 +13,9 @@ describe("proxy", () => {
     expect(isProtectedPath("/today")).toBe(true);
     expect(isProtectedPath("/sessions/abc")).toBe(true);
     expect(isProtectedPath("/history")).toBe(true);
+    expect(isProtectedPath("/week")).toBe(true);
+    expect(isProtectedPath("/body")).toBe(true);
+    expect(isProtectedPath("/bodyx")).toBe(false);
     expect(isProtectedPath("/historyx")).toBe(false);
     expect(isAuthPath("/login")).toBe(true);
     expect(isAuthPath("/today")).toBe(false);
