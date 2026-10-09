@@ -14,7 +14,7 @@ import { navigationMock, resetNavigation, setPathname, setSearch } from "@/test/
 vi.mock("next/navigation", () => navigationMock);
 vi.mock("@/lib/api/endpoints", async () => ({
   ...(await import("@/test/fixtureEndpoints")),
-  getSession: async () => (await import("@/lib/load/fixtures")).SESSION_DETAIL_FIXTURE,
+  getSession: async () => (await import("@/test/loadFixtures")).SESSION_DETAIL_FIXTURE,
 }));
 
 import { SessionDetailScreen } from "@/components/session/SessionDetailScreen";

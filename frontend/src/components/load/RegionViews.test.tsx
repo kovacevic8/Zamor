@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { WEEKLY_LOAD_FIXTURE } from "@/lib/load/fixtures";
+import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
 import { PICK_A_REGION_MESSAGE, RegionBreakdown } from "./RegionBreakdown";
 import { RegionList, sortedRegions } from "./RegionList";

@@ -24,6 +24,8 @@ export const NO_SESSION_LOAD_HINT = "Add a duration and a session RPE to estimat
 export const SESSION_LOAD_HINT = "Duration x session RPE, as you logged them.";
 export const NO_REGIONS_MESSAGE =
   "No matched activities, so no region estimates yet. Edit an activity or use the body map's \"Help us understand this drill\".";
+/** Recompute refreshes every stale estimate of the athlete, not only this session's. */
+export const SESSION_STALE_DETAIL = "This session's estimate (and any other out-of-date ones) will be refreshed.";
 
 /** How many regions are listed before "Show all". */
 export const REGIONS_PREVIEW = 5;
@@ -70,6 +72,7 @@ export function SessionLoadCard({ state }: SessionLoadCardProps) {
         <>
           <StaleNotice
             count={data.estimate.stale ? 1 : 0}
+            detail={SESSION_STALE_DETAIL}
             onRecompute={recompute}
             recomputing={recomputing}
             error={recomputeError}

@@ -1,17 +1,18 @@
 "use client";
 
 /**
- * Data hooks for the load screens. Each returns `{ data, loading, error, reload }`; the shape is
- * stable so T4b only swaps `loadClient` (see `client.ts`) for the API-backed implementation.
+ * Data hooks for the load screens, on the typed endpoints in `@/lib/api/endpoints`. Each
+ * returns `{ data, loading, error, reload }`. The unit tests mock the endpoints module with
+ * `src/test/fixtureEndpoints.ts`, which answers from `src/test/loadFixtures.ts`.
  *
  * A 401 from the API redirects to /login (`useUnauthorizedRedirect`) instead of surfacing as an
  * error, matching the Phase 1 screens.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isApiError } from "@/lib/api/client";
-import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
-import { loadClient, type LoadClient } from "./client";
+import { getSessionLoad, getWeeklyLoad, listKbActivities, recomputeLoad } from "@/lib/api/endpoints";
 import type { KBActivitiesResponse, SessionLoadExplanation, WeeklySummary } from "@/lib/api/types";
+import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 
 export type AsyncState<T> = {
   data: T | null;
@@ -40,7 +41,7 @@ type Settled<T> = {
  */
 export function useLoadRequest<T>(
   key: string | null,
-  fetcher: (client: LoadClient, key: string) => Promise<T>,
+  fetcher: (key: string) => Promise<T>,
   fallbackMessage: string = LOAD_FETCH_ERROR,
 ): AsyncState<T> {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
@@ -56,7 +57,7 @@ export function useLoadRequest<T>(
     if (key === null) return;
     let cancelled = false;
     fetcherRef
-      .current(loadClient, key)
+      .current(key)
       .then((result) => {
         if (!cancelled) setSettled({ key, attempt, data: result, error: null });
       })
@@ -80,9 +81,9 @@ export function useLoadRequest<T>(
   };
 }
 
-const fetchWeekly = (client: LoadClient, start: string) => client.getWeeklyLoad(start);
-const fetchSession = (client: LoadClient, sessionId: string) => client.getSessionLoad(sessionId);
-const fetchKb = (client: LoadClient) => client.listKbActivities();
+const fetchWeekly = (start: string) => getWeeklyLoad(start);
+const fetchSession = (sessionId: string) => getSessionLoad(sessionId);
+const fetchKb = () => listKbActivities();
 
 /** `GET /load/weekly?start=` for the week starting `start` (null = not resolved yet). */
 export function useWeeklyLoad(start: string | null): AsyncState<WeeklySummary> {
@@ -114,8 +115,7 @@ export function useRecompute(onDone: () => void): {
   const recompute = useCallback(() => {
     setRecomputing(true);
     setError(null);
-    loadClient
-      .recompute()
+    recomputeLoad(false)
       .then(() => {
         setRecomputing(false);
         onDone();

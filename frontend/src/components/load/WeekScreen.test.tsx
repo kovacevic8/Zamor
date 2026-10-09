@@ -39,7 +39,8 @@ describe("WeekScreen", () => {
     expect(screen.getAllByTestId("day-value").map((el) => el.textContent)).toEqual(["360", "–", "630", "–", "–", "375", "–"]);
     expect(screen.getByText("3 of 7 days logged")).toBeInTheDocument();
     expect(screen.getByText("About 40% above your previous week.")).toBeInTheDocument();
-    expect(screen.getByText("Knowledge base version 0.1.0 · Engine version 0.2.1")).toBeInTheDocument();
+    expect(screen.getByText("Knowledge base version 0.1.0 · Engine version 0.2.2")).toBeInTheDocument();
+    expect(screen.getAllByText("Reported by you")).toHaveLength(5);
     expect(screen.queryByText(STALE_MESSAGE)).not.toBeInTheDocument();
   });
 
@@ -67,8 +68,13 @@ describe("WeekScreen", () => {
     const dialog = screen.getByRole("dialog", { name: EXPLAIN_TITLE });
     expect(within(dialog).getByText("Weekly total")).toBeInTheDocument();
     expect(within(dialog).getByText(/Session load = duration \(minutes\) x session RPE/)).toBeInTheDocument();
-    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Knowledge base version 0.1.0 · Engine version 0.2.1");
+    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Knowledge base version 0.1.0 · Engine version 0.2.2");
     expect(within(dialog).getByText("3 of 7 days logged. Days with nothing logged count as 0.")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "The confidence shown is for the knowledge-base matching of this week's activities. Session loads use the durations and RPEs you logged.",
+      ),
+    ).toBeInTheDocument();
     expect(within(dialog).getByText("red-ball footwork")).toBeInTheDocument();
 
     // The sessions behind the number, each linking to its detail screen.
@@ -77,7 +83,9 @@ describe("WeekScreen", () => {
     expect(links).toHaveLength(3);
     expect(links[0]).toHaveTextContent("Mon 5 Oct · Tennis");
     expect(links[0]).toHaveAttribute("href", "/sessions/0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a01");
-    expect(within(sessions).getAllByRole("listitem")[1]).toHaveTextContent("630 AU estimated · medium confidence · 1 not matched");
+    expect(within(sessions).getAllByRole("listitem")[1]).toHaveTextContent(
+      "630 AU estimated · medium confidence · Reported by you · 1 not matched",
+    );
   });
 
   it("shows the stale notice and recomputes", async () => {
@@ -86,6 +94,7 @@ describe("WeekScreen", () => {
     render(<WeekScreen />);
 
     expect(await screen.findByText(STALE_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByText("2 sessions will be refreshed.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Recompute" }));
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Recompute" })).toBeEnabled());
     expect(screen.getByText("Estimated weekly total")).toBeInTheDocument();

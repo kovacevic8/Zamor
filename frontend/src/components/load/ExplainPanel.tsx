@@ -66,7 +66,9 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
                   {activity.unmappedReason ? (
                     <p className="text-muted">
                       Not matched:{" "}
-                      {describeUnmappedReason(activity.unmappedReasonCode ?? activity.unmappedReason, activity.unmappedReason)}
+                      {activity.unmappedReasonCode
+                        ? describeUnmappedReason(activity.unmappedReasonCode, activity.unmappedReason)
+                        : activity.unmappedReason}
                     </p>
                   ) : activity.mappedName && activity.mappedName !== activity.nameRaw ? (
                     <p className="text-muted">Matched to {activity.mappedName}</p>
@@ -115,7 +117,7 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
                     {dayShort(session.date)} · {session.sport}
                   </Link>
                   <span className="text-muted">
-                    {formatAu(session.load)} estimated · {confidenceWord(session.confidence)}
+                    {formatAu(session.load)} estimated · {confidenceWord(session.confidence)} · {session.source}
                     {session.stale ? " · older rule set" : ""}
                     {session.unmapped > 0 ? ` · ${String(session.unmapped)} not matched` : ""}
                   </span>

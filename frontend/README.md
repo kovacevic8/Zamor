@@ -138,17 +138,12 @@ without navigation. `/` redirects to `/today`.
   `WeekSummary`, `CompletenessIndicator`, `LoadStat`, `BodyMap`, `RegionList`, `RegionBreakdown`,
   `ExplainPanel`, `UnmappedList`, `ActivityPicker`, `StaleNotice`, `Sheet` (accessible bottom
   sheet shared by the panel and the picker).
-- `src/lib/load/` (Phase 2) — `client.ts` (`LoadClient` interface and `apiLoadClient`, the
-  implementation on `endpoints.ts`: `GET /load/weekly`, `GET /load/sessions/{id}`,
-  `POST /load/recompute`, `GET /kb/activities`, and `mapActivity` = `PATCH
-  /sessions/{id}/activities/{position}` with `{canonical_id}`), `fixtureClient.ts` (the same
-  interface on `fixtures.ts`, unit tests only; `src/test/fixtureEndpoints.ts` mocks the endpoints
-  module with it so the screens run through `apiLoadClient` in tests), `fixtures.ts` (a tennis
-  week with `sessions[]`, a stale variant, an empty week, a session explanation, the stored
-  session behind it, the 26 knowledge-base activities), `hooks.ts` (`useWeeklyLoad(start)`,
-  `useSessionLoad(id)`, `useKbActivities()`, `useRecompute()`, all returning `{ data, loading,
-  error, reload }`; a 401 redirects to /login), `format.ts` (`formatAu`, `describeChange`,
-  `describeUnmappedReason(reason_code, reason)`, ...), `explain.ts` (builds "How was this
+- `src/lib/load/` (Phase 2) — `hooks.ts` (`useWeeklyLoad(start)`, `useSessionLoad(id)`,
+  `useKbActivities()`, `useRecompute()` on the typed endpoints `getWeeklyLoad`,
+  `getSessionLoad`, `listKbActivities`, `recomputeLoad`; all return `{ data, loading, error,
+  reload }` and a 401 redirects to /login; `BodyScreen` saves a picker choice with
+  `patchActivity(id, position, { canonical_id })`), `format.ts` (`formatAu`, `formatFactor`,
+  `describeChange`, `describeUnmappedReason(reason_code, reason?)`, ...), `explain.ts` (builds "How was this
   calculated?" content: week stat with the week's sessions, region, session with the engine's
   formula), `week.ts` (Monday-of-week, `?start=` handling, day labels), `useWeekStart.ts`,
   `regions.ts` (the 17 body-region ids and load types). The DTOs are the generated schema
@@ -238,8 +233,9 @@ never a shape. `RegionBreakdown` for the selected region (by load type and contr
 bars **and** numbers and percentages, session count), `RegionList` (largest first, confidence
 badges, the regions with nothing listed as text), `UnmappedList` (AC2.6: each unmatched activity
 with the reason in plain words, "Open session", and "Help us understand this drill" which opens
-the searchable `ActivityPicker`; the choice goes through `loadClient.mapActivity`, which T4b
-points at `PATCH /sessions/{id}/activities/{position}`).
+the searchable `ActivityPicker`, which lists the athlete's primary sport first and hands back the
+knowledge-base item; `BodyScreen` saves it through `PATCH /sessions/{id}/activities/{position}`
+with `{canonical_id}` and names the activity as it appeared in the picker).
 
 Both screens are wired to `GET /api/v1/load/weekly?start=` through `useWeeklyLoad`; the
 bottom navigation keeps `?start=` when switching between Week and Body (`navHref` in
@@ -260,10 +256,16 @@ the body map for that week. The detail screen re-fetches the estimate after ever
 session PATCH. When the session has no duration or RPE the value reads "Not available" with a
 hint to add them.
 
-Tests: `src/lib/load/*.test.ts` (formatting incl. explicit locales, week maths, fixture
-consistency incl. contributor percentages summing to 100 and `sessions[]`, explanation builders,
-hooks against the fixture endpoints), `src/components/load/*.test.tsx` (every component;
-`WeekScreen`/`BodyScreen` rendered through `apiLoadClient` on the mocked endpoints and checked
+Tests: one seam only: `src/test/fixtureEndpoints.ts` mocks `@/lib/api/endpoints` with `vi.fn`s
+that answer from `src/test/loadFixtures.ts` (a tennis week with `sessions[]` and `source`, a
+stale variant, an empty week, a session explanation, the stored session behind it, the 26
+knowledge-base activities; `redateWeek` moves the week to any start) and remember a picker
+choice so the mapped activity leaves the unmapped list, as the real API does; a test queues a
+failure with `vi.mocked(getWeeklyLoad).mockRejectedValueOnce(...)`. `src/lib/load/*.test.ts`
+(formatting incl. explicit locales and `formatFactor`, week maths, explanation builders, hooks
+against the fixture endpoints), `src/test/loadFixtures.test.ts` (fixture consistency incl.
+contributor percentages summing to 100, `sessions[]` and sources), `src/components/load/*.test.tsx`
+(every component; `WeekScreen`/`BodyScreen` rendered on the mocked endpoints and checked
 with axe-core via `vitest-axe`, `src/test/axe.ts`), `src/components/session/SessionDetailScreen.test.tsx`
 (load card, explanation, session-level edit -> one PATCH with only the changed fields, errors,
 401, axe), `src/components/layout/BottomNav.test.tsx` (`?start=` preservation) and

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { WEEKLY_LOAD_FIXTURE } from "@/lib/load/fixtures";
+import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
 import { NOT_LOGGED_MARK, WeekStrip, describeDay } from "./WeekStrip";
 
 describe("WeekStrip", () => {

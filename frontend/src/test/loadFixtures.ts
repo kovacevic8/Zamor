@@ -1,14 +1,17 @@
 /**
  * Fixture data typed against the generated API schema (`@/lib/api/types`), for the unit tests
- * of the load screens and the session-detail load card (`fixtureClient.ts`,
- * `src/test/fixtureEndpoints.ts`). The screens themselves call the API.
+ * of the load screens and the session-detail load card. `fixtureEndpoints.ts` serves it in
+ * place of `@/lib/api/endpoints`; the screens themselves call the API.
  *
  * The week is 2026-10-05 (Monday) to 2026-10-11 with three sessions:
  *   Mon  tennis   60 min, RPE 6 -> 360 AU  (serves, rallying)
  *   Wed  tennis   90 min, RPE 7 -> 630 AU  (side-to-side, point play, "red-ball footwork" unmapped)
  *   Sat  strength 75 min, RPE 5 -> 375 AU  (squat, RDL, nordics, pallof, copenhagen)
  * Every region's contributors sum to 100% and the numbers follow docs/LOAD_MODEL.md.
+ * `redateWeek` moves the week so navigation works end to end; the week starting
+ * `FIXTURE_EMPTY_WEEK_START` is empty and `FIXTURE_STALE_WEEK_START` is stale.
  */
+import { addDays, weekEnd } from "@/lib/load/week";
 import type {
   ActivityFactors,
   Contribution,
@@ -24,8 +27,10 @@ import type {
 } from "@/lib/api/types";
 
 export const FIXTURE_KB_VERSION = "0.1.0";
-export const FIXTURE_ENGINE_VERSION = "0.2.1";
+export const FIXTURE_ENGINE_VERSION = "0.2.2";
 export const FIXTURE_WEEK_START = "2026-10-05";
+export const FIXTURE_EMPTY_WEEK_START = "2026-09-28";
+export const FIXTURE_STALE_WEEK_START = "2026-09-21";
 
 export const FIXTURE_SESSION_IDS = {
   monday: "0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a01",
@@ -79,6 +84,7 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     sport: "tennis",
     session_rpe_load: 360,
     confidence: 0.58,
+    source: "reported",
     stale: false,
     unmapped: 0,
   },
@@ -88,6 +94,7 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     sport: "tennis",
     session_rpe_load: 630,
     confidence: 0.66,
+    source: "reported",
     stale: false,
     unmapped: 1,
   },
@@ -97,6 +104,7 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     sport: "strength",
     session_rpe_load: 375,
     confidence: 0.72,
+    source: "reported",
     stale: false,
     unmapped: 0,
   },
@@ -268,6 +276,7 @@ export const WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   unit: "AU",
   label: "Estimated",
   confidence: 0.6,
+  source: "reported",
 };
 
 /** The same week after a knowledge-base bump: two of the three estimates are stale. */
@@ -307,7 +316,25 @@ export const EMPTY_WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   unit: "AU",
   label: "Estimated",
   confidence: null,
+  source: null,
 };
+
+/** Moves every date in a fixture week so `start` is its first day. */
+export function redateWeek(week: WeeklySummary, start: string): WeeklySummary {
+  const offsetOf = (date: string) => week.days.findIndex((day) => day.date === date);
+  const moved = (date: string) => {
+    const offset = offsetOf(date);
+    return offset >= 0 ? addDays(start, offset) : date;
+  };
+  return {
+    ...week,
+    start,
+    end: weekEnd(start),
+    days: week.days.map((day, index) => ({ ...day, date: addDays(start, index) })),
+    sessions: week.sessions.map((item) => ({ ...item, session_date: moved(item.session_date) })),
+    unmapped: week.unmapped.map((item) => ({ ...item, session_date: moved(item.session_date) })),
+  };
+}
 
 // --- Wednesday session explanation ---------------------------------------------------------
 

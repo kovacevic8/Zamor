@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { redateWeek } from "./fixtureClient";
+import { isBodyRegionId } from "@/lib/load/regions";
 import {
   EMPTY_WEEKLY_LOAD_FIXTURE,
   KB_ACTIVITIES_FIXTURE,
   SESSION_LOAD_EXPLANATION_FIXTURE,
   STALE_WEEKLY_LOAD_FIXTURE,
   WEEKLY_LOAD_FIXTURE,
-} from "./fixtures";
-import { isBodyRegionId } from "./regions";
+  redateWeek,
+} from "./loadFixtures";
 
 const PHASE_1_KB_IDS = [
   "tennis_serve_practice",
@@ -97,7 +97,14 @@ describe("weekly fixture", () => {
     }
     expect(week.sessions.reduce((sum, s) => sum + (s.session_rpe_load ?? 0), 0)).toBe(week.total_session_rpe_load);
     expect(STALE_WEEKLY_LOAD_FIXTURE.sessions.filter((s) => s.stale)).toHaveLength(STALE_WEEKLY_LOAD_FIXTURE.stale_estimates);
-    expect(week.engine_version).toBe("0.2.1");
+    expect(week.engine_version).toBe("0.2.2");
+  });
+
+  it("carries a source on the week and on every session, the week's being the least certain one", () => {
+    const week = WEEKLY_LOAD_FIXTURE;
+    for (const session of week.sessions) expect(session.source).toBe("reported");
+    expect(week.source).toBe("reported");
+    expect(EMPTY_WEEKLY_LOAD_FIXTURE.source).toBeNull();
   });
 
   it("has stale and empty variants", () => {

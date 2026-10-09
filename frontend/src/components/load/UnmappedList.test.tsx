@@ -1,18 +1,41 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { KBActivityOut } from "@/lib/api/types";
-import { WEEKLY_LOAD_FIXTURE } from "@/lib/load/fixtures";
+import type { AuthResponse, KBActivityOut } from "@/lib/api/types";
+import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
 import { navigationMock, resetNavigation } from "@/test/navigation";
 
-vi.mock("next/navigation", () => navigationMock);
-vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
+const { me } = vi.hoisted(() => ({ me: vi.fn<() => Promise<AuthResponse>>() }));
 
+vi.mock("next/navigation", () => navigationMock);
+vi.mock("@/lib/api/endpoints", async () => ({
+  ...(await import("@/test/fixtureEndpoints")),
+  me: () => me(),
+}));
+
+import { AthleteProvider } from "@/components/layout/AthleteProvider";
 import { PICKER_TITLE, describeActivity, filterActivities } from "./ActivityPicker";
 import { ALL_MATCHED_MESSAGE, UnmappedList } from "./UnmappedList";
 
+const STRENGTH_ATHLETE: AuthResponse = {
+  user: { id: "u-1", email: "ana@example.com", created_at: "2026-01-01T00:00:00Z" },
+  athlete: {
+    id: "a-1",
+    display_name: "Ana",
+    date_of_birth: "1995-05-05",
+    is_minor: false,
+    primary_sport: "strength",
+    handedness: "right",
+    timezone: "UTC",
+    units: "metric",
+  },
+};
+
 describe("UnmappedList", () => {
-  beforeEach(() => resetNavigation());
+  beforeEach(() => {
+    resetNavigation();
+    me.mockReset();
+  });
 
   it("lists the fixture item with its date, reason and a link to the session", () => {
     render(<UnmappedList items={WEEKLY_LOAD_FIXTURE.unmapped} onPick={vi.fn()} />);
@@ -64,7 +87,7 @@ describe("UnmappedList", () => {
 
     const list = await within(dialog).findByRole("list", { name: "Activities" });
     expect(within(list).getAllByRole("button")).toHaveLength(26);
-    // Tennis first for a tennis athlete.
+    // Tennis first when no profile is available (the first supported sport).
     expect(within(list).getAllByRole("button")[0]).toHaveTextContent("Serve practice");
 
     await user.type(within(dialog).getByLabelText("Search activities"), "footwork");
@@ -72,8 +95,28 @@ describe("UnmappedList", () => {
     expect(within(list).getByRole("button", { name: /Tennis footwork drill/ })).toHaveTextContent("Tennis · Drill · by minutes");
 
     await user.click(within(list).getByRole("button", { name: /Tennis footwork drill/ }));
-    expect(onPick).toHaveBeenCalledWith(WEEKLY_LOAD_FIXTURE.unmapped[0], "tennis_footwork_drill");
+    // The parent gets the knowledge-base item: its id to save, its display name to show.
+    expect(onPick).toHaveBeenCalledWith(
+      WEEKLY_LOAD_FIXTURE.unmapped[0],
+      expect.objectContaining({ id: "tennis_footwork_drill", name: "Tennis footwork drill" }),
+    );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("lists the athlete's primary sport first when the profile is available", async () => {
+    const user = userEvent.setup();
+    me.mockResolvedValue(STRENGTH_ATHLETE);
+    render(
+      <AthleteProvider>
+        <UnmappedList items={WEEKLY_LOAD_FIXTURE.unmapped} onPick={vi.fn()} />
+      </AthleteProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
+    const list = await within(screen.getByRole("dialog")).findByRole("list", { name: "Activities" });
+    await waitFor(() => expect(within(list).getAllByRole("button")[0]).toHaveTextContent("Back squat"));
+    expect(within(list).getAllByRole("button")).toHaveLength(26);
+    expect(within(list).getAllByRole("button")[10]).toHaveTextContent("Serve practice");
   });
 
   it("shows an empty result and lets the athlete close without choosing", async () => {

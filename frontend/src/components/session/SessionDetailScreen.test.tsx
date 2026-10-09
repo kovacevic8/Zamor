@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import type { CorrectionOut, SessionDetail, SessionPatch } from "@/lib/api/types";
-import { SESSION_DETAIL_FIXTURE, SESSION_LOAD_EXPLANATION_FIXTURE } from "@/lib/load/fixtures";
+import { SESSION_DETAIL_FIXTURE, SESSION_LOAD_EXPLANATION_FIXTURE } from "@/test/loadFixtures";
 import { navigationMock, resetNavigation, router, setPathname } from "@/test/navigation";
 import { runAxe } from "@/test/axe";
 
@@ -25,7 +25,7 @@ import { EXPLAIN_TITLE } from "@/components/load/ExplainPanel";
 import { EXPLAIN_BUTTON_LABEL } from "@/components/load/LoadStat";
 import { STALE_MESSAGE } from "@/components/load/StaleNotice";
 import { NO_CHANGES_MESSAGE, SessionDetailScreen } from "./SessionDetailScreen";
-import { NO_REGIONS_MESSAGE, NO_SESSION_LOAD_HINT, SESSION_LOAD_HEADING } from "./SessionLoadCard";
+import { NO_REGIONS_MESSAGE, NO_SESSION_LOAD_HINT, SESSION_LOAD_HEADING, SESSION_STALE_DETAIL } from "./SessionLoadCard";
 
 const ID = SESSION_DETAIL_FIXTURE.id;
 
@@ -70,7 +70,7 @@ describe("SessionDetailScreen (Phase 2)", () => {
     expect(within(stat).getByTestId("load-stat-value")).toHaveTextContent("630 AU");
     expect(within(stat).getByText("Medium confidence")).toBeInTheDocument();
     expect(within(stat).getByText("Reported by you")).toBeInTheDocument();
-    expect(within(card).getByText("Knowledge base version 0.1.0 · Engine version 0.2.1")).toBeInTheDocument();
+    expect(within(card).getByText("Knowledge base version 0.1.0 · Engine version 0.2.2")).toBeInTheDocument();
 
     // The regions this session touched: numbers and confidence, largest first, 5 then "Show all".
     const regions = within(card).getByRole("list", { name: "Regions this session" });
@@ -106,7 +106,7 @@ describe("SessionDetailScreen (Phase 2)", () => {
     expect(within(dialog).getByText("side to side 20 min hard")).toBeInTheDocument();
     expect(within(dialog).getByText("Amount: 20 minutes")).toBeInTheDocument();
     expect(within(dialog).getByTestId("explain-formula")).toHaveTextContent(SESSION_LOAD_EXPLANATION_FIXTURE.formula);
-    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Engine version 0.2.1");
+    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Engine version 0.2.2");
     expect(within(dialog).getByText("Session load uses the session's duration and RPE as you logged them.")).toBeInTheDocument();
     expect(within(dialog).getByText("Not matched: We couldn't match this to an activity we know.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
@@ -132,6 +132,10 @@ describe("SessionDetailScreen (Phase 2)", () => {
     expect(within(card).getByText(NO_SESSION_LOAD_HINT)).toBeInTheDocument();
     expect(within(card).getByText(NO_REGIONS_MESSAGE)).toBeInTheDocument();
     expect(within(card).getByText(STALE_MESSAGE)).toBeInTheDocument();
+    // Recompute touches every stale estimate, so the notice says so instead of "1 session".
+    expect(within(card).getByText(SESSION_STALE_DETAIL)).toBeInTheDocument();
+    expect(SESSION_STALE_DETAIL).toBe("This session's estimate (and any other out-of-date ones) will be refreshed.");
+    expect(within(card).queryByText("1 session will be refreshed.")).not.toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Recompute" })).toBeInTheDocument();
   });
 

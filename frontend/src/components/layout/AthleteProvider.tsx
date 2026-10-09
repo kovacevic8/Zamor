@@ -51,3 +51,8 @@ export function useAthlete(): AthleteContextValue {
   }
   return value;
 }
+
+/** The signed-in athlete when ready, else null (also outside the provider, e.g. in unit tests). */
+export function useOptionalAthlete(): AthleteOut | null {
+  return useContext(AthleteContext)?.athlete ?? null;
+}

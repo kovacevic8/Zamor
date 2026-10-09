@@ -57,7 +57,26 @@ export function formatPct(pct: number | null | undefined, locale?: string): stri
   return `${numberFormat(resolveLocale(locale), 0).format(Math.round(pct))}%`;
 }
 
-export type ChangeBaseline = "previous week" | "4-week average";
+const factorFormatters = new Map<string, Intl.NumberFormat>();
+
+/**
+ * An engine factor as the athlete should read it: up to two decimals, no float noise.
+ * `8.450000000000001` -> `8.45`, `16.900000000000002` -> `16.9`, `1` -> `1`.
+ */
+export function formatFactor(value: number | null | undefined, locale?: string): string {
+  if (isMissing(value)) return "–";
+  const resolved = resolveLocale(locale);
+  const key = resolved ?? "";
+  let formatter = factorFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(resolved, { maximumFractionDigits: 2 });
+    factorFormatters.set(key, formatter);
+  }
+  return formatter.format(value);
+}
+
+/** What a change is measured against, in the athlete's own words ("about 40% above your previous week"). */
+export type ChangeBaseline = "previous week" | "average of the last 4 weeks";
 
 /** Changes under this size read as "about the same". */
 export const SAME_THRESHOLD_PCT = 5;
@@ -67,6 +86,7 @@ export const SAME_THRESHOLD_PCT = 5;
  * so the wording never claims false precision:
  *   38  -> "about 40% above your previous week"
  *   -24 -> "about 25% below your previous week"
+ *   -18 (4-week baseline) -> "about 20% below your average of the last 4 weeks"
  *   3   -> "about the same as your previous week"
  *   null -> null (nothing to compare against yet)
  */
@@ -133,19 +153,12 @@ const UNMAPPED_REASON_TEXT: Record<UnmappedReason, string> = {
   missing_quantity: "We need a duration, a count or sets and reps to estimate this.",
 };
 
-function isUnmappedReason(value: string): value is UnmappedReason {
-  return Object.prototype.hasOwnProperty.call(UNMAPPED_REASON_TEXT, value);
-}
-
 /**
  * The plain-words version of an engine "unmapped" reason, switched on the stable `reason_code`
- * (docs/API.md). Older estimates only carry the reason text, so its known prefixes are accepted
- * too; anything else falls back to `reason` (the engine's text) and then to the code itself.
+ * (docs/API.md). A code this build does not know yet (a newer backend) falls back to `reason`,
+ * the engine's own text, and then to the code itself, so the athlete always sees something.
  */
-export function describeUnmappedReason(reasonCode: string, reason?: string): string {
-  if (isUnmappedReason(reasonCode)) return UNMAPPED_REASON_TEXT[reasonCode];
-  if (reasonCode.startsWith("no confident knowledge-base match")) return UNMAPPED_REASON_TEXT.no_match;
-  if (reasonCode.startsWith("unknown canonical_id")) return UNMAPPED_REASON_TEXT.unknown_id;
-  if (reasonCode.startsWith("missing quantity")) return UNMAPPED_REASON_TEXT.missing_quantity;
-  return reason ?? reasonCode;
+export function describeUnmappedReason(reasonCode: UnmappedReason, reason?: string): string {
+  const text = (UNMAPPED_REASON_TEXT as Record<string, string | undefined>)[reasonCode];
+  return text ?? reason ?? reasonCode;
 }

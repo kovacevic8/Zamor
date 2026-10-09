@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { describeFactors, explainRegion, explainSession, explainSessions, explainWeekStat, regionTotals, weekAssumptions } from "./explain";
-import { SESSION_LOAD_EXPLANATION_FIXTURE, STALE_WEEKLY_LOAD_FIXTURE, WEEKLY_LOAD_FIXTURE } from "./fixtures";
+import type { ActivityFactors } from "@/lib/api/types";
+import { SESSION_LOAD_EXPLANATION_FIXTURE, STALE_WEEKLY_LOAD_FIXTURE, WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
+import {
+  WEEK_CONFIDENCE_ASSUMPTION,
+  describeFactors,
+  explainRegion,
+  explainSession,
+  explainSessions,
+  explainWeekStat,
+  regionTotals,
+  weekAssumptions,
+} from "./explain";
 
 describe("explainSession", () => {
   it("lists every activity with plain-words factors, assumptions and versions", () => {
     const content = explainSession(SESSION_LOAD_EXPLANATION_FIXTURE);
     expect(content.kbVersion).toBe("0.1.0");
-    expect(content.engineVersion).toBe("0.2.1");
+    expect(content.engineVersion).toBe("0.2.2");
     expect(content.confidence).toBe(0.66);
     expect(content.formula.join(" ")).toContain("duration (minutes) x session RPE");
     expect(content.activities).toHaveLength(3);
@@ -46,6 +56,15 @@ describe("explainSession", () => {
     expect(regionTotals([])).toEqual([]);
   });
 
+  it("names an activity whose id the current knowledge base no longer knows in readable words", () => {
+    const [first] = SESSION_LOAD_EXPLANATION_FIXTURE.activities;
+    const content = explainSession({
+      ...SESSION_LOAD_EXPLANATION_FIXTURE,
+      activities: [{ ...first!, name: null, canonical_id: "tennis_shadow_swing_drill" }],
+    });
+    expect(content.activities[0]?.mappedName).toBe("Tennis shadow swing drill");
+  });
+
   it("flags a stale estimate and a missing session load", () => {
     const content = explainSession({
       ...SESSION_LOAD_EXPLANATION_FIXTURE,
@@ -57,6 +76,37 @@ describe("explainSession", () => {
 });
 
 describe("describeFactors", () => {
+  it("shows the engine's floats to two decimals, without float noise", () => {
+    const factors: ActivityFactors = {
+      activity_index: 0,
+      canonical_id: "tennis_side_to_side_drill",
+      base_unit: "minutes",
+      base_units: 5,
+      intensity: "high",
+      intensity_defaulted: false,
+      intensity_multiplier: 1.3,
+      unit_scale: 1.3,
+      mapping_confidence: "moderate",
+      mapping_factor: 0.75,
+      scaled_units: 8.450000000000001,
+      confidence: 0.6,
+    };
+    expect(describeFactors(factors)).toEqual([
+      "Amount: 5 minutes",
+      "Intensity: Hard (from what you logged), x1.3",
+      "Unit scale for this activity: x1.3",
+      "Scaled units: 8.45",
+      "Match to the knowledge base: moderate (x0.75)",
+      "Confidence: 60% (medium confidence)",
+    ]);
+    expect(describeFactors({ ...factors, base_units: 10, scaled_units: 16.900000000000002 })).toContain(
+      "Scaled units: 16.9",
+    );
+    expect(
+      describeFactors({ ...factors, base_units: 12.333333333, intensity_multiplier: 1.1000000000000001 }),
+    ).toEqual(expect.arrayContaining(["Amount: 12.33 minutes", "Intensity: Hard (from what you logged), x1.1"]));
+  });
+
   it("says when the intensity was assumed and names the unit", () => {
     const lines = describeFactors({
       activity_index: 0,
@@ -104,25 +154,41 @@ describe("explainWeekStat", () => {
       "1 activity could not be matched and is not included in the region estimates.",
     );
     expect(total.kbVersion).toBe("0.1.0");
-    expect(total.engineVersion).toBe("0.2.1");
+    expect(total.engineVersion).toBe("0.2.2");
     expect(total.formulaRaw).toBeNull();
     expect(total.unmapped[0]?.reasonCode).toBe("no_match");
+    // What the week's confidence covers, and what it does not.
+    expect(total.assumptions).toContain(WEEK_CONFIDENCE_ASSUMPTION);
+    expect(WEEK_CONFIDENCE_ASSUMPTION).toBe(
+      "The confidence shown is for the knowledge-base matching of this week's activities. Session loads use the durations and RPEs you logged.",
+    );
 
-    // The sessions behind the number, in date order, with a link each.
+    // The sessions behind the number, in date order, with a link and a source each.
     expect(total.sessions).toEqual(explainSessions(WEEKLY_LOAD_FIXTURE.sessions));
-    expect(total.sessions.map((s) => [s.date, s.sport, s.load, s.stale, s.unmapped])).toEqual([
-      ["2026-10-05", "Tennis", 360, false, 0],
-      ["2026-10-07", "Tennis", 630, false, 1],
-      ["2026-10-10", "Strength", 375, false, 0],
+    expect(total.sessions.map((s) => [s.date, s.sport, s.load, s.source, s.stale, s.unmapped])).toEqual([
+      ["2026-10-05", "Tennis", 360, "Reported by you", false, 0],
+      ["2026-10-07", "Tennis", 630, "Reported by you", false, 1],
+      ["2026-10-10", "Strength", 375, "Reported by you", false, 0],
     ]);
     expect(total.sessions[1]?.href).toBe("/sessions/0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a02");
+    expect(
+      explainSessions([{ ...WEEKLY_LOAD_FIXTURE.sessions[0]!, source: "ai_estimated" }])[0]?.source,
+    ).toBe("Estimated by AI");
 
     const monotony = explainWeekStat(WEEKLY_LOAD_FIXTURE, "monotony");
     expect(monotony.formula.join(" ")).toContain("standard deviation");
     expect(monotony.assumptions.some((line) => line.includes("left blank"))).toBe(true);
 
+    const ewma7 = explainWeekStat(WEEKLY_LOAD_FIXTURE, "ewma_7");
+    expect(ewma7.subject).toBe("Rolling daily average (7 days)");
+    expect(ewma7.summary).toBe(
+      "Your estimated average daily total over roughly the last 7 days, measured at the end of this week.",
+    );
     const ewma = explainWeekStat(WEEKLY_LOAD_FIXTURE, "ewma_28");
-    expect(ewma.subject).toBe("4-week average");
+    expect(ewma.subject).toBe("Rolling daily average (28 days)");
+    expect(ewma.summary).toBe(
+      "Your estimated average daily total over roughly the last 28 days, measured at the end of this week.",
+    );
     expect(ewma.formula.join(" ")).toContain("about 28 days");
   });
 

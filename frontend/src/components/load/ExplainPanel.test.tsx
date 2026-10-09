@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { explainSession } from "@/lib/load/explain";
-import { SESSION_LOAD_EXPLANATION_FIXTURE } from "@/lib/load/fixtures";
+import { SESSION_LOAD_EXPLANATION_FIXTURE } from "@/test/loadFixtures";
 import { EXPLAIN_TITLE, ExplainPanel } from "./ExplainPanel";
 import { EXPLAIN_BUTTON_LABEL, LoadStat } from "./LoadStat";
 
@@ -47,7 +47,7 @@ describe("ExplainPanel", () => {
     // The rule and the versions.
     expect(within(dialog).getByText(/Session load = duration \(minutes\) x session RPE/)).toBeInTheDocument();
     expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent(
-      "Knowledge base version 0.1.0 · Engine version 0.2.1",
+      "Knowledge base version 0.1.0 · Engine version 0.2.2",
     );
     expect(within(dialog).getByText("Knowledge-base weights are expert estimates, not measurements.")).toBeInTheDocument();
     expect(within(dialog).getByText("Medium confidence")).toBeInTheDocument();

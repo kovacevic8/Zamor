@@ -3,12 +3,11 @@
 import { useState } from "react";
 import { Button, ErrorMessage, Spinner } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
-import { humanize } from "@/lib/labels";
-import { loadClient } from "@/lib/load/client";
+import { patchActivity } from "@/lib/api/endpoints";
 import { explainRegion } from "@/lib/load/explain";
 import { useRecompute, useWeeklyLoad } from "@/lib/load/hooks";
 import { WHOLE_BODY_ID, regionName } from "@/lib/load/regions";
-import type { RegionSummary, UnmappedActivityRef } from "@/lib/api/types";
+import type { KBActivityOut, RegionSummary, UnmappedActivityRef } from "@/lib/api/types";
 import { useWeekStart } from "@/lib/load/useWeekStart";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { BodyMap } from "./BodyMap";
@@ -53,12 +52,17 @@ export function BodyScreen() {
   const selected = regionById(selectedRegion);
   const explained = regionById(explaining);
 
-  async function handlePick(item: UnmappedActivityRef, canonicalId: string) {
+  /**
+   * "Help us understand this drill": saves the choice as a `canonical_id` correction through
+   * `PATCH /sessions/{id}/activities/{position}`. The backend recomputes the estimate
+   * synchronously, so the week is simply re-fetched afterwards.
+   */
+  async function handlePick(item: UnmappedActivityRef, choice: KBActivityOut) {
     setSaving(true);
     setPickError(null);
     setPickNotice(null);
     try {
-      await loadClient.mapActivity(item.session_id, item.activity_position, canonicalId);
+      await patchActivity(item.session_id, item.activity_position, { canonical_id: choice.id });
     } catch (cause) {
       if (redirectIfUnauthorized(cause)) return;
       setPickError(isApiError(cause) ? cause.message : PICK_SAVE_ERROR);
@@ -66,7 +70,7 @@ export function BodyScreen() {
       return;
     }
     setSaving(false);
-    setPickNotice(`Matched "${item.name_raw}" to ${humanize(canonicalId)}. The estimates for that session are being refreshed.`);
+    setPickNotice(`Matched "${item.name_raw}" to ${choice.name}. The estimates for that session are being refreshed.`);
     reload();
   }
 
@@ -126,7 +130,7 @@ export function BodyScreen() {
             </p>
           ) : null}
           {pickError ? <ErrorMessage>{pickError}</ErrorMessage> : null}
-          <UnmappedList items={data.unmapped} onPick={(item, id) => void handlePick(item, id)} busy={saving} />
+          <UnmappedList items={data.unmapped} onPick={(item, choice) => void handlePick(item, choice)} busy={saving} />
 
           <p className="text-xs text-muted">
             Knowledge base version {data.kb_version} · Engine version {data.engine_version}

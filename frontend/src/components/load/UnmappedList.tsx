@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { Button, Card } from "@/components/ui";
 import { describeUnmappedReason } from "@/lib/load/format";
-import type { UnmappedActivityRef } from "@/lib/api/types";
+import type { KBActivityOut, UnmappedActivityRef } from "@/lib/api/types";
 import { dayShort } from "@/lib/load/week";
 import { ActivityPicker, PICKER_TITLE } from "./ActivityPicker";
 
 type UnmappedListProps = {
   items: UnmappedActivityRef[];
-  /** Called with the athlete's choice; the parent saves it and refreshes the week. */
-  onPick: (item: UnmappedActivityRef, canonicalId: string) => void;
+  /** Called with the athlete's choice (id and display name); the parent saves it and refreshes the week. */
+  onPick: (item: UnmappedActivityRef, choice: KBActivityOut) => void;
   /** Disables the actions while a choice is being saved. */
   busy?: boolean;
 };
@@ -69,10 +69,10 @@ export function UnmappedList({ items, onPick, busy = false }: UnmappedListProps)
           open
           nameRaw={picking.name_raw}
           onClose={() => setPicking(null)}
-          onPick={(canonicalId) => {
+          onPick={(choice) => {
             const item = picking;
             setPicking(null);
-            onPick(item, canonicalId);
+            onPick(item, choice);
           }}
         />
       ) : null}

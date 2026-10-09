@@ -8,15 +8,16 @@ import type {
   RegionExposure,
   RegionSummary,
   SessionLoadExplanation,
+  UnmappedReason,
   WeeklySessionRef,
   WeeklySummary,
 } from "@/lib/api/types";
-import { INTENSITY_LABELS, SPORT_LABELS, labelFor } from "@/lib/labels";
+import { INTENSITY_LABELS, SOURCE_LABELS, SPORT_LABELS, humanize, labelFor } from "@/lib/labels";
 import {
   confidenceWord,
-  describeUnmappedReason,
   formatAu,
   formatDaysLogged,
+  formatFactor,
   formatPct,
 } from "./format";
 import { loadTypeLabel, regionName } from "./regions";
@@ -31,7 +32,7 @@ export type ExplainActivity = {
   factorLines: string[];
   /** The engine's reason text when the activity produced nothing; `unmappedReasonCode` is the stable key. */
   unmappedReason: string | null;
-  unmappedReasonCode: string | null;
+  unmappedReasonCode: UnmappedReason | null;
   assumptions: string[];
   /** Per-region totals this activity produced, largest first. */
   regionLines: string[];
@@ -42,7 +43,7 @@ export type ExplainUnmapped = {
   /** The engine's reason text (kept for the title attribute). */
   reason: string;
   /** Stable key: `no_match`, `unknown_id`, `missing_quantity`. */
-  reasonCode: string;
+  reasonCode: UnmappedReason;
 };
 
 /** One session of the week in the weekly explanation, linking back to its detail screen. */
@@ -53,6 +54,8 @@ export type ExplainSession = {
   sport: string;
   load: number | null;
   confidence: number | null;
+  /** Where the session's inputs came from, as a label ("Reported by you"). */
+  source: string;
   stale: boolean;
   /** Number of activities of that session that are not included. */
   unmapped: number;
@@ -83,8 +86,8 @@ export const WEEK_STAT_SUBJECTS: Record<WeekStatKey, string> = {
   total: "Weekly total",
   monotony: "Monotony",
   strain: "Strain",
-  ewma_7: "Recent average",
-  ewma_28: "4-week average",
+  ewma_7: "Rolling daily average (7 days)",
+  ewma_28: "Rolling daily average (28 days)",
 };
 
 const SESSION_LOAD_RULE = "Session load = duration (minutes) x session RPE (0-10 scale).";
@@ -107,8 +110,8 @@ const WEEK_STAT_SUMMARY: Record<WeekStatKey, string> = {
   total: "How much training was logged this week, in relative units.",
   monotony: "How evenly the week's training was spread across days. Higher means the days were more alike.",
   strain: "The weekly total weighted by how evenly it was spread.",
-  ewma_7: "Your average daily total over roughly the last 7 days, measured at the end of this week.",
-  ewma_28: "Your average daily total over roughly the last 4 weeks, measured at the end of this week.",
+  ewma_7: "Your estimated average daily total over roughly the last 7 days, measured at the end of this week.",
+  ewma_28: "Your estimated average daily total over roughly the last 28 days, measured at the end of this week.",
 };
 
 const WEEK_STAT_FORMULA: Record<WeekStatKey, string[]> = {
@@ -119,12 +122,16 @@ const WEEK_STAT_FORMULA: Record<WeekStatKey, string[]> = {
   ewma_28: [SESSION_LOAD_RULE, EWMA_RULE, "Window: about 28 days (weight 2/29 on the newest day)."],
 };
 
+export const WEEK_CONFIDENCE_ASSUMPTION =
+  "The confidence shown is for the knowledge-base matching of this week's activities. Session loads use the durations and RPEs you logged.";
+
 /** Assumptions that apply to every week-level number. */
 export function weekAssumptions(week: WeeklySummary): string[] {
   const lines = [
     `${formatDaysLogged(week.days_logged)}. Days with nothing logged count as 0.`,
     "Sessions without a duration or a session RPE add nothing to the session load.",
     "Knowledge-base weights are expert estimates, not measurements.",
+    WEEK_CONFIDENCE_ASSUMPTION,
   ];
   if (week.unmapped.length > 0) {
     lines.push(
@@ -158,6 +165,7 @@ export function explainSessions(sessions: WeeklySessionRef[]): ExplainSession[] 
     sport: labelFor(SPORT_LABELS, item.sport),
     load: item.session_rpe_load,
     confidence: item.confidence,
+    source: labelFor(SOURCE_LABELS, item.source),
     stale: item.stale,
     unmapped: item.unmapped,
   }));
@@ -233,7 +241,7 @@ export function explainRegion(week: WeeklySummary, region: RegionSummary): Expla
 }
 
 function amountLine(factors: ActivityFactors): string {
-  const amount = String(factors.base_units);
+  const amount = formatFactor(factors.base_units);
   switch (factors.base_unit) {
     case "minutes":
       return `Amount: ${amount} minutes`;
@@ -244,15 +252,15 @@ function amountLine(factors: ActivityFactors): string {
   }
 }
 
-/** The engine's factors for one activity as short plain-words lines. */
+/** The engine's factors for one activity as short plain-words lines (numbers to two decimals). */
 export function describeFactors(factors: ActivityFactors): string[] {
   const intensity = labelFor(INTENSITY_LABELS, factors.intensity);
   return [
     amountLine(factors),
-    `Intensity: ${intensity} (${factors.intensity_defaulted ? "assumed" : "from what you logged"}), x${String(factors.intensity_multiplier)}`,
-    `Unit scale for this activity: x${String(factors.unit_scale)}`,
-    `Scaled units: ${String(factors.scaled_units)}`,
-    `Match to the knowledge base: ${factors.mapping_confidence} (x${String(factors.mapping_factor)})`,
+    `Intensity: ${intensity} (${factors.intensity_defaulted ? "assumed" : "from what you logged"}), x${formatFactor(factors.intensity_multiplier)}`,
+    `Unit scale for this activity: x${formatFactor(factors.unit_scale)}`,
+    `Scaled units: ${formatFactor(factors.scaled_units)}`,
+    `Match to the knowledge base: ${factors.mapping_confidence} (x${formatFactor(factors.mapping_factor)})`,
     `Confidence: ${formatPct(factors.confidence * 100)} (${confidenceWord(factors.confidence)})`,
   ];
 }
@@ -304,7 +312,8 @@ export function explainSession(explanation: SessionLoadExplanation): ExplainCont
     activities: explanation.activities.map((activity) => ({
       key: `${String(activity.position)}-${activity.name_raw}`,
       nameRaw: activity.name_raw,
-      mappedName: activity.name ?? (activity.canonical_id ? regionName(activity.canonical_id) : null),
+      // The KB display name; an id the current KB no longer knows is shown as readable words.
+      mappedName: activity.name ?? (activity.canonical_id ? humanize(activity.canonical_id) : null),
       factorLines: activity.factors ? describeFactors(activity.factors) : [],
       unmappedReason: activity.unmapped_reason,
       unmappedReasonCode:
@@ -323,9 +332,4 @@ export function explainSession(explanation: SessionLoadExplanation): ExplainCont
     engineVersion: explanation.engine_version,
     confidence: estimate.confidence,
   };
-}
-
-/** Plain-words reason for an unmapped activity, for lists and the panel. */
-export function unmappedReasonText(reasonCode: string, reason?: string): string {
-  return describeUnmappedReason(reasonCode, reason);
 }

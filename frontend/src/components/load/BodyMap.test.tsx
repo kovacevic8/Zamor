@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { WEEKLY_LOAD_FIXTURE } from "@/lib/load/fixtures";
+import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
 import { MAPPED_REGION_IDS } from "@/lib/load/regions";
 import { BodyMap, MAP_REGION_IDS } from "./BodyMap";
 

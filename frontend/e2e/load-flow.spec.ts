@@ -51,7 +51,7 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   await expect(sheet.getByText("45 min rallying, felt good")).toHaveCount(2);
   await expect(sheet.getByText(/Session load = duration \(minutes\) x session RPE/)).toBeVisible();
   await expect(sheet.getByTestId("explain-formula")).toContainText("session_rpe");
-  await expect(sheet.getByTestId("explain-versions")).toHaveText(/Knowledge base version \d+\.\d+\.\d+ · Engine version 0\.2\.1/);
+  await expect(sheet.getByTestId("explain-versions")).toHaveText(/Knowledge base version \d+\.\d+\.\d+ · Engine version 0\.2\.2/);
   await expect(sheet.getByText("Session load uses the session's duration and RPE as you logged them.")).toBeVisible();
   await expect(sheet.getByText("Not matched: We couldn't match this to an activity we know.")).toBeVisible();
   await expectNoAlarmWording(page);
@@ -81,7 +81,13 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   await expect(page.getByRole("heading", { level: 1, name: "Week" })).toBeVisible();
   await expect(page.getByTestId("day-value").filter({ hasText: /^315$/ })).toHaveCount(1);
   await expect(page.getByText("Estimated weekly total")).toBeVisible();
-  await expect(page.getByTestId("load-stat-value").first()).toHaveText("315 AU");
+  const weeklyTotal = page.getByTestId("load-stat").first();
+  await expect(weeklyTotal.getByTestId("load-stat-value")).toHaveText("315 AU");
+  // The week's numbers carry a confidence and the least certain source among its sessions.
+  await expect(weeklyTotal).toContainText(/confidence/i);
+  await expect(weeklyTotal.getByText("Reported by you")).toBeVisible();
+  await expect(page.getByText("Estimated rolling daily average (7 days)")).toBeVisible();
+  await expect(page.getByText("Estimated rolling daily average (28 days)")).toBeVisible();
   await expect(page.getByText("1 of 7 days logged")).toBeVisible();
   await checkLoadScreen(page);
   expect(await seriousViolations(page)).toEqual([]);
@@ -93,7 +99,11 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   await expect(sessionsList.getByRole("link")).toHaveCount(1);
   await expect(sessionsList.getByRole("link")).toHaveAttribute("href", `/sessions/${sessionId}`);
   await expect(sessionsList).toContainText("315 AU estimated");
+  await expect(sessionsList).toContainText("Reported by you");
   await expect(sessionsList).toContainText("1 not matched");
+  await expect(
+    weekSheet.getByText("The confidence shown is for the knowledge-base matching of this week's activities. Session loads use the durations and RPEs you logged."),
+  ).toBeVisible();
   await expectNoAlarmWording(page);
   await weekSheet.getByRole("button", { name: "Done" }).click();
 
@@ -119,7 +129,8 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   await choice.click();
 
   // The item disappears, the estimates refresh and the map shows numbers.
-  await expect(page.getByRole("status")).toContainText('Matched "45 min rallying, felt good" to Tennis groundstroke rally.');
+  // The notice uses the knowledge-base name the athlete picked, not the id.
+  await expect(page.getByRole("status")).toContainText('Matched "45 min rallying, felt good" to Groundstroke rallying.');
   await expect(unmapped.getByText("Every activity this week was matched to the knowledge base.")).toBeVisible();
   await expect(page.getByTestId("region-label-quadriceps")).toHaveText(/^[1-9]\d*$/);
   const quads = page.getByRole("button", { name: /^Quadriceps: \d+ AU estimated, .*confidence$/ });
@@ -139,7 +150,7 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   const regionSheet = page.getByRole("dialog", { name: EXPLAIN });
   await expect(regionSheet).toBeVisible();
   await expect(regionSheet.getByText("Contributed", { exact: false })).toBeVisible();
-  await expect(regionSheet.getByTestId("explain-versions")).toContainText("Engine version 0.2.1");
+  await expect(regionSheet.getByTestId("explain-versions")).toContainText("Engine version 0.2.2");
   await expectNoAlarmWording(page);
   await regionSheet.getByRole("button", { name: "Done" }).click();
 

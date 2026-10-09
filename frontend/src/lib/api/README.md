@@ -8,9 +8,9 @@
   `patchActivity(id, position, patch)`, `patchSession(id, patch)` (session-level corrections:
   `session_rpe`, `duration_min`, `surface`, `notes`; absent = untouched, explicit null = cleared),
   `deleteSession(id)`, and the Phase 2 load calls `getWeeklyLoad(start)`, `getSessionLoad(id)`,
-  `recomputeLoad(force?)`, `listKbActivities()`. Screens import these, never `apiFetch`
-  directly; the load screens go through `src/lib/load/client.ts` (`apiLoadClient`), which wraps
-  them behind the `LoadClient` interface. `POST /load/preview` is deliberately not wrapped (a
+  `recomputeLoad(force?)`, `listKbActivities()`. Screens and the hooks in `src/lib/load/hooks.ts`
+  import these, never `apiFetch` directly; unit tests mock this module with
+  `src/test/fixtureEndpoints.ts`. `POST /load/preview` is deliberately not wrapped (a
   stateless tool for tests; the UI shows stored estimates only).
 - `types.ts` — named aliases into the generated schema (`ParsedSession`, `SessionDetail`,
   `SessionPatch`, `Sport`, and the load schemas `WeeklySummary`, `SessionLoadExplanation`,

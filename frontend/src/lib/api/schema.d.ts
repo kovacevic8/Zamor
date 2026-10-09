@@ -1252,6 +1252,8 @@ export interface components {
             session_rpe_load: number | null;
             /** Confidence */
             confidence: number | null;
+            /** @description The session estimate's source: the least certain source among its inputs, ordered reported < wearable < video < ai_estimated. */
+            source: components["schemas"]["Source"];
             /** Stale */
             stale: boolean;
             /**
@@ -1330,6 +1332,8 @@ export interface components {
             label: string;
             /** Confidence */
             confidence: number | null;
+            /** @description The least certain source among the week's sessions, ordered reported < wearable < video < ai_estimated; null for a week without sessions. */
+            source: components["schemas"]["Source"] | null;
         };
     };
     responses: never;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { UnmappedReason } from "@/lib/api/types";
 import {
   CONFIDENCE_NOT_AVAILABLE,
   NOT_AVAILABLE,
@@ -10,6 +11,7 @@ import {
   formatAu,
   formatAuNumber,
   formatDaysLogged,
+  formatFactor,
   formatPct,
   formatRatio,
   formatSessionCount,
@@ -48,17 +50,35 @@ describe("formatRatio and formatPct", () => {
   });
 });
 
+describe("formatFactor", () => {
+  it("shows engine factors to at most two decimals, without float noise", () => {
+    expect(formatFactor(8.450000000000001)).toBe("8.45");
+    expect(formatFactor(16.900000000000002)).toBe("16.9");
+    expect(formatFactor(1.3)).toBe("1.3");
+    expect(formatFactor(1)).toBe("1");
+    expect(formatFactor(0.75)).toBe("0.75");
+    expect(formatFactor(64.35)).toBe("64.35");
+    expect(formatFactor(1234.5678)).toBe("1,234.57");
+    expect(formatFactor(null)).toBe("–");
+    expect(formatFactor(Number.NaN)).toBe("–");
+  });
+});
+
 describe("describeChange", () => {
   it("uses relative wording rounded to the nearest 5%", () => {
     expect(describeChange(38.2)).toBe("about 40% above your previous week");
     expect(describeChange(-24)).toBe("about 25% below your previous week");
-    expect(describeChange(-18.4, "4-week average")).toBe("about 20% below your 4-week average");
+    expect(describeChange(-18.4, "average of the last 4 weeks")).toBe(
+      "about 20% below your average of the last 4 weeks",
+    );
     expect(describeChange(140)).toBe("about 140% above your previous week");
   });
 
   it("calls small changes 'about the same'", () => {
     expect(describeChange(3)).toBe("about the same as your previous week");
-    expect(describeChange(-4.9, "4-week average")).toBe("about the same as your 4-week average");
+    expect(describeChange(-4.9, "average of the last 4 weeks")).toBe(
+      "about the same as your average of the last 4 weeks",
+    );
     expect(describeChange(0)).toBe("about the same as your previous week");
   });
 
@@ -70,6 +90,9 @@ describe("describeChange", () => {
 
   it("has a sentence form", () => {
     expect(describeChangeSentence(38.2)).toBe("About 40% above your previous week.");
+    expect(describeChangeSentence(-18.4, "average of the last 4 weeks")).toBe(
+      "About 20% below your average of the last 4 weeks.",
+    );
     expect(describeChangeSentence(null)).toBeNull();
   });
 
@@ -117,19 +140,10 @@ describe("labels", () => {
     expect(describeUnmappedReason("missing_quantity", "anything")).toBe(
       "We need a duration, a count or sets and reps to estimate this.",
     );
-    // Older estimates only carry the engine's text.
-    expect(describeUnmappedReason("no confident knowledge-base match")).toBe(
-      "We couldn't match this to an activity we know.",
-    );
-    expect(describeUnmappedReason("unknown canonical_id 'x'")).toBe(
-      "The matched activity is not in the current knowledge base.",
-    );
-    expect(describeUnmappedReason("missing quantity for base unit 'minutes'")).toBe(
-      "We need a duration, a count or sets and reps to estimate this.",
-    );
-    // An unknown code shows the engine's text, then the code itself.
-    expect(describeUnmappedReason("new_code", "something new")).toBe("something new");
-    expect(describeUnmappedReason("something new")).toBe("something new");
+    // A code from a newer backend shows the engine's text, then the code itself.
+    const newCode = "new_code" as UnmappedReason;
+    expect(describeUnmappedReason(newCode, "something new")).toBe("something new");
+    expect(describeUnmappedReason(newCode)).toBe("new_code");
   });
 
   it("formats numbers for an explicit locale, else the pinned test locale", () => {
@@ -138,6 +152,7 @@ describe("labels", () => {
     expect(formatRatio(0.815, "de-DE")).toBe("0,8");
     expect(formatPct(72.5, "de-DE")).toBe("73%");
     expect(describeChange(38.2, "previous week", "de-DE")).toBe("about 40% above your previous week");
+    expect(formatFactor(1234.5678, "de-DE")).toBe("1.234,57");
     expect(formatAu(1365)).toBe("1,365 AU");
   });
 });

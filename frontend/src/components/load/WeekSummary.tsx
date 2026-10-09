@@ -12,12 +12,17 @@ type WeekSummaryProps = {
 
 export const NO_COMPARISON_MESSAGE = "Not enough history to compare with earlier weeks yet.";
 
-/** Weekly total, completeness, comparisons, monotony/strain, rolling averages and sport mix. */
+/**
+ * Weekly total, completeness, comparisons, monotony/strain, rolling averages and sport mix.
+ * Every number carries the week's confidence and its source (`week.source`, the least certain
+ * source among the week's sessions; docs/LOAD_MODEL.md section 6.3).
+ */
 export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
   const comparisons = [
     describeChangeSentence(week.change_vs_previous_week_pct, "previous week"),
-    describeChangeSentence(week.change_vs_4_week_average_pct, "4-week average"),
+    describeChangeSentence(week.change_vs_4_week_average_pct, "average of the last 4 weeks"),
   ].filter((line): line is string => line !== null);
+  const source = week.source ?? undefined;
 
   return (
     <div className="flex flex-col gap-4">
@@ -25,6 +30,7 @@ export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
         label="Weekly total"
         value={week.total_session_rpe_load}
         confidence={week.confidence}
+        source={source}
         size="lg"
         hint="All session loads this week, added up."
         onExplain={() => onExplain("total")}
@@ -57,6 +63,7 @@ export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
             value={week.monotony}
             format={formatRatio}
             confidence={week.confidence}
+            source={source}
             hint="How even the week was: a ratio of the average day to the day-to-day spread. Blank when every day was the same."
             onExplain={() => onExplain("monotony")}
           />
@@ -64,6 +71,7 @@ export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
             label="Strain"
             value={week.strain}
             confidence={week.confidence}
+            source={source}
             hint="Weekly total x monotony."
             onExplain={() => onExplain("strain")}
           />
@@ -76,17 +84,19 @@ export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
         </h2>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <LoadStat
-            label="Recent average"
+            label="Rolling daily average (7 days)"
             value={week.ewma_7}
             confidence={week.confidence}
+            source={source}
             hint="Per day, over about the last 7 days. Recent days count more."
             onExplain={() => onExplain("ewma_7")}
           />
           <LoadStat
-            label="4-week average"
+            label="Rolling daily average (28 days)"
             value={week.ewma_28}
             confidence={week.confidence}
-            hint="Per day, over about the last 4 weeks."
+            source={source}
+            hint="Per day, over about the last 28 days. Recent days count more."
             onExplain={() => onExplain("ewma_28")}
           />
         </div>

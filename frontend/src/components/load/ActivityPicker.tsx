@@ -1,21 +1,24 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { Button, ErrorMessage, Input, Spinner } from "@/components/ui";
 import { ACTIVITY_KIND_LABELS, SPORT_LABELS, labelFor } from "@/lib/labels";
 import { useKbActivities } from "@/lib/load/hooks";
-import type { KBActivityOut } from "@/lib/api/types";
+import type { KBActivityOut, Sport } from "@/lib/api/types";
 import { Sheet } from "./Sheet";
 
 type ActivityPickerProps = {
   open: boolean;
   /** What the athlete wrote, shown in the title so they know what they are matching. */
   nameRaw: string;
-  onPick: (canonicalId: string) => void;
+  /** The knowledge-base activity the athlete chose (id and display name). */
+  onPick: (choice: KBActivityOut) => void;
   onClose: () => void;
-  /** The athlete's main sport is listed first. */
-  preferredSport?: string;
 };
+
+/** Listed first when the athlete's profile is not available (tennis is the first supported sport). */
+export const DEFAULT_PREFERRED_SPORT: Sport = "tennis";
 
 export const PICKER_TITLE = "Help us understand this drill";
 
@@ -47,9 +50,13 @@ export function describeActivity(item: KBActivityOut): string {
   return [...parts, `by ${item.base_unit}`].join(" · ");
 }
 
-/** Searchable list of knowledge-base activities for an unmatched drill (AC2.6). */
-export function ActivityPicker({ open, nameRaw, onPick, onClose, preferredSport = "tennis" }: ActivityPickerProps) {
+/**
+ * Searchable list of knowledge-base activities for an unmatched drill (AC2.6). The athlete's
+ * primary sport (from `AthleteProvider`) is listed first.
+ */
+export function ActivityPicker({ open, nameRaw, onPick, onClose }: ActivityPickerProps) {
   const [query, setQuery] = useState("");
+  const preferredSport = useOptionalAthlete()?.primary_sport ?? DEFAULT_PREFERRED_SPORT;
   const { data, loading, error, reload } = useKbActivities();
   const items = useMemo(
     () => orderBySport(filterActivities(data?.items ?? [], query), preferredSport),
@@ -94,7 +101,7 @@ export function ActivityPicker({ open, nameRaw, onPick, onClose, preferredSport 
                 <li key={item.id}>
                   <button
                     type="button"
-                    onClick={() => onPick(item.id)}
+                    onClick={() => onPick(item)}
                     className="flex min-h-11 w-full flex-col items-start rounded-lg border border-border bg-surface px-3 py-2 text-left hover:bg-surface-muted"
                   >
                     <span className="text-sm font-medium">{item.name}</span>
