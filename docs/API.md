@@ -560,7 +560,10 @@ Rules that hold for every number these endpoints return:
   values is an injury-risk indicator**; no acute:chronic ratio is produced
   (docs/LOAD_MODEL.md section 2). The UI shows each one as "Estimated", with its unit and a
   confidence (AC2.4); the responses carry `unit: "AU"`, `label: "Estimated"` and a `confidence`
-  for that purpose.
+  for that purpose. Every stored estimate also carries a `source` (`LoadEstimate.source`: the
+  least certain source among the session's inputs, `reported < wearable < video <
+  ai_estimated`), so a per-session number is never shown without both its confidence and where
+  its inputs came from.
 - **The LLM never computes load.** Estimates are a pure function of the stored session, the
   knowledge base (`kb_version`) and the deterministic engine (`engine_version`): the same session
   and versions always give byte-identical JSON (AC2.1).
@@ -707,6 +710,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
       "label": "Estimated relative exposure"
     },
     "confidence": 0.6,
+    "source": "reported",
     "computed_at": "2026-10-09T08:00:00Z",
     "stale": false,
     "unit": "AU",
@@ -748,7 +752,9 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   duration or no RPE), `regional` (the engine's `RegionalLoadResult`, docs/LOAD_MODEL.md
   section 4: exposures per region x load type with per-activity contributions, `region_totals`,
   `unmapped`, `activity_factors`), `confidence` (value-weighted mean of the exposure
-  confidences; null when nothing was mapped), `computed_at`, `stale`.
+  confidences; null when nothing was mapped), `source` (the least certain source among the
+  session and its activities, ordered `reported < wearable < video < ai_estimated`;
+  docs/LOAD_MODEL.md section 6.3), `computed_at`, `stale`.
 - `activities[]`: one row per activity. A mapped activity carries its `factors` (the numbers
   section 4 used) and only **its own** `exposures` (value = its contribution); an unmapped one
   carries `unmapped_reason` and empty `exposures`. `name` is the knowledge-base display name

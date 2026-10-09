@@ -12,7 +12,7 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import String, create_engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -325,6 +325,7 @@ LOAD_ESTIMATE_COLUMNS = {
     "session_rpe_load",
     "regional",
     "confidence",
+    "source",
     "computed_at",
     "created_at",
     "updated_at",
@@ -338,20 +339,26 @@ def _insert_load_estimate(
     session_id: uuid.UUID,
     athlete_id: uuid.UUID,
     stamp: datetime,
+    source: str | None = "reported",
 ) -> None:
+    """Insert a row at head; `source=None` omits the column (the 0003 shape, or a NOT NULL
+    violation at 0004+)."""
+    source_column = "" if source is None else ", source"
+    source_value = "" if source is None else ", :source"
     with engine.begin() as conn:
         conn.execute(
             text(
                 "INSERT INTO load_estimates (id, session_id, athlete_id, kb_version, "
                 "engine_version, session_rpe_load, regional, confidence, computed_at, "
-                "created_at, updated_at) "
+                f"created_at, updated_at{source_column}) "
                 "VALUES (:id, :session_id, :athlete_id, '0.1.0', '0.2.0', 630, "
-                "CAST(:regional AS jsonb), 0.6, :t, :t, :t)"
+                f"CAST(:regional AS jsonb), 0.6, :t, :t, :t{source_value})"
             ),
             {
                 "id": estimate_id,
                 "session_id": session_id,
                 "athlete_id": athlete_id,
+                "source": source,
                 "regional": (
                     '{"kb_version": "0.1.0", "exposures": [], "region_totals": {}, '
                     '"unmapped": [], "activity_factors": [], "unit": "AU", '
@@ -378,7 +385,7 @@ def test_migration_0003_creates_load_estimates_and_is_reversible(postgres_url: s
         command.upgrade(cfg, "head")
         assert _tables(postgres_url) >= PHASE1_TABLES | PHASE2_TABLES
         columns = _columns(postgres_url, "load_estimates")
-        assert set(columns) == LOAD_ESTIMATE_COLUMNS
+        assert set(columns) == LOAD_ESTIMATE_COLUMNS  # head: 0003 + 0004's `source`
         assert columns["session_id"]["nullable"] is False
         assert columns["athlete_id"]["nullable"] is False
         assert columns["regional"]["nullable"] is False
@@ -496,6 +503,135 @@ def test_migration_0003_creates_load_estimates_and_is_reversible(postgres_url: s
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM sessions WHERE id = :id"), {"id": ids["session"]})
         assert estimate_ids() == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0004: load_estimates.source (CLAUDE.md rule 3: every estimate carries a source) -----------
+
+
+def _insert_phase2_fixture(engine: Any, ids: dict[str, uuid.UUID], stamp: datetime) -> None:
+    """A user, an athlete and two sessions (ids `session` and `session2`) with one activity."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (id, email, password_hash, is_active, token_version, "
+                "created_at, updated_at) "
+                "VALUES (:id, 'mig4@example.com', '$argon2id$stub', true, 0, :t, :t)"
+            ),
+            {"id": ids["user"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO athletes (id, user_id, display_name, date_of_birth, is_minor, "
+                "primary_sport, handedness, timezone, units, created_at, updated_at) "
+                "VALUES (:id, :user_id, 'Mig', '2000-01-01', false, 'tennis', NULL, 'UTC', "
+                "'metric', :t, :t)"
+            ),
+            {"id": ids["athlete"], "user_id": ids["user"], "t": stamp},
+        )
+        for key, day in (("session", "2026-10-05"), ("session2", "2026-10-06")):
+            conn.execute(
+                text(
+                    "INSERT INTO sessions (id, athlete_id, session_date, sport, duration_min, "
+                    "session_rpe, surface, notes, original_text, parse_run_id, "
+                    "overall_confidence, source, created_at, updated_at) "
+                    f"VALUES (:id, :athlete_id, '{day}', 'tennis', 90, 7, NULL, NULL, "
+                    "'90 min on clay', NULL, 0.8, 'reported', :t, :t)"
+                ),
+                {"id": ids[key], "athlete_id": ids["athlete"], "t": stamp},
+            )
+        conn.execute(
+            text(
+                "INSERT INTO activities (id, session_id, position, name_raw, canonical_id, "
+                "kind, duration_min, sets, reps, load_kg, count, count_unit, intensity, rpe, "
+                "side, confidence, source, assumptions, created_at, updated_at) "
+                "VALUES (:id, :session_id, 0, 'drills', 'tennis_side_to_side_drill', "
+                "'sport_drill', 60, NULL, NULL, NULL, NULL, NULL, 'high', NULL, NULL, 0.7, "
+                "'reported', CAST('[]' AS jsonb), :t, :t)"
+            ),
+            {"id": ids["activity"], "session_id": ids["session"], "t": stamp},
+        )
+
+
+def test_migration_0004_adds_not_null_source_with_backfill_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0003 -> 0004 adds `load_estimates.source` NOT NULL, backfills existing rows with
+    `reported` and leaves no server default behind; 0004 -> 0003 drops the column and keeps
+    the rows."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")  # clean slate even after a previously failed run
+    ids = {
+        name: uuid.uuid4()
+        for name in ("user", "athlete", "session", "session2", "activity", "estimate", "estimate2")
+    }
+    stamp = datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+
+    def sources() -> dict[uuid.UUID, str]:
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT id, source FROM load_estimates")).all()
+            return {row.id: row.source for row in rows}
+
+    def estimate_ids() -> set[uuid.UUID]:
+        with engine.connect() as conn:
+            return set(conn.execute(text("SELECT id FROM load_estimates")).scalars())
+
+    try:
+        command.upgrade(cfg, "0003")
+        assert "source" not in _columns(postgres_url, "load_estimates")
+        _insert_phase2_fixture(engine, ids, stamp)
+        # A Phase 2 row written before 0004: no source column at all.
+        _insert_load_estimate(
+            engine,
+            estimate_id=ids["estimate"],
+            session_id=ids["session"],
+            athlete_id=ids["athlete"],
+            stamp=stamp,
+            source=None,
+        )
+
+        command.upgrade(cfg, "head")
+        columns = _columns(postgres_url, "load_estimates")
+        assert columns["source"]["nullable"] is False
+        assert columns["source"]["default"] is None  # the backfill default was dropped again
+        assert isinstance(columns["source"]["type"], String)
+        assert columns["source"]["type"].length == 16
+        assert sources() == {ids["estimate"]: "reported"}  # backfilled
+        assert _schema_drift(postgres_url) == []  # 0004 matches the ORM models
+
+        # NOT NULL is enforced: a new row must say where its inputs came from ...
+        with pytest.raises(IntegrityError):
+            _insert_load_estimate(
+                engine,
+                estimate_id=ids["estimate2"],
+                session_id=ids["session2"],
+                athlete_id=ids["athlete"],
+                stamp=stamp,
+                source=None,
+            )
+        assert estimate_ids() == {ids["estimate"]}
+        # ... and any `Source` value is accepted.
+        _insert_load_estimate(
+            engine,
+            estimate_id=ids["estimate2"],
+            session_id=ids["session2"],
+            athlete_id=ids["athlete"],
+            stamp=stamp,
+            source="ai_estimated",
+        )
+        assert sources() == {ids["estimate"]: "reported", ids["estimate2"]: "ai_estimated"}
+
+        # Downgrade drops the column and keeps both rows; upgrading backfills them again.
+        command.downgrade(cfg, "0003")
+        assert "source" not in _columns(postgres_url, "load_estimates")
+        assert estimate_ids() == {ids["estimate"], ids["estimate2"]}
+        command.upgrade(cfg, "head")
+        assert sources() == {ids["estimate"]: "reported", ids["estimate2"]: "reported"}
+        assert _columns(postgres_url, "load_estimates")["source"]["default"] is None
+        assert _schema_drift(postgres_url) == []
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

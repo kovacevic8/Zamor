@@ -266,6 +266,9 @@ class LoadEstimateRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     regional: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     """Value-weighted mean of the exposure confidences; NULL when nothing was mapped."""
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    """Least certain `Source` among the session's inputs (reported < wearable < video <
+    ai_estimated); added by migration 0004."""
     computed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
 
     session: Mapped[TrainingSession] = relationship(back_populates="load_estimate")

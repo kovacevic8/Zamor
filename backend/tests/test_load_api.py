@@ -715,3 +715,81 @@ def test_openapi_documents_the_load_endpoints(client: TestClient) -> None:
     assert weekly_schema["unit"]["default"] == "AU"
     assert weekly_schema["label"]["default"] == "Estimated"
     assert {"kb_version", "engine_version", "confidence", "stale_estimates"} <= set(weekly_schema)
+
+
+def test_openapi_load_estimate_requires_confidence_and_source(client: TestClient) -> None:
+    """CLAUDE.md rule 3: every estimate carries confidence and a source; the contract says so."""
+    spec = client.get("/openapi.json").json()
+    estimate = spec["components"]["schemas"]["LoadEstimate"]
+    assert {"source", "confidence"} <= set(estimate["required"])
+    assert estimate["properties"]["source"]["$ref"].endswith("/Source")
+    assert "reported < wearable < video < ai_estimated" in estimate["properties"]["source"].get(
+        "description", ""
+    )
+    assert spec["components"]["schemas"]["Source"]["enum"] == [
+        "reported",
+        "wearable",
+        "video",
+        "ai_estimated",
+    ]
+
+
+# --- source: every estimate carries one (CLAUDE.md rule 3) -------------------------------------
+
+
+def test_reported_only_session_estimate_source_is_reported(
+    auth_client: TestClient, db_session: Session
+) -> None:
+    created = api_create_session(
+        auth_client,
+        duration_min=60,
+        session_rpe=5,
+        activities=[make_activity(), make_activity(name_raw="footwork", canonical_id=None)],
+    )
+    assert created["source"] == "reported"
+    assert {a["source"] for a in created["activities"]} == {"reported"}
+    assert row_for(db_session, created["id"]).source == "reported"
+    estimate = explain(auth_client, created["id"]).json()["estimate"]
+    assert estimate["source"] == "reported"
+    assert estimate["confidence"] is not None  # confidence and source, never one without the other
+
+
+def test_activity_source_patch_recomputes_the_estimate_source(
+    auth_client: TestClient, db_session: Session
+) -> None:
+    """One `ai_estimated` activity makes the whole estimate `ai_estimated`; correcting it back
+    to `reported` recomputes (the source is derived on every write, not sticky)."""
+    created = api_create_session(auth_client, activities=[make_activity(), make_activity()])
+    assert row_for(db_session, created["id"]).source == "reported"
+
+    res = api_patch_activity(auth_client, created["id"], 1, {"source": "ai_estimated"})
+    assert res.status_code == 200, res.text
+    assert [a["source"] for a in res.json()["activities"]] == ["reported", "ai_estimated"]
+    assert row_for(db_session, created["id"]).source == "ai_estimated"
+    assert explain(auth_client, created["id"]).json()["estimate"]["source"] == "ai_estimated"
+    assert count_rows(db_session) == 1
+
+    res = api_patch_activity(auth_client, created["id"], 1, {"source": "wearable"})
+    assert res.status_code == 200, res.text
+    assert row_for(db_session, created["id"]).source == "wearable"
+
+    res = api_patch_activity(auth_client, created["id"], 1, {"source": "reported"})
+    assert res.status_code == 200, res.text
+    assert row_for(db_session, created["id"]).source == "reported"
+    assert explain(auth_client, created["id"]).json()["estimate"]["source"] == "reported"
+
+
+def test_estimate_source_survives_lazy_computation_and_recompute(
+    auth_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_service, "on_session_changed", lambda db, session: None)
+    created = create_on(auth_client, MONDAY, duration_min=60, session_rpe=5)
+    assert api_patch_activity(auth_client, created["id"], 0, {"source": "video"}).status_code == 200
+    assert count_rows(db_session) == 0
+    monkeypatch.undo()
+
+    assert weekly(auth_client, MONDAY).status_code == 200  # lazy: computed on first read
+    assert row_for(db_session, created["id"]).source == "video"
+    assert recompute(auth_client, force=True).json()["recomputed"] == 1
+    assert row_for(db_session, created["id"]).source == "video"
+    assert explain(auth_client, created["id"]).json()["estimate"]["source"] == "video"

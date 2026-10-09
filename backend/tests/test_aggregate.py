@@ -16,13 +16,14 @@ from app.load_engine.aggregate import (
     change_pct,
     daily_series,
     daily_totals,
+    estimate_source,
     is_stale,
     session_estimate_confidence,
     weekly_summary,
 )
 from app.load_engine.regional import compute_regional_exposure
 from app.load_engine.rolling import ewma
-from app.schemas.common import Sport
+from app.schemas.common import Source, Sport
 from app.schemas.load import (
     Contribution,
     RegionalLoadResult,
@@ -632,3 +633,36 @@ def test_unmapped_only_session_has_no_confidence(kb: KnowledgeBase) -> None:
         )
     ]
     assert session_estimate_confidence(regional) is None
+
+
+# --- estimate source: the least certain input (reported < wearable < video < ai_estimated) ----
+
+REPORTED, WEARABLE, VIDEO, AI_ESTIMATED = (
+    Source.REPORTED,
+    Source.WEARABLE,
+    Source.VIDEO,
+    Source.AI_ESTIMATED,
+)
+
+
+@pytest.mark.parametrize(
+    ("activity_sources", "session_source", "expected"),
+    [
+        ([REPORTED, REPORTED], REPORTED, REPORTED),
+        ([REPORTED, AI_ESTIMATED, REPORTED], REPORTED, AI_ESTIMATED),
+        ([WEARABLE, VIDEO], REPORTED, VIDEO),
+        ([VIDEO, WEARABLE], REPORTED, VIDEO),  # order-independent
+        ([], REPORTED, REPORTED),  # no activities: the session's own source
+        ([], WEARABLE, WEARABLE),
+        ([REPORTED], AI_ESTIMATED, AI_ESTIMATED),  # the session itself can be the least certain
+        ([WEARABLE], VIDEO, VIDEO),
+    ],
+)
+def test_estimate_source_is_the_least_certain_input(
+    activity_sources: list[Source], session_source: Source, expected: Source
+) -> None:
+    assert estimate_source(activity_sources, session_source) is expected
+
+
+def test_estimate_source_accepts_plain_strings_as_the_orm_stores_them() -> None:
+    assert estimate_source([Source("reported"), Source("video")], Source("wearable")) is VIDEO

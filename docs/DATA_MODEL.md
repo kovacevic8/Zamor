@@ -56,8 +56,8 @@ are documented in `docs/API.md`.
   `corrections` list agree.
 - Migrations: `backend/alembic/versions/0001_phase1_tables.py`,
   `0002_session_level_corrections.py` (both reversible; 0002 backfills `corrections.session_id`
-  from the activity and, on downgrade, deletes the session-level rows 0001 cannot hold) and
-  `0003_load_estimates.py` (Phase 2, below); the ORM
+  from the activity and, on downgrade, deletes the session-level rows 0001 cannot hold),
+  `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -83,14 +83,16 @@ only. Scheduling it (daily is plenty) is a deployment concern: see the pre-launc
 ## Phase 2
 | Table | Key fields |
 |---|---|
-| `load_estimates` | session_id (unique, 1:1 with `sessions`), athlete_id, kb_version, engine_version, session_rpe_load?, regional (JSON: `RegionalLoadResult`), confidence?, computed_at |
+| `load_estimates` | session_id (unique, 1:1 with `sessions`), athlete_id, kb_version, engine_version, session_rpe_load?, regional (JSON: `RegionalLoadResult`), confidence?, source, computed_at |
 
 `load_estimates` holds one row per session: the deterministic engine's estimate of that session
 (docs/LOAD_MODEL.md; API shape `LoadEstimate` in `backend/app/schemas/load.py`, documented in
 docs/API.md "Load endpoints"). Every value is a relative estimate in AU; `confidence` is the
-value-weighted mean of the exposure confidences (null when nothing was mapped) and
-`session_rpe_load` is null when the session has no duration or no RPE. The row is a pure
-function of the session, the knowledge base and the engine, so:
+value-weighted mean of the exposure confidences (null when nothing was mapped), `source` is
+the least certain source among the session and its activities (`reported < wearable < video <
+ai_estimated`; docs/LOAD_MODEL.md section 6.3, so every estimate carries a confidence and a
+source) and `session_rpe_load` is null when the session has no duration or no RPE. The row is a
+pure function of the session, the knowledge base and the engine, so:
 - it is written after every session write (`POST /sessions`, both PATCHes) through
   `app.services.sessions.on_session_changed` -> `app.services.load.store_estimate`;
 - a session without a row (saved before Phase 2) gets one **lazily** on its first read
@@ -103,8 +105,10 @@ function of the session, the knowledge base and the engine, so:
   (deleting the session deletes its estimate; the ORM relationship
   `TrainingSession.load_estimate` cascades the same way). Indexes: `session_id` (unique),
   `athlete_id`. `regional` is JSON on SQLite / JSONB on Postgres.
-- migration `0003_load_estimates.py` (reversible: the downgrade drops the table, which is
-  derived data and is recomputed on the next read).
+- migrations `0003_load_estimates.py` (reversible: the downgrade drops the table, which is
+  derived data and is recomputed on the next read) and `0004_load_estimate_source.py` (adds
+  NOT NULL `source`, backfilling existing rows with `reported` through a server default that is
+  dropped once applied; the downgrade drops the column).
 
 The weekly aggregates (`GET /load/weekly`) are computed on read from these rows and the week's
 history; there is no daily/weekly cache table yet (Phase 2 decision in docs/PROGRESS.md).

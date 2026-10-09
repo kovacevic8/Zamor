@@ -11,7 +11,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.knowledge.models import MappingConfidence
-from app.schemas.common import ActivityKind, Intensity, Sport
+from app.schemas.common import ActivityKind, Intensity, Source, Sport
 
 # --- per-session regional exposure (Phase 0/1, extended with activity_factors in Phase 2) -----
 
@@ -209,6 +209,12 @@ class LoadEstimate(BaseModel):
     session_rpe_load: float | None = Field(ge=0.0)
     regional: RegionalLoadResult
     confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source = Field(
+        description=(
+            "The least certain source among the session's inputs, ordered "
+            "reported < wearable < video < ai_estimated."
+        )
+    )
     computed_at: dt.datetime
     stale: bool
     unit: str = "AU"

@@ -16,7 +16,7 @@ from uuid import UUID
 
 from app.knowledge.models import KnowledgeBase
 from app.load_engine.rolling import ewma, weekly_monotony, weekly_strain
-from app.schemas.common import Sport
+from app.schemas.common import Source, Sport
 from app.schemas.load import (
     Contributor,
     DailyLoad,
@@ -32,6 +32,14 @@ WEEK_DAYS = 7
 COMPARISON_WEEKS = 4
 EWMA_ACUTE_DAYS = 7
 EWMA_CHRONIC_DAYS = 28
+
+SOURCE_CERTAINTY_ORDER: tuple[Source, ...] = (
+    Source.REPORTED,
+    Source.WEARABLE,
+    Source.VIDEO,
+    Source.AI_ESTIMATED,
+)
+"""Sources from most to least certain; an estimate inherits the least certain of its inputs."""
 
 
 def change_pct(current: float, previous: float | None) -> float | None:
@@ -59,6 +67,13 @@ def session_estimate_confidence(regional: RegionalLoadResult) -> float | None:
     if not regional.exposures or total <= 0:
         return None
     return sum(e.value * e.confidence for e in regional.exposures) / total
+
+
+def estimate_source(activity_sources: Sequence[Source], session_source: Source) -> Source:
+    """The source of a session's estimate: the least certain among the session's own source and
+    its activities' sources, ordered reported < wearable < video < ai_estimated
+    (docs/LOAD_MODEL.md section 6.3). With no activities it is the session's source."""
+    return max([session_source, *activity_sources], key=SOURCE_CERTAINTY_ORDER.index)
 
 
 def _load_of(session: SessionLoadInput) -> float:

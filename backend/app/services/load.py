@@ -24,11 +24,16 @@ from app.api import errors
 from app.db.models import ACTIVITY_FIELD_ORDER, Athlete, LoadEstimateRow, TrainingSession
 from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
-from app.load_engine.aggregate import is_stale, session_estimate_confidence, weekly_summary
+from app.load_engine.aggregate import (
+    estimate_source,
+    is_stale,
+    session_estimate_confidence,
+    weekly_summary,
+)
 from app.load_engine.explain import FORMULA_TEXT, explain_activities
 from app.load_engine.regional import compute_regional_exposure
 from app.load_engine.session_rpe import session_rpe_load
-from app.schemas.common import Sport, Surface
+from app.schemas.common import Source, Sport, Surface
 from app.schemas.load import (
     KBActivitiesResponse,
     KBActivityOut,
@@ -82,8 +87,9 @@ def compute_estimate(
 
     `session_rpe_load` = `duration_min x session_rpe` (None when either is missing);
     `regional` = the engine's regional exposure; `confidence` = the value-weighted mean of the
-    exposure confidences. The result carries the current `kb_version` / `engine_version` and is
-    by definition not stale.
+    exposure confidences; `source` = the least certain source among the session and its
+    activities. The result carries the current `kb_version` / `engine_version` and is by
+    definition not stale.
     """
     parsed = to_parsed_session(session)
     regional = compute_regional_exposure(parsed, kb)
@@ -100,6 +106,9 @@ def compute_estimate(
         session_rpe_load=srpe,
         regional=regional,
         confidence=session_estimate_confidence(regional),
+        source=estimate_source(
+            [activity.source for activity in parsed.activities], Source(session.source)
+        ),
         computed_at=now if now is not None else utcnow(),
         stale=False,
     )
@@ -123,6 +132,7 @@ def _apply_estimate(
     row.session_rpe_load = estimate.session_rpe_load
     row.regional = estimate.regional.model_dump(mode="json")
     row.confidence = estimate.confidence
+    row.source = estimate.source.value
     row.computed_at = estimate.computed_at
     logger.info(
         "load estimate computed athlete_id=%s session_id=%s kb_version=%s engine_version=%s "
@@ -169,6 +179,7 @@ def row_to_estimate(row: LoadEstimateRow, session_date: date, kb: KnowledgeBase)
         session_rpe_load=row.session_rpe_load,
         regional=RegionalLoadResult.model_validate(row.regional),
         confidence=row.confidence,
+        source=Source(row.source),
         computed_at=row.computed_at,
         stale=is_stale(row.kb_version, row.engine_version, kb.version, ENGINE_VERSION),
     )

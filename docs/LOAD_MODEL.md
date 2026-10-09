@@ -72,9 +72,15 @@ factors; they are listed in `unmapped` with a reason. The explanation text shown
 the fixed string `exposure = base_units x intensity_multiplier x unit_scale x weight;
 session load = duration_min x session_rpe` (`load_engine/explain.py`).
 
-### 6.3 Per-session confidence
+### 6.3 Per-session confidence and source
 `confidence = sum(value x confidence) / sum(value)` over the session's exposures (value-weighted
 mean); null when nothing was mapped.
+- `source` (`estimate_source`): the least certain source among the session's inputs, i.e. the
+  maximum of the session's own `source` and every activity's `source` in the order
+  `reported < wearable < video < ai_estimated`; a session without activities inherits its own
+  source. Region exposures inside `regional` carry confidence only; their source is the
+  estimate's. Every stored estimate therefore has both a confidence and a source (CLAUDE.md
+  rule 3).
 
 ### 6.4 Week, daily totals, completeness
 A week is the 7 days `start .. start+6`. For each day: `session_rpe_load` = sum of the day's
