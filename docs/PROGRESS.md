@@ -7,7 +7,7 @@ The orchestrator updates this file at the end of every task and phase.
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
-| 2 — Load intelligence | 📝 planned, awaiting go | phase-2 | plan below |
+| 2 — Load intelligence | 🔨 in progress (go 2026-10-09) | phase-2 | plan below |
 | 3 — Memory & self-report | ⏳ not started | | |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
@@ -56,6 +56,12 @@ The orchestrator updates this file at the end of every task and phase.
   the rewrite is one shared bucket, so production requires a reverse proxy that sets the header.
   The dev/e2e recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only.
   `TRUSTED_PROXY_IPS` accepts a comma-separated string or a JSON list.
+- 2026-10-09 (Phase 2 go, product owner): `corrections` gains `session_id` (not null) and
+  `activity_id` becomes nullable so session-level corrections share the table (migration 0002
+  backfills); "help us understand this drill" is a KB picker backed by `GET /api/v1/kb/activities`
+  that PATCHes `canonical_id` as a correction and recomputes (no feedback table until Phase 3);
+  weekly aggregates are computed on read from stored per-session estimates (no cache table yet).
+  All "Decisions proposed for Phase 2" in the plan are confirmed as written.
 - 2026-09-28 (product owner, after Phase 1 review): gold-set policy cases are decided case by case
   after the live eval; any gold-set change must state its reason in this file. Per-IP login limiting
   is accepted as is for now (pre-launch checklist item). Parse-run retention: parse runs not linked
