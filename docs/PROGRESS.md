@@ -7,7 +7,7 @@ The orchestrator updates this file at the end of every task and phase.
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
-| 2 — Load intelligence | ⏳ not started | | |
+| 2 — Load intelligence | 📝 planned, awaiting go | phase-2 | plan below |
 | 3 — Memory & self-report | ⏳ not started | | |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
@@ -133,6 +133,84 @@ The orchestrator updates this file at the end of every task and phase.
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 2 — plan (2026-10-09)
+
+Branch `phase-2`. Goal (docs/ROADMAP.md): every saved session produces explainable load estimates;
+the athlete sees a weekly view with a body map and "why is this high?". Preflight: Phase 1 complete,
+`make check` green on `main` (689 backend, 94 frontend, 12 e2e). Docker Desktop must be running for
+`make test-db` (it was not at planning time).
+
+### Fixed interfaces (contracts written before code)
+- **Engine version:** `ENGINE_VERSION = "0.2.0"` in `backend/app/load_engine/` (load-engine-engineer).
+  Every stored estimate records `kb_version` and `engine_version`; a mismatch marks it `stale`.
+- **`RegionalLoadResult.activity_factors`** (new optional list, default empty, in
+  `backend/app/schemas/load.py`): per mapped activity the factors the engine used (`activity_index`,
+  `canonical_id`, `base_unit`, `base_units`, `intensity`, `intensity_defaulted`,
+  `intensity_multiplier`, `unit_scale`, `mapping_confidence`, `mapping_factor`, `scaled_units`,
+  `confidence`). This is what "How was this calculated?" renders. Backward compatible.
+- **`LoadEstimate`** (persisted, table `load_estimates`, one row per session): `session_id`,
+  `kb_version`, `engine_version`, `session_rpe_load?` (AU, `duration_min x session_rpe`, null when
+  either is missing), `regional` (JSON `RegionalLoadResult`), `confidence?` (value-weighted mean of
+  exposure confidences, null when nothing mapped), `computed_at`. Recomputed on session create,
+  activity PATCH and session PATCH; pure function of the session + KB + engine version.
+- **`GET /api/v1/load/weekly?start=YYYY-MM-DD`** -> `WeeklyLoadResponse`: `start`, `end` (start+6),
+  `days[7]` (`date`, `session_rpe_load`, `sessions`, `logged`), `total_session_rpe_load`,
+  `days_logged`, `completeness` (= days_logged / 7), `monotony?` (null when SD = 0), `strain?`,
+  `ewma_7?`, `ewma_28?` (at `end`, over the athlete's gap-free daily history, rest days = 0),
+  `change_vs_previous_week_pct?`, `change_vs_4_week_average_pct?` (descriptors only, never a
+  ratio labelled as risk), `sport_mix[]` (`sport`, `load`, `pct`), `regions[]` (`region_id`, `name`,
+  `total`, `confidence`, `by_load_type{}`, `top_contributors[]` with `canonical_id`, `name`, `value`,
+  `pct` summing to 100 +- 0.1), `unmapped[]` (`session_id`, `session_date`, `activity_position`,
+  `name_raw`, `reason`), `stale_estimates` (count), `kb_version`, `engine_version`, `unit: "AU"`,
+  `label: "Estimated"`, `confidence?`.
+- **`GET /api/v1/load/sessions/{id}`** -> `SessionLoadExplanation`: the `LoadEstimate` plus one row
+  per activity (`position`, `name_raw`, `canonical_id`, mapped `name`, the `activity_factors` entry
+  or the unmapped `reason`, the activity's `assumptions`, `exposures[]` it produced) and the
+  formula text from docs/LOAD_MODEL.md.
+- **`POST /api/v1/load/recompute`** -> `{recomputed, skipped, kb_version, engine_version}`:
+  recomputes the athlete's stale estimates (`?force=true` recomputes all).
+- **`GET /api/v1/kb/activities`** (auth) -> `{kb_version, items[]: id, name, sport, kind,
+  base_unit}` for the "help us understand this drill" picker.
+- **`PATCH /api/v1/sessions/{id}`** (`SessionPatch`: `session_rpe?`, `duration_min?`, `surface?`,
+  `notes?`, `model_fields_set` semantics) -> `SessionDetail`, one correction row per changed field,
+  then recompute. **Schema change:** `corrections` gains `session_id` (not null, FK cascade) and
+  `activity_id` becomes nullable; `CorrectionOut` gains `session_id`, `activity_id` /
+  `activity_position` become nullable. Migration 0002 backfills `session_id` from the activity.
+- **Retention:** `PARSE_RUN_RETENTION_DAYS=30`; `make scrub-parse-runs` (CLI
+  `python -m app.jobs.scrub_parse_runs`) scrubs `input_text`/`raw_output`/`errors` of parse runs
+  older than the window that are not referenced by any session (this covers abandoned drafts and
+  the superseded runs of clarification re-parses). Scheduling is a deployment concern
+  (pre-launch checklist).
+
+### Tasks
+| # | Task | Owner | Files in scope | ACs | Depends on | Parallel with |
+|---|---|---|---|---|---|---|
+| T1 | Pre-plan items: (a) retention job + setting + Makefile target + tests + DATA_MODEL retention text; (b) corrections schema change + migration 0002 + `SessionPatch` + `PATCH /sessions/{id}` + corrections rows + tests + API/DATA_MODEL docs | backend-engineer | `backend/app/services/{retention,sessions}.py`, `backend/app/jobs/`, `backend/app/db/models.py`, `backend/alembic/versions/0002_*.py`, `backend/app/schemas/session.py`, `backend/app/api/routes/sessions.py`, `backend/app/core/config.py`, `Makefile`, `backend/tests/test_retention.py`, `test_session_patch.py`, `test_migrations.py`, `docs/API.md`, `docs/DATA_MODEL.md` | pre-plan 1, 2 | — | T2, T4a |
+| T2 | Engine: `ENGINE_VERSION`, `activity_factors`, `load_engine/aggregate.py` (daily totals, weekly summary, completeness, monotony/strain via existing `rolling.py`, EWMA at week end, change vs previous week / 4-week average, sport mix, per-region totals + top contributors with percentages, stale detection helper), `schemas/load.py` additions, `docs/LOAD_MODEL.md` section 6 "Aggregation" | load-engine-engineer | `backend/app/load_engine/**`, `backend/app/schemas/load.py`, `backend/tests/test_aggregate.py`, `test_regional.py`, `docs/LOAD_MODEL.md` | AC2.1 (determinism), AC2.2, AC2.3 (math) | — | T1, T4a |
+| T3 | Persistence + API: `load_estimates` table + migration 0003, `services/load.py` (compute-and-store on create / activity PATCH / session PATCH, stale detection, recompute), `GET /load/weekly`, `GET /load/sessions/{id}`, `POST /load/recompute`, `GET /kb/activities`, tests (determinism, percentages sum, missing days, authz 401/404 per endpoint), `docs/API.md`, `docs/DATA_MODEL.md` | backend-engineer | `backend/app/services/load.py`, `backend/app/api/routes/{load,kb}.py`, `backend/app/db/models.py`, `backend/alembic/versions/0003_*.py`, `backend/tests/test_load_api.py`, `test_kb_api.py` | AC2.1, AC2.2, AC2.3, AC2.6 (API) | T1, T2 | T4a |
+| T4a | Frontend components against the fixed DTOs with fixtures: Week screen (`/week`), Body screen (`/body`) with an inline SVG body map (16 regions + "Whole body (systemic)" stat), each region labelled with its number; `LoadStat` ("Estimated", "AU", confidence), region breakdown with percentages, "How was this calculated?" panel, completeness indicator, unmapped list + picker UI, bottom nav Today / Week / Body / History; vitest + axe accessibility tests | frontend-engineer | `frontend/**` | AC2.4, AC2.5 (components) | plan | T1, T2, T3 |
+| T4b | Wire to the API (`gen:api`), session detail "Estimated load" card with explain panel, unmapped picker -> PATCH canonical_id -> recompute -> refresh, Playwright: AC2.4 tap-to-explain, AC2.5 labels, AC2.6 picker flow at 375px | frontend-engineer | `frontend/**` | AC2.4, AC2.5, AC2.6 | T3, T4a | T5a |
+| T5a | Backend edge cases: same input twice identical JSON, percentages sum under float noise, weeks with 0/1/7 days, SD = 0 monotony null, stale after KB/engine bump, recompute idempotent, retention boundary (29/30/31 days, linked runs untouched), session PATCH authz and corrections | test-engineer | `backend/tests/**` | AC2.1–AC2.3 | T3 | T4b |
+| T5b | Frontend unit-test gaps | test-engineer | `frontend/**/*.test.tsx` | AC2.4–AC2.6 | T4b | — |
+| T6 | code-reviewer (full `git diff main...HEAD`) + safety-reviewer (AC2.7: all Phase 2 copy, body map framing, explain panel, change-vs-average wording) in parallel; fix Must-fix items; repeat until APPROVE (max 3 rounds) | reviewers | read-only | all, AC2.7 | T5a, T5b | — |
+| T7 | Record AC evidence, decisions, limitations; final commit; do not merge until told | orchestrator | `docs/PROGRESS.md` | all | T6 | — |
+
+Optional (not required by Phase 2 ACs): `knowledge-curator` adds `conventional_deadlift` and
+`walking` (parser-engineer's suggestion from the gold set) with a KB minor-version bump.
+
+### Decisions proposed for Phase 2 (confirmed or amended on "go")
+- Aggregates are computed on read from stored per-session estimates (no daily/weekly cache
+  table yet); add a cache only if the weekly endpoint becomes slow.
+- Week = 7 days from `start`; the frontend defaults `start` to Monday of the current week in the
+  athlete's timezone. Missing days count as 0 load for monotony/strain (docs/LOAD_MODEL.md) and are
+  reported through `days_logged` / `completeness`.
+- "Help us understand this drill" = the KB picker: the athlete maps the unrecognised item to a
+  knowledge-base activity, which is stored as a correction and recomputes the estimate. No new
+  feedback table in Phase 2 (personal vocabulary arrives in Phase 3).
+- Body map: inline SVG, front and back silhouettes, 16 regions + a separate systemic stat; every
+  region shows its number and name; colour is a secondary cue only.
+- `ENGINE_VERSION` starts at `0.2.0`; `/api/v1/load/preview` stays unauthenticated and stateless.
 
 ## Phase 1 — plan (2026-09-28)
 
