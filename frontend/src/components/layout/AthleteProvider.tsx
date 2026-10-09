@@ -1,0 +1,53 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { isApiError } from "@/lib/api/client";
+import { me } from "@/lib/api/endpoints";
+import type { AthleteOut } from "@/lib/api/types";
+import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
+
+export type AthleteState =
+  | { status: "loading"; athlete: null }
+  | { status: "ready"; athlete: AthleteOut }
+  | { status: "error"; athlete: null; message: string };
+
+type AthleteContextValue = AthleteState & { refresh: () => void };
+
+const AthleteContext = createContext<AthleteContextValue | null>(null);
+
+/** Loads `GET /auth/me` once for the signed-in shell and shares the athlete profile. */
+export function AthleteProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AthleteState>({ status: "loading", athlete: null });
+  const [attempt, setAttempt] = useState(0);
+  const redirectIfUnauthorized = useUnauthorizedRedirect();
+
+  useEffect(() => {
+    let cancelled = false;
+    me()
+      .then((response) => {
+        if (!cancelled) setState({ status: "ready", athlete: response.athlete });
+      })
+      .catch((error: unknown) => {
+        if (cancelled || redirectIfUnauthorized(error)) return;
+        const message = isApiError(error) ? error.message : "Couldn't load your profile.";
+        setState({ status: "error", athlete: null, message });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt, redirectIfUnauthorized]);
+
+  const refresh = useCallback(() => setAttempt((n) => n + 1), []);
+
+  return (
+    <AthleteContext.Provider value={{ ...state, refresh }}>{children}</AthleteContext.Provider>
+  );
+}
+
+export function useAthlete(): AthleteContextValue {
+  const value = useContext(AthleteContext);
+  if (!value) {
+    throw new Error("useAthlete must be used inside <AthleteProvider>");
+  }
+  return value;
+}

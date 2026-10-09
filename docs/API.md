@@ -1,0 +1,479 @@
+# HTTP API (Phase 1)
+
+The contract between `backend/app/api` (backend-engineer) and `frontend/` (frontend-engineer).
+Request/response models live in `backend/app/schemas/auth.py` and `backend/app/schemas/session.py`;
+FastAPI publishes them at `/openapi.json`, which the frontend uses to generate its types.
+If this document and the code disagree, fix the code or update this document in the same change.
+
+- Base path: `/api/v1` (except `GET /health`). JSON in, JSON out, UTF-8.
+- Dates are ISO `YYYY-MM-DD`; timestamps are ISO 8601 in UTC (`2026-09-28T10:05:00Z`).
+- Ids are UUIDs (strings in JSON).
+- Enum values are the lowercase strings from `backend/app/schemas/common.py`.
+- No load numbers are returned by any Phase 1 endpoint (AC1.11). `activities[].load_kg` is the
+  weight the athlete reported lifting, not an estimate.
+
+## Authentication
+
+Cookie-based JWT. The browser never sees or stores the token.
+
+| Property | Value |
+|---|---|
+| Cookie name | `athleteos_access` (`Settings.cookie_name`) |
+| Attributes | `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=<JWT_EXPIRE_MINUTES * 60>`. `Secure` is dropped only when `COOKIE_SECURE=false` (plain-http local dev). |
+| Token | JWT, `HS256`, signed with `JWT_SECRET` |
+| Claims | `sub` = user id (UUID string), `tv` = `users.token_version` at issue time, `exp` = issue time + `JWT_EXPIRE_MINUTES` (default 7 days), `iat` |
+
+Every protected request:
+1. reads the cookie; missing, malformed, bad signature or expired -> `401 not_authenticated`;
+2. loads the user; unknown or `is_active = false` -> `401 not_authenticated`;
+3. compares `tv` with the stored `users.token_version`; mismatch -> `401 not_authenticated`.
+
+`token_version` is incremented by `POST /auth/change-password` and `POST /auth/logout-all`,
+which invalidates every previously issued token on every device.
+
+CSRF posture: same-origin only (the Next.js dev/prod server rewrites `/api/*` to the backend),
+`SameSite=Lax`, JSON request bodies, CORS allowlist from `CORS_ORIGINS`. Cross-site form posts
+cannot carry a JSON body, and cross-site `fetch` is rejected by CORS.
+
+Trusted proxies: the backend believes `X-Forwarded-For` only from peers listed in
+`TRUSTED_PROXY_IPS`, and then uses only its **rightmost** entry (the address the trusted proxy
+itself appended). Verified 2026-09-28 against Next.js 16.3: the rewrite does **not** append to
+`X-Forwarded-For`; it copies the incoming request headers through unchanged and adds only
+`x-forwarded-host`. Consequences:
+- With an appending reverse proxy (nginx, a load balancer, a hosting edge) in front of Next.js,
+  and Next.js not reachable by clients directly, list the peer the backend sees (the Next.js
+  server) in `TRUSTED_PROXY_IPS`: the rightmost entry is then the one that proxy appended.
+- Without such a proxy, do **not** list the Next.js address: a client-supplied header would pass
+  through unchanged and any caller could fill or evade another address's bucket. Leave
+  `TRUSTED_PROXY_IPS` empty; the backend then keys on the peer address, which behind the rewrite
+  is one shared bucket for everyone, so production requires the reverse proxy above. The backend
+  logs a warning at startup when `APP_ENV=production` and `TRUSTED_PROXY_IPS` is empty.
+- The Playwright/dev recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only:
+  there the header is spoofable and the per-email limit is the effective protection.
+Nothing else keys on the client address.
+
+## Errors
+
+Two shapes, and only two:
+
+1. **Business errors** (raised by services): `{"detail": {"code": "<code>", "message": "<text>"}}`.
+   The object inside `detail` is `ErrorDetail`. Clients switch on `code`, never on `message`.
+2. **Request validation errors**: FastAPI's default `422` with `detail` as a list of
+   `{loc, msg, type}` entries. Unchanged from Phase 0.
+
+| `code` | HTTP | When | `message` (user-facing, may be shown verbatim) |
+|---|---|---|---|
+| `not_authenticated` | 401 | No/invalid/expired cookie, inactive user, `tv` mismatch | "Please log in to continue." |
+| `invalid_credentials` | 401 | Unknown email **or** wrong password (identical response for both) | "Email or password is incorrect." |
+| `rate_limited` | 429 | More than `LOGIN_RATE_LIMIT_ATTEMPTS` failed logins for the same email **or** (when it is known) the same client IP within `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | "Too many login attempts. Please try again in a few minutes." |
+| `email_taken` | 409 | Signup with an email that already exists (compared lowercased) | "An account with this email already exists." |
+| `signup_under_13` | 403 | Age < 13 at signup | "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join." |
+| `not_found` | 404 | Resource does not exist **or belongs to another athlete** (never 403) | "Not found." |
+| `parser_unavailable` | 503 | `LLM_PROVIDER=anthropic` and no `ANTHROPIC_API_KEY`, or the provider call failed before producing any output | "The session parser is temporarily unavailable. Your text was not saved; please try again shortly." |
+| `parse_run_not_found` | 404 | `parse_run_id` on save is unknown or belongs to another athlete | "Not found." |
+| `invalid_activity` | 422 | The merged activity after a PATCH fails `ParsedActivity` validation | The Pydantic error summary, e.g. "sets and reps must be provided together" |
+| `wrong_password` | 400 | `current_password` on change-password does not match | "Current password is incorrect." |
+
+`429` responses include a `Retry-After` header (seconds).
+
+A `422` entry's `msg` may quote a fragment of the offending **non-secret** input (Pydantic's UUID
+and email parsing messages do, e.g. for a malformed `parse_run_id`). Submitted passwords are never
+echoed, in a response or a log (test-guarded); `input` and `ctx` are always stripped.
+
+## Models (quick reference)
+
+| Model | File | Used by |
+|---|---|---|
+| `SignupRequest`, `LoginRequest`, `ChangePasswordRequest` | `schemas/auth.py` | request bodies |
+| `UserOut`, `AthleteOut`, `AuthResponse`, `ErrorDetail` | `schemas/auth.py` | responses |
+| `ParseRequest`, `ParseResponse` | `schemas/session.py` | `POST /sessions/parse` |
+| `SessionCreateRequest` | `schemas/session.py` | `POST /sessions` |
+| `ActivityPatch` | `schemas/session.py` | `PATCH /sessions/{id}/activities/{position}` |
+| `ActivityOut`, `CorrectionOut`, `SessionSummary`, `SessionDetail`, `SessionListResponse` | `schemas/session.py` | responses |
+| `ParsedSession`, `ParsedActivity`, `ParseFailure` | `schemas/parsed_session.py` | embedded in the above; unchanged |
+
+`UserOut` never contains `password_hash` or `token_version` (test-guarded).
+
+## Auth endpoints
+
+### `POST /auth/signup` -> `201 AuthResponse` + cookie
+
+Body: `SignupRequest`.
+
+```json
+{
+  "email": "Ana.K@Example.com",
+  "password": "correct horse battery",
+  "display_name": "Ana",
+  "date_of_birth": "2010-04-12",
+  "primary_sport": "tennis",
+  "handedness": "right",
+  "timezone": "Europe/Zagreb",
+  "units": "metric"
+}
+```
+
+Rules:
+- `email` is lowercased before validation and storage; duplicates -> `409 email_taken`.
+- `password` 8..128 chars, hashed with argon2id. It is never returned, stored in plain text, or
+  written to any log (test-guarded).
+- `date_of_birth` is required. Age is computed against today's date **in the given `timezone`**.
+  Age < 13 -> `403 signup_under_13` and nothing is stored. 13..17 -> `is_minor = true`.
+  18+ -> `is_minor = false`. The 13th birthday itself counts as 13; the 18th as 18.
+- A `date_of_birth` in the future (UTC date) is a validation error (`422`), not `signup_under_13`.
+- `timezone` must be an IANA name (`zoneinfo.available_timezones()`), default `"UTC"`.
+- `handedness` may be null (unknown). `units` only affects display; stored values are metric.
+- On success the response sets the auth cookie; the client is logged in immediately.
+
+Response (`AuthResponse`):
+
+```json
+{
+  "user": {"id": "6f1c2b4e-0d3a-4b7f-9c1e-2a5d8f0b3c71", "email": "ana.k@example.com", "created_at": "2026-09-28T10:00:00Z"},
+  "athlete": {
+    "id": "9a2b7c1d-5e4f-4a3b-8c2d-1e0f9a8b7c65",
+    "display_name": "Ana",
+    "date_of_birth": "2010-04-12",
+    "is_minor": true,
+    "primary_sport": "tennis",
+    "handedness": "right",
+    "timezone": "Europe/Zagreb",
+    "units": "metric"
+  }
+}
+```
+
+### `POST /auth/login` -> `200 AuthResponse` + cookie
+
+Body: `LoginRequest` (`{"email": "...", "password": "..."}`; email lowercased).
+- Unknown email and wrong password both return `401 invalid_credentials` with the same message and
+  comparable timing (hash verification runs even for unknown emails).
+- After `LOGIN_RATE_LIMIT_ATTEMPTS` (default 10) failures within `LOGIN_RATE_LIMIT_WINDOW_SECONDS`
+  (default 900) for the same email **or** the same client IP -> `429 rate_limited` until the
+  window passes. A successful login clears the counter for that email. The Phase 1 limiter is
+  in-memory (per process).
+- The client IP is the peer address of the connection, unless that peer is listed in
+  `TRUSTED_PROXY_IPS` (see "Trusted proxies" above for when that is safe): then it is the **rightmost**
+  entry of `X-Forwarded-For`, the one that proxy appended. Entries to its left are
+  client-controlled and ignored, and the header from any other peer is ignored entirely. A
+  trusted proxy that sends no header, or whose rightmost entry is not a valid IP address
+  (e.g. `host:port` or garbage), leaves the IP unknown; then only the per-email bucket applies
+  (there is deliberately no shared "unknown" bucket, which any caller could fill to lock everyone
+  out). Addresses are compared and keyed in canonical form, with IPv4-mapped IPv6
+  (`::ffff:a.b.c.d`) collapsed to IPv4. `TRUSTED_PROXY_IPS` accepts a comma-separated string or
+  a JSON list; other JSON values are rejected at startup.
+
+### `POST /auth/logout` -> `204`
+Clears only the cookie (`Max-Age=0`) on this device. The token itself is not revoked: a captured
+token stays valid until its `exp`. Use `POST /auth/logout-all` to invalidate every issued token.
+Idempotent; returns 204 even without a valid cookie.
+
+### `POST /auth/logout-all` -> `204`
+Requires auth. Increments `users.token_version` (every token issued so far becomes invalid,
+on every device) and clears the cookie.
+
+### `POST /auth/change-password` -> `200 AuthResponse` + fresh cookie
+Requires auth. Body: `ChangePasswordRequest` (`{"current_password": "...", "new_password": "..."}`,
+new password 8..128). Wrong current password -> `400 wrong_password`. On success: new hash stored,
+`token_version` incremented, a fresh cookie issued so the current device stays logged in.
+
+### `GET /auth/me` -> `200 AuthResponse`
+Requires auth. Returns the current user and athlete profile.
+
+## Session endpoints
+
+All require auth (`401 not_authenticated` otherwise) and operate strictly on the calling
+athlete's rows. A session or parse run owned by someone else is indistinguishable from one that
+does not exist: `404`, never `403`.
+
+### `POST /sessions/parse` -> `200 ParseResponse`
+
+Turns free text into a draft. **Saves nothing except a `parse_runs` row.**
+
+Body: `ParseRequest`:
+
+```json
+{"text": "90 min on clay, mostly side to side drills, then 3x8 squats at 60kg", "session_date": null}
+```
+
+- `text` 1..4000 chars, whitespace-stripped.
+- The LLM is called through `app.parser.service.parse_session(text, athlete_context, client, kb)`
+  with `AthleteContext(primary_sport, handedness, today, timezone, vocabulary=[])` built from the
+  athlete row. The client is chosen by `LLM_PROVIDER`: `anthropic` (needs `ANTHROPIC_API_KEY`)
+  or `stub` (deterministic, no network; used for local dev and Playwright).
+- `LLM_PROVIDER=anthropic` without a key, or a provider failure before any output ->
+  `503 parser_unavailable`; no `parse_runs` row is written in that case.
+- Every completed parse (success **or** failure) writes one `parse_runs` row with `input_text`,
+  `model`, `prompt_version`, `kb_version`, `raw_output` (last attempt), `status`, `errors`,
+  `latency_ms` (total), `attempts`.
+- `draft.session_date` is filled in this order: `request.session_date`, else the parser's value,
+  else today in the athlete's timezone. It is never null in a successful response.
+- `draft.clarification` (at most one question with 2..4 options) is for the review screen; it is
+  never stored.
+
+Response (`ParseResponse`). Exactly one of `draft` / `failure` is set, matching `status`:
+
+```json
+{
+  "parse_run_id": "3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19",
+  "status": "success",
+  "draft": {
+    "sport": "tennis",
+    "session_date": "2026-09-28",
+    "duration_min": 90,
+    "session_rpe": null,
+    "surface": "clay",
+    "activities": [
+      {
+        "name_raw": "side to side drills",
+        "canonical_id": "tennis_side_to_side_drill",
+        "kind": "sport_drill",
+        "duration_min": 60,
+        "sets": null, "reps": null, "load_kg": null, "count": null, "count_unit": null,
+        "intensity": "high",
+        "rpe": null,
+        "side": null,
+        "confidence": 0.7,
+        "source": "reported",
+        "assumptions": ["Assumed the drills filled most of the 90 minutes."]
+      },
+      {
+        "name_raw": "squats",
+        "canonical_id": "back_squat",
+        "kind": "strength",
+        "duration_min": null,
+        "sets": 3, "reps": 8, "load_kg": 60, "count": null, "count_unit": null,
+        "intensity": null, "rpe": null, "side": null,
+        "confidence": 0.9,
+        "source": "reported",
+        "assumptions": []
+      }
+    ],
+    "clarification": {
+      "question": "How long were the side-to-side drills?",
+      "options": ["About 30 min", "About 60 min", "The whole session"],
+      "activity_index": 0,
+      "reason": "Duration changes the estimate for this item substantially."
+    },
+    "overall_confidence": 0.75,
+    "notes": null
+  },
+  "failure": null,
+  "attempts": 1,
+  "prompt_version": "1.0.0",
+  "kb_version": "0.1.0"
+}
+```
+
+Failure example (`status: "failure"`, `attempts: 2`):
+
+```json
+{
+  "parse_run_id": "3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19",
+  "status": "failure",
+  "draft": null,
+  "failure": {"raw_text": "{\"sport\": \"tennis\", \"activities\": []", "errors": ["activities: List should have at least 1 item"]},
+  "attempts": 2,
+  "prompt_version": "1.0.0",
+  "kb_version": "0.1.0"
+}
+```
+
+`failure.raw_text` is the model's last raw output rendered as a string, for the "we couldn't
+structure that" state. Like every AI text shown to an athlete it goes through
+`app/safety/language.py`: if it trips a rule, the response carries `SAFE_FALLBACK` in its place,
+while `parse_runs.raw_output` keeps the full output for parser review and `failure.errors` is
+unchanged.
+
+The frontend shows a "we couldn't structure that" state and keeps the athlete's text in the box;
+it never blocks the athlete from editing and retrying.
+
+### `POST /sessions` -> `201 SessionDetail`
+
+Saves a confirmed (possibly edited) draft. Body: `SessionCreateRequest`:
+
+```json
+{
+  "session": {
+    "sport": "tennis",
+    "session_date": "2026-09-28",
+    "duration_min": 90,
+    "session_rpe": 7,
+    "surface": "clay",
+    "activities": [
+      {
+        "name_raw": "side to side drills",
+        "canonical_id": "tennis_side_to_side_drill",
+        "kind": "sport_drill",
+        "duration_min": 60,
+        "intensity": "high",
+        "confidence": 0.7,
+        "source": "reported",
+        "assumptions": ["Assumed the drills filled most of the 90 minutes."]
+      },
+      {
+        "name_raw": "squats",
+        "canonical_id": "back_squat",
+        "kind": "strength",
+        "sets": 3,
+        "reps": 8,
+        "load_kg": 60,
+        "confidence": 0.9,
+        "source": "reported",
+        "assumptions": []
+      }
+    ],
+    "clarification": null,
+    "overall_confidence": 0.75,
+    "notes": null
+  },
+  "original_text": "90 min on clay, mostly side to side drills, then 3x8 squats at 60kg",
+  "parse_run_id": "3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19"
+}
+```
+
+(`ParsedSession` fields not sent take their defaults, e.g. `sets: null`, `side: null`.)
+
+- `session` is a full `ParsedSession` (the frontend sends the edited draft; server re-validates).
+- `original_text` 1..4000, stored on the session verbatim (stripped).
+- `parse_run_id` is optional (manual entry without parsing is allowed). If given, it must belong
+  to the calling athlete, else `404 parse_run_not_found`.
+- `session.session_date` null -> today in the athlete's timezone.
+- `session.clarification` is ignored (not stored).
+- `sessions.source` is `"reported"` for every Phase 1 session; each activity keeps its own `source`.
+- Activities are stored in list order; `position` = list index (0-based).
+
+### `GET /sessions?limit=20&offset=0` -> `200 SessionListResponse`
+
+Own sessions only, ordered by `session_date` desc, then `created_at` desc.
+`limit` 1..100 (default 20), `offset` >= 0 (default 0); out-of-range values -> FastAPI `422`.
+
+```json
+{
+  "items": [
+    {
+      "id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
+      "session_date": "2026-09-28",
+      "sport": "tennis",
+      "duration_min": 90,
+      "session_rpe": null,
+      "surface": "clay",
+      "activity_count": 2,
+      "overall_confidence": 0.75,
+      "source": "reported",
+      "created_at": "2026-09-28T10:03:00Z"
+    }
+  ],
+  "total": 1,
+  "limit": 20,
+  "offset": 0
+}
+```
+
+### `GET /sessions/{id}` -> `200 SessionDetail`
+
+`SessionDetail` = `SessionSummary` + `notes`, `original_text`, `parse_run_id`, `activities`
+(`ActivityOut[]`, ordered by `position`), `corrections` (`CorrectionOut[]`, oldest first, newest
+last; rows written by one PATCH share a `created_at` and are ordered by the field's position in
+`ParsedActivity`, e.g. `sets`, `reps`, `load_kg`), `updated_at`. Another athlete's id, or an
+unknown id -> `404 not_found`.
+
+```json
+{
+  "id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
+  "session_date": "2026-09-28",
+  "sport": "tennis",
+  "duration_min": 90,
+  "session_rpe": null,
+  "surface": "clay",
+  "activity_count": 2,
+  "overall_confidence": 0.75,
+  "source": "reported",
+  "created_at": "2026-09-28T10:03:00Z",
+  "updated_at": "2026-09-28T10:05:00Z",
+  "notes": null,
+  "original_text": "90 min on clay, mostly side to side drills, then 3x8 squats at 60kg",
+  "parse_run_id": "3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19",
+  "activities": [
+    {
+      "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "position": 0,
+      "name_raw": "side to side drills",
+      "canonical_id": "tennis_side_to_side_drill",
+      "kind": "sport_drill",
+      "duration_min": 60,
+      "sets": null, "reps": null, "load_kg": null, "count": null, "count_unit": null,
+      "intensity": "high",
+      "rpe": 7.5,
+      "side": null,
+      "confidence": 0.7,
+      "source": "reported",
+      "assumptions": ["Assumed the drills filled most of the 90 minutes."]
+    }
+  ],
+  "corrections": [
+    {
+      "id": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+      "activity_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "activity_position": 0,
+      "field": "rpe",
+      "before": null,
+      "after": 7.5,
+      "created_at": "2026-09-28T10:05:00Z"
+    }
+  ]
+}
+```
+
+### `PATCH /sessions/{id}/activities/{position}` -> `200 SessionDetail`
+
+Corrects one activity. Body: `ActivityPatch`: any subset of the `ParsedActivity` fields
+(`name_raw, canonical_id, kind, duration_min, sets, reps, load_kg, count, count_unit, intensity,
+rpe, side, confidence, source, assumptions`), at least one; unknown keys -> `422`.
+
+```json
+{"rpe": 7.5, "duration_min": 45}
+```
+
+Semantics:
+- Only keys present in the body are applied (`model_fields_set`). An absent key leaves the stored
+  value untouched; an explicit `null` clears it (e.g. `{"sets": null, "reps": null}`).
+- The merged activity is re-validated through `ParsedActivity` (sets/reps together,
+  count/count_unit together, `load_kg` needs sets/reps, strength needs sets+reps or a duration).
+  Failure -> `422 invalid_activity` with the validation message; nothing is stored.
+- For every applied field whose value differs from the stored value, one `corrections` row is
+  inserted (`field`, `before`, `after` as JSON values; `null` is a valid before/after), in
+  `ParsedActivity` field order and all with the same `created_at`.
+  Sending the same value as stored writes no row.
+- `activity_count` is unchanged; `sessions.updated_at` is bumped.
+- `position` out of range, or session not owned -> `404 not_found`.
+- Corrections are append-only: there is no endpoint to edit or delete a correction.
+
+### `DELETE /sessions/{id}` -> `204`
+
+Hard-deletes the session, its activities and corrections. The linked `parse_runs` row (if any)
+is **scrubbed**, not deleted: `input_text`, `raw_output`, `errors` -> null, `scrubbed_at` set;
+`model`, `prompt_version`, `kb_version`, `status`, `latency_ms`, `attempts` are kept for
+parser-quality metrics. Test proves the athlete's text is gone. Unknown or not-owned -> `404`.
+
+## Unauthenticated endpoints (unchanged from Phase 0)
+
+- `GET /health` -> `{"status": "ok", "kb_version": "0.1.0"}`
+- `POST /api/v1/load/preview` (`ParsedSession` -> `SessionLoadPreview`): stateless load preview
+  used by tests and tooling. Not called by the Phase 1 UI (AC1.11).
+
+## Minors
+
+`athletes.is_minor` is computed once at signup from `date_of_birth` and stored. In Phase 1 there is
+no sharing surface at all: every session/activity/correction row is visible only to the athlete
+who owns it, whether or not they are a minor. Guardian controls arrive in Phase 5; until then no
+feature may expose a minor's data to any other user.
+
+## Logging
+
+Application logs contain ids (user id, athlete id, session id, parse_run id), status codes,
+latencies and error codes only. They never contain athlete text, `original_text`, `raw_output`,
+emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
+include request bodies in their messages. SQLAlchemy engines are created with
+`hide_parameters=True`, so a failing statement's exception (which the ASGI server logs with its
+traceback) names the SQL but never its bound values (test-guarded).

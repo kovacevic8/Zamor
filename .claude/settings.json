@@ -18,8 +18,6 @@
       "Bash(git checkout -b *)",
       "Bash(git branch *)",
       "Bash(ls *)",
-      "Bash(cat *)",
-      "Bash(grep *)",
       "Bash(docker compose *)"
     ],
     "deny": [
@@ -29,7 +27,12 @@
       "Bash(git push *)",
       "Bash(git push)",
       "Bash(git reset --hard *)",
-      "Bash(rm -rf *)"
+      "Bash(rm -rf *)",
+      "Bash(cat .env*)",
+      "Bash(grep * .env*)",
+      "Bash(less .env*)",
+      "Bash(head .env*)",
+      "Bash(tail .env*)"
     ]
   },
   "hooks": {

@@ -1,0 +1,98 @@
+"""Session endpoints (docs/API.md).
+
+Every handler depends on `CurrentAthlete` first, so an unauthenticated call is a 401 before any
+other dependency (including the LLM client) or service runs; the services filter every query by
+that athlete.
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response
+
+from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep, LLMClientDep, SettingsDep
+from app.api.errors import error_responses
+from app.schemas.session import (
+    ActivityPatch,
+    ParseRequest,
+    ParseResponse,
+    SessionCreateRequest,
+    SessionDetail,
+    SessionListResponse,
+)
+from app.services import parse as parse_service
+from app.services import sessions as session_service
+
+router = APIRouter(prefix="/api/v1/sessions", tags=["sessions"])
+
+
+@router.post("/parse", response_model=ParseResponse, responses=error_responses(401, 503))
+def parse_session_text(
+    payload: ParseRequest,
+    athlete: CurrentAthlete,
+    db: DbDep,
+    client: LLMClientDep,
+    kb: KnowledgeBaseDep,
+    settings: SettingsDep,
+) -> ParseResponse:
+    """Turn free text into a draft. Saves nothing except a `parse_runs` row."""
+    return parse_service.parse_text(db, athlete, payload, client, kb, settings)
+
+
+@router.post(
+    "",
+    status_code=201,
+    response_model=SessionDetail,
+    responses=error_responses(401, 404),
+)
+def create_session(
+    payload: SessionCreateRequest, athlete: CurrentAthlete, db: DbDep
+) -> SessionDetail:
+    """Save a confirmed (possibly edited) draft with the athlete's original text."""
+    session = session_service.create_session(db, athlete, payload)
+    return session_service.to_detail(session)
+
+
+@router.get("", response_model=SessionListResponse, responses=error_responses(401))
+def list_sessions(
+    athlete: CurrentAthlete,
+    db: DbDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> SessionListResponse:
+    """Own sessions, newest `session_date` first."""
+    return session_service.list_sessions(db, athlete, limit=limit, offset=offset)
+
+
+@router.get("/{session_id}", response_model=SessionDetail, responses=error_responses(401, 404))
+def get_session(session_id: uuid.UUID, athlete: CurrentAthlete, db: DbDep) -> SessionDetail:
+    session = session_service.get_session(db, athlete, session_id)
+    return session_service.to_detail(session)
+
+
+@router.patch(
+    "/{session_id}/activities/{position}",
+    response_model=SessionDetail,
+    responses=error_responses(401, 404, 422),
+)
+def patch_activity(
+    session_id: uuid.UUID,
+    position: int,
+    patch: ActivityPatch,
+    athlete: CurrentAthlete,
+    db: DbDep,
+) -> SessionDetail:
+    """Correct one activity; every changed field is recorded as a `corrections` row."""
+    session = session_service.patch_activity(db, athlete, session_id, position, patch)
+    return session_service.to_detail(session)
+
+
+@router.delete(
+    "/{session_id}",
+    status_code=204,
+    response_class=Response,
+    responses=error_responses(401, 404),
+)
+def delete_session(session_id: uuid.UUID, athlete: CurrentAthlete, db: DbDep) -> None:
+    """Hard-delete the session and its activities/corrections; scrub the linked parse run."""
+    session_service.delete_session(db, athlete, session_id)

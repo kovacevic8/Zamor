@@ -1,8 +1,35 @@
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import health, load
+from app.api.errors import request_validation_error_handler
+from app.api.routes import auth, health, load, sessions
 from app.core.config import get_settings
+from app.core.rate_limit import SlidingWindowRateLimiter
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    if settings.app_env == "production" and not settings.trusted_proxy_ips:
+        # Every request then arrives from the reverse proxy's address (docs/API.md "Trusted
+        # proxies"); the per-IP login limit degrades to one bucket shared by all clients.
+        logger.warning(
+            "login IP rate limit keys on the peer address; behind a reverse proxy this is one "
+            "shared bucket. Set TRUSTED_PROXY_IPS."
+        )
+    if settings.db_auto_create:
+        # Local SQLite dev / e2e only; production schemas come from Alembic migrations.
+        from app.db.session import create_all, get_engine
+
+        create_all(get_engine())
+    yield
 
 
 def create_app() -> FastAPI:
@@ -11,7 +38,10 @@ def create_app() -> FastAPI:
         title="AthleteOS API",
         version="0.1.0",
         description="Load values are relative estimates (AU), not medical measurements.",
+        lifespan=lifespan,
     )
+    # 422 entries are `{loc, msg, type}` only: never echo submitted passwords or athlete text.
+    app.add_exception_handler(RequestValidationError, request_validation_error_handler)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -19,8 +49,14 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.state.login_rate_limiter = SlidingWindowRateLimiter(
+        max_attempts=settings.login_rate_limit_attempts,
+        window_seconds=settings.login_rate_limit_window_seconds,
+    )
     app.include_router(health.router)
     app.include_router(load.router)
+    app.include_router(auth.router)
+    app.include_router(sessions.router)
     return app
 
 

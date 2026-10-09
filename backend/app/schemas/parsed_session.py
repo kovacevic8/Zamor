@@ -10,11 +10,19 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from app.schemas.common import ActivityKind, Intensity, Side, Source, Sport, Surface
 
+# Field constraints, defined once and shared by `ParsedActivity` and the API's `ActivityPatch`
+# (`app.schemas.session`) so the two can never drift (test-guarded).
 CanonicalId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+$", max_length=80)]
 ShortText = Annotated[str, StringConstraints(min_length=1, max_length=300, strip_whitespace=True)]
 Confidence = Annotated[float, Field(ge=0.0, le=1.0)]
 Rpe = Annotated[float, Field(ge=0.0, le=10.0)]
 DurationMin = Annotated[float, Field(gt=0.0, le=600.0)]
+Sets = Annotated[int, Field(ge=1, le=50)]
+Reps = Annotated[int, Field(ge=1, le=200)]
+LoadKg = Annotated[float, Field(ge=0.0, le=600.0)]
+Count = Annotated[int, Field(ge=1, le=5000)]
+CountUnit = Annotated[str, StringConstraints(min_length=1, max_length=40)]
+Assumptions = Annotated[list[ShortText], Field(max_length=10)]
 
 
 class ParsedActivity(BaseModel):
@@ -29,21 +37,19 @@ class ParsedActivity(BaseModel):
     )
     kind: ActivityKind
     duration_min: DurationMin | None = None
-    sets: Annotated[int, Field(ge=1, le=50)] | None = None
-    reps: Annotated[int, Field(ge=1, le=200)] | None = Field(
-        default=None, description="Reps per set."
-    )
-    load_kg: Annotated[float, Field(ge=0.0, le=600.0)] | None = None
-    count: Annotated[int, Field(ge=1, le=5000)] | None = Field(
+    sets: Sets | None = None
+    reps: Reps | None = Field(default=None, description="Reps per set.")
+    load_kg: LoadKg | None = None
+    count: Count | None = Field(
         default=None, description="Discrete sport actions, e.g. number of serves."
     )
-    count_unit: Annotated[str, StringConstraints(min_length=1, max_length=40)] | None = None
+    count_unit: CountUnit | None = None
     intensity: Intensity | None = None
     rpe: Rpe | None = None
     side: Side | None = None
     confidence: Confidence = Field(description="Parser confidence in this interpretation.")
     source: Source = Source.REPORTED
-    assumptions: list[ShortText] = Field(default_factory=list, max_length=10)
+    assumptions: Assumptions = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:

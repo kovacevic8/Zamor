@@ -49,4 +49,4 @@ e2e:
 	cd frontend && npm run test:e2e
 
 test-db:
-	@echo "Added in Phase 1 (ADR 0002): runs pytest -m postgres against docker compose Postgres"
+	$(BACKEND) DATABASE_URL=postgresql+psycopg://athleteos:athleteos@localhost:5432/athleteos uv run pytest -m postgres

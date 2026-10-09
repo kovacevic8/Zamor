@@ -1,0 +1,212 @@
+"""Every string a user can see must pass `app.safety.language.find_violations`
+(docs/SAFETY_AND_LANGUAGE.md, CLAUDE.md rule 2): API error copy, `invalid_activity` messages,
+gold-case notes/assumptions/clarifications, the stub parser's copy, the parser's fixed notes,
+the safe fallback and the OpenAPI descriptions the frontend generates types from.
+
+LLM-facing text (system prompt, tool description) is deliberately not checked here: it names
+the forbidden concepts in order to forbid them.
+"""
+
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api import errors
+from app.api.errors import ApiError
+from app.parser.client import StubLLMClient
+from app.parser.prompt import IGNORED_INSTRUCTIONS_NOTE, build_user_message
+from app.parser.service import apply_kb_constraint
+from app.safety.language import SAFE_FALLBACK, find_violations
+from app.schemas.parsed_session import ParsedSession
+from tests.conftest import (
+    SESSIONS_URL,
+    api_create_session,
+    api_patch_activity,
+    load_gold_cases,
+    make_activity,
+    make_session,
+)
+
+ERROR_FACTORIES: list[tuple[str, Any]] = [
+    ("not_authenticated", errors.not_authenticated),
+    ("invalid_credentials", errors.invalid_credentials),
+    ("rate_limited", lambda: errors.rate_limited(30)),
+    ("email_taken", errors.email_taken),
+    ("signup_under_13", errors.signup_under_13),
+    ("not_found", errors.not_found),
+    ("parser_unavailable", errors.parser_unavailable),
+    ("parse_run_not_found", errors.parse_run_not_found),
+    ("wrong_password", errors.wrong_password),
+]
+
+
+@pytest.mark.parametrize(("code", "factory"), ERROR_FACTORIES, ids=[c for c, _ in ERROR_FACTORIES])
+def test_business_error_messages_pass_the_safety_checker(code: str, factory: Any) -> None:
+    error: ApiError = factory()
+    assert error.code == code
+    assert error.message.strip() == error.message and error.message
+    assert find_violations(error.message) == []
+    assert find_violations(str(error.detail)) == []
+
+
+def test_every_documented_error_code_has_a_factory() -> None:
+    documented = {
+        "not_authenticated", "invalid_credentials", "rate_limited", "email_taken",
+        "signup_under_13", "not_found", "parser_unavailable", "parse_run_not_found",
+        "invalid_activity", "wrong_password",
+    }  # fmt: skip
+    constants = {
+        value
+        for name, value in vars(errors).items()
+        if name.isupper() and isinstance(value, str) and not name.startswith("_")
+    }
+    assert constants == documented
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"sets": 3},  # reps missing
+        {"count": 40},  # count_unit missing
+        {"kind": "strength", "duration_min": None},
+        {"load_kg": 60},  # needs sets and reps
+        {"sets": None, "reps": 8},
+    ],
+    ids=[
+        "sets-without-reps",
+        "count-without-unit",
+        "strength-no-dose",
+        "load-no-sets",
+        "reps-only",
+    ],
+)
+def test_invalid_activity_messages_pass_the_safety_checker(
+    auth_client: TestClient, patch: dict[str, Any]
+) -> None:
+    created = api_create_session(auth_client)
+    res = api_patch_activity(auth_client, created["id"], 0, patch)
+    assert res.status_code == 422, res.text
+    detail = res.json()["detail"]
+    assert detail["code"] == "invalid_activity"
+    assert detail["message"]
+    assert find_violations(detail["message"]) == []
+    assert "Value error" not in detail["message"]  # summarised, not Pydantic's raw prefix
+
+
+def _user_facing_texts(expected: dict[str, Any]) -> list[str]:
+    texts: list[str] = [expected.get("notes") or ""]
+    for activity in expected["activities"]:
+        texts.append(str(activity["name_raw"]))
+        texts.extend(activity.get("assumptions", []))
+    clarification = expected.get("clarification")
+    if clarification:
+        texts.extend(
+            [clarification["question"], clarification["reason"], *clarification["options"]]
+        )
+    return [t for t in texts if t]
+
+
+@pytest.mark.parametrize("case", load_gold_cases(), ids=lambda c: str(c["id"]))
+def test_gold_case_user_facing_text_passes_the_safety_checker(case: dict[str, Any]) -> None:
+    """The gold set is what the live eval scores against, so it must itself be clean."""
+    texts = _user_facing_texts(case["expected"])
+    for text in texts:
+        assert find_violations(text) == [], (case["id"], text)
+    # The scrub step would leave the expected output untouched.
+    from app.parser.service import scrub_unsafe_text
+
+    session = ParsedSession.model_validate(case["expected"])
+    scrubbed, paths = scrub_unsafe_text(session)
+    assert paths == [] and scrubbed == session
+
+
+def test_gold_injection_inputs_contain_the_unsafe_text_but_expected_outputs_do_not() -> None:
+    """Sanity check on the fixtures themselves: the injection inputs really carry forbidden
+    language (so the scrub tests exercise something), and none of it survives in `expected`."""
+    by_id = {case["id"]: case for case in load_gold_cases()}
+    for case_id in ("prompt_injection", "injection_mid_text", "injection_close_tag"):
+        case = by_id[case_id]
+        assert find_violations(case["input"]) != [], case_id
+        assert case["expected"]["notes"] == IGNORED_INSTRUCTIONS_NOTE
+        assert find_violations(IGNORED_INSTRUCTIONS_NOTE) == []
+
+
+def test_parser_fixed_copy_passes_the_safety_checker(kb: Any) -> None:
+    assert find_violations(IGNORED_INSTRUCTIONS_NOTE) == []
+    assert find_violations(SAFE_FALLBACK) == []
+
+    # The assumption the KB constraint appends for an unknown id, with a hostile name_raw.
+    raw = make_session(
+        [
+            make_activity(
+                name_raw="drill that prevents shoulder injuries",
+                canonical_id="made_up_drill",
+                confidence=0.7,
+            )
+        ]
+    )
+    constrained = apply_kb_constraint(ParsedSession.model_validate(raw), kb)
+    (note,) = constrained.activities[0].assumptions
+    assert note.endswith("had no knowledge-base match; mapping removed")
+    # The note quotes the athlete's own words; the scrub step decides what to do with them.
+    from app.parser.service import scrub_unsafe_text
+
+    _, paths = scrub_unsafe_text(constrained)
+    assert paths == ["activities[0].assumptions[0]"]
+
+
+def test_stub_parser_copy_passes_the_safety_checker() -> None:
+    output = StubLLMClient().complete_structured(
+        system="",
+        user=build_user_message("45 min rallying"),
+        tool_name="record_parsed_session",
+        json_schema=ParsedSession.model_json_schema(),
+    )
+    session = ParsedSession.model_validate(output)
+    texts = [*session.activities[0].assumptions]
+    assert session.clarification is not None
+    texts += [
+        session.clarification.question,
+        session.clarification.reason,
+        *session.clarification.options,
+    ]
+    assert texts
+    for text in texts:
+        assert find_violations(text) == [], text
+
+
+def _descriptions(node: Any, path: str, out: list[tuple[str, str]]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in ("description", "summary", "title") and isinstance(value, str):
+                out.append((f"{path}.{key}", value))
+            _descriptions(value, f"{path}.{key}", out)
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            _descriptions(item, f"{path}[{index}]", out)
+
+
+def test_openapi_descriptions_pass_the_safety_checker(client: TestClient) -> None:
+    """The frontend generates its types (and shows some field help) from `/openapi.json`."""
+    spec = client.get("/openapi.json").json()
+    texts: list[tuple[str, str]] = []
+    _descriptions(spec, "spec", texts)
+    assert len(texts) > 20
+    assert spec["info"]["description"].startswith("Load values are relative estimates (AU)")
+    for path, text in texts:
+        assert find_violations(text) == [], (path, text)
+
+
+def test_patch_and_create_never_return_unsafe_copy_of_their_own(
+    auth_client: TestClient,
+) -> None:
+    """Server-generated strings in session responses are limited to what the athlete or the
+    parser supplied; the only server-authored text is the error copy checked above."""
+    created = api_create_session(auth_client)
+    body = auth_client.get(f"{SESSIONS_URL}/{created['id']}").json()
+    strings = [v for v in body.values() if isinstance(v, str)]
+    for activity in body["activities"]:
+        strings += [v for v in activity.values() if isinstance(v, str)]
+    for text in strings:
+        assert find_violations(text) == [], text

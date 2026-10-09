@@ -43,3 +43,11 @@ Default `PARSER_MODEL` (fast, cheap) for routine logs; retry or low-confidence c
 ## Security baseline
 Server-side authorization on every query (filter by owner), argon2id password hashing, httpOnly
 cookies, CORS allowlist from settings, no PII in logs (log ids, not text), secrets only via env.
+Login rate limiting keys on the email and, when known, the client IP. The backend believes
+`X-Forwarded-For` only from peers listed in `TRUSTED_PROXY_IPS`, and then uses its rightmost entry
+(the one that proxy appended); an unknown IP falls back to the per-email limit alone. The Next.js
+rewrite does not append to `X-Forwarded-For` (it passes a client-supplied header through
+unchanged), so list its address only when an appending reverse proxy sits in front of it;
+otherwise leave the list empty and put such a proxy in place before production. Database engines
+are created with `hide_parameters=True`, so SQL errors never carry athlete text, emails or hashes
+into logs.

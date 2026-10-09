@@ -1,12 +1,51 @@
-from collections.abc import Iterator
+"""Shared fixtures and helpers.
+
+The test environment is fixed here, before any settings are read: SQLite in-memory, a fixed
+JWT secret, the stub LLM provider, and Secure cookies (the test client uses an https base URL
+so the browser-like cookie jar sends them back). The DATABASE_URL the process started with is
+kept in `POSTGRES_URL_FROM_ENV` for the `postgres`-marked tests (`make test-db`).
+"""
+
+import os
+from collections.abc import Iterator, Sequence
+from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.deps import get_llm_client
+from app.core.config import get_settings
+from app.db.session import build_engine, create_all, get_db
 from app.knowledge.loader import load_knowledge_base
 from app.knowledge.models import KnowledgeBase
-from app.main import create_app
+from app.parser.client import FakeLLMClient
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+POSTGRES_URL_FROM_ENV: str | None = os.environ.get("DATABASE_URL")
+"""DATABASE_URL as given to the process (before the SQLite override below)."""
+
+TEST_ENV: dict[str, str] = {
+    "APP_ENV": "test",
+    "JWT_SECRET": "test-secret-do-not-use-in-prod-0123456789",
+    "DATABASE_URL": "sqlite+pysqlite:///:memory:",
+    "COOKIE_SECURE": "true",
+    "LLM_PROVIDER": "stub",
+    "DB_AUTO_CREATE": "false",
+    "TRUSTED_PROXY_IPS": "",  # the TestClient's peer host is the client unless a test says so
+}
+os.environ.update(TEST_ENV)
+get_settings.cache_clear()
+
+DEFAULT_PASSWORD = "correct horse battery"
+ADULT_DOB = "1996-05-05"
+
+
+# --- knowledge base -------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="session")
@@ -14,10 +53,132 @@ def kb() -> KnowledgeBase:
     return load_knowledge_base()
 
 
+# --- database -------------------------------------------------------------------------------
+
+
 @pytest.fixture()
-def client() -> Iterator[TestClient]:
-    with TestClient(create_app()) as c:
+def engine() -> Iterator[Engine]:
+    """A fresh, empty SQLite in-memory database per test."""
+    engine = build_engine(TEST_ENV["DATABASE_URL"])
+    create_all(engine)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture()
+def session_factory(engine: Engine) -> sessionmaker[Session]:
+    return sessionmaker(bind=engine)
+
+
+@pytest.fixture()
+def db_session(session_factory: sessionmaker[Session]) -> Iterator[Session]:
+    """Direct DB access for assertions and for inserting rows the API cannot create yet."""
+    with session_factory() as db:
+        yield db
+
+
+# --- app / clients --------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def fastapi_app(session_factory: sessionmaker[Session]) -> FastAPI:
+    from app.main import create_app
+
+    application = create_app()
+
+    def override_get_db() -> Iterator[Session]:
+        with session_factory() as db:
+            yield db
+
+    application.dependency_overrides[get_db] = override_get_db
+    return application
+
+
+def make_client(application: FastAPI) -> TestClient:
+    """https base URL so `Secure` cookies are stored and sent back by the client."""
+    return TestClient(application, base_url="https://testserver")
+
+
+@pytest.fixture()
+def client(fastapi_app: FastAPI) -> Iterator[TestClient]:
+    """Unauthenticated client (no cookie)."""
+    with make_client(fastapi_app) as c:
         yield c
+
+
+@pytest.fixture()
+def auth_client(fastapi_app: FastAPI) -> Iterator[TestClient]:
+    """A signed-up adult athlete (ana@example.com), logged in."""
+    with make_client(fastapi_app) as c:
+        res = signup(c, email="ana@example.com", display_name="Ana")
+        assert res.status_code == 201, res.text
+        yield c
+
+
+@pytest.fixture()
+def other_client(fastapi_app: FastAPI) -> Iterator[TestClient]:
+    """A second, unrelated adult athlete (bo@example.com), logged in."""
+    with make_client(fastapi_app) as c:
+        res = signup(c, email="bo@example.com", display_name="Bo")
+        assert res.status_code == 201, res.text
+        yield c
+
+
+# --- LLM client override --------------------------------------------------------------------
+
+
+class FakeLLMProvider:
+    """`get_llm_client` override serving a `FakeLLMClient` whose responses a test queues.
+
+    `set(responses)` installs a fresh fake (returned, and also available as `.client`) so every
+    parse call in a test starts with exactly the responses it queued and its own `calls` log.
+    Nothing here touches the network.
+    """
+
+    def __init__(self) -> None:
+        self.client = FakeLLMClient([])
+
+    def __call__(self) -> FakeLLMClient:
+        return self.client
+
+    def set(self, responses: Sequence[dict[str, Any]]) -> FakeLLMClient:
+        self.client = FakeLLMClient(list(responses))
+        return self.client
+
+
+@pytest.fixture()
+def fake_llm(fastapi_app: FastAPI) -> FakeLLMProvider:
+    """Route `POST /sessions/parse` to a `FakeLLMClient` (see `FakeLLMProvider.set`)."""
+    provider = FakeLLMProvider()
+    fastapi_app.dependency_overrides[get_llm_client] = provider
+    return provider
+
+
+# --- payload helpers ------------------------------------------------------------------------
+
+
+def signup_payload(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "email": "ana@example.com",
+        "password": DEFAULT_PASSWORD,
+        "display_name": "Ana",
+        "date_of_birth": ADULT_DOB,
+        "timezone": "UTC",
+    }
+    base.update(overrides)
+    return base
+
+
+def signup(client: TestClient, **overrides: Any) -> Any:
+    return client.post("/api/v1/auth/signup", json=signup_payload(**overrides))
+
+
+def athlete_id_of(client: TestClient) -> str:
+    res = client.get("/api/v1/auth/me")
+    assert res.status_code == 200, res.text
+    return str(res.json()["athlete"]["id"])
 
 
 def make_activity(**overrides: Any) -> dict[str, Any]:
@@ -43,3 +204,91 @@ def make_session(
     }
     base.update(overrides)
     return base
+
+
+def make_create_payload(
+    activities: list[dict[str, Any]] | None = None,
+    original_text: str = "45 min side to side hitting on hard court",
+    parse_run_id: str | None = None,
+    **session_overrides: Any,
+) -> dict[str, Any]:
+    return {
+        "session": make_session(activities, **session_overrides),
+        "original_text": original_text,
+        "parse_run_id": parse_run_id,
+    }
+
+
+# --- API round-trip helpers (shared by the edge-case suites) ---------------------------------
+
+SESSIONS_URL = "/api/v1/sessions"
+PARSE_URL = "/api/v1/sessions/parse"
+GOLD_PATH = BACKEND_DIR.parent / "evals" / "parser" / "gold.jsonl"
+
+
+def load_gold_cases() -> list[dict[str, Any]]:
+    """Every case in `evals/parser/gold.jsonl` (blank lines ignored)."""
+    import json
+
+    lines = GOLD_PATH.read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def gold_case(case_id: str) -> dict[str, Any]:
+    return next(c for c in load_gold_cases() if c["id"] == case_id)
+
+
+def api_create_session(client: TestClient, **kwargs: Any) -> dict[str, Any]:
+    """`POST /sessions` with `make_create_payload(**kwargs)`; asserts 201 and returns the body."""
+    res = client.post(SESSIONS_URL, json=make_create_payload(**kwargs))
+    assert res.status_code == 201, res.text
+    body: dict[str, Any] = res.json()
+    return body
+
+
+def api_patch_activity(
+    client: TestClient, session_id: str, position: int | str, body: dict[str, Any]
+) -> Any:
+    return client.patch(f"{SESSIONS_URL}/{session_id}/activities/{position}", json=body)
+
+
+def api_parse(
+    client: TestClient,
+    fake_llm: FakeLLMProvider,
+    text: str,
+    responses: Sequence[dict[str, Any]],
+    session_date: str | None = None,
+) -> Any:
+    """Queue `responses` on the fake LLM and call `POST /sessions/parse`."""
+    fake_llm.set(responses)
+    return client.post(PARSE_URL, json={"text": text, "session_date": session_date})
+
+
+def seed_parse_run(
+    db: Session,
+    athlete_id: str,
+    text: str,
+    *,
+    status: str = "success",
+    errors: list[str] | None = None,
+) -> str:
+    """Insert a `parse_runs` row directly (for tests that need one without calling the parser)."""
+    import uuid
+
+    from app.db.models import ParseRun
+
+    run = ParseRun(
+        athlete_id=uuid.UUID(athlete_id),
+        input_text=text,
+        model="fake",
+        prompt_version="1.0.0",
+        kb_version="0.1.0",
+        raw_output={"sport": "tennis", "echo": text},
+        status=status,
+        errors=errors,
+        latency_ms=12,
+        attempts=1,
+    )
+    db.add(run)
+    db.commit()
+    return str(run.id)
