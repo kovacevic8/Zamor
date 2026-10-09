@@ -7,7 +7,7 @@ The orchestrator updates this file at the end of every task and phase.
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
-| 2 — Load intelligence | 🟡 built; review round 1 in progress | phase-2 | 875 backend + 4 Postgres tests, 211 frontend unit, 15 Playwright; engine 0.2.1; migrations 0002-0004 |
+| 2 — Load intelligence | 🟡 built; review round 1 in progress | phase-2 | 887 backend + 4 Postgres tests, 211 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 3 — Memory & self-report | ⏳ not started | | |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
@@ -68,6 +68,11 @@ The orchestrator updates this file at the end of every task and phase.
   "How was this calculated?" can list sessions, and a stable `reason_code` on unmapped activities.
   Deferred: KB aliases in the picker (Phase 3 vocabulary) and backend-owned week-level assumption
   text (the frontend copy is covered by the safety review and its banned-wording test).
+- 2026-10-09 (Phase 2 review round 1): week-level numbers carry `source` too (`WeeklySummary.source`,
+  `WeeklySessionRef.source`; engine 0.2.2, output-shape bump). A failed write-time estimate never
+  fails the committed session write: the hook rolls back, drops the session's previous estimate
+  row, logs ids only, and the next read computes it; a deterministic engine failure therefore
+  surfaces on read rather than serving an outdated row.
 - 2026-10-09 (Phase 2 T3b, orchestrator, additive): `LoadEstimate.source` (and
   `load_estimates.source`, migration 0004) is the least certain source among the session's inputs,
   ordered reported < wearable < video < ai_estimated, so every stored estimate carries both a
@@ -150,9 +155,6 @@ The orchestrator updates this file at the end of every task and phase.
   rolling averages) is the value-weighted mean of the regional exposure confidences; the
   session-RPE-derived numbers themselves have no confidence of their own. The weekly explain
   sheet says so.
-- Phase 2: `WeeklySummary` and `WeeklySessionRef` carry no `source`; only the stored per-session
-  `LoadEstimate` does, so week-level numbers show a confidence but no source badge. Adding it is an
-  output-shape change (engine version bump); deferred.
 - Phase 2: session-level `notes` corrections store the note text in `corrections.before/after`
   (deleted with the session); Phase 6 export and deletion must cover it.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
@@ -193,8 +195,8 @@ the athlete sees a weekly view with a body map and "why is this high?". Prefligh
 `make test-db` (it was not at planning time).
 
 ### Fixed interfaces (contracts written before code)
-- **Engine version:** `ENGINE_VERSION = "0.2.1"` in `backend/app/load_engine/` (load-engine-engineer;
-  0.2.0 at planning, bumped for the output-shape additions below).
+- **Engine version:** `ENGINE_VERSION = "0.2.2"` in `backend/app/load_engine/` (load-engine-engineer;
+  0.2.0 at planning, 0.2.1 for session refs and reason codes, 0.2.2 for week-level `source`).
   Every stored estimate records `kb_version` and `engine_version`; a mismatch marks it `stale`.
 - **`RegionalLoadResult.activity_factors`** (new optional list, default empty, in
   `backend/app/schemas/load.py`): per mapped activity the factors the engine used (`activity_index`,
@@ -264,8 +266,8 @@ Optional (not required by Phase 2 ACs): `knowledge-curator` adds `conventional_d
   feedback table in Phase 2 (personal vocabulary arrives in Phase 3).
 - Body map: inline SVG, front and back silhouettes, 16 regions + a separate systemic stat; every
   region shows its number and name; colour is a secondary cue only.
-- `ENGINE_VERSION` started at `0.2.0` and is `0.2.1` after T2b; `/api/v1/load/preview` stays
-  unauthenticated and stateless.
+- `ENGINE_VERSION` started at `0.2.0`, `0.2.1` after T2b, `0.2.2` after review round 1;
+  `/api/v1/load/preview` stays unauthenticated and stateless.
 
 ### Phase 2 — acceptance evidence (2026-10-09)
 Commands: `make check`, `make test-db`, `make e2e`. Counts: backend 875 passed + 4 Postgres-marked

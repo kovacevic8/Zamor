@@ -96,6 +96,8 @@ pure function of the session, the knowledge base and the engine, so:
 - it is written after every session write (`POST /sessions`, both PATCHes) through
   `app.services.sessions.on_session_changed` -> `app.services.load.store_estimate`;
 - a session without a row (saved before Phase 2) gets one **lazily** on its first read
+- if the write-time computation fails, the session write still succeeds, any previous row for
+  that session is dropped, and the next read computes it (ids only are logged)
   (`GET /load/weekly`, `GET /load/sessions/{id}`) or on `POST /load/recompute`;
 - a row whose `kb_version` / `engine_version` differ from the current ones is **stale**: reads
   report it as such and keep using it; only `POST /load/recompute` (stale rows; all with
