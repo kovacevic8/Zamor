@@ -438,6 +438,13 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # route lists or exposes users or athletes.
     ("PATCH", "/api/v1/sessions/{session_id}"),
     ("DELETE", "/api/v1/sessions/{session_id}"),
+    # Phase 2 T3: load estimates and the KB picker (docs/API.md "Load endpoints (Phase 2)").
+    # All four require auth and operate on the calling athlete's own rows only; the KB list is
+    # static per deployment and contains no athlete data.
+    ("GET", "/api/v1/load/weekly"),
+    ("GET", "/api/v1/load/sessions/{session_id}"),
+    ("POST", "/api/v1/load/recompute"),
+    ("GET", "/api/v1/kb/activities"),
 }
 
 

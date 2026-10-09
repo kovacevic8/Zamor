@@ -1,16 +1,19 @@
-# HTTP API (Phase 1)
+# HTTP API (Phases 1-2)
 
 The contract between `backend/app/api` (backend-engineer) and `frontend/` (frontend-engineer).
-Request/response models live in `backend/app/schemas/auth.py` and `backend/app/schemas/session.py`;
-FastAPI publishes them at `/openapi.json`, which the frontend uses to generate its types.
+Request/response models live in `backend/app/schemas/auth.py`, `backend/app/schemas/session.py`
+and (load, Phase 2) `backend/app/schemas/load.py`; FastAPI publishes them at `/openapi.json`,
+which the frontend uses to generate its types.
 If this document and the code disagree, fix the code or update this document in the same change.
 
 - Base path: `/api/v1` (except `GET /health`). JSON in, JSON out, UTF-8.
 - Dates are ISO `YYYY-MM-DD`; timestamps are ISO 8601 in UTC (`2026-09-28T10:05:00Z`).
 - Ids are UUIDs (strings in JSON).
 - Enum values are the lowercase strings from `backend/app/schemas/common.py`.
-- No load numbers are returned by any Phase 1 endpoint (AC1.11). `activities[].load_kg` is the
-  weight the athlete reported lifting, not an estimate.
+- Session endpoints return no load numbers (AC1.11); every load number lives under `/load`
+  (Phase 2, below) and is a relative **estimate** in arbitrary units (AU) with a confidence,
+  `kb_version` and `engine_version`. `activities[].load_kg` is the weight the athlete reported
+  lifting, not an estimate.
 
 ## Authentication
 
@@ -92,6 +95,10 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `SessionPatch` | `schemas/session.py` | `PATCH /sessions/{id}` |
 | `ActivityOut`, `CorrectionOut`, `SessionSummary`, `SessionDetail`, `SessionListResponse` | `schemas/session.py` | responses |
 | `ParsedSession`, `ParsedActivity`, `ParseFailure` | `schemas/parsed_session.py` | embedded in the above; unchanged |
+| `WeeklySummary` (= `WeeklyLoadResponse`), `DailyLoad`, `SportShare`, `RegionSummary`, `Contributor`, `UnmappedActivityRef` | `schemas/load.py` | `GET /load/weekly` |
+| `SessionLoadExplanation`, `LoadEstimate`, `ActivityExplanation`, `ActivityFactors`, `RegionalLoadResult` | `schemas/load.py` | `GET /load/sessions/{id}` |
+| `RecomputeResponse` | `schemas/load.py` | `POST /load/recompute` |
+| `KBActivitiesResponse`, `KBActivityOut` | `schemas/load.py` | `GET /kb/activities` |
 
 `UserOut` never contains `password_hash` or `token_version` (test-guarded).
 
@@ -492,9 +499,10 @@ Semantics:
 - Activities are untouched and `activity_count` is unchanged; `sessions.updated_at` is bumped
   even when nothing changed.
 - Session not owned or unknown -> `404 not_found`. Corrections are append-only.
-- Phase 2 T3 adds load recomputation after this write (and after `POST /sessions` and the
-  activity PATCH) through the `on_session_changed` hook in `app/services/sessions.py`; the
-  response shape of this endpoint does not change.
+- After this write (and after `POST /sessions` and the activity PATCH) the session's load
+  estimate is recomputed and stored through the `on_session_changed` hook in
+  `app/services/sessions.py` ("Load endpoints" below); the response shape of this endpoint does
+  not change and still carries no load number.
 
 Response: the full `SessionDetail`. After `{"session_rpe": 7.5}` on a session that had none:
 
@@ -539,11 +547,253 @@ session-level). The linked `parse_runs` row (if any) is **scrubbed**, not delete
 text is gone. Unknown or not-owned -> `404`. Parse runs no session references are scrubbed by the
 retention job instead (docs/DATA_MODEL.md "Deletion and retention").
 
+## Load endpoints (Phase 2)
+
+All require auth (`401 not_authenticated` otherwise) and operate strictly on the calling
+athlete's rows; another athlete's session is `404`, never `403`. Request/response models are in
+`backend/app/schemas/load.py`; the math is in `backend/app/load_engine/` and documented in
+docs/LOAD_MODEL.md.
+
+Rules that hold for every number these endpoints return:
+- **Every number is an estimate in arbitrary units (AU)**, a relative descriptor of training
+  exposure. It is not a force, a tissue stress or a medical measurement, and **none of these
+  values is an injury-risk indicator**; no acute:chronic ratio is produced
+  (docs/LOAD_MODEL.md section 2). The UI shows each one as "Estimated", with its unit and a
+  confidence (AC2.4); the responses carry `unit: "AU"`, `label: "Estimated"` and a `confidence`
+  for that purpose.
+- **The LLM never computes load.** Estimates are a pure function of the stored session, the
+  knowledge base (`kb_version`) and the deterministic engine (`engine_version`): the same session
+  and versions always give byte-identical JSON (AC2.1).
+- **Stored per session, recomputed on every write.** `POST /sessions`,
+  `PATCH /sessions/{id}/activities/{position}` and `PATCH /sessions/{id}` each replace the
+  session's single `load_estimates` row after they commit (`on_session_changed`). `DELETE
+  /sessions/{id}` removes it with the session.
+- **Lazy computation.** A session saved before Phase 2 (or whose write-time computation was
+  skipped) has no row until it is first read: `GET /load/weekly` and `GET /load/sessions/{id}`
+  compute and store the missing row before answering; `POST /load/recompute` fills every gap.
+- **Stale, never silently reinterpreted.** A stored row whose `kb_version` or `engine_version`
+  differs from the current ones is **stale**. Reads use it as stored and say so
+  (`LoadEstimate.stale`, `WeeklySummary.stale_estimates`); the response's top-level
+  `kb_version` / `engine_version` are always the *current* ones, the estimate's own fields are
+  the ones it was computed with. Only `POST /load/recompute` replaces stale rows.
+- **Unmapped activities are returned, never dropped** (AC2.6): an activity with no
+  `canonical_id`, an id the current knowledge base does not know, or no quantity for the KB
+  entry's base unit is listed with a `reason`; `GET /kb/activities` feeds the "help us understand
+  this drill" picker, whose choice is saved as a `canonical_id` correction through the activity
+  PATCH, which recomputes.
+- **Logging:** ids, counts and versions only (session id, athlete id, `kb_version`,
+  `engine_version`, numbers of mapped/unmapped/stale/recomputed rows); never activity names,
+  notes or assumptions.
+
+### `GET /load/weekly?start=YYYY-MM-DD` -> `200 WeeklySummary`
+
+`start` is required (missing or malformed -> `422`); the week is `start .. start+6`. The
+frontend defaults it to the Monday of the current week in the athlete's timezone. The response
+is `WeeklySummary` (docs/LOAD_MODEL.md section 6, also referred to as `WeeklyLoadResponse`).
+
+Inputs: the athlete's sessions dated inside the week are the week; **every** session of the
+athlete dated before `start` is the history, which feeds only `ewma_7` / `ewma_28` and the two
+change descriptors (Phase 2 volumes are small; a bounded history window is a later optimisation).
+Missing rows are computed first (one commit); stale rows are used as stored and counted.
+
+```json
+{
+  "start": "2026-10-05",
+  "end": "2026-10-11",
+  "days": [
+    {"date": "2026-10-05", "session_rpe_load": 960.0, "sessions": 1, "logged": true},
+    {"date": "2026-10-06", "session_rpe_load": 0.0, "sessions": 0, "logged": false},
+    {"date": "2026-10-07", "session_rpe_load": 0.0, "sessions": 0, "logged": false},
+    {"date": "2026-10-08", "session_rpe_load": 300.0, "sessions": 1, "logged": true},
+    {"date": "2026-10-09", "session_rpe_load": 0.0, "sessions": 0, "logged": false},
+    {"date": "2026-10-10", "session_rpe_load": 0.0, "sessions": 0, "logged": false},
+    {"date": "2026-10-11", "session_rpe_load": 0.0, "sessions": 0, "logged": false}
+  ],
+  "total_session_rpe_load": 1260.0,
+  "days_logged": 2,
+  "completeness": 0.2857142857142857,
+  "monotony": 0.5375787,
+  "strain": 677.3491,
+  "ewma_7": 202.5,
+  "ewma_28": 641.96,
+  "change_vs_previous_week_pct": null,
+  "change_vs_4_week_average_pct": null,
+  "sport_mix": [{"sport": "tennis", "session_rpe_load": 1260.0, "pct": 100.0}],
+  "regions": [
+    {
+      "region_id": "quadriceps",
+      "name": "Quadriceps",
+      "total": 41.34,
+      "confidence": 0.6,
+      "by_load_type": {"deceleration": 23.14, "muscular": 18.2},
+      "top_contributors": [
+        {"canonical_id": "tennis_side_to_side_drill", "name": "Side-to-side groundstroke drill", "value": 30.42, "pct": 73.58, "sessions": 2},
+        {"canonical_id": "tennis_footwork_drill", "name": "Tennis footwork drill", "value": 10.92, "pct": 26.42, "sessions": 1}
+      ],
+      "sessions": 2
+    }
+  ],
+  "unmapped": [
+    {
+      "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
+      "session_date": "2026-10-05",
+      "activity_position": 1,
+      "name_raw": "mystery shadow drill",
+      "reason": "no confident knowledge-base match"
+    }
+  ],
+  "stale_estimates": 0,
+  "kb_version": "0.1.0",
+  "engine_version": "0.2.0",
+  "unit": "AU",
+  "label": "Estimated",
+  "confidence": 0.6
+}
+```
+
+(Numbers abbreviated; the API does not round. `regions` is cut to one entry here.)
+
+Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md section 6):
+- `days[7]`: per day, the sum of the day's session-RPE loads (`duration_min x session_rpe`; a
+  session missing either contributes 0 but still counts in `sessions`), `logged = sessions > 0`.
+- `total_session_rpe_load` = sum of the 7 days; `days_logged`; `completeness = days_logged / 7`
+  (unrounded). Missing days are reported, not imputed: they count as 0 AU everywhere (AC2.3).
+- `monotony` (mean / population SD of the 7 daily totals) is **null when the SD is 0** (every
+  day equal, including an empty week); `strain` (total x monotony) is then null too.
+- `ewma_7` / `ewma_28`: EWMA at `end` over the gap-free daily series from the athlete's earliest
+  session to `end` (rest days = 0); null only when the athlete has no session at all.
+- `change_vs_previous_week_pct` / `change_vs_4_week_average_pct`: descriptors
+  ("this week vs your 4-week average"), null when the baseline has no logged week or is 0.
+  Never a ratio labelled as risk.
+- `sport_mix[]`: per sport, load and share of the weekly total (shares sum to 100); empty when
+  the total is 0.
+- `regions[]`: every body region with a positive exposure this week, sorted by `total` desc then
+  id: `total`, `confidence` (value-weighted), `by_load_type{}` and `top_contributors[]` (one per
+  knowledge-base activity: `value`, `pct` of the region total, `sessions` it appeared in;
+  **all** contributors, sorted by value desc then id, the UI truncates). `sum(by_load_type) =
+  sum(contributor values) = total` and the `pct`s sum to 100 +- float noise (AC2.2).
+- `unmapped[]`: every unmapped activity of the week with its session reference (AC2.6).
+- `stale_estimates`: how many of the week's stored rows are stale (see "Rules").
+- `confidence`: value-weighted mean of the region confidences; null without regions.
+
+### `GET /load/sessions/{id}` -> `200 SessionLoadExplanation`
+
+"How was this calculated?" for one session (AC2.4): the stored estimate plus one row per
+activity in position order. Unknown or not-owned id -> `404 not_found`.
+
+```json
+{
+  "estimate": {
+    "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
+    "session_date": "2026-10-05",
+    "kb_version": "0.1.0",
+    "engine_version": "0.2.0",
+    "session_rpe_load": 630.0,
+    "regional": {
+      "kb_version": "0.1.0",
+      "exposures": [
+        {"region_id": "quadriceps", "load_type": "deceleration", "value": 8.45, "confidence": 0.6,
+         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 8.45}]}
+      ],
+      "region_totals": {"quadriceps": 15.21},
+      "unmapped": [{"activity_index": 1, "name_raw": "mystery shadow drill", "reason": "no confident knowledge-base match"}],
+      "activity_factors": [
+        {"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "base_unit": "minutes",
+         "base_units": 5.0, "intensity": "high", "intensity_defaulted": false,
+         "intensity_multiplier": 1.3, "unit_scale": 1.3, "mapping_confidence": "moderate",
+         "mapping_factor": 0.75, "scaled_units": 8.45, "confidence": 0.6}
+      ],
+      "unit": "AU",
+      "label": "Estimated relative exposure"
+    },
+    "confidence": 0.6,
+    "computed_at": "2026-10-09T08:00:00Z",
+    "stale": false,
+    "unit": "AU",
+    "label": "Estimated"
+  },
+  "activities": [
+    {
+      "position": 0,
+      "name_raw": "side to side hitting",
+      "canonical_id": "tennis_side_to_side_drill",
+      "name": "Side-to-side groundstroke drill",
+      "factors": {"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "base_unit": "minutes", "base_units": 5.0, "intensity": "high", "intensity_defaulted": false, "intensity_multiplier": 1.3, "unit_scale": 1.3, "mapping_confidence": "moderate", "mapping_factor": 0.75, "scaled_units": 8.45, "confidence": 0.6},
+      "unmapped_reason": null,
+      "assumptions": ["Assumed 5 min."],
+      "exposures": [
+        {"region_id": "quadriceps", "load_type": "deceleration", "value": 8.45, "confidence": 0.6,
+         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 8.45}]}
+      ]
+    },
+    {
+      "position": 1,
+      "name_raw": "mystery shadow drill",
+      "canonical_id": null,
+      "name": null,
+      "factors": null,
+      "unmapped_reason": "no confident knowledge-base match",
+      "assumptions": [],
+      "exposures": []
+    }
+  ],
+  "formula": "exposure = base_units x intensity_multiplier x unit_scale x weight; session load = duration_min x session_rpe",
+  "kb_version": "0.1.0",
+  "engine_version": "0.2.0"
+}
+```
+
+(`exposures` cut to one entry per list.) Semantics:
+- `estimate` is the stored `LoadEstimate`: `session_rpe_load` (null when the session has no
+  duration or no RPE), `regional` (the engine's `RegionalLoadResult`, docs/LOAD_MODEL.md
+  section 4: exposures per region x load type with per-activity contributions, `region_totals`,
+  `unmapped`, `activity_factors`), `confidence` (value-weighted mean of the exposure
+  confidences; null when nothing was mapped), `computed_at`, `stale`.
+- `activities[]`: one row per activity. A mapped activity carries its `factors` (the numbers
+  section 4 used) and only **its own** `exposures` (value = its contribution); an unmapped one
+  carries `unmapped_reason` and empty `exposures`. `name` is the knowledge-base display name
+  whenever the id is known to the current KB, `assumptions` are the parser's notes for that
+  activity.
+- `formula` is the fixed text from docs/LOAD_MODEL.md section 6.2.
+
+### `POST /load/recompute?force=false` -> `200 RecomputeResponse`
+
+Recomputes the calling athlete's **stale** rows (knowledge base or engine version changed) and
+creates the missing ones; `force=true` recomputes every session. Idempotent: a second call
+without changes recomputes 0. No body.
+
+```json
+{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.0"}
+```
+
+`recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left
+untouched. Only the caller's sessions are touched.
+
+### `GET /kb/activities` -> `200 KBActivitiesResponse`
+
+The knowledge-base activities for the "help us understand this drill" picker (AC2.6). Requires
+auth; the content is static per deployment and contains no athlete data (names only: weights,
+aliases and evidence notes stay server-side). Sorted by `name`, then `id`.
+
+```json
+{
+  "kb_version": "0.1.0",
+  "items": [
+    {"id": "back_squat", "name": "Back squat", "sport": "strength", "kind": "strength", "base_unit": "reps"},
+    {"id": "tennis_side_to_side_drill", "name": "Side-to-side groundstroke drill", "sport": "tennis", "kind": "sport_drill", "base_unit": "minutes"}
+  ]
+}
+```
+
+To map an unmapped activity the client sends `PATCH /sessions/{id}/activities/{position}` with
+`{"canonical_id": "<item.id>"}`; that writes a correction and recomputes the estimate, so the
+next `GET /load/weekly` / `GET /load/sessions/{id}` reflects it.
+
 ## Unauthenticated endpoints (unchanged from Phase 0)
 
 - `GET /health` -> `{"status": "ok", "kb_version": "0.1.0"}`
 - `POST /api/v1/load/preview` (`ParsedSession` -> `SessionLoadPreview`): stateless load preview
-  used by tests and tooling. Not called by the Phase 1 UI (AC1.11).
+  used by tests and tooling; it stores nothing and needs no account. Not called by the UI.
 
 ## Minors
 
@@ -555,7 +805,8 @@ feature may expose a minor's data to any other user.
 ## Logging
 
 Application logs contain ids (user id, athlete id, session id, parse_run id), status codes,
-latencies and error codes only. They never contain athlete text, `original_text`, `raw_output`,
+latencies, error codes and, for load estimates, counts and versions (`kb_version`,
+`engine_version`) only. They never contain athlete text, `original_text`, `raw_output`,
 emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
 include request bodies in their messages. SQLAlchemy engines are created with
 `hide_parameters=True`, so a failing statement's exception (which the ASGI server logs with its

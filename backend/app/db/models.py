@@ -1,4 +1,5 @@
-"""Phase 1 tables plus the Phase 2 `corrections.session_id` change (docs/DATA_MODEL.md).
+"""Phase 1 tables, the Phase 2 `corrections.session_id` change and the Phase 2 `load_estimates`
+table (docs/DATA_MODEL.md).
 
 Enum-valued columns store the lowercase `StrEnum` values from `app.schemas.common` as plain
 strings; validation happens at the DTO layer. `activities` mirrors `ParsedActivity` exactly:
@@ -156,6 +157,12 @@ class TrainingSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         order_by=lambda: (Correction.created_at, correction_field_rank()),
         cascade="all, delete-orphan",
     )
+    load_estimate: Mapped["LoadEstimateRow | None"] = relationship(
+        back_populates="session",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    """The session's stored load estimate (at most one; `None` until first computed)."""
 
     @property
     def activity_count(self) -> int:
@@ -226,3 +233,39 @@ class Correction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     session: Mapped[TrainingSession] = relationship(back_populates="corrections")
     activity: Mapped[Activity | None] = relationship(back_populates="corrections")
+
+
+class LoadEstimateRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """The stored load estimate of one session (docs/DATA_MODEL.md "Phase 2", docs/LOAD_MODEL.md).
+
+    One row per session (`session_id` unique), written by `app.services.load.store_estimate`
+    after every session write and lazily on first read for sessions saved before Phase 2.
+    `regional` is the JSON of `RegionalLoadResult` (exposures with contributions, region totals,
+    unmapped activities, per-activity factors). Every value is a relative estimate in AU with
+    its `confidence`, `kb_version` and `engine_version`; a row whose versions differ from the
+    current ones is stale and recomputed, never reinterpreted. `athlete_id` is the owner filter
+    on every query. The class name avoids clashing with the `LoadEstimate` API schema.
+    """
+
+    __tablename__ = "load_estimates"
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kb_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    engine_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    session_rpe_load: Mapped[float | None] = mapped_column(Float, nullable=True)
+    """`duration_min x session_rpe` in AU; NULL when either is missing."""
+    regional: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    """Value-weighted mean of the exposure confidences; NULL when nothing was mapped."""
+    computed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+    session: Mapped[TrainingSession] = relationship(back_populates="load_estimate")

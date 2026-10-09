@@ -170,7 +170,7 @@ class UnmappedActivityRef(BaseModel):
 
 
 class WeeklySummary(BaseModel):
-    """Engine output for one 7-day window. Relative descriptors only; not an injury-risk score."""
+    """Engine output for one 7-day window: relative descriptors of training load in AU."""
 
     model_config = ConfigDict(extra="forbid")
 

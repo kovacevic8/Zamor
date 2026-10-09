@@ -13,6 +13,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
@@ -23,6 +24,7 @@ from tests.conftest import BACKEND_DIR, POSTGRES_URL_FROM_ENV
 pytestmark = pytest.mark.postgres
 
 PHASE1_TABLES = {"users", "athletes", "sessions", "activities", "parse_runs", "corrections"}
+PHASE2_TABLES = {"load_estimates"}
 
 
 @pytest.fixture()
@@ -307,6 +309,193 @@ def test_migration_0002_backfills_session_id_and_is_reversible(postgres_url: str
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM sessions WHERE id = :id"), {"id": ids["session"]})
         assert correction_ids() == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0003: load_estimates (docs/DATA_MODEL.md "Phase 2") -----------------------------------------
+
+LOAD_ESTIMATE_COLUMNS = {
+    "id",
+    "session_id",
+    "athlete_id",
+    "kb_version",
+    "engine_version",
+    "session_rpe_load",
+    "regional",
+    "confidence",
+    "computed_at",
+    "created_at",
+    "updated_at",
+}
+
+
+def _insert_load_estimate(
+    engine: Any,
+    *,
+    estimate_id: uuid.UUID,
+    session_id: uuid.UUID,
+    athlete_id: uuid.UUID,
+    stamp: datetime,
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO load_estimates (id, session_id, athlete_id, kb_version, "
+                "engine_version, session_rpe_load, regional, confidence, computed_at, "
+                "created_at, updated_at) "
+                "VALUES (:id, :session_id, :athlete_id, '0.1.0', '0.2.0', 630, "
+                "CAST(:regional AS jsonb), 0.6, :t, :t, :t)"
+            ),
+            {
+                "id": estimate_id,
+                "session_id": session_id,
+                "athlete_id": athlete_id,
+                "regional": (
+                    '{"kb_version": "0.1.0", "exposures": [], "region_totals": {}, '
+                    '"unmapped": [], "activity_factors": [], "unit": "AU", '
+                    '"label": "Estimated relative exposure"}'
+                ),
+                "t": stamp,
+            },
+        )
+
+
+def test_migration_0003_creates_load_estimates_and_is_reversible(postgres_url: str) -> None:
+    """0002 -> 0003 creates `load_estimates` exactly as `LoadEstimateRow` declares it (unique
+    `session_id`, indexed `athlete_id`, both FKs ON DELETE CASCADE, JSONB `regional`);
+    0003 -> 0002 drops it again (derived data, recomputable on the next read)."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")  # clean slate even after a previously failed run
+    ids = {name: uuid.uuid4() for name in ("user", "athlete", "session", "activity", "estimate")}
+    stamp = datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0002")
+        assert "load_estimates" not in _tables(postgres_url)
+
+        command.upgrade(cfg, "head")
+        assert _tables(postgres_url) >= PHASE1_TABLES | PHASE2_TABLES
+        columns = _columns(postgres_url, "load_estimates")
+        assert set(columns) == LOAD_ESTIMATE_COLUMNS
+        assert columns["session_id"]["nullable"] is False
+        assert columns["athlete_id"]["nullable"] is False
+        assert columns["regional"]["nullable"] is False
+        assert columns["computed_at"]["nullable"] is False
+        assert columns["session_rpe_load"]["nullable"] is True
+        assert columns["confidence"]["nullable"] is True
+        indexes = {str(i["name"]): i for i in inspect(engine).get_indexes("load_estimates")}
+        assert indexes["ix_load_estimates_session_id"]["unique"] is True
+        assert indexes["ix_load_estimates_session_id"]["column_names"] == ["session_id"]
+        assert indexes["ix_load_estimates_athlete_id"]["column_names"] == ["athlete_id"]
+        foreign_keys = {
+            tuple(fk["constrained_columns"]): fk
+            for fk in inspect(engine).get_foreign_keys("load_estimates")
+        }
+        assert foreign_keys[("session_id",)]["referred_table"] == "sessions"
+        assert (
+            str(foreign_keys[("session_id",)]["options"].get("ondelete", "")).upper() == "CASCADE"
+        )
+        assert foreign_keys[("athlete_id",)]["referred_table"] == "athletes"
+        assert (
+            str(foreign_keys[("athlete_id",)]["options"].get("ondelete", "")).upper() == "CASCADE"
+        )
+        with engine.connect() as conn:
+            jsonb = conn.execute(
+                text(
+                    "select data_type from information_schema.columns "
+                    "where table_name = 'load_estimates' and column_name = 'regional'"
+                )
+            ).scalar_one()
+            assert jsonb == "jsonb"
+        assert _schema_drift(postgres_url) == []  # 0003 matches the ORM models
+
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, email, password_hash, is_active, token_version, "
+                    "created_at, updated_at) "
+                    "VALUES (:id, 'mig3@example.com', '$argon2id$stub', true, 0, :t, :t)"
+                ),
+                {"id": ids["user"], "t": stamp},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO athletes (id, user_id, display_name, date_of_birth, is_minor, "
+                    "primary_sport, handedness, timezone, units, created_at, updated_at) "
+                    "VALUES (:id, :user_id, 'Mig', '2000-01-01', false, 'tennis', NULL, 'UTC', "
+                    "'metric', :t, :t)"
+                ),
+                {"id": ids["athlete"], "user_id": ids["user"], "t": stamp},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO sessions (id, athlete_id, session_date, sport, duration_min, "
+                    "session_rpe, surface, notes, original_text, parse_run_id, "
+                    "overall_confidence, source, created_at, updated_at) "
+                    "VALUES (:id, :athlete_id, '2026-10-05', 'tennis', 90, 7, NULL, NULL, "
+                    "'90 min on clay', NULL, 0.8, 'reported', :t, :t)"
+                ),
+                {"id": ids["session"], "athlete_id": ids["athlete"], "t": stamp},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO activities (id, session_id, position, name_raw, canonical_id, "
+                    "kind, duration_min, sets, reps, load_kg, count, count_unit, intensity, rpe, "
+                    "side, confidence, source, assumptions, created_at, updated_at) "
+                    "VALUES (:id, :session_id, 0, 'drills', 'tennis_side_to_side_drill', "
+                    "'sport_drill', 60, NULL, NULL, NULL, NULL, NULL, 'high', NULL, NULL, 0.7, "
+                    "'reported', CAST('[]' AS jsonb), :t, :t)"
+                ),
+                {"id": ids["activity"], "session_id": ids["session"], "t": stamp},
+            )
+        _insert_load_estimate(
+            engine,
+            estimate_id=ids["estimate"],
+            session_id=ids["session"],
+            athlete_id=ids["athlete"],
+            stamp=stamp,
+        )
+
+        def estimate_ids() -> list[uuid.UUID]:
+            with engine.connect() as conn:
+                return list(conn.execute(text("SELECT id FROM load_estimates")).scalars())
+
+        assert estimate_ids() == [ids["estimate"]]
+
+        # One row per session: a second estimate for the same session is rejected.
+        with pytest.raises(IntegrityError):
+            _insert_load_estimate(
+                engine,
+                estimate_id=uuid.uuid4(),
+                session_id=ids["session"],
+                athlete_id=ids["athlete"],
+                stamp=stamp,
+            )
+        assert estimate_ids() == [ids["estimate"]]
+
+        # The downgrade drops the table (and its indexes); upgrading again matches the models.
+        command.downgrade(cfg, "0002")
+        assert "load_estimates" not in _tables(postgres_url)
+        assert _tables(postgres_url) >= PHASE1_TABLES
+        command.upgrade(cfg, "head")
+        assert "load_estimates" in _tables(postgres_url)
+        assert _schema_drift(postgres_url) == []
+        assert estimate_ids() == []  # derived data: gone with the table, recomputed on read
+
+        # ON DELETE CASCADE from sessions to load_estimates is enforced by Postgres.
+        _insert_load_estimate(
+            engine,
+            estimate_id=ids["estimate"],
+            session_id=ids["session"],
+            athlete_id=ids["athlete"],
+            stamp=stamp,
+        )
+        assert estimate_ids() == [ids["estimate"]]
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM sessions WHERE id = :id"), {"id": ids["session"]})
+        assert estimate_ids() == []
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

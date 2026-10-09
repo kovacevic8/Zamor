@@ -26,6 +26,7 @@ from app.db.models import (
     TrainingSession,
     field_rank,
 )
+from app.knowledge.loader import get_knowledge_base
 from app.schemas.common import Source, Sport, Surface
 from app.schemas.parsed_session import ParsedActivity
 from app.schemas.session import (
@@ -38,6 +39,7 @@ from app.schemas.session import (
     SessionPatch,
     SessionSummary,
 )
+from app.services import load as load_service
 from app.services.auth import today_in_timezone, utcnow
 
 logger = logging.getLogger(__name__)
@@ -46,12 +48,13 @@ logger = logging.getLogger(__name__)
 def on_session_changed(db: Session, session: TrainingSession) -> None:
     """Hook called after `create_session`, `patch_activity` and `patch_session` have committed.
 
-    Phase 2 T3 replaces this with load recomputation (compute and store the session's
-    `LoadEstimate`). In Phase 2 T1 it is a deliberate no-op so every write path already calls
-    it. `session` is freshly reloaded (activities and corrections attached, owner-checked) and
-    `db` has no pending changes; the hook may commit its own.
+    Recomputes and stores the session's load estimate (`app.services.load.store_estimate`,
+    docs/LOAD_MODEL.md): the estimate is a pure function of the session, the knowledge base and
+    the engine version, so every committed write replaces the one row. `session` is freshly
+    reloaded (activities and corrections attached, owner-checked) and `db` has no pending
+    changes; the hook commits its own. Tests may monkeypatch this name to observe or skip it.
     """
-    return None
+    load_service.store_estimate(db, session, get_knowledge_base())
 
 
 def _owned_session_query(athlete: Athlete, session_id: uuid.UUID) -> Select[TrainingSession]:

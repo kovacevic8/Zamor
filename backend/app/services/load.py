@@ -1,0 +1,326 @@
+"""Stored load estimates and the load endpoints' services (docs/API.md "Load endpoints",
+docs/LOAD_MODEL.md, docs/DATA_MODEL.md "Phase 2").
+
+Every number comes from the deterministic `app.load_engine` package; this module only turns
+rows into engine inputs and engine outputs into rows. An estimate is a pure function of the
+session, the knowledge base and the engine version, so it is recomputed after every session
+write (`store_estimate`, wired through `app.services.sessions.on_session_changed`) and lazily on
+first read for sessions saved before Phase 2 (`ensure_estimate`). A stored row whose
+`kb_version` or `engine_version` differs from the current ones is reported as `stale`; reads
+never recompute a stale row silently, `recompute` does.
+
+Every query is filtered by the calling athlete's id (a session owned by someone else is a 404,
+never a 403). Log lines carry ids, counts and versions only, never athlete text.
+"""
+
+import logging
+import uuid
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import Select, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.api import errors
+from app.db.models import ACTIVITY_FIELD_ORDER, Athlete, LoadEstimateRow, TrainingSession
+from app.knowledge.models import KnowledgeBase
+from app.load_engine import ENGINE_VERSION
+from app.load_engine.aggregate import is_stale, session_estimate_confidence, weekly_summary
+from app.load_engine.explain import FORMULA_TEXT, explain_activities
+from app.load_engine.regional import compute_regional_exposure
+from app.load_engine.session_rpe import session_rpe_load
+from app.schemas.common import Sport, Surface
+from app.schemas.load import (
+    KBActivitiesResponse,
+    KBActivityOut,
+    LoadEstimate,
+    RecomputeResponse,
+    RegionalLoadResult,
+    SessionLoadExplanation,
+    SessionLoadInput,
+    WeeklySummary,
+)
+from app.schemas.parsed_session import ParsedActivity, ParsedSession
+from app.services.auth import utcnow
+
+logger = logging.getLogger(__name__)
+
+WEEK_DAYS = 7
+
+
+# --- session row -> engine input -------------------------------------------------------------
+
+
+def to_parsed_session(session: TrainingSession) -> ParsedSession:
+    """The stored session as the `ParsedSession` the engine consumes.
+
+    Activities come back in `position` order with every `ParsedActivity` field (including
+    `confidence`, `source` and `assumptions`); `clarification` is never stored, so it is None.
+    """
+    activities = sorted(session.activities, key=lambda activity: activity.position)
+    return ParsedSession(
+        sport=Sport(session.sport),
+        session_date=session.session_date,
+        duration_min=session.duration_min,
+        session_rpe=session.session_rpe,
+        surface=Surface(session.surface) if session.surface is not None else None,
+        activities=[
+            ParsedActivity.model_validate(
+                {field: getattr(activity, field) for field in ACTIVITY_FIELD_ORDER}
+            )
+            for activity in activities
+        ],
+        clarification=None,
+        overall_confidence=session.overall_confidence,
+        notes=session.notes,
+    )
+
+
+def compute_estimate(
+    session: TrainingSession, kb: KnowledgeBase, *, now: datetime | None = None
+) -> LoadEstimate:
+    """Compute the session's estimate from scratch. Pure apart from `computed_at`.
+
+    `session_rpe_load` = `duration_min x session_rpe` (None when either is missing);
+    `regional` = the engine's regional exposure; `confidence` = the value-weighted mean of the
+    exposure confidences. The result carries the current `kb_version` / `engine_version` and is
+    by definition not stale.
+    """
+    parsed = to_parsed_session(session)
+    regional = compute_regional_exposure(parsed, kb)
+    srpe = (
+        session_rpe_load(parsed.duration_min, parsed.session_rpe)
+        if parsed.duration_min is not None and parsed.session_rpe is not None
+        else None
+    )
+    return LoadEstimate(
+        session_id=session.id,
+        session_date=session.session_date,
+        kb_version=kb.version,
+        engine_version=ENGINE_VERSION,
+        session_rpe_load=srpe,
+        regional=regional,
+        confidence=session_estimate_confidence(regional),
+        computed_at=now if now is not None else utcnow(),
+        stale=False,
+    )
+
+
+# --- rows ------------------------------------------------------------------------------------
+
+
+def _apply_estimate(
+    session: TrainingSession, kb: KnowledgeBase, *, now: datetime | None
+) -> LoadEstimateRow:
+    """Compute the estimate and write it onto the session's single row (creating it); no commit."""
+    estimate = compute_estimate(session, kb, now=now)
+    row = session.load_estimate
+    if row is None:
+        row = LoadEstimateRow(session_id=session.id, athlete_id=session.athlete_id)
+        session.load_estimate = row
+    row.athlete_id = session.athlete_id
+    row.kb_version = estimate.kb_version
+    row.engine_version = estimate.engine_version
+    row.session_rpe_load = estimate.session_rpe_load
+    row.regional = estimate.regional.model_dump(mode="json")
+    row.confidence = estimate.confidence
+    row.computed_at = estimate.computed_at
+    logger.info(
+        "load estimate computed athlete_id=%s session_id=%s kb_version=%s engine_version=%s "
+        "mapped=%d unmapped=%d",
+        session.athlete_id,
+        session.id,
+        estimate.kb_version,
+        estimate.engine_version,
+        len(estimate.regional.activity_factors),
+        len(estimate.regional.unmapped),
+    )
+    return row
+
+
+def store_estimate(
+    db: Session, session: TrainingSession, kb: KnowledgeBase, *, now: datetime | None = None
+) -> LoadEstimateRow:
+    """Compute the session's estimate and upsert its `load_estimates` row. Commits."""
+    row = _apply_estimate(session, kb, now=now)
+    db.commit()
+    return row
+
+
+def ensure_estimate(db: Session, session: TrainingSession, kb: KnowledgeBase) -> LoadEstimateRow:
+    """The session's stored row, computed and stored first when there is none.
+
+    Sessions saved before Phase 2 get their estimate on first read. A stale row is returned
+    as is (the caller reports `stale`); only `recompute` replaces stale rows.
+    """
+    row = session.load_estimate
+    if row is None:
+        row = store_estimate(db, session, kb)
+    return row
+
+
+def row_to_estimate(row: LoadEstimateRow, session_date: date, kb: KnowledgeBase) -> LoadEstimate:
+    """A stored row as the API's `LoadEstimate`, with `stale` judged against the current
+    knowledge base and engine versions."""
+    return LoadEstimate(
+        session_id=row.session_id,
+        session_date=session_date,
+        kb_version=row.kb_version,
+        engine_version=row.engine_version,
+        session_rpe_load=row.session_rpe_load,
+        regional=RegionalLoadResult.model_validate(row.regional),
+        confidence=row.confidence,
+        computed_at=row.computed_at,
+        stale=is_stale(row.kb_version, row.engine_version, kb.version, ENGINE_VERSION),
+    )
+
+
+def _to_input(
+    session: TrainingSession, row: LoadEstimateRow, kb: KnowledgeBase
+) -> SessionLoadInput:
+    estimate = row_to_estimate(row, session.session_date, kb)
+    return SessionLoadInput(
+        session_id=session.id,
+        session_date=session.session_date,
+        sport=Sport(session.sport),
+        session_rpe_load=estimate.session_rpe_load,
+        regional=estimate.regional,
+        confidence=estimate.confidence,
+        stale=estimate.stale,
+    )
+
+
+def _owned_sessions_query(athlete: Athlete) -> Select[TrainingSession]:
+    return (
+        select(TrainingSession)
+        .where(TrainingSession.athlete_id == athlete.id)
+        .options(
+            selectinload(TrainingSession.activities),
+            selectinload(TrainingSession.load_estimate),
+        )
+        .order_by(TrainingSession.session_date, TrainingSession.id)
+    )
+
+
+# --- endpoints' services -----------------------------------------------------------------------
+
+
+def weekly(db: Session, athlete: Athlete, start: date, kb: KnowledgeBase) -> WeeklySummary:
+    """`GET /load/weekly`: the athlete's week `start..start+6` aggregated by the engine.
+
+    The week's sessions are the inputs; every session of the athlete dated before `start` is
+    the history (EWMA and the week-over-week descriptors). Missing rows are computed and stored
+    first; stale rows are used as they are and counted in `stale_estimates`.
+    """
+    end = start + timedelta(days=WEEK_DAYS - 1)
+    sessions = list(
+        db.scalars(_owned_sessions_query(athlete).where(TrainingSession.session_date <= end))
+    )
+    week: list[SessionLoadInput] = []
+    history: list[SessionLoadInput] = []
+    computed = 0
+    for session in sessions:
+        row = session.load_estimate
+        if row is None:  # saved before Phase 2 (or the hook was skipped): compute on first read
+            row = _apply_estimate(session, kb, now=None)
+            computed += 1
+        (week if session.session_date >= start else history).append(_to_input(session, row, kb))
+    if computed:
+        db.commit()
+    summary = weekly_summary(
+        week,
+        start,
+        history=history,
+        kb=kb,
+        kb_version=kb.version,
+        engine_version=ENGINE_VERSION,
+    )
+    logger.info(
+        "weekly load athlete_id=%s start=%s sessions=%d history=%d computed=%d stale=%d",
+        athlete.id,
+        start,
+        len(week),
+        len(history),
+        computed,
+        summary.stale_estimates,
+    )
+    return summary
+
+
+def explain(
+    db: Session, athlete: Athlete, session_id: uuid.UUID, kb: KnowledgeBase
+) -> SessionLoadExplanation:
+    """`GET /load/sessions/{id}`: the stored estimate plus one explanation row per activity."""
+    session = db.scalar(_owned_sessions_query(athlete).where(TrainingSession.id == session_id))
+    if session is None:
+        raise errors.not_found()
+    row = ensure_estimate(db, session, kb)
+    estimate = row_to_estimate(row, session.session_date, kb)
+    return SessionLoadExplanation(
+        estimate=estimate,
+        activities=explain_activities(to_parsed_session(session), estimate.regional, kb),
+        formula=FORMULA_TEXT,
+        kb_version=kb.version,
+        engine_version=ENGINE_VERSION,
+    )
+
+
+def recompute(
+    db: Session,
+    athlete: Athlete,
+    kb: KnowledgeBase,
+    *,
+    force: bool = False,
+    now: datetime | None = None,
+) -> RecomputeResponse:
+    """`POST /load/recompute`: recompute the athlete's stale rows (every row with `force`).
+
+    Sessions without a row get one. `skipped` counts the rows left untouched. One commit.
+    """
+    sessions = list(db.scalars(_owned_sessions_query(athlete)))
+    recomputed = 0
+    skipped = 0
+    for session in sessions:
+        row = session.load_estimate
+        if (
+            row is None
+            or force
+            or is_stale(row.kb_version, row.engine_version, kb.version, ENGINE_VERSION)
+        ):
+            _apply_estimate(session, kb, now=now)
+            recomputed += 1
+        else:
+            skipped += 1
+    if recomputed:
+        db.commit()
+    logger.info(
+        "load recompute athlete_id=%s force=%s recomputed=%d skipped=%d kb_version=%s "
+        "engine_version=%s",
+        athlete.id,
+        force,
+        recomputed,
+        skipped,
+        kb.version,
+        ENGINE_VERSION,
+    )
+    return RecomputeResponse(
+        recomputed=recomputed,
+        skipped=skipped,
+        kb_version=kb.version,
+        engine_version=ENGINE_VERSION,
+    )
+
+
+def list_kb_activities(kb: KnowledgeBase) -> KBActivitiesResponse:
+    """`GET /kb/activities`: every knowledge-base activity, sorted by name then id, for the
+    "help us understand this drill" picker."""
+    items = [
+        KBActivityOut(
+            id=definition.id,
+            name=definition.name,
+            sport=definition.sport,
+            kind=definition.kind,
+            base_unit=definition.base_unit,
+        )
+        for definition in sorted(kb.activities.values(), key=lambda d: (d.name, d.id))
+    ]
+    return KBActivitiesResponse(kb_version=kb.version, items=items)
