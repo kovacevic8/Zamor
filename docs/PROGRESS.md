@@ -56,6 +56,13 @@ The orchestrator updates this file at the end of every task and phase.
   the rewrite is one shared bucket, so production requires a reverse proxy that sets the header.
   The dev/e2e recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only.
   `TRUSTED_PROXY_IPS` accepts a comma-separated string or a JSON list.
+- 2026-10-09 (Phase 2 T4a/T4b, easy to reverse): display uses the device locale (as Phase 1);
+  tests pass an explicit locale. The Week/Body nav preserves `?start=`. Comparison descriptors
+  round to the nearest 5% and say "about the same" under 5%. Taken from the frontend's API
+  requests: `WeeklySummary.sessions[]` (id, date, sport, load, confidence, stale) so the weekly
+  "How was this calculated?" can list sessions, and a stable `reason_code` on unmapped activities.
+  Deferred: KB aliases in the picker (Phase 3 vocabulary) and backend-owned week-level assumption
+  text (the frontend copy is covered by the safety review and its banned-wording test).
 - 2026-10-09 (Phase 2 T3b, orchestrator, additive): `LoadEstimate.source` (and
   `load_estimates.source`, migration 0004) is the least certain source among the session's inputs,
   ordered reported < wearable < video < ai_estimated, so every stored estimate carries both a
