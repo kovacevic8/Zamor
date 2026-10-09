@@ -1,6 +1,6 @@
 import { cn } from "@/lib/cn";
 import { formatAu, formatAuNumber, formatSessionCount } from "@/lib/load/format";
-import type { DailyLoad } from "@/lib/load/types";
+import type { DailyLoad } from "@/lib/api/types";
 import { dayOfMonth, dayShort, weekdayShort } from "@/lib/load/week";
 
 type WeekStripProps = {

@@ -1,7 +1,8 @@
 /**
  * docs/SAFETY_AND_LANGUAGE.md: load is never "risk"; no diagnosis, injury prediction or alarm
- * framing anywhere in the Phase 2 copy. Checked two ways: every string literal in the new
- * source files, and the rendered text of both screens with every panel open.
+ * framing anywhere in the Phase 2 copy. Checked two ways: every string literal in the Phase 2
+ * source files (the load screens and the session-detail components), and the rendered text of
+ * the Week, Body and session-detail screens with every panel open.
  */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,10 +12,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { navigationMock, resetNavigation, setPathname, setSearch } from "@/test/navigation";
 
 vi.mock("next/navigation", () => navigationMock);
-vi.mock("@/lib/api/endpoints", () => ({
-  logout: vi.fn().mockResolvedValue(undefined),
+vi.mock("@/lib/api/endpoints", async () => ({
+  ...(await import("@/test/fixtureEndpoints")),
+  getSession: async () => (await import("@/lib/load/fixtures")).SESSION_DETAIL_FIXTURE,
 }));
 
+import { SessionDetailScreen } from "@/components/session/SessionDetailScreen";
+import { SESSION_LOAD_HEADING } from "@/components/session/SessionLoadCard";
 import { PICKER_TITLE } from "./ActivityPicker";
 import { BodyScreen } from "./BodyScreen";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
@@ -33,6 +37,8 @@ function walk(dir: string): string[] {
 const NEW_SOURCE_DIRS = [
   join(__dirname),
   join(__dirname, "..", "..", "lib", "load"),
+  join(__dirname, "..", "session"),
+  join(__dirname, "..", "..", "lib", "session"),
 ];
 
 describe("Phase 2 copy", () => {
@@ -84,6 +90,25 @@ describe("Phase 2 copy", () => {
 
     await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
     await within(screen.getByRole("dialog")).findByRole("list", { name: "Activities" });
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+  });
+
+  it("renders the session detail with its load card, explanation and edit form without banned wording", async () => {
+    const user = userEvent.setup();
+    setPathname("/sessions/0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a02");
+    render(<SessionDetailScreen id="0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a02" />);
+    await screen.findByRole("heading", { name: SESSION_LOAD_HEADING });
+    await screen.findByText("Estimated session load");
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(document.body.textContent).toMatch(/\d AU\b/);
+
+    await user.click(screen.getByRole("button", { name: EXPLAIN_BUTTON_LABEL }));
+    await screen.findByRole("dialog");
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    await user.click(screen.getByRole("button", { name: "Edit session" }));
+    expect(screen.getByLabelText(/^Session RPE \(0-10\)/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
   });
 });

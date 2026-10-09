@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { isIsoDate } from "@/lib/load/week";
+
+type NavHref = "/today" | "/week" | "/body" | "/history";
 
 type NavItem = {
-  href: "/today" | "/week" | "/body" | "/history";
+  href: NavHref;
   label: string;
   icon: ReactNode;
 };
@@ -73,43 +76,71 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+/** The two screens that share the shown week in `?start=` (docs/PROGRESS.md decisions). */
+const WEEK_SCREENS: ReadonlySet<string> = new Set<NavHref>(["/week", "/body"]);
+
 function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function BottomNav() {
+/**
+ * Week and Body keep the same `?start=` when the athlete switches between them, so looking at
+ * a past week on the map does not jump back to the current week. Other screens link plainly.
+ */
+export function navHref(href: NavHref, pathname: string, start: string | null): string {
+  if (WEEK_SCREENS.has(href) && WEEK_SCREENS.has(pathname) && isIsoDate(start)) {
+    return `${href}?start=${start}`;
+  }
+  return href;
+}
+
+function NavList({ start }: { start: string | null }) {
   const pathname = usePathname();
+  return (
+    <ul className="mx-auto flex h-[var(--bottom-nav-height)] w-full max-w-lg items-stretch">
+      {NAV_ITEMS.map((item) => {
+        const active = isActive(pathname, item.href);
+        return (
+          <li key={item.href} className="flex flex-1">
+            <Link
+              href={navHref(item.href, pathname, start)}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "relative flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 text-xs",
+                active ? "font-bold text-primary" : "font-medium text-muted",
+              )}
+            >
+              {active ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 h-0.5 w-10 rounded-b bg-primary"
+                />
+              ) : null}
+              {item.icon}
+              <span>{item.label}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Reads `?start=` on the client; `useSearchParams` needs the Suspense boundary below. */
+function NavListWithWeek() {
+  const searchParams = useSearchParams();
+  return <NavList start={searchParams.get("start")} />;
+}
+
+export function BottomNav() {
   return (
     <nav
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface pb-[var(--safe-bottom)]"
     >
-      <ul className="mx-auto flex h-[var(--bottom-nav-height)] w-full max-w-lg items-stretch">
-        {NAV_ITEMS.map((item) => {
-          const active = isActive(pathname, item.href);
-          return (
-            <li key={item.href} className="flex flex-1">
-              <Link
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "relative flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 text-xs",
-                  active ? "font-bold text-primary" : "font-medium text-muted",
-                )}
-              >
-                {active ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 h-0.5 w-10 rounded-b bg-primary"
-                  />
-                ) : null}
-                {item.icon}
-                <span>{item.label}</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      <Suspense fallback={<NavList start={null} />}>
+        <NavListWithWeek />
+      </Suspense>
     </nav>
   );
 }

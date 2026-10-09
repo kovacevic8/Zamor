@@ -47,10 +47,14 @@ describe("ExplainPanel", () => {
     // The rule and the versions.
     expect(within(dialog).getByText(/Session load = duration \(minutes\) x session RPE/)).toBeInTheDocument();
     expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent(
-      "Knowledge base version 0.1.0 · Engine version 0.2.0",
+      "Knowledge base version 0.1.0 · Engine version 0.2.1",
     );
     expect(within(dialog).getByText("Knowledge-base weights are expert estimates, not measurements.")).toBeInTheDocument();
     expect(within(dialog).getByText("Medium confidence")).toBeInTheDocument();
+    // The engine's own formula text, verbatim.
+    expect(within(dialog).getByTestId("explain-formula")).toHaveTextContent(SESSION_LOAD_EXPLANATION_FIXTURE.formula);
+    // A session explanation lists no sessions.
+    expect(within(dialog).queryByRole("list", { name: "Sessions this week" })).not.toBeInTheDocument();
   });
 
   it("moves focus into the sheet, traps Tab, closes on Escape and restores focus", async () => {

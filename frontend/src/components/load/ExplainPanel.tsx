@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { Button } from "@/components/ui";
 import type { ExplainContent } from "@/lib/load/explain";
-import { describeUnmappedReason } from "@/lib/load/format";
+import { confidenceWord, describeUnmappedReason, formatAu } from "@/lib/load/format";
+import { dayShort } from "@/lib/load/week";
 import { ConfidenceOrUnknown } from "./LoadStat";
 import { Sheet } from "./Sheet";
 
@@ -20,7 +22,8 @@ function Heading({ children }: { children: string }) {
 
 /**
  * The "How was this calculated?" sheet (AC2.4): what the number means, the rule, the activities
- * and the factors behind them, the assumptions, what was left out, and the rule-set versions.
+ * and the factors behind them, the sessions behind a weekly number, the assumptions, what was
+ * left out, and the rule-set versions.
  */
 export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
   if (!content) return null;
@@ -43,6 +46,14 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
               <li key={line}>{line}</li>
             ))}
           </ol>
+          {content.formulaRaw ? (
+            <p className="mt-1 text-xs text-muted">
+              Engine formula:{" "}
+              <code className="rounded bg-surface-muted px-1 py-0.5 break-words" data-testid="explain-formula">
+                {content.formulaRaw}
+              </code>
+            </p>
+          ) : null}
         </section>
 
         {content.activities.length > 0 ? (
@@ -54,7 +65,8 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
                   <p className="font-semibold">{activity.nameRaw}</p>
                   {activity.unmappedReason ? (
                     <p className="text-muted">
-                      Not matched: {describeUnmappedReason(activity.unmappedReason)}
+                      Not matched:{" "}
+                      {describeUnmappedReason(activity.unmappedReasonCode ?? activity.unmappedReason, activity.unmappedReason)}
                     </p>
                   ) : activity.mappedName && activity.mappedName !== activity.nameRaw ? (
                     <p className="text-muted">Matched to {activity.mappedName}</p>
@@ -87,6 +99,32 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
           </section>
         ) : null}
 
+        {content.sessions.length > 0 ? (
+          <section className="flex flex-col gap-2">
+            <Heading>Sessions this week</Heading>
+            <ul className="flex flex-col gap-1" aria-label="Sessions this week">
+              {content.sessions.map((session) => (
+                <li
+                  key={session.id}
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-lg border border-border px-3 py-2"
+                >
+                  <Link
+                    href={session.href}
+                    className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-2 hover:underline"
+                  >
+                    {dayShort(session.date)} · {session.sport}
+                  </Link>
+                  <span className="text-muted">
+                    {formatAu(session.load)} estimated · {confidenceWord(session.confidence)}
+                    {session.stale ? " · older rule set" : ""}
+                    {session.unmapped > 0 ? ` · ${String(session.unmapped)} not matched` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         <section className="flex flex-col gap-1">
           <Heading>Assumptions</Heading>
           {content.assumptions.length === 0 ? (
@@ -105,9 +143,9 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
             <Heading>Not included</Heading>
             <ul className="list-disc pl-5">
               {content.unmapped.map((item) => (
-                <li key={`${item.name}-${item.reason}`}>
+                <li key={`${item.name}-${item.reasonCode}`}>
                   <span className="font-medium">{item.name}</span>:{" "}
-                  <span title={item.reason}>{describeUnmappedReason(item.reason)}</span>
+                  <span title={item.reason}>{describeUnmappedReason(item.reasonCode, item.reason)}</span>
                 </li>
               ))}
             </ul>

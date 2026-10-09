@@ -1,5 +1,6 @@
 import { useId } from "react";
-import { ConfidenceBadge } from "@/components/ui";
+import { ConfidenceBadge, SourceBadge } from "@/components/ui";
+import type { Source } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { CONFIDENCE_NOT_AVAILABLE, formatAu, loadLabel } from "@/lib/load/format";
 
@@ -13,6 +14,8 @@ type LoadStatProps = {
   format?: (value: number | null | undefined) => string;
   /** 0..1, or null when the engine had nothing to base a confidence on. */
   confidence: number | null | undefined;
+  /** Where the inputs came from (`LoadEstimate.source`); shown next to the confidence. */
+  source?: Source;
   /** One short plain-words line under the number. */
   hint?: string;
   /** Shows the "How was this calculated?" button (AC2.4). */
@@ -44,6 +47,7 @@ export function LoadStat({
   value,
   format = formatAu,
   confidence,
+  source,
   hint,
   onExplain,
   size = "md",
@@ -69,6 +73,7 @@ export function LoadStat({
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
         <ConfidenceOrUnknown value={confidence} />
+        {source ? <SourceBadge source={source} /> : null}
       </div>
       {hint ? <p className="text-sm text-muted">{hint}</p> : null}
       {onExplain ? (

@@ -1,6 +1,7 @@
 /**
- * Fixture data shaped exactly like the Phase 2 load endpoints (see `types.ts`). Used by the
- * fixture-backed `client.ts` until T4b wires the real API, and by the unit tests after that.
+ * Fixture data typed against the generated API schema (`@/lib/api/types`), for the unit tests
+ * of the load screens and the session-detail load card (`fixtureClient.ts`,
+ * `src/test/fixtureEndpoints.ts`). The screens themselves call the API.
  *
  * The week is 2026-10-05 (Monday) to 2026-10-11 with three sessions:
  *   Mon  tennis   60 min, RPE 6 -> 360 AU  (serves, rallying)
@@ -16,12 +17,14 @@ import type {
   RecomputeResponse,
   RegionExposure,
   RegionSummary,
+  SessionDetail,
   SessionLoadExplanation,
-  WeeklyLoadResponse,
-} from "./types";
+  WeeklySessionRef,
+  WeeklySummary,
+} from "@/lib/api/types";
 
 export const FIXTURE_KB_VERSION = "0.1.0";
-export const FIXTURE_ENGINE_VERSION = "0.2.0";
+export const FIXTURE_ENGINE_VERSION = "0.2.1";
 export const FIXTURE_WEEK_START = "2026-10-05";
 
 export const FIXTURE_SESSION_IDS = {
@@ -68,7 +71,38 @@ const NORDIC = ["nordic_curl", "Nordic hamstring curl"] as const;
 const PALLOF = ["pallof_press", "Pallof press"] as const;
 const COPENHAGEN = ["copenhagen_plank", "Copenhagen plank"] as const;
 
-export const WEEKLY_LOAD_FIXTURE: WeeklyLoadResponse = {
+/** The week's sessions in date order (`WeeklySummary.sessions`). */
+export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
+  {
+    session_id: FIXTURE_SESSION_IDS.monday,
+    session_date: "2026-10-05",
+    sport: "tennis",
+    session_rpe_load: 360,
+    confidence: 0.58,
+    stale: false,
+    unmapped: 0,
+  },
+  {
+    session_id: FIXTURE_SESSION_IDS.wednesday,
+    session_date: "2026-10-07",
+    sport: "tennis",
+    session_rpe_load: 630,
+    confidence: 0.66,
+    stale: false,
+    unmapped: 1,
+  },
+  {
+    session_id: FIXTURE_SESSION_IDS.saturday,
+    session_date: "2026-10-10",
+    sport: "strength",
+    session_rpe_load: 375,
+    confidence: 0.72,
+    stale: false,
+    unmapped: 0,
+  },
+];
+
+export const WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   start: FIXTURE_WEEK_START,
   end: "2026-10-11",
   days: [
@@ -217,6 +251,7 @@ export const WEEKLY_LOAD_FIXTURE: WeeklyLoadResponse = {
       2,
     ),
   ],
+  sessions: WEEKLY_SESSIONS_FIXTURE,
   unmapped: [
     {
       session_id: FIXTURE_SESSION_IDS.wednesday,
@@ -224,6 +259,7 @@ export const WEEKLY_LOAD_FIXTURE: WeeklyLoadResponse = {
       activity_position: 2,
       name_raw: FIXTURE_UNMAPPED_NAME,
       reason: "no confident knowledge-base match",
+      reason_code: "no_match",
     },
   ],
   stale_estimates: 0,
@@ -235,14 +271,15 @@ export const WEEKLY_LOAD_FIXTURE: WeeklyLoadResponse = {
 };
 
 /** The same week after a knowledge-base bump: two of the three estimates are stale. */
-export const STALE_WEEKLY_LOAD_FIXTURE: WeeklyLoadResponse = {
+export const STALE_WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   ...WEEKLY_LOAD_FIXTURE,
+  sessions: WEEKLY_SESSIONS_FIXTURE.map((item, index) => ({ ...item, stale: index < 2 })),
   stale_estimates: 2,
   kb_version: "0.2.0",
 };
 
 /** A week with nothing logged: every number is zero or null (AC2.3). */
-export const EMPTY_WEEKLY_LOAD_FIXTURE: WeeklyLoadResponse = {
+export const EMPTY_WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   start: "2026-09-28",
   end: "2026-10-04",
   days: Array.from({ length: 7 }, (_, i) => ({
@@ -262,6 +299,7 @@ export const EMPTY_WEEKLY_LOAD_FIXTURE: WeeklyLoadResponse = {
   change_vs_4_week_average_pct: null,
   sport_mix: [],
   regions: [],
+  sessions: [],
   unmapped: [],
   stale_estimates: 0,
   kb_version: FIXTURE_KB_VERSION,
@@ -398,13 +436,19 @@ export const SESSION_LOAD_ESTIMATE_FIXTURE: LoadEstimate = {
     exposures: SESSION_EXPOSURES,
     region_totals: REGION_TOTALS,
     unmapped: [
-      { activity_index: 2, name_raw: FIXTURE_UNMAPPED_NAME, reason: "no confident knowledge-base match" },
+      {
+        activity_index: 2,
+        name_raw: FIXTURE_UNMAPPED_NAME,
+        reason: "no confident knowledge-base match",
+        reason_code: "no_match",
+      },
     ],
     activity_factors: [SIDE_TO_SIDE_FACTORS, POINT_PLAY_FACTORS],
     unit: "AU",
     label: "Estimated relative exposure",
   },
   confidence: 0.66,
+  source: "reported",
   computed_at: "2026-10-07T18:30:00Z",
   stale: false,
   unit: "AU",
@@ -495,4 +539,75 @@ export const RECOMPUTE_FIXTURE: RecomputeResponse = {
   skipped: 1,
   kb_version: "0.2.0",
   engine_version: FIXTURE_ENGINE_VERSION,
+};
+
+// --- The Wednesday session as `GET /sessions/{id}` returns it ---------------------------------
+
+const ACTIVITY_DEFAULTS = {
+  sets: null,
+  reps: null,
+  load_kg: null,
+  count: null,
+  count_unit: null,
+  side: null,
+  rpe: null,
+  source: "reported",
+  assumptions: [],
+} as const;
+
+/** The stored session behind `SESSION_LOAD_EXPLANATION_FIXTURE`, for the detail-screen tests. */
+export const SESSION_DETAIL_FIXTURE: SessionDetail = {
+  id: FIXTURE_SESSION_IDS.wednesday,
+  session_date: "2026-10-07",
+  sport: "tennis",
+  duration_min: 90,
+  session_rpe: 7,
+  surface: "hard",
+  activity_count: 3,
+  overall_confidence: 0.85,
+  source: "reported",
+  created_at: "2026-10-07T18:30:00Z",
+  updated_at: "2026-10-07T18:30:00Z",
+  notes: null,
+  original_text: "side to side 20 min hard, then points for 45, red-ball footwork to finish",
+  parse_run_id: "3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19",
+  activities: [
+    {
+      ...ACTIVITY_DEFAULTS,
+      id: "a0000000-0000-4000-8000-000000000001",
+      position: 0,
+      name_raw: "side to side 20 min hard",
+      canonical_id: "tennis_side_to_side_drill",
+      kind: "sport_drill",
+      duration_min: 20,
+      intensity: "high",
+      confidence: 0.85,
+      assumptions: ["Took 'hard' as the intensity for this drill."],
+    },
+    {
+      ...ACTIVITY_DEFAULTS,
+      id: "a0000000-0000-4000-8000-000000000002",
+      position: 1,
+      name_raw: "then points for 45",
+      canonical_id: "tennis_point_play",
+      kind: "sport_drill",
+      duration_min: 45,
+      intensity: null,
+      confidence: 0.9,
+      assumptions: ["Read '45' as 45 minutes.", "Used the session RPE (7) as the intensity."],
+    },
+    {
+      ...ACTIVITY_DEFAULTS,
+      id: "a0000000-0000-4000-8000-000000000003",
+      position: 2,
+      name_raw: FIXTURE_UNMAPPED_NAME,
+      canonical_id: null,
+      kind: "sport_drill",
+      duration_min: null,
+      intensity: null,
+      confidence: 0.4,
+      assumptions: ["Could not match 'red-ball footwork' to a known drill."],
+    },
+  ],
+  corrections: [],
 };

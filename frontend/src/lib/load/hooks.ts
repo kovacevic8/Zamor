@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isApiError } from "@/lib/api/client";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { loadClient, type LoadClient } from "./client";
-import type { KBActivitiesResponse, SessionLoadExplanation, WeeklyLoadResponse } from "./types";
+import type { KBActivitiesResponse, SessionLoadExplanation, WeeklySummary } from "@/lib/api/types";
 
 export type AsyncState<T> = {
   data: T | null;
@@ -85,7 +85,7 @@ const fetchSession = (client: LoadClient, sessionId: string) => client.getSessio
 const fetchKb = (client: LoadClient) => client.listKbActivities();
 
 /** `GET /load/weekly?start=` for the week starting `start` (null = not resolved yet). */
-export function useWeeklyLoad(start: string | null): AsyncState<WeeklyLoadResponse> {
+export function useWeeklyLoad(start: string | null): AsyncState<WeeklySummary> {
   return useLoadRequest(start, fetchWeekly);
 }
 

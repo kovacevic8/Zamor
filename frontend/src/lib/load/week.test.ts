@@ -60,10 +60,17 @@ describe("isIsoDate and resolveWeekStart", () => {
 });
 
 describe("formatting", () => {
-  it("formats the week range and day labels", () => {
+  it("formats the week range and day labels in the pinned test locale (en-GB)", () => {
     expect(formatWeekRange("2026-10-05")).toBe("Mon 5 Oct – Sun 11 Oct 2026");
     expect(weekdayShort("2026-10-05")).toBe("Mon");
     expect(dayShort("2026-10-07")).toBe("Wed 7 Oct");
     expect(dayOfMonth("2026-10-07")).toBe("7");
+  });
+
+  it("follows an explicit locale, as the device locale would", () => {
+    expect(formatWeekRange("2026-10-05", "en-US")).toBe("Mon, Oct 5 – Sun, Oct 11 2026");
+    expect(dayShort("2026-10-07", "en-US")).toBe("Wed, Oct 7");
+    // ICU versions differ on the trailing full stop.
+    expect(weekdayShort("2026-10-05", "de-DE")).toMatch(/^Mo\.?$/);
   });
 });

@@ -6,11 +6,10 @@ import { navigationMock, resetNavigation, setPathname, setSearch } from "@/test/
 import { runAxe } from "@/test/axe";
 
 vi.mock("next/navigation", () => navigationMock);
-vi.mock("@/lib/api/endpoints", () => ({
-  logout: vi.fn().mockResolvedValue(undefined),
-}));
+vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
-import { loadClient, resetFixtureState } from "@/lib/load/client";
+import { loadClient } from "@/lib/load/client";
+import { resetFixtureState } from "@/lib/load/fixtureClient";
 import { PICKER_TITLE } from "./ActivityPicker";
 import { BodyScreen, PICK_SAVE_ERROR } from "./BodyScreen";
 import { EXPLAIN_TITLE } from "./ExplainPanel";

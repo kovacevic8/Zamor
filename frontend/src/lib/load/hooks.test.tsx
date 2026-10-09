@@ -4,11 +4,10 @@ import { ApiError } from "@/lib/api/client";
 import { navigationMock, resetNavigation, router, setPathname } from "@/test/navigation";
 
 vi.mock("next/navigation", () => navigationMock);
-vi.mock("@/lib/api/endpoints", () => ({
-  logout: vi.fn().mockResolvedValue(undefined),
-}));
+vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
-import { loadClient, resetFixtureState } from "./client";
+import { loadClient } from "./client";
+import { resetFixtureState } from "./fixtureClient";
 import { useKbActivities, useRecompute, useSessionLoad, useWeeklyLoad } from "./hooks";
 
 describe("load hooks", () => {

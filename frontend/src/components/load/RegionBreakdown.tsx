@@ -1,7 +1,7 @@
 import { Card } from "@/components/ui";
 import { formatAu, formatPct, formatSessionCount } from "@/lib/load/format";
 import { LOAD_TYPE_DESCRIPTIONS, loadTypeLabel, regionName } from "@/lib/load/regions";
-import type { RegionSummary } from "@/lib/load/types";
+import type { RegionSummary } from "@/lib/api/types";
 import { LoadStat } from "./LoadStat";
 
 type RegionBreakdownProps = {

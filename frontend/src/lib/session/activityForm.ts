@@ -11,6 +11,8 @@ import type {
   Intensity,
   ParsedActivity,
   ParsedSession,
+  SessionDetail,
+  SessionPatch,
   Side,
   Source,
   Sport,
@@ -297,6 +299,39 @@ export function activityDiff(
       const value = after[field];
       // `kind` is required on ParsedActivity, so the null branch only applies to optional fields.
       (patch as Record<EditableActivityField, unknown>)[field] = value === undefined ? null : value;
+    }
+  }
+  return patch;
+}
+
+/** The session-level fields `PATCH /sessions/{id}` accepts (docs/API.md); sport and date are not patchable. */
+export const PATCHABLE_SESSION_FIELDS = [
+  "session_rpe",
+  "duration_min",
+  "surface",
+  "notes",
+] as const satisfies readonly (keyof SessionPatch)[];
+
+/**
+ * The `SessionPatch` that turns the stored session into the validated form: only patchable
+ * fields that changed, with an explicit null when a value was cleared. Empty object when
+ * nothing changed. Notes are compared trimmed, so whitespace-only edits send nothing.
+ */
+export function sessionDiff(
+  before: Pick<SessionDetail, "session_rpe" | "duration_min" | "surface" | "notes">,
+  form: SessionForm,
+): SessionPatch {
+  const notes = form.notes.trim();
+  const after: Required<SessionPatch> = {
+    session_rpe: toNumberOrNull(form.session_rpe),
+    duration_min: toNumberOrNull(form.duration_min),
+    surface: form.surface === "" ? null : form.surface,
+    notes: notes.length === 0 ? null : notes,
+  };
+  const patch: SessionPatch = {};
+  for (const field of PATCHABLE_SESSION_FIELDS) {
+    if (!sameValue(before[field], after[field])) {
+      (patch as Record<(typeof PATCHABLE_SESSION_FIELDS)[number], unknown>)[field] = after[field];
     }
   }
   return patch;

@@ -10,7 +10,7 @@ import {
   regionName,
   type BodyRegionId,
 } from "@/lib/load/regions";
-import type { RegionSummary } from "@/lib/load/types";
+import type { RegionSummary } from "@/lib/api/types";
 import { LoadStat } from "./LoadStat";
 
 type BodyMapProps = {

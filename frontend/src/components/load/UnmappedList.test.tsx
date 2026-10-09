@@ -1,13 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { KBActivityOut } from "@/lib/api/types";
 import { WEEKLY_LOAD_FIXTURE } from "@/lib/load/fixtures";
 import { navigationMock, resetNavigation } from "@/test/navigation";
 
 vi.mock("next/navigation", () => navigationMock);
-vi.mock("@/lib/api/endpoints", () => ({
-  logout: vi.fn().mockResolvedValue(undefined),
-}));
+vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { PICKER_TITLE, describeActivity, filterActivities } from "./ActivityPicker";
 import { ALL_MATCHED_MESSAGE, UnmappedList } from "./UnmappedList";
@@ -30,6 +29,22 @@ describe("UnmappedList", () => {
       `/sessions/${WEEKLY_LOAD_FIXTURE.unmapped[0]!.session_id}`,
     );
     expect(screen.getByRole("button", { name: PICKER_TITLE })).toBeInTheDocument();
+  });
+
+  it("switches the plain-words reason on reason_code, not on the reason text", () => {
+    const [item] = WEEKLY_LOAD_FIXTURE.unmapped;
+    render(
+      <UnmappedList
+        items={[
+          { ...item!, activity_position: 5, reason: "engine text", reason_code: "missing_quantity" },
+          { ...item!, activity_position: 6, reason: "engine text", reason_code: "unknown_id" },
+        ]}
+        onPick={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("We need a duration, a count or sets and reps to estimate this.")).toBeInTheDocument();
+    expect(screen.getByText("The matched activity is not in the current knowledge base.")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Open session" })).toHaveLength(2);
   });
 
   it("says so when everything was matched", () => {
@@ -79,7 +94,7 @@ describe("UnmappedList", () => {
 });
 
 describe("filterActivities", () => {
-  const items = [
+  const items: KBActivityOut[] = [
     { id: "tennis_serve_practice", name: "Serve practice", sport: "tennis", kind: "sport_drill", base_unit: "count" },
     { id: "back_squat", name: "Back squat", sport: "strength", kind: "strength", base_unit: "reps" },
   ];

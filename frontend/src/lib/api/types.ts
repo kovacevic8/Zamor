@@ -42,3 +42,27 @@ export type SessionListResponse = Schemas["SessionListResponse"];
 export type ActivityOut = Schemas["ActivityOut"];
 export type ActivityPatch = Schemas["ActivityPatch"];
 export type CorrectionOut = Schemas["CorrectionOut"];
+export type SessionPatch = Schemas["SessionPatch"];
+
+// Load intelligence (Phase 2, backend/app/schemas/load.py). Every value is an estimate in AU.
+export type WeeklySummary = Schemas["WeeklySummary"];
+export type DailyLoad = Schemas["DailyLoad"];
+export type SportShare = Schemas["SportShare"];
+export type Contributor = Schemas["Contributor"];
+export type RegionSummary = Schemas["RegionSummary"];
+export type WeeklySessionRef = Schemas["WeeklySessionRef"];
+export type UnmappedActivityRef = Schemas["UnmappedActivityRef"];
+/** Stable key for why an activity produced no exposure: `no_match`, `unknown_id`, `missing_quantity`. */
+export type UnmappedReason = UnmappedActivityRef["reason_code"];
+export type LoadEstimate = Schemas["LoadEstimate"];
+export type RegionalLoadResult = Schemas["RegionalLoadResult"];
+export type RegionExposure = Schemas["RegionExposure"];
+export type Contribution = Schemas["Contribution"];
+export type UnmappedActivity = Schemas["UnmappedActivity"];
+export type ActivityFactors = Schemas["ActivityFactors"];
+export type MappingConfidence = Schemas["MappingConfidence"];
+export type ActivityExplanation = Schemas["ActivityExplanation"];
+export type SessionLoadExplanation = Schemas["SessionLoadExplanation"];
+export type RecomputeResponse = Schemas["RecomputeResponse"];
+export type KBActivityOut = Schemas["KBActivityOut"];
+export type KBActivitiesResponse = Schemas["KBActivitiesResponse"];

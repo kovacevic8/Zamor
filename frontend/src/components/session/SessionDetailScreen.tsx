@@ -13,24 +13,32 @@ import {
   Spinner,
 } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
-import { deleteSession, getSession, patchActivity } from "@/lib/api/endpoints";
+import { deleteSession, getSession, patchActivity, patchSession } from "@/lib/api/endpoints";
 import type { SessionDetail } from "@/lib/api/types";
 import { formatActivityCount, formatDate, formatDuration } from "@/lib/format";
 import { SPORT_LABELS, SURFACE_LABELS, labelFor } from "@/lib/labels";
+import { useSessionLoad } from "@/lib/load/hooks";
 import {
   activityDiff,
   activityToForm,
   formToActivity,
   hasErrors,
+  sessionDiff,
+  sessionToForm,
   validateActivityForm,
+  validateSessionForm,
   type ActivityForm,
   type ActivityFormErrors,
+  type SessionForm,
+  type SessionFormErrors,
 } from "@/lib/session/activityForm";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { ActivityCard } from "./ActivityCard";
 import { ActivityFields } from "./ActivityFields";
 import { ActivitySummary } from "./ActivitySummary";
 import { CorrectionsList } from "./CorrectionsList";
+import { SessionFields } from "./SessionFields";
+import { SessionLoadCard } from "./SessionLoadCard";
 
 type LoadState =
   | { status: "loading" }
@@ -39,17 +47,34 @@ type LoadState =
   | { status: "ready"; session: SessionDetail };
 
 export const NO_CHANGES_MESSAGE = "Nothing changed, so nothing was saved.";
+export const FIELDS_NEED_A_LOOK_MESSAGE = "Some fields need a second look before saving.";
 
-/** A saved session: header, original text, activities with per-card edit, corrections, delete. */
+function savedNotice(subject: "Changes" | "Session", added: number): string {
+  return added === 1
+    ? `${subject} saved. 1 correction recorded.`
+    : `${subject} saved. ${String(added)} corrections recorded.`;
+}
+
+/**
+ * A saved session: header, the estimated load card, the session fields with "Edit session"
+ * (`PATCH /sessions/{id}`), original text, activities with per-card edit, corrections, delete.
+ */
 export function SessionDetailScreen({ id }: { id: string }) {
   const router = useRouter();
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const estimate = useSessionLoad(id);
+  const reloadEstimate = estimate.reload;
   const [editing, setEditing] = useState<Record<number, ActivityForm>>({});
   const [errors, setErrors] = useState<Record<number, ActivityFormErrors>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [sessionForm, setSessionForm] = useState<SessionForm | null>(null);
+  const [sessionErrors, setSessionErrors] = useState<SessionFormErrors>({});
+  const [savingSession, setSavingSession] = useState(false);
+  const [sessionSaveError, setSessionSaveError] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -83,6 +108,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
   function retry() {
     setState({ status: "loading" });
     void load();
+    reloadEstimate();
   }
 
   if (state.status === "loading") {
@@ -159,7 +185,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
-      setSaveError("Some fields need a second look before saving.");
+      setSaveError(FIELDS_NEED_A_LOOK_MESSAGE);
       return;
     }
 
@@ -192,14 +218,51 @@ export function SessionDetailScreen({ id }: { id: string }) {
     }
     const before = session.corrections.length;
     const refreshed = await load();
+    reloadEstimate();
     setSaving(false);
     setEditing({});
-    if (refreshed) {
-      const added = refreshed.corrections.length - before;
-      setNotice(
-        added === 1 ? "Changes saved. 1 correction recorded." : `Changes saved. ${String(added)} corrections recorded.`,
-      );
+    if (refreshed) setNotice(savedNotice("Changes", refreshed.corrections.length - before));
+  }
+
+  function toggleSessionEdit() {
+    setSessionNotice(null);
+    setSessionSaveError(null);
+    setSessionErrors({});
+    setSessionForm((current) => (current ? null : sessionToForm(session)));
+  }
+
+  async function handleSaveSession() {
+    if (!sessionForm) return;
+    const formErrors = validateSessionForm(sessionForm);
+    setSessionErrors(formErrors);
+    if (hasErrors(formErrors)) {
+      setSessionSaveError(FIELDS_NEED_A_LOOK_MESSAGE);
+      return;
     }
+    const patch = sessionDiff(session, sessionForm);
+    if (Object.keys(patch).length === 0) {
+      setSessionForm(null);
+      setSessionNotice(NO_CHANGES_MESSAGE);
+      return;
+    }
+
+    setSavingSession(true);
+    setSessionSaveError(null);
+    setSessionNotice(null);
+    try {
+      await patchSession(session.id, patch);
+    } catch (error) {
+      if (redirectIfUnauthorized(error)) return;
+      setSessionSaveError(isApiError(error) ? error.message : "Couldn't save the session. Please try again.");
+      setSavingSession(false);
+      return;
+    }
+    const before = session.corrections.length;
+    const refreshed = await load();
+    reloadEstimate();
+    setSavingSession(false);
+    setSessionForm(null);
+    if (refreshed) setSessionNotice(savedNotice("Session", refreshed.corrections.length - before));
   }
 
   async function handleDelete() {
@@ -226,33 +289,72 @@ export function SessionDetailScreen({ id }: { id: string }) {
         </p>
       </div>
 
-      <Card as="section" aria-labelledby="session-summary-heading">
-        <h2 id="session-summary-heading" className="text-lg font-semibold">
-          Session
-        </h2>
-        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Sport</dt>
-          <dd className="font-medium">{labelFor(SPORT_LABELS, session.sport)}</dd>
-          <dt className="text-muted">Date</dt>
-          <dd className="font-medium">{formatDate(session.session_date)}</dd>
-          <dt className="text-muted">Duration</dt>
-          <dd className="font-medium">{formatDuration(session.duration_min)}</dd>
-          <dt className="text-muted">Session RPE</dt>
-          <dd className="font-medium">{session.session_rpe ?? "Not set"}</dd>
-          <dt className="text-muted">Surface</dt>
-          <dd className="font-medium">{labelFor(SURFACE_LABELS, session.surface)}</dd>
-          {session.notes ? (
-            <>
-              <dt className="text-muted">Notes</dt>
-              <dd className="font-medium whitespace-pre-wrap">{session.notes}</dd>
-            </>
-          ) : null}
-        </dl>
-        <div className="mt-3 flex flex-wrap gap-1.5">
+      <SessionLoadCard state={estimate} />
+
+      <Card as="section" aria-labelledby="session-summary-heading" className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="session-summary-heading" className="text-lg font-semibold">
+            Session
+          </h2>
+          <Button
+            variant={sessionForm ? "ghost" : "secondary"}
+            className="px-3 text-sm"
+            aria-pressed={Boolean(sessionForm)}
+            onClick={toggleSessionEdit}
+          >
+            {sessionForm ? "Cancel edit" : "Edit session"}
+          </Button>
+        </div>
+        {sessionForm ? (
+          <>
+            <p className="text-sm text-muted">
+              Sport and date stay as logged. Changing the session RPE or the duration updates the
+              estimated load.
+            </p>
+            <SessionFields
+              idPrefix="detail-session"
+              fields="patchable"
+              form={sessionForm}
+              errors={sessionErrors}
+              onChange={(patch) => setSessionForm((current) => (current ? { ...current, ...patch } : current))}
+            />
+            {sessionSaveError ? <ErrorMessage>{sessionSaveError}</ErrorMessage> : null}
+            <Button fullWidth loading={savingSession} onClick={handleSaveSession}>
+              Save session
+            </Button>
+          </>
+        ) : (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            <dt className="text-muted">Sport</dt>
+            <dd className="font-medium">{labelFor(SPORT_LABELS, session.sport)}</dd>
+            <dt className="text-muted">Date</dt>
+            <dd className="font-medium">{formatDate(session.session_date)}</dd>
+            <dt className="text-muted">Duration</dt>
+            <dd className="font-medium">{formatDuration(session.duration_min)}</dd>
+            <dt className="text-muted">Session RPE</dt>
+            <dd className="font-medium" data-testid="session-rpe">
+              {session.session_rpe ?? "Not set"}
+            </dd>
+            <dt className="text-muted">Surface</dt>
+            <dd className="font-medium">{labelFor(SURFACE_LABELS, session.surface)}</dd>
+            {session.notes ? (
+              <>
+                <dt className="text-muted">Notes</dt>
+                <dd className="font-medium whitespace-pre-wrap">{session.notes}</dd>
+              </>
+            ) : null}
+          </dl>
+        )}
+        {sessionNotice ? (
+          <p role="status" className="rounded-lg border border-primary bg-primary-soft px-4 py-3 text-sm">
+            {sessionNotice}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-1.5">
           <ConfidenceBadge value={session.overall_confidence} />
           <SourceBadge source={session.source} />
         </div>
-        <details className="mt-3 rounded-lg border border-border">
+        <details className="rounded-lg border border-border">
           <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium">
             What you wrote
           </summary>

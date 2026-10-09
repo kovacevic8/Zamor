@@ -1,13 +1,12 @@
-import type { Sport } from "@/lib/api/types";
 import { SPORT_LABELS, labelFor } from "@/lib/labels";
 import type { WeekStatKey } from "@/lib/load/explain";
 import { describeChangeSentence, formatAu, formatPct, formatRatio } from "@/lib/load/format";
-import type { WeeklyLoadResponse } from "@/lib/load/types";
+import type { WeeklySummary } from "@/lib/api/types";
 import { CompletenessIndicator } from "./CompletenessIndicator";
 import { LoadStat } from "./LoadStat";
 
 type WeekSummaryProps = {
-  week: WeeklyLoadResponse;
+  week: WeeklySummary;
   onExplain: (stat: WeekStatKey) => void;
 };
 
@@ -104,7 +103,7 @@ export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
             {week.sport_mix.map((item) => (
               <li key={item.sport} className="flex flex-col gap-1 text-sm">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-medium">{labelFor(SPORT_LABELS, item.sport as Sport)}</span>
+                  <span className="font-medium">{labelFor(SPORT_LABELS, item.sport)}</span>
                   <span className="tabular-nums">
                     {formatAu(item.session_rpe_load)} · {formatPct(item.pct)}
                   </span>

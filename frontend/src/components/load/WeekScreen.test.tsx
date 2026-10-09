@@ -6,9 +6,7 @@ import { navigationMock, resetNavigation, router, setPathname, setSearch } from 
 import { runAxe } from "@/test/axe";
 
 vi.mock("next/navigation", () => navigationMock);
-vi.mock("@/lib/api/endpoints", () => ({
-  logout: vi.fn().mockResolvedValue(undefined),
-}));
+vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { EXPLAIN_TITLE } from "./ExplainPanel";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
@@ -41,7 +39,7 @@ describe("WeekScreen", () => {
     expect(screen.getAllByTestId("day-value").map((el) => el.textContent)).toEqual(["360", "–", "630", "–", "–", "375", "–"]);
     expect(screen.getByText("3 of 7 days logged")).toBeInTheDocument();
     expect(screen.getByText("About 40% above your previous week.")).toBeInTheDocument();
-    expect(screen.getByText("Knowledge base version 0.1.0 · Engine version 0.2.0")).toBeInTheDocument();
+    expect(screen.getByText("Knowledge base version 0.1.0 · Engine version 0.2.1")).toBeInTheDocument();
     expect(screen.queryByText(STALE_MESSAGE)).not.toBeInTheDocument();
   });
 
@@ -69,9 +67,17 @@ describe("WeekScreen", () => {
     const dialog = screen.getByRole("dialog", { name: EXPLAIN_TITLE });
     expect(within(dialog).getByText("Weekly total")).toBeInTheDocument();
     expect(within(dialog).getByText(/Session load = duration \(minutes\) x session RPE/)).toBeInTheDocument();
-    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Knowledge base version 0.1.0 · Engine version 0.2.0");
+    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Knowledge base version 0.1.0 · Engine version 0.2.1");
     expect(within(dialog).getByText("3 of 7 days logged. Days with nothing logged count as 0.")).toBeInTheDocument();
     expect(within(dialog).getByText("red-ball footwork")).toBeInTheDocument();
+
+    // The sessions behind the number, each linking to its detail screen.
+    const sessions = within(dialog).getByRole("list", { name: "Sessions this week" });
+    const links = within(sessions).getAllByRole("link");
+    expect(links).toHaveLength(3);
+    expect(links[0]).toHaveTextContent("Mon 5 Oct · Tennis");
+    expect(links[0]).toHaveAttribute("href", "/sessions/0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a01");
+    expect(within(sessions).getAllByRole("listitem")[1]).toHaveTextContent("630 AU estimated · medium confidence · 1 not matched");
   });
 
   it("shows the stale notice and recomputes", async () => {

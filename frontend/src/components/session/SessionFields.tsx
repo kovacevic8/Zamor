@@ -12,32 +12,39 @@ type SessionFieldsProps = {
   form: SessionForm;
   errors: SessionFormErrors;
   onChange: (patch: Partial<SessionForm>) => void;
+  /**
+   * `"all"` (review: a draft, everything is editable) or `"patchable"` (session detail: only
+   * the fields `PATCH /sessions/{id}` accepts, so sport and date are left out).
+   */
+  fields?: "all" | "patchable";
 };
 
-/** Session-level fields of the review screen: sport, date, total duration, session RPE, surface, notes. */
-export function SessionFields({ idPrefix, form, errors, onChange }: SessionFieldsProps) {
+/** Session-level fields: sport, date, total duration, session RPE, surface, notes. */
+export function SessionFields({ idPrefix, form, errors, onChange, fields = "all" }: SessionFieldsProps) {
   const id = (field: string) => `${idPrefix}-${field}`;
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-3">
-        <Select
-          id={id("sport")}
-          name="sport"
-          label="Sport"
-          options={SPORT_OPTIONS}
-          value={form.sport}
-          onChange={(event) => onChange({ sport: event.target.value as SessionForm["sport"] })}
-        />
-        <Input
-          id={id("session_date")}
-          name="session_date"
-          label="Date"
-          type="date"
-          value={form.session_date}
-          onChange={(event) => onChange({ session_date: event.target.value })}
-          error={errors.session_date}
-        />
-      </div>
+      {fields === "all" ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Select
+            id={id("sport")}
+            name="sport"
+            label="Sport"
+            options={SPORT_OPTIONS}
+            value={form.sport}
+            onChange={(event) => onChange({ sport: event.target.value as SessionForm["sport"] })}
+          />
+          <Input
+            id={id("session_date")}
+            name="session_date"
+            label="Date"
+            type="date"
+            value={form.session_date}
+            onChange={(event) => onChange({ session_date: event.target.value })}
+            error={errors.session_date}
+          />
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-3">
         <Input
           id={id("duration_min")}

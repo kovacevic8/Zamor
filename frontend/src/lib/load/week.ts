@@ -1,9 +1,11 @@
 /**
  * Week navigation helpers. A week is 7 days from `start`; the UI defaults `start` to Monday of
  * the current week in the device timezone (docs/PROGRESS.md, Phase 2 decisions). All dates are
- * `YYYY-MM-DD` local calendar dates, never shifted through UTC.
+ * `YYYY-MM-DD` local calendar dates, never shifted through UTC. Labels follow the device locale
+ * (`@/lib/locale`); the examples below are `en-GB`, which the tests pin.
  */
 import { parseIsoDate } from "@/lib/format";
+import { resolveLocale } from "@/lib/locale";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -50,28 +52,30 @@ export function isCurrentWeek(start: string, now: Date = new Date()): boolean {
 }
 
 /** `2026-10-05` -> `Mon 5 Oct – Sun 11 Oct 2026` */
-export function formatWeekRange(start: string, locale = "en-GB"): string {
+export function formatWeekRange(start: string, locale?: string): string {
   const first = parseIsoDate(start);
   const last = parseIsoDate(weekEnd(start));
   if (!first || !last) return `${start} – ${weekEnd(start)}`;
-  const short = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" });
+  const short = new Intl.DateTimeFormat(resolveLocale(locale), { weekday: "short", day: "numeric", month: "short" });
   return `${short.format(first)} – ${short.format(last)} ${String(last.getFullYear())}`;
 }
 
 /** `2026-10-05` -> `Mon` */
-export function weekdayShort(iso: string, locale = "en-GB"): string {
+export function weekdayShort(iso: string, locale?: string): string {
   const date = parseIsoDate(iso);
   if (!date) return iso;
-  return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date);
+  return new Intl.DateTimeFormat(resolveLocale(locale), { weekday: "short" }).format(date);
 }
 
 /** `2026-10-05` -> `Mon 5 Oct` */
-export function dayShort(iso: string, locale = "en-GB"): string {
+export function dayShort(iso: string, locale?: string): string {
   const date = parseIsoDate(iso);
   if (!date) return iso;
-  return new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(
-    date,
-  );
+  return new Intl.DateTimeFormat(resolveLocale(locale), {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).format(date);
 }
 
 /** Day of month only, for the week strip: `2026-10-05` -> `5`. */

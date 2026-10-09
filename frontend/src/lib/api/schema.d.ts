@@ -41,6 +41,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/load/weekly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Weekly Load
+         * @description The athlete's week of stored estimates aggregated: daily totals, monotony, strain, EWMA,
+         *     sport mix, per-region totals with contributors, unmapped activities and completeness.
+         */
+        get: operations["weekly_load_api_v1_load_weekly_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/load/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Explain Session Load
+         * @description "How was this calculated?": the session's stored estimate plus one row per activity with
+         *     the factors the engine used (or why the activity is unmapped) and the formula text.
+         */
+        get: operations["explain_session_load_api_v1_load_sessions__session_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/load/recompute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recompute Load
+         * @description Recompute the athlete's stale estimates (knowledge base or engine version changed);
+         *     sessions without an estimate get one.
+         */
+        post: operations["recompute_load_api_v1_load_recompute_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/signup": {
         parameters: {
             query?: never;
@@ -211,7 +274,12 @@ export interface paths {
         delete: operations["delete_session_api_v1_sessions__session_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Patch Session
+         * @description Correct session-level fields (`session_rpe`, `duration_min`, `surface`, `notes`); every
+         *     changed field is recorded as a `corrections` row with `activity_id = null`.
+         */
+        patch: operations["patch_session_api_v1_sessions__session_id__patch"];
         trace?: never;
     };
     "/api/v1/sessions/{session_id}/activities/{position}": {
@@ -234,10 +302,104 @@ export interface paths {
         patch: operations["patch_activity_api_v1_sessions__session_id__activities__position__patch"];
         trace?: never;
     };
+    "/api/v1/kb/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Kb Activities
+         * @description Every knowledge-base activity (`id`, `name`, `sport`, `kind`, `base_unit`), sorted by
+         *     name then id, with the knowledge-base version.
+         */
+        get: operations["list_kb_activities_api_v1_kb_activities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ActivityExplanation
+         * @description One row of "How was this calculated?" for one activity of a session.
+         */
+        ActivityExplanation: {
+            /** Position */
+            position: number;
+            /** Name Raw */
+            name_raw: string;
+            /** Canonical Id */
+            canonical_id: string | null;
+            /**
+             * Name
+             * @description Knowledge-base name when the id is known.
+             */
+            name: string | null;
+            factors: components["schemas"]["ActivityFactors"] | null;
+            /** Unmapped Reason */
+            unmapped_reason: string | null;
+            /** Assumptions */
+            assumptions: string[];
+            /**
+             * Exposures
+             * @description Only this activity's contributions; value is its own contribution.
+             */
+            exposures: components["schemas"]["RegionExposure"][];
+        };
+        /**
+         * ActivityFactors
+         * @description The factors the engine used for one mapped activity ("How was this calculated?").
+         *
+         *     scaled_units = base_units x intensity_multiplier x unit_scale; every exposure of the activity
+         *     is scaled_units x the KB weight. See docs/LOAD_MODEL.md section 4.
+         */
+        ActivityFactors: {
+            /** Activity Index */
+            activity_index: number;
+            /** Canonical Id */
+            canonical_id: string;
+            /**
+             * Base Unit
+             * @enum {string}
+             */
+            base_unit: "minutes" | "reps" | "count";
+            /**
+             * Base Units
+             * @description duration_min | sets x reps | count
+             */
+            base_units: number;
+            intensity: components["schemas"]["Intensity"];
+            /**
+             * Intensity Defaulted
+             * @description True when no activity intensity, activity RPE or session RPE was given.
+             */
+            intensity_defaulted: boolean;
+            /** Intensity Multiplier */
+            intensity_multiplier: number;
+            /** Unit Scale */
+            unit_scale: number;
+            mapping_confidence: components["schemas"]["MappingConfidence"];
+            /** Mapping Factor */
+            mapping_factor: number;
+            /**
+             * Scaled Units
+             * @description base_units x intensity_multiplier x unit_scale (AU).
+             */
+            scaled_units: number;
+            /**
+             * Confidence
+             * @description activity confidence x mapping_factor x (0.8 if intensity defaulted).
+             */
+            confidence: number;
+        };
         /**
          * ActivityKind
          * @enum {string}
@@ -302,7 +464,8 @@ export interface components {
         };
         /**
          * ActivityPatch
-         * @description Partial update of one activity. Every `ParsedActivity` field, optional.
+         * @description Partial update of one activity. Every `ParsedActivity` field, optional, with the same
+         *     constraints (the `Annotated` aliases are shared with `ParsedActivity`; test-guarded).
          *
          *     Semantics (implemented by the session service, not here):
          *     - Only fields present in `model_fields_set` are applied. A field that is absent from the
@@ -398,8 +561,33 @@ export interface components {
             value: number;
         };
         /**
+         * Contributor
+         * @description One knowledge-base activity's share of a region's weekly exposure.
+         */
+        Contributor: {
+            /** Canonical Id */
+            canonical_id: string;
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+            /**
+             * Pct
+             * @description Share of the region total; the shares sum to 100.
+             */
+            pct: number;
+            /**
+             * Sessions
+             * @description Distinct sessions in which this activity appeared.
+             */
+            sessions: number;
+        };
+        /**
          * CorrectionOut
-         * @description One athlete correction to a stored activity field (before/after as JSON values).
+         * @description One athlete correction to a stored field (before/after as JSON values).
+         *
+         *     `activity_id` / `activity_position` identify the corrected activity; both are `null` for a
+         *     session-level correction (`PATCH /sessions/{id}`). `session_id` is always set.
          */
         CorrectionOut: {
             /**
@@ -408,12 +596,14 @@ export interface components {
              */
             id: string;
             /**
-             * Activity Id
+             * Session Id
              * Format: uuid
              */
-            activity_id: string;
+            session_id: string;
+            /** Activity Id */
+            activity_id: string | null;
             /** Activity Position */
-            activity_position: number;
+            activity_position: number | null;
             /** Field */
             field: string;
             /** Before */
@@ -425,6 +615,23 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** DailyLoad */
+        DailyLoad: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Session Rpe Load
+             * @description Sum over the day's sessions (AU).
+             */
+            session_rpe_load: number;
+            /** Sessions */
+            sessions: number;
+            /** Logged */
+            logged: boolean;
         };
         /**
          * ErrorDetail
@@ -466,6 +673,68 @@ export interface components {
          * @enum {string}
          */
         Intensity: "very_low" | "low" | "moderate" | "high" | "very_high";
+        /** KBActivitiesResponse */
+        KBActivitiesResponse: {
+            /** Kb Version */
+            kb_version: string;
+            /** Items */
+            items: components["schemas"]["KBActivityOut"][];
+        };
+        /** KBActivityOut */
+        KBActivityOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            sport: components["schemas"]["Sport"];
+            kind: components["schemas"]["ActivityKind"];
+            /** Base Unit */
+            base_unit: string;
+        };
+        /**
+         * LoadEstimate
+         * @description A stored per-session estimate (table `load_estimates`).
+         */
+        LoadEstimate: {
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Session Date
+             * Format: date
+             */
+            session_date: string;
+            /** Kb Version */
+            kb_version: string;
+            /** Engine Version */
+            engine_version: string;
+            /** Session Rpe Load */
+            session_rpe_load: number | null;
+            regional: components["schemas"]["RegionalLoadResult"];
+            /** Confidence */
+            confidence: number | null;
+            /** @description The least certain source among the session's inputs, ordered reported < wearable < video < ai_estimated. */
+            source: components["schemas"]["Source"];
+            /**
+             * Computed At
+             * Format: date-time
+             */
+            computed_at: string;
+            /** Stale */
+            stale: boolean;
+            /**
+             * Unit
+             * @default AU
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Estimated
+             */
+            label: string;
+        };
         /** LoginRequest */
         LoginRequest: {
             /**
@@ -476,6 +745,11 @@ export interface components {
             /** Password */
             password: string;
         };
+        /**
+         * MappingConfidence
+         * @enum {string}
+         */
+        MappingConfidence: "low" | "moderate" | "high";
         /**
          * ParseFailure
          * @description Returned when the model output cannot be validated after the allowed retry.
@@ -593,6 +867,17 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** RecomputeResponse */
+        RecomputeResponse: {
+            /** Recomputed */
+            recomputed: number;
+            /** Skipped */
+            skipped: number;
+            /** Kb Version */
+            kb_version: string;
+            /** Engine Version */
+            engine_version: string;
+        };
         /**
          * RegionExposure
          * @description Estimated exposure of one body region to one load type.
@@ -612,6 +897,28 @@ export interface components {
             /** Contributions */
             contributions: components["schemas"]["Contribution"][];
         };
+        /** RegionSummary */
+        RegionSummary: {
+            /** Region Id */
+            region_id: string;
+            /** Name */
+            name: string;
+            /** Total */
+            total: number;
+            /** Confidence */
+            confidence: number | null;
+            /** By Load Type */
+            by_load_type: {
+                [key: string]: number;
+            };
+            /**
+             * Top Contributors
+             * @description All contributors, sorted by value desc then canonical_id; the UI truncates.
+             */
+            top_contributors: components["schemas"]["Contributor"][];
+            /** Sessions */
+            sessions: number;
+        };
         /** RegionalLoadResult */
         RegionalLoadResult: {
             /** Kb Version */
@@ -624,6 +931,11 @@ export interface components {
             };
             /** Unmapped */
             unmapped: components["schemas"]["UnmappedActivity"][];
+            /**
+             * Activity Factors
+             * @description One entry per mapped activity, in activity order (empty for old estimates).
+             */
+            activity_factors?: components["schemas"]["ActivityFactors"][];
             /**
              * Unit
              * @default AU
@@ -687,7 +999,7 @@ export interface components {
             activities: components["schemas"]["ActivityOut"][];
             /**
              * Corrections
-             * @description Oldest first, newest last.
+             * @description Activity-level and session-level corrections together, oldest first, newest last; rows sharing a `created_at` follow `ParsedActivity` field order, then the session field order (`session_rpe`, `duration_min`, `surface`, `notes`).
              */
             corrections: components["schemas"]["CorrectionOut"][];
             /**
@@ -707,6 +1019,18 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /** SessionLoadExplanation */
+        SessionLoadExplanation: {
+            estimate: components["schemas"]["LoadEstimate"];
+            /** Activities */
+            activities: components["schemas"]["ActivityExplanation"][];
+            /** Formula */
+            formula: string;
+            /** Kb Version */
+            kb_version: string;
+            /** Engine Version */
+            engine_version: string;
+        };
         /** SessionLoadPreview */
         SessionLoadPreview: {
             /**
@@ -715,6 +1039,30 @@ export interface components {
              */
             session_rpe_load?: number | null;
             regional: components["schemas"]["RegionalLoadResult"];
+        };
+        /**
+         * SessionPatch
+         * @description Partial update of the session-level fields (`PATCH /sessions/{id}`).
+         *
+         *     Semantics (implemented by the session service, not here):
+         *     - Only fields present in `model_fields_set` are applied. A field absent from the request
+         *       body is left untouched; a field sent as an explicit `null` clears it (`session_rpe`,
+         *       `duration_min`, `surface` and `notes` are all nullable on a session).
+         *     - Each field has the same constraints as on `ParsedSession` (the `Annotated` aliases are
+         *       shared; `notes` mirrors its `max_length=2000`). Violations -> FastAPI `422`.
+         *     - For each applied field whose value differs from the stored one, a `corrections` row is
+         *       written with `activity_id = null` and the before/after values as JSON (enums as their
+         *       string value). Sending the stored value writes no row.
+         *     - `sport`, `session_date`, `activities` and `original_text` are not patchable here.
+         */
+        SessionPatch: {
+            /** Session Rpe */
+            session_rpe?: number | null;
+            /** Duration Min */
+            duration_min?: number | null;
+            surface?: components["schemas"]["Surface"] | null;
+            /** Notes */
+            notes?: string | null;
         };
         /** SessionSummary */
         SessionSummary: {
@@ -790,6 +1138,17 @@ export interface components {
          * @enum {string}
          */
         Sport: "tennis" | "running" | "strength" | "soccer" | "basketball" | "swimming" | "baseball" | "golf" | "other";
+        /** SportShare */
+        SportShare: {
+            sport: components["schemas"]["Sport"];
+            /** Session Rpe Load */
+            session_rpe_load: number;
+            /**
+             * Pct
+             * @description Share of the weekly total; the shares sum to 100.
+             */
+            pct: number;
+        };
         /**
          * Surface
          * @enum {string}
@@ -807,8 +1166,40 @@ export interface components {
             activity_index: number;
             /** Name Raw */
             name_raw: string;
+            /**
+             * Reason
+             * @description Human-readable reason; `reason_code` is the stable key.
+             */
+            reason: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "no_match" | "unknown_id" | "missing_quantity";
+        };
+        /** UnmappedActivityRef */
+        UnmappedActivityRef: {
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Session Date
+             * Format: date
+             */
+            session_date: string;
+            /** Activity Position */
+            activity_position: number;
+            /** Name Raw */
+            name_raw: string;
             /** Reason */
             reason: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "no_match" | "unknown_id" | "missing_quantity";
         };
         /**
          * UserOut
@@ -840,6 +1231,105 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * WeeklySessionRef
+         * @description One session of the week, so the UI can link days and unmapped items back to sessions.
+         */
+        WeeklySessionRef: {
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Session Date
+             * Format: date
+             */
+            session_date: string;
+            sport: components["schemas"]["Sport"];
+            /** Session Rpe Load */
+            session_rpe_load: number | null;
+            /** Confidence */
+            confidence: number | null;
+            /** Stale */
+            stale: boolean;
+            /**
+             * Unmapped
+             * @description Number of unmapped activities in this session.
+             */
+            unmapped: number;
+        };
+        /**
+         * WeeklySummary
+         * @description Engine output for one 7-day window: relative descriptors of training load in AU.
+         */
+        WeeklySummary: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Days */
+            days: components["schemas"]["DailyLoad"][];
+            /** Total Session Rpe Load */
+            total_session_rpe_load: number;
+            /** Days Logged */
+            days_logged: number;
+            /**
+             * Completeness
+             * @description days_logged / 7
+             */
+            completeness: number;
+            /**
+             * Monotony
+             * @description Null when the daily SD is 0.
+             */
+            monotony: number | null;
+            /** Strain */
+            strain: number | null;
+            /** Ewma 7 */
+            ewma_7: number | null;
+            /** Ewma 28 */
+            ewma_28: number | null;
+            /** Change Vs Previous Week Pct */
+            change_vs_previous_week_pct: number | null;
+            /** Change Vs 4 Week Average Pct */
+            change_vs_4_week_average_pct: number | null;
+            /** Sport Mix */
+            sport_mix: components["schemas"]["SportShare"][];
+            /** Regions */
+            regions: components["schemas"]["RegionSummary"][];
+            /**
+             * Sessions
+             * @description The week's sessions, ordered by session_date then session_id.
+             */
+            sessions: components["schemas"]["WeeklySessionRef"][];
+            /** Unmapped */
+            unmapped: components["schemas"]["UnmappedActivityRef"][];
+            /** Stale Estimates */
+            stale_estimates: number;
+            /** Kb Version */
+            kb_version: string;
+            /** Engine Version */
+            engine_version: string;
+            /**
+             * Unit
+             * @default AU
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Estimated
+             */
+            label: string;
+            /** Confidence */
+            confidence: number | null;
         };
     };
     responses: never;
@@ -890,6 +1380,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionLoadPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    weekly_load_api_v1_load_weekly_get: {
+        parameters: {
+            query: {
+                /** @description First day of the 7-day window (YYYY-MM-DD); the week is start..start+6. Accepted range 0001-01-29 .. 9999-12-25; any other value is a 422. */
+                start: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklySummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_session_load_api_v1_load_sessions__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionLoadExplanation"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recompute_load_api_v1_load_recompute_post: {
+        parameters: {
+            query?: {
+                /** @description Recompute every estimate, not only the stale ones. */
+                force?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecomputeResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -1369,6 +1990,59 @@ export interface operations {
             };
         };
     };
+    patch_session_api_v1_sessions__session_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     patch_activity_api_v1_sessions__session_id__activities__position__patch: {
         parameters: {
             query?: never;
@@ -1414,6 +2088,35 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_kb_activities_api_v1_kb_activities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBActivitiesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

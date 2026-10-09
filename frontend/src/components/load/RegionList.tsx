@@ -1,7 +1,7 @@
 import { cn } from "@/lib/cn";
 import { formatAu, formatSessionCount } from "@/lib/load/format";
 import { MAPPED_REGION_IDS, WHOLE_BODY_ID, regionName } from "@/lib/load/regions";
-import type { RegionSummary } from "@/lib/load/types";
+import type { RegionSummary } from "@/lib/api/types";
 import { ConfidenceOrUnknown } from "./LoadStat";
 
 type RegionListProps = {

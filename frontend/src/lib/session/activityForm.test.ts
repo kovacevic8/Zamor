@@ -8,6 +8,7 @@ import {
   sessionToForm,
   validateActivityForm,
   validateSessionForm,
+  sessionDiff,
 } from "./activityForm";
 
 const drill: ParsedActivity = {
@@ -132,5 +133,28 @@ describe("activityDiff", () => {
   it("treats undefined and null as the same and ignores parser-owned fields", () => {
     const stored = { ...drill, sets: undefined, confidence: 0.4 };
     expect(activityDiff(stored, { ...drill, sets: null, confidence: 0.9 })).toEqual({});
+  });
+});
+
+describe("sessionDiff", () => {
+  const stored = { session_rpe: 7, duration_min: 90, surface: "hard" as const, notes: null };
+  const form = { sport: "tennis" as const, session_date: "2026-10-07", duration_min: "90", session_rpe: "7", surface: "hard" as const, notes: "" };
+
+  it("is empty when nothing changed, including whitespace-only notes", () => {
+    expect(sessionDiff(stored, form)).toEqual({});
+    expect(sessionDiff(stored, { ...form, notes: "   " })).toEqual({});
+  });
+
+  it("sends only the changed fields, with an explicit null when a value was cleared", () => {
+    expect(sessionDiff(stored, { ...form, session_rpe: "8" })).toEqual({ session_rpe: 8 });
+    expect(sessionDiff(stored, { ...form, duration_min: "", surface: "" })).toEqual({ duration_min: null, surface: null });
+    expect(sessionDiff(stored, { ...form, notes: " Felt good " })).toEqual({ notes: "Felt good" });
+    expect(sessionDiff({ ...stored, notes: "Felt good" }, { ...form, notes: "" })).toEqual({ notes: null });
+    expect(sessionDiff(stored, { ...form, session_rpe: "7,5" })).toEqual({ session_rpe: 7.5 });
+  });
+
+  it("never includes sport or date", () => {
+    const patch = sessionDiff(stored, { ...form, sport: "running", session_date: "2026-01-01", session_rpe: "6" });
+    expect(Object.keys(patch)).toEqual(["session_rpe"]);
   });
 });

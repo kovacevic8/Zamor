@@ -1,19 +1,25 @@
 /**
- * Typed functions for every Phase 1 endpoint (docs/API.md). Each one is a thin call to
+ * Typed functions for every endpoint the UI calls (docs/API.md). Each one is a thin call to
  * `apiFetch`; request and response types come from the generated schema (`types.ts`).
- * `POST /api/v1/load/preview` is deliberately absent: the Phase 1 UI shows no load (AC1.11).
+ * `POST /api/v1/load/preview` is deliberately absent: it is a stateless tool for tests, and the
+ * UI only ever shows stored estimates.
  */
 import { apiFetch } from "./client";
 import type {
   ActivityPatch,
   AuthResponse,
+  KBActivitiesResponse,
   LoginRequest,
   ParseRequest,
   ParseResponse,
+  RecomputeResponse,
   SessionCreateRequest,
   SessionDetail,
   SessionListResponse,
+  SessionLoadExplanation,
+  SessionPatch,
   SignupRequest,
+  WeeklySummary,
 } from "./types";
 
 export const DEFAULT_PAGE_SIZE = 20;
@@ -68,6 +74,42 @@ export function patchActivity(
   );
 }
 
+/**
+ * Corrects the session-level fields (`session_rpe`, `duration_min`, `surface`, `notes`); only
+ * the keys present in `patch` are applied, an explicit null clears. Records one correction per
+ * changed field and recomputes the session's estimate.
+ */
+export function patchSession(id: string, patch: SessionPatch): Promise<SessionDetail> {
+  return apiFetch<SessionDetail>(`/sessions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: patch,
+  });
+}
+
 export function deleteSession(id: string): Promise<void> {
   return apiFetch<void>(`/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// --- Load intelligence (Phase 2) -------------------------------------------------------------
+
+/** The week starting `start` (`YYYY-MM-DD`, required by the API): totals, regions, sessions, unmapped. */
+export function getWeeklyLoad(start: string): Promise<WeeklySummary> {
+  const query = new URLSearchParams({ start });
+  return apiFetch<WeeklySummary>(`/load/weekly?${query.toString()}`);
+}
+
+/** "How was this calculated?" for one session: the stored estimate plus one row per activity. */
+export function getSessionLoad(id: string): Promise<SessionLoadExplanation> {
+  return apiFetch<SessionLoadExplanation>(`/load/sessions/${encodeURIComponent(id)}`);
+}
+
+/** Recomputes the athlete's stale estimates (`force` recomputes every session). */
+export function recomputeLoad(force: boolean = false): Promise<RecomputeResponse> {
+  const query = new URLSearchParams({ force: String(force) });
+  return apiFetch<RecomputeResponse>(`/load/recompute?${query.toString()}`, { method: "POST" });
+}
+
+/** The knowledge-base activities for the "help us understand this drill" picker. */
+export function listKbActivities(): Promise<KBActivitiesResponse> {
+  return apiFetch<KBActivitiesResponse>("/kb/activities");
 }

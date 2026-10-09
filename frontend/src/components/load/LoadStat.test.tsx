@@ -14,6 +14,12 @@ describe("LoadStat", () => {
     expect(screen.queryByRole("button", { name: EXPLAIN_BUTTON_LABEL })).not.toBeInTheDocument();
   });
 
+  it("shows where the inputs came from when a source is given", () => {
+    render(<LoadStat label="Session load" value={270} confidence={null} source="reported" />);
+    expect(screen.getByText("Reported by you")).toBeInTheDocument();
+    expect(screen.getByText("Confidence not available")).toBeInTheDocument();
+  });
+
   it("keeps the confidence slot filled when confidence is null", () => {
     render(<LoadStat label="Strain" value={null} confidence={null} />);
 

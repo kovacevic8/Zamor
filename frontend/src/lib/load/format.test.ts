@@ -109,7 +109,15 @@ describe("labels", () => {
     expect(formatSessionCount(3)).toBe("3 sessions");
   });
 
-  it("explains unmapped reasons in plain words", () => {
+  it("explains unmapped reasons in plain words, switched on the stable reason code", () => {
+    expect(describeUnmappedReason("no_match", "anything")).toBe("We couldn't match this to an activity we know.");
+    expect(describeUnmappedReason("unknown_id", "anything")).toBe(
+      "The matched activity is not in the current knowledge base.",
+    );
+    expect(describeUnmappedReason("missing_quantity", "anything")).toBe(
+      "We need a duration, a count or sets and reps to estimate this.",
+    );
+    // Older estimates only carry the engine's text.
     expect(describeUnmappedReason("no confident knowledge-base match")).toBe(
       "We couldn't match this to an activity we know.",
     );
@@ -119,6 +127,17 @@ describe("labels", () => {
     expect(describeUnmappedReason("missing quantity for base unit 'minutes'")).toBe(
       "We need a duration, a count or sets and reps to estimate this.",
     );
+    // An unknown code shows the engine's text, then the code itself.
+    expect(describeUnmappedReason("new_code", "something new")).toBe("something new");
     expect(describeUnmappedReason("something new")).toBe("something new");
+  });
+
+  it("formats numbers for an explicit locale, else the pinned test locale", () => {
+    expect(formatAu(1365, "de-DE")).toBe("1.365 AU");
+    expect(formatAuNumber(1365, "de-DE")).toBe("1.365");
+    expect(formatRatio(0.815, "de-DE")).toBe("0,8");
+    expect(formatPct(72.5, "de-DE")).toBe("73%");
+    expect(describeChange(38.2, "previous week", "de-DE")).toBe("about 40% above your previous week");
+    expect(formatAu(1365)).toBe("1,365 AU");
   });
 });

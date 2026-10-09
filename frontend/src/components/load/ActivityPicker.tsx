@@ -2,10 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { Button, ErrorMessage, Input, Spinner } from "@/components/ui";
-import type { ActivityKind, Sport } from "@/lib/api/types";
 import { ACTIVITY_KIND_LABELS, SPORT_LABELS, labelFor } from "@/lib/labels";
 import { useKbActivities } from "@/lib/load/hooks";
-import type { KBActivity } from "@/lib/load/types";
+import type { KBActivityOut } from "@/lib/api/types";
 import { Sheet } from "./Sheet";
 
 type ActivityPickerProps = {
@@ -21,7 +20,7 @@ type ActivityPickerProps = {
 export const PICKER_TITLE = "Help us understand this drill";
 
 /** Case-insensitive match on name, id and sport; empty query keeps everything. */
-export function filterActivities(items: KBActivity[], query: string): KBActivity[] {
+export function filterActivities(items: KBActivityOut[], query: string): KBActivityOut[] {
   const needle = query.trim().toLowerCase();
   if (needle.length === 0) return items;
   return items.filter((item) =>
@@ -31,7 +30,7 @@ export function filterActivities(items: KBActivity[], query: string): KBActivity
   );
 }
 
-function orderBySport(items: KBActivity[], preferredSport: string | undefined): KBActivity[] {
+function orderBySport(items: KBActivityOut[], preferredSport: string | undefined): KBActivityOut[] {
   if (!preferredSport) return items;
   return [...items].sort((a, b) => {
     const aPreferred = a.sport === preferredSport ? 0 : 1;
@@ -41,9 +40,9 @@ function orderBySport(items: KBActivity[], preferredSport: string | undefined): 
 }
 
 /** "Tennis · Drill · by minutes"; sport and kind are shown once when they share a label. */
-export function describeActivity(item: KBActivity): string {
-  const sport = labelFor(SPORT_LABELS, item.sport as Sport);
-  const kind = labelFor(ACTIVITY_KIND_LABELS, item.kind as ActivityKind);
+export function describeActivity(item: KBActivityOut): string {
+  const sport = labelFor(SPORT_LABELS, item.sport);
+  const kind = labelFor(ACTIVITY_KIND_LABELS, item.kind);
   const parts = sport === kind ? [sport] : [sport, kind];
   return [...parts, `by ${item.base_unit}`].join(" · ");
 }

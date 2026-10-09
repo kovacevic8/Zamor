@@ -35,13 +35,21 @@ End-to-end tests: `npm run test:e2e` (or `make e2e`) starts **both** servers its
 (`playwright.config.ts` `webServer`): the backend exactly as above, after `rm -f e2e.db` so
 every run begins with an empty database, and `npm run dev`. If a server is already listening on
 its port it is reused (`reuseExistingServer`, off in CI), so you can keep your own dev servers
-running. Specs: `e2e/smoke.spec.ts` (shell, nav, 44px targets), `e2e/auth.spec.ts` (gating,
-wrong password, log out), `e2e/log-flow.spec.ts` (AC1.10: log -> review -> correct -> save ->
-history -> correct again -> corrections list; clarification re-parse), `e2e/parse-errors.spec.ts`
-(`POST /sessions/parse` mocked with `page.route`: 503 `parser_unavailable` and a `failure`
-body; the text stays, the raw model output never renders). Every screen is checked for
-horizontal overflow at 375px and for banned wording (AC1.11 / safety: no "AU", "load", "risk",
-"injur"). The backend is started with `LOGIN_RATE_LIMIT_ATTEMPTS=1000` (parallel specs share
+running. Specs: `e2e/smoke.spec.ts` (shell, nav, 44px targets, Week/Body default week),
+`e2e/auth.spec.ts` (gating, wrong password, log out), `e2e/log-flow.spec.ts` (AC1.10: log ->
+review -> correct -> save -> history -> correct again -> corrections list; clarification
+re-parse), `e2e/parse-errors.spec.ts` (`POST /sessions/parse` mocked with `page.route`: 503
+`parser_unavailable` and a `failure` body; the text stays, the raw model output never renders),
+`e2e/load-flow.spec.ts` (AC2.4/2.6: log -> set session RPE -> the detail's "Estimated session
+load" with confidence and source -> "How was this calculated?" -> session-level RPE correction
+-> Week total and sessions list -> Body unmapped list -> "Help us understand this drill" ->
+region numbers, breakdown, explanation; axe on Week and Body) and `e2e/body-a11y.spec.ts`
+(AC2.5: 17 labelled values, accessible names with "AU", keyboard activation, axe). Every
+Phase 1 screen is checked for horizontal overflow at 375px and for banned wording (AC1.11 /
+safety: no "AU", "load", "risk", "injur"); the Phase 2 screens and the session detail use
+`checkLoadScreen` (fits 375px, no risk/injury/danger/diagnosis wording). The Playwright
+project pins `locale: "en-GB"` because the UI formats for the device locale. The backend is
+started with `LOGIN_RATE_LIMIT_ATTEMPTS=1000` (parallel specs share
 one login bucket) and `TRUSTED_PROXY_IPS=127.0.0.1,::1` (a local convenience only: Next.js passes
 a client-supplied `X-Forwarded-For` through unchanged, so this makes the header spoofable in
 dev; in production list the Next.js address only behind an appending reverse proxy, see
@@ -120,25 +128,39 @@ without navigation. `/` redirects to `/today`.
 - `src/components/layout/` — `AppHeader`, `BottomNav`, `AthleteProvider`.
 - `src/components/today/` — `TodayScreen` (compose <-> review on one route), `LogComposer`
   (textarea, date, Parse), `MicButton` + `useSpeechRecognition` (Web Speech API), `RecentSessions`.
-- `src/components/session/` — `SessionReview` (the draft editor), `SessionFields`,
-  `ActivityCard`, `ActivityFields` (shared by review and detail edit), `ActivitySummary`,
-  `ClarificationCard`, `CorrectionsList`, `SessionDetailScreen`, `SessionListItem`.
+- `src/components/session/` — `SessionReview` (the draft editor), `SessionFields` (`fields="all"`
+  on review, `"patchable"` on the detail edit), `ActivityCard`, `ActivityFields` (shared by
+  review and detail edit), `ActivitySummary`, `ClarificationCard`, `CorrectionsList`
+  (activity-level and session-level rows), `SessionDetailScreen`, `SessionLoadCard` (Phase 2),
+  `SessionListItem`.
 - `src/components/history/` — `HistoryScreen`.
 - `src/components/load/` (Phase 2) — `WeekScreen`, `BodyScreen`, `WeekSelector`, `WeekStrip`,
   `WeekSummary`, `CompletenessIndicator`, `LoadStat`, `BodyMap`, `RegionList`, `RegionBreakdown`,
   `ExplainPanel`, `UnmappedList`, `ActivityPicker`, `StaleNotice`, `Sheet` (accessible bottom
   sheet shared by the panel and the picker).
-- `src/lib/load/` (Phase 2) — `types.ts` (**temporary** hand-written DTOs mirroring the fixed
-  interfaces in `docs/PROGRESS.md`; T4b replaces them with aliases into the generated schema),
-  `fixtures.ts` (a tennis week, a stale variant, an empty week, a session explanation, the 26
-  knowledge-base activities), `client.ts` (`LoadClient` interface; the current implementation
-  resolves the fixtures, **T4b swaps it for `endpoints.ts` calls** without touching the hooks or
-  components), `hooks.ts` (`useWeeklyLoad(start)`, `useSessionLoad(id)`, `useKbActivities()`,
-  `useRecompute()`, all returning `{ data, loading, error, reload }`), `format.ts` (`formatAu`,
-  `describeChange`, ...), `explain.ts` (builds "How was this calculated?" content), `week.ts`
-  (Monday-of-week, `?start=` handling), `regions.ts` (the 17 body-region ids and load types).
+- `src/lib/load/` (Phase 2) — `client.ts` (`LoadClient` interface and `apiLoadClient`, the
+  implementation on `endpoints.ts`: `GET /load/weekly`, `GET /load/sessions/{id}`,
+  `POST /load/recompute`, `GET /kb/activities`, and `mapActivity` = `PATCH
+  /sessions/{id}/activities/{position}` with `{canonical_id}`), `fixtureClient.ts` (the same
+  interface on `fixtures.ts`, unit tests only; `src/test/fixtureEndpoints.ts` mocks the endpoints
+  module with it so the screens run through `apiLoadClient` in tests), `fixtures.ts` (a tennis
+  week with `sessions[]`, a stale variant, an empty week, a session explanation, the stored
+  session behind it, the 26 knowledge-base activities), `hooks.ts` (`useWeeklyLoad(start)`,
+  `useSessionLoad(id)`, `useKbActivities()`, `useRecompute()`, all returning `{ data, loading,
+  error, reload }`; a 401 redirects to /login), `format.ts` (`formatAu`, `describeChange`,
+  `describeUnmappedReason(reason_code, reason)`, ...), `explain.ts` (builds "How was this
+  calculated?" content: week stat with the week's sessions, region, session with the engine's
+  formula), `week.ts` (Monday-of-week, `?start=` handling, day labels), `useWeekStart.ts`,
+  `regions.ts` (the 17 body-region ids and load types). The DTOs are the generated schema
+  (`src/lib/api/types.ts`: `WeeklySummary`, `SessionLoadExplanation`, ...), nothing is
+  hand-written.
 - `src/lib/api/` — `client.ts` (`apiFetch`, `ApiError`), `endpoints.ts` (one typed function per
   endpoint), `types.ts` (named aliases into the generated `schema.d.ts`).
+- `src/lib/locale.ts` — every formatter (dates, weekdays, numbers) uses the **device locale**
+  (`Intl` with `undefined`; docs/PROGRESS.md decision 2026-10-09). `setLocaleOverride` is the
+  test seam: `vitest.setup.ts` pins `en-GB`, and Playwright pins the browser locale. Locale
+  output that would be server-rendered is deferred until hydration (`src/lib/useHydrated.ts`,
+  used by `useWeekStart`) so the server's markup never disagrees with the browser's.
 - `src/lib/session/activityForm.ts` — the editable form model for a draft and the friendly
   version of the backend's cross-field rules (sets/reps together, weight needs sets+reps,
   count needs a unit, strength needs sets+reps or a duration) plus `activityDiff` for PATCHes.
@@ -172,17 +194,23 @@ a short message says so and the draft stays saveable. "Save session" posts `Sess
 (edited draft + the exact text that was parsed + `parse_run_id`) and opens the session.
 **History** — reverse-chronological list with date, sport, duration ("45 min" / "duration not
 set"), activity count; "Show more" pages by offset until `total`. Empty state links to /today.
-**Session detail** — read-only header, "What you wrote" disclosure, activity cards with an
-"Edit" toggle revealing the same fields as review; "Save changes" sends one
-`PATCH /sessions/{id}/activities/{position}` per edited activity with only the changed fields
-(explicit null when cleared), then re-fetches; "Corrections" lists field (human label from `ACTIVITY_FIELD_LABELS` in
-`src/lib/labels.ts`, e.g. "Duration (min)", "Weight lifted (kg)"; the API name is in the `title`),
-before -> after, time;
-"Delete session" asks for confirmation, then `DELETE` and back to History. 404 -> not-found
-state with a link to History.
+**Session detail** — read-only header, the **Estimated load** card (Phase 2, below), the
+Session card with an "Edit session" toggle (session RPE 0-10 in 0.5 steps, total duration,
+surface, notes; sport and date are not patchable) whose "Save session" sends one
+`PATCH /sessions/{id}` with only the changed fields (explicit null when cleared), re-fetches the
+session and its estimate and reports "Session saved. N corrections recorded."; "What you wrote"
+disclosure; activity cards with an "Edit" toggle revealing the same fields as review; "Save
+changes" sends one `PATCH /sessions/{id}/activities/{position}` per edited activity with only
+the changed fields (explicit null when cleared), then re-fetches; "Corrections" lists scope
+("Activity N" or "Session"), field (human label from `ACTIVITY_FIELD_LABELS` /
+`SESSION_FIELD_LABELS` in `src/lib/labels.ts`, e.g. "Duration (min)" vs "Total duration (min)";
+the API name is in `data-field`), before -> after, time; "Delete session" asks for
+confirmation, then `DELETE` and back to History. 404 -> not-found state with a link to History.
 
-No load numbers, units ("AU") or load/risk wording anywhere in Phase 1 (AC1.11); the e2e suite
-asserts this on every Phase 1 screen. The button that pages History is "Show more" for that reason.
+No load numbers, units ("AU") or load/risk wording anywhere in the Phase 1 screens (Today,
+Review, History, auth; AC1.11); the e2e suite asserts this on each of them. The session detail
+shows the session's estimated load from Phase 2 on and is checked with the Phase 2 wording
+rules instead. The button that pages History is "Show more" for that reason.
 
 ## Screen specs (Phase 2, load intelligence)
 Both screens keep the shown week in `?start=YYYY-MM-DD` (previous / next week links, "Back to
@@ -213,13 +241,35 @@ with the reason in plain words, "Open session", and "Help us understand this dri
 the searchable `ActivityPicker`; the choice goes through `loadClient.mapActivity`, which T4b
 points at `PATCH /sessions/{id}/activities/{position}`).
 
-Tests: `src/lib/load/*.test.ts` (formatting, week maths, fixture consistency incl. contributor
-percentages summing to 100, explanation builders, hooks) and `src/components/load/*.test.tsx`
-(every component; `WeekScreen`/`BodyScreen` rendered with fixtures and checked with axe-core via
-`vitest-axe`, `src/test/axe.ts`; `copy.test.tsx` scans every new source file and the rendered
-screens for banned wording). E2E: `smoke.spec.ts` covers the four-item navigation and both
-screens at 375px with `checkLoadScreen` (fits the viewport, no alarm wording); the AC2.4/2.5/2.6
-Playwright flows arrive in T4b together with the API wiring.
+Both screens are wired to `GET /api/v1/load/weekly?start=` through `useWeeklyLoad`; the
+bottom navigation keeps `?start=` when switching between Week and Body (`navHref` in
+`BottomNav`). The weekly "How was this calculated?" also lists the week's sessions
+(`sessions[]`: date, sport, load, confidence, "older rule set", "N not matched") with a link to
+each `/sessions/{id}`. `StaleNotice` posts `/load/recompute` and reloads the week. The
+unmapped list switches its plain-words reason on `reason_code` (`no_match`, `unknown_id`,
+`missing_quantity`; the engine's text stays in the `title`).
+
+**Session detail, "Estimated load" card** (`SessionLoadCard`, `GET /api/v1/load/sessions/{id}`
+through `useSessionLoad`) — a `LoadStat` "Estimated session load" (duration x session RPE, AU,
+confidence badge or "Confidence not available", `SourceBadge` from `estimate.source`), "How was
+this calculated?" (every activity with the engine's factors or its unmapped reason, the rule in
+plain words plus the engine's own `formula` text, assumptions, what was not included, KB and
+engine versions), "Estimated exposure by region" for that session (top 5 regions with AU and a
+value-weighted confidence, "Show all N regions"), a stale notice with Recompute, and a link to
+the body map for that week. The detail screen re-fetches the estimate after every activity or
+session PATCH. When the session has no duration or RPE the value reads "Not available" with a
+hint to add them.
+
+Tests: `src/lib/load/*.test.ts` (formatting incl. explicit locales, week maths, fixture
+consistency incl. contributor percentages summing to 100 and `sessions[]`, explanation builders,
+hooks against the fixture endpoints), `src/components/load/*.test.tsx` (every component;
+`WeekScreen`/`BodyScreen` rendered through `apiLoadClient` on the mocked endpoints and checked
+with axe-core via `vitest-axe`, `src/test/axe.ts`), `src/components/session/SessionDetailScreen.test.tsx`
+(load card, explanation, session-level edit -> one PATCH with only the changed fields, errors,
+401, axe), `src/components/layout/BottomNav.test.tsx` (`?start=` preservation) and
+`copy.test.tsx` (scans every Phase 2 source file, including `components/session` and
+`lib/session`, and the rendered Week, Body and session-detail screens for banned wording). E2E:
+see "End-to-end tests" above (`load-flow.spec.ts`, `body-a11y.spec.ts`).
 
 ## UX rules
 Mobile-first (375px), tap targets ≥ 44px, no medical language, never color-only meaning,

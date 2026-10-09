@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { checkScreen, uniqueEmail } from "./helpers";
+import { checkLoadScreen, checkScreen, uniqueEmail } from "./helpers";
 
 /**
  * AC1.10: log -> review -> correct -> save -> see in history, end to end on 375x812, against the
@@ -61,7 +61,9 @@ test("log, review, correct, save, and see the session in history", async ({ page
   await expect(detailCard.getByText("6", { exact: true })).toBeVisible();
   await expect(detailCard.getByText("Low confidence")).toBeVisible();
   await expect(page.getByText("No corrections yet.")).toBeVisible();
-  await checkScreen(page);
+  // The detail shows the session's estimated load from Phase 2 on (AU is expected here).
+  await expect(page.getByText("Estimated session load")).toBeVisible();
+  await checkLoadScreen(page);
 
   // History lists it with date, duration and activity count.
   await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "History" }).click();
@@ -76,7 +78,8 @@ test("log, review, correct, save, and see the session in history", async ({ page
   // Open it, edit the duration, save changes: the correction is listed.
   await row.click();
   await expect(page).toHaveURL(sessionUrl);
-  await page.getByRole("button", { name: "Edit" }).click();
+  // "Edit" on the activity card; the session card has its own "Edit session" (Phase 2).
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const duration = page.getByLabel("Duration (min)");
   await expect(duration).toHaveValue("45");
   await duration.fill("50");
@@ -89,7 +92,7 @@ test("log, review, correct, save, and see the session in history", async ({ page
   await expect(corrections).toContainText("Duration (min) 45 -> 50");
   await expect(corrections.locator("[data-field='duration_min']")).toHaveText("Duration (min)");
   await expect(page.getByRole("listitem").filter({ hasText: "Rallying" }).getByText("50 min")).toBeVisible();
-  await checkScreen(page);
+  await checkLoadScreen(page);
 });
 
 test("a clarification answer re-parses and the draft stays saveable", async ({ page }) => {
@@ -133,5 +136,5 @@ test("session detail 404 shows a not-found state with a link back to history", a
   await page.goto("/sessions/00000000-0000-0000-0000-000000000000");
   await expect(page.getByText("We couldn't find that session")).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to History" })).toHaveAttribute("href", "/history");
-  await checkScreen(page);
+  await checkLoadScreen(page);
 });

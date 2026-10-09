@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { describeFactors, explainRegion, explainSession, explainWeekStat, weekAssumptions } from "./explain";
+import { describeFactors, explainRegion, explainSession, explainSessions, explainWeekStat, regionTotals, weekAssumptions } from "./explain";
 import { SESSION_LOAD_EXPLANATION_FIXTURE, STALE_WEEKLY_LOAD_FIXTURE, WEEKLY_LOAD_FIXTURE } from "./fixtures";
 
 describe("explainSession", () => {
   it("lists every activity with plain-words factors, assumptions and versions", () => {
     const content = explainSession(SESSION_LOAD_EXPLANATION_FIXTURE);
     expect(content.kbVersion).toBe("0.1.0");
-    expect(content.engineVersion).toBe("0.2.0");
+    expect(content.engineVersion).toBe("0.2.1");
     expect(content.confidence).toBe(0.66);
     expect(content.formula.join(" ")).toContain("duration (minutes) x session RPE");
     expect(content.activities).toHaveLength(3);
@@ -26,8 +26,24 @@ describe("explainSession", () => {
     expect(sideToSide?.regionLines).toContain("Whole body (systemic): 54 AU");
     expect(points?.assumptions).toContain("Used the session RPE (7) as the intensity.");
     expect(footwork?.unmappedReason).toBe("no confident knowledge-base match");
+    expect(footwork?.unmappedReasonCode).toBe("no_match");
     expect(footwork?.factorLines).toEqual([]);
-    expect(content.unmapped).toEqual([{ name: "red-ball footwork", reason: "no confident knowledge-base match" }]);
+    expect(content.unmapped).toEqual([
+      { name: "red-ball footwork", reason: "no confident knowledge-base match", reasonCode: "no_match" },
+    ]);
+    expect(content.formulaRaw).toBe(SESSION_LOAD_EXPLANATION_FIXTURE.formula);
+    expect(content.sessions).toEqual([]);
+  });
+
+  it("totals the exposures per region with a value-weighted confidence, largest first", () => {
+    const totals = regionTotals(SESSION_LOAD_EXPLANATION_FIXTURE.estimate.regional.exposures);
+    expect(totals[0]?.regionId).toBe("quadriceps");
+    expect(totals[0]?.value).toBeCloseTo(SESSION_LOAD_EXPLANATION_FIXTURE.estimate.regional.region_totals.quadriceps!, 1);
+    for (const row of totals) {
+      expect(row.confidence).toBeGreaterThan(0);
+      expect(row.confidence).toBeLessThanOrEqual(1);
+    }
+    expect(regionTotals([])).toEqual([]);
   });
 
   it("flags a stale estimate and a missing session load", () => {
@@ -88,7 +104,18 @@ describe("explainWeekStat", () => {
       "1 activity could not be matched and is not included in the region estimates.",
     );
     expect(total.kbVersion).toBe("0.1.0");
-    expect(total.engineVersion).toBe("0.2.0");
+    expect(total.engineVersion).toBe("0.2.1");
+    expect(total.formulaRaw).toBeNull();
+    expect(total.unmapped[0]?.reasonCode).toBe("no_match");
+
+    // The sessions behind the number, in date order, with a link each.
+    expect(total.sessions).toEqual(explainSessions(WEEKLY_LOAD_FIXTURE.sessions));
+    expect(total.sessions.map((s) => [s.date, s.sport, s.load, s.stale, s.unmapped])).toEqual([
+      ["2026-10-05", "Tennis", 360, false, 0],
+      ["2026-10-07", "Tennis", 630, false, 1],
+      ["2026-10-10", "Strength", 375, false, 0],
+    ]);
+    expect(total.sessions[1]?.href).toBe("/sessions/0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a02");
 
     const monotony = explainWeekStat(WEEKLY_LOAD_FIXTURE, "monotony");
     expect(monotony.formula.join(" ")).toContain("standard deviation");

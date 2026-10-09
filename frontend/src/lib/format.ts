@@ -1,4 +1,8 @@
-/** Display formatting helpers. Dates from the API are ISO `YYYY-MM-DD`; timestamps are UTC ISO 8601. */
+/**
+ * Display formatting helpers. Dates from the API are ISO `YYYY-MM-DD`; timestamps are UTC ISO
+ * 8601. Everything is formatted for the device locale (`@/lib/locale`, pinned in tests).
+ */
+import { resolveLocale } from "@/lib/locale";
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -15,7 +19,7 @@ export function parseIsoDate(value: string): Date | null {
 export function formatDate(value: string, locale?: string): string {
   const date = parseIsoDate(value);
   if (!date) return value;
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(resolveLocale(locale), {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -27,7 +31,7 @@ export function formatDate(value: string, locale?: string): string {
 export function formatDateTime(value: string, locale?: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(resolveLocale(locale), {
     day: "numeric",
     month: "short",
     year: "numeric",

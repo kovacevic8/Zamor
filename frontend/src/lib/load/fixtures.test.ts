@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redateWeek } from "./client";
+import { redateWeek } from "./fixtureClient";
 import {
   EMPTY_WEEKLY_LOAD_FIXTURE,
   KB_ACTIVITIES_FIXTURE,
@@ -78,10 +78,26 @@ describe("weekly fixture", () => {
     }
   });
 
-  it("lists one unmapped activity", () => {
+  it("lists one unmapped activity with a stable reason code", () => {
     expect(WEEKLY_LOAD_FIXTURE.unmapped).toEqual([
-      expect.objectContaining({ name_raw: "red-ball footwork", activity_position: 2 }),
+      expect.objectContaining({ name_raw: "red-ball footwork", activity_position: 2, reason_code: "no_match" }),
     ]);
+  });
+
+  it("lists the week's sessions consistently with the days and the unmapped items", () => {
+    const week = WEEKLY_LOAD_FIXTURE;
+    expect(week.sessions).toHaveLength(3);
+    expect(week.sessions.map((s) => s.session_date)).toEqual(["2026-10-05", "2026-10-07", "2026-10-10"]);
+    for (const session of week.sessions) {
+      const day = week.days.find((d) => d.date === session.session_date)!;
+      expect(day.logged).toBe(true);
+      expect(day.session_rpe_load).toBe(session.session_rpe_load);
+      const unmapped = week.unmapped.filter((u) => u.session_id === session.session_id).length;
+      expect(session.unmapped).toBe(unmapped);
+    }
+    expect(week.sessions.reduce((sum, s) => sum + (s.session_rpe_load ?? 0), 0)).toBe(week.total_session_rpe_load);
+    expect(STALE_WEEKLY_LOAD_FIXTURE.sessions.filter((s) => s.stale)).toHaveLength(STALE_WEEKLY_LOAD_FIXTURE.stale_estimates);
+    expect(week.engine_version).toBe("0.2.1");
   });
 
   it("has stale and empty variants", () => {
@@ -106,6 +122,7 @@ describe("weekly fixture", () => {
     expect(moved.end).toBe("2026-10-18");
     expect(moved.days[2]?.date).toBe("2026-10-14");
     expect(moved.unmapped[0]?.session_date).toBe("2026-10-14");
+    expect(moved.sessions.map((s) => s.session_date)).toEqual(["2026-10-12", "2026-10-14", "2026-10-17"]);
   });
 });
 
@@ -116,6 +133,8 @@ describe("session explanation fixture", () => {
     expect(activities.filter((a) => a.factors === null)).toHaveLength(estimate.regional.unmapped.length);
     expect(estimate.regional.activity_factors).toHaveLength(2);
     expect(estimate.session_rpe_load).toBe(630);
+    expect(estimate.source).toBe("reported");
+    expect(estimate.regional.unmapped[0]?.reason_code).toBe("no_match");
     const fromExposures: Record<string, number> = {};
     for (const row of estimate.regional.exposures) {
       fromExposures[row.region_id] = (fromExposures[row.region_id] ?? 0) + row.value;

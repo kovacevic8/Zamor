@@ -28,6 +28,8 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:3000",
     trace: "retain-on-failure",
+    // The UI formats dates and numbers for the device locale; pin it so the specs can assert on text.
+    locale: "en-GB",
   },
   projects: [
     {

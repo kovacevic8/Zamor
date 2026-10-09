@@ -8,7 +8,7 @@ import { loadClient } from "@/lib/load/client";
 import { explainRegion } from "@/lib/load/explain";
 import { useRecompute, useWeeklyLoad } from "@/lib/load/hooks";
 import { WHOLE_BODY_ID, regionName } from "@/lib/load/regions";
-import type { RegionSummary, WeeklyUnmappedActivity } from "@/lib/load/types";
+import type { RegionSummary, UnmappedActivityRef } from "@/lib/api/types";
 import { useWeekStart } from "@/lib/load/useWeekStart";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { BodyMap } from "./BodyMap";
@@ -53,7 +53,7 @@ export function BodyScreen() {
   const selected = regionById(selectedRegion);
   const explained = regionById(explaining);
 
-  async function handlePick(item: WeeklyUnmappedActivity, canonicalId: string) {
+  async function handlePick(item: UnmappedActivityRef, canonicalId: string) {
     setSaving(true);
     setPickError(null);
     setPickNotice(null);
