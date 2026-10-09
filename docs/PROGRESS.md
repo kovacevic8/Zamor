@@ -7,7 +7,7 @@ The orchestrator updates this file at the end of every task and phase.
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
-| 2 — Load intelligence | 🔨 in progress (go 2026-10-09) | phase-2 | plan below |
+| 2 — Load intelligence | 🟡 built; review round 1 in progress | phase-2 | 875 backend + 4 Postgres tests, 211 frontend unit, 15 Playwright; engine 0.2.1; migrations 0002-0004 |
 | 3 — Memory & self-report | ⏳ not started | | |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
@@ -56,6 +56,11 @@ The orchestrator updates this file at the end of every task and phase.
   the rewrite is one shared bucket, so production requires a reverse proxy that sets the header.
   The dev/e2e recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only.
   `TRUSTED_PROXY_IPS` accepts a comma-separated string or a JSON list.
+- 2026-10-09 (Phase 2 T4b, easy to reverse): numbers as well as dates follow the device locale
+  (explicit locales in unit tests and Playwright via a `setLocaleOverride` seam); `useWeekStart`
+  returns null until hydration so locale text never mismatches between server and client;
+  session-level and activity-level edits are separate flows ("Save session" vs "Save changes");
+  the session detail card lists the top 5 regions with "Show all" and links to the body map.
 - 2026-10-09 (Phase 2 T4a/T4b, easy to reverse): display uses the device locale (as Phase 1);
   tests pass an explicit locale. The Week/Body nav preserves `?start=`. Comparison descriptors
   round to the nearest 5% and say "about the same" under 5%. Taken from the frontend's API
@@ -132,6 +137,15 @@ The orchestrator updates this file at the end of every task and phase.
   athlete's text).
 - The client-side under-13 pre-check uses the device date; the server check in the athlete's
   timezone remains authoritative.
+- Phase 2: the session-RPE load has no confidence of its own; `LoadEstimate.confidence` is the
+  value-weighted mean of regional exposure confidences and is null when no activity is mapped, so
+  the session card then shows "Confidence not available" with the source badge.
+- Phase 2: `GET /load/weekly` loads every session before `start` as history (unbounded; fine at
+  current volumes, bound the window later) and may write (lazy estimate) on read.
+- Phase 2: estimates stored by engine 0.2.0 have no `activity_factors`; until recomputed, their
+  explain rows carry no per-activity factors (the regional totals remain). `POST /load/recompute`
+  refreshes them; the UI offers it from the stale notice.
+- Phase 2: `GET /load/weekly` accepts `start` in `0001-01-29 .. 9999-12-25` only (422 otherwise).
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
@@ -243,6 +257,23 @@ Optional (not required by Phase 2 ACs): `knowledge-curator` adds `conventional_d
   region shows its number and name; colour is a secondary cue only.
 - `ENGINE_VERSION` started at `0.2.0` and is `0.2.1` after T2b; `/api/v1/load/preview` stays
   unauthenticated and stateless.
+
+### Phase 2 — acceptance evidence (2026-10-09)
+Commands: `make check`, `make test-db`, `make e2e`. Counts: backend 875 passed + 4 Postgres-marked
+(`make test-db`), frontend 211 unit tests, 15 Playwright tests at 375x812.
+
+| AC | How it is met |
+|---|---|
+| AC2.1 | `tests/test_load_api.py::test_compute_estimate_is_deterministic`, `test_same_input_saved_twice_stores_identical_estimates`, `test_activity_patch_recomputes_the_estimate`, `test_session_patch_recomputes_session_rpe_load`, `test_delete_session_removes_its_estimate`; `tests/test_edge_load.py::test_same_payload_for_two_athletes_gives_identical_estimates`, `test_explain_and_weekly_read_twice_are_byte_identical`, `test_forced_recompute_twice_gives_identical_estimates`; `tests/test_aggregate.py::test_same_inputs_give_identical_output_regardless_of_input_order`. |
+| AC2.2 | `tests/test_load_api.py::test_weekly_returns_days_totals_monotony_strain_and_regions` (7 days, totals, monotony, strain, region totals, contributor pct sum 100 +- 0.1); `tests/test_edge_week.py::test_many_contributors_in_one_region_share_out_to_exactly_100_percent`, `test_window_is_seven_days_from_start_whatever_the_weekday`, `test_history_feeds_ewma_and_both_comparison_descriptors`; hand-computed engine tests `tests/test_aggregate.py::test_week_with_monday_and_thursday_sessions_hand_computed`, `test_two_drills_in_one_region_split_percentages`. |
+| AC2.3 | `tests/test_load_api.py::test_week_with_two_logged_days_reports_completeness`, `test_empty_week_is_all_zeros_with_null_monotony`, `test_all_equal_week_has_null_monotony`; `tests/test_edge_week.py::test_week_where_every_session_lacks_rpe_has_zero_loads_and_undefined_monotony`, `test_single_logged_day_monotony_is_one_over_root_six`. |
+| AC2.4 | `frontend/e2e/load-flow.spec.ts::"session load, weekly total, body map and the unmapped-drill picker"`: session card, weekly total and region show "Estimated", "AU" and a confidence badge; "How was this calculated?" sheets list activities/sessions, the engine formula, KB and engine versions and assumptions. Unit: `LoadStat.test.tsx`, `ExplainPanel.test.tsx`, `SessionDetailScreen.test.tsx`, `copy.test.tsx` (banned wording). |
+| AC2.5 | `frontend/e2e/body-a11y.spec.ts`: 17 `[data-region-id]` elements each carry a number, 16 region buttons have aria-labels with the value and confidence, keyboard selection works, axe reports no serious/critical issues on Week and Body. Unit: `BodyMap.test.tsx` + axe in `BodyScreen.test.tsx`. |
+| AC2.6 | Unmapped activities are listed on Body and in explain sheets with "Help us understand this drill"; the picker maps the item via `PATCH /sessions/{id}/activities/{position}` and the estimate recomputes: e2e `load-flow.spec.ts`; backend `tests/test_edge_load.py::test_mapping_an_unmapped_activity_through_the_picker_recomputes`, `tests/test_load_api.py::test_activity_patch_to_an_unmapped_id_lists_it_as_unmapped`, `tests/test_kb_api.py`. |
+| AC2.7 | safety-reviewer verdict: pending (review round 1). |
+| Pre-plan 1 | 30-day retention: `tests/test_retention.py` (15 tests), `tests/test_edge_load.py::test_deleting_the_session_scrubs_its_run_and_the_job_then_leaves_it_alone`; `make scrub-parse-runs`. |
+| Pre-plan 2 | `PATCH /sessions/{id}`: `tests/test_session_patch.py` (18 tests), migration 0002 in `tests/test_migrations.py`; UI "Edit session" in e2e `load-flow.spec.ts`. |
+| Postgres | `tests/test_migrations.py` (0001-0004 up/down, drift check) via `make test-db`: 4 passed. |
 
 ## Phase 1 — plan (2026-09-28)
 
