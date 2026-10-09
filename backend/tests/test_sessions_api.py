@@ -696,6 +696,7 @@ def test_same_timestamp_corrections_order_by_field_whatever_the_insertion_order(
         db_session.add(
             Correction(
                 athlete_id=athlete_id,
+                session_id=uuid.UUID(created["id"]),
                 activity_id=activity_id,
                 field=field,
                 before=before,

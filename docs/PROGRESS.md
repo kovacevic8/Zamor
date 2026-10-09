@@ -56,6 +56,10 @@ The orchestrator updates this file at the end of every task and phase.
   the rewrite is one shared bucket, so production requires a reverse proxy that sets the header.
   The dev/e2e recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only.
   `TRUSTED_PROXY_IPS` accepts a comma-separated string or a JSON list.
+- 2026-10-09 (Phase 2 T1, easy to reverse): a parse run exactly `retention_days` old counts as
+  stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
+  changed (mirrors the activity PATCH); correction field rank is level-aware because
+  `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
 - 2026-10-09 (Phase 2 go, product owner): `corrections` gains `session_id` (not null) and
   `activity_id` becomes nullable so session-level corrections share the table (migration 0002
   backfills); "help us understand this drill" is a KB picker backed by `GET /api/v1/kb/activities`
@@ -124,6 +128,8 @@ The orchestrator updates this file at the end of every task and phase.
 - Which academy / college program will be the first validation cohort?
 
 ## Pre-launch checklist (does not block development)
+- [ ] Schedule `make scrub-parse-runs` daily (30-day parse-run retention; the repo ships the job,
+      not the scheduler).
 - [ ] Put an appending reverse proxy in front of Next.js and set `TRUSTED_PROXY_IPS` to the peer
       the backend sees, so the per-IP login limit is effective (see Decisions, 2026-09-28).
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md

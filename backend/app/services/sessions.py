@@ -1,4 +1,5 @@
-"""Session CRUD and activity corrections (docs/API.md "Session endpoints").
+"""Session CRUD, activity corrections and session-level corrections (docs/API.md "Session
+endpoints").
 
 Every query is filtered by the calling athlete's id. A row owned by someone else is
 indistinguishable from a missing one (404, never 403). No load numbers are computed here.
@@ -7,6 +8,7 @@ indistinguishable from a missing one (404, never 403). No load numbers are compu
 import logging
 import uuid
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from pydantic import ValidationError
@@ -16,11 +18,13 @@ from sqlalchemy.orm import Session, selectinload
 from app.api import errors
 from app.db.models import (
     ACTIVITY_FIELD_ORDER,
+    SESSION_FIELD_ORDER,
     Activity,
     Athlete,
     Correction,
     ParseRun,
     TrainingSession,
+    field_rank,
 )
 from app.schemas.common import Source, Sport, Surface
 from app.schemas.parsed_session import ParsedActivity
@@ -31,22 +35,33 @@ from app.schemas.session import (
     SessionCreateRequest,
     SessionDetail,
     SessionListResponse,
+    SessionPatch,
     SessionSummary,
 )
 from app.services.auth import today_in_timezone, utcnow
 
 logger = logging.getLogger(__name__)
 
-_FIELD_RANK: dict[str, int] = {name: index for index, name in enumerate(ACTIVITY_FIELD_ORDER)}
-"""Position of each `ParsedActivity` field in `ACTIVITY_FIELD_ORDER` (the order corrections are
-written by one PATCH, and their tie-break on read)."""
+
+def on_session_changed(db: Session, session: TrainingSession) -> None:
+    """Hook called after `create_session`, `patch_activity` and `patch_session` have committed.
+
+    Phase 2 T3 replaces this with load recomputation (compute and store the session's
+    `LoadEstimate`). In Phase 2 T1 it is a deliberate no-op so every write path already calls
+    it. `session` is freshly reloaded (activities and corrections attached, owner-checked) and
+    `db` has no pending changes; the hook may commit its own.
+    """
+    return None
 
 
 def _owned_session_query(athlete: Athlete, session_id: uuid.UUID) -> Select[TrainingSession]:
     return (
         select(TrainingSession)
         .where(TrainingSession.id == session_id, TrainingSession.athlete_id == athlete.id)
-        .options(selectinload(TrainingSession.activities).selectinload(Activity.corrections))
+        .options(
+            selectinload(TrainingSession.activities),
+            selectinload(TrainingSession.corrections),
+        )
     )
 
 
@@ -122,7 +137,9 @@ def create_session(
         len(parsed.activities),
         payload.parse_run_id,
     )
-    return _get_owned_session(db, athlete, session.id)
+    session = _get_owned_session(db, athlete, session.id)
+    on_session_changed(db, session)
+    return session
 
 
 def list_sessions(db: Session, athlete: Athlete, limit: int, offset: int) -> SessionListResponse:
@@ -175,6 +192,7 @@ def patch_activity(
         db.add(
             Correction(
                 athlete_id=athlete.id,
+                session_id=session.id,
                 activity_id=activity.id,
                 field=field,
                 before=before_values[field],
@@ -195,7 +213,66 @@ def patch_activity(
         position,
         ",".join(changed),
     )
-    return _get_owned_session(db, athlete, session.id)
+    session = _get_owned_session(db, athlete, session.id)
+    on_session_changed(db, session)
+    return session
+
+
+def _json_value(value: Any) -> Any:
+    """A patch value as the JSON value a correction stores (an enum as its string)."""
+    return value.value if isinstance(value, StrEnum) else value
+
+
+def patch_session(
+    db: Session,
+    athlete: Athlete,
+    session_id: uuid.UUID,
+    patch: SessionPatch,
+    *,
+    now: datetime | None = None,
+) -> SessionDetail:
+    """Apply the session-level fields present in `patch` and record one correction per change.
+
+    Only `SESSION_FIELD_ORDER` fields are touched, in that order; activities are untouched.
+    Each changed field writes a `corrections` row with `activity_id = null`. No load number is
+    computed here (`on_session_changed`).
+    """
+    session = _get_owned_session(db, athlete, session_id)
+    timestamp = now if now is not None else utcnow()
+    changes = {field: _json_value(getattr(patch, field)) for field in patch.model_fields_set}
+    changed: list[str] = []
+    for field in SESSION_FIELD_ORDER:
+        if field not in changes:
+            continue
+        before = getattr(session, field)
+        after = changes[field]
+        if before == after:
+            continue
+        setattr(session, field, after)
+        db.add(
+            Correction(
+                athlete_id=athlete.id,
+                session_id=session.id,
+                activity_id=None,
+                field=field,
+                before=before,
+                after=after,
+                created_at=timestamp,
+                updated_at=timestamp,
+            )
+        )
+        changed.append(field)
+    session.updated_at = timestamp
+    db.commit()
+    logger.info(
+        "session patched athlete_id=%s session_id=%s fields=%s",
+        athlete.id,
+        session.id,
+        ",".join(changed),
+    )
+    session = _get_owned_session(db, athlete, session.id)
+    on_session_changed(db, session)
+    return to_detail(session)
 
 
 def delete_session(
@@ -228,19 +305,22 @@ def to_summary(session: TrainingSession) -> SessionSummary:
 
 def to_detail(session: TrainingSession) -> SessionDetail:
     activities = sorted(session.activities, key=lambda a: a.position)
-    # Oldest first. Rows written by one PATCH share a `created_at`, so the field's position in
-    # `ACTIVITY_FIELD_ORDER` breaks the tie (the DB relationship orders the same way; sorting
-    # here keeps the API order independent of the backend). `sorted` is stable, so equal keys
-    # keep activity `position` order.
+    position_of: dict[uuid.UUID, int] = {activity.id: activity.position for activity in activities}
+
+    def _position(correction: Correction) -> int | None:
+        return None if correction.activity_id is None else position_of.get(correction.activity_id)
+
+    # Activity-level and session-level rows together, oldest first. Rows written by one PATCH
+    # share a `created_at`, so the field's rank breaks the tie: `ACTIVITY_FIELD_ORDER` for
+    # activity rows, then `SESSION_FIELD_ORDER` for session rows (the DB relationship orders the
+    # same way; sorting here keeps the API order independent of the backend). Activity
+    # `position` is the last key so equal ranks are deterministic too.
     corrections = sorted(
-        (
-            (activity.position, correction)
-            for activity in activities
-            for correction in activity.corrections
-        ),
+        ((_position(correction), correction) for correction in session.corrections),
         key=lambda item: (
             item[1].created_at,
-            _FIELD_RANK.get(item[1].field, len(ACTIVITY_FIELD_ORDER)),
+            field_rank(item[1].field, session_level=item[1].activity_id is None),
+            -1 if item[0] is None else item[0],
         ),
     )
     return SessionDetail(
@@ -262,6 +342,7 @@ def to_detail(session: TrainingSession) -> SessionDetail:
         corrections=[
             CorrectionOut(
                 id=correction.id,
+                session_id=correction.session_id,
                 activity_id=correction.activity_id,
                 activity_position=position,
                 field=correction.field,

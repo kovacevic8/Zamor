@@ -1,4 +1,5 @@
-"""Phase 1 session API DTOs (documented in docs/API.md).
+"""Session API DTOs (documented in docs/API.md): Phase 1 plus the Phase 2 `SessionPatch` and
+session-level `CorrectionOut` rows.
 
 These models carry structure only. No load-estimate fields live here (AC1.11): load numbers
 arrive in Phase 2 through separate endpoints. `load_kg` on activities is the weight the
@@ -126,14 +127,48 @@ class ActivityPatch(BaseModel):
         return self
 
 
+class SessionPatch(BaseModel):
+    """Partial update of the session-level fields (`PATCH /sessions/{id}`).
+
+    Semantics (implemented by the session service, not here):
+    - Only fields present in `model_fields_set` are applied. A field absent from the request
+      body is left untouched; a field sent as an explicit `null` clears it (`session_rpe`,
+      `duration_min`, `surface` and `notes` are all nullable on a session).
+    - Each field has the same constraints as on `ParsedSession` (the `Annotated` aliases are
+      shared; `notes` mirrors its `max_length=2000`). Violations -> FastAPI `422`.
+    - For each applied field whose value differs from the stored one, a `corrections` row is
+      written with `activity_id = null` and the before/after values as JSON (enums as their
+      string value). Sending the stored value writes no row.
+    - `sport`, `session_date`, `activities` and `original_text` are not patchable here.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_rpe: Rpe | None = None
+    duration_min: DurationMin | None = None
+    surface: Surface | None = None
+    notes: Annotated[str, StringConstraints(max_length=2000)] | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("at least one field must be provided")
+        return self
+
+
 class CorrectionOut(BaseModel):
-    """One athlete correction to a stored activity field (before/after as JSON values)."""
+    """One athlete correction to a stored field (before/after as JSON values).
+
+    `activity_id` / `activity_position` identify the corrected activity; both are `null` for a
+    session-level correction (`PATCH /sessions/{id}`). `session_id` is always set.
+    """
 
     model_config = ConfigDict(extra="forbid", from_attributes=True)
 
     id: UUID
-    activity_id: UUID
-    activity_position: Annotated[int, Field(ge=0)]
+    session_id: UUID
+    activity_id: UUID | None
+    activity_position: Annotated[int, Field(ge=0)] | None
     field: str
     before: Any
     after: Any
@@ -160,7 +195,11 @@ class SessionDetail(SessionSummary):
     original_text: str
     parse_run_id: UUID | None
     activities: list[ActivityOut] = Field(description="Ordered by `position` ascending.")
-    corrections: list[CorrectionOut] = Field(description="Oldest first, newest last.")
+    corrections: list[CorrectionOut] = Field(
+        description="Activity-level and session-level corrections together, oldest first, "
+        "newest last; rows sharing a `created_at` follow `ParsedActivity` field order, then "
+        "the session field order (`session_rpe`, `duration_min`, `surface`, `notes`)."
+    )
     updated_at: datetime
 
 

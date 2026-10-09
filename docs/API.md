@@ -89,6 +89,7 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `ParseRequest`, `ParseResponse` | `schemas/session.py` | `POST /sessions/parse` |
 | `SessionCreateRequest` | `schemas/session.py` | `POST /sessions` |
 | `ActivityPatch` | `schemas/session.py` | `PATCH /sessions/{id}/activities/{position}` |
+| `SessionPatch` | `schemas/session.py` | `PATCH /sessions/{id}` |
 | `ActivityOut`, `CorrectionOut`, `SessionSummary`, `SessionDetail`, `SessionListResponse` | `schemas/session.py` | responses |
 | `ParsedSession`, `ParsedActivity`, `ParseFailure` | `schemas/parsed_session.py` | embedded in the above; unchanged |
 
@@ -373,10 +374,16 @@ Own sessions only, ordered by `session_date` desc, then `created_at` desc.
 ### `GET /sessions/{id}` -> `200 SessionDetail`
 
 `SessionDetail` = `SessionSummary` + `notes`, `original_text`, `parse_run_id`, `activities`
-(`ActivityOut[]`, ordered by `position`), `corrections` (`CorrectionOut[]`, oldest first, newest
-last; rows written by one PATCH share a `created_at` and are ordered by the field's position in
-`ParsedActivity`, e.g. `sets`, `reps`, `load_kg`), `updated_at`. Another athlete's id, or an
-unknown id -> `404 not_found`.
+(`ActivityOut[]`, ordered by `position`), `corrections` (`CorrectionOut[]`), `updated_at`.
+Another athlete's id, or an unknown id -> `404 not_found`.
+
+`corrections` holds activity-level rows (from `PATCH /sessions/{id}/activities/{position}`;
+`activity_id` and `activity_position` set) and session-level rows (from `PATCH /sessions/{id}`;
+`activity_id` and `activity_position` both `null`) together. `session_id` is always set. Order:
+oldest first, newest last; rows written by one PATCH share a `created_at` and are ordered by the
+field's position in `ParsedActivity` for activity rows (e.g. `sets`, `reps`, `load_kg`), then by
+the session field order (`session_rpe`, `duration_min`, `surface`, `notes`) for session rows, so
+activity rows precede session rows that share a timestamp.
 
 ```json
 {
@@ -414,11 +421,22 @@ unknown id -> `404 not_found`.
   "corrections": [
     {
       "id": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+      "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
       "activity_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
       "activity_position": 0,
       "field": "rpe",
       "before": null,
       "after": 7.5,
+      "created_at": "2026-09-28T10:05:00Z"
+    },
+    {
+      "id": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70",
+      "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
+      "activity_id": null,
+      "activity_position": null,
+      "field": "surface",
+      "before": "hard",
+      "after": "clay",
       "created_at": "2026-09-28T10:05:00Z"
     }
   ]
@@ -442,19 +460,84 @@ Semantics:
   count/count_unit together, `load_kg` needs sets/reps, strength needs sets+reps or a duration).
   Failure -> `422 invalid_activity` with the validation message; nothing is stored.
 - For every applied field whose value differs from the stored value, one `corrections` row is
-  inserted (`field`, `before`, `after` as JSON values; `null` is a valid before/after), in
-  `ParsedActivity` field order and all with the same `created_at`.
+  inserted (`field`, `before`, `after` as JSON values; `null` is a valid before/after; `session_id`
+  and `activity_id` set), in `ParsedActivity` field order and all with the same `created_at`.
   Sending the same value as stored writes no row.
 - `activity_count` is unchanged; `sessions.updated_at` is bumped.
 - `position` out of range, or session not owned -> `404 not_found`.
 - Corrections are append-only: there is no endpoint to edit or delete a correction.
 
+### `PATCH /sessions/{id}` -> `200 SessionDetail`
+
+Corrects the session-level fields. Body: `SessionPatch`: any subset of `session_rpe` (0..10),
+`duration_min` (> 0, <= 600), `surface` (`Surface` enum) and `notes` (<= 2000 chars), at least
+one; unknown keys, including `sport`, `session_date`, `activities` and `original_text`, -> `422`.
+
+```json
+{"session_rpe": 7.5, "duration_min": 80}
+```
+
+Semantics:
+- Only keys present in the body are applied (`model_fields_set`). An absent key leaves the stored
+  value untouched; an explicit `null` clears it (every patchable field is nullable on a session,
+  e.g. `{"surface": null, "notes": null}`).
+- Each field has its `ParsedSession` constraints; a violation is a request-validation `422` and
+  nothing is stored. There is no cross-field rule at session level, so `invalid_activity` is
+  never raised here.
+- For every applied field whose value differs from the stored value, one `corrections` row is
+  inserted with `activity_id: null` and `activity_position: null` (`field`, `before`, `after` as
+  JSON values; enums as their string; `null` is a valid before/after), in session field order
+  (`session_rpe`, `duration_min`, `surface`, `notes`) and all with the same `created_at`.
+  Sending the same value as stored writes no row.
+- Activities are untouched and `activity_count` is unchanged; `sessions.updated_at` is bumped
+  even when nothing changed.
+- Session not owned or unknown -> `404 not_found`. Corrections are append-only.
+- Phase 2 T3 adds load recomputation after this write (and after `POST /sessions` and the
+  activity PATCH) through the `on_session_changed` hook in `app/services/sessions.py`; the
+  response shape of this endpoint does not change.
+
+Response: the full `SessionDetail`. After `{"session_rpe": 7.5}` on a session that had none:
+
+```json
+{
+  "id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
+  "session_date": "2026-09-28",
+  "sport": "tennis",
+  "duration_min": 90,
+  "session_rpe": 7.5,
+  "surface": "clay",
+  "activity_count": 2,
+  "overall_confidence": 0.75,
+  "source": "reported",
+  "created_at": "2026-09-28T10:03:00Z",
+  "updated_at": "2026-10-09T09:12:00Z",
+  "notes": null,
+  "original_text": "90 min on clay, mostly side to side drills, then 3x8 squats at 60kg",
+  "parse_run_id": "3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19",
+  "activities": ["... unchanged ActivityOut rows ..."],
+  "corrections": [
+    {
+      "id": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70",
+      "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
+      "activity_id": null,
+      "activity_position": null,
+      "field": "session_rpe",
+      "before": null,
+      "after": 7.5,
+      "created_at": "2026-10-09T09:12:00Z"
+    }
+  ]
+}
+```
+
 ### `DELETE /sessions/{id}` -> `204`
 
-Hard-deletes the session, its activities and corrections. The linked `parse_runs` row (if any)
-is **scrubbed**, not deleted: `input_text`, `raw_output`, `errors` -> null, `scrubbed_at` set;
-`model`, `prompt_version`, `kb_version`, `status`, `latency_ms`, `attempts` are kept for
-parser-quality metrics. Test proves the athlete's text is gone. Unknown or not-owned -> `404`.
+Hard-deletes the session, its activities and every correction of the session (activity-level and
+session-level). The linked `parse_runs` row (if any) is **scrubbed**, not deleted: `input_text`,
+`raw_output`, `errors` -> null, `scrubbed_at` set; `model`, `prompt_version`, `kb_version`,
+`status`, `latency_ms`, `attempts` are kept for parser-quality metrics. Test proves the athlete's
+text is gone. Unknown or not-owned -> `404`. Parse runs no session references are scrubbed by the
+retention job instead (docs/DATA_MODEL.md "Deletion and retention").
 
 ## Unauthenticated endpoints (unchanged from Phase 0)
 

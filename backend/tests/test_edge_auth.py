@@ -434,6 +434,9 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/sessions"),
     ("GET", "/api/v1/sessions/{session_id}"),
     ("PATCH", "/api/v1/sessions/{session_id}/activities/{position}"),
+    # Phase 2 T1: session-level corrections (docs/API.md "PATCH /sessions/{id}"). Still no
+    # route lists or exposes users or athletes.
+    ("PATCH", "/api/v1/sessions/{session_id}"),
     ("DELETE", "/api/v1/sessions/{session_id}"),
 }
 
