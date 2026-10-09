@@ -409,14 +409,18 @@ def test_inactive_user_is_401_even_with_valid_cookie(
 
 
 def test_decode_access_token_round_trip_and_rejections(settings: Settings) -> None:
+    # PyJWT checks `exp` against the real clock, so the round-trip token is minted "now"
+    # (second precision, like the claim) rather than at FIXED_NOW, which would expire as the
+    # calendar moves past FIXED_NOW + jwt_expire_minutes.
+    issued = datetime.now(UTC).replace(microsecond=0)
     user_id = uuid.uuid4()
-    token = create_access_token(user_id, 3, settings, now=FIXED_NOW)
+    token = create_access_token(user_id, 3, settings, now=issued)
     payload = decode_access_token(token, settings)
     assert payload is not None
     assert payload.user_id == user_id
     assert payload.token_version == 3
-    assert payload.issued_at == FIXED_NOW
-    assert payload.expires_at == FIXED_NOW + timedelta(minutes=settings.jwt_expire_minutes)
+    assert payload.issued_at == issued
+    assert payload.expires_at == issued + timedelta(minutes=settings.jwt_expire_minutes)
 
     assert decode_access_token("", settings) is None
     assert decode_access_token(token[:-2] + "zz", settings) is None
@@ -424,7 +428,7 @@ def test_decode_access_token_round_trip_and_rejections(settings: Settings) -> No
         decode_access_token(token, settings.model_copy(update={"jwt_expire_minutes": 1}))
         is not None
     )
-    long_ago = create_access_token(user_id, 3, settings, now=FIXED_NOW - timedelta(days=30))
+    long_ago = create_access_token(user_id, 3, settings, now=issued - timedelta(days=30))
     assert decode_access_token(long_ago, settings) is None
 
 

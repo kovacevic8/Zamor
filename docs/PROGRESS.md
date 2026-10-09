@@ -225,6 +225,10 @@ frontend 94 unit tests, 12 Playwright tests.
   README. Should-fix items taken: forwarded entries validated as IP addresses (IPv4-mapped IPv6
   normalised), production startup warning when `TRUSTED_PROXY_IPS` is empty, non-list JSON
   rejected, raw API field names removed from the corrections tooltip. Counts updated.
+- Post-merge (2026-10-09): `tests/test_auth.py::test_decode_access_token_round_trip_and_rejections`
+  minted its round-trip token at the fixed 2026-09-28 date and decoded it against the real clock,
+  so it expired once the calendar passed the 7-day token lifetime. Fixed to mint from the real
+  clock (all assertions kept) on `fix/jwt-test-clock`, merged into `main`.
 
 #### AC1.8 live eval results
 Run 2026-10-09 by the product owner's workspace-scoped key via `make eval-parser` (exit 0).
