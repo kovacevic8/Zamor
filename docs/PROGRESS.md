@@ -7,7 +7,7 @@ The orchestrator updates this file at the end of every task and phase.
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
-| 2 — Load intelligence | 🟡 built; review round 1 in progress | phase-2 | 887 backend + 4 Postgres tests, 211 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
+| 2 — Load intelligence | ✅ built and review-approved (2026-10-09); merge on product-owner call | phase-2 | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 3 — Memory & self-report | ⏳ not started | | |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
@@ -275,9 +275,19 @@ Optional (not required by Phase 2 ACs): `knowledge-curator` adds `conventional_d
 - `ENGINE_VERSION` started at `0.2.0`, `0.2.1` after T2b, `0.2.2` after review round 1;
   `/api/v1/load/preview` stays unauthenticated and stateless.
 
+### Phase 2 — review log
+- Round 1 (2026-10-09): safety-reviewer APPROVE (should-fix wording items taken: confidence-scope
+  line, rolling-average labels, "average of the last 4 weeks", session stale notice, picker name).
+  code-reviewer CHANGES REQUIRED: must-fix raw float noise in the explain sheet; should-fix
+  resilient estimate hook, week-level `source` (engine 0.2.2), single frontend test seam,
+  reason-code-only unmapped copy, migration 0004 docstring. All applied.
+- Round 2 (2026-10-09): safety-reviewer APPROVE; code-reviewer APPROVE. Leftovers applied by the
+  orchestrator: DATA_MODEL bullet order, counts, engine-string tooltip removed, throwaway e2e JWT
+  secret, `.env.example` placeholder secret lengthened.
+
 ### Phase 2 — acceptance evidence (2026-10-09)
-Commands: `make check`, `make test-db`, `make e2e`. Counts: backend 875 passed + 4 Postgres-marked
-(`make test-db`), frontend 211 unit tests, 15 Playwright tests at 375x812.
+Commands: `make check`, `make test-db`, `make e2e`. Counts: backend 887 passed + 4 Postgres-marked
+(`make test-db`), frontend 219 unit tests, 15 Playwright tests at 375x812.
 
 | AC | How it is met |
 |---|---|

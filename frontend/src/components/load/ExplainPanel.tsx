@@ -147,7 +147,7 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
               {content.unmapped.map((item) => (
                 <li key={`${item.name}-${item.reasonCode}`}>
                   <span className="font-medium">{item.name}</span>:{" "}
-                  <span title={item.reason}>{describeUnmappedReason(item.reasonCode, item.reason)}</span>
+                  <span>{describeUnmappedReason(item.reasonCode, item.reason)}</span>
                 </li>
               ))}
             </ul>
