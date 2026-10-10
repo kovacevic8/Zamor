@@ -38,6 +38,8 @@ from app.schemas.common import Source, Sport, Surface
 from app.schemas.load import (
     KBActivitiesResponse,
     KBActivityOut,
+    KBMovementPattern,
+    KBRegionWeight,
     LoadEstimate,
     RecomputeResponse,
     RegionalLoadResult,
@@ -321,9 +323,42 @@ def recompute(
     )
 
 
+def _humanise_id(identifier: str) -> str:
+    """`lateral_push_off` -> `Lateral push off`; the fallback for a vocabulary entry without a
+    name (the loader cross-validates ids, so this is defensive)."""
+    return identifier.replace("_", " ").strip().capitalize()
+
+
+def _kb_movement_patterns(kb: KnowledgeBase, pattern_ids: list[str]) -> list[KBMovementPattern]:
+    """The entry's movement patterns in knowledge-base order, named from the vocabulary."""
+    patterns: list[KBMovementPattern] = []
+    for pattern_id in pattern_ids:
+        entry = kb.movement_patterns.get(pattern_id)
+        name = entry.name if entry is not None else _humanise_id(pattern_id)
+        patterns.append(KBMovementPattern(id=pattern_id, name=name))
+    return patterns
+
+
+def _kb_region_weights(
+    kb: KnowledgeBase, regions: dict[str, dict[str, float]]
+) -> list[KBRegionWeight]:
+    """One entry per region the activity loads (incl. `whole_body`): `weight` is the maximum of
+    the per-load-type weights rounded to 2 decimals; sorted by weight desc then region id."""
+    weights: list[KBRegionWeight] = []
+    for region_id, by_load_type in regions.items():
+        entry = kb.body_regions.get(region_id)
+        name = entry.name if entry is not None else _humanise_id(region_id)
+        weight = round(max(by_load_type.values()), 2) if by_load_type else 0.0
+        weights.append(KBRegionWeight(region_id=region_id, name=name, weight=weight))
+    weights.sort(key=lambda item: (-item.weight, item.region_id))
+    return weights
+
+
 def list_kb_activities(kb: KnowledgeBase) -> KBActivitiesResponse:
     """`GET /kb/activities`: every knowledge-base activity, sorted by name then id, for the
-    "help us understand this drill" picker."""
+    "help us understand this drill" picker and the parse-review chips (movement patterns and
+    the strongest relative weight per region; per-load-type weights, aliases and evidence stay
+    server-side)."""
     items = [
         KBActivityOut(
             id=definition.id,
@@ -331,6 +366,8 @@ def list_kb_activities(kb: KnowledgeBase) -> KBActivitiesResponse:
             sport=definition.sport,
             kind=definition.kind,
             base_unit=definition.base_unit,
+            movement_patterns=_kb_movement_patterns(kb, definition.movement_patterns),
+            regions=_kb_region_weights(kb, definition.regions),
         )
         for definition in sorted(kb.activities.values(), key=lambda d: (d.name, d.id))
     ]

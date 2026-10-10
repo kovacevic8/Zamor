@@ -1,0 +1,88 @@
+/*
+ * Landing-page tokens (docs/DESIGN.md section 2, "Landing page only": background #0B1026,
+ * panel #121A3D, blue panel #2B5CF6, lime #D4FF3F, text #FFFFFF, muted #AEB6D6). Scoped under
+ * [data-theme="landing"] so the public page is dark whatever the device prefers, without
+ * touching the app tokens in globals.css. The roles keep the same names, so the shared
+ * components (BodyMap, LoadStat, Button, Input, LevelPill, ...) restyle themselves inside the
+ * wrapper. The load ramp is the dark theme's: ordinal, never red, orange or green.
+ */
+[data-theme="landing"] {
+  color-scheme: dark;
+
+  --background: #0b1026;
+  --foreground: #ffffff;
+  --surface: #121a3d;
+  --surface-muted: #1c2652;
+  --border: #2a3566;
+  --muted: #aeb6d6;
+  --primary: #2b5cf6;
+  --primary-strong: #1e45c8;
+  --primary-foreground: #ffffff;
+  --primary-soft: #1e2b66;
+  --accent: #d4ff3f;
+  --accent-foreground: #0b1026;
+  --accent-soft: #2b3714;
+  --load-rest: #1c2652;
+  --load-low: #2b3c7e;
+  --load-moderate: #4d6bd9;
+  --load-high: #7d98ff;
+  --load-very-high: #c9d5ff;
+  --on-load-rest: #f2f4fb;
+  --on-load-low: #f2f4fb;
+  --on-load-moderate: #ffffff;
+  --on-load-high: #0b1026;
+  --on-load-very-high: #0b1026;
+  --error: #ffb4ab;
+  --error-soft: #3b1f1e;
+  --focus: #d4ff3f;
+}
+
+/* The document behind the page, so overscroll never flashes the app's light background. */
+html:has([data-theme="landing"]) {
+  background: #0b1026;
+}
+
+/* Inside this scope the shared primary Button renders in lime (the design's CTA colour). */
+[data-theme="landing"] .landing-cta {
+  --primary: #d4ff3f;
+  --primary-strong: #c3ee2e;
+  --primary-foreground: #0b1026;
+}
+
+/* Display headings: heavy italic, upper case (docs/DESIGN.md section 2). */
+.landing-display {
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  line-height: 0.95;
+}
+
+/* The lime sports strip: the track holds two copies and slides by one; the copy is duplicated
+   so the strip reads whole when the animation is off. */
+.landing-marquee {
+  overflow: hidden;
+}
+.landing-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: landing-marquee 28s linear infinite;
+}
+@keyframes landing-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-marquee-track {
+    animation: none;
+  }
+}
+
+/* Anchored sections land below the top edge with a little air. */
+[data-theme="landing"] [id] {
+  scroll-margin-top: 1rem;
+}

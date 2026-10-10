@@ -63,6 +63,7 @@ LOAD_SCHEMAS = (
     "DailyLoad",
     "SportShare",
     "RegionSummary",
+    "RegionDay",
     "Contributor",
     "WeeklySessionRef",
     "UnmappedActivityRef",
@@ -77,6 +78,8 @@ LOAD_SCHEMAS = (
     "RecomputeResponse",
     "KBActivitiesResponse",
     "KBActivityOut",
+    "KBMovementPattern",
+    "KBRegionWeight",
     "SessionLoadPreview",
 )
 

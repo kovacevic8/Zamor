@@ -15,8 +15,10 @@ test("log, review, correct, save, and see the session in history", async ({ page
   await page.getByLabel("Date of birth").fill("1995-05-05");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/today$/);
-  await expect(page.getByRole("heading", { level: 1, name: "What did you do today?" })).toBeVisible();
-  await checkScreen(page);
+  await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "What did you do today?" })).toBeVisible();
+  // Today shows the week's estimates from the Zamor design on (checked as a load screen).
+  await checkLoadScreen(page);
 
   // Log.
   const parseButton = page.getByRole("button", { name: "Parse" });
@@ -25,17 +27,24 @@ test("log, review, correct, save, and see the session in history", async ({ page
   await expect(parseButton).toBeEnabled();
   await parseButton.click();
 
-  // Review: one card named after the text, a confidence badge, the assumption, the clarification.
-  await expect(page.getByRole("heading", { level: 1, name: "Review your session" })).toBeVisible();
+  // Decode session: the text in a bubble, one card named after the text with its quantities, a
+  // confidence badge, the assumption as "Tap to change", the clarification.
+  await expect(page.getByRole("heading", { level: 1, name: "Decode session" })).toBeVisible();
+  await expect(page.getByTestId("decode-bubble")).toHaveText("45 min rallying, felt good");
   const card = page.getByRole("listitem").filter({ hasText: "Activity 1" });
   await expect(card).toHaveCount(1);
+  await expect(card.getByRole("heading", { level: 3, name: "45 min rallying, felt good" })).toBeVisible();
+  await expect(card.getByTestId("activity-summary")).toHaveText("45 min");
   await expect(card.getByLabel("Activity name")).toHaveValue("45 min rallying, felt good");
   await expect(card.getByText("Low confidence")).toBeVisible();
   await expect(card.getByText("Reported by you")).toBeVisible();
   await expect(card.getByText("Assumptions the parser made")).toBeVisible();
-  await expect(card.getByText(/Stub parser used/)).toBeVisible();
+  await expect(card.getByRole("button", { name: /Stub parser used.*Tap to change/ })).toBeVisible();
   await expect(card.getByText("Not recognized", { exact: false })).toBeVisible();
   await expect(card.getByLabel("Duration (min)")).toHaveValue("45");
+  // Unmatched: "Not recognised yet" with the knowledge-base picker instead of the chips.
+  await expect(card.getByText("Not recognised yet")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Help us understand this drill" })).toBeVisible();
 
   const clarification = page.getByRole("group", { name: "Your answer" });
   await expect(page.getByRole("heading", { name: "What was this mostly?" })).toBeVisible();
@@ -43,14 +52,19 @@ test("log, review, correct, save, and see the session in history", async ({ page
     await expect(clarification.getByRole("button", { name: option })).toBeVisible();
   }
   await expect(page.getByLabel("Total duration (min)")).toHaveValue("45");
-  await checkScreen(page);
+  // The primary button says "Add to my body load", so the review is checked as a load screen.
+  await checkLoadScreen(page);
+
+  // "Tap to change" on the assumption lands on the activity name.
+  await card.getByRole("button", { name: /Stub parser used.*Tap to change/ }).click();
+  await expect(card.getByLabel("Activity name")).toBeFocused();
 
   // Correct: rename the activity and set its RPE.
   await card.getByLabel("Activity name").fill("Rallying");
   await card.getByLabel("RPE (0-10)").fill("6");
 
   // Save.
-  await page.getByRole("button", { name: "Save session" }).click();
+  await page.getByRole("button", { name: "Add to my body load" }).click();
   await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
   const sessionUrl = page.url();
 
@@ -106,17 +120,17 @@ test("a clarification answer re-parses and the draft stays saveable", async ({ p
 
   await page.getByLabel("What did you do today?").fill("1h serves");
   await page.getByRole("button", { name: "Parse" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Review your session" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Decode session" })).toBeVisible();
 
   const hitting = page.getByRole("group", { name: "Your answer" }).getByRole("button", { name: "Hitting" });
   await hitting.click();
   await expect(hitting).toHaveAttribute("aria-pressed", "true");
   // The re-parsed draft carries the clarification line in the athlete's text.
   await expect(page.getByLabel("Activity name")).toHaveValue(/Clarification - What was this mostly\? Hitting/);
-  await expect(page.getByRole("heading", { level: 1, name: "Review your session" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Decode session" })).toBeVisible();
   await expect(page.getByText("Reported by you").first()).toBeVisible();
-  // The re-parsed review is a screen too: it must fit 375px and stay free of banned wording.
-  await checkScreen(page);
+  // The re-parsed review is a screen too: it must fit 375px and stay free of alarm wording.
+  await checkLoadScreen(page);
 
   await page.getByRole("button", { name: "Back to text" }).click();
   await expect(page.getByLabel("What did you do today?")).toHaveValue(

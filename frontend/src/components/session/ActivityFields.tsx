@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { Button, Chip, Input, Select } from "@/components/ui";
 import { ACTIVITY_KIND_OPTIONS, INTENSITY_OPTIONS, SIDE_OPTIONS, humanize } from "@/lib/labels";
-import type { ActivityForm, ActivityFormErrors } from "@/lib/session/activityForm";
+import type { ActivityForm, ActivityFormErrors, ActivityFormField } from "@/lib/session/activityForm";
 import { LIMITS } from "@/lib/session/activityForm";
 
 const MORE_FIELDS = ["sets", "reps", "load_kg", "count", "count_unit", "side"] as const;
@@ -17,6 +17,14 @@ type ActivityFieldsProps = {
   errors: ActivityFormErrors;
   onChange: (patch: Partial<ActivityForm>) => void;
 };
+
+/** The element id of a field inside `ActivityFields`, for focusing it from outside. */
+export function activityFieldId(idPrefix: string, field: ActivityFormField): string {
+  return `${idPrefix}-${field}`;
+}
+
+/** The fields behind the "More" disclosure, which opens itself when one of them is focused. */
+export const MORE_FIELD_SET: ReadonlySet<ActivityFormField> = new Set(MORE_FIELDS);
 
 /**
  * Every editable field of one activity (review and detail edit share this). The less common
@@ -50,7 +58,7 @@ export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFie
       />
 
       {form.canonical_id ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-muted px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-chip bg-surface-muted px-3 py-2 text-sm">
           <span>
             Matched to <strong>{humanize(form.canonical_id)}</strong>
           </span>
@@ -112,7 +120,7 @@ export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFie
         <span id={intensityLabelId} className="block text-sm font-medium">
           Intensity <span className="font-normal text-muted">(optional)</span>
         </span>
-        <div role="group" aria-labelledby={intensityLabelId} className="mt-1 flex flex-wrap gap-2">
+        <div role="group" aria-labelledby={intensityLabelId} id={id("intensity")} className="mt-1 flex flex-wrap gap-2">
           {INTENSITY_OPTIONS.map((option) => (
             <Chip
               key={option.value}
@@ -130,7 +138,8 @@ export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFie
       <details
         open={moreOpen}
         onToggle={(event) => setMoreOpen(event.currentTarget.open)}
-        className="rounded-lg border border-border"
+        className="rounded-chip border border-border"
+        data-testid="more-fields"
       >
         <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium">
           More: sets, reps, weight, count, side

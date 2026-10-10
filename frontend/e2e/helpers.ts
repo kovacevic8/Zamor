@@ -43,7 +43,7 @@ export async function expectFitsViewport(page: Page): Promise<void> {
   expect(widths.scroll).toBeLessThanOrEqual(widths.client);
 }
 
-/** Monday (`YYYY-MM-DD`) of the week containing an ISO date, as the Week/Body screens compute it. */
+/** Monday (`YYYY-MM-DD`) of the week containing an ISO date, as the Trends/Body screens compute it. */
 export function mondayOf(isoDate: string): string {
   const [y, m, d] = isoDate.split("-").map(Number) as [number, number, number];
   const date = new Date(y, m - 1, d);
@@ -55,9 +55,10 @@ export function mondayOf(isoDate: string): string {
 
 /**
  * AC1.11 and docs/SAFETY_AND_LANGUAGE.md: no load numbers or wording, no risk/injury language
- * anywhere in the Phase 1 UI (Today, Review, History, auth). "AU" is matched as a whole word so
- * ordinary words are not hit. The session detail shows its estimated load from Phase 2 on, so
- * it is checked with `checkLoadScreen` instead.
+ * anywhere in the load-free screens (History, auth). "AU" is matched as a whole word so
+ * ordinary words are not hit. From the Zamor design on (docs/DESIGN.md), Today shows the week's
+ * estimates and the Decode screen's primary button says "Add to my body load", so those screens
+ * and the session detail are checked with `checkLoadScreen` instead.
  */
 export async function expectSafeCopy(page: Page): Promise<void> {
   const text = await page.locator("body").innerText();
@@ -74,9 +75,9 @@ export async function checkScreen(page: Page): Promise<void> {
 }
 
 /**
- * Phase 2 screens (Week, Body, session detail) show estimates ("AU", "load") by design, so they
- * get the wording rules of docs/SAFETY_AND_LANGUAGE.md instead of the Phase 1 no-load rule:
- * never risk, injury, danger, diagnosis or alarm framing.
+ * Load screens (Today, Decode session, Trends, Body, session detail) show estimates ("AU",
+ * "load") by design, so they get the wording rules of docs/SAFETY_AND_LANGUAGE.md instead of
+ * the no-load rule: never risk, injury, danger, diagnosis or alarm framing.
  */
 export async function expectNoAlarmWording(page: Page): Promise<void> {
   const text = await page.locator("body").innerText();

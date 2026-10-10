@@ -75,6 +75,31 @@ describe("weekly fixture", () => {
       expect(byType, region.region_id).toBeCloseTo(region.total, 6);
       expect(region.sessions).toBeGreaterThanOrEqual(1);
       expect(region.confidence).not.toBeNull();
+      // Engine 0.2.3: seven days aligned with the week, adding up to the total.
+      expect(region.by_day.map((day) => day.date)).toEqual(WEEKLY_LOAD_FIXTURE.days.map((day) => day.date));
+      expect(region.by_day.reduce((sum, day) => sum + day.total, 0), region.region_id).toBeCloseTo(region.total, 6);
+      for (const day of region.by_day) {
+        const logged = WEEKLY_LOAD_FIXTURE.days.find((d) => d.date === day.date)?.logged;
+        if (!logged) expect(day.total, `${region.region_id} ${day.date}`).toBe(0);
+      }
+    }
+    const redated = redateWeek(WEEKLY_LOAD_FIXTURE, "2026-11-02");
+    expect(redated.regions[0]?.by_day.map((day) => day.date)).toEqual(redated.days.map((day) => day.date));
+  });
+
+  it("gives every knowledge-base activity its movement patterns and region weights, sorted by weight", () => {
+    for (const item of KB_ACTIVITIES_FIXTURE.items) {
+      expect(item.movement_patterns.length, item.id).toBeGreaterThan(0);
+      expect(item.regions.length, item.id).toBeGreaterThan(0);
+      expect(item.regions.some((region) => region.region_id === "whole_body"), item.id).toBe(true);
+      const weights = item.regions.map((region) => region.weight);
+      expect(weights, item.id).toEqual([...weights].sort((a, b) => b - a));
+      for (const region of item.regions) {
+        expect(region.weight).toBeGreaterThan(0);
+        expect(region.weight).toBeLessThanOrEqual(1);
+        expect(isBodyRegionId(region.region_id), region.region_id).toBe(true);
+        expect(region.name.length).toBeGreaterThan(0);
+      }
     }
   });
 
@@ -97,7 +122,7 @@ describe("weekly fixture", () => {
     }
     expect(week.sessions.reduce((sum, s) => sum + (s.session_rpe_load ?? 0), 0)).toBe(week.total_session_rpe_load);
     expect(STALE_WEEKLY_LOAD_FIXTURE.sessions.filter((s) => s.stale)).toHaveLength(STALE_WEEKLY_LOAD_FIXTURE.stale_estimates);
-    expect(week.engine_version).toBe("0.2.2");
+    expect(week.engine_version).toBe("0.2.3");
   });
 
   it("carries a source on the week and on every session, the week's being the least certain one", () => {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { checkScreen, signUpViaApi } from "./helpers";
+import { checkLoadScreen, signUpViaApi } from "./helpers";
 
 /**
  * Parse failures, with `POST /sessions/parse` mocked at the browser: the athlete's text must
@@ -15,7 +15,7 @@ const UNAVAILABLE_MESSAGE =
 
 async function typeAndParse(page: Page): Promise<void> {
   await page.goto("/today");
-  await expect(page.getByRole("heading", { level: 1, name: "What did you do today?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "What did you do today?" })).toBeVisible();
   await page.getByLabel("What did you do today?").fill(ATHLETE_TEXT);
   await page.getByRole("button", { name: "Parse" }).click();
 }
@@ -37,8 +37,8 @@ test("a 503 parser_unavailable shows the server message and keeps the text", asy
   await expect(page.getByRole("alert").filter({ hasText: UNAVAILABLE_MESSAGE })).toBeVisible();
   await expect(page.getByLabel("What did you do today?")).toHaveValue(ATHLETE_TEXT);
   await expect(page.getByRole("button", { name: "Parse" })).toBeEnabled();
-  await expect(page.getByRole("heading", { level: 1, name: "Review your session" })).toHaveCount(0);
-  await checkScreen(page);
+  await expect(page.getByRole("heading", { level: 1, name: "Decode session" })).toHaveCount(0);
+  await checkLoadScreen(page);
 });
 
 test("a failure parse shows the structure message, keeps the text and hides raw output", async ({
@@ -75,5 +75,5 @@ test("a failure parse shows the structure message, keeps the text and hides raw 
   const html = await page.content();
   expect(html).not.toContain("secret_marker_raw_output");
   expect(html).not.toContain(RAW_TEXT);
-  await checkScreen(page);
+  await checkLoadScreen(page);
 });

@@ -21,6 +21,7 @@ from app.schemas.load import (
     Contributor,
     DailyLoad,
     RegionalLoadResult,
+    RegionDay,
     RegionSummary,
     SessionLoadInput,
     SportShare,
@@ -175,16 +176,22 @@ def _sport_mix(week: Sequence[SessionLoadInput], total: float) -> list[SportShar
     ]
 
 
-def _regions(week: Sequence[SessionLoadInput], kb: KnowledgeBase) -> list[RegionSummary]:
-    """Per-region weekly totals with load-type breakdown and per-activity contributors.
+def _regions(
+    week: Sequence[SessionLoadInput], start: dt.date, kb: KnowledgeBase
+) -> list[RegionSummary]:
+    """Per-region weekly totals with load-type, per-day and per-activity breakdowns.
 
-    Everything is summed from the sessions' exposures (the region total, its load-type split and
-    its contributors are three views of the same contributions), so the three agree up to float
-    rounding and contributor percentages sum to 100.
+    Everything is summed from the sessions' exposures (the region total, its load-type split,
+    its daily totals and its contributors are four views of the same contributions), so they
+    agree up to float rounding and contributor percentages sum to 100. `by_day` covers
+    `start..start+6` gap-free (0.0 on days without exposure), aligned with `WeeklySummary.days`
+    (docs/LOAD_MODEL.md section 6.12).
     """
+    end = start + dt.timedelta(days=WEEK_DAYS - 1)
     value: dict[str, float] = defaultdict(float)
     weighted_conf: dict[str, float] = defaultdict(float)
     by_type: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    by_day: dict[str, dict[dt.date, float]] = defaultdict(lambda: defaultdict(float))
     sessions: dict[str, set[UUID]] = defaultdict(set)
     contrib_value: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     contrib_sessions: dict[str, dict[str, set[UUID]]] = defaultdict(lambda: defaultdict(set))
@@ -195,6 +202,7 @@ def _regions(week: Sequence[SessionLoadInput], kb: KnowledgeBase) -> list[Region
             value[region] += exposure.value
             weighted_conf[region] += exposure.value * exposure.confidence
             by_type[region][exposure.load_type] += exposure.value
+            by_day[region][session.session_date] += exposure.value
             sessions[region].add(session.session_id)
             for contribution in exposure.contributions:
                 contrib_value[region][contribution.canonical_id] += contribution.value
@@ -225,6 +233,9 @@ def _regions(week: Sequence[SessionLoadInput], kb: KnowledgeBase) -> list[Region
                 by_load_type=dict(sorted(by_type[region].items())),
                 top_contributors=contributors,
                 sessions=len(sessions[region]),
+                by_day=[
+                    RegionDay(date=day, total=by_day[region][day]) for day in _days(start, end)
+                ],
             )
         )
     summaries.sort(key=lambda summary: (-summary.total, summary.region_id))
@@ -338,7 +349,7 @@ def weekly_summary(
     ]
     four_week_average = fmean(logged_week_totals) if logged_week_totals else None
 
-    regions = _regions(week, kb)
+    regions = _regions(week, start, kb)
 
     return WeeklySummary(
         start=start,

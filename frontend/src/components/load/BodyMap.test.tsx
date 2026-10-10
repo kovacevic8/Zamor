@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
+import { LEVEL_LEGEND_TEXT } from "@/lib/load/levels";
 import { MAPPED_REGION_IDS } from "@/lib/load/regions";
 import { BodyMap, MAP_REGION_IDS } from "./BodyMap";
 
@@ -38,20 +39,50 @@ describe("BodyMap", () => {
     expect(within(wholeBody as HTMLElement).getByTestId("load-stat-value")).toHaveTextContent("540 AU");
   });
 
-  it("gives every region an accessible name with its value and confidence", () => {
+  it("gives every region an accessible name with its value, level and confidence", () => {
     renderMap();
 
-    const quads = screen.getByRole("button", { name: "Quadriceps: 412 AU estimated, medium confidence" });
+    const quads = screen.getByRole("button", { name: "Quadriceps: 412 AU estimated, very high, medium confidence" });
     expect(quads).toHaveAttribute("data-region-id", "quadriceps");
     expect(quads).toHaveAttribute("tabindex", "0");
     expect(quads).toHaveAttribute("aria-pressed", "false");
     expect(
-      screen.getByRole("button", { name: "Hamstrings: 160 AU estimated, medium confidence" }),
+      screen.getByRole("button", { name: "Hamstrings: 160 AU estimated, moderate, medium confidence" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Chest: no estimate yet, Confidence not available" }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("button").filter((b) => b.hasAttribute("data-region-id"))).toHaveLength(16);
+  });
+
+  it("colours shapes by level relative to the largest region (section 1.4) and prints the number", () => {
+    const { container } = renderMap();
+    const levelOf = (id: string) =>
+      container.querySelector(`[data-region-id="${id}"]`)!.closest("[data-level]")!.getAttribute("data-level");
+    // 412 is the largest -> very high; 388 (94%) very high; 300 (73%) high; 160 (39%) moderate; 120 (29%) moderate; 0 rest.
+    expect(levelOf("quadriceps")).toBe("very_high");
+    expect(levelOf("hip_glutes")).toBe("very_high");
+    expect(levelOf("shoulder")).toBe("high");
+    expect(levelOf("hamstrings")).toBe("moderate");
+    expect(levelOf("ankle_foot")).toBe("moderate");
+    expect(levelOf("chest")).toBe("rest");
+    // Fill comes from the ordinal `--load-*` tokens, never a red/green scale.
+    const quadShape = container.querySelector('[data-region-id="quadriceps"] .body-region-shape') as SVGElement;
+    expect(quadShape.style.fill).toBe("var(--load-very-high)");
+  });
+
+  it("filters to one load type when asked", () => {
+    render(
+      <BodyMap regions={WEEKLY_LOAD_FIXTURE.regions} selectedRegion={null} onSelect={vi.fn()} loadType="rotational" />,
+    );
+    // Only the trunk has a rotational value (190); everything else reads 0.
+    expect(screen.getByTestId("region-label-trunk_obliques")).toHaveTextContent("190");
+    expect(screen.getByTestId("region-label-quadriceps")).toHaveTextContent("0");
+    expect(
+      screen.getByRole("button", { name: "Trunk and obliques: 190 AU estimated, very high, medium confidence" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Estimated whole body (systemic), rotational")).toBeInTheDocument();
+    expect(screen.getByTestId("load-stat-value")).toHaveTextContent("0 AU");
   });
 
   it("selects on click and on Enter or Space, and marks the selection", async () => {
@@ -71,16 +102,28 @@ describe("BodyMap", () => {
     expect(screen.getByRole("button", { name: /^Quadriceps:/ })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("shows a legend that explains the shading and the numbers", () => {
+  it("shows a legend with the level words, the relative-to-you sentence and the numbers rule", () => {
     renderMap();
+    const legend = screen.getByRole("list", { name: "Load levels" });
+    expect(within(legend).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Low",
+      "Moderate",
+      "High",
+      "Very high",
+    ]);
+    expect(screen.getByText(`Levels are ${LEVEL_LEGEND_TEXT}.`)).toBeInTheDocument();
     expect(screen.getByText(/Every region shows its number in AU/)).toBeInTheDocument();
   });
 
-  it("renders zeros everywhere for an empty week", () => {
-    const { container } = render(<BodyMap regions={[]} selectedRegion={null} onSelect={vi.fn()} />);
+  it("renders zeros everywhere for an empty week, and can hide the whole-body stat", () => {
+    const { container, rerender } = render(<BodyMap regions={[]} selectedRegion={null} onSelect={vi.fn()} />);
     const texts = [...container.querySelectorAll("[data-testid^='region-label-']")].map((t) => t.textContent);
     expect(texts).toHaveLength(16);
     expect(new Set(texts)).toEqual(new Set(["0"]));
     expect(screen.getByTestId("load-stat-value")).toHaveTextContent("0 AU");
+    expect(container.querySelectorAll("[data-level='rest']")).toHaveLength(16);
+
+    rerender(<BodyMap regions={[]} selectedRegion={null} onSelect={vi.fn()} showWholeBody={false} />);
+    expect(screen.queryByTestId("load-stat")).not.toBeInTheDocument();
   });
 });

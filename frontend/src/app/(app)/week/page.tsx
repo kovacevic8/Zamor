@@ -1,21 +1,10 @@
-import type { Metadata } from "next";
-import { Suspense } from "react";
-import { WeekScreen } from "@/components/load/WeekScreen";
-import { Spinner } from "@/components/ui";
+import { redirect } from "next/navigation";
+import { trendsPathFor } from "@/lib/load/weekRedirect";
 
-export const metadata: Metadata = { title: "Week" };
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-/** `WeekScreen` reads `?start=` with `useSearchParams`, which needs a Suspense boundary. */
-export default function WeekPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex justify-center py-10">
-          <Spinner label="Fetching this week" />
-        </div>
-      }
-    >
-      <WeekScreen />
-    </Suspense>
-  );
+/** `/week` became `/trends` (docs/DESIGN.md section 3); old links keep their `?start=`. */
+export default async function WeekRedirectPage({ searchParams }: { searchParams: SearchParams }) {
+  const params = await searchParams;
+  redirect(trendsPathFor(params.start));
 }

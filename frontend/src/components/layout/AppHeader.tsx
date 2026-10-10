@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui";
 import { logout } from "@/lib/api/endpoints";
+import { APP_NAME } from "@/lib/brand";
 import { useAthlete } from "./AthleteProvider";
 
-/** Slim top bar. Page titles live in each page's <h1>, so the brand is not a heading. */
+/** Slim top bar. Page titles live in each page's <h1>, so the wordmark is not a heading. */
 export function AppHeader() {
   const router = useRouter();
   const { status, athlete } = useAthlete();
@@ -25,13 +26,13 @@ export function AppHeader() {
   }
 
   return (
-    <header className="sticky top-0 z-10 border-b border-border bg-background/95 pt-[var(--safe-top)] backdrop-blur">
+    <header className="sticky top-0 z-10 bg-background/95 pt-[var(--safe-top)] backdrop-blur">
       <div className="mx-auto flex h-12 w-full max-w-lg items-center justify-between gap-2 px-4">
         <Link
           href="/today"
-          className="inline-flex min-h-11 items-center rounded-md text-base font-bold tracking-tight text-foreground"
+          className="inline-flex min-h-11 items-center rounded-md text-lg font-black italic tracking-tight text-foreground"
         >
-          AthleteOS
+          {APP_NAME}
         </Link>
         <div className="flex min-w-0 items-center gap-2">
           {status === "ready" ? (

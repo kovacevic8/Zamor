@@ -1,8 +1,8 @@
 /**
  * docs/SAFETY_AND_LANGUAGE.md: load is never "risk"; no diagnosis, injury prediction or alarm
  * framing anywhere in the Phase 2 copy. Checked two ways: every string literal in the Phase 2
- * source files (the load screens and the session-detail components), and the rendered text of
- * the Week, Body and session-detail screens with every panel open.
+ * source files (the load screens, Today and the session components), and the rendered text of
+ * the Trends, Body, Today and session-detail screens with every panel open.
  */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -19,10 +19,12 @@ vi.mock("@/lib/api/endpoints", async () => ({
 
 import { SessionDetailScreen } from "@/components/session/SessionDetailScreen";
 import { SESSION_LOAD_HEADING } from "@/components/session/SessionLoadCard";
+import { BodyThisWeek } from "@/components/today/BodyThisWeek";
 import { PICKER_TITLE } from "./ActivityPicker";
 import { BodyScreen } from "./BodyScreen";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
-import { WeekScreen } from "./WeekScreen";
+import { BACK_TO_REGIONS_LABEL } from "./RegionDetail";
+import { TrendsScreen } from "./TrendsScreen";
 
 export const BANNED_WORDING = /risk|injur|danger|diagnos|red[\s-]?zone|overtrain|tendinitis|tendinopathy|prevent(?!Default)/i;
 
@@ -39,10 +41,16 @@ const NEW_SOURCE_DIRS = [
   join(__dirname, "..", "..", "lib", "load"),
   join(__dirname, "..", "session"),
   join(__dirname, "..", "..", "lib", "session"),
+  join(__dirname, "..", "today"),
+  join(__dirname, "..", "ui"),
+  join(__dirname, "..", "layout"),
 ];
 
 describe("Phase 2 copy", () => {
-  beforeEach(() => resetNavigation());
+  beforeEach(() => {
+    resetNavigation();
+    window.localStorage.clear();
+  });
 
   it("has no banned wording in any string of the new source files", () => {
     const files = NEW_SOURCE_DIRS.flatMap(walk);
@@ -55,14 +63,17 @@ describe("Phase 2 copy", () => {
     }
   });
 
-  it("renders the Week screen and its explanations without banned wording", async () => {
+  it("renders the Trends screen (Simple and Detailed) and its explanations without banned wording", async () => {
     const user = userEvent.setup();
-    setPathname("/week");
+    setPathname("/trends");
     setSearch("start=2026-10-05");
-    render(<WeekScreen />);
+    render(<TrendsScreen />);
     await screen.findByText("Estimated weekly total");
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
 
+    await user.click(screen.getByRole("tab", { name: "Detailed" }));
     const buttons = screen.getAllByRole("button", { name: EXPLAIN_BUTTON_LABEL });
+    expect(buttons.length).toBeGreaterThanOrEqual(5);
     for (const button of buttons) {
       await user.click(button);
       expect(document.body.textContent).not.toMatch(BANNED_WORDING);
@@ -74,7 +85,7 @@ describe("Phase 2 copy", () => {
     expect(document.body.textContent).toMatch(/\d AU\b/);
   });
 
-  it("renders the Body screen, a breakdown, its explanation and the picker without banned wording", async () => {
+  it("renders the Body screen, a region detail, its explanation and the picker without banned wording", async () => {
     const user = userEvent.setup();
     setPathname("/body");
     setSearch("start=2026-10-05");
@@ -82,15 +93,31 @@ describe("Phase 2 copy", () => {
     await screen.findByRole("heading", { name: "Estimated exposure by region" });
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
 
+    await user.click(screen.getByRole("tab", { name: "Detailed" }));
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+
     await user.click(screen.getByRole("button", { name: /^Shoulder:/ }));
-    const breakdown = screen.getByRole("heading", { level: 2, name: "Shoulder" }).closest("section")!;
-    await user.click(within(breakdown).getByRole("button", { name: EXPLAIN_BUTTON_LABEL }));
+    const detail = screen.getByRole("region", { name: "Shoulder" });
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    await user.click(within(detail).getByRole("button", { name: EXPLAIN_BUTTON_LABEL }));
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     await user.click(screen.getByRole("button", { name: "Done" }));
+    await user.click(screen.getByRole("button", { name: BACK_TO_REGIONS_LABEL }));
 
     await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
     await within(screen.getByRole("dialog")).findByRole("list", { name: "Activities" });
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+  });
+
+  it("renders Today's body section in both modes without banned wording", async () => {
+    setPathname("/today");
+    const { rerender } = render(<BodyThisWeek start="2026-10-05" mode="simple" panelId="p" />);
+    await screen.findByText("Estimated weekly total");
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    rerender(<BodyThisWeek start="2026-10-05" mode="detailed" panelId="p" />);
+    await screen.findByRole("list", { name: "Regions by estimated exposure" });
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(document.body.textContent).toMatch(/\d AU\b/);
   });
 
   it("renders the session detail with its load card, explanation and edit form without banned wording", async () => {

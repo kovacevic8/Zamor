@@ -67,6 +67,20 @@ export function weekdayShort(iso: string, locale?: string): string {
   return new Intl.DateTimeFormat(resolveLocale(locale), { weekday: "short" }).format(date);
 }
 
+/** `2026-10-06` -> `Tuesday` (the heatmap's accessible column names). */
+export function weekdayLong(iso: string, locale?: string): string {
+  const date = parseIsoDate(iso);
+  if (!date) return iso;
+  return new Intl.DateTimeFormat(resolveLocale(locale), { weekday: "long" }).format(date);
+}
+
+/** `2026-10-05` -> `5 Oct` (column labels of the 4-weeks grid and the 28-day bars). */
+export function dayMonthShort(iso: string, locale?: string): string {
+  const date = parseIsoDate(iso);
+  if (!date) return iso;
+  return new Intl.DateTimeFormat(resolveLocale(locale), { day: "numeric", month: "short" }).format(date);
+}
+
 /** `2026-10-05` -> `Mon 5 Oct` */
 export function dayShort(iso: string, locale?: string): string {
   const date = parseIsoDate(iso);

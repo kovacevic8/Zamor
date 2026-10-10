@@ -138,8 +138,8 @@ describe("UnmappedList", () => {
 
 describe("filterActivities", () => {
   const items: KBActivityOut[] = [
-    { id: "tennis_serve_practice", name: "Serve practice", sport: "tennis", kind: "sport_drill", base_unit: "count" },
-    { id: "back_squat", name: "Back squat", sport: "strength", kind: "strength", base_unit: "reps" },
+    { id: "tennis_serve_practice", name: "Serve practice", sport: "tennis", kind: "sport_drill", base_unit: "count", movement_patterns: [], regions: [] },
+    { id: "back_squat", name: "Back squat", sport: "strength", kind: "strength", base_unit: "reps", movement_patterns: [], regions: [] },
   ];
 
   it("describes an activity without repeating a shared sport and kind label", () => {

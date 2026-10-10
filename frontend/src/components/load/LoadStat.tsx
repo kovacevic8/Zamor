@@ -1,8 +1,8 @@
 import { useId } from "react";
-import { ConfidenceBadge, SourceBadge } from "@/components/ui";
+import { ConfidenceBadge, ConfidenceDots, SourceBadge } from "@/components/ui";
 import type { Source } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
-import { CONFIDENCE_NOT_AVAILABLE, formatAu, loadLabel } from "@/lib/load/format";
+import { CONFIDENCE_NOT_AVAILABLE, ESTIMATED_LABEL, formatAu, loadLabel } from "@/lib/load/format";
 
 export const EXPLAIN_BUTTON_LABEL = "How was this calculated?";
 
@@ -21,6 +21,8 @@ type LoadStatProps = {
   /** Shows the "How was this calculated?" button (AC2.4). */
   onExplain?: () => void;
   size?: "md" | "lg";
+  /** Drops the card chrome, for a stat that already sits inside a card. */
+  bare?: boolean;
   className?: string;
   /** Used by the body map to count the whole-body stat as a labelled region. */
   "data-region-id"?: string;
@@ -51,6 +53,7 @@ export function LoadStat({
   hint,
   onExplain,
   size = "md",
+  bare = false,
   className,
   "data-region-id": regionId,
 }: LoadStatProps) {
@@ -58,7 +61,7 @@ export function LoadStat({
   const text = loadLabel(label);
   return (
     <div
-      className={cn("flex flex-col gap-1 rounded-xl border border-border bg-surface p-3", className)}
+      className={cn("flex flex-col gap-1", !bare && "rounded-card bg-surface p-4 shadow-card", className)}
       data-testid="load-stat"
       data-region-id={regionId}
     >
@@ -66,7 +69,7 @@ export function LoadStat({
         {text}
       </p>
       <p
-        className={cn("font-bold tabular-nums", size === "lg" ? "text-3xl" : "text-xl")}
+        className={cn("font-black tabular-nums", size === "lg" ? "text-4xl" : "text-xl")}
         data-testid="load-stat-value"
       >
         {format(value)}
@@ -81,11 +84,40 @@ export function LoadStat({
           type="button"
           onClick={onExplain}
           aria-describedby={labelId}
-          className="mt-1 inline-flex min-h-11 items-center self-start rounded-lg text-sm font-semibold text-primary underline-offset-2 hover:underline"
+          className="mt-1 inline-flex min-h-11 items-center self-start rounded-button text-sm font-semibold text-primary underline-offset-2 hover:underline"
         >
           {EXPLAIN_BUTTON_LABEL}
         </button>
       ) : null}
     </div>
+  );
+}
+
+type CompactLoadValueProps = {
+  value: number | null | undefined;
+  confidence: number | null | undefined;
+  /** Aligns the two lines to the right (list rows) or the left (stat cards). */
+  align?: "start" | "end";
+  className?: string;
+};
+
+/**
+ * The compact form for list rows and stat cards (docs/DESIGN.md section 5): "Estimated 1,240 AU"
+ * with confidence dots. Same guarantees as `LoadStat`, less room. The number and its unit never
+ * wrap apart; in the narrow stat cards (`align="start"`) "Estimated" sits on its own line.
+ */
+export function CompactLoadValue({ value, confidence, align = "end", className }: CompactLoadValueProps) {
+  const stacked = align === "start";
+  return (
+    <span
+      className={cn("flex flex-col gap-0.5", stacked ? "items-start" : "items-end text-right", className)}
+      data-testid="compact-load-value"
+    >
+      <span className={cn("text-sm font-semibold tabular-nums", stacked && "flex flex-col")}>
+        <span className="text-xs font-medium text-muted">{ESTIMATED_LABEL} </span>
+        <span className="whitespace-nowrap">{formatAu(value)}</span>
+      </span>{" "}
+      <ConfidenceDots value={confidence} />
+    </span>
   );
 }

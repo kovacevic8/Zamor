@@ -7,8 +7,13 @@ import {
   describeChange,
   describeChangeSentence,
   describeEstimate,
+  describeOverallChange,
   describeUnmappedReason,
+  changePct,
   formatAu,
+  formatDeltaVsLastWeek,
+  formatSignedPct,
+  roundedChangePct,
   formatAuNumber,
   formatDaysLogged,
   formatFactor,
@@ -154,5 +159,46 @@ describe("labels", () => {
     expect(describeChange(38.2, "previous week", "de-DE")).toBe("about 40% above your previous week");
     expect(formatFactor(1234.5678, "de-DE")).toBe("1.234,57");
     expect(formatAu(1365)).toBe("1,365 AU");
+  });
+});
+
+describe("vs last week deltas (docs/DESIGN.md section 1.3)", () => {
+  it("rounds to the nearest 5 and treats anything under 5% as no change", () => {
+    expect(roundedChangePct(38.2)).toBe(40);
+    expect(roundedChangePct(-6)).toBe(-5);
+    expect(roundedChangePct(-7.5)).toBe(-10);
+    expect(roundedChangePct(3)).toBe(0);
+    expect(roundedChangePct(-4.9)).toBe(0);
+    expect(roundedChangePct(null)).toBeNull();
+    expect(roundedChangePct(Number.NaN)).toBeNull();
+  });
+
+  it("formats signed percentages with a plus or a typographic minus", () => {
+    expect(formatSignedPct(38.2)).toBe("+40%");
+    expect(formatSignedPct(-6)).toBe("\u22125%");
+    expect(formatSignedPct(2)).toBe("0%");
+    expect(formatSignedPct(1234)).toBe("+1,235%");
+    expect(formatSignedPct(undefined)).toBeNull();
+  });
+
+  it("writes the row delta", () => {
+    expect(formatDeltaVsLastWeek(38)).toBe("+40% vs last week");
+    expect(formatDeltaVsLastWeek(-6)).toBe("\u22125% vs last week");
+    expect(formatDeltaVsLastWeek(3)).toBe("about the same as last week");
+    expect(formatDeltaVsLastWeek(null)).toBeNull();
+  });
+
+  it("writes the overall pill", () => {
+    expect(describeOverallChange(12)).toBe("Above last week · +10%");
+    expect(describeOverallChange(-8)).toBe("Below last week · \u221210%");
+    expect(describeOverallChange(2)).toBe("About the same as last week");
+    expect(describeOverallChange(null)).toBeNull();
+  });
+
+  it("computes a change from two totals, null without a baseline", () => {
+    expect(changePct(412, 300)).toBeCloseTo(37.33, 1);
+    expect(changePct(0, 300)).toBe(-100);
+    expect(changePct(412, 0)).toBeNull();
+    expect(changePct(412, null)).toBeNull();
   });
 });

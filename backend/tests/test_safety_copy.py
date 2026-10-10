@@ -10,10 +10,12 @@ the forbidden concepts in order to forbid them.
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api import errors
 from app.api.errors import ApiError
+from app.core.rate_limit import SlidingWindowRateLimiter
 from app.parser.client import StubLLMClient
 from app.parser.prompt import IGNORED_INSTRUCTIONS_NOTE, build_user_message
 from app.parser.service import apply_kb_constraint
@@ -23,6 +25,7 @@ from tests.conftest import (
     SESSIONS_URL,
     api_create_session,
     api_patch_activity,
+    collect_strings,
     load_gold_cases,
     make_activity,
     make_session,
@@ -38,10 +41,17 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("parser_unavailable", errors.parser_unavailable),
     ("parse_run_not_found", errors.parse_run_not_found),
     ("wrong_password", errors.wrong_password),
+    # Pre-launch waitlist (docs/API.md "Waitlist"): its own 429 wording and the age gate.
+    ("rate_limited", lambda: errors.waitlist_rate_limited(30)),
+    ("age_confirmation_required", errors.age_confirmation_required),
 ]
 
 
-@pytest.mark.parametrize(("code", "factory"), ERROR_FACTORIES, ids=[c for c, _ in ERROR_FACTORIES])
+@pytest.mark.parametrize(
+    ("code", "factory"),
+    ERROR_FACTORIES,
+    ids=[f"{c}-{i}" for i, (c, _) in enumerate(ERROR_FACTORIES)],
+)
 def test_business_error_messages_pass_the_safety_checker(code: str, factory: Any) -> None:
     error: ApiError = factory()
     assert error.code == code
@@ -54,7 +64,7 @@ def test_every_documented_error_code_has_a_factory() -> None:
     documented = {
         "not_authenticated", "invalid_credentials", "rate_limited", "email_taken",
         "signup_under_13", "not_found", "parser_unavailable", "parse_run_not_found",
-        "invalid_activity", "wrong_password",
+        "invalid_activity", "wrong_password", "age_confirmation_required",
     }  # fmt: skip
     constants = {
         value
@@ -210,3 +220,34 @@ def test_patch_and_create_never_return_unsafe_copy_of_their_own(
         strings += [v for v in activity.values() if isinstance(v, str)]
     for text in strings:
         assert find_violations(text) == [], text
+
+
+WAITLIST_URL = "/api/v1/waitlist"
+
+
+def test_waitlist_error_responses_pass_the_safety_checker_and_never_echo_the_address(
+    fastapi_app: FastAPI, client: TestClient
+) -> None:
+    """Both 422 shapes (request validation and the business age gate) and the 429 the waitlist
+    returns are user-facing copy (docs/API.md "Waitlist"): every string in them passes the
+    checker, and none echoes the submitted address."""
+    fastapi_app.state.waitlist_rate_limiter = SlidingWindowRateLimiter(
+        max_attempts=1, window_seconds=60, clock=lambda: 1_000.0
+    )
+    address = "Someone.Private@example.com"
+    responses = [
+        client.post(WAITLIST_URL, json={"email": "not an email", "age_confirmed": True}),
+        client.post(WAITLIST_URL, json={"email": address, "age_confirmed": True, "source": "x"}),
+        client.post(WAITLIST_URL, json={"email": address, "age_confirmed": False}),  # counts
+        client.post(WAITLIST_URL, json={"email": address, "age_confirmed": True}),  # blocked
+    ]
+    assert [res.status_code for res in responses] == [422, 422, 422, 429]
+    assert responses[2].json()["detail"]["code"] == "age_confirmation_required"
+    assert responses[3].json()["detail"]["code"] == "rate_limited"
+    for res in responses:
+        strings: list[tuple[str, str]] = []
+        collect_strings(res.json(), strings)
+        assert strings, res.status_code
+        for path, text in strings:
+            assert find_violations(text) == [], (res.status_code, path, text)
+            assert "someone.private" not in text.lower(), (res.status_code, path, text)

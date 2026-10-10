@@ -323,6 +323,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join Waitlist
+         * @description Stores an email, a 13-or-older self-declaration, the time and an allowlisted entry-point
+         *     tag, nothing else. Returns 202 for a new
+         *     email and for one already on the list. Rate limited per client IP (every request counts).
+         */
+        post: operations["join_waitlist_api_v1_waitlist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -690,6 +712,41 @@ export interface components {
             kind: components["schemas"]["ActivityKind"];
             /** Base Unit */
             base_unit: string;
+            /**
+             * Movement Patterns
+             * @description The entry's movement patterns, in knowledge-base order.
+             */
+            movement_patterns: components["schemas"]["KBMovementPattern"][];
+            /**
+             * Regions
+             * @description Every region the entry loads (incl. whole_body), by weight desc then id.
+             */
+            regions: components["schemas"]["KBRegionWeight"][];
+        };
+        /**
+         * KBMovementPattern
+         * @description A movement pattern of a knowledge-base activity, with its display name.
+         */
+        KBMovementPattern: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * KBRegionWeight
+         * @description A body region a knowledge-base activity loads, with its strongest relative weight.
+         */
+        KBRegionWeight: {
+            /** Region Id */
+            region_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Weight
+             * @description Maximum of the entry's per-load-type weights for this region, rounded to 2 decimals. Relative demand in [0, 1], not a force.
+             */
+            weight: number;
         };
         /**
          * LoadEstimate
@@ -879,6 +936,22 @@ export interface components {
             engine_version: string;
         };
         /**
+         * RegionDay
+         * @description One day of a region's weekly exposure (docs/LOAD_MODEL.md section 6.12).
+         */
+        RegionDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Total
+             * @description Sum of the region's exposures from that day's sessions (AU).
+             */
+            total: number;
+        };
+        /**
          * RegionExposure
          * @description Estimated exposure of one body region to one load type.
          */
@@ -918,6 +991,11 @@ export interface components {
             top_contributors: components["schemas"]["Contributor"][];
             /** Sessions */
             sessions: number;
+            /**
+             * By Day
+             * @description The region's total per day of the week (engine 0.2.3): exactly 7 entries, in the same order and with the same dates as `WeeklySummary.days`; 0.0 on days without exposure. The entries sum to `total`.
+             */
+            by_day: components["schemas"]["RegionDay"][];
         };
         /** RegionalLoadResult */
         RegionalLoadResult: {
@@ -1231,6 +1309,37 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WaitlistRequest */
+        WaitlistRequest: {
+            /**
+             * Email
+             * Format: email
+             * @description Trimmed and lowercased before storage.
+             */
+            email: string;
+            /**
+             * Age Confirmed
+             * @description The 'I'm 13 or older' box. Must be the JSON boolean true (strings and numbers are validation errors); false is rejected with `422 age_confirmation_required` and nothing is stored.
+             */
+            age_confirmed: boolean;
+            /**
+             * Source
+             * @description Which entry point showed the form, one of the fixed values; null or omitted stores null. Any other value is a validation error.
+             */
+            source?: ("landing" | "instagram") | null;
+        };
+        /**
+         * WaitlistResponse
+         * @description The same body for a new email and for one already on the list (no enumeration).
+         */
+        WaitlistResponse: {
+            /**
+             * Status
+             * @default accepted
+             * @constant
+             */
+            status: "accepted";
         };
         /**
          * WeeklySessionRef
@@ -2121,6 +2230,48 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    join_waitlist_api_v1_waitlist_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitlistRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

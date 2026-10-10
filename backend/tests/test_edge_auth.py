@@ -445,6 +445,10 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/load/sessions/{session_id}"),
     ("POST", "/api/v1/load/recompute"),
     ("GET", "/api/v1/kb/activities"),
+    # Pre-launch: the landing page's early-access waitlist (docs/API.md "Waitlist").
+    # Unauthenticated by design; it stores an email and an age self-declaration only, has no
+    # foreign keys and is never joined to users or athletes.
+    ("POST", "/api/v1/waitlist"),
 }
 
 

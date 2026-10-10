@@ -8,6 +8,8 @@ import { LoadStat } from "./LoadStat";
 type WeekSummaryProps = {
   week: WeeklySummary;
   onExplain: (stat: WeekStatKey) => void;
+  /** Off when the screen already shows the total and completeness (the Overall load card). */
+  showTotal?: boolean;
 };
 
 export const NO_COMPARISON_MESSAGE = "Not enough history to compare with earlier weeks yet.";
@@ -17,7 +19,7 @@ export const NO_COMPARISON_MESSAGE = "Not enough history to compare with earlier
  * Every number carries the week's confidence and its source (`week.source`, the least certain
  * source among the week's sessions; docs/LOAD_MODEL.md section 6.3).
  */
-export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
+export function WeekSummary({ week, onExplain, showTotal = true }: WeekSummaryProps) {
   const comparisons = [
     describeChangeSentence(week.change_vs_previous_week_pct, "previous week"),
     describeChangeSentence(week.change_vs_4_week_average_pct, "average of the last 4 weeks"),
@@ -26,20 +28,23 @@ export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <LoadStat
-        label="Weekly total"
-        value={week.total_session_rpe_load}
-        confidence={week.confidence}
-        source={source}
-        size="lg"
-        hint="All session loads this week, added up."
-        onExplain={() => onExplain("total")}
-      />
-
-      <CompletenessIndicator daysLogged={week.days_logged} completeness={week.completeness} />
+      {showTotal ? (
+        <>
+          <LoadStat
+            label="Weekly total"
+            value={week.total_session_rpe_load}
+            confidence={week.confidence}
+            source={source}
+            size="lg"
+            hint="All session loads this week, added up."
+            onExplain={() => onExplain("total")}
+          />
+          <CompletenessIndicator daysLogged={week.days_logged} completeness={week.completeness} />
+        </>
+      ) : null}
 
       <section aria-labelledby="week-compare-heading" className="flex flex-col gap-1">
-        <h2 id="week-compare-heading" className="text-base font-semibold">
+        <h2 id="week-compare-heading" className="text-lg font-bold">
           Compared with your history
         </h2>
         {comparisons.length > 0 ? (
@@ -54,7 +59,7 @@ export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
       </section>
 
       <section aria-labelledby="week-pattern-heading" className="flex flex-col gap-2">
-        <h2 id="week-pattern-heading" className="text-base font-semibold">
+        <h2 id="week-pattern-heading" className="text-lg font-bold">
           How the week was spread
         </h2>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -79,7 +84,7 @@ export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
       </section>
 
       <section aria-labelledby="week-averages-heading" className="flex flex-col gap-2">
-        <h2 id="week-averages-heading" className="text-base font-semibold">
+        <h2 id="week-averages-heading" className="text-lg font-bold">
           Rolling averages
         </h2>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -103,7 +108,7 @@ export function WeekSummary({ week, onExplain }: WeekSummaryProps) {
       </section>
 
       <section aria-labelledby="week-sport-heading" className="flex flex-col gap-2">
-        <h2 id="week-sport-heading" className="text-base font-semibold">
+        <h2 id="week-sport-heading" className="text-lg font-bold">
           By sport
         </h2>
         {week.sport_mix.length === 0 ? (

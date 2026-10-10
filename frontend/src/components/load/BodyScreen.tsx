@@ -1,56 +1,100 @@
 "use client";
 
-import { useState } from "react";
-import { Button, ErrorMessage, Spinner } from "@/components/ui";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Button, ErrorMessage, PageTitle, Spinner, ViewToggle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { patchActivity } from "@/lib/api/endpoints";
 import { explainRegion } from "@/lib/load/explain";
-import { useRecompute, useWeeklyLoad } from "@/lib/load/hooks";
-import { WHOLE_BODY_ID, regionName } from "@/lib/load/regions";
-import type { KBActivityOut, RegionSummary, UnmappedActivityRef } from "@/lib/api/types";
+import { usePreviousWeek, useRecompute, useRegionHistory, useWeeklyLoad } from "@/lib/load/hooks";
+import { emptyRegion, pickHighlights, rankRegions } from "@/lib/load/regionValues";
+import { WHOLE_BODY_ID, isBodyRegionId } from "@/lib/load/regions";
+import { useViewMode } from "@/lib/load/useViewMode";
 import { useWeekStart } from "@/lib/load/useWeekStart";
+import { regionHref, weekAsideLabel } from "@/lib/load/weekLabel";
+import type { KBActivityOut, RegionSummary, UnmappedActivityRef } from "@/lib/api/types";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { BodyMap } from "./BodyMap";
 import { ExplainPanel } from "./ExplainPanel";
-import { RegionBreakdown } from "./RegionBreakdown";
+import { LoadTypeFilter } from "./LoadTypeFilter";
+import { RegionDetail } from "./RegionDetail";
 import { RegionList } from "./RegionList";
+import { RegionStatCards } from "./RegionStatCards";
 import { StaleNotice } from "./StaleNotice";
 import { UnmappedList } from "./UnmappedList";
 import { WeekSelector } from "./WeekSelector";
 
-export const PICK_SAVE_ERROR = "Couldn't save that match. Please try again.";
+export { emptyRegion };
 
-/** A region the engine produced nothing for this week, so the breakdown can still open. */
-export function emptyRegion(regionId: string): RegionSummary {
-  return {
-    region_id: regionId,
-    name: regionName(regionId),
-    total: 0,
-    confidence: null,
-    by_load_type: {},
-    top_contributors: [],
-    sessions: 0,
-  };
+export const PICK_SAVE_ERROR = "Couldn't save that match. Please try again.";
+export const BODY_TITLE = "Body load";
+export const ALL_REGIONS_HEADING = "All 16 regions";
+
+const PANEL_ID = "body-panel";
+
+/** A `?region=` value worth opening: a drawn region id (never the whole-body stat). */
+function regionParamOf(value: string | null): string | null {
+  if (!value || value === WHOLE_BODY_ID || !isBodyRegionId(value)) return null;
+  return value;
 }
 
-/** /body: the body map, the selected region's breakdown, all regions, and unmatched activities. */
+/**
+ * /body (docs/DESIGN.md section 5): load-type filter chips, the body map coloured by level,
+ * the three stat cards (Simple) or "All 16 regions" (Detailed), the unmatched activities (AC2.6)
+ * and the stale notice. `/body?region=<id>` opens the region detail in place.
+ */
 export function BodyScreen() {
   const start = useWeekStart();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const regionParam = regionParamOf(searchParams.get("region"));
   const redirectIfUnauthorized = useUnauthorizedRedirect();
-  const { data, loading, error, reload } = useWeeklyLoad(start);
-  const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
+  const week = useWeeklyLoad(start);
+  const { data, loading, error, reload } = week;
+  const previous = usePreviousWeek(start);
+  const [mode, setMode] = useViewMode("body");
+  const [selectedRegion, setSelectedRegion] = useState<string | null>(regionParam);
+  // The two older weeks are only requested while a region detail is open.
+  const history = useRegionHistory(selectedRegion && start ? start : null, { current: week, previous });
+  const [loadType, setLoadType] = useState<string | null>(null);
   const [explaining, setExplaining] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [pickNotice, setPickNotice] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   const { recomputing, error: recomputeError, recompute } = useRecompute(reload);
 
+  // The URL is the source of truth for the open region (deep links, back button); the local
+  // state only lets the detail open before the navigation lands.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedRegion(regionParam);
+  }, [regionParam]);
+
+  const previousRegions = previous.data?.regions ?? null;
+  const ranked = data ? rankRegions(data.regions, { previous: previousRegions, start: data.start }) : [];
+  const rankedFiltered = data && loadType ? rankRegions(data.regions, { previous: previousRegions, loadType, start: data.start }) : ranked;
+
   const regionById = (regionId: string | null): RegionSummary | null => {
     if (!data || !regionId) return null;
-    return data.regions.find((region) => region.region_id === regionId) ?? emptyRegion(regionId);
+    return data.regions.find((region) => region.region_id === regionId) ?? emptyRegion(regionId, data.start);
   };
   const selected = regionById(selectedRegion);
+  const selectedRow = ranked.find((row) => row.id === selectedRegion) ?? null;
   const explained = regionById(explaining);
+
+  function hrefFor(regionId: string): string {
+    return regionHref(start, regionId);
+  }
+
+  function openRegion(regionId: string) {
+    setSelectedRegion(regionId);
+    router.push(hrefFor(regionId));
+  }
+
+  function closeRegion() {
+    setSelectedRegion(null);
+    router.push(start ? `/body?start=${start}` : "/body");
+  }
 
   /**
    * "Help us understand this drill": saves the choice as a `canonical_id` correction through
@@ -74,10 +118,39 @@ export function BodyScreen() {
     reload();
   }
 
+  const explainPanel = data ? (
+    <ExplainPanel
+      open={explained !== null}
+      content={explained ? explainRegion(data, explained) : null}
+      onClose={() => setExplaining(null)}
+    />
+  ) : null;
+
+  if (data && !loading && !error && selected && selectedRow && start) {
+    return (
+      <div className="flex flex-col gap-4">
+        <RegionDetail
+          region={selected}
+          row={selectedRow}
+          source={data.source}
+          weekStart={start}
+          history={history}
+          onBack={closeRegion}
+          onExplain={() => setExplaining(selected.region_id)}
+        />
+        <p className="text-xs text-muted">
+          Knowledge base version {data.kb_version} · Engine version {data.engine_version}
+        </p>
+        {explainPanel}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold tracking-tight">Body</h1>
+      <PageTitle aside={start ? weekAsideLabel(start) : undefined}>{BODY_TITLE}</PageTitle>
       {start ? <WeekSelector start={start} basePath="/body" /> : null}
+      <ViewToggle mode={mode} onChange={setMode} panelId={PANEL_ID} />
 
       {loading || start === null ? (
         <div className="flex justify-center py-10">
@@ -95,7 +168,7 @@ export function BodyScreen() {
       ) : null}
 
       {data && !loading && !error ? (
-        <>
+        <div id={PANEL_ID} role="tabpanel" aria-label={mode === "simple" ? "Simple view" : "Detailed view"} className="flex flex-col gap-4">
           <StaleNotice
             count={data.stale_estimates}
             onRecompute={recompute}
@@ -103,29 +176,40 @@ export function BodyScreen() {
             error={recomputeError}
           />
 
+          <LoadTypeFilter value={loadType} onChange={setLoadType} />
+
           <section aria-labelledby="body-map-heading" className="flex flex-col gap-2">
-            <h2 id="body-map-heading" className="text-base font-semibold">
+            <h2 id="body-map-heading" className="text-lg font-bold">
               Estimated exposure by region
             </h2>
             <BodyMap
               regions={data.regions}
               selectedRegion={selectedRegion}
-              onSelect={setSelectedRegion}
+              onSelect={openRegion}
               onExplainWholeBody={() => setExplaining(WHOLE_BODY_ID)}
+              loadType={loadType}
             />
           </section>
 
-          <RegionBreakdown region={selected} onExplain={() => setExplaining(selectedRegion)} />
-
-          <section aria-labelledby="region-list-heading" className="flex flex-col gap-2">
-            <h2 id="region-list-heading" className="text-base font-semibold">
-              All regions
-            </h2>
-            <RegionList regions={data.regions} selectedRegion={selectedRegion} onSelect={setSelectedRegion} />
-          </section>
+          {mode === "simple" ? (
+            <RegionStatCards highlights={pickHighlights(rankedFiltered)} hrefFor={hrefFor} />
+          ) : (
+            <section aria-labelledby="region-list-heading" className="flex flex-col gap-2">
+              <h2 id="region-list-heading" className="text-lg font-bold">
+                {ALL_REGIONS_HEADING}
+              </h2>
+              <RegionList
+                regions={data.regions}
+                previousRegions={previousRegions}
+                loadType={loadType}
+                selectedRegion={selectedRegion}
+                onSelect={openRegion}
+              />
+            </section>
+          )}
 
           {pickNotice ? (
-            <p role="status" className="rounded-lg border border-primary bg-primary-soft px-4 py-3 text-sm">
+            <p role="status" className="rounded-card bg-primary-soft px-4 py-3 text-sm">
               {pickNotice}
             </p>
           ) : null}
@@ -136,12 +220,8 @@ export function BodyScreen() {
             Knowledge base version {data.kb_version} · Engine version {data.engine_version}
           </p>
 
-          <ExplainPanel
-            open={explained !== null}
-            content={explained ? explainRegion(data, explained) : null}
-            onClose={() => setExplaining(null)}
-          />
-        </>
+          {explainPanel}
+        </div>
       ) : null}
     </div>
   );

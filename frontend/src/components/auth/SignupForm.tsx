@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { APP_NAME } from "@/lib/brand";
 import { Button, FieldError, Input, Select } from "@/components/ui";
 import { focusFirstInvalid, readFields } from "./formUtils";
 import { SubmitErrorMessage } from "./SubmitErrorMessage";
@@ -124,7 +125,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         name="date_of_birth"
         type="date"
         label="Date of birth"
-        hint="AthleteOS is for athletes aged 13 and up."
+        hint={`${APP_NAME} is for athletes aged 13 and up.`}
         autoComplete="bday"
         max={todayIso()}
         required

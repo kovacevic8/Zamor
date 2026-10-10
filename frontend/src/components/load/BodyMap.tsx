@@ -3,14 +3,11 @@
 import { useId, type KeyboardEvent } from "react";
 import { cn } from "@/lib/cn";
 import { describeEstimate, formatAuNumber } from "@/lib/load/format";
-import {
-  BODY_REGION_NAMES,
-  MAPPED_REGION_IDS,
-  WHOLE_BODY_ID,
-  regionName,
-  type BodyRegionId,
-} from "@/lib/load/regions";
+import { LOAD_LEVEL_FILL, LOAD_LEVEL_LABELS } from "@/lib/load/levels";
+import { rankRegions, regionValueOf, wholeBodyOf } from "@/lib/load/regionValues";
+import { BODY_REGION_NAMES, WHOLE_BODY_ID, loadTypeLabel, type BodyRegionId } from "@/lib/load/regions";
 import type { RegionSummary } from "@/lib/api/types";
+import { LevelLegend } from "./LevelPill";
 import { LoadStat } from "./LoadStat";
 
 type BodyMapProps = {
@@ -19,6 +16,10 @@ type BodyMapProps = {
   onSelect: (regionId: string) => void;
   /** "How was this calculated?" for the whole-body stat. */
   onExplainWholeBody?: () => void;
+  /** Show one load type instead of the totals (docs/DESIGN.md section 5). */
+  loadType?: string | null;
+  /** The whole-body stat under the map; on by default. */
+  showWholeBody?: boolean;
 };
 
 type Shape =
@@ -215,15 +216,24 @@ function RegionPath({
 }
 
 /**
- * Inline SVG body map. Every region is a focusable button-like element with the value in its
- * accessible name and a visible number on the shape; fill opacity scales with the value as a
- * secondary cue only (AC2.5). "Whole body (systemic)" is a stat below the map, never a shape.
+ * Inline SVG body map. Every region is a focusable button-like element with the value and its
+ * level in its accessible name and a visible number on the shape; the fill is the region's
+ * level relative to the other regions (docs/DESIGN.md section 1.4), a secondary cue only
+ * (AC2.5). "Whole body (systemic)" is a stat below the map, never a shape.
  */
-export function BodyMap({ regions, selectedRegion, onSelect, onExplainWholeBody }: BodyMapProps) {
+export function BodyMap({
+  regions,
+  selectedRegion,
+  onSelect,
+  onExplainWholeBody,
+  loadType = null,
+  showWholeBody = true,
+}: BodyMapProps) {
   const headingId = useId();
-  const byId = new Map(regions.map((region) => [region.region_id, region]));
-  const max = Math.max(1, ...MAPPED_REGION_IDS.map((id) => byId.get(id)?.total ?? 0));
-  const wholeBody = byId.get(WHOLE_BODY_ID) ?? null;
+  const ranked = new Map(rankRegions(regions, { loadType }).map((row) => [row.id, row]));
+  const present = new Set(regions.map((region) => region.region_id));
+  const wholeBody = wholeBodyOf(regions);
+  const filterLabel = loadType ? loadTypeLabel(loadType) : null;
 
   function handleKeyDown(event: KeyboardEvent<SVGGElement>, regionId: string) {
     if (event.key === "Enter" || event.key === " ") {
@@ -235,7 +245,8 @@ export function BodyMap({ regions, selectedRegion, onSelect, onExplainWholeBody 
   return (
     <div className="flex flex-col gap-3">
       <p id={headingId} className="sr-only">
-        Body map. Each region shows its estimated exposure this week in AU.
+        Body map. Each region shows its estimated exposure this week in AU
+        {filterLabel ? `, ${filterLabel.toLowerCase()} only` : ""}.
       </p>
       <svg
         viewBox={`0 0 ${String(FIGURE_WIDTH * 2)} ${String(VIEW_HEIGHT)}`}
@@ -245,7 +256,7 @@ export function BodyMap({ regions, selectedRegion, onSelect, onExplainWholeBody 
       >
         <style>{`
           .body-region, .body-region-mirror { cursor: pointer; }
-          .body-region-shape { stroke: var(--border); stroke-width: 1; transition: stroke-width 120ms; }
+          .body-region-shape { stroke: var(--border); stroke-width: 1; transition: stroke-width 120ms, fill 200ms; }
           .body-region-group[data-selected="true"] .body-region-shape { stroke: var(--primary); stroke-width: 2.5; }
           .body-region:focus-visible { outline: none; }
           .body-region:focus-visible .body-region-shape { stroke: var(--focus); stroke-width: 3; }
@@ -268,13 +279,14 @@ export function BodyMap({ regions, selectedRegion, onSelect, onExplainWholeBody 
               </text>
               {MAP_REGION_IDS.filter((id) => REGION_SHAPES[id].view === view).map((id) => {
                 const geometry = REGION_SHAPES[id];
-                const summary = byId.get(id);
-                const total = summary?.total ?? 0;
-                const confidence = summary?.confidence ?? null;
-                const name = regionName(id, summary?.name);
+                const row = ranked.get(id);
+                const total = row?.value ?? 0;
+                const level = row?.level ?? "rest";
+                const confidence = row?.region.confidence ?? null;
+                const name = row?.name ?? BODY_REGION_NAMES[id];
                 const selected = selectedRegion === id;
-                const opacity = total <= 0 ? 0.08 : 0.2 + 0.7 * (total / max);
-                const style = { fill: "var(--primary)", fillOpacity: opacity };
+                const style = { fill: LOAD_LEVEL_FILL[level] };
+                const levelWord = total > 0 ? LOAD_LEVEL_LABELS[level].toLowerCase() : null;
                 const shapesFor = (side: 1 | -1) =>
                   geometry.shapes.map((shape, index) => (
                     <RegionPath
@@ -287,7 +299,7 @@ export function BodyMap({ regions, selectedRegion, onSelect, onExplainWholeBody 
                     />
                   ));
                 return (
-                  <g key={id} className="body-region-group" data-selected={selected}>
+                  <g key={id} className="body-region-group" data-selected={selected} data-level={level}>
                     {geometry.mirrored ? (
                       /*
                        * The mirrored copy is decorative for assistive tech (one region, one
@@ -302,7 +314,7 @@ export function BodyMap({ regions, selectedRegion, onSelect, onExplainWholeBody 
                     <g
                       role="button"
                       tabIndex={0}
-                      aria-label={describeEstimate(name, summary ? total : null, confidence)}
+                      aria-label={describeEstimate(name, present.has(id) ? total : null, confidence, levelWord)}
                       aria-pressed={selected}
                       data-region-id={id}
                       className="body-region"
@@ -329,24 +341,22 @@ export function BodyMap({ regions, selectedRegion, onSelect, onExplainWholeBody 
         })}
       </svg>
 
-      <div className="flex items-center gap-2 text-xs text-muted" aria-hidden="true">
-        <span>Less</span>
-        <span className="h-2 flex-1 rounded-full bg-gradient-to-r from-primary/10 to-primary/90" />
-        <span>More</span>
-      </div>
+      <LevelLegend />
       <p className="text-xs text-muted">
-        Darker regions had more estimated exposure this week. Every region shows its number in AU;
-        0 means no matched activity involved it. Tap a region for the breakdown.
+        Every region shows its number in AU; 0 means no matched activity involved it
+        {filterLabel ? ` (${filterLabel.toLowerCase()} only)` : ""}. Tap a region for the breakdown.
       </p>
 
-      <LoadStat
-        label={BODY_REGION_NAMES.whole_body}
-        value={wholeBody ? wholeBody.total : 0}
-        confidence={wholeBody?.confidence ?? null}
-        hint="Metabolic and overall neuromuscular demand; not tied to one region."
-        onExplain={onExplainWholeBody}
-        data-region-id={WHOLE_BODY_ID}
-      />
+      {showWholeBody ? (
+        <LoadStat
+          label={filterLabel ? `${BODY_REGION_NAMES.whole_body}, ${filterLabel.toLowerCase()}` : BODY_REGION_NAMES.whole_body}
+          value={regionValueOf(wholeBody, loadType)}
+          confidence={wholeBody.confidence}
+          hint="Metabolic and overall neuromuscular demand; not tied to one region."
+          onExplain={onExplainWholeBody}
+          data-region-id={WHOLE_BODY_ID}
+        />
+      ) : null}
     </div>
   );
 }

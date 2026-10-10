@@ -95,6 +95,14 @@ def assert_week_invariants(body: dict[str, Any]) -> None:
         assert sum(c["value"] for c in summary["top_contributors"]) == pytest.approx(
             summary["total"]
         )
+        # by_day (LOAD_MODEL.md 6.12): aligned with `days`, non-negative, sums to the total
+        assert [d["date"] for d in summary["by_day"]] == [d["date"] for d in body["days"]]
+        assert all(d["total"] >= 0 for d in summary["by_day"])
+        assert sum(d["total"] for d in summary["by_day"]) == pytest.approx(
+            summary["total"], abs=1e-6
+        )
+        for day, region_day in zip(body["days"], summary["by_day"], strict=True):
+            assert day["sessions"] > 0 or region_day["total"] == 0
         assert sum(c["pct"] for c in summary["top_contributors"]) == pytest.approx(100.0, abs=0.1)
         assert all(c["value"] >= 0 and c["pct"] >= 0 for c in summary["top_contributors"])
         assert all(c["sessions"] >= 1 for c in summary["top_contributors"])

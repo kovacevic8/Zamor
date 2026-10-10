@@ -37,7 +37,7 @@ export function Button({
       disabled={isDisabled}
       aria-busy={loading || undefined}
       className={cn(
-        "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-base font-semibold",
+        "inline-flex min-h-11 items-center justify-center gap-2 rounded-button px-4 py-2 text-base font-semibold",
         "transition-colors disabled:cursor-not-allowed disabled:opacity-60",
         VARIANT_CLASSES[variant],
         fullWidth && "w-full",

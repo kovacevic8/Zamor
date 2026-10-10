@@ -1,5 +1,5 @@
-"""Phase 1 tables, the Phase 2 `corrections.session_id` change and the Phase 2 `load_estimates`
-table (docs/DATA_MODEL.md).
+"""Phase 1 tables, the Phase 2 `corrections.session_id` change, the Phase 2 `load_estimates`
+table and the pre-launch `waitlist_signups` table (docs/DATA_MODEL.md).
 
 Enum-valued columns store the lowercase `StrEnum` values from `app.schemas.common` as plain
 strings; validation happens at the DTO layer. `activities` mirrors `ParsedActivity` exactly:
@@ -272,3 +272,21 @@ class LoadEstimateRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     computed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
 
     session: Mapped[TrainingSession] = relationship(back_populates="load_estimate")
+
+
+class WaitlistSignup(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One early-access request from the public landing page (docs/DATA_MODEL.md "Pre-launch:
+    waitlist"). An email and a 13-or-older self-declaration, nothing else: no foreign keys, never
+    joined to athlete data, excluded from any athlete export, held only until the beta invites
+    go out or deletion is requested. `email` is stored trimmed and lowercased; the unique index
+    is what makes a repeated signup a no-op (`app.services.waitlist`)."""
+
+    __tablename__ = "waitlist_signups"
+
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True, index=True)
+    age_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    """Always true for a stored row (the service rejects anything else); kept as a column so the
+    record of what was declared travels with the email."""
+    source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    """Which entry point showed the form, one of `WAITLIST_SOURCES`
+    (`app.schemas.waitlist`), never free text; null when not given."""

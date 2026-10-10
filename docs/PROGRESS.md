@@ -8,12 +8,37 @@ The orchestrator updates this file at the end of every task and phase.
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
 | 2 — Load intelligence | ✅ built and review-approved (2026-10-09); merge on product-owner call | phase-2 | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
+| 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
 | 3 — Memory & self-report | ⏳ not started | | |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
 
 ## Decisions
+- 2026-10-09 (Zamor design, product owner via the design PDF "Zamor Launch Campaign"; orchestrator
+  adjustments, easy to reverse): the product is branded **Zamor** in the UI, metadata and marketing;
+  the codebase, package names, cookie name and env vars keep `athleteos`. The written spec is
+  `docs/DESIGN.md` (the PDF is not in the repo). Adjustments to the design, all required by
+  `docs/SAFETY_AND_LANGUAGE.md` or the roadmap: every load number keeps "Estimated", AU and a
+  confidence (the design's bare 0-100 "score" is not adopted; a normalised index would be a
+  load-model change); comparisons are "vs last week" in a neutral colour ("vs your average" is a
+  Phase 3 baseline); the Low/Moderate/High/Very high words are relative to the athlete's other
+  regions in the shown period (UI convention, no engine change); no AI tips or advice text; no
+  Coach tab (Phase 6); no sharing, export or "remembers next time" claims (Phases 3, 5, 6); the
+  sports strip lists what the knowledge base covers (tennis, strength, running, mobility) and
+  "16 body regions", not 21. `/week` is renamed `/trends` (redirect kept); the bottom nav is
+  Today, Body, +, Trends, History.
+- 2026-10-09 (waitlist, orchestrator, easy to reverse): the landing page's early-access form posts
+  to an unauthenticated, per-IP rate-limited `POST /api/v1/waitlist` that stores only a
+  normalised email, an "I'm 13 or older" self-declaration and an optional source tag
+  (`waitlist_signups`, migration 0005); duplicates return the same 202 as new emails (no
+  enumeration); emails are never logged. The table is PII kept only until beta invites go out or
+  deletion is requested, and it is never joined to athlete data.
+- 2026-10-09 (engine 0.2.3, orchestrator, additive): `RegionSummary.by_day` (seven per-region daily
+  totals aligned with `WeeklySummary.days`) feeds the Trends heatmap and the 28-day region bars;
+  `GET /kb/activities` adds `movement_patterns` and `regions` (max weight per region) so the Decode
+  screen can show movement and body-part chips before the session is saved. Output-shape changes
+  only; stored 0.2.2 rows are stale and recompute to identical numbers.
 - 2026-09-28 (Phase 1, product owner): `DELETE /api/v1/sessions/{id}` hard-deletes the session,
   its activities and corrections, and **scrubs** the linked `parse_runs` row (`input_text`,
   `raw_output`, `errors` set to null, `scrubbed_at` set); only non-identifying metadata is kept
@@ -166,7 +191,22 @@ The orchestrator updates this file at the end of every task and phase.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
+- Zamor UI (2026-10-10): the body silhouette is still the simplified Phase 2 geometry, not the
+  design's figure; "vs last week" needs a second `GET /load/weekly` per load screen and the
+  region detail / 4-weeks grid fetch two more (client-side; a server-side `previous_week` field
+  would remove them); "What built it" cannot list the sessions behind a contributor because
+  `WeeklySessionRef` carries no activity ids; the waitlist rate limiter is in-memory per process
+  like login's; waitlist rows are deleted manually (no job); the level words Low/Moderate/High/
+  Very high are relative to the athlete's other regions in the shown period until Phase 3
+  baselines exist.
+
 ## Open questions for the product owner
+- (2026-10-10, code-reviewer) Per-region "vs last week" is computed in the frontend
+  (`changePct` in `frontend/src/lib/load/format.ts`, the LOAD_MODEL 6.7 rule) from a second
+  `GET /load/weekly`. Proposed follow-up: `RegionSummary.change_vs_previous_week_pct` computed by
+  the engine from the previous week's regions the service already loads, documented in
+  LOAD_MODEL 6.9, then drop `usePreviousWeek` for deltas. Not blocking; recorded as a decision
+  for the next engine bump.
 - Phase 2 descriptors: a previous week that was logged but carries 0 AU (sessions without an RPE)
   gives `change_vs_previous_week_pct = null` (no baseline) but enters the 4-week average as a 0
   term (docs/LOAD_MODEL.md 6.7). Should 0-load weeks be excluded from the 4-week baseline too, so
@@ -186,6 +226,86 @@ The orchestrator updates this file at the end of every task and phase.
 - [ ] Production settings: real `JWT_SECRET`, `APP_ENV=production`, `DB_AUTO_CREATE=false`
       (the app refuses to start otherwise), `COOKIE_SECURE=true`, CORS allowlist.
 
+- Landing page / waitlist (2026-10-10): set `PRIVACY_CONTACT_EMAIL` in
+  `frontend/src/components/landing/copy.ts` so the small print offers a deletion address; counsel
+  to supply a privacy notice and decide whether the age gate should be a neutral age question
+  rather than the "I'm 13 or older" checkbox (self-declaration, not verification); delete
+  `waitlist_signups` rows once beta invites are sent; use `/?src=instagram` as the Instagram bio
+  link so `source` is recorded; pick the Instagram handle and fill the landing footer; replace the
+  waitlist's in-memory limiter together with login's before running more than one instance;
+  decide on double opt-in (address confirmation) before the first beta email, since the API
+  accepts any address with a 202 (code-reviewer, 2026-10-10).
+
+## Zamor design & landing page (2026-10-10)
+
+Scope (product owner, 2026-10-09, from the design PDF "Zamor Launch Campaign"): restyle the Phase 2
+app to the Zamor design and build the public landing page with an early-access waitlist. Spec and
+safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviations).
+
+### Tasks
+- load-engine-engineer: `RegionSummary.by_day` (engine 0.2.3, `docs/LOAD_MODEL.md` 6.1 and 6.12);
+  `GET /kb/activities` adds `movement_patterns` and `regions`; 18 tests.
+- backend-engineer: `POST /api/v1/waitlist` (unauthenticated, per-email and per-IP sliding window
+  5/hour, same 202 for new and duplicate emails, `source` allowlist `landing | instagram | null`,
+  strict boolean `age_confirmed`, ids-only logging), `waitlist_signups` + migration 0005 (verified
+  with `make test-db`), `docs/API.md` "Waitlist", `docs/DATA_MODEL.md` "Pre-launch: waitlist".
+- frontend-engineer (two steps): tokens and brand, floating nav (Today, Body, +, Trends, History),
+  `/week` -> `/trends`, `/` + cookie -> `/today`, Today / Body / region detail / Trends / Decode
+  restyle, 28-day `RegionHistoryCard`, Trends `Heatmap` (Week / 4 weeks), Decode `KbChips`
+  (primary/secondary tiers), landing page at `/` with the example-week dataset and the
+  early-access form (`?src=instagram`), regenerated `schema.d.ts`, README.
+- test-engineer: `test_edge_by_day.py`, `test_edge_kb_api.py`, `test_waitlist_edges.py`, a
+  safety-copy test for the waitlist responses (no app bugs found; strict `age_confirmed` adopted
+  from its observations).
+
+### Acceptance evidence
+- `make check` on the integrated tree: ruff and mypy clean; backend `1018 passed, 5 deselected`;
+  frontend `Test Files 56 passed, Tests 342 passed`; `next build` green (`○ /` static landing,
+  `○ /trends`, `ƒ /week` redirect, `ƒ Proxy`).
+- `make e2e` on the integrated tree: `26 passed` (orchestrator run, 2026-10-10; AC2.4-2.6 flows extended to
+  the region detail, the 28-day card, both heatmap grids and the Decode chips; landing page at
+  375 and 1280 incl. axe, banned wording and the form's success/error states).
+- AC2.4 / AC2.5 / AC2.6 remain asserted by `e2e/load-flow.spec.ts` and `e2e/body-a11y.spec.ts`
+  with the new labels; no assertion was weakened (replacements listed in the frontend reports:
+  Today and Decode moved from `checkScreen` to `checkLoadScreen`; keyboard check now opens the
+  region detail; the engine-version line is read from the API instead of pinned).
+- `make test-db` (Postgres via docker compose, 2026-10-10): `5 passed`, including
+  `test_migration_0005_creates_waitlist_signups_and_is_reversible` (0004 -> head -> 0004 -> head,
+  autogenerate drift empty, duplicate email rejected by the unique index).
+- Safety checker: clean over `docs/DESIGN.md`, the landing copy, the waitlist responses and every
+  non-test component (safety-reviewer round 1).
+
+### Review log
+- safety-reviewer round 1 (2026-10-10): APPROVE, six should-fix items; all addressed except the
+  neutral age screen (deferred to counsel, pre-launch checklist): "Next highest" / "Least loaded"
+  stat cards with level words, small print matches storage plus `PRIVACY_CONTACT_EMAIL`, `source`
+  allowlist, contributor ramp no longer borrows the level palette, chip tiers instead of level
+  words, 429 copy, landing deltas through the shared nearest-5 formatter.
+- safety-reviewer round 2 (2026-10-10, step-2 additions and the fixes above): APPROVE, no must-fix;
+  three should-fix items closed by the orchestrator: the small print now names the stored
+  entry-point tag ("which link you came from", mirrored in `docs/API.md` and the route docstring),
+  the 28-day card's "Largest day" reads "estimated … AU", and the pre-launch checklist carries the
+  contact address, the promised deletion and the counsel question. Notes applied: the chip title no
+  longer exposes the raw knowledge-base weight, the mean's confidence dots are labelled
+  "confidence for this week", `docs/DESIGN.md` examples read "+40% vs last week", and a strict
+  `age_confirmed` test exists (`test_waitlist_edges.py`).
+- code-reviewer round 1 (2026-10-10): CHANGES REQUIRED, two must-fix, both closed: (1) the Trends
+  heatmap card now carries a confidence indicator and source badge ("Confidence and source for
+  this week"), also on the landing visual, with tests (AC2.4); (2) the suites `make check` skips
+  were run and recorded above (`make test-db` 5 passed; `make e2e` final count below). Should-fix
+  closed: rate-limit wording aligned to "every request that passes body validation, per email
+  plus per client IP when known" (API.md, config docstring, `.env.example`); server-side
+  per-region delta recorded under open questions; double opt-in added to the pre-launch
+  checklist; `useLoadRequest` late-response test added. Nice-to-haves applied: `Retry-After`
+  takes the longer of the two buckets; the signup id is read before commit; `by_day` validator
+  also requires seven consecutive dates (test); placeholder regions carry seven aligned zero
+  days; proxy test for `/?src=instagram` with the cookie. Left as is: the `setTimeout(0)`
+  composer focus on the + button (works, tested; revisit if it flakes).
+- Final verification after all fixes (orchestrator, 2026-10-10): `make check` green (ruff, mypy,
+  backend `1019 passed, 5 deselected`, frontend `56 files / 344 tests`, `next build`), then
+  `make e2e` `26 passed`, and `make test-db` `5 passed`. No second code-review round was run;
+  every must-fix and should-fix item above is closed in this commit.
+
 ## Phase 2 — pre-plan (decided 2026-09-28, not started)
 1. Retention job: scrub `input_text`/`raw_output` of parse runs older than 30 days that are not
    linked to a saved session or were superseded by a clarification re-parse (backend-engineer).
@@ -201,8 +321,9 @@ the athlete sees a weekly view with a body map and "why is this high?". Prefligh
 `make test-db` (it was not at planning time).
 
 ### Fixed interfaces (contracts written before code)
-- **Engine version:** `ENGINE_VERSION = "0.2.2"` in `backend/app/load_engine/` (load-engine-engineer;
-  0.2.0 at planning, 0.2.1 for session refs and reason codes, 0.2.2 for week-level `source`).
+- **Engine version:** `ENGINE_VERSION = "0.2.3"` in `backend/app/load_engine/` (load-engine-engineer;
+  0.2.0 at planning, 0.2.1 for session refs and reason codes, 0.2.2 for week-level `source`,
+  0.2.3 for per-region daily totals `by_day`, see the 2026-10-09 Zamor decisions above).
   Every stored estimate records `kb_version` and `engine_version`; a mismatch marks it `stale`.
 - **`RegionalLoadResult.activity_factors`** (new optional list, default empty, in
   `backend/app/schemas/load.py`): per mapped activity the factors the engine used (`activity_index`,

@@ -110,6 +110,12 @@ def _assert_invariants(summary: WeeklySummary) -> None:
         assert region.total > 0
         assert sum(region.by_load_type.values()) == pytest.approx(region.total)
         assert sum(c.value for c in region.top_contributors) == pytest.approx(region.total)
+        # by_day (LOAD_MODEL.md 6.12): aligned with `days`, non-negative, sums to the total
+        assert [d.date for d in region.by_day] == [d.date for d in summary.days]
+        assert all(d.total >= 0 for d in region.by_day)
+        assert sum(d.total for d in region.by_day) == pytest.approx(region.total, abs=1e-6)
+        for day, region_day in zip(summary.days, region.by_day, strict=True):
+            assert day.sessions > 0 or region_day.total == 0
         assert sum(c.pct for c in region.top_contributors) == pytest.approx(100.0, abs=0.1)
         assert all(c.value >= 0 and c.sessions >= 1 for c in region.top_contributors)
         values = [(-c.value, c.canonical_id) for c in region.top_contributors]
@@ -186,7 +192,7 @@ def test_week_with_monday_and_thursday_sessions_hand_computed(kb: KnowledgeBase)
     assert s.stale_estimates == 0
     assert s.unmapped == []
     assert s.kb_version == kb.version
-    assert s.engine_version == "0.2.2"
+    assert s.engine_version == "0.2.3"
 
     # one reference per session, in date order; confidence = 0.8 x 0.75 = 0.6 for the default drill
     assert [

@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
+import { APP_NAME } from "@/lib/brand";
 
-/** Minimal shell for log in / sign up: brand on top, no bottom navigation. */
+/** Minimal shell for log in / sign up: wordmark on top, no bottom navigation. */
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col pt-[var(--safe-top)] pb-[var(--safe-bottom)]">
       <header className="mx-auto flex h-14 w-full max-w-lg items-center px-4">
-        <p className="text-base font-bold tracking-tight">AthleteOS</p>
+        <p className="text-lg font-black italic tracking-tight">{APP_NAME}</p>
       </header>
       <main
         id="main"

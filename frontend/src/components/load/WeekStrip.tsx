@@ -37,7 +37,7 @@ export function WeekStrip({ days, selectedDate, onSelect }: WeekStripProps) {
                 aria-label={describeDay(day)}
                 onClick={() => onSelect(day.date)}
                 className={cn(
-                  "flex min-h-11 w-full flex-col items-center gap-1 rounded-lg border px-0.5 py-1",
+                  "flex min-h-11 w-full flex-col items-center gap-1 rounded-chip border px-0.5 py-1",
                   selected ? "border-primary bg-primary-soft" : "border-transparent hover:bg-surface-muted",
                 )}
               >

@@ -68,7 +68,7 @@ Two shapes, and only two:
 |---|---|---|---|
 | `not_authenticated` | 401 | No/invalid/expired cookie, inactive user, `tv` mismatch | "Please log in to continue." |
 | `invalid_credentials` | 401 | Unknown email **or** wrong password (identical response for both) | "Email or password is incorrect." |
-| `rate_limited` | 429 | More than `LOGIN_RATE_LIMIT_ATTEMPTS` failed logins for the same email **or** (when it is known) the same client IP within `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | "Too many login attempts. Please try again in a few minutes." |
+| `rate_limited` | 429 | More than `LOGIN_RATE_LIMIT_ATTEMPTS` failed logins for the same email **or** (when it is known) the same client IP within `LOGIN_RATE_LIMIT_WINDOW_SECONDS`; or more than `WAITLIST_RATE_LIMIT_ATTEMPTS` `POST /waitlist` requests that pass body validation (per email, plus per client IP when known) within `WAITLIST_RATE_LIMIT_WINDOW_SECONDS` | "Too many login attempts. Please try again in a few minutes." (login) / "Too many requests. Please try again later." (waitlist) |
 | `email_taken` | 409 | Signup with an email that already exists (compared lowercased) | "An account with this email already exists." |
 | `signup_under_13` | 403 | Age < 13 at signup | "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join." |
 | `not_found` | 404 | Resource does not exist **or belongs to another athlete** (never 403) | "Not found." |
@@ -76,6 +76,7 @@ Two shapes, and only two:
 | `parse_run_not_found` | 404 | `parse_run_id` on save is unknown or belongs to another athlete | "Not found." |
 | `invalid_activity` | 422 | The merged activity after a PATCH fails `ParsedActivity` validation | The Pydantic error summary, e.g. "sets and reps must be provided together" |
 | `wrong_password` | 400 | `current_password` on change-password does not match | "Current password is incorrect." |
+| `age_confirmation_required` | 422 | `POST /waitlist` with `age_confirmed` not `true`; nothing is stored | "You need to be 13 or older to join the waitlist." |
 
 `429` responses include a `Retry-After` header (seconds).
 
@@ -95,10 +96,11 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `SessionPatch` | `schemas/session.py` | `PATCH /sessions/{id}` |
 | `ActivityOut`, `CorrectionOut`, `SessionSummary`, `SessionDetail`, `SessionListResponse` | `schemas/session.py` | responses |
 | `ParsedSession`, `ParsedActivity`, `ParseFailure` | `schemas/parsed_session.py` | embedded in the above; unchanged |
-| `WeeklySummary` (= `WeeklyLoadResponse`), `DailyLoad`, `SportShare`, `RegionSummary`, `Contributor`, `UnmappedActivityRef` | `schemas/load.py` | `GET /load/weekly` |
+| `WeeklySummary` (= `WeeklyLoadResponse`), `DailyLoad`, `SportShare`, `RegionSummary`, `RegionDay`, `Contributor`, `UnmappedActivityRef` | `schemas/load.py` | `GET /load/weekly` |
 | `SessionLoadExplanation`, `LoadEstimate`, `ActivityExplanation`, `ActivityFactors`, `RegionalLoadResult` | `schemas/load.py` | `GET /load/sessions/{id}` |
 | `RecomputeResponse` | `schemas/load.py` | `POST /load/recompute` |
-| `KBActivitiesResponse`, `KBActivityOut` | `schemas/load.py` | `GET /kb/activities` |
+| `KBActivitiesResponse`, `KBActivityOut`, `KBMovementPattern`, `KBRegionWeight` | `schemas/load.py` | `GET /kb/activities` |
+| `WaitlistRequest`, `WaitlistResponse` | `schemas/waitlist.py` | `POST /waitlist` (pre-launch, unauthenticated) |
 
 `UserOut` never contains `password_hash` or `token_version` (test-guarded).
 
@@ -641,7 +643,16 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
         {"canonical_id": "tennis_side_to_side_drill", "name": "Side-to-side groundstroke drill", "value": 30.42, "pct": 73.58, "sessions": 2},
         {"canonical_id": "tennis_footwork_drill", "name": "Tennis footwork drill", "value": 10.92, "pct": 26.42, "sessions": 1}
       ],
-      "sessions": 2
+      "sessions": 2,
+      "by_day": [
+        {"date": "2026-10-05", "total": 15.21},
+        {"date": "2026-10-06", "total": 0.0},
+        {"date": "2026-10-07", "total": 0.0},
+        {"date": "2026-10-08", "total": 26.13},
+        {"date": "2026-10-09", "total": 0.0},
+        {"date": "2026-10-10", "total": 0.0},
+        {"date": "2026-10-11", "total": 0.0}
+      ]
     }
   ],
   "sessions": [
@@ -660,7 +671,7 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
   ],
   "stale_estimates": 0,
   "kb_version": "0.1.0",
-  "engine_version": "0.2.2",
+  "engine_version": "0.2.3",
   "unit": "AU",
   "label": "Estimated",
   "confidence": 0.6,
@@ -690,6 +701,11 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   knowledge-base activity: `value`, `pct` of the region total, `sessions` it appeared in;
   **all** contributors, sorted by value desc then id, the UI truncates). `sum(by_load_type) =
   sum(contributor values) = total` and the `pct`s sum to 100 +- float noise (AC2.2).
+  `by_day[7]` (engine 0.2.3, docs/LOAD_MODEL.md section 6.12): the region's total on each day
+  of the week (`date`, `total`), exactly 7 entries in the same order and with the same dates as
+  `days[]`; `0.0` on a day without sessions or without exposure in that region, so
+  `sum(by_day[].total) = total`. Stale rows contribute as stored. The UI builds the week
+  heatmap from one summary and the 28-day region chart from four consecutive weeks.
 - `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
   `session_rpe_load`, `confidence`, `source` (the stored estimate's), `stale`, `unmapped` = that
   session's unmapped count), ordered by date then id, so the UI can link days, regions and
@@ -714,7 +730,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
     "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
     "session_date": "2026-10-05",
     "kb_version": "0.1.0",
-    "engine_version": "0.2.2",
+    "engine_version": "0.2.3",
     "session_rpe_load": 630.0,
     "regional": {
       "kb_version": "0.1.0",
@@ -767,7 +783,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   ],
   "formula": "exposure = base_units x intensity_multiplier x unit_scale x weight; session load = duration_min x session_rpe",
   "kb_version": "0.1.0",
-  "engine_version": "0.2.2"
+  "engine_version": "0.2.3"
 }
 ```
 
@@ -795,7 +811,7 @@ creates the missing ones; `force=true` recomputes every session. Idempotent: a s
 without changes recomputes 0. No body.
 
 ```json
-{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.2"}
+{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.3"}
 ```
 
 `recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left
@@ -803,29 +819,107 @@ untouched. Only the caller's sessions are touched.
 
 ### `GET /kb/activities` -> `200 KBActivitiesResponse`
 
-The knowledge-base activities for the "help us understand this drill" picker (AC2.6). Requires
-auth; the content is static per deployment and contains no athlete data (names only: weights,
-aliases and evidence notes stay server-side). Sorted by `name`, then `id`.
+The knowledge-base activities for the "help us understand this drill" picker (AC2.6) and the
+parse-review chips (movement patterns and body parts, docs/DESIGN.md section 7). Requires auth;
+the content is static per deployment and contains no athlete data. Each item carries names, its
+`movement_patterns` and one summary `weight` per region; the per-load-type weight tables,
+aliases, unit scales, mapping confidence and evidence notes stay server-side. Sorted by `name`,
+then `id`.
 
 ```json
 {
   "kb_version": "0.1.0",
   "items": [
-    {"id": "back_squat", "name": "Back squat", "sport": "strength", "kind": "strength", "base_unit": "reps"},
-    {"id": "tennis_side_to_side_drill", "name": "Side-to-side groundstroke drill", "sport": "tennis", "kind": "sport_drill", "base_unit": "minutes"}
+    {
+      "id": "back_squat", "name": "Back squat", "sport": "strength", "kind": "strength", "base_unit": "reps",
+      "movement_patterns": [{"id": "squat", "name": "Squat"}],
+      "regions": [
+        {"region_id": "quadriceps", "name": "Quadriceps", "weight": 1.0},
+        {"region_id": "hip_glutes", "name": "Glutes and hip abductors", "weight": 0.8},
+        {"region_id": "knee", "name": "Knee (incl. patellar tendon)", "weight": 0.6},
+        {"region_id": "whole_body", "name": "Whole body (systemic)", "weight": 0.6},
+        {"region_id": "hip_adductors", "name": "Adductors and groin", "weight": 0.4},
+        {"region_id": "lumbar", "name": "Lower back", "weight": 0.4}
+      ]
+    },
+    {
+      "id": "tennis_side_to_side_drill", "name": "Side-to-side groundstroke drill", "sport": "tennis", "kind": "sport_drill", "base_unit": "minutes",
+      "movement_patterns": [{"id": "lateral_push_off", "name": "Lateral push-off"}, {"id": "crossover_step", "name": "Crossover / recovery step"}],
+      "regions": [{"region_id": "quadriceps", "name": "Quadriceps", "weight": 1.0}, {"region_id": "whole_body", "name": "Whole body (systemic)", "weight": 1.0}]
+    }
   ]
 }
 ```
+
+(The second item's `movement_patterns` and `regions` are cut short here.)
+
+Field semantics:
+- `movement_patterns[]`: the entry's movement patterns (`id`, `name` from the knowledge-base
+  vocabulary) in the entry's order; never empty.
+- `regions[]`: every body region the entry loads, including `whole_body` when the entry has it
+  (the UI decides how to show it); `weight` = the maximum of the entry's per-load-type weights
+  for that region, rounded to 2 decimals, in `[0, 1]`. It is a relative demand, not a force, and
+  not an estimate of anything the athlete did. Sorted by `weight` desc, then `region_id`; never
+  empty.
 
 To map an unmapped activity the client sends `PATCH /sessions/{id}/activities/{position}` with
 `{"canonical_id": "<item.id>"}`; that writes a correction and recomputes the estimate, so the
 next `GET /load/weekly` / `GET /load/sessions/{id}` reflects it.
 
-## Unauthenticated endpoints (unchanged from Phase 0)
+## Waitlist (pre-launch, unauthenticated)
+
+The public landing page's early-access form (docs/DESIGN.md section 8). It exists before any
+account does, stores an email, a 13-or-older self-declaration, the time and an allowlisted entry-point tag
+(`source`) and nothing else, and is never
+joined to athlete data (docs/DATA_MODEL.md "Pre-launch: waitlist").
+
+### `POST /waitlist` -> `202 WaitlistResponse`
+
+Body: `WaitlistRequest` (`backend/app/schemas/waitlist.py`, `extra="forbid"`):
+
+```json
+{"email": "ana@example.com", "age_confirmed": true, "source": "landing"}
+```
+
+- `email`: validated like signup (`EmailStr`), trimmed and lowercased before storage.
+- `age_confirmed`: must be the JSON boolean `true` (strings and numbers are 422 validation
+  errors). It is the "I'm 13 or older" checkbox, a self-declaration,
+  not age verification. `false` -> `422 age_confirmation_required` (business-error shape) and
+  nothing is stored.
+- `source` (optional): which entry point showed the form, one of the fixed values in
+  `WAITLIST_SOURCES` (`backend/app/schemas/waitlist.py`): `landing`, `instagram`. Never free
+  text: any other value, including an empty or whitespace-only string, is a `422` validation
+  error; `null` or omitted stores null.
+
+Responses:
+- `202 {"status": "accepted"}` for a new email **and** for an email already on the list: the
+  duplicate simply does not create a second row (the first signup wins; nothing is updated) and
+  the response is identical in both cases (no account enumeration).
+- `422` in the standard validation shape for an invalid email, a `source` outside
+  `WAITLIST_SOURCES`, a missing `age_confirmed` or an unknown field.
+- `422 age_confirmation_required` (business-error shape) when `age_confirmed` is `false`.
+- `429 rate_limited` with a `Retry-After` header (seconds) and the message "Too many requests.
+  Please try again later." once the limit below is exceeded; nothing is stored.
+
+Rate limit: every request that passes body validation counts, not only failures (duplicates and refused age confirmations
+included). Keys: the per-email bucket plus, when it is known, the per-client-IP bucket, with the
+same client-IP resolution as `POST /auth/login` (`TRUSTED_PROXY_IPS`, rightmost
+`X-Forwarded-For` entry); when the IP is unknown only the per-email bucket applies, and there
+is no shared "unknown" bucket. `WAITLIST_RATE_LIMIT_ATTEMPTS` (default 5) requests per
+`WAITLIST_RATE_LIMIT_WINDOW_SECONDS` (default 3600). The limiter is login's in-memory
+`SlidingWindowRateLimiter` in its own instance (per process; see docs/PROGRESS.md).
+
+No cookie is read or set. Logging: row ids only; the email and the source are never logged
+(test-guarded), and the SQLAlchemy engine hides bound parameters (see "Logging" below).
+
+## Unauthenticated endpoints
 
 - `GET /health` -> `{"status": "ok", "kb_version": "0.1.0"}`
 - `POST /api/v1/load/preview` (`ParsedSession` -> `SessionLoadPreview`): stateless load preview
   used by tests and tooling; it stores nothing and needs no account. Not called by the UI.
+- `POST /api/v1/waitlist` (`WaitlistRequest` -> `202 WaitlistResponse`, added pre-launch
+  2026-10-09): the early-access waitlist (section above). Stores an email and an age
+  self-declaration only; rate limited per email, plus per client IP when it is known.
 
 ## Minors
 

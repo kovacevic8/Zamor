@@ -2,13 +2,29 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
+import { rankRegions } from "@/lib/load/regionValues";
+import { runAxe } from "@/test/axe";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
-import { PICK_A_REGION_MESSAGE, RegionBreakdown } from "./RegionBreakdown";
-import { RegionList, sortedRegions } from "./RegionList";
+import {
+  BACK_TO_REGIONS_LABEL,
+  NO_CONTRIBUTORS_MESSAGE,
+  RegionDetail,
+  TYPE_OF_LOAD_HEADING,
+  WHAT_BUILT_IT_HEADING,
+} from "./RegionDetail";
+import { NO_PREVIOUS_ESTIMATE, RegionList, describeRowDelta, sortedRegions } from "./RegionList";
 import { STALE_MESSAGE, StaleNotice } from "./StaleNotice";
 
+/** Last week: quadriceps 300 (so +37%), shoulder 300 (about the same), hamstrings 200 (−20%), no chest. */
+const PREVIOUS = WEEKLY_LOAD_FIXTURE.regions.map((region) => {
+  if (region.region_id === "quadriceps") return { ...region, total: 300 };
+  if (region.region_id === "hamstrings") return { ...region, total: 200 };
+  if (region.region_id === "calves") return { ...region, total: 0 };
+  return region;
+});
+
 describe("RegionList", () => {
-  it("sorts regions largest first, leaves out the whole-body stat and names the rest", async () => {
+  it("lists all 16 regions largest first, with the compact estimate, confidence dots and bars", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     render(<RegionList regions={WEEKLY_LOAD_FIXTURE.regions} selectedRegion="shoulder" onSelect={onSelect} />);
@@ -20,57 +36,147 @@ describe("RegionList", () => {
 
     const list = screen.getByRole("list", { name: "Regions by estimated exposure" });
     const buttons = within(list).getAllByRole("button");
-    expect(buttons).toHaveLength(9);
+    expect(buttons).toHaveLength(16);
     expect(buttons[0]).toHaveTextContent("Quadriceps");
-    expect(buttons[0]).toHaveTextContent("412 AU");
+    expect(buttons[0]).toHaveTextContent("Estimated 412 AU");
     expect(buttons[0]).toHaveTextContent("Medium confidence");
-    expect(buttons[0]).toHaveTextContent("2 sessions");
+    expect(buttons[1]).toHaveTextContent("Glutes and hip abductors");
     expect(within(list).getByRole("button", { name: /^Shoulder/ })).toHaveAttribute("aria-pressed", "true");
+    // The regions the engine produced nothing for come last, still as rows, reading 0 AU.
+    const zeros = buttons.slice(9);
+    expect(zeros.map((b) => b.getAttribute("data-region-row"))).toEqual([
+      "achilles",
+      "chest",
+      "elbow",
+      "forearm_wrist",
+      "hip_flexors",
+      "lumbar",
+      "upper_back",
+    ]);
+    for (const row of zeros) {
+      expect(row).toHaveTextContent("Estimated 0 AU");
+      expect(row).toHaveTextContent("Confidence not available");
+    }
+    // Rows are 56px tall (min-h-14) and the bar is relative to the largest region.
+    expect(buttons[0]!.className).toContain("min-h-14");
 
     await user.click(buttons[1]!);
     expect(onSelect).toHaveBeenCalledWith("hip_glutes");
-
-    expect(screen.getByText(/No estimated exposure this week:/)).toHaveTextContent(
-      "Elbow, Forearm and wrist, Upper back and scapular muscles, Chest, Lower back, Hip flexors, Achilles tendon",
-    );
+    // Without a previous week there is no delta line at all.
+    expect(screen.queryByText(/vs last week/)).not.toBeInTheDocument();
   });
 
-  it("has an empty state", () => {
+  it("shows neutral 'vs last week' deltas when the previous week is given", () => {
+    render(
+      <RegionList
+        regions={WEEKLY_LOAD_FIXTURE.regions}
+        previousRegions={PREVIOUS}
+        selectedRegion={null}
+        onSelect={vi.fn()}
+      />,
+    );
+    const list = screen.getByRole("list", { name: "Regions by estimated exposure" });
+    expect(within(list).getByRole("button", { name: /^Quadriceps/ })).toHaveTextContent("+35% vs last week");
+    expect(within(list).getByRole("button", { name: /^Shoulder/ })).toHaveTextContent("about the same as last week");
+    expect(within(list).getByRole("button", { name: /^Hamstrings/ })).toHaveTextContent("−20% vs last week");
+    expect(within(list).getByRole("button", { name: /^Calves/ })).toHaveTextContent(NO_PREVIOUS_ESTIMATE);
+    // A region at 0 both weeks says nothing about last week.
+    expect(within(list).getByRole("button", { name: /^Chest/ })).not.toHaveTextContent(/last week/);
+    // Never red or green: the delta sits in the muted text colour.
+    const delta = within(within(list).getByRole("button", { name: /^Quadriceps/ })).getByText("+35% vs last week");
+    expect(delta.className).toContain("text-muted");
+  });
+
+  it("filters to one load type", () => {
+    render(
+      <RegionList regions={WEEKLY_LOAD_FIXTURE.regions} selectedRegion={null} onSelect={vi.fn()} loadType="rotational" />,
+    );
+    const buttons = within(screen.getByRole("list", { name: "Regions by estimated exposure" })).getAllByRole("button");
+    expect(buttons[0]).toHaveTextContent("Trunk and obliques");
+    expect(buttons[0]).toHaveTextContent("Estimated 190 AU");
+    expect(buttons[1]).toHaveTextContent("Estimated 0 AU");
+  });
+
+  it("describes a row's delta", () => {
+    const [quads] = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { previous: PREVIOUS });
+    expect(describeRowDelta(quads!)).toBe("+35% vs last week");
+    const [noPrevious] = rankRegions(WEEKLY_LOAD_FIXTURE.regions);
+    expect(describeRowDelta(noPrevious!)).toBeNull();
+  });
+
+  it("has an empty state and still lists every region as 0", () => {
     render(<RegionList regions={[]} selectedRegion={null} onSelect={vi.fn()} />);
     expect(screen.getByText(/No matched activities this week/)).toBeInTheDocument();
+    expect(within(screen.getByRole("list")).getAllByRole("button")).toHaveLength(16);
   });
 });
 
-describe("RegionBreakdown", () => {
-  it("asks for a region when none is selected", () => {
-    render(<RegionBreakdown region={null} onExplain={vi.fn()} />);
-    expect(screen.getByText(PICK_A_REGION_MESSAGE)).toBeInTheDocument();
-  });
-
-  it("shows the total with confidence, the split by load type and the contributors with percentages", async () => {
-    const user = userEvent.setup();
+describe("RegionDetail", () => {
+  function renderDetail(regionId = "quadriceps", previous = PREVIOUS) {
     const onExplain = vi.fn();
-    const quads = WEEKLY_LOAD_FIXTURE.regions.find((r) => r.region_id === "quadriceps")!;
-    render(<RegionBreakdown region={quads} onExplain={onExplain} />);
+    const onBack = vi.fn();
+    const region = WEEKLY_LOAD_FIXTURE.regions.find((r) => r.region_id === regionId)!;
+    const row = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { previous }).find((r) => r.id === regionId)!;
+    const utils = render(
+      <RegionDetail region={region} row={row} source="reported" weekStart="2026-10-05" onBack={onBack} onExplain={onExplain} />,
+    );
+    return { ...utils, onExplain, onBack };
+  }
 
-    expect(screen.getByRole("heading", { level: 2, name: "Quadriceps" })).toBeInTheDocument();
-    expect(screen.getByText("From 2 sessions this week.")).toBeInTheDocument();
+  it("shows the level pill, the total with confidence and source, the delta, the load types and what built it", async () => {
+    const user = userEvent.setup();
+    const { onExplain, onBack, container } = renderDetail();
+
+    expect(screen.getByRole("region", { name: "Quadriceps" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Quadriceps" })).toBeInTheDocument();
+    expect(screen.getByText("Detailed · Mon 5 Oct – Sun 11 Oct 2026")).toBeInTheDocument();
+    const pill = screen.getByText("Very high");
+    expect(pill).toHaveAttribute("data-level", "very_high");
+    expect(screen.getByText("relative to your other regions this week")).toBeInTheDocument();
+
     expect(screen.getByText("Estimated region total")).toBeInTheDocument();
     expect(screen.getByTestId("load-stat-value")).toHaveTextContent("412 AU");
     expect(screen.getByText("Medium confidence")).toBeInTheDocument();
+    expect(screen.getByText("Reported by you")).toBeInTheDocument();
+    expect(screen.getByText("From 2 sessions this week.")).toBeInTheDocument();
+    expect(screen.getByTestId("region-delta")).toHaveTextContent("+35% vs last week");
+    // The standalone line starts with a capital when it is a sentence.
+    expect(screen.getByTestId("region-delta").textContent?.charAt(0)).not.toMatch(/[a-z]/);
 
-    expect(screen.getByText("Muscular")).toBeInTheDocument();
-    expect(screen.getByText("236 AU · 57%")).toBeInTheDocument();
-    expect(screen.getByText("Deceleration")).toBeInTheDocument();
-    expect(screen.getByText("146 AU · 35%")).toBeInTheDocument();
+    const types = screen.getByRole("region", { name: TYPE_OF_LOAD_HEADING });
+    expect(within(types).getByText("Muscular")).toBeInTheDocument();
+    expect(within(types).getByText("236 AU · 57%")).toBeInTheDocument();
+    expect(within(types).getByText("Deceleration")).toBeInTheDocument();
+    expect(within(types).getByText("146 AU · 35%")).toBeInTheDocument();
 
-    expect(screen.getByText("Side-to-side groundstroke drill")).toBeInTheDocument();
-    expect(screen.getByText("190 AU · 46%")).toBeInTheDocument();
-    expect(screen.getByText("Back squat")).toBeInTheDocument();
-    expect(screen.getByText("132 AU · 32%")).toBeInTheDocument();
+    const built = screen.getByRole("region", { name: WHAT_BUILT_IT_HEADING });
+    const contributors = within(built).getByRole("list", { name: "Contributing activities" });
+    expect(within(contributors).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(built).getByText("Side-to-side groundstroke drill")).toBeInTheDocument();
+    expect(within(built).getByText("190 AU · 46%")).toBeInTheDocument();
+    expect(within(built).getByText("Back squat")).toBeInTheDocument();
+    expect(within(built).getByText("132 AU · 32%")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: EXPLAIN_BUTTON_LABEL }));
     expect(onExplain).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: BACK_TO_REGIONS_LABEL }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    // No tip or advice text anywhere (docs/DESIGN.md section 1.5).
+    expect(container.textContent).not.toMatch(/worth planning|you should|try to|consider/i);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("handles a region with nothing this week", () => {
+    const row = rankRegions(WEEKLY_LOAD_FIXTURE.regions).find((r) => r.id === "chest")!;
+    render(
+      <RegionDetail region={row.region} row={row} source={null} weekStart="2026-10-05" onBack={vi.fn()} onExplain={vi.fn()} />,
+    );
+    expect(screen.getByText("Rest")).toHaveAttribute("data-level", "rest");
+    expect(screen.getByTestId("load-stat-value")).toHaveTextContent("0 AU");
+    expect(screen.getByText("Confidence not available")).toBeInTheDocument();
+    expect(screen.getByText(NO_CONTRIBUTORS_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByTestId("region-delta")).not.toBeInTheDocument();
   });
 });
 

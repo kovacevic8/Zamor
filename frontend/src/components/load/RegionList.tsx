@@ -1,14 +1,23 @@
 import { cn } from "@/lib/cn";
-import { formatAu, formatSessionCount } from "@/lib/load/format";
-import { MAPPED_REGION_IDS, WHOLE_BODY_ID, regionName } from "@/lib/load/regions";
+import { formatDeltaVsLastWeek } from "@/lib/load/format";
+import { rankRegions, type RegionValue } from "@/lib/load/regionValues";
+import { WHOLE_BODY_ID } from "@/lib/load/regions";
 import type { RegionSummary } from "@/lib/api/types";
-import { ConfidenceOrUnknown } from "./LoadStat";
+import { CompactLoadValue } from "./LoadStat";
 
 type RegionListProps = {
   regions: RegionSummary[];
   selectedRegion: string | null;
   onSelect: (regionId: string) => void;
+  /** The previous week's regions, for the "vs last week" deltas; null when unavailable. */
+  previousRegions?: RegionSummary[] | null;
+  /** Show one load type instead of the totals. */
+  loadType?: string | null;
+  /** The week's start, for the placeholders of regions the engine produced nothing for. */
+  weekStart?: string | null;
 };
+
+export const NO_PREVIOUS_ESTIMATE = "no estimate last week";
 
 /** Regions with an estimate this week, largest first; the whole-body stat is shown elsewhere. */
 export function sortedRegions(regions: RegionSummary[]): RegionSummary[] {
@@ -17,48 +26,66 @@ export function sortedRegions(regions: RegionSummary[]): RegionSummary[] {
     .sort((a, b) => b.total - a.total || a.region_id.localeCompare(b.region_id));
 }
 
-export function RegionList({ regions, selectedRegion, onSelect }: RegionListProps) {
-  const listed = sortedRegions(regions);
-  const listedIds = new Set(listed.map((region) => region.region_id));
-  const without = MAPPED_REGION_IDS.filter((id) => !listedIds.has(id)).map((id) => regionName(id));
+/** The delta line of one row: a neutral "+40% vs last week", or why there is none. */
+export function describeRowDelta(row: RegionValue): string | null {
+  const text = formatDeltaVsLastWeek(row.deltaPct);
+  if (text) return text;
+  if (row.hadPrevious && row.value > 0) return NO_PREVIOUS_ESTIMATE;
+  return null;
+}
+
+/**
+ * "All 16 regions" (docs/DESIGN.md section 5): every mapped region, largest first, each row a
+ * 56px button with the name, a bar relative to the largest region, the compact estimate with
+ * confidence dots and the change vs last week in the neutral text colour.
+ */
+export function RegionList({
+  regions,
+  selectedRegion,
+  onSelect,
+  previousRegions = null,
+  loadType = null,
+  weekStart = null,
+}: RegionListProps) {
+  const ranked = rankRegions(regions, { previous: previousRegions, loadType, start: weekStart });
+  const max = Math.max(0, ...ranked.map((row) => row.value));
+  const anyValue = max > 0;
 
   return (
     <div className="flex flex-col gap-2">
-      {listed.length === 0 ? (
+      {!anyValue ? (
         <p className="text-sm text-muted">No matched activities this week, so no region estimates yet.</p>
-      ) : (
-        <ol className="flex flex-col gap-1" aria-label="Regions by estimated exposure">
-          {listed.map((region) => {
-            const selected = region.region_id === selectedRegion;
-            const name = regionName(region.region_id, region.name);
-            return (
-              <li key={region.region_id}>
-                <button
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => onSelect(region.region_id)}
-                  className={cn(
-                    "flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left",
-                    selected ? "border-primary bg-primary-soft" : "border-border bg-surface hover:bg-surface-muted",
-                  )}
-                >
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm font-medium">{name}</span>
-                    <span className="text-xs text-muted">{formatSessionCount(region.sessions)}</span>
-                  </span>
-                  <span className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-sm font-semibold tabular-nums">{formatAu(region.total)}</span>
-                    <ConfidenceOrUnknown value={region.confidence} />
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      {without.length > 0 ? (
-        <p className="text-xs text-muted">No estimated exposure this week: {without.join(", ")}.</p>
       ) : null}
+      <ol className="flex flex-col gap-1" aria-label="Regions by estimated exposure">
+        {ranked.map((row) => {
+          const selected = row.id === selectedRegion;
+          const width = max > 0 ? Math.round((row.value / max) * 100) : 0;
+          const delta = describeRowDelta(row);
+          return (
+            <li key={row.id}>
+              <button
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onSelect(row.id)}
+                data-region-row={row.id}
+                className={cn(
+                  "flex min-h-14 w-full items-center justify-between gap-3 rounded-card px-3 py-2 text-left",
+                  selected ? "bg-primary-soft" : "bg-surface shadow-card hover:bg-surface-muted",
+                )}
+              >
+                <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <span className="truncate text-sm font-semibold">{row.name}</span>
+                  <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted" aria-hidden="true">
+                    <span className="block h-full rounded-full bg-primary" style={{ width: `${String(width)}%` }} />
+                  </span>
+                  {delta ? <span className="text-xs text-muted">{delta}</span> : null}
+                </span>
+                <CompactLoadValue value={row.value} confidence={row.region.confidence} className="shrink-0" />
+              </button>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

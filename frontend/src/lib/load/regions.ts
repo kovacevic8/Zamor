@@ -28,6 +28,32 @@ export const BODY_REGION_NAMES = {
 
 export type BodyRegionId = keyof typeof BODY_REGION_NAMES;
 
+/** Short names for tight grids (the heatmap's sticky column); the full name stays in a title. */
+export const BODY_REGION_SHORT_NAMES: Record<BodyRegionId, string> = {
+  shoulder: "Shoulder",
+  elbow: "Elbow",
+  forearm_wrist: "Forearm",
+  upper_back: "Upper back",
+  chest: "Chest",
+  trunk_obliques: "Trunk",
+  lumbar: "Lower back",
+  hip_glutes: "Glutes",
+  hip_adductors: "Adductors",
+  hip_flexors: "Hip flexors",
+  quadriceps: "Quads",
+  hamstrings: "Hamstrings",
+  knee: "Knee",
+  calves: "Calves",
+  achilles: "Achilles",
+  ankle_foot: "Ankle",
+  whole_body: "Whole body",
+};
+
+/** Short name for a region id; unknown ids fall back to the full (humanized) name. */
+export function regionShortName(id: string): string {
+  return isBodyRegionId(id) ? BODY_REGION_SHORT_NAMES[id] : regionName(id);
+}
+
 /** The 16 regions drawn on the body map; `whole_body` is a separate stat, never a shape. */
 export const MAPPED_REGION_IDS = (Object.keys(BODY_REGION_NAMES) as BodyRegionId[]).filter(
   (id) => id !== WHOLE_BODY_ID,

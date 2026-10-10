@@ -188,6 +188,17 @@ class Contributor(BaseModel):
     sessions: int = Field(ge=1, description="Distinct sessions in which this activity appeared.")
 
 
+class RegionDay(BaseModel):
+    """One day of a region's weekly exposure (docs/LOAD_MODEL.md section 6.12)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date: dt.date
+    total: float = Field(
+        ge=0.0, description="Sum of the region's exposures from that day's sessions (AU)."
+    )
+
+
 class RegionSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -200,6 +211,23 @@ class RegionSummary(BaseModel):
         description="All contributors, sorted by value desc then canonical_id; the UI truncates."
     )
     sessions: int = Field(ge=1)
+    by_day: list[RegionDay] = Field(
+        description=(
+            "The region's total per day of the week (engine 0.2.3): exactly 7 entries, in the "
+            "same order and with the same dates as `WeeklySummary.days`; 0.0 on days without "
+            "exposure. The entries sum to `total`."
+        )
+    )
+
+    @model_validator(mode="after")
+    def _by_day_covers_the_week(self) -> "RegionSummary":
+        if len(self.by_day) != 7:
+            raise ValueError(f"by_day must have exactly 7 entries, got {len(self.by_day)}")
+        first = self.by_day[0].date
+        for offset, day in enumerate(self.by_day):
+            if day.date != first + dt.timedelta(days=offset):
+                raise ValueError("by_day dates must be seven consecutive days in order")
+        return self
 
 
 class UnmappedActivityRef(BaseModel):
@@ -330,6 +358,32 @@ class RecomputeResponse(BaseModel):
     engine_version: str
 
 
+class KBMovementPattern(BaseModel):
+    """A movement pattern of a knowledge-base activity, with its display name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+
+
+class KBRegionWeight(BaseModel):
+    """A body region a knowledge-base activity loads, with its strongest relative weight."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    region_id: str
+    name: str
+    weight: float = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Maximum of the entry's per-load-type weights for this region, rounded to 2 "
+            "decimals. Relative demand in [0, 1], not a force."
+        ),
+    )
+
+
 class KBActivityOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -338,6 +392,12 @@ class KBActivityOut(BaseModel):
     sport: Sport
     kind: ActivityKind
     base_unit: str
+    movement_patterns: list[KBMovementPattern] = Field(
+        description="The entry's movement patterns, in knowledge-base order."
+    )
+    regions: list[KBRegionWeight] = Field(
+        description="Every region the entry loads (incl. whole_body), by weight desc then id."
+    )
 
 
 class KBActivitiesResponse(BaseModel):

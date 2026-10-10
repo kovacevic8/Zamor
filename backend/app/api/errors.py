@@ -53,6 +53,7 @@ PARSER_UNAVAILABLE = "parser_unavailable"
 PARSE_RUN_NOT_FOUND = "parse_run_not_found"
 INVALID_ACTIVITY = "invalid_activity"
 WRONG_PASSWORD = "wrong_password"
+AGE_CONFIRMATION_REQUIRED = "age_confirmation_required"
 
 
 def not_authenticated() -> ApiError:
@@ -68,6 +69,15 @@ def rate_limited(retry_after_seconds: int) -> ApiError:
         429,
         RATE_LIMITED,
         "Too many login attempts. Please try again in a few minutes.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def waitlist_rate_limited(retry_after_seconds: int) -> ApiError:
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many requests. Please try again later.",
         headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
     )
 
@@ -108,6 +118,14 @@ def invalid_activity(message: str) -> ApiError:
 
 def wrong_password() -> ApiError:
     return ApiError(400, WRONG_PASSWORD, "Current password is incorrect.")
+
+
+def age_confirmation_required() -> ApiError:
+    """The waitlist's "I'm 13 or older" box was not ticked. A self-declaration gate, not
+    verification (docs/SAFETY_AND_LANGUAGE.md "Minors")."""
+    return ApiError(
+        422, AGE_CONFIRMATION_REQUIRED, "You need to be 13 or older to join the waitlist."
+    )
 
 
 def error_responses(*status_codes: int) -> dict[int | str, dict[str, object]]:

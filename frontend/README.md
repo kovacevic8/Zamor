@@ -6,7 +6,7 @@
 cd frontend
 npm install                     # once (also done by `make setup` at the repo root)
 npx playwright install chromium # once, for the e2e tests
-npm run dev                     # http://localhost:3000 (the app opens on /today)
+npm run dev                     # http://localhost:3000 (signed in, the app opens on /today)
 ```
 
 The app needs the backend on `http://localhost:8000`. For local development without Postgres
@@ -35,19 +35,25 @@ End-to-end tests: `npm run test:e2e` (or `make e2e`) starts **both** servers its
 (`playwright.config.ts` `webServer`): the backend exactly as above, after `rm -f e2e.db` so
 every run begins with an empty database, and `npm run dev`. If a server is already listening on
 its port it is reused (`reuseExistingServer`, off in CI), so you can keep your own dev servers
-running. Specs: `e2e/smoke.spec.ts` (shell, nav, 44px targets, Week/Body default week),
+running. Specs: `e2e/smoke.spec.ts` (shell, floating nav with the + button, 44px targets, Trends/Body
+default week, the Simple / Detailed memory, the `/week` -> `/trends` redirect),
 `e2e/auth.spec.ts` (gating, wrong password, log out), `e2e/log-flow.spec.ts` (AC1.10: log ->
 review -> correct -> save -> history -> correct again -> corrections list; clarification
 re-parse), `e2e/parse-errors.spec.ts` (`POST /sessions/parse` mocked with `page.route`: 503
 `parser_unavailable` and a `failure` body; the text stays, the raw model output never renders),
 `e2e/load-flow.spec.ts` (AC2.4/2.6: log -> set session RPE -> the detail's "Estimated session
 load" with confidence and source -> "How was this calculated?" -> session-level RPE correction
--> Week total and sessions list -> Body unmapped list -> "Help us understand this drill" ->
-region numbers, breakdown, explanation; axe on Week and Body) and `e2e/body-a11y.spec.ts`
-(AC2.5: 17 labelled values, accessible names with "AU", keyboard activation, axe). Every
-Phase 1 screen is checked for horizontal overflow at 375px and for banned wording (AC1.11 /
-safety: no "AU", "load", "risk", "injur"); the Phase 2 screens and the session detail use
-`checkLoadScreen` (fits 375px, no risk/injury/danger/diagnosis wording). The Playwright
+-> Trends total (Simple) and day strip, averages, sessions list (Detailed) -> Body unmapped list
+-> "Help us understand this drill" -> region numbers, stat cards, the region detail at
+`/body?region=`, explanation -> Today's stat cards; axe on Trends, Body and Today) and
+`e2e/body-a11y.spec.ts` (AC2.5: 17 labelled values, accessible names with "AU", the level
+legend, keyboard activation opening the region detail, the Detailed list, axe on Body, Trends
+and Today). History and the auth screens are checked for horizontal overflow at 375px and for
+banned wording (AC1.11 / safety: no "AU", "load", "risk", "injur"); the load screens (Today,
+Decode session, Trends, Body, session detail) use `checkLoadScreen` (fits 375px, no
+risk/injury/danger/diagnosis wording). Today shows the week's estimates and the Decode screen's
+primary button is "Add to my body load" from the Zamor design on (`docs/DESIGN.md`), which is
+why those two screens moved from `checkScreen` to `checkLoadScreen`. The Playwright
 project pins `locale: "en-GB"` because the UI formats for the device locale. The backend is
 started with `LOGIN_RATE_LIMIT_ATTEMPTS=1000` (parallel specs share
 one login bucket) and `TRUSTED_PROXY_IPS=127.0.0.1,::1` (a local convenience only: Next.js passes
@@ -60,11 +66,28 @@ Backend connection: the browser only ever calls this origin. `next.config.ts` re
 auth cookie set by FastAPI is first-party. `API_URL` is read on the Next.js server only; it is
 never exposed to the client.
 
-Auth gating: `src/proxy.ts` (Next 16 request proxy) redirects `/today`, `/week`, `/body`, `/history`,
-`/sessions/*` to `/login?next=<path>` when the `athleteos_access` cookie is absent, and
-`/login` / `/signup` to `/today` when it is present. This is a presence check only; the backend
-validates the token, and any 401 from the API clears the cookie (`POST /auth/logout`) and
-redirects to `/login`.
+Auth gating: `src/proxy.ts` (Next 16 request proxy) redirects `/today`, `/body`, `/trends`,
+`/week`, `/history`, `/sessions/*` to `/login?next=<path>` when the `athleteos_access` cookie is
+absent, and `/login` / `/signup` **and the landing root `/`** to `/today` when it is present
+(without the cookie `/` passes through untouched: it is the public landing page). This is a
+presence check only; the backend validates the token, and any 401 from the API clears the
+cookie (`POST /auth/logout`) and redirects to `/login`.
+
+Brand: the UI, metadata, manifest and icons say **Zamor** (`src/lib/brand.ts`, `docs/DESIGN.md`);
+the package, cookie name and API paths keep `athleteos`. Design tokens live in
+`src/app/globals.css` (`--load-rest` .. `--load-very-high` are the ordinal load scale, `--accent`
+the lime; dark theme keeps the same roles), with `rounded-card` / `rounded-button` /
+`rounded-chip` / `shadow-card` utilities from the `@theme` block.
+
+Landing page (`/`, `src/app/page.tsx`, `src/components/landing/`, `src/lib/demo/` for the
+deterministic "Example week" dataset with `by_day` per region, `src/lib/waitlist/` for the
+early-access form): the example deltas go through the app's `formatDeltaVsLastWeek` (nearest 5%,
+so the shoulder's +38% reads "+40% vs last week"); the form posts the generated `WaitlistRequest`
+with `source` "landing", or "instagram" when the page was opened with `?src=instagram`
+(case-insensitive, anything else falls back to "landing"; `waitlistSourceFromSearch`); the small
+print says what is stored and that it is deleted once the beta opens, and adds "To be removed
+sooner, email <address>." only when `PRIVACY_CONTACT_EMAIL` in `src/components/landing/copy.ts`
+is set (null until launch).
 
 API types: `npm run gen:api` (backend must be up) regenerates `src/lib/api/schema.d.ts` from
 the OpenAPI schema. The file **is committed** so `tsc` works without a running backend;
@@ -72,7 +95,7 @@ regenerate it whenever the backend schemas change. See `src/lib/api/README.md`.
 
 PWA icons: `public/icons/icon-{192,512}.png` (manifest) and `src/app/apple-icon.png` (Apple
 touch icon, file convention) are generated by `npm run make:icons` (`scripts/make-icons.mjs`, a
-dependency-free PNG writer). `src/app/icon.svg` is the favicon and `src/app/manifest.ts` the web
+dependency-free PNG writer that draws the lime "Z" of `icon.svg` on the brand blue). `src/app/icon.svg` is the favicon and `src/app/manifest.ts` the web
 manifest. Do not set `metadata.icons` in `layout.tsx`: a config value makes Next ignore the
 file-based icons.
 
@@ -108,42 +131,85 @@ Keep this README (merge, don't overwrite). Then add dev deps: `vitest`, `@vitejs
 ## Structure
 ```
 src/app/(auth)/login, signup      src/app/(app)/today        src/app/(app)/sessions/[id]
-src/app/(app)/week, body          src/app/(app)/history      src/components/
-src/lib/api/ (typed client + schema.d.ts)                    src/lib/load/ (Phase 2 DTOs, fixtures, hooks)
-src/proxy.ts (auth gating)
+src/app/(app)/body, trends        src/app/(app)/history      src/components/
+src/app/(app)/week (redirect)     src/app/page.tsx (landing) src/lib/load/ (Phase 2 DTOs, fixtures, hooks)
+src/lib/api/ (typed client + schema.d.ts)                    src/proxy.ts (auth gating)
 ```
-Route groups do not affect URLs: `/login`, `/signup`, `/today`, `/week`, `/body`, `/history`,
-`/sessions/:id`. `(app)/layout.tsx` is the signed-in shell (header with the athlete's name and
-"Log out", 16px gutters, safe-area padding, bottom navigation Today / Week / Body / History)
-wrapped in `AthleteProvider` (`GET /auth/me` once); `(auth)/layout.tsx` is the minimal shell
-without navigation. `/` redirects to `/today`.
+Route groups do not affect URLs: `/login`, `/signup`, `/today`, `/body` (and `/body?region=<id>`
+for the region detail), `/trends`, `/history`, `/sessions/:id`. `/week` is a server redirect to
+`/trends` that keeps a valid `?start=` (`src/lib/load/weekRedirect.ts`). `(app)/layout.tsx` is
+the signed-in shell (header with the **Zamor** wordmark, the athlete's name and "Log out", 16px
+gutters, safe-area padding, the floating pill bottom navigation Today / Body / **+** / Trends /
+History; the + is a 56px primary circle labelled "Log a session" that links to `/today#log` and
+focuses the composer) wrapped in `AthleteProvider` (`GET /auth/me` once); `(auth)/layout.tsx` is
+the minimal shell without navigation. `/` is the public landing page; with the auth cookie the
+proxy sends it to `/today`.
 
 - `src/components/ui/` — shared primitives: `Button`, `Input`, `TextArea`, `Select`, `Label`,
-  `FieldError`, `Chip`, `ConfidenceBadge`, `SourceBadge`, `Card`, `Spinner`, `ErrorMessage`,
-  `EmptyState`.
+  `FieldError`, `Chip`, `ConfidenceBadge`, `ConfidenceDots` (the compact one-to-three-dot
+  indicator with the level word for assistive tech), `SourceBadge`, `Card`, `Spinner`,
+  `ErrorMessage`, `EmptyState`, `PageTitle` (heavy italic display heading with an optional
+  eyebrow and right-aligned aside), `SegmentedControl` (a generic `role="tablist"` track with a
+  sliding thumb, 44px, arrow keys) and `ViewToggle` on top of it (Simple / Detailed; the mode
+  itself comes from `useViewMode(screen)` in `src/lib/load/`, remembered in `localStorage` under
+  `zamor.view.<screen>` inside try/catch).
 - `src/components/auth/` — `SignupForm`, `LoginForm` (validation + `onSubmit(values)` +
   `submitError`), `LoginScreen`/`SignupScreen` (own the request and the `?next=` redirect).
   `validateSignup` pre-checks the age against the device date: under 13 -> the `signup_under_13`
   copy is shown and nothing is sent (the server's check stays authoritative).
-- `src/components/layout/` — `AppHeader`, `BottomNav`, `AthleteProvider`.
-- `src/components/today/` — `TodayScreen` (compose <-> review on one route), `LogComposer`
-  (textarea, date, Parse), `MicButton` + `useSpeechRecognition` (Web Speech API), `RecentSessions`.
-- `src/components/session/` — `SessionReview` (the draft editor), `SessionFields` (`fields="all"`
-  on review, `"patchable"` on the detail edit), `ActivityCard`, `ActivityFields` (shared by
-  review and detail edit), `ActivitySummary`, `ClarificationCard`, `CorrectionsList`
-  (activity-level and session-level rows), `SessionDetailScreen`, `SessionLoadCard` (Phase 2),
-  `SessionListItem`.
+- `src/components/layout/` — `AppHeader`, `BottomNav` (`navHref` keeps `?start=` between Trends
+  and Body), `AthleteProvider`.
+- `src/components/today/` — `TodayScreen` ("Your body this week" + compose <-> Decode session on
+  one route; focuses the composer when opened at `#log`), `BodyThisWeek` (the week's
+  `OverallLoadCard`, body map, `RegionStatCards`, and in Detailed the `RegionList`; fetches the
+  current and the previous week), `LogComposer` (textarea, date, Parse), `MicButton` +
+  `useSpeechRecognition` (Web Speech API), `RecentSessions`.
+- `src/components/session/` — `SessionReview` ("Decode session": the text in a bubble, one card
+  per activity with its quantities, `KbChips` from one `useKbActivities()` for the screen
+  (movement chips in grey; body-part chips in two tiers by the entry's weight, **primary** from
+  0.7 and **secondary** below, `src/lib/load/kb.ts`, never the load-level words, whole body left
+  out, with the note "Body parts come from the knowledge-base entry; the load estimate is
+  computed after you save."; an unmatched activity reads "Not recognised yet" with the
+  `ActivityPicker`, whose pick sets `canonical_id`; one reserved row while the list loads),
+  assumptions as "Tap to change" buttons that open the fields and focus the field they are
+  about, fields folded for confident matched activities and open for anything the parser
+  flagged, primary button "Add to my body load"), `SessionFields`
+  (`fields="all"` on review, `"patchable"` on the detail edit), `ActivityCard` (eyebrow
+  "Activity N" as the accessible name, title + `summary`, lime assumptions banner),
+  `ActivityFields` (shared by review and detail edit), `ActivitySummary`, `ClarificationCard`,
+  `CorrectionsList` (activity-level and session-level rows), `SessionDetailScreen`,
+  `SessionLoadCard` (Phase 2), `SessionListItem`.
 - `src/components/history/` — `HistoryScreen`.
-- `src/components/load/` (Phase 2) — `WeekScreen`, `BodyScreen`, `WeekSelector`, `WeekStrip`,
-  `WeekSummary`, `CompletenessIndicator`, `LoadStat`, `BodyMap`, `RegionList`, `RegionBreakdown`,
-  `ExplainPanel`, `UnmappedList`, `ActivityPicker`, `StaleNotice`, `Sheet` (accessible bottom
-  sheet shared by the panel and the picker).
-- `src/lib/load/` (Phase 2) — `hooks.ts` (`useWeeklyLoad(start)`, `useSessionLoad(id)`,
+- `src/components/load/` (Phase 2, Zamor restyle) — `TrendsScreen`, `BodyScreen` (list view and
+  the region detail at `?region=`), `WeekSelector`, `WeekStrip`, `WeekSummary` (`showTotal`),
+  `WeekSessionsList`, `CompletenessIndicator`, `LoadStat` (+ `CompactLoadValue` for rows and
+  cards), `OverallLoadCard` (lime change pill, weekly total, completeness), `BodyMap` (coloured
+  by level), `LevelPill` / `LevelLegend`, `LoadTypeFilter`, `RegionList` (all 16 regions, bars,
+  deltas), `RegionStatCards` (Most loaded / Next highest / Least loaded, each with its own level
+  word), `RegionDetail` (level pill, total, delta, `RegionHistoryCard` "Last 28 days", "Type of
+  load", "What built it" with a primary-opacity ramp), `Heatmap` (regions x days or weeks, cell
+  level relative to the largest cell, every cell printed and named "<region>, <column>,
+  estimated N AU", sticky region column in a horizontal scroller), `BiggestChanges`,
+  `ExplainPanel`, `UnmappedList`,
+  `ActivityPicker`, `StaleNotice`, `Sheet` (accessible bottom sheet shared by the panel and the
+  picker).
+- `src/lib/load/` (Phase 2) — `levels.ts` (Low / Moderate / High / Very high relative to the
+  largest region in the period, docs/DESIGN.md 1.4, with the `--load-*` tokens),
+  `regionValues.ts` (`rankRegions` = the 16 regions with value, level and delta vs last week
+  under an optional load-type filter; `pickHighlights`, `biggestChanges`), `useViewMode.ts`,
+  `weekLabel.ts` (`weekAsideLabel`, `regionHref`), `weekRedirect.ts`, `kb.ts` (`weightTier`
+  primary / secondary for knowledge-base region weights, chip classes, the chips note),
+  `hooks.ts` (`useWeeklyLoad(start)`, `usePreviousWeek(start)`, `useRegionHistory(start, {
+  current, previous })` = the four weekly summaries ending with the shown week, fetching only
+  the two older ones and only while `start` is non-null, with `failed` and `retry()`,
+  `useSessionLoad(id)`,
   `useKbActivities()`, `useRecompute()` on the typed endpoints `getWeeklyLoad`,
   `getSessionLoad`, `listKbActivities`, `recomputeLoad`; all return `{ data, loading, error,
   reload }` and a 401 redirects to /login; `BodyScreen` saves a picker choice with
   `patchActivity(id, position, { canonical_id })`), `format.ts` (`formatAu`, `formatFactor`,
-  `describeChange`, `describeUnmappedReason(reason_code, reason?)`, ...), `explain.ts` (builds "How was this
+  `describeChange`, `formatDeltaVsLastWeek` / `describeOverallChange` / `formatSignedPct`
+  (nearest 5%, "about the same" under 5%, typographic minus, neutral colour),
+  `describeUnmappedReason(reason_code, reason?)`, ...), `explain.ts` (builds "How was this
   calculated?" content: week stat with the week's sessions, region, session with the engine's
   formula), `week.ts` (Monday-of-week, `?start=` handling, day labels), `useWeekStart.ts`,
   `regions.ts` (the 17 body-region ids and load types). The DTOs are the generated schema
@@ -163,8 +229,10 @@ without navigation. `/` redirects to `/today`.
   dates, durations, activity counts.
 - `e2e/` — Playwright tests (all need the backend; the config starts it).
 
-## Screen specs (Phase 1)
-**Today** — h1 "What did you do today?", large textarea (label hidden, 16px text, 5 rows), mic
+## Screen specs (Phase 1, restyled by the Zamor design)
+**Today** — h1 "Your body this week" with the date as an eyebrow, the Simple / Detailed toggle,
+`BodyThisWeek` (see the Phase 2 specs below), then the h2 "What did you do today?" section
+(`id="log"`), large textarea (label hidden, 16px text, 5 rows), mic
 button (Web Speech API when available; hidden otherwise; interim results appended live) with a
 one-line privacy hint whenever the mic is shown (the browser may send audio to its speech
 provider; only the text in the box reaches AthleteOS, and only on Parse), date (defaults to
@@ -174,19 +242,27 @@ returns with the text intact. `parser_unavailable` shows the server's message; a
 parse shows "we couldn't structure that" and keeps the text. Only `parser_unavailable` and
 `validation_error` messages are shown verbatim; every other error (including runtime errors)
 becomes the generic retry copy.
-**Session Review** — clarification question (if any) as tappable options at the top: tapping one
+**Decode session** (the review) — h1 "Decode session", the athlete's text in a primary speech
+bubble, a decorative "Activity -> Movements -> Body parts -> Load" breadcrumb (`aria-hidden`),
+then the clarification question (if any) as tappable options: tapping one
 appends `Clarification - <question> <answer>` to the text and re-parses (the new draft replaces
 the old; the choice stays selected meanwhile); "Skip for now" hides it; the draft is saveable
 without answering. Session header fields (sport, date, total duration, session RPE, surface,
-notes). One card per activity: name_raw, mapped activity ("Matched to Tennis side to side drill"
-with "Not this? Remove match", or "Not recognized"), type, duration, RPE, intensity chips
-("Very easy / Easy / Moderate / Hard / All out"), a "More" disclosure for sets, reps, weight,
-count, side; confidence badge (High ≥ 0.8, Medium ≥ 0.5, Low) + source badge; assumptions as a
-small list; "Remove activity" (never below one; cards are keyed by a client-side id so the
-remaining cards keep their own state); overall confidence + source badge ("Reported by you") at
-the top. A clarification answer that would push the text past 4000 characters is not appended:
-a short message says so and the draft stays saveable. "Save session" posts `SessionCreateRequest`
-(edited draft + the exact text that was parsed + `parse_run_id`) and opens the session.
+notes). One card per activity: "Activity N" eyebrow, the name as the title with the quantities
+on the right ("120 min · RPE 8 · 80 serves", "4 × 5 · 100 kg", `summarizeActivityForm`),
+confidence badge (High ≥ 0.8, Medium ≥ 0.5, Low) + source badge, the assumptions in a lime
+banner as "Tap to change" buttons (`fieldForAssumption` picks the field from the wording), and
+an "Edit details" disclosure with every field: name_raw, mapped activity ("Matched to Tennis
+side to side drill" with "Not this? Remove match", or "Not recognized"), type, duration, RPE,
+intensity chips ("Very easy / Easy / Moderate / Hard / All out"), a "More" disclosure for sets,
+reps, weight, count, side. The disclosure starts open when the parser flagged anything (an
+assumption, confidence < 0.8, no match) and folded otherwise; a validation error opens it.
+"Remove activity" (never below one; cards are keyed by a client-side id so the remaining cards
+keep their own state); overall confidence + source badge ("Reported by you") at the top. A
+clarification answer that would push the text past 4000 characters is not appended: a short
+message says so and the draft stays saveable. "Add to my body load" posts
+`SessionCreateRequest` (edited draft + the exact text that was parsed + `parse_run_id`) and
+opens the session. Movement and body-part chips from the knowledge base arrive in step 2.
 **History** — reverse-chronological list with date, sport, duration ("45 min" / "duration not
 set"), activity count; "Show more" pages by offset until `total`. Empty state links to /today.
 **Session detail** — read-only header, the **Estimated load** card (Phase 2, below), the
@@ -202,14 +278,21 @@ the changed fields (explicit null when cleared), then re-fetches; "Corrections" 
 the API name is in `data-field`), before -> after, time; "Delete session" asks for
 confirmation, then `DELETE` and back to History. 404 -> not-found state with a link to History.
 
-No load numbers, units ("AU") or load/risk wording anywhere in the Phase 1 screens (Today,
-Review, History, auth; AC1.11); the e2e suite asserts this on each of them. The session detail
-shows the session's estimated load from Phase 2 on and is checked with the Phase 2 wording
-rules instead. The button that pages History is "Show more" for that reason.
+No load numbers, units ("AU") or load/risk wording in History or the auth screens (AC1.11);
+the e2e suite asserts this on each of them. Today, Decode session and the session detail show
+estimates from Phase 2 / the Zamor design on and are checked with the Phase 2 wording rules
+instead. The button that pages History is "Show more" for that reason.
 
-## Screen specs (Phase 2, load intelligence)
-Both screens keep the shown week in `?start=YYYY-MM-DD` (previous / next week links, "Back to
-this week"). Without the parameter the URL is replaced with Monday of the current week **in the
+## Screen specs (Phase 2, load intelligence; Zamor design, `docs/DESIGN.md` sections 3 to 6)
+Trends and Body keep the shown week in `?start=YYYY-MM-DD` (previous / next week links, "Back to
+this week"); the title row says "This week" or the shown range. Every screen has the Simple /
+Detailed toggle (`ViewToggle` + `useViewMode`). Levels (Low / Moderate / High / Very high) are
+relative to the athlete's other regions in the shown week (`src/lib/load/levels.ts`) and always
+come with the word or the number, never colour alone; the legend says so. Comparisons are "vs
+last week" only, in the neutral text colour ("+40% vs last week", "about the same as last
+week", "−5% vs last week"; nearest 5%), from a second `GET /load/weekly` for the previous week
+(`usePreviousWeek`; if it fails the deltas are simply left out). Region rows, shapes and stat
+cards open the region detail at `/body?start=<week>&region=<id>`. Without the parameter the URL is replaced with Monday of the current week **in the
 device timezone** (`src/lib/load/useWeekStart.ts`, client-side only, so the page needs the
 `Suspense` boundary that `useSearchParams` requires). Every load number is a `LoadStat`:
 "Estimated <label>", the value with its unit (AU), a confidence badge (or "Confidence not
@@ -219,27 +302,63 @@ what was not included, knowledge-base and engine versions. Comparisons are relat
 only ("About 40% above your previous week", nearest 5%, "about the same" under 5%); monotony is
 the one unitless value (a ratio) and is blank when the daily spread is zero.
 
-**Week** (`/week`) — `WeekStrip` (seven columns, bar height plus the number as text, "–" and
-"not logged" for empty days; tapping a day shows its detail or a "Log a session" link),
-`WeekSummary` (weekly total, "3 of 7 days logged" + progress bar, comparisons, monotony and
-strain, recent / 4-week rolling averages, by-sport list with AU and %), `StaleNotice` with
-"Recompute" when `stale_estimates > 0`.
+**Today, "Your body this week"** (`BodyThisWeek`, current week in the device timezone) —
+`OverallLoadCard` (the lime pill "Above last week · +10%" / "About the same as last week" /
+"Below last week · −10%" or "No previous week to compare with yet", the weekly total as a
+`LoadStat` with confidence, source and "How was this calculated?", the completeness
+indicator), the `BodyMap` coloured by level, `RegionStatCards` (**Most loaded**, **Next highest** = the
+second region, **Least loaded** = the lowest non-zero region or "Rest"; each a link to the region
+detail with "Estimated N AU", confidence dots and the region's own level word, so no card label
+stands in for a level). Detailed adds the full `RegionList`. The
+composer never waits for this data.
 
-**Body** (`/body`) — `BodyMap`: inline SVG, front and back silhouettes, 16 regions as rounded
+**Trends** (`/trends`, `/week` redirects here) — the Simple / Detailed toggle and a **Week / 4
+weeks** `SegmentedControl` ("Period"), `OverallLoadCard`, the `Heatmap` ("Estimated exposure by
+region": Week = the 16 regions sorted by weekly total x Mon–Sun from `RegionSummary.by_day`
+(engine 0.2.3); 4 weeks = the same regions x the four weeks ending with the shown one from
+`useRegionHistory`, a week that did not load shown as "–" / "not available" with a one-line
+notice and "Try again"; cell levels relative to the largest cell in the grid, legend Rest / Low /
+Mod / High / V. high + "Levels are relative to the largest cell in the grid."), `BiggestChanges`
+("Biggest changes vs last week": up to three regions by absolute change, neutral "+N%" / "−N%",
+each linking to the region detail), `StaleNotice` with "Recompute" when `stale_estimates > 0`.
+Detailed adds the former Week screen: `WeekStrip` (seven columns, bar height plus the number as
+text, "–" and "not logged" for empty days; tapping a day shows its detail or a "Log a session"
+link), `WeekSessionsList` (each session with its AU estimate, confidence dots and source badge,
+linking to the detail), `WeekSummary` without the total (comparisons, monotony and strain,
+recent / 4-week rolling averages, by-sport list with AU and %).
+
+**Body** (`/body`, title "Body load") — `LoadTypeFilter` (All + the nine load types as 44px
+chips; a chip shows `by_load_type[type]` on the map and in the list, with levels relative to
+the filtered maximum), `BodyMap`: inline SVG, front and back silhouettes, 16 regions as rounded
 shapes (symmetric regions are one id drawn twice), each a focusable `role="button"` with the
-value and confidence in its accessible name and the number drawn on the shape; fill opacity is a
-secondary cue with a legend (AC2.5). "Whole body (systemic)" is a `LoadStat` under the map,
-never a shape. `RegionBreakdown` for the selected region (by load type and contributors with
-bars **and** numbers and percentages, session count), `RegionList` (largest first, confidence
-badges, the regions with nothing listed as text), `UnmappedList` (AC2.6: each unmatched activity
-with the reason in plain words, "Open session", and "Help us understand this drill" which opens
-the searchable `ActivityPicker`, which lists the athlete's primary sport first and hands back the
-knowledge-base item; `BodyScreen` saves it through `PATCH /sessions/{id}/activities/{position}`
-with `{canonical_id}` and names the activity as it appeared in the picker).
+value, level word and confidence in its accessible name and the number drawn on the shape; the
+fill is the region's level with a legend (AC2.5). "Whole body (systemic)" is a `LoadStat` under
+the map, never a shape. Simple shows the `RegionStatCards`; Detailed shows "All 16 regions"
+(`RegionList`: every mapped region largest first, 56px rows, a bar relative to the largest,
+"Estimated N AU" with confidence dots, the delta vs last week or "no estimate last week").
+Below both: `UnmappedList` (AC2.6: each unmatched activity with the reason in plain words, "Open
+session", and "Help us understand this drill" which opens the searchable `ActivityPicker`, which
+lists the athlete's primary sport first and hands back the knowledge-base item; `BodyScreen`
+saves it through `PATCH /sessions/{id}/activities/{position}` with `{canonical_id}` and names
+the activity as it appeared in the picker) and the stale notice.
 
-Both screens are wired to `GET /api/v1/load/weekly?start=` through `useWeeklyLoad`; the
-bottom navigation keeps `?start=` when switching between Week and Body (`navHref` in
-`BottomNav`). The weekly "How was this calculated?" also lists the week's sessions
+**Region detail** (`/body?start=<week>&region=<id>`, a full screen in place of the list; the
+URL is the source of truth so deep links and the back button work) — "Back to all regions",
+"Detailed · <week range>", the region name as the h1, the `LevelPill` with "relative to your
+other regions this week", the total as a `LoadStat` (confidence, the week's source, "How was
+this calculated?" -> `ExplainPanel`), the delta vs last week, the **"Last 28 days"** card
+(`RegionHistoryCard`: one bar per day over the four weeks ending with the shown one from
+`RegionSummary.by_day`, the shown week in solid primary and earlier weeks lighter, a dashed line
+at the mean of the days shown, caption "daily estimate (AU)", every bar named "<day>, estimated
+N AU", the mean printed with the region's confidence; skeleton bars while a week loads, and if
+a week fails the bars that loaded plus "N of the 4 weeks couldn't be fetched." with "Try
+again"), the "Type of load" card (bars per load type with AU and %), the "What built it" card
+(stacked bar in a primary-opacity ramp, since a share is not a level, + legend of
+`top_contributors` with AU, % and session count). No AI tip.
+
+The screens are wired to `GET /api/v1/load/weekly?start=` through `useWeeklyLoad` (plus
+`usePreviousWeek` for the deltas); the bottom navigation keeps `?start=` when switching between
+Trends and Body (`navHref` in `BottomNav`). The weekly "How was this calculated?" also lists the week's sessions
 (`sessions[]`: date, sport, load, confidence, "older rule set", "N not matched") with a link to
 each `/sessions/{id}`. `StaleNotice` posts `/load/recompute` and reloads the week. The
 unmapped list switches its plain-words reason on `reason_code` (`no_match`, `unknown_id`,
@@ -265,12 +384,20 @@ failure with `vi.mocked(getWeeklyLoad).mockRejectedValueOnce(...)`. `src/lib/loa
 (formatting incl. explicit locales and `formatFactor`, week maths, explanation builders, hooks
 against the fixture endpoints), `src/test/loadFixtures.test.ts` (fixture consistency incl.
 contributor percentages summing to 100, `sessions[]` and sources), `src/components/load/*.test.tsx`
-(every component; `WeekScreen`/`BodyScreen` rendered on the mocked endpoints and checked
+(every component; `TrendsScreen`/`BodyScreen` rendered on the mocked endpoints and checked
 with axe-core via `vitest-axe`, `src/test/axe.ts`), `src/components/session/SessionDetailScreen.test.tsx`
 (load card, explanation, session-level edit -> one PATCH with only the changed fields, errors,
-401, axe), `src/components/layout/BottomNav.test.tsx` (`?start=` preservation) and
-`copy.test.tsx` (scans every Phase 2 source file, including `components/session` and
-`lib/session`, and the rendered Week, Body and session-detail screens for banned wording). E2E:
+401, axe), `src/components/layout/BottomNav.test.tsx` (five slots, `?start=` preservation,
+axe), `src/components/today/BodyThisWeek.test.tsx` and `TodayScreen.test.tsx` (title, toggle,
+`#log` focus), `src/components/ui/ViewToggle.test.tsx` / `ConfidenceDots.test.tsx`,
+`src/lib/load/levels.test.ts` / `regionValues.test.ts` / `useViewMode.test.tsx` /
+`weekLabel.test.ts` / `weekExtra.test.ts`, `src/components/load/RegionHistoryCard.test.tsx`
+(28 bars, skeletons, a failed week), `Heatmap.test.tsx`, `src/components/session/KbChips.test.tsx`
+(tiers, unmatched + picker, loading row), `src/components/ui/SegmentedControl.test.tsx`,
+`src/proxy.test.ts` (incl. `/trends` and the landing root) and
+`copy.test.tsx` (scans every Phase 2 source file, including `components/session`,
+`lib/session`, `components/today`, `components/ui` and `components/layout`, and the rendered
+Trends, Body (incl. a region detail), Today and session-detail screens for banned wording). E2E:
 see "End-to-end tests" above (`load-flow.spec.ts`, `body-a11y.spec.ts`).
 
 ## UX rules

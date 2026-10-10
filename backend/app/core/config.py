@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     login_rate_limit_attempts: int = 10
     login_rate_limit_window_seconds: int = 900
+    waitlist_rate_limit_attempts: int = 5
+    waitlist_rate_limit_window_seconds: int = 3600
+    """`POST /api/v1/waitlist` requests that pass body validation (not only failures) allowed
+    per email, plus per client IP when it is known, within the window (docs/API.md "Waitlist")."""
     trusted_proxy_ips: Annotated[list[str], NoDecode] = []
     """Peer addresses whose `X-Forwarded-For` header is believed. List a peer only if an
     appending reverse proxy fronts it; the Next.js rewrite alone passes the header through

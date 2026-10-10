@@ -113,6 +113,69 @@ export function describeChangeSentence(
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
+/** The typographic minus used for negative deltas ("−6% vs last week"). */
+export const MINUS = "\u2212";
+
+/** "vs last week" is the only comparison in Phase 2 (docs/DESIGN.md section 1.3). */
+export const VS_LAST_WEEK = "vs last week";
+export const ABOUT_THE_SAME_AS_LAST_WEEK = "about the same as last week";
+
+/**
+ * A change rounded the way the wording does: to the nearest 5, and 0 when it is under
+ * `SAME_THRESHOLD_PCT` either way. Null when there is nothing to compare against.
+ */
+export function roundedChangePct(pct: number | null | undefined): number | null {
+  if (isMissing(pct)) return null;
+  if (Math.abs(pct) < SAME_THRESHOLD_PCT) return 0;
+  const rounded = Math.round(Math.abs(pct) / 5) * 5;
+  return pct > 0 ? rounded : -rounded;
+}
+
+/** `38` -> `+40%`, `-6` -> `−5%`, `3` -> `0%`; null when missing. */
+export function formatSignedPct(pct: number | null | undefined, locale?: string): string | null {
+  const rounded = roundedChangePct(pct);
+  if (rounded === null) return null;
+  const magnitude = numberFormat(resolveLocale(locale), 0).format(Math.abs(rounded));
+  if (rounded === 0) return `${magnitude}%`;
+  return `${rounded > 0 ? "+" : MINUS}${magnitude}%`;
+}
+
+/**
+ * A region's or the week's delta as a short neutral line (docs/DESIGN.md section 1.3):
+ *   38  -> "+40% vs last week"
+ *   -6  -> "−5% vs last week"
+ *   3   -> "about the same as last week"
+ *   null -> null
+ */
+export function formatDeltaVsLastWeek(pct: number | null | undefined, locale?: string): string | null {
+  const rounded = roundedChangePct(pct);
+  if (rounded === null) return null;
+  if (rounded === 0) return ABOUT_THE_SAME_AS_LAST_WEEK;
+  return `${formatSignedPct(rounded, locale) ?? ""} ${VS_LAST_WEEK}`;
+}
+
+/**
+ * The overall-load pill on Today (docs/DESIGN.md section 4):
+ *   12 -> "Above last week · +10%", -8 -> "Below last week · −10%", 2 -> "About the same as last week".
+ * Null when there is no previous week to compare against.
+ */
+export function describeOverallChange(pct: number | null | undefined, locale?: string): string | null {
+  const rounded = roundedChangePct(pct);
+  if (rounded === null) return null;
+  if (rounded === 0) return "About the same as last week";
+  const direction = rounded > 0 ? "Above" : "Below";
+  return `${direction} last week · ${formatSignedPct(rounded, locale) ?? ""}`;
+}
+
+/**
+ * Percentage change of a region between two weeks, from the two totals. Null when the previous
+ * week has nothing for the region (there is no baseline to compare against) or both are zero.
+ */
+export function changePct(current: number, previous: number | null | undefined): number | null {
+  if (isMissing(previous) || previous <= 0) return null;
+  return ((current - previous) / previous) * 100;
+}
+
 /** "Estimated weekly total" — every load label is prefixed, never shown bare. */
 export function loadLabel(label: string): string {
   return `${ESTIMATED_LABEL} ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
@@ -134,17 +197,22 @@ export function formatSessionCount(count: number): string {
   return count === 1 ? "1 session" : `${String(count)} sessions`;
 }
 
-/** Accessible description of one load value: "Quadriceps: 320 AU estimated, medium confidence". */
+/**
+ * Accessible description of one load value: "Quadriceps: 320 AU estimated, medium confidence",
+ * or with its level word: "Quadriceps: 320 AU estimated, very high, medium confidence".
+ */
 export function describeEstimate(
   name: string,
   value: number | null | undefined,
   confidence: number | null | undefined,
+  level?: string | null,
   locale?: string,
 ): string {
   const amount = isMissing(value)
     ? "no estimate yet"
     : `${formatAu(value, locale)} ${ESTIMATED_LABEL.toLowerCase()}`;
-  return `${name}: ${amount}, ${confidenceWord(confidence)}`;
+  const levelPart = level ? `${level}, ` : "";
+  return `${name}: ${amount}, ${levelPart}${confidenceWord(confidence)}`;
 }
 
 const UNMAPPED_REASON_TEXT: Record<UnmappedReason, string> = {

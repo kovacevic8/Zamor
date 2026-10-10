@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isApiError } from "@/lib/api/client";
+import { addDays } from "@/lib/load/week";
 import { getSessionLoad, getWeeklyLoad, listKbActivities, recomputeLoad } from "@/lib/api/endpoints";
 import type { KBActivitiesResponse, SessionLoadExplanation, WeeklySummary } from "@/lib/api/types";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
@@ -88,6 +89,70 @@ const fetchKb = () => listKbActivities();
 /** `GET /load/weekly?start=` for the week starting `start` (null = not resolved yet). */
 export function useWeeklyLoad(start: string | null): AsyncState<WeeklySummary> {
   return useLoadRequest(start, fetchWeekly);
+}
+
+/**
+ * The week before `start`, for the "vs last week" deltas of each region (docs/DESIGN.md section
+ * 1.3). A failure here never blocks a screen: the deltas are simply left out.
+ */
+export function usePreviousWeek(start: string | null): AsyncState<WeeklySummary> {
+  return useLoadRequest(start === null ? null : addDays(start, -7), fetchWeekly);
+}
+
+/** One of the four weeks behind the region history and the 4-weeks heatmap. */
+export type WeekSlot = {
+  start: string;
+  data: WeeklySummary | null;
+  loading: boolean;
+  error: string | null;
+};
+
+export type RegionHistory = {
+  /** Oldest first; empty until `start` is known. */
+  weeks: WeekSlot[];
+  loading: boolean;
+  /** How many of the four weeks failed to load. */
+  failed: number;
+  /** Fetches the failed weeks again. */
+  retry: () => void;
+};
+
+const NO_HISTORY: RegionHistory = { weeks: [], loading: false, failed: 0, retry: () => undefined };
+
+/**
+ * The four weekly summaries ending with the shown week, for the "Last 28 days" bars and the
+ * 4-weeks heatmap (docs/DESIGN.md sections 5 and 6). The shown week and the week before are
+ * passed in by the screen, which already holds them; only the two older weeks are fetched
+ * here, and only while `start` is non-null (the screens pass null until the card is shown).
+ * A failed week never blocks the others: the card renders what loaded plus a notice.
+ */
+export function useRegionHistory(
+  start: string | null,
+  known: { current: AsyncState<WeeklySummary>; previous: AsyncState<WeeklySummary> },
+): RegionHistory {
+  const twoBack = useLoadRequest(start === null ? null : addDays(start, -14), fetchWeekly);
+  const threeBack = useLoadRequest(start === null ? null : addDays(start, -21), fetchWeekly);
+  if (start === null) return NO_HISTORY;
+  const states: Array<[string, AsyncState<WeeklySummary>]> = [
+    [addDays(start, -21), threeBack],
+    [addDays(start, -14), twoBack],
+    [addDays(start, -7), known.previous],
+    [start, known.current],
+  ];
+  const weeks = states.map(([weekStart, state]) => ({
+    start: weekStart,
+    data: state.data,
+    loading: state.loading,
+    error: state.error,
+  }));
+  return {
+    weeks,
+    loading: weeks.some((week) => week.loading),
+    failed: weeks.filter((week) => week.error !== null).length,
+    retry: () => {
+      for (const [, state] of states) if (state.error !== null) state.reload();
+    },
+  };
 }
 
 /** `GET /load/sessions/{id}`: the explanation of one session's estimate. */

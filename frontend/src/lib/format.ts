@@ -27,6 +27,15 @@ export function formatDate(value: string, locale?: string): string {
   }).format(date);
 }
 
+/** The Today header line: `Thursday, 9 Oct` (device locale; `Thursday, Oct 9` in en-US). */
+export function formatTodayLabel(date: Date, locale?: string): string {
+  return new Intl.DateTimeFormat(resolveLocale(locale), {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+  }).format(date);
+}
+
 /** ISO timestamp -> `28 Sep 2026, 10:05` in the device timezone. Falls back to the raw string. */
 export function formatDateTime(value: string, locale?: string): string {
   const date = new Date(value);

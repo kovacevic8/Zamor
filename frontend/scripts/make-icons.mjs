@@ -1,16 +1,30 @@
 // Generates the PWA icons (public/icons/icon-192.png, icon-512.png) and the Apple touch icon
 // (src/app/apple-icon.png, a Next.js file convention) without any image dependency.
-// Each icon is a solid brand-green square with a lighter centered disc, written as an
-// 8-bit RGB PNG by hand (PNG signature + IHDR + zlib-deflated IDAT + IEND).
-// Run with `npm run make:icons`; the output is committed, so this only needs re-running
-// when the brand colours change.
+// Each icon is a solid brand-blue square with a lime "Z" (the Zamor wordmark initial, the same
+// shape as src/app/icon.svg), written as an 8-bit RGB PNG by hand (PNG signature + IHDR +
+// zlib-deflated IDAT + IEND). Run with `npm run make:icons`; the output is committed, so this
+// only needs re-running when the brand colours or the glyph change.
 import { deflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BRAND = [0x1f, 0x6f, 0x5a]; // --primary (light theme)
-const DISC = [0xd9, 0xf2, 0xe8]; // pale mint, high contrast on the brand green
+const BRAND = [0x2b, 0x5c, 0xf6]; // --primary (light theme)
+const LIME = [0xcb, 0xff, 0x3a]; // --accent, high contrast on the brand blue
+
+// The "Z" of src/app/icon.svg on a 64-unit grid: M17 17 H47 V25.5 L29.5 38.5 H47 V47 H17 V38.5 L34.5 25.5 Z
+const GLYPH = [
+  [17, 17],
+  [47, 17],
+  [47, 25.5],
+  [29.5, 38.5],
+  [47, 38.5],
+  [47, 47],
+  [17, 47],
+  [17, 38.5],
+  [34.5, 25.5],
+  [17, 25.5],
+];
 
 const CRC_TABLE = new Int32Array(256).map((_, n) => {
   let c = n;
@@ -62,14 +76,33 @@ function png(size, pixelAt) {
   ]);
 }
 
+/** Even-odd point-in-polygon test on the 64-unit glyph grid. */
+function insideGlyph(x, y) {
+  let inside = false;
+  for (let i = 0, j = GLYPH.length - 1; i < GLYPH.length; j = i, i += 1) {
+    const [xi, yi] = GLYPH[i];
+    const [xj, yj] = GLYPH[j];
+    const crosses = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+const SAMPLES = 4; // 4x4 supersampling gives a smooth edge at 192px
+
 function icon(size) {
-  const c = (size - 1) / 2;
-  const r = size * 0.28;
+  const scale = 64 / size;
   return png(size, (x, y) => {
-    const d = Math.hypot(x - c, y - c);
-    // 1px anti-aliased edge so the disc does not look jagged at 192px.
-    const t = Math.min(1, Math.max(0, r - d + 0.5));
-    return BRAND.map((v, i) => Math.round(v + (DISC[i] - v) * t));
+    let covered = 0;
+    for (let sy = 0; sy < SAMPLES; sy += 1) {
+      for (let sx = 0; sx < SAMPLES; sx += 1) {
+        const gx = (x + (sx + 0.5) / SAMPLES) * scale;
+        const gy = (y + (sy + 0.5) / SAMPLES) * scale;
+        if (insideGlyph(gx, gy)) covered += 1;
+      }
+    }
+    const t = covered / (SAMPLES * SAMPLES);
+    return BRAND.map((v, i) => Math.round(v + (LIME[i] - v) * t));
   });
 }
 

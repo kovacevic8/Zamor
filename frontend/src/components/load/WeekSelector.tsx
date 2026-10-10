@@ -5,13 +5,13 @@ type WeekSelectorProps = {
   /** `YYYY-MM-DD`, the first day of the shown week. */
   start: string;
   /** The screen's own path; the week is kept in `?start=` so it survives reloads. */
-  basePath: "/week" | "/body";
+  basePath: "/trends" | "/body";
   /** Injected in tests. */
   now?: Date;
 };
 
 const ARROW_CLASS =
-  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-lg font-semibold hover:bg-surface-muted";
+  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-button bg-surface text-lg font-semibold shadow-card hover:bg-surface-muted";
 
 /** Previous / next week links around the visible date range. */
 export function WeekSelector({ start, basePath, now = new Date() }: WeekSelectorProps) {

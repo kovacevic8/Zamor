@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { AUTH_COOKIE, isAuthPath, isProtectedPath, proxy } from "./proxy";
+import { AUTH_COOKIE, isAuthPath, isProtectedPath, isSignedInRedirectPath, proxy } from "./proxy";
 
 function request(path: string, cookie = false): NextRequest {
   return new NextRequest(`http://localhost:3000${path}`, {
@@ -13,12 +13,18 @@ describe("proxy", () => {
     expect(isProtectedPath("/today")).toBe(true);
     expect(isProtectedPath("/sessions/abc")).toBe(true);
     expect(isProtectedPath("/history")).toBe(true);
+    expect(isProtectedPath("/trends")).toBe(true);
     expect(isProtectedPath("/week")).toBe(true);
     expect(isProtectedPath("/body")).toBe(true);
     expect(isProtectedPath("/bodyx")).toBe(false);
+    expect(isProtectedPath("/trendsx")).toBe(false);
     expect(isProtectedPath("/historyx")).toBe(false);
+    expect(isProtectedPath("/")).toBe(false);
     expect(isAuthPath("/login")).toBe(true);
     expect(isAuthPath("/today")).toBe(false);
+    expect(isSignedInRedirectPath("/")).toBe(true);
+    expect(isSignedInRedirectPath("/login")).toBe(true);
+    expect(isSignedInRedirectPath("/today")).toBe(false);
   });
 
   it("sends unauthenticated app requests to /login with next=<path>", () => {
@@ -29,9 +35,16 @@ describe("proxy", () => {
     expect(location.searchParams.get("next")).toBe("/sessions/abc?x=1");
   });
 
+  it("gates /trends and the old /week path alike", () => {
+    const trends = proxy(request("/trends?start=2026-10-05"));
+    expect(new URL(trends.headers.get("location")!).searchParams.get("next")).toBe("/trends?start=2026-10-05");
+    const week = proxy(request("/week?start=2026-10-05"));
+    expect(new URL(week.headers.get("location")!).searchParams.get("next")).toBe("/week?start=2026-10-05");
+  });
+
   it("lets app requests through when the cookie is present", () => {
-    const response = proxy(request("/today", true));
-    expect(response.headers.get("location")).toBeNull();
+    expect(proxy(request("/today", true)).headers.get("location")).toBeNull();
+    expect(proxy(request("/trends?start=2026-10-05", true)).headers.get("location")).toBeNull();
   });
 
   it("sends signed-in users away from the auth screens", () => {
@@ -43,5 +56,25 @@ describe("proxy", () => {
   it("leaves the auth screens alone without a cookie", () => {
     expect(proxy(request("/login")).headers.get("location")).toBeNull();
     expect(proxy(request("/signup")).headers.get("location")).toBeNull();
+  });
+
+  it("sends a signed-in athlete from the landing page to /today, and leaves it alone otherwise", () => {
+    const signedIn = proxy(request("/", true));
+    expect(signedIn.status).toBe(307);
+    const location = new URL(signedIn.headers.get("location")!);
+    expect(location.pathname).toBe("/today");
+    expect(location.search).toBe("");
+
+    // The campaign link: signed in it still lands on /today, and the query is not carried over.
+    const campaign = proxy(request("/?src=instagram", true));
+    expect(campaign.status).toBe(307);
+    const campaignTarget = new URL(campaign.headers.get("location")!);
+    expect(campaignTarget.pathname).toBe("/today");
+    expect(campaignTarget.search).toBe("");
+
+    const signedOut = proxy(request("/"));
+    expect(signedOut.status).toBe(200);
+    expect(signedOut.headers.get("location")).toBeNull();
+    expect(proxy(request("/?ref=newsletter")).headers.get("location")).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="14" fill="#1f6f5a"/>
-  <circle cx="32" cy="32" r="18" fill="#d9f2e8"/>
+  <rect width="64" height="64" rx="14" fill="#2b5cf6"/>
+  <!-- A lime "Z" (the Zamor wordmark initial): top bar, diagonal, bottom bar. -->
+  <path d="M17 17 H47 V25.5 L29.5 38.5 H47 V47 H17 V38.5 L34.5 25.5 H17 Z" fill="#cbff3a"/>
 </svg>

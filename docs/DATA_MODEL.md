@@ -57,7 +57,8 @@ are documented in `docs/API.md`.
 - Migrations: `backend/alembic/versions/0001_phase1_tables.py`,
   `0002_session_level_corrections.py` (both reversible; 0002 backfills `corrections.session_id`
   from the activity and, on downgrade, deletes the session-level rows 0001 cannot hold),
-  `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below); the ORM
+  `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below) and
+  `0005_waitlist_signups.py` (pre-launch waitlist, below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -114,6 +115,22 @@ pure function of the session, the knowledge base and the engine, so:
 
 The weekly aggregates (`GET /load/weekly`) are computed on read from these rows and the week's
 history; there is no daily/weekly cache table yet (Phase 2 decision in docs/PROGRESS.md).
+
+### Pre-launch: waitlist
+| Table | Key fields |
+|---|---|
+| `waitlist_signups` | email (unique, trimmed and lowercased; effective maximum 254 characters, email-validator's limit, although the column is String(320)), age_confirmed (strict JSON boolean; always true for a stored row), source? (which entry point showed the form, from the fixed list `WAITLIST_SOURCES` in `backend/app/schemas/waitlist.py`: `landing`, `instagram`; never free text; column String(64), null when not given) |
+
+`waitlist_signups` holds the public landing page's early-access requests (`POST /api/v1/waitlist`,
+docs/API.md "Waitlist"): one row per normalised email, written before any account exists. It is
+PII held only until the beta invites are sent or the person asks for deletion, after which the
+rows are deleted. It has no `athlete_id` and no foreign keys, is never joined to `users`,
+`athletes` or any athlete data (an invited person signs up through `POST /auth/signup` like
+anyone else), and is excluded from any athlete export. `age_confirmed` records the "I'm 13 or
+older" self-declaration, not a verified age. The ORM model is `WaitlistSignup`; the unique index
+`ix_waitlist_signups_email` is what makes a repeated signup a no-op (the service treats a lost
+race on it as a duplicate), and the email is never logged. Migration `0005_waitlist_signups.py`
+creates the table; its downgrade drops it, and every signup with it.
 
 ## Phase 3+
 | Table | Purpose |

@@ -949,3 +949,57 @@ def test_patches_are_200_when_the_estimate_fails_and_the_outdated_row_is_dropped
     assert weekly(auth_client, MONDAY).json()["total_session_rpe_load"] == 420  # 60 x 7, current
     assert row_for(db_session, created["id"]).session_rpe_load == 420
     assert explain(auth_client, created["id"]).json()["estimate"]["stale"] is False
+
+
+# --- by_day (engine 0.2.3, LOAD_MODEL.md 6.12) ------------------------------------------------
+
+
+def test_weekly_regions_carry_by_day_aligned_with_days(
+    auth_client: TestClient, two_session_week: list[dict[str, Any]]
+) -> None:
+    body = weekly(auth_client, MONDAY).json()
+    assert body["engine_version"] == ENGINE_VERSION == "0.2.3"
+    quad = next(r for r in body["regions"] if r["region_id"] == "quadriceps")
+    assert [d["date"] for d in quad["by_day"]] == [d["date"] for d in body["days"]]
+    assert all(set(d) == {"date", "total"} for d in quad["by_day"])
+    # Monday 15.21 (side-to-side); Thursday 15.21 + footwork 5 x 1.3 x 1.2 = 7.8 x (0.6 + 0.8)
+    # = 10.92 -> 26.13; total 41.34
+    assert [d["total"] for d in quad["by_day"]] == pytest.approx([15.21, 0, 0, 26.13, 0, 0, 0])
+    assert quad["total"] == pytest.approx(41.34)
+    for region in body["regions"]:
+        assert len(region["by_day"]) == 7
+        assert sum(d["total"] for d in region["by_day"]) == pytest.approx(region["total"], abs=1e-6)
+
+
+def test_row_stored_by_engine_0_2_2_is_stale_and_recomputes_to_the_same_numbers(
+    auth_client: TestClient,
+    db_session: Session,
+    kb: KnowledgeBase,
+    two_session_week: list[dict[str, Any]],
+) -> None:
+    """0.2.3 is an output-shape bump: a 0.2.2 row is stale, feeds `by_day` as stored, and
+    recomputing it changes only its version (no formula or factor changed)."""
+    monday_id = two_session_week[0]["id"]
+    row = row_for(db_session, monday_id)
+    before = (row.session_rpe_load, row.regional, row.confidence, row.source)
+    row.engine_version = "0.2.2"
+    db_session.commit()
+
+    body = weekly(auth_client, MONDAY).json()
+    assert body["stale_estimates"] == 1 and body["engine_version"] == "0.2.3"
+    quad = next(r for r in body["regions"] if r["region_id"] == "quadriceps")
+    assert quad["by_day"][0]["total"] == pytest.approx(15.21)
+    assert explain(auth_client, monday_id).json()["estimate"]["stale"] is True
+
+    assert recompute(auth_client).json() == {
+        "recomputed": 1,
+        "skipped": 1,
+        "kb_version": kb.version,
+        "engine_version": "0.2.3",
+    }
+    row = row_for(db_session, monday_id)
+    assert row.engine_version == "0.2.3"
+    assert (row.session_rpe_load, row.regional, row.confidence, row.source) == before
+    after = weekly(auth_client, MONDAY).json()
+    assert after["stale_estimates"] == 0
+    assert after["regions"] == body["regions"]

@@ -635,3 +635,79 @@ def test_migration_0004_adds_not_null_source_with_backfill_and_is_reversible(
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")
+
+
+# --- 0005: waitlist_signups (docs/DATA_MODEL.md "Pre-launch: waitlist") -------------------------
+
+WAITLIST_COLUMNS = {"id", "email", "age_confirmed", "source", "created_at", "updated_at"}
+
+
+def _insert_waitlist_signup(
+    engine: Any, *, signup_id: uuid.UUID, email: str, stamp: datetime, source: str | None = None
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO waitlist_signups (id, email, age_confirmed, source, created_at, "
+                "updated_at) VALUES (:id, :email, true, :source, :t, :t)"
+            ),
+            {"id": signup_id, "email": email, "source": source, "t": stamp},
+        )
+
+
+def test_migration_0005_creates_waitlist_signups_and_is_reversible(postgres_url: str) -> None:
+    """0004 -> 0005 creates `waitlist_signups` exactly as `WaitlistSignup` declares it (unique
+    `email`, no foreign keys: never joined to athlete data); 0005 -> 0004 drops it again."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")  # clean slate even after a previously failed run
+    ids = {name: uuid.uuid4() for name in ("first", "second")}
+    stamp = datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+
+    def signup_ids() -> list[uuid.UUID]:
+        with engine.connect() as conn:
+            return list(conn.execute(text("SELECT id FROM waitlist_signups")).scalars())
+
+    try:
+        command.upgrade(cfg, "0004")
+        assert "waitlist_signups" not in _tables(postgres_url)
+
+        command.upgrade(cfg, "head")
+        assert _tables(postgres_url) >= PHASE1_TABLES | PHASE2_TABLES | {"waitlist_signups"}
+        columns = _columns(postgres_url, "waitlist_signups")
+        assert set(columns) == WAITLIST_COLUMNS
+        assert columns["email"]["nullable"] is False
+        assert columns["age_confirmed"]["nullable"] is False
+        assert columns["source"]["nullable"] is True
+        assert isinstance(columns["email"]["type"], String)
+        assert columns["email"]["type"].length == 320
+        assert isinstance(columns["source"]["type"], String)
+        assert columns["source"]["type"].length == 64
+        indexes = {str(i["name"]): i for i in inspect(engine).get_indexes("waitlist_signups")}
+        assert indexes["ix_waitlist_signups_email"]["unique"] is True
+        assert indexes["ix_waitlist_signups_email"]["column_names"] == ["email"]
+        assert inspect(engine).get_foreign_keys("waitlist_signups") == []
+        assert _schema_drift(postgres_url) == []  # 0005 matches the ORM models
+
+        _insert_waitlist_signup(
+            engine, signup_id=ids["first"], email="mig5@example.com", stamp=stamp, source="test"
+        )
+        assert signup_ids() == [ids["first"]]
+        # One row per (normalised) email: the unique index rejects a second one.
+        with pytest.raises(IntegrityError):
+            _insert_waitlist_signup(
+                engine, signup_id=ids["second"], email="mig5@example.com", stamp=stamp
+            )
+        assert signup_ids() == [ids["first"]]
+
+        # The downgrade drops the table (and its index); the athlete tables are untouched.
+        command.downgrade(cfg, "0004")
+        assert "waitlist_signups" not in _tables(postgres_url)
+        assert _tables(postgres_url) >= PHASE1_TABLES | PHASE2_TABLES
+        command.upgrade(cfg, "head")
+        assert "waitlist_signups" in _tables(postgres_url)
+        assert _schema_drift(postgres_url) == []
+        assert signup_ids() == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")

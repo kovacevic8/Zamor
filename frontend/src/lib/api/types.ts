@@ -50,6 +50,8 @@ export type DailyLoad = Schemas["DailyLoad"];
 export type SportShare = Schemas["SportShare"];
 export type Contributor = Schemas["Contributor"];
 export type RegionSummary = Schemas["RegionSummary"];
+/** One day of a region's exposure (`RegionSummary.by_day`, engine >= 0.2.3). */
+export type RegionDay = Schemas["RegionDay"];
 export type WeeklySessionRef = Schemas["WeeklySessionRef"];
 export type UnmappedActivityRef = Schemas["UnmappedActivityRef"];
 /** Stable key for why an activity produced no exposure: `no_match`, `unknown_id`, `missing_quantity`. */
@@ -66,3 +68,10 @@ export type SessionLoadExplanation = Schemas["SessionLoadExplanation"];
 export type RecomputeResponse = Schemas["RecomputeResponse"];
 export type KBActivityOut = Schemas["KBActivityOut"];
 export type KBActivitiesResponse = Schemas["KBActivitiesResponse"];
+export type KBMovementPattern = Schemas["KBMovementPattern"];
+/** A region the knowledge-base entry loads, with its largest weight across load types (0..1). */
+export type KBRegionWeight = Schemas["KBRegionWeight"];
+
+// Early-access waitlist (public, `POST /api/v1/waitlist`).
+export type WaitlistRequest = Schemas["WaitlistRequest"];
+export type WaitlistResponse = Schemas["WaitlistResponse"];

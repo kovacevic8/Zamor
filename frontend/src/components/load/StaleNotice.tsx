@@ -20,7 +20,7 @@ export function StaleNotice({ count, onRecompute, recomputing = false, error, de
   return (
     <div
       role="status"
-      className="flex flex-col gap-2 rounded-lg border border-border bg-surface-muted px-4 py-3 text-sm"
+      className="flex flex-col gap-2 rounded-card bg-surface-muted px-4 py-3 text-sm"
     >
       <p className="font-semibold">{STALE_MESSAGE}</p>
       <p className="text-muted">{detailText}</p>

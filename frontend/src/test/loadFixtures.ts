@@ -11,11 +11,14 @@
  * `redateWeek` moves the week so navigation works end to end; the week starting
  * `FIXTURE_EMPTY_WEEK_START` is empty and `FIXTURE_STALE_WEEK_START` is stale.
  */
+import { regionName } from "@/lib/load/regions";
 import { addDays, weekEnd } from "@/lib/load/week";
 import type {
   ActivityFactors,
   Contribution,
   KBActivitiesResponse,
+  KBActivityOut,
+  KBRegionWeight,
   LoadEstimate,
   RecomputeResponse,
   RegionExposure,
@@ -27,7 +30,7 @@ import type {
 } from "@/lib/api/types";
 
 export const FIXTURE_KB_VERSION = "0.1.0";
-export const FIXTURE_ENGINE_VERSION = "0.2.2";
+export const FIXTURE_ENGINE_VERSION = "0.2.3";
 export const FIXTURE_WEEK_START = "2026-10-05";
 export const FIXTURE_EMPTY_WEEK_START = "2026-09-28";
 export const FIXTURE_STALE_WEEK_START = "2026-09-21";
@@ -40,6 +43,19 @@ export const FIXTURE_SESSION_IDS = {
 
 export const FIXTURE_UNMAPPED_NAME = "red-ball footwork";
 
+/** Which day (0 = Monday) each knowledge-base activity was logged on in the fixture week. */
+const ACTIVITY_DAY: Record<string, number> = {
+  tennis_serve_practice: 0,
+  tennis_groundstroke_rally: 0,
+  tennis_side_to_side_drill: 2,
+  tennis_point_play: 2,
+  back_squat: 5,
+  romanian_deadlift: 5,
+  nordic_curl: 5,
+  pallof_press: 5,
+  copenhagen_plank: 5,
+};
+
 function region(
   region_id: string,
   name: string,
@@ -49,6 +65,14 @@ function region(
   sessions: number,
 ): RegionSummary {
   const total = contributors.reduce((sum, [, , value]) => sum + value, 0);
+  // `by_day` (engine 0.2.3): the contributors' values on the day their session happened, so the
+  // seven entries always add up to the total and line up with `days`.
+  const byDay = Array.from({ length: 7 }, () => 0);
+  for (const [canonical_id, , value] of contributors) {
+    const day = ACTIVITY_DAY[canonical_id];
+    if (day === undefined) throw new Error(`fixture: no day for ${canonical_id}`);
+    byDay[day] = (byDay[day] ?? 0) + value;
+  }
   return {
     region_id,
     name,
@@ -63,6 +87,7 @@ function region(
       sessions: s,
     })),
     sessions,
+    by_day: byDay.map((dayTotal, index) => ({ date: addDays(FIXTURE_WEEK_START, index), total: dayTotal })),
   };
 }
 
@@ -331,6 +356,10 @@ export function redateWeek(week: WeeklySummary, start: string): WeeklySummary {
     start,
     end: weekEnd(start),
     days: week.days.map((day, index) => ({ ...day, date: addDays(start, index) })),
+    regions: week.regions.map((region) => ({
+      ...region,
+      by_day: region.by_day.map((day, index) => ({ ...day, date: addDays(start, index) })),
+    })),
     sessions: week.sessions.map((item) => ({ ...item, session_date: moved(item.session_date) })),
     unmapped: week.unmapped.map((item) => ({ ...item, session_date: moved(item.session_date) })),
   };
@@ -528,36 +557,147 @@ export const SESSION_LOAD_EXPLANATION_FIXTURE: SessionLoadExplanation = {
 
 // --- Knowledge base -------------------------------------------------------------------------
 
-/** The 26 Phase 1 knowledge-base activities (backend/knowledge_base/activities/*.yaml). */
+/** Movement patterns as `[id, name]`, in knowledge-base order. */
+type Movement = readonly [id: string, name: string];
+const LATERAL: Movement = ["lateral_push_off", "Lateral push-off"];
+const COD: Movement = ["change_of_direction", "Change of direction"];
+const BRAKING: Movement = ["deceleration_braking", "Deceleration / braking"];
+const ROTATION: Movement = ["trunk_rotation", "Trunk rotation"];
+const STRIKE: Movement = ["striking", "Striking (racket or bat)"];
+const OVERHEAD: Movement = ["overhead_serve_throw", "Overhead serve / throw"];
+const JUMP: Movement = ["jump", "Jump"];
+const LANDING: Movement = ["landing", "Landing"];
+const SHOULDER_ROTATION: Movement = ["shoulder_rotation", "Shoulder internal/external rotation"];
+const SPLIT_STEP: Movement = ["split_step", "Split step"];
+const HINGE: Movement = ["hip_hinge", "Hip hinge"];
+const SQUAT_MOVE: Movement = ["squat", "Squat"];
+const PRESS: Movement = ["vertical_press", "Vertical press"];
+const PULL: Movement = ["vertical_pull", "Vertical pull"];
+const HPRESS: Movement = ["horizontal_press", "Horizontal press"];
+const ANTI_ROTATION: Movement = ["anti_rotation", "Anti-rotation"];
+const ADDUCTION: Movement = ["hip_adduction_isometric", "Hip adduction (isometric)"];
+const KNEE_FLEX: Movement = ["eccentric_knee_flexion", "Eccentric knee flexion"];
+const RUN: Movement = ["running_gait", "Running gait"];
+const SPRINT: Movement = ["sprint_acceleration", "Sprint acceleration"];
+const HOP: Movement = ["repeated_hop", "Repeated hop"];
+const PEDAL: Movement = ["pedalling", "Pedalling"];
+const STRETCH: Movement = ["static_stretch", "Static stretch"];
+const BAND: Movement = ["band_external_rotation", "Band external rotation"];
+
+/** Region weights as `[region_id, max weight over load types]` (unordered; `kb()` sorts them). */
+type Weight = readonly [regionId: string, weight: number];
+
+function kb(
+  id: string,
+  name: string,
+  sport: KBActivityOut["sport"],
+  kind: KBActivityOut["kind"],
+  base_unit: string,
+  movements: readonly Movement[],
+  weights: readonly Weight[],
+): KBActivityOut {
+  const regions: KBRegionWeight[] = weights
+    .map(([region_id, weight]) => ({ region_id, name: regionName(region_id), weight }))
+    .sort((a, b) => b.weight - a.weight || a.region_id.localeCompare(b.region_id));
+  return {
+    id,
+    name,
+    sport,
+    kind,
+    base_unit,
+    movement_patterns: movements.map(([mid, mname]) => ({ id: mid, name: mname })),
+    regions,
+  };
+}
+
+/**
+ * The 26 Phase 1 knowledge-base activities (backend/knowledge_base/activities/*.yaml) with their
+ * movement patterns and region weights (`GET /kb/activities`, engine 0.2.3). The weights of the
+ * two Wednesday drills match `WEIGHTS` below (max over load types).
+ */
 export const KB_ACTIVITIES_FIXTURE: KBActivitiesResponse = {
   kb_version: FIXTURE_KB_VERSION,
   items: [
-    { id: "tennis_serve_practice", name: "Serve practice", sport: "tennis", kind: "sport_drill", base_unit: "count" },
-    { id: "tennis_side_to_side_drill", name: "Side-to-side groundstroke drill", sport: "tennis", kind: "sport_drill", base_unit: "minutes" },
-    { id: "tennis_groundstroke_rally", name: "Groundstroke rallying", sport: "tennis", kind: "sport_drill", base_unit: "minutes" },
-    { id: "tennis_volley_drill", name: "Volley drill", sport: "tennis", kind: "sport_drill", base_unit: "minutes" },
-    { id: "tennis_return_drill", name: "Return of serve drill", sport: "tennis", kind: "sport_drill", base_unit: "minutes" },
-    { id: "tennis_point_play", name: "Point play / practice sets", sport: "tennis", kind: "sport_drill", base_unit: "minutes" },
-    { id: "tennis_match", name: "Tennis match", sport: "tennis", kind: "match", base_unit: "minutes" },
-    { id: "tennis_footwork_drill", name: "Tennis footwork drill", sport: "tennis", kind: "sport_drill", base_unit: "minutes" },
-    { id: "back_squat", name: "Back squat", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "trap_bar_deadlift", name: "Trap-bar deadlift", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "romanian_deadlift", name: "Romanian deadlift", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "bulgarian_split_squat", name: "Bulgarian split squat", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "bench_press", name: "Bench press", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "overhead_press", name: "Overhead press", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "pull_up", name: "Pull-up", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "pallof_press", name: "Pallof press", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "nordic_curl", name: "Nordic hamstring curl", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "copenhagen_plank", name: "Copenhagen plank", sport: "strength", kind: "strength", base_unit: "reps" },
-    { id: "shoulder_band_routine", name: "Shoulder band routine", sport: "other", kind: "mobility", base_unit: "minutes" },
-    { id: "general_mobility", name: "Mobility / stretching", sport: "other", kind: "mobility", base_unit: "minutes" },
-    { id: "easy_run", name: "Easy run", sport: "running", kind: "conditioning", base_unit: "minutes" },
-    { id: "interval_run", name: "Running intervals", sport: "running", kind: "conditioning", base_unit: "minutes" },
-    { id: "hill_sprints", name: "Hill sprints", sport: "running", kind: "conditioning", base_unit: "count" },
-    { id: "flat_sprints", name: "Flat sprints / accelerations", sport: "running", kind: "conditioning", base_unit: "count" },
-    { id: "jump_rope", name: "Jump rope", sport: "other", kind: "conditioning", base_unit: "minutes" },
-    { id: "easy_bike", name: "Easy cycling", sport: "other", kind: "conditioning", base_unit: "minutes" },
+    kb("tennis_serve_practice", "Serve practice", "tennis", "sport_drill", "count", [OVERHEAD, ROTATION, JUMP, LANDING, SHOULDER_ROTATION], [
+      ["shoulder", 1], ["trunk_obliques", 1], ["elbow", 0.8], ["forearm_wrist", 0.6], ["calves", 0.4], ["lumbar", 0.4], ["whole_body", 0.6],
+    ]),
+    kb("tennis_side_to_side_drill", "Side-to-side groundstroke drill", "tennis", "sport_drill", "minutes", [LATERAL, COD, BRAKING, ROTATION, STRIKE], [
+      ["quadriceps", 1], ["hip_glutes", 0.8], ["hip_adductors", 0.8], ["hamstrings", 0.4], ["knee", 0.8], ["calves", 0.6], ["achilles", 0.6],
+      ["ankle_foot", 0.6], ["trunk_obliques", 0.6], ["shoulder", 0.4], ["forearm_wrist", 0.4], ["whole_body", 1],
+    ]),
+    kb("tennis_groundstroke_rally", "Groundstroke rallying", "tennis", "sport_drill", "minutes", [STRIKE, ROTATION, SPLIT_STEP, LATERAL], [
+      ["quadriceps", 0.6], ["trunk_obliques", 0.8], ["shoulder", 0.6], ["forearm_wrist", 0.6], ["calves", 0.6], ["hip_glutes", 0.4], ["whole_body", 0.6],
+    ]),
+    kb("tennis_volley_drill", "Volley drill", "tennis", "sport_drill", "minutes", [SPLIT_STEP, STRIKE, LATERAL], [
+      ["quadriceps", 0.6], ["shoulder", 0.6], ["forearm_wrist", 0.6], ["calves", 0.4], ["whole_body", 0.5],
+    ]),
+    kb("tennis_return_drill", "Return of serve drill", "tennis", "sport_drill", "minutes", [SPLIT_STEP, STRIKE, ROTATION], [
+      ["quadriceps", 0.6], ["trunk_obliques", 0.6], ["shoulder", 0.5], ["forearm_wrist", 0.6], ["whole_body", 0.5],
+    ]),
+    kb("tennis_point_play", "Point play / practice sets", "tennis", "sport_drill", "minutes", [LATERAL, COD, BRAKING, ROTATION, STRIKE], [
+      ["quadriceps", 0.8], ["hip_glutes", 0.6], ["hip_adductors", 0.6], ["calves", 0.6], ["knee", 0.6], ["ankle_foot", 0.6],
+      ["trunk_obliques", 0.8], ["shoulder", 0.6], ["forearm_wrist", 0.6], ["whole_body", 0.8],
+    ]),
+    kb("tennis_match", "Tennis match", "tennis", "match", "minutes", [LATERAL, COD, BRAKING, ROTATION, STRIKE, OVERHEAD], [
+      ["quadriceps", 0.8], ["hip_glutes", 0.6], ["hip_adductors", 0.6], ["calves", 0.6], ["knee", 0.6], ["trunk_obliques", 0.8], ["shoulder", 0.8], ["whole_body", 1],
+    ]),
+    kb("tennis_footwork_drill", "Tennis footwork drill", "tennis", "sport_drill", "minutes", [SPLIT_STEP, LATERAL, COD, HOP], [
+      ["calves", 0.8], ["achilles", 0.8], ["ankle_foot", 0.8], ["quadriceps", 0.6], ["hip_adductors", 0.5], ["whole_body", 0.6],
+    ]),
+    kb("back_squat", "Back squat", "strength", "strength", "reps", [SQUAT_MOVE], [
+      ["quadriceps", 1], ["hip_glutes", 0.9], ["lumbar", 0.5], ["knee", 0.6], ["hamstrings", 0.3], ["whole_body", 0.6],
+    ]),
+    kb("trap_bar_deadlift", "Trap-bar deadlift", "strength", "strength", "reps", [HINGE, SQUAT_MOVE], [
+      ["hip_glutes", 1], ["quadriceps", 0.8], ["hamstrings", 0.6], ["lumbar", 0.6], ["forearm_wrist", 0.5], ["whole_body", 0.6],
+    ]),
+    kb("romanian_deadlift", "Romanian deadlift", "strength", "strength", "reps", [HINGE], [
+      ["hamstrings", 1], ["hip_glutes", 0.8], ["lumbar", 0.6], ["forearm_wrist", 0.4], ["whole_body", 0.4],
+    ]),
+    kb("bulgarian_split_squat", "Bulgarian split squat", "strength", "strength", "reps", [SQUAT_MOVE], [
+      ["quadriceps", 1], ["hip_glutes", 0.8], ["hip_adductors", 0.5], ["knee", 0.6], ["whole_body", 0.5],
+    ]),
+    kb("bench_press", "Bench press", "strength", "strength", "reps", [HPRESS], [
+      ["chest", 1], ["shoulder", 0.7], ["elbow", 0.5], ["whole_body", 0.4],
+    ]),
+    kb("overhead_press", "Overhead press", "strength", "strength", "reps", [PRESS], [
+      ["shoulder", 1], ["upper_back", 0.6], ["elbow", 0.5], ["trunk_obliques", 0.4], ["whole_body", 0.4],
+    ]),
+    kb("pull_up", "Pull-up", "strength", "strength", "reps", [PULL], [
+      ["upper_back", 1], ["forearm_wrist", 0.7], ["shoulder", 0.6], ["elbow", 0.5], ["whole_body", 0.4],
+    ]),
+    kb("pallof_press", "Pallof press", "strength", "strength", "reps", [ANTI_ROTATION], [
+      ["trunk_obliques", 1], ["shoulder", 0.3], ["whole_body", 0.2],
+    ]),
+    kb("nordic_curl", "Nordic hamstring curl", "strength", "strength", "reps", [KNEE_FLEX], [
+      ["hamstrings", 1], ["knee", 0.4], ["whole_body", 0.3],
+    ]),
+    kb("copenhagen_plank", "Copenhagen plank", "strength", "strength", "reps", [ADDUCTION], [
+      ["hip_adductors", 1], ["trunk_obliques", 0.5], ["whole_body", 0.2],
+    ]),
+    kb("shoulder_band_routine", "Shoulder band routine", "other", "mobility", "minutes", [BAND, SHOULDER_ROTATION], [
+      ["shoulder", 0.6], ["upper_back", 0.4], ["whole_body", 0.1],
+    ]),
+    kb("general_mobility", "Mobility / stretching", "other", "mobility", "minutes", [STRETCH], [
+      ["hamstrings", 0.3], ["hip_flexors", 0.3], ["lumbar", 0.2], ["whole_body", 0.1],
+    ]),
+    kb("easy_run", "Easy run", "running", "conditioning", "minutes", [RUN], [
+      ["calves", 0.6], ["achilles", 0.6], ["quadriceps", 0.5], ["hamstrings", 0.4], ["knee", 0.5], ["ankle_foot", 0.5], ["whole_body", 0.8],
+    ]),
+    kb("interval_run", "Running intervals", "running", "conditioning", "minutes", [RUN, SPRINT], [
+      ["calves", 0.8], ["achilles", 0.8], ["hamstrings", 0.7], ["quadriceps", 0.6], ["knee", 0.6], ["ankle_foot", 0.6], ["whole_body", 1],
+    ]),
+    kb("hill_sprints", "Hill sprints", "running", "conditioning", "count", [SPRINT], [
+      ["calves", 0.9], ["achilles", 0.9], ["hamstrings", 0.8], ["hip_glutes", 0.8], ["quadriceps", 0.7], ["whole_body", 1],
+    ]),
+    kb("flat_sprints", "Flat sprints / accelerations", "running", "conditioning", "count", [SPRINT], [
+      ["hamstrings", 1], ["calves", 0.8], ["achilles", 0.8], ["hip_glutes", 0.7], ["hip_flexors", 0.6], ["whole_body", 1],
+    ]),
+    kb("jump_rope", "Jump rope", "other", "conditioning", "minutes", [HOP, LANDING], [
+      ["calves", 0.9], ["achilles", 0.9], ["ankle_foot", 0.7], ["forearm_wrist", 0.3], ["whole_body", 0.7],
+    ]),
+    kb("easy_bike", "Easy cycling", "other", "conditioning", "minutes", [PEDAL], [
+      ["quadriceps", 0.6], ["hip_glutes", 0.4], ["calves", 0.3], ["whole_body", 0.7],
+    ]),
   ],
 };
 

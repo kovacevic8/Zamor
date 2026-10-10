@@ -337,6 +337,52 @@ export function sessionDiff(
   return patch;
 }
 
+/**
+ * The quantities of an activity on one line, for the Decode session card header
+ * (docs/DESIGN.md section 7): "120 min · RPE 8 · 80 serves", "4 × 5 · 100 kg", "Hard".
+ * Empty string when nothing is set.
+ */
+export function summarizeActivityForm(form: ActivityForm, intensityLabel?: string): string {
+  const parts: string[] = [];
+  const duration = parseNumberInput(form.duration_min);
+  if (duration.kind === "number") parts.push(`${String(duration.value)} min`);
+  const rpe = parseNumberInput(form.rpe);
+  if (rpe.kind === "number") parts.push(`RPE ${String(rpe.value)}`);
+  const sets = parseNumberInput(form.sets);
+  const reps = parseNumberInput(form.reps);
+  if (sets.kind === "number" && reps.kind === "number") {
+    parts.push(`${String(sets.value)} \u00d7 ${String(reps.value)}`);
+  } else if (sets.kind === "number") {
+    parts.push(`${String(sets.value)} sets`);
+  } else if (reps.kind === "number") {
+    parts.push(`${String(reps.value)} reps`);
+  }
+  const load = parseNumberInput(form.load_kg);
+  if (load.kind === "number") parts.push(`${String(load.value)} kg`);
+  const count = parseNumberInput(form.count);
+  if (count.kind === "number") {
+    const unit = form.count_unit.trim();
+    parts.push(unit.length > 0 ? `${String(count.value)} ${unit}` : String(count.value));
+  }
+  if (intensityLabel) parts.push(intensityLabel);
+  return parts.join(" \u00b7 ");
+}
+
+/**
+ * Which field an assumption is about, from its wording, so "Tap to change" can land on it:
+ * intensity words -> the intensity chips, time words -> duration, counts -> count, sets/reps
+ * -> sets, weight -> load_kg; anything else -> the activity name.
+ */
+export function fieldForAssumption(assumption: string): ActivityFormField {
+  const text = assumption.toLowerCase();
+  if (/intensit|rpe|\bhard\b|\beasy\b|effort|moderate/.test(text)) return "intensity";
+  if (/minute|duration|\bmin\b|hour|\bh\b/.test(text)) return "duration_min";
+  if (/\bkg\b|weight|\blb/.test(text)) return "load_kg";
+  if (/\bsets?\b|\breps?\b/.test(text)) return "sets";
+  if (/count|serve|shot|throw|jump|sprint/.test(text)) return "count";
+  return "name_raw";
+}
+
 export function hasErrors(errors: Record<string, string | undefined>): boolean {
   return Object.values(errors).some((message) => Boolean(message));
 }

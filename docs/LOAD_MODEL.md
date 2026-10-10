@@ -56,12 +56,14 @@ engine never touches a database or a clock. All outputs are relative descriptors
 produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.2.2"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.2.3"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
 formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
 reference (section 6.3; again an output-shape change only: no formula or factor changed, so
-recomputing a stale 0.2.1 row gives the same numbers). Policy: any change to a formula, factor
+recomputing a stale 0.2.1 row gives the same numbers); 0.2.3 adds the per-region daily totals
+`by_day` of section 6.12 (again an output-shape change only: no formula or factor changed, so
+recomputing a stale 0.2.2 row gives the same numbers). Policy: any change to a formula, factor
 table (multipliers, mapping factors, defaulted-intensity penalty), aggregation rule or output
 shape bumps `ENGINE_VERSION` and updates this document. A stored estimate is **stale** when its
 `kb_version` or `engine_version` differs from the current ones (`is_stale`); stale estimates are
@@ -140,7 +142,8 @@ For every region with a positive exposure in the week, summed from the sessions'
   id; the UI truncates. Because total, load-type split and contributors are three views of the same
   contributions, `sum(by_load_type) = sum(contributor values) = total` and percentages sum to 100
   up to float noise (no re-normalisation).
-- `sessions` = distinct sessions with any exposure in the region.
+- `sessions` = distinct sessions with any exposure in the region;
+- `by_day` = the region's total on each of the week's 7 days (section 6.12).
 Regions are sorted by total descending, then region id. The weekly `confidence` is the
 value-weighted mean of the region confidences over the region totals (null with no regions).
 `unmapped` lists every session's unmapped activities with the session id and date so the UI can
@@ -168,3 +171,17 @@ sets x reps or count). The code is what the UI switches on; the text may be rewo
 version bump. Estimates stored before 0.2.1 have no `reason_code` in their JSON, so
 `UnmappedActivity` derives it from the text prefix on load (`reason_code_from_text` in
 `schemas/load.py`) until the stale row is recomputed.
+
+### 6.12 Per-region daily totals
+`RegionSummary.by_day` (engine 0.2.3) lists, for every region of section 6.9, the region's total
+on each of the 7 days `start .. start+6` (`RegionDay`: `date`, `total`), in the same order and
+with the same dates as `WeeklySummary.days`:
+`by_day[i].total = sum of the region's exposure values from the sessions dated days[i].date`.
+A day without sessions, or whose sessions have no exposure in that region, is **0.0**, never
+missing (section 6.4: missing days are reported, not imputed); a session without a session-RPE
+load still contributes its exposure. The series is summed from the same exposures as `total`,
+`by_load_type` and `top_contributors` (four views of the same contributions), so
+`sum(by_day[].total) = total` up to float noise, and stale inputs are included exactly as they
+are in `total`. The UI builds the week heatmap from one summary and the 28-day region chart from
+four consecutive weekly summaries. Like every other output it is a relative descriptor of
+exposure in AU, not a risk indicator.

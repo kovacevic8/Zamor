@@ -47,7 +47,7 @@ describe("ExplainPanel", () => {
     // The rule and the versions.
     expect(within(dialog).getByText(/Session load = duration \(minutes\) x session RPE/)).toBeInTheDocument();
     expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent(
-      "Knowledge base version 0.1.0 · Engine version 0.2.2",
+      "Knowledge base version 0.1.0 · Engine version 0.2.3",
     );
     expect(within(dialog).getByText("Knowledge-base weights are expert estimates, not measurements.")).toBeInTheDocument();
     expect(within(dialog).getByText("Medium confidence")).toBeInTheDocument();
