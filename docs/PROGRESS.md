@@ -221,6 +221,18 @@ The orchestrator updates this file at the end of every task and phase.
   processes) two vitest files and four Playwright specs timed out; all passed on re-run, and
   `e2e/body-a11y.spec.ts` (failed once on a `toHaveURL` wait) passed 12/12 with `--repeat-each=3`.
   Treat its URL wait as a flakiness risk under load.
+- Phase 3: the weekly narrative sends the week's wellness averages and their difference from the
+  athlete's usual (no notes, no identity) to the configured model provider. Before launch the
+  privacy notice must disclose this and counsel must review the provider's data-processing and
+  retention terms, particularly for minors.
+- Phase 3: a deleted check-in can live on in that week's stored narrative text until the week is
+  next viewed; Phase 6 export and deletion must cover `weekly_reports.content`.
+- Phase 3: wellness and soreness rows (and their notes) have no retention window; Phase 6 export and
+  deletion must include them.
+- Phase 3: the privacy copy ("Only you can see this", "Nobody else can see them") holds only while
+  no sharing exists; Phase 5 must update it together with the grant UI.
+- Phase 3: the safety checker is a narrow backstop; the narrative relies mainly on its prompt.
+  Review a sample of real narrative outputs periodically.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
@@ -260,6 +272,8 @@ The orchestrator updates this file at the end of every task and phase.
       not the scheduler).
 - [ ] Put an appending reverse proxy in front of Next.js and set `TRUSTED_PROXY_IPS` to the peer
       the backend sees, so the per-IP login limit is effective (see Decisions, 2026-09-28).
+- [ ] Disclose in the privacy notice that weekly check-in averages are sent to the model provider
+      for "Your week in words"; counsel to review the provider's data terms (minors).
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
       (GDPR/UK GDPR, FERPA/NCAA, HIPAA applicability, FDA general-wellness positioning).
 - [ ] Sport-scientist review of the tennis knowledge-base entries before any load feature reaches
