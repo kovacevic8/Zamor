@@ -54,6 +54,11 @@ PARSE_RUN_NOT_FOUND = "parse_run_not_found"
 INVALID_ACTIVITY = "invalid_activity"
 WRONG_PASSWORD = "wrong_password"
 AGE_CONFIRMATION_REQUIRED = "age_confirmation_required"
+UNKNOWN_ACTIVITY = "unknown_activity"
+UNKNOWN_REGION = "unknown_region"
+INVALID_PHRASE = "invalid_phrase"
+DATE_IN_FUTURE = "date_in_future"
+INVALID_RANGE = "invalid_range"
 
 
 def not_authenticated() -> ApiError:
@@ -125,6 +130,39 @@ def age_confirmation_required() -> ApiError:
     verification (docs/SAFETY_AND_LANGUAGE.md "Minors")."""
     return ApiError(
         422, AGE_CONFIRMATION_REQUIRED, "You need to be 13 or older to join the waitlist."
+    )
+
+
+def unknown_activity() -> ApiError:
+    """`POST /vocabulary` with a `canonical_id` the knowledge base does not have."""
+    return ApiError(
+        422, UNKNOWN_ACTIVITY, "That activity isn't in the knowledge base. Pick one from the list."
+    )
+
+
+def unknown_region() -> ApiError:
+    """`POST /soreness` with a `region_id` that is not a knowledge-base body region."""
+    return ApiError(
+        422, UNKNOWN_REGION, "That body region isn't one Zamor knows. Pick one from the body map."
+    )
+
+
+def invalid_phrase() -> ApiError:
+    """A vocabulary phrase that is empty once normalised (no letters or digits)."""
+    return ApiError(422, INVALID_PHRASE, "The phrase needs at least one letter or number.")
+
+
+def date_in_future() -> ApiError:
+    """A check-in or soreness date after today in the athlete's timezone."""
+    return ApiError(422, DATE_IN_FUTURE, "That date hasn't happened yet.")
+
+
+def invalid_range(max_days: int) -> ApiError:
+    """`start` after `end`, or a window longer than `max_days` days."""
+    return ApiError(
+        422,
+        INVALID_RANGE,
+        f"The range must run from start to end and cover at most {max_days} days.",
     )
 
 

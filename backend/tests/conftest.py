@@ -341,3 +341,52 @@ def collect_strings(node: Any, out: list[tuple[str, str]], path: str = "$") -> N
             collect_strings(item, out, f"{path}[{index}]")
     elif isinstance(node, str):
         out.append((path, node))
+
+
+# --- Phase 3: vocabulary, wellness, soreness ------------------------------------------------
+
+VOCABULARY_URL = "/api/v1/vocabulary"
+WELLNESS_URL = "/api/v1/wellness"
+SORENESS_URL = "/api/v1/soreness"
+
+
+def api_upsert_vocabulary(client: TestClient, phrase: str, canonical_id: str) -> Any:
+    return client.post(VOCABULARY_URL, json={"phrase": phrase, "canonical_id": canonical_id})
+
+
+def make_wellness(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {"sleep_quality": 5, "fatigue": 3, "stress": 2, "soreness": 4}
+    base.update(overrides)
+    return base
+
+
+def api_put_wellness(client: TestClient, day: Any, **overrides: Any) -> Any:
+    """`PUT /wellness/{day}` with `make_wellness(**overrides)` (`day` as a `date` or ISO)."""
+    return client.put(f"{WELLNESS_URL}/{day}", json=make_wellness(**overrides))
+
+
+def api_get_wellness(client: TestClient, start: Any, end: Any) -> Any:
+    return client.get(WELLNESS_URL, params={"start": str(start), "end": str(end)})
+
+
+def make_soreness(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "date": "2026-10-05",
+        "region_id": "knee",
+        "severity": 4,
+        "kind": "soreness",
+    }
+    base.update(overrides)
+    return base
+
+
+def api_create_soreness(client: TestClient, **overrides: Any) -> Any:
+    """`POST /soreness` with `make_soreness(**overrides)`."""
+    body = make_soreness(**overrides)
+    if "date" in body and not isinstance(body["date"], str):
+        body["date"] = body["date"].isoformat()
+    return client.post(SORENESS_URL, json=body)
+
+
+def api_get_soreness(client: TestClient, start: Any, end: Any) -> Any:
+    return client.get(SORENESS_URL, params={"start": str(start), "end": str(end)})

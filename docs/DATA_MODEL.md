@@ -57,8 +57,9 @@ are documented in `docs/API.md`.
 - Migrations: `backend/alembic/versions/0001_phase1_tables.py`,
   `0002_session_level_corrections.py` (both reversible; 0002 backfills `corrections.session_id`
   from the activity and, on downgrade, deletes the session-level rows 0001 cannot hold),
-  `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below) and
-  `0005_waitlist_signups.py` (pre-launch waitlist, below); the ORM
+  `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below),
+  `0005_waitlist_signups.py` (pre-launch waitlist, below) and `0006_phase3_tables.py` (Phase 3,
+  below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -132,16 +133,60 @@ older" self-declaration, not a verified age. The ORM model is `WaitlistSignup`; 
 race on it as a duplicate), and the email is never logged. Migration `0005_waitlist_signups.py`
 creates the table; its downgrade drops it, and every signup with it.
 
-## Phase 3+
+## Phase 3
+| Table | Key fields |
+|---|---|
+| `vocabulary_entries` | athlete_id, phrase_normalized (String 120, the phrase after `normalize_alias`), canonical_id (String 80, a KB activity id, validated on write), confirmed_at; **unique (athlete_id, phrase_normalized)**; index athlete_id |
+| `wellness_checkins` | athlete_id, date, sleep_quality, fatigue, stress, soreness (SmallInteger, 1–7, validated by the DTO), note? (String 500, private); **unique (athlete_id, date)**; index athlete_id |
+| `soreness_entries` | athlete_id, date, region_id (String 80, a KB body region, validated on write), severity (SmallInteger 0–10), kind (String 16: `soreness|pain`), note? (String 500, private); index (athlete_id, region_id, date); several rows per region and day allowed |
+| `weekly_reports` | athlete_id, week_start (Date), inputs_hash (String 64), content (JSON: the narrative), model (String 100), prompt_version (String 32), status (String 16: `ok|fallback`); **unique (athlete_id, week_start)**; index athlete_id |
+
+All four carry `id`, `created_at`, `updated_at` and an `athlete_id` foreign key `ON DELETE
+CASCADE` (deleting the athlete deletes every row; test-guarded on Postgres). ORM models
+`VocabularyEntry`, `WellnessCheckin`, `SorenessEntry`, `WeeklyReport` in
+`backend/app/db/models.py`; migration `0006_phase3_tables.py` creates them and its downgrade drops
+them (and every row in them: check-ins, soreness/pain entries and confirmed phrases are the
+athlete's own record, so take a copy before downgrading; `weekly_reports` is derived data,
+regenerated on the next view). API shapes and rules: docs/API.md "Vocabulary", "Wellness",
+"Soreness and pain". The report service and endpoints arrive with Phase 3 T4.
+
+Notes:
+- `vocabulary_entries.phrase_normalized` is the only form of the phrase kept; the athlete's
+  original wording is not stored and never logged. The unique constraint makes
+  `POST /vocabulary` an upsert (`confirmed_at` is refreshed on every confirmation).
+- `wellness_checkins.soreness` is the overall 1–7 rating; per-region soreness and pain live in
+  `soreness_entries`. `kind = pain` rows are the only input to the guidance rule
+  (`app.services.soreness.evaluate_guidance`); the rule is computed on read, never stored.
+- No `source` / `confidence` columns: every value in these tables is the athlete's own report,
+  nothing is estimated (the Phase 1 `sessions`/`activities` columns and the Phase 2 estimate carry
+  them). Wellness `vs_usual` descriptors and pain guidance are derived on read from the athlete's
+  own rows and are not estimates of anything physiological.
+
+### Deletion and retention (Phase 3 tables)
+`DELETE /wellness/{date}`, `DELETE /soreness/{id}` and `DELETE /vocabulary/{id}` hard-delete
+the one row. Wellness and soreness rows are the athlete's private record: there is **no
+retention window and no scrub job** for them (product-owner decision 2026-10-10); they are
+deleted per entry on request and with the account in Phase 6, which must also export them.
+`weekly_reports` rows are overwritten when the week's inputs change (T4) and go with the
+account.
+
+### Data categories
+Every table that stores athlete data maps to one data category in
+`backend/app/core/sharing.py` (`DataCategory`: `training`, `load`, `wellness`, `soreness`,
+`journal`, `matches`, `cycle`; `CATEGORY_OF_TABLE`), and a test asserts that every table with an
+`athlete_id` or `session_id` column has an entry, so a new table cannot fall outside the sharing
+model unnoticed. `DEFAULT_SHARED_CATEGORIES` is empty: **nothing is shared by default**.
+`SENSITIVE_CATEGORIES` (`wellness`, `soreness`, `journal`, `cycle`) are never in any
+default-visible set and never implied by another category's grant; Phase 5's `grants` must name
+each of them explicitly (`is_shared(category, grants)` is the one question every future read
+path asks). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
+`vocabulary_entries` -> `training`; `load_estimates`, `weekly_reports` -> `load`;
+`wellness_checkins` -> `wellness`; `soreness_entries` -> `soreness`.
+
+## Phase 4+
 | Table | Purpose |
 |---|---|
-| `vocabulary_entries` | athlete_id, phrase_normalized, canonical_id, confirmed_at |
-| `wellness_checkins` | athlete_id, date, sleep_quality, fatigue, stress, soreness (1–7), note? (private) |
-| `soreness_entries` | athlete_id, date, region_id, severity (0–10), kind (`soreness|pain`), note? (private) |
 | `matches` | session_id, opponent_level?, score, result, surface, self_rating? |
 | `equipment` / `equipment_events` | racket/strings/shoes and restring or replacement dates |
-| `grants` | owner athlete_id, grantee user_id, role, data_categories[], granted_by (athlete or guardian), expires_at? |
+| `grants` | owner athlete_id, grantee user_id, role, data_categories[] (values of `DataCategory`), granted_by (athlete or guardian), expires_at? |
 | `guardianships` | guardian user_id, minor athlete_id, verified_at |
-
-Data categories for grants: `training`, `load`, `wellness`, `soreness`, `journal`, `matches`,
-`cycle`. Default: nothing is shared.

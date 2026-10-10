@@ -7,7 +7,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.errors import request_validation_error_handler
-from app.api.routes import auth, health, kb, load, sessions, waitlist
+from app.api.routes import (
+    auth,
+    health,
+    kb,
+    load,
+    sessions,
+    soreness,
+    vocabulary,
+    waitlist,
+    wellness,
+)
 from app.core.config import get_settings
 from app.core.rate_limit import SlidingWindowRateLimiter
 
@@ -63,6 +73,9 @@ def create_app() -> FastAPI:
     app.include_router(sessions.router)
     app.include_router(kb.router)
     app.include_router(waitlist.router)
+    app.include_router(vocabulary.router)
+    app.include_router(wellness.router)
+    app.include_router(soreness.router)
     return app
 
 

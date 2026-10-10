@@ -1,8 +1,9 @@
-# HTTP API (Phases 1-2)
+# HTTP API (Phases 1-3)
 
 The contract between `backend/app/api` (backend-engineer) and `frontend/` (frontend-engineer).
-Request/response models live in `backend/app/schemas/auth.py`, `backend/app/schemas/session.py`
-and (load, Phase 2) `backend/app/schemas/load.py`; FastAPI publishes them at `/openapi.json`,
+Request/response models live in `backend/app/schemas/auth.py`, `backend/app/schemas/session.py`,
+(load, Phase 2) `backend/app/schemas/load.py` and (Phase 3) `backend/app/schemas/vocabulary.py`,
+`wellness.py`, `soreness.py`; FastAPI publishes them at `/openapi.json`,
 which the frontend uses to generate its types.
 If this document and the code disagree, fix the code or update this document in the same change.
 
@@ -77,6 +78,11 @@ Two shapes, and only two:
 | `invalid_activity` | 422 | The merged activity after a PATCH fails `ParsedActivity` validation | The Pydantic error summary, e.g. "sets and reps must be provided together" |
 | `wrong_password` | 400 | `current_password` on change-password does not match | "Current password is incorrect." |
 | `age_confirmation_required` | 422 | `POST /waitlist` with `age_confirmed` not `true`; nothing is stored | "You need to be 13 or older to join the waitlist." |
+| `unknown_activity` | 422 | `POST /vocabulary` with a `canonical_id` the knowledge base does not have | "That activity isn't in the knowledge base. Pick one from the list." |
+| `unknown_region` | 422 | `POST /soreness` with a `region_id` that is not a knowledge-base body region | "That body region isn't one Zamor knows. Pick one from the body map." |
+| `invalid_phrase` | 422 | A vocabulary phrase that is empty once normalised (the DTO rejects it first as a validation error; the service refuses it too) | "The phrase needs at least one letter or number." |
+| `date_in_future` | 422 | `PUT /wellness/{date}` or `POST /soreness` dated after today in the athlete's timezone | "That date hasn't happened yet." |
+| `invalid_range` | 422 | `GET /wellness` / `GET /soreness` with `start > end` or `end - start > 90` days | "The range must run from start to end and cover at most 90 days." |
 
 `429` responses include a `Retry-After` header (seconds).
 
@@ -101,6 +107,9 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `RecomputeResponse` | `schemas/load.py` | `POST /load/recompute` |
 | `KBActivitiesResponse`, `KBActivityOut`, `KBMovementPattern`, `KBRegionWeight` | `schemas/load.py` | `GET /kb/activities` |
 | `WaitlistRequest`, `WaitlistResponse` | `schemas/waitlist.py` | `POST /waitlist` (pre-launch, unauthenticated) |
+| `VocabularyEntryIn`, `VocabularyEntryOut`, `VocabularyListResponse` | `schemas/vocabulary.py` | `/vocabulary` (Phase 3) |
+| `WellnessIn`, `WellnessOut`, `WellnessBaseline`, `WellnessRangeResponse` | `schemas/wellness.py` | `/wellness` (Phase 3) |
+| `SorenessIn`, `SorenessOut`, `Guidance`, `SorenessRangeResponse` | `schemas/soreness.py` | `/soreness` (Phase 3) |
 
 `UserOut` never contains `password_hash` or `token_version` (test-guarded).
 
@@ -912,6 +921,198 @@ is no shared "unknown" bucket. `WAITLIST_RATE_LIMIT_ATTEMPTS` (default 5) reques
 No cookie is read or set. Logging: row ids only; the email and the source are never logged
 (test-guarded), and the SQLAlchemy engine hides bound parameters (see "Logging" below).
 
+## Vocabulary (Phase 3)
+
+The athlete's personal vocabulary: a confirmed phrase -> knowledge-base activity mapping
+(docs/ROADMAP.md Phase 3, AC3.1). Phase 3 T4 wires it into `POST /sessions/parse`: a log whose
+normalised text equals a confirmed phrase resolves without an LLM call, and phrases found inside
+longer text are enforced after validation. This section covers storage only. All three routes
+require auth (`401 not_authenticated`), act on the calling athlete's rows only and answer `404`
+(never `403`) for another athlete's entry. Data category: `training` (`app/core/sharing.py`).
+
+Rules:
+- The phrase is normalised exactly like a knowledge-base alias
+  (`app.knowledge.models.normalize_alias`: lowercase, letters and digits only, single spaces):
+  `"X-Drill!"`, `"x   drill"` and `"x_drill"` are one entry, stored as `"x drill"`. The original
+  wording is not kept and never logged.
+- `phrase` is 1..120 characters after trimming and must contain at least one letter or digit
+  (`"!!!"` is a `422` validation error).
+- `canonical_id` must be a knowledge-base activity id (`GET /kb/activities`); anything else is
+  `422 unknown_activity`. A phrase that equals an existing knowledge-base alias is allowed (it
+  simply confirms it).
+- One row per athlete and normalised phrase (unique); confirming it again replaces the mapping
+  and refreshes `confirmed_at`.
+
+### `GET /vocabulary` -> `200 VocabularyListResponse`
+
+```json
+{
+  "kb_version": "0.1.0",
+  "items": [
+    {
+      "id": "2a7c1d3e-5f6b-4a8c-9d0e-1f2a3b4c5d6e",
+      "phrase_normalized": "x drill",
+      "canonical_id": "tennis_side_to_side_drill",
+      "activity_name": "Side-to-side groundstroke drill",
+      "confirmed_at": "2026-10-10T08:00:00Z"
+    }
+  ]
+}
+```
+
+Sorted by `phrase_normalized`. `activity_name` is the knowledge-base display name of
+`canonical_id` (the id itself if a later knowledge base dropped the activity, so the athlete can
+still see and delete the entry).
+
+### `POST /vocabulary` -> `201 VocabularyEntryOut` (created) or `200` (updated)
+
+Body: `VocabularyEntryIn` (`extra="forbid"`): `{"phrase": "X-Drill!", "canonical_id":
+"tennis_side_to_side_drill"}`. Upsert on the normalised phrase: `201` with the new entry, or
+`200` with the existing entry (same `id`) when the athlete already had that phrase and its
+mapping was replaced. `422` for an unknown activity (`unknown_activity`), a phrase with no
+letters or digits, a malformed `canonical_id`, a phrase over 120 characters or unknown keys.
+
+### `DELETE /vocabulary/{id}` -> `204`
+
+Forgets the phrase. Unknown or not owned -> `404 not_found`.
+
+## Wellness (Phase 3)
+
+Daily check-ins: four self-ratings on a 1-7 scale (`sleep_quality`, `fatigue`, `stress`,
+`soreness`) and an optional private note (<= 500 characters), one per athlete and day. The
+response compares each rating with the athlete's own recent history ("vs your usual"); it is a
+description relative to that history, never a score against a norm and never a health assessment.
+
+**Privacy.** Wellness data is private: it belongs to the `wellness` category in
+`backend/app/core/sharing.py`, which is one of the `SENSITIVE_CATEGORIES` and is never in any
+default-visible set. It is never shared with anyone (coach, guardian or otherwise) without an
+explicit per-category grant, which arrives in Phase 5 (docs/SAFETY_AND_LANGUAGE.md "Privacy";
+AC3.3). Minors' check-ins are subject to the same rule. All three routes require auth, act on the
+calling athlete's rows only, and never reveal another athlete's rows. Rows are deleted per entry
+on request (below) and with the account in Phase 6; there is no retention window.
+
+**Baselines ("vs your usual").** For a check-in dated `date` and each metric:
+- the window is the 28 days before `date` (`date - 28 .. date - 1`), excluding `date` itself and
+  anything older;
+- `mean_28d` is the mean of the metric over the check-ins logged in that window (rounded to 2
+  decimals in the response), or `null` when fewer than 3 days were logged;
+- `vs_usual` is `"about your usual"` when the day's value is within +-0.5 of the (unrounded)
+  mean, else `"above your usual"` / `"below your usual"`, or `null` when there is no mean.
+Pure functions in `backend/app/services/wellness.py` (`baseline_window`, `baseline`,
+`describe_vs_usual`); only the athlete's own check-ins feed them.
+
+### `PUT /wellness/{date}` -> `200 WellnessOut`
+
+Body: `WellnessIn` (`extra="forbid"`):
+
+```json
+{"sleep_quality": 5, "fatigue": 3, "stress": 2, "soreness": 4, "note": "slept badly"}
+```
+
+Creates or replaces the check-in for `date` (ISO date in the path; one row per athlete and
+day). `date` after today in the athlete's timezone -> `422 date_in_future`. Each rating must be
+an integer 1..7 and `note` at most 500 characters (blank stores `null`); violations are `422`
+validation errors and nothing is stored. Response:
+
+```json
+{
+  "date": "2026-10-10",
+  "sleep_quality": 5, "fatigue": 3, "stress": 2, "soreness": 4,
+  "note": "slept badly",
+  "vs_usual": {"sleep_quality": "above your usual", "fatigue": "about your usual", "stress": null, "soreness": "below your usual"},
+  "baselines": [
+    {"metric": "sleep_quality", "mean_28d": 4.0, "days_logged": 3},
+    {"metric": "fatigue", "mean_28d": 3.25, "days_logged": 4},
+    {"metric": "stress", "mean_28d": null, "days_logged": 2},
+    {"metric": "soreness", "mean_28d": 4.67, "days_logged": 3}
+  ]
+}
+```
+
+`baselines` always lists the four metrics in that order; `vs_usual` has the same four keys.
+
+### `GET /wellness?start=YYYY-MM-DD&end=YYYY-MM-DD` -> `200 WellnessRangeResponse`
+
+Both parameters are required and inclusive. `start > end` or `end - start > 90` days ->
+`422 invalid_range`. Returns `{items, baselines, start, end}`: `items` are the check-ins in the
+range, oldest first, each a `WellnessOut` with its own `vs_usual` / `baselines` (computed from
+the 28 days before that item's date); `baselines` are the four means as of `end` (the 28 days
+before `end`, excluding it).
+
+### `DELETE /wellness/{date}` -> `204`
+
+Deletes the check-in for `date`. None -> `404 not_found`.
+
+## Soreness and pain (Phase 3)
+
+Per-region entries from the body map: one entry is one knowledge-base body region
+(`region_id`, the ids of `backend/knowledge_base/body_regions.yaml`) on one day with a
+`severity` 0..10, a `kind` (`soreness` or `pain`) and an optional private note (<= 500
+characters). Several entries per region and day are allowed. Every response carries
+server-computed `guidance` (AC3.4).
+
+**Privacy.** Same rule as wellness: the `soreness` category is one of the
+`SENSITIVE_CATEGORIES` in `backend/app/core/sharing.py`, private by default, never shared
+without an explicit per-category grant (Phase 5), never visible to another athlete, deleted per
+entry on request and with the account in Phase 6, no retention window.
+
+**The guidance rule** (`app.services.soreness.evaluate_guidance`; docs/SAFETY_AND_LANGUAGE.md
+"Always"). For one region as of a reference date, looking at the 7 days ending on that date
+(inclusive) and at `kind = "pain"` entries only (soreness entries never count):
+- `severe`: any pain entry in the window with `severity >= 7`;
+- `persistent`: pain entries on 3 or more consecutive dates within the window (two entries on
+  one day are one date; a day with only a soreness entry does not bridge a gap).
+
+`guidance` is `{"show": bool, "reasons": ["severe" | "persistent", ...], "message": string |
+null}`; `show` is true when either reason holds and `message` is then exactly this backend
+constant (`GUIDANCE_MESSAGE`), which the UI renders verbatim:
+
+> This pain has been severe or has lasted several days. It may be worth talking to a qualified
+> professional, such as a physio or doctor. Zamor can't tell you what is causing it.
+
+It names no condition and no cause; it passes `app.safety.language.find_violations`
+(test-guarded). Nothing else in these responses is server-authored text.
+
+### `POST /soreness` -> `201 SorenessOut`
+
+Body: `SorenessIn` (`extra="forbid"`):
+
+```json
+{"date": "2026-10-10", "region_id": "knee", "severity": 7, "kind": "pain", "note": "after the match"}
+```
+
+`region_id` not a knowledge-base body region -> `422 unknown_region`; `date` after today in the
+athlete's timezone -> `422 date_in_future`; `severity` outside 0..10, a `kind` other than the two
+values, a note over 500 characters or unknown keys -> `422` validation error. Nothing is stored
+on any error. Response: the entry plus the region's guidance **as of the entry's date** (the 7
+days ending on it, so a back-filled entry is judged on its own window):
+
+```json
+{
+  "id": "6d1e2f3a-4b5c-4d6e-8f90-a1b2c3d4e5f6",
+  "date": "2026-10-10",
+  "region_id": "knee",
+  "region_name": "Knee (incl. patellar tendon)",
+  "severity": 7,
+  "kind": "pain",
+  "note": "after the match",
+  "guidance": {"show": true, "reasons": ["severe"], "message": "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."}
+}
+```
+
+### `GET /soreness?start=YYYY-MM-DD&end=YYYY-MM-DD` -> `200 SorenessRangeResponse`
+
+Both parameters required and inclusive; `start > end` or more than 90 days -> `422
+invalid_range`. Returns `{items, start, end, guidance_by_region}`: `items` are the entries in the
+range, oldest first (then creation order), each with its own as-of-date guidance;
+`guidance_by_region` maps every region that has an entry in the range or in the 7 days ending on
+`end` to its guidance **as of `end`** (a short range still looks back 7 days from `end`).
+
+### `DELETE /soreness/{id}` -> `204`
+
+Deletes one entry; unknown or not owned -> `404 not_found`. Deleting a pain day can break a
+run, so the next range read may no longer show the guidance.
+
 ## Unauthenticated endpoints
 
 - `GET /health` -> `{"status": "ok", "kb_version": "0.1.0"}`
@@ -925,15 +1126,18 @@ No cookie is read or set. Logging: row ids only; the email and the source are ne
 
 `athletes.is_minor` is computed once at signup from `date_of_birth` and stored. In Phase 1 there is
 no sharing surface at all: every session/activity/correction row is visible only to the athlete
-who owns it, whether or not they are a minor. Guardian controls arrive in Phase 5; until then no
-feature may expose a minor's data to any other user.
+who owns it, whether or not they are a minor. The same holds for the Phase 3 vocabulary, wellness
+and soreness/pain rows (test-guarded for a minor's check-ins and entries). Guardian controls
+arrive in Phase 5; until then no feature may expose a minor's data to any other user, and
+wellness and soreness will then need their own explicit grant (`app/core/sharing.py`).
 
 ## Logging
 
 Application logs contain ids (user id, athlete id, session id, parse_run id), status codes,
 latencies, error codes and, for load estimates, counts and versions (`kb_version`,
-`engine_version`) only. They never contain athlete text, `original_text`, `raw_output`,
-emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
+`engine_version`) only, and for the Phase 3 tables entry ids, dates and counts. They never
+contain athlete text, `original_text`, `raw_output`, vocabulary phrases, check-in ratings or
+notes, soreness regions, severities or notes, emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
 include request bodies in their messages. SQLAlchemy engines are created with
 `hide_parameters=True`, so a failing statement's exception (which the ASGI server logs with its
 traceback) names the SQL but never its bound values (test-guarded).
