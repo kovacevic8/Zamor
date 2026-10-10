@@ -243,6 +243,15 @@ The orchestrator updates this file at the end of every task and phase.
   no sharing exists; Phase 5 must update it together with the grant UI.
 - Phase 3: the safety checker is a narrow backstop; the narrative relies mainly on its prompt.
   Review a sample of real narrative outputs periodically.
+- Phase 3: both narrative quotas (automatic rewrites and manual regenerations) are in memory per
+  process; with several workers or after a restart they allow more model calls (and more provider
+  processing of wellness averages) than the stated daily limits. Replace with a shared store with
+  the login limiter.
+- Phase 3: deleting a check-in removes that week's stored narratives; deleting a soreness entry or a
+  session does not (soreness is not in the narrative facts; session changes trigger a rewrite or
+  the guarded stale path). If soreness ever enters the facts, add the same deletion cascade.
+- Phase 3: a stale narrative may describe an edited (not deleted) check-in with the old
+  descriptors until the automatic budget resets (next UTC day); the stale note is shown.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
@@ -283,6 +292,7 @@ The orchestrator updates this file at the end of every task and phase.
 - [ ] Put an appending reverse proxy in front of Next.js and set `TRUSTED_PROXY_IPS` to the peer
       the backend sees, so the per-IP login limit is effective (see Decisions, 2026-09-28).
 - [ ] Disclose in the privacy notice that weekly check-in averages are sent to the model provider
+      (name the provider processing explicitly, not only "help write")
       for "Your week in words"; counsel to review the provider's data terms (minors).
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
       (GDPR/UK GDPR, FERPA/NCAA, HIPAA applicability, FDA general-wellness positioning).
