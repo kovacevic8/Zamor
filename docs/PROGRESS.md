@@ -7,9 +7,9 @@ The orchestrator updates this file at the end of every task and phase.
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
-| 2 — Load intelligence | ✅ built and review-approved (2026-10-09); merge on product-owner call | phase-2 | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
+| 2 — Load intelligence | ✅ complete; merged to main 2026-10-10 (with 2b) | phase-2 -> main | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
-| 3 — Memory & self-report | 📝 planned, awaiting go | phase-3 (from phase-2 incl. 2b) | plan below |
+| 3 — Memory & self-report | 🔨 in progress (go 2026-10-10) | phase-3 | plan below |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
@@ -107,6 +107,16 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 3 go, product owner): `phase-2` (with 2b) merged into `main`. Four new tables in
+  migration 0006 incl. a `weekly_reports` cache; no templates table (repeat phrases replay the most
+  recent saved session). Vocabulary: an exact confirmed phrase or a repeat phrase skips the LLM;
+  any other text makes one LLM call with confirmed phrases enforced afterwards. Pain guidance
+  triggers on `kind = pain` only (severity >= 7 or 3+ consecutive days, same region) with the
+  message in the plan. Narrative generated on first view, cached by inputs hash, auto-regenerated
+  on input change, manually at most 3 times a day. Wellness and soreness rows: per-entry delete,
+  deleted with the account in Phase 6, no retention window. Phase 2 leftovers (0-load weeks in the
+  4-week baseline, session-RPE load confidence, weekly source weighting) stay open; T2 does not
+  change the 4-week baseline rule. All "Decisions proposed for Phase 3" confirmed as written.
 - 2026-10-09 (Phase 2 go, product owner): `corrections` gains `session_id` (not null) and
   `activity_id` becomes nullable so session-level corrections share the table (migration 0002
   backfills); "help us understand this drill" is a KB picker backed by `GET /api/v1/kb/activities`
