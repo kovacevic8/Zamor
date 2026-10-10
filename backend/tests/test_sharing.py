@@ -87,7 +87,11 @@ def test_phase3_tables_are_in_the_expected_categories() -> None:
     assert CATEGORY_OF_TABLE["wellness_checkins"] is DataCategory.WELLNESS
     assert CATEGORY_OF_TABLE["soreness_entries"] is DataCategory.SORENESS
     assert CATEGORY_OF_TABLE["vocabulary_entries"] is DataCategory.TRAINING
-    assert CATEGORY_OF_TABLE["weekly_reports"] is DataCategory.LOAD
+    # The narrative is built partly from wellness facts: it takes the most restrictive
+    # category of its inputs, so a `load` grant alone never reveals wellness-derived text.
+    assert CATEGORY_OF_TABLE["weekly_reports"] is DataCategory.WELLNESS
+    assert CATEGORY_OF_TABLE["weekly_reports"] in SENSITIVE_CATEGORIES
+    assert not is_shared(CATEGORY_OF_TABLE["weekly_reports"], {DataCategory.LOAD})
     for table in ("sessions", "activities", "corrections", "parse_runs"):
         assert CATEGORY_OF_TABLE[table] is DataCategory.TRAINING
     assert CATEGORY_OF_TABLE["load_estimates"] is DataCategory.LOAD

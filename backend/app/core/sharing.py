@@ -18,6 +18,10 @@ Rules this module encodes:
 - Every table that stores athlete data maps to exactly one category in `CATEGORY_OF_TABLE`;
   a test asserts no athlete-owned table in `Base.metadata` is missing, so a new table cannot
   silently fall outside the sharing model.
+- A derived artefact takes the most restrictive category among its inputs. `weekly_reports`
+  (the weekly narrative) is built from load and wellness facts, so it is `wellness`: a future
+  `load` grant must never expose wellness-derived text (docs/SAFETY_AND_LANGUAGE.md). Phase 5
+  may later split out a load-only narrative with its own `load` mapping.
 """
 
 from collections.abc import Iterable
@@ -57,7 +61,7 @@ CATEGORY_OF_TABLE: dict[str, DataCategory] = {
     "parse_runs": DataCategory.TRAINING,
     "vocabulary_entries": DataCategory.TRAINING,
     "load_estimates": DataCategory.LOAD,
-    "weekly_reports": DataCategory.LOAD,
+    "weekly_reports": DataCategory.WELLNESS,  # derived from load + wellness: most restrictive
     "wellness_checkins": DataCategory.WELLNESS,
     "soreness_entries": DataCategory.SORENESS,
 }

@@ -180,8 +180,10 @@ model unnoticed. `DEFAULT_SHARED_CATEGORIES` is empty: **nothing is shared by de
 default-visible set and never implied by another category's grant; Phase 5's `grants` must name
 each of them explicitly (`is_shared(category, grants)` is the one question every future read
 path asks). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
-`vocabulary_entries` -> `training`; `load_estimates`, `weekly_reports` -> `load`;
-`wellness_checkins` -> `wellness`; `soreness_entries` -> `soreness`.
+`vocabulary_entries` -> `training`; `load_estimates` -> `load`; `wellness_checkins`,
+`weekly_reports` -> `wellness`; `soreness_entries` -> `soreness`. A derived artefact takes the
+most restrictive category among its inputs: the weekly narrative is built from load and wellness
+facts, so `weekly_reports` is `wellness` (Phase 5 may later split out a load-only narrative).
 
 ## Phase 4+
 | Table | Purpose |

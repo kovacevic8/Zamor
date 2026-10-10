@@ -470,15 +470,16 @@ def test_replay_nulls_an_id_the_current_kb_no_longer_has(
     assert second["canonical_id"] == SIDE
 
 
-def test_a_saved_phrase_that_is_a_repeat_phrase_follows_the_documented_order(
+def test_a_repeat_phrase_cannot_be_saved_and_still_replays(
     auth_client: TestClient, fake_llm: FakeLLMProvider
 ) -> None:
-    """docs/API.md: repeat is tried before vocabulary. "the usual" saved as a phrase resolves
-    by vocabulary only while there is nothing to replay; once a session exists, it replays."""
-    _remember(auth_client, "the usual", FOOTWORK)
-    body = api_parse(auth_client, fake_llm, "the usual", []).json()
-    assert body["path"] == "vocabulary" and fake_llm.client.calls == []
-    assert body["draft"]["activities"][0]["canonical_id"] == FOOTWORK
+    """docs/API.md: repeat is tried before vocabulary, so a repeat phrase such as "the usual"
+    is reserved: saving it is a 422 `reserved_phrase` and nothing is stored; once a session
+    exists, "the usual" replays it."""
+    res = api_upsert_vocabulary(auth_client, "the usual", FOOTWORK)
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"]["code"] == "reserved_phrase"
+    assert auth_client.get(VOCABULARY_URL).json()["items"] == []
     _save(auth_client, 1, [make_activity(duration_min=25)])
     body = api_parse(auth_client, fake_llm, "the usual", []).json()
     assert body["path"] == "repeat" and fake_llm.client.calls == []

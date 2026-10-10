@@ -20,6 +20,7 @@ from app.api import errors
 from app.db.base import utcnow
 from app.db.models import Athlete, VocabularyEntry
 from app.knowledge.models import KnowledgeBase, normalize_alias
+from app.parser.vocabulary import detect_repeat
 from app.schemas.vocabulary import VocabularyEntryIn, VocabularyEntryOut, VocabularyListResponse
 
 logger = logging.getLogger(__name__)
@@ -69,14 +70,18 @@ def upsert(
     Returns the entry and whether it was created (`True`, the route answers 201) or an
     existing row for the same normalised phrase was updated (`False`, 200). `canonical_id`
     must be a knowledge-base activity (422 `unknown_activity`); a phrase that normalises to
-    nothing is a 422 `invalid_phrase` (the DTO rejects it first). `confirmed_at` is set to
-    `now` on both paths: an upsert is a re-confirmation.
+    nothing is a 422 `invalid_phrase` (the DTO rejects it first). A phrase that
+    `detect_repeat` recognises ("the usual", "same as last time") is a 422 `reserved_phrase`:
+    the parse service tries the repeat path before the vocabulary path, so such an entry could
+    never be used. `confirmed_at` is set to `now` on both paths: an upsert is a re-confirmation.
     """
     if payload.canonical_id not in kb.activities:
         raise errors.unknown_activity()
     phrase = normalize_phrase(payload.phrase)
     if not phrase:
         raise errors.invalid_phrase()
+    if detect_repeat(phrase) is not None:
+        raise errors.reserved_phrase()
     timestamp = now if now is not None else utcnow()
 
     existing = _owned(db, athlete, phrase)

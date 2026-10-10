@@ -81,6 +81,7 @@ Two shapes, and only two:
 | `unknown_activity` | 422 | `POST /vocabulary` with a `canonical_id` the knowledge base does not have | "That activity isn't in the knowledge base. Pick one from the list." |
 | `unknown_region` | 422 | `POST /soreness` with a `region_id` that is not a knowledge-base body region | "That body region isn't one Zamor knows. Pick one from the body map." |
 | `invalid_phrase` | 422 | A vocabulary phrase that is empty once normalised (the DTO rejects it first as a validation error; the service refuses it too) | "The phrase needs at least one letter or number." |
+| `reserved_phrase` | 422 | `POST /vocabulary` with a phrase the parser treats as a repeat phrase ("the usual", "same as last time"); nothing is stored | "That phrase is used for repeating a session, so it can't be saved." |
 | `date_in_future` | 422 | `PUT /wellness/{date}` or `POST /soreness` dated after today in the athlete's timezone | "That date hasn't happened yet." |
 | `invalid_range` | 422 | `GET /wellness` / `GET /soreness` with `start > end` or `end - start > 90` days | "The range must run from start to end and cover at most 90 days." |
 | `regenerate_limit` | 429 | A 4th `POST /reports/weekly/regenerate` by the same athlete in one UTC day | "You can refresh this summary 3 times a day. Please try again tomorrow." |
@@ -993,6 +994,10 @@ Rules:
 - `canonical_id` must be a knowledge-base activity id (`GET /kb/activities`); anything else is
   `422 unknown_activity`. A phrase that equals an existing knowledge-base alias is allowed (it
   simply confirms it).
+- A phrase that the parser recognises as a repeat phrase (`app.parser.vocabulary.detect_repeat`:
+  "the usual", "same as last time", "the usual tennis session") is `422 reserved_phrase` and
+  nothing is stored: the repeat path is tried before the vocabulary path, so such an entry could
+  never be used. A phrase that merely contains such a word ("my usual drill warmup") is allowed.
 - One row per athlete and normalised phrase (unique); confirming it again replaces the mapping
   and refreshes `confirmed_at`.
 
@@ -1022,7 +1027,8 @@ still see and delete the entry).
 Body: `VocabularyEntryIn` (`extra="forbid"`): `{"phrase": "X-Drill!", "canonical_id":
 "tennis_side_to_side_drill"}`. Upsert on the normalised phrase: `201` with the new entry, or
 `200` with the existing entry (same `id`) when the athlete already had that phrase and its
-mapping was replaced. `422` for an unknown activity (`unknown_activity`), a phrase with no
+mapping was replaced. `422` for an unknown activity (`unknown_activity`), a repeat phrase
+(`reserved_phrase`), a phrase with no
 letters or digits, a malformed `canonical_id`, a phrase over 120 characters or unknown keys.
 
 ### `DELETE /vocabulary/{id}` -> `204`
@@ -1230,8 +1236,9 @@ that every paragraph passes the safety checker, and otherwise returns the fallba
 
 Writes a new narrative even when the inputs are unchanged and stores it (same response and
 statuses as `GET`). At most **3 per athlete per UTC day**; the 4th is `429 regenerate_limit` with
-`Retry-After` until the next UTC midnight. Only a regeneration that reaches the model counts (an
-empty week or a missing narrator returns `unavailable` without counting). Limitation: the counter
+`Retry-After` until the next UTC midnight. Only a regeneration where the narrator returned (status
+`ok` or `fallback`) counts; an empty week, a missing narrator or a provider failure returns
+`unavailable` without counting. Limitation: the counter
 is in memory per process (like the login limiter), so a restart resets it and several instances
 each count separately.
 

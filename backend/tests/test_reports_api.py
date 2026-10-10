@@ -351,11 +351,42 @@ def test_regenerate_limit_is_per_athlete_and_resets_next_utc_day(
     assert api_regenerate_report(auth_client, START).status_code == 200
 
 
+def test_provider_failure_does_not_count_against_the_regenerate_quota(
+    fastapi_app: FastAPI, auth_client: TestClient, db_session: Session, fixed_now: datetime
+) -> None:
+    """Only a regeneration where the narrator returned counts (docs/API.md "Weekly report"):
+    three provider failures leave all three regenerations; three successes then spend them."""
+    from app.api.routes.reports import get_narrative_client
+
+    _week(auth_client)
+    fastapi_app.dependency_overrides[get_narrative_client] = _FailingClient
+    for _ in range(3):
+        res = api_regenerate_report(auth_client, START)
+        assert res.status_code == 200, res.text
+        assert res.json()["status"] == "unavailable"
+    assert _rows(db_session) == []
+    quota: report_service.DailyQuota = fastapi_app.state.report_regenerate_quota
+    assert quota.remaining(athlete_id_of(auth_client), NOW.date()) == 3
+
+    del fastapi_app.dependency_overrides[get_narrative_client]  # back to the stub narrator
+    for _ in range(3):
+        res = api_regenerate_report(auth_client, START)
+        assert res.status_code == 200, res.text
+        assert res.json()["status"] in {"ok", "fallback"}
+    res = api_regenerate_report(auth_client, START)
+    assert res.status_code == 429
+    assert res.json()["detail"]["code"] == "regenerate_limit"
+
+
 def test_daily_quota_unit() -> None:
     quota = report_service.DailyQuota(2)
     day = date(2026, 10, 1)
     assert quota.consume("a", day) and quota.consume("a", day)
     assert not quota.consume("a", day) and quota.remaining("a", day) == 0
+    assert quota.remaining("b", day) == 2
+    quota.release("a", day)  # a provider failure gives the reserved use back
+    assert quota.remaining("a", day) == 1
+    quota.release("b", day)  # nothing used: never goes above the limit
     assert quota.remaining("b", day) == 2
     assert quota.remaining("a", day + timedelta(days=1)) == 2
     with pytest.raises(ValueError):

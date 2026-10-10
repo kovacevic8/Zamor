@@ -99,6 +99,14 @@ class DailyQuota:
             self._counts[(key, day)] = used + 1
             return True
 
+    def release(self, key: str, day: date) -> None:
+        """Give back one use taken by `consume` (a provider failure does not count)."""
+        with self._lock:
+            self._purge(day)
+            used = self._counts.get((key, day), 0)
+            if used > 0:
+                self._counts[(key, day)] = used - 1
+
 
 def seconds_until_next_utc_day(now: datetime) -> int:
     tomorrow = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), now.tzinfo)
@@ -344,6 +352,7 @@ def _report(
     now: datetime,
     force: bool,
     before_call: Callable[[], None] | None = None,
+    on_provider_error: Callable[[], None] | None = None,
 ) -> WeeklyReportResponse:
     facts = build_facts(db, athlete, start, kb)
     if facts is None:
@@ -385,6 +394,8 @@ def _report(
             start,
             exc,
         )
+        if on_provider_error is not None:
+            on_provider_error()
         return unavailable(start)
     report = _guarded(
         written.model_copy(
@@ -434,8 +445,10 @@ def regenerate(
 ) -> WeeklyReportResponse:
     """`POST /reports/weekly/regenerate`: a new narrative even when the inputs are unchanged.
 
-    Only a regeneration that reaches the model counts against the quota (an empty week or a
-    missing narrator does not). The quota is checked first: a spent quota is a `429
+    Only a regeneration where the narrator returned (status `ok` or `fallback`) counts against
+    the quota; an empty week, a missing narrator or a provider failure (`LLMClientError`) does
+    not. A use is reserved just before the model call (so concurrent requests cannot overspend)
+    and released again if the provider fails. The quota is checked first: a spent quota is a `429
     regenerate_limit` with `Retry-After` until the next UTC midnight.
     """
     instant = now if now is not None else utcnow()
@@ -449,7 +462,20 @@ def regenerate(
         if not quota.consume(key, day):  # spent by a concurrent request since the check
             raise errors.regenerate_limit(seconds_until_next_utc_day(instant))
 
-    return _report(db, athlete, start, client, kb, now=instant, force=True, before_call=_consume)
+    def _release() -> None:
+        quota.release(key, day)
+
+    return _report(
+        db,
+        athlete,
+        start,
+        client,
+        kb,
+        now=instant,
+        force=True,
+        before_call=_consume,
+        on_provider_error=_release,
+    )
 
 
 def cited_ids(response: WeeklyReportResponse) -> set[uuid.UUID]:

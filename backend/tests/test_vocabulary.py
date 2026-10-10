@@ -137,6 +137,32 @@ def test_service_rejects_a_phrase_that_normalises_to_nothing(
     assert excinfo.value.code == "invalid_phrase"
 
 
+@pytest.mark.parametrize(
+    "phrase",
+    ["the usual", "Same as last time!", "same as usual", "the usual tennis session"],
+)
+def test_a_repeat_phrase_is_reserved_and_not_saved(
+    auth_client: TestClient, db_session: Session, phrase: str
+) -> None:
+    """The parse service tries the repeat path before the vocabulary path, so a phrase that
+    `detect_repeat` recognises could never be used: 422 `reserved_phrase`, nothing stored."""
+    res = api_upsert_vocabulary(auth_client, phrase, "tennis_side_to_side_drill")
+    assert res.status_code == 422, res.text
+    assert res.json() == {
+        "detail": {
+            "code": "reserved_phrase",
+            "message": "That phrase is used for repeating a session, so it can't be saved.",
+        }
+    }
+    assert _count(db_session) == 0
+
+
+def test_a_phrase_that_only_contains_a_repeat_word_is_allowed(auth_client: TestClient) -> None:
+    """Only whole repeat phrases are reserved; "usual drill" is an ordinary phrase."""
+    res = api_upsert_vocabulary(auth_client, "my usual drill warmup", "tennis_side_to_side_drill")
+    assert res.status_code == 201, res.text
+
+
 def test_phrase_longer_than_120_is_422_and_120_is_accepted(auth_client: TestClient) -> None:
     assert api_upsert_vocabulary(auth_client, "a" * 121, "back_squat").status_code == 422
     res = api_upsert_vocabulary(auth_client, "a" * 120, "back_squat")

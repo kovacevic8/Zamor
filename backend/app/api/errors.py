@@ -57,6 +57,7 @@ AGE_CONFIRMATION_REQUIRED = "age_confirmation_required"
 UNKNOWN_ACTIVITY = "unknown_activity"
 UNKNOWN_REGION = "unknown_region"
 INVALID_PHRASE = "invalid_phrase"
+RESERVED_PHRASE = "reserved_phrase"
 DATE_IN_FUTURE = "date_in_future"
 INVALID_RANGE = "invalid_range"
 REGENERATE_LIMIT = "regenerate_limit"
@@ -151,6 +152,15 @@ def unknown_region() -> ApiError:
 def invalid_phrase() -> ApiError:
     """A vocabulary phrase that is empty once normalised (no letters or digits)."""
     return ApiError(422, INVALID_PHRASE, "The phrase needs at least one letter or number.")
+
+
+def reserved_phrase() -> ApiError:
+    """A vocabulary phrase that the parser treats as a repeat phrase ("the usual")."""
+    return ApiError(
+        422,
+        RESERVED_PHRASE,
+        "That phrase is used for repeating a session, so it can't be saved.",
+    )
 
 
 def date_in_future() -> ApiError:
