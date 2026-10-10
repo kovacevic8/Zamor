@@ -56,14 +56,18 @@ engine never touches a database or a clock. All outputs are relative descriptors
 produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.2.3"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.2.4"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
 formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
 reference (section 6.3; again an output-shape change only: no formula or factor changed, so
 recomputing a stale 0.2.1 row gives the same numbers); 0.2.3 adds the per-region daily totals
 `by_day` of section 6.12 (again an output-shape change only: no formula or factor changed, so
-recomputing a stale 0.2.2 row gives the same numbers). Policy: any change to a formula, factor
+recomputing a stale 0.2.2 row gives the same numbers); 0.2.4 adds the per-region comparison
+descriptors `change_vs_previous_week_pct` and `change_vs_4_week_average_pct` of section 6.9
+(again an output-shape change only: section 6.7's existing `change_pct` applied to the region
+totals, no formula or factor changed, so a stale 0.2.3 row recomputes to identical numbers; the
+per-session rows never hold these fields). Policy: any change to a formula, factor
 table (multipliers, mapping factors, defaulted-intensity penalty), aggregation rule or output
 shape bumps `ENGINE_VERSION` and updates this document. A stored estimate is **stale** when its
 `kb_version` or `engine_version` differs from the current ones (`is_stale`); stale estimates are
@@ -143,7 +147,27 @@ For every region with a positive exposure in the week, summed from the sessions'
   contributions, `sum(by_load_type) = sum(contributor values) = total` and percentages sum to 100
   up to float noise (no re-normalisation).
 - `sessions` = distinct sessions with any exposure in the region;
-- `by_day` = the region's total on each of the week's 7 days (section 6.12).
+- `by_day` = the region's total on each of the week's 7 days (section 6.12);
+- `change_vs_previous_week_pct` and `change_vs_4_week_average_pct` (engine 0.2.4) = section
+  6.7's `change_pct(current, previous)` applied to the region's weekly totals, with the same
+  windows and null rules as the week-level fields. `current` = the region's `total`. A
+  region's total over a baseline week is the sum of its exposure values from the sessions dated
+  in that week (the number `by_day` would sum to for that week); a session without a
+  session-RPE load still contributes its exposures (section 6.12). "Logged" is the week-level
+  rule: at least one session dated in the week, whatever its load or exposures.
+  - `change_vs_previous_week_pct`: `previous` = the region's total over `start-7 .. start-1`;
+    null when that week has no logged day, and (via the 0 rule) when the region's total there
+    is 0, including a region absent from that week (the region was first loaded this week).
+  - `change_vs_4_week_average_pct`: `previous` = mean of the region's totals over the 4 weeks
+    before `start` **that have at least one logged day**; null when none has, or when the mean
+    is 0. A logged week in which the region has no exposure contributes 0 to the mean, exactly
+    as a logged week without session-RPE load is a 0 term in section 6.7; unlogged weeks are
+    excluded for the same reason as there (a gap in logging must not read as a rise). Because
+    "logged" ignores the session-RPE load, a baseline week of RPE-less sessions with exposures
+    gives a region baseline even though the week-level `previous` is 0 (null delta).
+  Regions present only in the baseline weeks and not in the current week are not listed
+  (unchanged rule). Like the week-level descriptors these are "vs your 4-week average"
+  comparisons, never a ratio labelled as risk.
 Regions are sorted by total descending, then region id. The weekly `confidence` is the
 value-weighted mean of the region confidences over the region totals (null with no regions).
 `unmapped` lists every session's unmapped activities with the session id and date so the UI can

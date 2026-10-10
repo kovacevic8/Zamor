@@ -141,6 +141,29 @@ def _week_total_if_logged(
     return float(sum(day.session_rpe_load for day in days))
 
 
+def _region_totals_if_logged(
+    sessions: Sequence[SessionLoadInput], week_start: dt.date
+) -> dict[str, float] | None:
+    """Per-region exposure totals of the week starting `week_start`, or None when no session
+    was logged in it (docs/LOAD_MODEL.md section 6.9).
+
+    "Logged" is the same rule as `_week_total_if_logged`: at least one session dated in the
+    week, whatever its session-RPE load or exposures. A region with no exposure in a logged
+    week is simply absent from the dict and reads as 0 AU, exactly as a logged week without
+    session-RPE load is a 0 term in section 6.7; a session without a session-RPE load still
+    contributes its exposures (section 6.12).
+    """
+    end = week_start + dt.timedelta(days=WEEK_DAYS - 1)
+    in_week = [s for s in sessions if week_start <= s.session_date <= end]
+    if not in_week:
+        return None
+    totals: dict[str, float] = defaultdict(float)
+    for session in in_week:
+        for exposure in session.regional.exposures:
+            totals[exposure.region_id] += exposure.value
+    return dict(totals)
+
+
 def _check_inputs(
     week: Sequence[SessionLoadInput],
     history: Sequence[SessionLoadInput],
@@ -177,15 +200,28 @@ def _sport_mix(week: Sequence[SessionLoadInput], total: float) -> list[SportShar
 
 
 def _regions(
-    week: Sequence[SessionLoadInput], start: dt.date, kb: KnowledgeBase
+    week: Sequence[SessionLoadInput],
+    start: dt.date,
+    kb: KnowledgeBase,
+    *,
+    previous: dict[str, float] | None = None,
+    baseline: Sequence[dict[str, float]] = (),
 ) -> list[RegionSummary]:
-    """Per-region weekly totals with load-type, per-day and per-activity breakdowns.
+    """Per-region weekly totals with load-type, per-day and per-activity breakdowns, plus the
+    region's comparison descriptors against `previous` and `baseline`.
 
     Everything is summed from the sessions' exposures (the region total, its load-type split,
     its daily totals and its contributors are four views of the same contributions), so they
     agree up to float rounding and contributor percentages sum to 100. `by_day` covers
     `start..start+6` gap-free (0.0 on days without exposure), aligned with `WeeklySummary.days`
     (docs/LOAD_MODEL.md section 6.12).
+
+    `previous` is the previous week's per-region totals (None when that week has no logged
+    day) and `baseline` the per-region totals of each logged week among the 4 before `start`,
+    both from `_region_totals_if_logged`. The two deltas apply section 6.7's `change_pct` to
+    the region's totals: a region absent from a logged baseline week counts as 0 there, so a
+    previous total of 0 (or no logged week) gives null (docs/LOAD_MODEL.md section 6.9). Only
+    regions with exposure in the current week are listed.
     """
     end = start + dt.timedelta(days=WEEK_DAYS - 1)
     value: dict[str, float] = defaultdict(float)
@@ -224,12 +260,17 @@ def _regions(
                 contrib_value[region].items(), key=lambda item: (-item[1], item[0])
             )
         ]
+        previous_total = None if previous is None else previous.get(region, 0.0)
+        baseline_totals = [week_totals.get(region, 0.0) for week_totals in baseline]
+        four_week_average = fmean(baseline_totals) if baseline_totals else None
         summaries.append(
             RegionSummary(
                 region_id=region,
                 name=_region_name(kb, region),
                 total=total,
                 confidence=weighted_conf[region] / total,
+                change_vs_previous_week_pct=change_pct(total, previous_total),
+                change_vs_4_week_average_pct=change_pct(total, four_week_average),
                 by_load_type=dict(sorted(by_type[region].items())),
                 top_contributors=contributors,
                 sessions=len(sessions[region]),
@@ -349,7 +390,15 @@ def weekly_summary(
     ]
     four_week_average = fmean(logged_week_totals) if logged_week_totals else None
 
-    regions = _regions(week, start, kb)
+    # the same windows and "logged" rule, per region (docs/LOAD_MODEL.md section 6.9)
+    previous_regions = _region_totals_if_logged(past, start - dt.timedelta(days=WEEK_DAYS))
+    baseline_regions = [
+        totals
+        for k in range(1, COMPARISON_WEEKS + 1)
+        if (totals := _region_totals_if_logged(past, start - dt.timedelta(days=WEEK_DAYS * k)))
+        is not None
+    ]
+    regions = _regions(week, start, kb, previous=previous_regions, baseline=baseline_regions)
 
     return WeeklySummary(
         start=start,

@@ -374,7 +374,7 @@ def test_stored_rows_never_carry_by_day_and_the_row_schema_would_reject_it(
 def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     auth_client: TestClient, db_session: Session
 ) -> None:
-    """A 0.2.2 row's `regional` JSON is exactly what 0.2.3 stores (section 6.1: the bump only
+    """A 0.2.2 row's `regional` JSON is exactly what 0.2.4 stores (section 6.1: the bump only
     changed the weekly output shape, and per-session rows never hold `by_day`). Marking every
     row as 0.2.2 changes the stale flags and nothing else in the summary, `by_day` included."""
     monday = api_create_session(
@@ -397,7 +397,7 @@ def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     # fetch both first: `row_for` expires the session, which would drop an unflushed edit
     stored_rows = [row_for(db_session, created["id"]) for created in (monday, thursday)]
     for row in stored_rows:
-        assert row.engine_version == ENGINE_VERSION == "0.2.3"
+        assert row.engine_version == ENGINE_VERSION == "0.2.4"
         keys: set[str] = set()
         collect_keys(row.regional, keys)
         assert "by_day" not in keys
@@ -407,7 +407,7 @@ def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     stale = api_weekly(auth_client, MONDAY).json()
     assert stale["stale_estimates"] == 2
     assert [r["stale"] for r in stale["sessions"]] == [True, True]
-    assert stale["engine_version"] == "0.2.3"  # the current engine, not the rows'
+    assert stale["engine_version"] == "0.2.4"  # the current engine, not the rows'
 
     def without_stale_flags(body: dict[str, Any]) -> dict[str, Any]:
         return {
