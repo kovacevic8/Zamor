@@ -14,6 +14,7 @@ import { getWeeklyLoad } from "@/lib/api/endpoints";
 import { EXPLAIN_TITLE } from "./ExplainPanel";
 import { HEATMAP_LEGEND } from "./Heatmap";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
+import { NARRATIVE_HEADING } from "./NarrativeCard";
 import { STALE_MESSAGE } from "./StaleNotice";
 import { HEATMAP_HEADING, TrendsScreen } from "./TrendsScreen";
 import { WEEK_SESSIONS_HEADING } from "./WeekSessionsList";
@@ -52,8 +53,9 @@ describe("TrendsScreen", () => {
     expect(screen.getByRole("heading", { name: BIGGEST_CHANGES_HEADING })).toBeInTheDocument();
     // The week before the fixture week is empty, so no region has an estimate in both weeks.
     expect(screen.getByText(NO_CHANGES_MESSAGE)).toBeInTheDocument();
-    expect(screen.getByText("Knowledge base version 0.1.0 · Engine version 0.2.3")).toBeInTheDocument();
+    expect(screen.getByText("Knowledge base version 0.1.0 · Engine version 0.2.4")).toBeInTheDocument();
     // Detailed-only content is not there yet.
+    expect(screen.queryByRole("heading", { name: NARRATIVE_HEADING })).not.toBeInTheDocument();
     expect(screen.queryAllByTestId("day-value")).toHaveLength(0);
     expect(screen.queryByText("Estimated monotony")).not.toBeInTheDocument();
     expect(screen.queryByText(STALE_MESSAGE)).not.toBeInTheDocument();
@@ -78,6 +80,12 @@ describe("TrendsScreen", () => {
     await screen.findByText("Estimated weekly total");
 
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
+    // "Your week in words" (Phase 3) sits above the day strip, with chips linking to the cited sessions.
+    const narrative = screen.getByRole("region", { name: NARRATIVE_HEADING });
+    await within(narrative).findByTestId("narrative-paragraphs");
+    expect(within(narrative).getAllByTestId("citation-chip")[0]).toHaveAttribute("href", "/sessions/0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a01");
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(headings.indexOf(NARRATIVE_HEADING)).toBeLessThan(headings.indexOf("Day by day"));
     expect(screen.getAllByTestId("day-value").map((el) => el.textContent)).toEqual(["360", "–", "630", "–", "–", "375", "–"]);
     expect(screen.getAllByText("Estimated weekly total")).toHaveLength(1);
     expect(screen.getByText("About 40% above your previous week.")).toBeInTheDocument();
@@ -193,7 +201,7 @@ describe("TrendsScreen", () => {
     const dialog = screen.getByRole("dialog", { name: EXPLAIN_TITLE });
     expect(within(dialog).getByText("Weekly total")).toBeInTheDocument();
     expect(within(dialog).getByText(/Session load = duration \(minutes\) x session RPE/)).toBeInTheDocument();
-    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Knowledge base version 0.1.0 · Engine version 0.2.3");
+    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Knowledge base version 0.1.0 · Engine version 0.2.4");
     expect(within(dialog).getByText("3 of 7 days logged. Days with nothing logged count as 0.")).toBeInTheDocument();
     expect(
       within(dialog).getByText(

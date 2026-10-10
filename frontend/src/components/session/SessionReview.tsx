@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { Button, ConfidenceBadge, ErrorMessage, PAGE_TITLE_CLASS, SourceBadge } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import type { ParsedSession, SessionCreateRequest } from "@/lib/api/types";
-import { INTENSITY_LABELS, labelFor } from "@/lib/labels";
+import { INTENSITY_LABELS, humanize, labelFor } from "@/lib/labels";
 import { useKbActivities } from "@/lib/load/hooks";
+import { rememberPhrases, useRememberPhrase } from "@/lib/phase3/hooks";
+import type { ParsePath } from "@/lib/phase3/types";
 import {
   activityToForm,
   buildParsedSession,
@@ -24,7 +26,8 @@ import {
 import { ActivityCard } from "./ActivityCard";
 import { ActivityFields, MORE_FIELD_SET, activityFieldId } from "./ActivityFields";
 import { ClarificationCard } from "./ClarificationCard";
-import { KbChips } from "./KbChips";
+import { KbChips, kbEntry } from "./KbChips";
+import { RememberPhraseToggle } from "./RememberPhraseToggle";
 import { SessionFields } from "./SessionFields";
 
 export const REVIEW_FIX_MESSAGE = "Some fields need a second look before saving.";
@@ -34,6 +37,22 @@ export const ADD_TO_BODY_LOAD = "Add to my body load";
 export const EDIT_DETAILS_LABEL = "Edit details";
 /** Activities the parser was sure about start with their fields folded away. */
 export const SURE_CONFIDENCE = 0.8;
+export const OPEN_SESSION_LABEL = "Open session";
+
+/** What to say about how the draft was produced (`ParseResponse.path`); nothing for the model. */
+export const PARSE_PATH_MESSAGES: Record<ParsePath, string | null> = {
+  llm: null,
+  vocabulary: "Matched from your saved phrases, no AI needed",
+  repeat: "Copied from your last session",
+};
+
+/** The notice when the session saved but a "Remember this" phrase did not (non-blocking). */
+export function phrasesFailedMessage(phrases: readonly string[]): string {
+  const quoted = phrases.map((phrase) => `“${phrase}”`).join(", ");
+  return phrases.length === 1
+    ? `Session saved, but the phrase ${quoted} couldn't be saved for next time.`
+    : `Session saved, but the phrases ${quoted} couldn't be saved for next time.`;
+}
 
 /**
  * Whether an activity's fields start open: anything the parser flagged (an assumption, a low
@@ -46,8 +65,25 @@ export function startsExpanded(form: ActivityForm): boolean {
 /**
  * One activity of the draft with a client-side key that survives removals, so React keeps each
  * card's internal state (e.g. the "More" disclosure) with the activity it belongs to.
+ * `originalCanonicalId` is the parser's match; when the athlete maps the activity to something
+ * else, "Remember this" (`remember`, on by default) saves the phrase after the session.
  */
-type DraftActivity = { key: string; form: ActivityForm; expanded: boolean };
+type DraftActivity = {
+  key: string;
+  form: ActivityForm;
+  expanded: boolean;
+  originalCanonicalId: string | null;
+  remember: boolean;
+};
+
+/** Whether the athlete changed the match, so the "Remember this" toggle applies. */
+export function isRemappable(activity: Pick<DraftActivity, "form" | "originalCanonicalId">): boolean {
+  return (
+    activity.form.canonical_id !== null &&
+    activity.form.canonical_id !== activity.originalCanonicalId &&
+    activity.form.name_raw.trim().length > 0
+  );
+}
 
 let draftKeyCounter = 0;
 
@@ -59,7 +95,13 @@ function nextDraftKey(): string {
 function toDraftActivities(draft: ParsedSession): DraftActivity[] {
   return draft.activities.map((activity) => {
     const form = activityToForm(activity);
-    return { key: nextDraftKey(), form, expanded: startsExpanded(form) };
+    return {
+      key: nextDraftKey(),
+      form,
+      expanded: startsExpanded(form),
+      originalCanonicalId: form.canonical_id,
+      remember: true,
+    };
   });
 }
 
@@ -75,8 +117,15 @@ type SessionReviewProps = {
   clarificationError?: string | null;
   onClarify: (answer: string) => void;
   onBack: () => void;
-  /** Performs `POST /sessions`; throw an `ApiError` to show its message. */
-  onSave: (request: SessionCreateRequest) => Promise<void>;
+  /**
+   * Performs `POST /sessions` and resolves to the saved session (its id); throw an `ApiError`
+   * to show its message. The "Remember this" phrases are saved afterwards, then `onSaved` runs.
+   */
+  onSave: (request: SessionCreateRequest) => Promise<{ id: string } | void>;
+  /** Called with the saved session's id once everything is done (usually navigates to it). */
+  onSaved?: (sessionId: string) => void;
+  /** How the draft was produced (`ParseResponse.path`); a line under the text says so. */
+  path?: ParsePath | null;
 };
 
 /**
@@ -95,6 +144,8 @@ export function SessionReview({
   onClarify,
   onBack,
   onSave,
+  onSaved,
+  path = null,
 }: SessionReviewProps) {
   const [sessionForm, setSessionForm] = useState<SessionForm>(() => sessionToForm(draft));
   const [sessionErrors, setSessionErrors] = useState<SessionFormErrors>({});
@@ -103,6 +154,9 @@ export function SessionReview({
   const [clarificationSkipped, setClarificationSkipped] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** Set when the session saved but some phrases did not: the screen stays with a notice. */
+  const [savedWithFailures, setSavedWithFailures] = useState<{ id: string; phrases: string[] } | null>(null);
+  const { rememberPhrase } = useRememberPhrase();
   const [focusRequest, setFocusRequest] = useState(0);
   const [focusField, setFocusField] = useState<{ id: string; more: boolean } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -142,6 +196,15 @@ export function SessionReview({
     );
   }
 
+  function setRemember(index: number, remember: boolean) {
+    setActivities((current) => current.map((activity, i) => (i === index ? { ...activity, remember } : activity)));
+  }
+
+  /** The name of a knowledge-base activity as the athlete saw it in the picker. */
+  function activityName(canonicalId: string): string {
+    return kbEntry(kb.data, canonicalId)?.name ?? humanize(canonicalId);
+  }
+
   /** "Tap to change": opens the card's fields and moves focus to the field the assumption is about. */
   function handleAssumptionTap(index: number, assumption: string) {
     setExpanded(index, true);
@@ -173,12 +236,29 @@ export function SessionReview({
     );
     setSaving(true);
     setSaveError(null);
+    let saved: { id: string } | void;
     try {
-      await onSave({ session, original_text: text, parse_run_id: parseRunId });
+      saved = await onSave({ session, original_text: text, parse_run_id: parseRunId });
     } catch (error) {
       setSaveError(isApiError(error) ? error.message : SAVE_FAILED_MESSAGE);
       setSaving(false);
+      return;
     }
+    // "Remember this": after the session is saved, never before; failures do not block it.
+    const toRemember = activities
+      .filter((activity) => activity.remember && isRemappable(activity))
+      .map((activity) => ({ phrase: activity.form.name_raw.trim(), canonicalId: activity.form.canonical_id ?? "" }));
+    const failed = toRemember.length > 0 ? await rememberPhrases(rememberPhrase, toRemember) : [];
+    if (saved && failed.length > 0) {
+      setSavedWithFailures({ id: saved.id, phrases: failed });
+      setSaving(false);
+      return;
+    }
+    if (saved && onSaved) {
+      onSaved(saved.id);
+      return;
+    }
+    setSaving(false);
   }
 
   const clarification = draft.clarification ?? null;
@@ -202,6 +282,11 @@ export function SessionReview({
         <p aria-hidden="true" className="mt-3 text-xs font-semibold tracking-wide text-muted uppercase">
           Activity &rarr; Movements &rarr; Body parts &rarr; Load
         </p>
+        {path && PARSE_PATH_MESSAGES[path] ? (
+          <p className="mt-2 inline-flex min-h-7 items-center rounded-chip bg-primary-soft px-2 text-xs font-semibold" data-testid="parse-path">
+            {PARSE_PATH_MESSAGES[path]}
+          </p>
+        ) : null}
         <p className="mt-2 text-sm text-muted">
           Here is what we understood. Everything is editable; nothing is saved until you tap
           &ldquo;{ADD_TO_BODY_LOAD}&rdquo;.
@@ -242,7 +327,8 @@ export function SessionReview({
           Activities
         </h2>
         <ol className="flex flex-col gap-3">
-          {activities.map(({ key, form, expanded }, index) => {
+          {activities.map((activity, index) => {
+            const { key, form, expanded, remember } = activity;
             const hasFieldErrors = hasErrors(activityErrors[index] ?? {});
             const intensity = form.intensity === "" ? undefined : labelFor(INTENSITY_LABELS, form.intensity);
             return (
@@ -256,12 +342,24 @@ export function SessionReview({
                 assumptions={form.assumptions}
                 onAssumptionTap={(assumption) => handleAssumptionTap(index, assumption)}
                 chips={
-                  <KbChips
-                    canonicalId={form.canonical_id}
-                    nameRaw={form.name_raw}
-                    kb={kb}
-                    onPick={(choice) => updateActivity(index, { canonical_id: choice.id })}
-                  />
+                  <div className="flex flex-col gap-2">
+                    <KbChips
+                      canonicalId={form.canonical_id}
+                      nameRaw={form.name_raw}
+                      kb={kb}
+                      onPick={(choice) => updateActivity(index, { canonical_id: choice.id })}
+                    />
+                    {isRemappable(activity) && form.canonical_id ? (
+                      <RememberPhraseToggle
+                        id={`review-activity-${String(index)}-remember`}
+                        phrase={form.name_raw.trim()}
+                        activityName={activityName(form.canonical_id)}
+                        checked={remember}
+                        disabled={saving || savedWithFailures !== null}
+                        onChange={(checked) => setRemember(index, checked)}
+                      />
+                    ) : null}
+                  </div>
                 }
                 actions={
                   activities.length > 1 ? (
@@ -297,9 +395,20 @@ export function SessionReview({
 
       {saveError ? <ErrorMessage>{saveError}</ErrorMessage> : null}
 
-      <Button fullWidth loading={saving} onClick={handleSave}>
-        {ADD_TO_BODY_LOAD}
-      </Button>
+      {savedWithFailures ? (
+        <>
+          <p role="status" className="rounded-card bg-primary-soft px-4 py-3 text-sm" data-testid="phrases-failed">
+            {phrasesFailedMessage(savedWithFailures.phrases)}
+          </p>
+          <Button fullWidth onClick={() => onSaved?.(savedWithFailures.id)}>
+            {OPEN_SESSION_LABEL}
+          </Button>
+        </>
+      ) : (
+        <Button fullWidth loading={saving} onClick={handleSave}>
+          {ADD_TO_BODY_LOAD}
+        </Button>
+      )}
     </div>
   );
 }

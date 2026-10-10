@@ -20,6 +20,11 @@ type BodyMapProps = {
   loadType?: string | null;
   /** The whole-body stat under the map; on by default. */
   showWholeBody?: boolean;
+  /**
+   * Regions to mark with a small "!" (Phase 3: active soreness/pain guidance). The value is the
+   * marker's accessible text ("guidance available"); it is also appended to the region's name.
+   */
+  markers?: Readonly<Record<string, string>>;
 };
 
 type Shape =
@@ -228,6 +233,7 @@ export function BodyMap({
   onExplainWholeBody,
   loadType = null,
   showWholeBody = true,
+  markers = {},
 }: BodyMapProps) {
   const headingId = useId();
   const ranked = new Map(rankRegions(regions, { loadType }).map((row) => [row.id, row]));
@@ -261,6 +267,7 @@ export function BodyMap({
           .body-region:focus-visible { outline: none; }
           .body-region:focus-visible .body-region-shape { stroke: var(--focus); stroke-width: 3; }
           .body-region-label { font-size: 11px; font-weight: 700; fill: var(--foreground); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+          .body-region-marker { font-size: 10px; font-weight: 900; fill: var(--primary-foreground); pointer-events: none; }
         `}</style>
         {(["front", "back"] as const).map((view) => {
           const cx = view === "front" ? FRONT_CX : BACK_CX;
@@ -287,6 +294,8 @@ export function BodyMap({
                 const selected = selectedRegion === id;
                 const style = { fill: LOAD_LEVEL_FILL[level] };
                 const levelWord = total > 0 ? LOAD_LEVEL_LABELS[level].toLowerCase() : null;
+                const marker = markers[id] ?? null;
+                const accessibleName = describeEstimate(name, present.has(id) ? total : null, confidence, levelWord);
                 const shapesFor = (side: 1 | -1) =>
                   geometry.shapes.map((shape, index) => (
                     <RegionPath
@@ -314,7 +323,7 @@ export function BodyMap({
                     <g
                       role="button"
                       tabIndex={0}
-                      aria-label={describeEstimate(name, present.has(id) ? total : null, confidence, levelWord)}
+                      aria-label={marker ? `${accessibleName}, ${marker}` : accessibleName}
                       aria-pressed={selected}
                       data-region-id={id}
                       className="body-region"
@@ -332,6 +341,21 @@ export function BodyMap({
                       >
                         {formatAuNumber(total)}
                       </text>
+                      {marker ? (
+                        <g role="img" aria-label={marker} data-testid={`region-marker-${id}`}>
+                          <circle cx={cx + geometry.label.dx + 13} cy={geometry.label.y - 10} r={6.5} fill="var(--primary-strong)" stroke="var(--surface)" strokeWidth={1.5} />
+                          <text
+                            x={cx + geometry.label.dx + 13}
+                            y={geometry.label.y - 10}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            className="body-region-marker"
+                            aria-hidden="true"
+                          >
+                            !
+                          </text>
+                        </g>
+                      ) : null}
                     </g>
                   </g>
                 );

@@ -1,5 +1,5 @@
 import { Card } from "@/components/ui";
-import { describeOverallChange } from "@/lib/load/format";
+import { VS_4_WEEK_AVERAGE, describeChangeSentence, describeOverallChange } from "@/lib/load/format";
 import type { WeeklySummary } from "@/lib/api/types";
 import { CompletenessIndicator } from "./CompletenessIndicator";
 import { LoadStat } from "./LoadStat";
@@ -14,11 +14,13 @@ export const OVERALL_LOAD_HEADING = "Overall load";
 
 /**
  * The "Overall load" card (docs/DESIGN.md section 4): the lime pill with the change vs last
- * week, the weekly total as a `LoadStat` (Estimated, AU, confidence, source, "How was this
- * calculated?") and the completeness indicator.
+ * week, the change vs the athlete's 4-week average as a neutral line (section 1.3, when the
+ * baseline exists), the weekly total as a `LoadStat` (Estimated, AU, confidence, source, "How
+ * was this calculated?") and the completeness indicator.
  */
 export function OverallLoadCard({ week, onExplain }: OverallLoadCardProps) {
   const change = describeOverallChange(week.change_vs_previous_week_pct);
+  const fourWeek = describeChangeSentence(week.change_vs_4_week_average_pct, VS_4_WEEK_AVERAGE);
   return (
     <Card as="section" aria-labelledby="overall-load-heading" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -38,6 +40,11 @@ export function OverallLoadCard({ week, onExplain }: OverallLoadCardProps) {
           </p>
         )}
       </div>
+      {fourWeek ? (
+        <p className="text-sm font-medium" data-testid="overall-four-week">
+          {fourWeek}
+        </p>
+      ) : null}
       <LoadStat
         label="Weekly total"
         value={week.total_session_rpe_load}

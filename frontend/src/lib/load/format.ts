@@ -75,8 +75,12 @@ export function formatFactor(value: number | null | undefined, locale?: string):
   return formatter.format(value);
 }
 
-/** What a change is measured against, in the athlete's own words ("about 40% above your previous week"). */
-export type ChangeBaseline = "previous week" | "average of the last 4 weeks";
+/**
+ * What a change is measured against, in the athlete's own words ("about 40% above your previous
+ * week"). "4-week average" is the per-region wording of docs/DESIGN.md section 1.3 (engine 0.2.4
+ * baselines); the week-level comparison list keeps "average of the last 4 weeks".
+ */
+export type ChangeBaseline = "previous week" | "average of the last 4 weeks" | "4-week average";
 
 /** Changes under this size read as "about the same". */
 export const SAME_THRESHOLD_PCT = 5;
@@ -152,6 +156,21 @@ export function formatDeltaVsLastWeek(pct: number | null | undefined, locale?: s
   if (rounded === null) return null;
   if (rounded === 0) return ABOUT_THE_SAME_AS_LAST_WEEK;
   return `${formatSignedPct(rounded, locale) ?? ""} ${VS_LAST_WEEK}`;
+}
+
+/** The per-region baseline of docs/DESIGN.md section 1.3 ("vs your 4-week average"). */
+export const VS_4_WEEK_AVERAGE = "4-week average";
+
+/**
+ * A region's or the week's change against the athlete's own 4-week average, as the line under
+ * the "vs last week" delta (docs/SAFETY_AND_LANGUAGE.md: relative to the athlete's own history):
+ *   22  -> "about 20% above your 4-week average"
+ *   -27 -> "about 25% below your 4-week average"
+ *   3   -> "about the same as your 4-week average"
+ *   null -> null (no baseline yet; the line is left out)
+ */
+export function formatDeltaVs4WeekAverage(pct: number | null | undefined, locale?: string): string | null {
+  return describeChange(pct, VS_4_WEEK_AVERAGE, locale);
 }
 
 /**

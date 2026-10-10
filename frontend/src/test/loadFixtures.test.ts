@@ -122,7 +122,7 @@ describe("weekly fixture", () => {
     }
     expect(week.sessions.reduce((sum, s) => sum + (s.session_rpe_load ?? 0), 0)).toBe(week.total_session_rpe_load);
     expect(STALE_WEEKLY_LOAD_FIXTURE.sessions.filter((s) => s.stale)).toHaveLength(STALE_WEEKLY_LOAD_FIXTURE.stale_estimates);
-    expect(week.engine_version).toBe("0.2.3");
+    expect(week.engine_version).toBe("0.2.4");
   });
 
   it("carries a source on the week and on every session, the week's being the least certain one", () => {

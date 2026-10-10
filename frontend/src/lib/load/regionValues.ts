@@ -5,6 +5,7 @@
  * through here so the numbers agree everywhere.
  */
 import type { RegionSummary } from "@/lib/api/types";
+import { regionBaselines } from "@/lib/phase3/types";
 import { changePct } from "./format";
 import { loadLevel, type LoadLevel } from "./levels";
 import { MAPPED_REGION_IDS, WHOLE_BODY_ID, regionName } from "./regions";
@@ -23,6 +24,12 @@ export type RegionValue = {
   deltaPct: number | null;
   /** False when the previous week was not available at all, so no row can show a delta. */
   hadPrevious: boolean;
+  /**
+   * Change vs the athlete's 4-week average in percent (engine 0.2.4,
+   * `RegionSummary.change_vs_4_week_average_pct`); null without a baseline or on older summaries.
+   * Only the unfiltered totals have one: under a load-type filter it is null.
+   */
+  fourWeekPct: number | null;
 };
 
 export type RankOptions = {
@@ -92,6 +99,7 @@ export function rankRegions(regions: RegionSummary[], options: RankOptions = {})
       level: loadLevel(row.value, max),
       deltaPct: previous ? changePct(row.value, regionValueOf(previousById.get(row.id), loadType)) : null,
       hadPrevious: previous !== null,
+      fourWeekPct: loadType ? null : regionBaselines(row.region).change_vs_4_week_average_pct,
     }))
     .sort((a, b) => b.value - a.value || a.id.localeCompare(b.id));
 }

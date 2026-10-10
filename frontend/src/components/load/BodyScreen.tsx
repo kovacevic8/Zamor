@@ -2,17 +2,24 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { todayIso } from "@/components/auth/validation";
+import { SorenessList } from "@/components/soreness/SorenessList";
+import { SorenessLogControl } from "@/components/soreness/SorenessLogControl";
+import { SorenessSheet } from "@/components/soreness/SorenessSheet";
 import { Button, ErrorMessage, PageTitle, Spinner, ViewToggle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { patchActivity } from "@/lib/api/endpoints";
 import { explainRegion } from "@/lib/load/explain";
 import { usePreviousWeek, useRecompute, useRegionHistory, useWeeklyLoad } from "@/lib/load/hooks";
 import { emptyRegion, pickHighlights, rankRegions } from "@/lib/load/regionValues";
-import { WHOLE_BODY_ID, isBodyRegionId } from "@/lib/load/regions";
+import { BODY_REGION_NAMES, WHOLE_BODY_ID, isBodyRegionId, regionName } from "@/lib/load/regions";
 import { useViewMode } from "@/lib/load/useViewMode";
 import { useWeekStart } from "@/lib/load/useWeekStart";
 import { regionHref, weekAsideLabel } from "@/lib/load/weekLabel";
 import type { KBActivityOut, RegionSummary, UnmappedActivityRef } from "@/lib/api/types";
+import { lastDaysRange, useDeleteSoreness, useLogSoreness, useSoreness } from "@/lib/phase3/hooks";
+import type { SorenessCreateRequest, SorenessEntry } from "@/lib/phase3/types";
+import { useHydrated } from "@/lib/useHydrated";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { BodyMap } from "./BodyMap";
 import { ExplainPanel } from "./ExplainPanel";
@@ -29,6 +36,10 @@ export { emptyRegion };
 export const PICK_SAVE_ERROR = "Couldn't save that match. Please try again.";
 export const BODY_TITLE = "Body load";
 export const ALL_REGIONS_HEADING = "All 16 regions";
+export const SORENESS_HEADING = "Soreness and pain";
+export const SORENESS_RECENT_LABEL = "Soreness and pain, last 14 days";
+/** The marker text on regions with active guidance (text, not colour only). */
+export const GUIDANCE_MARKER = "guidance available";
 
 const PANEL_ID = "body-panel";
 
@@ -63,6 +74,20 @@ export function BodyScreen() {
   const [pickError, setPickError] = useState<string | null>(null);
   const { recomputing, error: recomputeError, recompute } = useRecompute(reload);
 
+  // Soreness and pain (Phase 3): the last 14 days ending today, in the device timezone.
+  const hydrated = useHydrated();
+  const today = hydrated ? todayIso() : null;
+  const sorenessState = useSoreness(today ? lastDaysRange(today) : null);
+  const { logSoreness, saving: loggingSoreness, error: logError, clearError: clearLogError } = useLogSoreness();
+  const { deleteSoreness, deleting: deletingSoreness, error: deleteError } = useDeleteSoreness();
+  const [logMode, setLogMode] = useState(false);
+  const [logRegion, setLogRegion] = useState<string | null>(null);
+  const [lastLogged, setLastLogged] = useState<SorenessEntry | null>(null);
+  const markers: Record<string, string> = {};
+  for (const [regionId, guidance] of Object.entries(sorenessState.data?.guidance_by_region ?? {})) {
+    if (guidance.show) markers[regionId] = GUIDANCE_MARKER;
+  }
+
   // The URL is the source of truth for the open region (deep links, back button); the local
   // state only lets the detail open before the navigation lands.
   useEffect(() => {
@@ -89,6 +114,37 @@ export function BodyScreen() {
   function openRegion(regionId: string) {
     setSelectedRegion(regionId);
     router.push(hrefFor(regionId));
+  }
+
+  /** In log mode a tap on a region opens the soreness sheet instead of the region detail. */
+  function handleMapSelect(regionId: string) {
+    if (logMode) {
+      clearLogError();
+      setLogRegion(regionId);
+      return;
+    }
+    openRegion(regionId);
+  }
+
+  function toggleLogMode() {
+    setLogMode((current) => !current);
+    setLogRegion(null);
+  }
+
+  async function handleLogSoreness(body: SorenessCreateRequest) {
+    const entry = await logSoreness(body);
+    if (!entry) return;
+    setLastLogged(entry);
+    setLogRegion(null);
+    setLogMode(false);
+    sorenessState.reload();
+  }
+
+  async function handleDeleteSoreness(entry: SorenessEntry) {
+    const result = await deleteSoreness(entry.id);
+    if (result === null) return;
+    if (lastLogged?.id === entry.id) setLastLogged(null);
+    sorenessState.reload();
   }
 
   function closeRegion() {
@@ -185,11 +241,27 @@ export function BodyScreen() {
             <BodyMap
               regions={data.regions}
               selectedRegion={selectedRegion}
-              onSelect={openRegion}
+              onSelect={handleMapSelect}
               onExplainWholeBody={() => setExplaining(WHOLE_BODY_ID)}
               loadType={loadType}
+              markers={markers}
             />
           </section>
+
+          <SorenessLogControl logMode={logMode} onToggleLogMode={toggleLogMode} lastLogged={lastLogged} disabled={today === null} />
+          {logRegion && today ? (
+            <SorenessSheet
+              key={logRegion}
+              regionId={logRegion}
+              regionName={regionName(logRegion, isBodyRegionId(logRegion) ? BODY_REGION_NAMES[logRegion] : null)}
+              defaultDate={today}
+              maxDate={today}
+              saving={loggingSoreness}
+              error={logError}
+              onClose={() => setLogRegion(null)}
+              onSubmit={(body) => void handleLogSoreness(body)}
+            />
+          ) : null}
 
           {mode === "simple" ? (
             <RegionStatCards highlights={pickHighlights(rankedFiltered)} hrefFor={hrefFor} />
@@ -215,6 +287,36 @@ export function BodyScreen() {
           ) : null}
           {pickError ? <ErrorMessage>{pickError}</ErrorMessage> : null}
           <UnmappedList items={data.unmapped} onPick={(item, choice) => void handlePick(item, choice)} busy={saving} />
+
+          <section aria-labelledby="soreness-heading" className="flex flex-col gap-2">
+            <h2 id="soreness-heading" className="text-base font-semibold">
+              {SORENESS_HEADING}
+            </h2>
+            {sorenessState.loading ? (
+              <div className="flex justify-center py-2">
+                <Spinner label="Fetching your entries" />
+              </div>
+            ) : null}
+            {sorenessState.error ? (
+              <div className="flex flex-col gap-2">
+                <ErrorMessage>{sorenessState.error}</ErrorMessage>
+                <div>
+                  <Button variant="secondary" onClick={sorenessState.reload}>
+                    Try again
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {deleteError ? <ErrorMessage>{deleteError}</ErrorMessage> : null}
+            {sorenessState.data ? (
+              <SorenessList
+                items={sorenessState.data.items}
+                label={SORENESS_RECENT_LABEL}
+                deleting={deletingSoreness}
+                onDelete={(entry) => void handleDeleteSoreness(entry)}
+              />
+            ) : null}
+          </section>
 
           <p className="text-xs text-muted">
             Knowledge base version {data.kb_version} · Engine version {data.engine_version}

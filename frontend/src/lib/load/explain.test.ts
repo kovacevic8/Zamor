@@ -16,7 +16,7 @@ describe("explainSession", () => {
   it("lists every activity with plain-words factors, assumptions and versions", () => {
     const content = explainSession(SESSION_LOAD_EXPLANATION_FIXTURE);
     expect(content.kbVersion).toBe("0.1.0");
-    expect(content.engineVersion).toBe("0.2.3");
+    expect(content.engineVersion).toBe("0.2.4");
     expect(content.confidence).toBe(0.66);
     expect(content.formula.join(" ")).toContain("duration (minutes) x session RPE");
     expect(content.activities).toHaveLength(3);
@@ -154,7 +154,7 @@ describe("explainWeekStat", () => {
       "1 activity could not be matched and is not included in the region estimates.",
     );
     expect(total.kbVersion).toBe("0.1.0");
-    expect(total.engineVersion).toBe("0.2.3");
+    expect(total.engineVersion).toBe("0.2.4");
     expect(total.formulaRaw).toBeNull();
     expect(total.unmapped[0]?.reasonCode).toBe("no_match");
     // What the week's confidence covers, and what it does not.

@@ -10,7 +10,7 @@ import { formatWeekRange } from "@/lib/load/week";
 import { LevelPill } from "./LevelPill";
 import { LoadStat } from "./LoadStat";
 import { RegionHistoryCard } from "./RegionHistoryCard";
-import { describeRowDelta } from "./RegionList";
+import { describeRowDelta, describeRowFourWeek } from "./RegionList";
 
 type RegionDetailProps = {
   region: RegionSummary;
@@ -61,6 +61,8 @@ export function RegionDetail({ region, row, source, weekStart, history, onBack, 
   const rowDelta = describeRowDelta(row);
   // A line of its own, so it starts with a capital ("About the same as last week").
   const delta = rowDelta ? `${rowDelta.charAt(0).toUpperCase()}${rowDelta.slice(1)}` : null;
+  const rowFourWeek = describeRowFourWeek(row);
+  const fourWeek = rowFourWeek ? `${rowFourWeek.charAt(0).toUpperCase()}${rowFourWeek.slice(1)}` : null;
 
   return (
     <section aria-labelledby="region-detail-heading" className="flex flex-col gap-4">
@@ -84,10 +86,11 @@ export function RegionDetail({ region, row, source, weekStart, history, onBack, 
         hint={`From ${formatSessionCount(region.sessions)} this week.`}
         onExplain={onExplain}
       />
-      {delta ? (
-        <p className="text-sm font-medium" data-testid="region-delta">
-          {delta}
-        </p>
+      {delta || fourWeek ? (
+        <div className="flex flex-col gap-0.5 text-sm font-medium">
+          {delta ? <p data-testid="region-delta">{delta}</p> : null}
+          {fourWeek ? <p data-testid="region-four-week">{fourWeek}</p> : null}
+        </div>
       ) : null}
 
       {history ? (

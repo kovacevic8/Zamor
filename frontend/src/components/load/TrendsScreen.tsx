@@ -16,6 +16,7 @@ import { regionHref, weekAsideLabel } from "@/lib/load/weekLabel";
 import { BiggestChanges } from "./BiggestChanges";
 import { ExplainPanel } from "./ExplainPanel";
 import { Heatmap, type HeatmapColumn, type HeatmapRow } from "./Heatmap";
+import { NarrativeCard } from "./NarrativeCard";
 import { OverallLoadCard } from "./OverallLoadCard";
 import { StaleNotice } from "./StaleNotice";
 import { WeekSelector } from "./WeekSelector";
@@ -165,6 +166,8 @@ export function TrendsScreen() {
 
           {mode === "detailed" ? (
             <>
+              {start ? <NarrativeCard key={start} start={start} sessions={data.sessions} /> : null}
+
               <section aria-labelledby="week-days-heading" className="flex flex-col gap-2">
                 <h2 id="week-days-heading" className="text-lg font-bold">
                   Day by day

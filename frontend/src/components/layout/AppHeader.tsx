@@ -8,7 +8,10 @@ import { logout } from "@/lib/api/endpoints";
 import { APP_NAME } from "@/lib/brand";
 import { useAthlete } from "./AthleteProvider";
 
-/** Slim top bar. Page titles live in each page's <h1>, so the wordmark is not a heading. */
+/**
+ * Slim top bar. Page titles live in each page's <h1>, so the wordmark is not a heading. The
+ * athlete's name links to the profile (`/you`, Phase 3).
+ */
 export function AppHeader() {
   const router = useRouter();
   const { status, athlete } = useAthlete();
@@ -36,9 +39,13 @@ export function AppHeader() {
         </Link>
         <div className="flex min-w-0 items-center gap-2">
           {status === "ready" ? (
-            <span className="truncate text-sm text-muted" data-testid="athlete-name">
+            <Link
+              href="/you"
+              className="inline-flex min-h-11 max-w-32 items-center truncate rounded-md text-sm text-muted underline-offset-2 hover:underline"
+              data-testid="athlete-name"
+            >
               {athlete.display_name}
-            </span>
+            </Link>
           ) : null}
           <Button variant="ghost" onClick={handleLogout} loading={loggingOut} className="px-3">
             Log out

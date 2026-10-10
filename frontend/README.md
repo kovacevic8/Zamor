@@ -67,7 +67,7 @@ auth cookie set by FastAPI is first-party. `API_URL` is read on the Next.js serv
 never exposed to the client.
 
 Auth gating: `src/proxy.ts` (Next 16 request proxy) redirects `/today`, `/body`, `/trends`,
-`/week`, `/history`, `/sessions/*` to `/login?next=<path>` when the `athleteos_access` cookie is
+`/week`, `/history`, `/sessions/*`, `/you` to `/login?next=<path>` when the `athleteos_access` cookie is
 absent, and `/login` / `/signup` **and the landing root `/`** to `/today` when it is present
 (without the cookie `/` passes through untouched: it is the public landing page). This is a
 presence check only; the backend validates the token, and any 401 from the API clears the
@@ -133,12 +133,13 @@ Keep this README (merge, don't overwrite). Then add dev deps: `vitest`, `@vitejs
 src/app/(auth)/login, signup      src/app/(app)/today        src/app/(app)/sessions/[id]
 src/app/(app)/body, trends        src/app/(app)/history      src/components/
 src/app/(app)/week (redirect)     src/app/page.tsx (landing) src/lib/load/ (Phase 2 DTOs, fixtures, hooks)
+src/app/(app)/you (profile)       src/lib/phase3/ (Phase 3 types, hooks, copy)
 src/lib/api/ (typed client + schema.d.ts)                    src/proxy.ts (auth gating)
 ```
 Route groups do not affect URLs: `/login`, `/signup`, `/today`, `/body` (and `/body?region=<id>`
-for the region detail), `/trends`, `/history`, `/sessions/:id`. `/week` is a server redirect to
+for the region detail), `/trends`, `/history`, `/sessions/:id`, `/you`. `/week` is a server redirect to
 `/trends` that keeps a valid `?start=` (`src/lib/load/weekRedirect.ts`). `(app)/layout.tsx` is
-the signed-in shell (header with the **Zamor** wordmark, the athlete's name and "Log out", 16px
+the signed-in shell (header with the **Zamor** wordmark, the athlete's name (a link to `/you`) and "Log out", 16px
 gutters, safe-area padding, the floating pill bottom navigation Today / Body / **+** / Trends /
 History; the + is a 56px primary circle labelled "Log a session" that links to `/today#log` and
 focuses the composer) wrapped in `AthleteProvider` (`GET /auth/me` once); `(auth)/layout.tsx` is
@@ -162,7 +163,8 @@ proxy sends it to `/today`.
 - `src/components/today/` — `TodayScreen` ("Your body this week" + compose <-> Decode session on
   one route; focuses the composer when opened at `#log`), `BodyThisWeek` (the week's
   `OverallLoadCard`, body map, `RegionStatCards`, and in Detailed the `RegionList`; fetches the
-  current and the previous week), `LogComposer` (textarea, date, Parse), `MicButton` +
+  current and the previous week), `CheckinCard` (Phase 3, see below), `LogComposer` (the
+  `ComposerChips` quick-log row, textarea, date, Parse), `MicButton` +
   `useSpeechRecognition` (Web Speech API), `RecentSessions`.
 - `src/components/session/` — `SessionReview` ("Decode session": the text in a bubble, one card
   per activity with its quantities, `KbChips` from one `useKbActivities()` for the screen
@@ -178,7 +180,7 @@ proxy sends it to `/today`.
   "Activity N" as the accessible name, title + `summary`, lime assumptions banner),
   `ActivityFields` (shared by review and detail edit), `ActivitySummary`, `ClarificationCard`,
   `CorrectionsList` (activity-level and session-level rows), `SessionDetailScreen`,
-  `SessionLoadCard` (Phase 2), `SessionListItem`.
+  `SessionLoadCard` (Phase 2), `SessionListItem`, `RememberPhraseToggle` (Phase 3, see below).
 - `src/components/history/` — `HistoryScreen`.
 - `src/components/load/` (Phase 2, Zamor restyle) — `TrendsScreen`, `BodyScreen` (list view and
   the region detail at `?region=`), `WeekSelector`, `WeekStrip`, `WeekSummary` (`showTotal`),
@@ -191,8 +193,22 @@ proxy sends it to `/today`.
   level relative to the largest cell, every cell printed and named "<region>, <column>,
   estimated N AU", sticky region column in a horizontal scroller), `BiggestChanges`,
   `ExplainPanel`, `UnmappedList`,
-  `ActivityPicker`, `StaleNotice`, `Sheet` (accessible bottom sheet shared by the panel and the
-  picker).
+  `ActivityPicker`, `StaleNotice`, `Sheet` (accessible bottom sheet shared by the panel, the
+  picker and the soreness sheet), `NarrativeCard` (Phase 3, "Your week in words").
+- `src/components/soreness/` (Phase 3) — `SorenessLogControl` (the "Log soreness or pain" button,
+  the log-mode hint, the confirmation and the guidance box after a save), `SorenessSheet` (kind,
+  severity 0-10, date, note, "Log it"), `GuidanceBox` (the API's `guidance.message` verbatim,
+  `role="status"`, primary-soft tint, with the reasons in plain words), `SorenessList` (recent
+  entries with delete).
+- `src/components/you/` (Phase 3) — `YouScreen` (`/you`), `VocabularyList`, `WellnessTable`.
+- `src/lib/phase3/` (Phase 3) — `types.ts` (**temporary** hand-written types for the Phase 3
+  endpoints, replaced by generated aliases in T5b; see "Phase 3" below), `hooks.ts`
+  (`useVocabulary`, `useWellness(range)`, `useSoreness(range)`, `useWeeklyReport(start)` on
+  `useLoadRequest`, plus `useMutation` and the named mutations `useSaveCheckin`,
+  `useLogSoreness`, `useDeleteSoreness`, `useRememberPhrase`, `useForgetPhrase`,
+  `useRegenerateReport` (429 -> "You can regenerate again tomorrow."), `rememberPhrases`,
+  `lastDaysRange`; a 401 redirects to /login), `copy.ts` (the four metrics, scale anchors,
+  "vs your usual" and guidance-reason wording).
 - `src/lib/load/` (Phase 2) — `levels.ts` (Low / Moderate / High / Very high relative to the
   largest region in the period, docs/DESIGN.md 1.4, with the `--load-*` tokens),
   `regionValues.ts` (`rankRegions` = the 16 regions with value, level and delta vs last week
@@ -399,6 +415,105 @@ axe), `src/components/today/BodyThisWeek.test.tsx` and `TodayScreen.test.tsx` (t
 `lib/session`, `components/today`, `components/ui` and `components/layout`, and the rendered
 Trends, Body (incl. a region detail), Today and session-detail screens for banned wording). E2E:
 see "End-to-end tests" above (`load-flow.spec.ts`, `body-a11y.spec.ts`).
+
+## Screen specs (Phase 3, athlete memory and self-report; docs/PROGRESS.md "Phase 3 — plan")
+
+Built in T5a against the plan's **fixed interfaces** with fixtures, before the backend endpoints
+existed. The request/response types live in `src/lib/phase3/types.ts` as temporary hand-written
+types with a header comment saying so. **T5b swap:** once the backend is up, `npm run gen:api`
+regenerates `src/lib/api/schema.d.ts`; `src/lib/phase3/types.ts` is then reduced to aliases
+into `components["schemas"]` (or folded into `src/lib/api/types.ts`), `ParseResponseWithPath`
+becomes the generated `ParseResponse` (which has `path`), `regionBaselines()` becomes a plain
+field read, and the fixtures in `src/test/phase3Fixtures.ts` are type-checked against the real
+contract. Nothing else changes: the endpoints in `src/lib/api/endpoints.ts` already use the
+documented paths (`/vocabulary`, `/wellness/{date}`, `/wellness?start&end`, `/soreness`,
+`/soreness?start&end`, `/reports/weekly?start`, `/reports/weekly/regenerate?start`).
+
+**Today, "How are you feeling today?"** (`CheckinCard`, above the composer) — four rows (Sleep
+quality, Fatigue, Stress, Soreness), each a `RatingGroup` of 1-7 chips with the same plain
+anchors ("1 = very low · 7 = very high"), an optional note (<= 500), "Save check-in"
+(`PUT /wellness/{date}` for today in the device timezone). After saving the card collapses to
+"Today's check-in: 5 · 3 · 2 · 4" with "Edit", and a status line "Saved. Sleep: about your usual
+· Fatigue: above your usual · ..." built only from the API's `vs_usual` descriptors; when none
+exists yet it says "Log a few more days to compare with your usual". A day already logged
+starts collapsed (from `GET /wellness?start=today&end=today`). No good/bad words, no advice.
+
+**Composer chips** (`ComposerChips`, above the textarea) — "Same as last time" sets the text to
+`same as last time` and parses straight away (the backend replays the last saved session), then
+the three most recent saved phrases (`GET /vocabulary`), each appending its words to the text.
+On the Decode screen a line says how the draft was produced when `ParseResponse.path` is
+`vocabulary` ("Matched from your saved phrases, no AI needed") or `repeat` ("Copied from your
+last session"); nothing for `llm`.
+
+**Decode session and session detail, "Remember this"** (`RememberPhraseToggle`) — when the
+athlete maps an activity through the picker (or changes its match), a checkbox "Remember
+“<name_raw>” as <activity name>" appears, on by default. The phrases are saved with
+`POST /vocabulary` **after** the session is saved (Decode) or after the activity PATCHes
+(detail); a failure never undoes the save: Decode stays on the screen with "Session saved, but
+the phrase … couldn't be saved for next time." and an "Open session" button (so the session is
+never saved twice), the detail appends the same sentence to its saved notice. The detail's
+activity cards now show the knowledge-base chips too, and the picker on an unmatched activity
+opens its edit form with the pick applied. `SessionReview.onSave` resolves to the saved
+session; `onSaved(id)` navigates.
+
+**Body, log mode** (`SorenessLogControl` + `SorenessSheet` under the map) — "Log soreness or
+pain" switches the map into log mode (a hint says to tap a region; "Cancel" leaves it); a tap
+opens the sheet for that region: kind (Soreness / Pain), severity 0-10 chips ("0 = none · 10 =
+very intense"), date (today, never later), optional note, "Log it" (`POST /soreness`). After
+saving, "Logged pain 8 of 10 for Quadriceps." and, when the response's `guidance.show` is true,
+the `GuidanceBox`: the API's `guidance.message` **verbatim** (never written in the UI), in a
+primary-soft box with `role="status"` (never red), plus "Shown because of severe pain" / "pain
+on 3 or more consecutive days" from `guidance.reasons`. Regions with active guidance
+(`guidance_by_region` of the last 14 days ending today) carry a small "!" marker on the map
+(`role="img"`, "guidance available", also appended to the region's accessible name). The
+"Soreness and pain" list (last 14 days: date · region · kind · severity · note) with per-entry
+delete sits below the unmatched activities.
+
+**You** (`/you`, `YouScreen`; the header's athlete name links here) — "Saved phrases" (phrase ->
+activity name, delete; empty state "When you correct how a drill is matched, you can save the
+phrase here."), "Wellness" (the last 14 days as a compact table of the four values, newest
+first, with the 28-day means as the last row and per-day delete), "Soreness and pain" (the last
+14 days with delete), "Log out". A privacy line says the entries are the athlete's own. No
+weight or body-composition fields.
+
+**Trends (Detailed), "Your week in words"** (`NarrativeCard`, above "Day by day") — the label
+"Written by AI from your logged sessions", the API's paragraphs, and per paragraph citation
+chips "Mon 5 Oct · Tennis" linking to `/sessions/{id}` (names resolved against the week's
+`sessions[]`; an unknown id reads "Session"). `status: fallback` renders the API's text (the
+backend's `SAFE_FALLBACK`) in a muted box with "The numbers above are still yours.";
+`unavailable` renders "Not available right now."; "Regenerate" posts
+`/reports/weekly/regenerate` and a 429 reads "You can regenerate again tomorrow." (button
+disabled). "Written <date, time>" shows `generated_at`.
+
+**"vs your 4-week average"** (engine 0.2.4) — region rows, the region detail and the Overall
+load card add a neutral line from `change_vs_4_week_average_pct` through the shared nearest-5
+formatter (`formatDeltaVs4WeekAverage`: "about 20% above your 4-week average", "about the same
+as your 4-week average"); null leaves the line out, and a load-type filter never shows it. The
+"vs last week" delta is still computed client-side from the previous week's summary in T5a;
+switching it to the API's per-region `change_vs_previous_week_pct` (and dropping the second
+fetch) is T5b work.
+
+Phase 3 tests (same single seam): `src/test/phase3Fixtures.ts` (three saved phrases, ten
+check-ins in the 14 days before `FIXTURE_TODAY` = 2026-10-10 with the 28-day means computed by
+the same rule as the backend, soreness entries including severe shoulder pain and three
+consecutive knee-pain days, an ok narrative citing the fixture week's sessions, a fallback report
+carrying the backend's `SAFE_FALLBACK`, an unavailable report) served by `fixtureEndpoints.ts`
+with real state: upserts and deletes show up in later GETs, `POST /soreness` computes the
+guidance with the backend's 7-day rule, regeneration is limited to three a day (429), and
+`resetFixtureState()` reseeds everything. Tests that depend on "today" pin the clock with
+`vi.useFakeTimers({ toFake: ["Date"] })` + `vi.setSystemTime`. Specs:
+`src/test/phase3Fixtures.test.ts`, `src/lib/phase3/{hooks,copy}.test.ts(x)`,
+`src/components/today/{CheckinCard,ComposerChips}.test.tsx` (+ `TodayScreen.test.tsx`),
+`src/components/load/BodyScreen.soreness.test.tsx` (log mode, verbatim guidance as a status,
+markers, delete, axe), `src/components/soreness/GuidanceBox.test.tsx`,
+`src/components/session/{SessionReview,SessionDetailScreen}.remember.test.tsx`,
+`src/components/load/NarrativeCard.test.tsx` (+ `TrendsScreen.test.tsx`),
+`src/components/you/YouScreen.test.tsx`, `src/components/layout/AppHeader.test.tsx`, the 4-week
+cases in `format.test.ts` / `regionValues.test.ts` / `RegionViews.test.tsx` /
+`OverallLoadCard.test.tsx`, `proxy.test.ts` (`/you`), and `copy.test.tsx`, whose banned-wording
+scan now also covers `components/soreness`, `components/you`, `lib/phase3` and the rendered
+check-in, log mode with the guidance, the profile and the narrative, with `lose weight` and
+`calorie` added to the pattern.
 
 ## UX rules
 Mobile-first (375px), tap targets ≥ 44px, no medical language, never color-only meaning,

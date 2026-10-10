@@ -25,7 +25,9 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-import { ADD_TO_BODY_LOAD, DECODE_TITLE } from "@/components/session/SessionReview";
+import { ADD_TO_BODY_LOAD, DECODE_TITLE, PARSE_PATH_MESSAGES } from "@/components/session/SessionReview";
+import { CHECKIN_HEADING } from "./CheckinCard";
+import { SAME_AS_LAST_TIME_LABEL, SAME_AS_LAST_TIME_TEXT } from "./ComposerChips";
 import { LOG_TEXT_ID } from "./LogComposer";
 import {
   CLARIFICATION_TOO_LONG_MESSAGE,
@@ -72,7 +74,7 @@ const draft: ParsedSession = {
   notes: null,
 };
 
-function success(parseRunId = "run-1"): ParseResponse {
+function success(parseRunId = "run-1", path?: "llm" | "vocabulary" | "repeat"): ParseResponse & { path?: "llm" | "vocabulary" | "repeat" } {
   return {
     parse_run_id: parseRunId,
     status: "success",
@@ -81,6 +83,7 @@ function success(parseRunId = "run-1"): ParseResponse {
     attempts: 1,
     prompt_version: "1.0.1",
     kb_version: "0.1.0",
+    ...(path ? { path } : {}),
   };
 }
 
@@ -165,6 +168,44 @@ describe("TodayScreen", () => {
     // The week's numbers arrive without blocking the composer.
     expect(await screen.findByText("Estimated weekly total")).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Regions at a glance" })).toBeInTheDocument();
+    // The check-in card sits between the week and the composer (Phase 3).
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(headings.indexOf(CHECKIN_HEADING)).toBeLessThan(headings.indexOf("What did you do today?"));
+  });
+
+  it("offers the quick-log chips: Same as last time sends that text, a phrase chip inserts its words", async () => {
+    const user = userEvent.setup();
+    parseSession.mockResolvedValueOnce(success("run-1", "repeat"));
+    render(<TodayScreen />);
+
+    // The three most recent saved phrases come from GET /vocabulary.
+    const phraseChip = await screen.findByRole("button", { name: "Insert “red ball footwork”" });
+    expect(screen.getByRole("button", { name: "Insert “s2s”" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Insert “nordics”" })).toBeInTheDocument();
+    await user.click(phraseChip);
+    expect(textarea()).toHaveValue("red ball footwork");
+    await user.click(screen.getByRole("button", { name: "Insert “s2s”" }));
+    expect(textarea()).toHaveValue("red ball footwork s2s");
+
+    await user.click(screen.getByRole("button", { name: SAME_AS_LAST_TIME_LABEL }));
+    expect(parseSession).toHaveBeenCalledWith(expect.objectContaining({ text: SAME_AS_LAST_TIME_TEXT }));
+    await screen.findByRole("heading", { level: 1, name: DECODE_TITLE });
+    expect(screen.getByTestId("parse-path")).toHaveTextContent(PARSE_PATH_MESSAGES.repeat!);
+  });
+
+  it("says when the draft was matched from a saved phrase, and nothing when the model wrote it", async () => {
+    parseSession.mockResolvedValueOnce(success("run-1", "vocabulary"));
+    const { unmount } = render(<TodayScreen />);
+    await typeAndParse("s2s");
+    await screen.findByRole("heading", { level: 1, name: DECODE_TITLE });
+    expect(screen.getByTestId("parse-path")).toHaveTextContent(PARSE_PATH_MESSAGES.vocabulary!);
+    unmount();
+
+    parseSession.mockResolvedValueOnce(success("run-2", "llm"));
+    render(<TodayScreen />);
+    await typeAndParse("45 min rallying");
+    await screen.findByRole("heading", { level: 1, name: DECODE_TITLE });
+    expect(screen.queryByTestId("parse-path")).not.toBeInTheDocument();
   });
 
   it("focuses the composer when opened at #log (the nav's + button) and on a later hash change", async () => {

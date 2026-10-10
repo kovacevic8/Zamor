@@ -9,6 +9,25 @@ const PREVIOUS = WEEKLY_LOAD_FIXTURE.regions.map((region) => {
   return region;
 });
 
+describe("rankRegions: 4-week baseline (engine 0.2.4)", () => {
+  it("carries each region's change vs its 4-week average on the totals, null under a filter or without one", () => {
+    const ranked = rankRegions(WEEKLY_LOAD_FIXTURE.regions);
+    expect(ranked.find((row) => row.id === "quadriceps")?.fourWeekPct).toBe(22.4);
+    expect(ranked.find((row) => row.id === "hamstrings")?.fourWeekPct).toBe(-27);
+    expect(ranked.find((row) => row.id === "ankle_foot")?.fourWeekPct).toBeNull();
+    expect(ranked.find((row) => row.id === "chest")?.fourWeekPct).toBeNull();
+    const filtered = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { loadType: "muscular" });
+    expect(filtered.every((row) => row.fourWeekPct === null)).toBe(true);
+    // Older summaries without the field still rank.
+    const stripped = WEEKLY_LOAD_FIXTURE.regions.map((region) => {
+      const rest: typeof region & { change_vs_4_week_average_pct?: number | null } = { ...region };
+      delete rest.change_vs_4_week_average_pct;
+      return rest;
+    });
+    expect(rankRegions(stripped).every((row) => row.fourWeekPct === null)).toBe(true);
+  });
+});
+
 describe("rankRegions", () => {
   it("returns all 16 mapped regions largest first with levels relative to the largest", () => {
     const ranked = rankRegions(WEEKLY_LOAD_FIXTURE.regions);

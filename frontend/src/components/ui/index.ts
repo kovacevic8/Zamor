@@ -12,6 +12,7 @@ export { Input } from "./Input";
 export type { InputProps } from "./Input";
 export { Label } from "./Label";
 export { PAGE_TITLE_CLASS, PageTitle } from "./PageTitle";
+export { ChoiceGroup, RatingGroup } from "./RatingGroup";
 export { SourceBadge } from "./SourceBadge";
 export { Spinner } from "./Spinner";
 export { TextArea } from "./TextArea";

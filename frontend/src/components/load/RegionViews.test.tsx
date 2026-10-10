@@ -12,7 +12,7 @@ import {
   TYPE_OF_LOAD_HEADING,
   WHAT_BUILT_IT_HEADING,
 } from "./RegionDetail";
-import { NO_PREVIOUS_ESTIMATE, RegionList, describeRowDelta, sortedRegions } from "./RegionList";
+import { NO_PREVIOUS_ESTIMATE, RegionList, describeRowDelta, describeRowFourWeek, sortedRegions } from "./RegionList";
 import { STALE_MESSAGE, StaleNotice } from "./StaleNotice";
 
 /** Last week: quadriceps 300 (so +37%), shoulder 300 (about the same), hamstrings 200 (−20%), no chest. */
@@ -21,6 +21,30 @@ const PREVIOUS = WEEKLY_LOAD_FIXTURE.regions.map((region) => {
   if (region.region_id === "hamstrings") return { ...region, total: 200 };
   if (region.region_id === "calves") return { ...region, total: 0 };
   return region;
+});
+
+describe("RegionList: vs your 4-week average (engine 0.2.4)", () => {
+  it("adds the 4-week line under the vs-last-week delta and leaves it out without a baseline", () => {
+    render(<RegionList regions={WEEKLY_LOAD_FIXTURE.regions} previousRegions={PREVIOUS} selectedRegion={null} onSelect={vi.fn()} />);
+    const list = screen.getByRole("list", { name: "Regions by estimated exposure" });
+    const quads = within(list).getByRole("button", { name: /^Quadriceps/ });
+    expect(quads).toHaveTextContent("+35% vs last week");
+    expect(within(quads).getByTestId("region-four-week")).toHaveTextContent("about 20% above your 4-week average");
+    const hamstrings = within(list).getByRole("button", { name: /^Hamstrings/ });
+    expect(within(hamstrings).getByTestId("region-four-week")).toHaveTextContent("about 25% below your 4-week average");
+    expect(within(within(list).getByRole("button", { name: /^Ankle/ })).queryByTestId("region-four-week")).not.toBeInTheDocument();
+    expect(within(within(list).getByRole("button", { name: /^Chest/ })).queryByTestId("region-four-week")).not.toBeInTheDocument();
+    const ranked = rankRegions(WEEKLY_LOAD_FIXTURE.regions);
+    expect(describeRowFourWeek(ranked.find((row) => row.id === "hip_glutes")!)).toBe("about the same as your 4-week average");
+  });
+
+  it("shows the 4-week line on the region detail as a sentence", () => {
+    const ranked = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { previous: PREVIOUS });
+    const row = ranked.find((candidate) => candidate.id === "quadriceps")!;
+    render(<RegionDetail region={row.region} row={row} source="reported" weekStart="2026-10-05" onBack={vi.fn()} onExplain={vi.fn()} />);
+    expect(screen.getByTestId("region-delta")).toHaveTextContent("+35% vs last week");
+    expect(screen.getByTestId("region-four-week")).toHaveTextContent("About 20% above your 4-week average");
+  });
 });
 
 describe("RegionList", () => {

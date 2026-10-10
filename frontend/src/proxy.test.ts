@@ -16,6 +16,8 @@ describe("proxy", () => {
     expect(isProtectedPath("/trends")).toBe(true);
     expect(isProtectedPath("/week")).toBe(true);
     expect(isProtectedPath("/body")).toBe(true);
+    expect(isProtectedPath("/you")).toBe(true);
+    expect(isProtectedPath("/youx")).toBe(false);
     expect(isProtectedPath("/bodyx")).toBe(false);
     expect(isProtectedPath("/trendsx")).toBe(false);
     expect(isProtectedPath("/historyx")).toBe(false);
@@ -40,6 +42,13 @@ describe("proxy", () => {
     expect(new URL(trends.headers.get("location")!).searchParams.get("next")).toBe("/trends?start=2026-10-05");
     const week = proxy(request("/week?start=2026-10-05"));
     expect(new URL(week.headers.get("location")!).searchParams.get("next")).toBe("/week?start=2026-10-05");
+  });
+
+  it("gates the profile like the other app screens", () => {
+    const response = proxy(request("/you"));
+    expect(response.status).toBe(307);
+    expect(new URL(response.headers.get("location")!).searchParams.get("next")).toBe("/you");
+    expect(proxy(request("/you", true)).headers.get("location")).toBeNull();
   });
 
   it("lets app requests through when the cookie is present", () => {

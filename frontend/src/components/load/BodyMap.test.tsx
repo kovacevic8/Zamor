@@ -127,3 +127,22 @@ describe("BodyMap", () => {
     expect(screen.queryByTestId("load-stat")).not.toBeInTheDocument();
   });
 });
+
+describe("BodyMap markers (Phase 3)", () => {
+  it("marks a region with a text marker and adds the marker's words to the region's name", () => {
+    render(
+      <BodyMap
+        regions={WEEKLY_LOAD_FIXTURE.regions}
+        selectedRegion={null}
+        onSelect={vi.fn()}
+        markers={{ shoulder: "guidance available" }}
+      />,
+    );
+    const marker = screen.getByTestId("region-marker-shoulder");
+    expect(marker).toHaveAttribute("role", "img");
+    expect(marker).toHaveAttribute("aria-label", "guidance available");
+    expect(marker.textContent).toBe("!");
+    expect(screen.getByRole("button", { name: "Shoulder: 300 AU estimated, high, medium confidence, guidance available" })).toBeInTheDocument();
+    expect(screen.queryByTestId("region-marker-quadriceps")).not.toBeInTheDocument();
+  });
+});

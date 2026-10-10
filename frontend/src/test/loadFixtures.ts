@@ -22,15 +22,15 @@ import type {
   LoadEstimate,
   RecomputeResponse,
   RegionExposure,
-  RegionSummary,
   SessionDetail,
   SessionLoadExplanation,
   WeeklySessionRef,
   WeeklySummary,
 } from "@/lib/api/types";
+import type { RegionSummaryWithBaselines } from "@/lib/phase3/types";
 
 export const FIXTURE_KB_VERSION = "0.1.0";
-export const FIXTURE_ENGINE_VERSION = "0.2.3";
+export const FIXTURE_ENGINE_VERSION = "0.2.4";
 export const FIXTURE_WEEK_START = "2026-10-05";
 export const FIXTURE_EMPTY_WEEK_START = "2026-09-28";
 export const FIXTURE_STALE_WEEK_START = "2026-09-21";
@@ -56,6 +56,25 @@ const ACTIVITY_DAY: Record<string, number> = {
   copenhagen_plank: 5,
 };
 
+/**
+ * Each region's change vs the athlete's 4-week average (engine 0.2.4, raw percentages; the UI
+ * rounds to the nearest 5). Null where there is no baseline yet. `change_vs_previous_week_pct`
+ * is filled in by `fixtureEndpoints.ts` per served week, because it depends on which week the
+ * fixture serves before this one (the empty week gives null, a repeat of this week gives 0).
+ */
+export const FOUR_WEEK_CHANGE_FIXTURE: Record<string, number | null> = {
+  whole_body: 14.2,
+  quadriceps: 22.4,
+  hip_glutes: 3.1,
+  shoulder: -18.4,
+  trunk_obliques: 8.3,
+  knee: 41.0,
+  calves: -6.2,
+  hip_adductors: 12.5,
+  hamstrings: -27.0,
+  ankle_foot: null,
+};
+
 function region(
   region_id: string,
   name: string,
@@ -63,7 +82,7 @@ function region(
   contributors: Array<[canonical_id: string, name: string, value: number, pct: number, sessions: number]>,
   confidence: number,
   sessions: number,
-): RegionSummary {
+): RegionSummaryWithBaselines {
   const total = contributors.reduce((sum, [, , value]) => sum + value, 0);
   // `by_day` (engine 0.2.3): the contributors' values on the day their session happened, so the
   // seven entries always add up to the total and line up with `days`.
@@ -88,6 +107,8 @@ function region(
     })),
     sessions,
     by_day: byDay.map((dayTotal, index) => ({ date: addDays(FIXTURE_WEEK_START, index), total: dayTotal })),
+    change_vs_previous_week_pct: null,
+    change_vs_4_week_average_pct: FOUR_WEEK_CHANGE_FIXTURE[region_id] ?? null,
   };
 }
 

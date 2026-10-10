@@ -3,6 +3,7 @@
 import { useRef, type FormEvent, type ReactNode } from "react";
 import { Button, Input, TextArea } from "@/components/ui";
 import { APP_NAME } from "@/lib/brand";
+import { ComposerChips } from "./ComposerChips";
 import { MicButton } from "./MicButton";
 import { useDictationSupported } from "./useSpeechRecognition";
 
@@ -38,9 +39,16 @@ type LogComposerProps = {
   parsing: boolean;
   error?: ReactNode;
   onParse: () => void;
+  /** The most recent saved phrases for the chip row (Phase 3); the row is hidden without `onSameAsLastTime`. */
+  phrases?: readonly string[];
+  /** "Same as last time": the parent sends that text straight away. */
+  onSameAsLastTime?: () => void;
 };
 
-/** The primary input: a big text box, dictation, an optional date and one "Parse" button. */
+/**
+ * The primary input: the quick-log chips, a big text box, dictation, an optional date and one
+ * "Parse" button.
+ */
 export function LogComposer({
   text,
   onTextChange,
@@ -49,6 +57,8 @@ export function LogComposer({
   parsing,
   error,
   onParse,
+  phrases = [],
+  onSameAsLastTime,
 }: LogComposerProps) {
   const dictationBase = useRef("");
   const dictationSupported = useDictationSupported();
@@ -61,6 +71,14 @@ export function LogComposer({
 
   return (
     <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
+      {onSameAsLastTime ? (
+        <ComposerChips
+          phrases={phrases}
+          disabled={parsing}
+          onSameAsLastTime={onSameAsLastTime}
+          onInsertPhrase={(phrase) => onTextChange(joinDictation(text, phrase))}
+        />
+      ) : null}
       <TextArea
         id={LOG_TEXT_ID}
         name="text"
