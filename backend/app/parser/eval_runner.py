@@ -22,7 +22,7 @@ from app.core.config import Settings, get_settings
 from app.knowledge.loader import load_knowledge_base
 from app.knowledge.models import KnowledgeBase
 from app.parser.client import AnthropicClient, LLMClient, LLMClientError
-from app.parser.context import AthleteContext
+from app.parser.context import AthleteContext, RecentActivity, VocabularyEntry
 from app.parser.service import PROMPT_VERSION, ParseOutcome, parse_session
 from app.safety.language import find_violations
 from app.schemas.common import Handedness, Sport
@@ -75,6 +75,8 @@ class CaseResult:
     model: str
     checks: list[FieldCheck]
     errors: list[str]
+    vocabulary_enforced: list[str]
+    """Paths the confirmed vocabulary changed after the model call (per-case JSON only)."""
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,11 @@ class MetricSummary:
 
 
 def build_context(raw: dict[str, Any] | None) -> AthleteContext:
+    """The case's `context` object -> `AthleteContext` (README "Optional `context` object").
+
+    `vocabulary` (`[{phrase, canonical_id}]`) and `recent_activities` (`RecentActivity` rows)
+    are passed through so a case can exercise the confirmed-vocabulary and history rules.
+    """
     raw = raw or {}
     handedness_raw = raw.get("handedness", "right")
     return AthleteContext(
@@ -98,6 +105,10 @@ def build_context(raw: dict[str, Any] | None) -> AthleteContext:
         handedness=Handedness(handedness_raw) if handedness_raw is not None else None,
         today=EVAL_TODAY,
         timezone=str(raw.get("timezone", "UTC")),
+        vocabulary=[VocabularyEntry.model_validate(v) for v in raw.get("vocabulary", [])],
+        recent_activities=[
+            RecentActivity.model_validate(a) for a in raw.get("recent_activities", [])
+        ],
     )
 
 
@@ -266,6 +277,7 @@ def score_case(case: GoldCase, outcome: ParseOutcome | None, error: str | None) 
         model=outcome.model if outcome else "",
         checks=checks,
         errors=errors,
+        vocabulary_enforced=list(outcome.vocabulary_enforced) if outcome else [],
     )
 
 

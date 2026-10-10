@@ -28,12 +28,21 @@ TOOL_DESCRIPTION = (
     "Record the athlete's training log as a structured session. Structure only: never load "
     "numbers, risk statements, diagnoses or advice. Leave unknown fields null."
 )
+NARRATIVE_TOOL_NAME = "write_weekly_narrative"
+NARRATIVE_TOOL_DESCRIPTION = (
+    "Write the athlete's week in words from the facts given. Every paragraph cites the "
+    "session ids it describes. Descriptive only: no advice, no diagnoses, no risk wording."
+)
 MAX_OUTPUT_TOKENS = 4096
 
 _OPEN_TAG = "<athlete_log>"
 _CLOSE_TAG = "</athlete_log>"
 _STUB_NAME_MAX_CHARS = 120
 _STUB_MAX_DURATION_MIN = 600.0
+_STUB_IDS_PER_PARAGRAPH = 10
+_STUB_MAX_PARAGRAPHS = 4
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+_TOTAL_LOAD = re.compile(r'"total_session_rpe_load":\s*(\d+(?:\.\d+)?)')
 
 
 class LLMClientError(Exception):
@@ -144,6 +153,48 @@ def extract_delimited_text(user: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+def _format_total(total: str) -> str:
+    value = float(total)
+    return str(int(value)) if value.is_integer() else f"{value:.1f}"
+
+
+def stub_narrative(user: str) -> dict[str, Any]:
+    """Deterministic `write_weekly_narrative` draft: one sentence citing every session id.
+
+    Session ids are the UUIDs found in the user message (the facts block), the total is the
+    `total_session_rpe_load` fact. Raises `LLMClientError` when no id is present (the backend
+    never asks for an empty week). Ids beyond the tool schema's 10-per-paragraph cap go into
+    further paragraphs (at most 4 paragraphs, so at most 40 ids).
+    """
+    ids = list(dict.fromkeys(m.group(0).lower() for m in _UUID.finditer(user)))
+    if not ids:
+        raise LLMClientError("stub narrator found no session ids in the facts")
+    total_match = _TOTAL_LOAD.search(user)
+    total = _format_total(total_match.group(1)) if total_match else "0"
+    noun = "session" if len(ids) == 1 else "sessions"
+    chunks = [
+        ids[i : i + _STUB_IDS_PER_PARAGRAPH] for i in range(0, len(ids), _STUB_IDS_PER_PARAGRAPH)
+    ][:_STUB_MAX_PARAGRAPHS]
+    paragraphs: list[dict[str, Any]] = [
+        {
+            "text": (
+                f"This week you logged {len(ids)} {noun}, an estimated total of {total} AU. "
+                "(Written by the stub narrator.)"
+            ),
+            "session_ids": chunks[0],
+        }
+    ]
+    paragraphs.extend(
+        {
+            "text": "These sessions are part of the estimated total above. "
+            "(Written by the stub narrator.)",
+            "session_ids": chunk,
+        }
+        for chunk in chunks[1:]
+    )
+    return {"paragraphs": paragraphs}
+
+
 class StubLLMClient:
     """Deterministic, network-free client for local dev and end-to-end tests.
 
@@ -164,6 +215,8 @@ class StubLLMClient:
         json_schema: dict[str, Any],
         use_fallback: bool = False,
     ) -> dict[str, Any]:
+        if tool_name == NARRATIVE_TOOL_NAME:
+            return stub_narrative(user)
         text = extract_delimited_text(user)
         name_raw = text[:_STUB_NAME_MAX_CHARS].strip() or "logged session"
         duration = _stub_duration_min(text)
