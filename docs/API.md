@@ -647,6 +647,8 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
       "name": "Quadriceps",
       "total": 41.34,
       "confidence": 0.6,
+      "change_vs_previous_week_pct": null,
+      "change_vs_4_week_average_pct": null,
       "by_load_type": {"deceleration": 23.14, "muscular": 18.2},
       "top_contributors": [
         {"canonical_id": "tennis_side_to_side_drill", "name": "Side-to-side groundstroke drill", "value": 30.42, "pct": 73.58, "sessions": 2},
@@ -680,7 +682,7 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
   ],
   "stale_estimates": 0,
   "kb_version": "0.1.0",
-  "engine_version": "0.2.3",
+  "engine_version": "0.2.4",
   "unit": "AU",
   "label": "Estimated",
   "confidence": 0.6,
@@ -715,6 +717,15 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   `days[]`; `0.0` on a day without sessions or without exposure in that region, so
   `sum(by_day[].total) = total`. Stale rows contribute as stored. The UI builds the week
   heatmap from one summary and the 28-day region chart from four consecutive weeks.
+  `change_vs_previous_week_pct` / `change_vs_4_week_average_pct` (engine 0.2.4,
+  docs/LOAD_MODEL.md section 6.9): the week-level descriptors applied to this region's weekly
+  totals, `(total - previous) / previous x 100`. `previous` is the region's total over
+  `start-7..start-1`, resp. the mean of its totals over the 4 weeks before `start` that have at
+  least one logged day (a logged week without this region counts 0; weeks without any session
+  are excluded, as for the week-level field). Null when no baseline week is logged or the
+  baseline is 0 (for example a region first loaded this week). Descriptors only, never a ratio
+  labelled as risk. One summary now carries "vs last week" and "vs your 4-week average" per
+  region; the UI needs no second weekly fetch for deltas.
 - `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
   `session_rpe_load`, `confidence`, `source` (the stored estimate's), `stale`, `unmapped` = that
   session's unmapped count), ordered by date then id, so the UI can link days, regions and
@@ -739,7 +750,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
     "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
     "session_date": "2026-10-05",
     "kb_version": "0.1.0",
-    "engine_version": "0.2.3",
+    "engine_version": "0.2.4",
     "session_rpe_load": 630.0,
     "regional": {
       "kb_version": "0.1.0",
@@ -792,7 +803,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   ],
   "formula": "exposure = base_units x intensity_multiplier x unit_scale x weight; session load = duration_min x session_rpe",
   "kb_version": "0.1.0",
-  "engine_version": "0.2.3"
+  "engine_version": "0.2.4"
 }
 ```
 
@@ -820,7 +831,7 @@ creates the missing ones; `force=true` recomputes every session. Idempotent: a s
 without changes recomputes 0. No body.
 
 ```json
-{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.3"}
+{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.4"}
 ```
 
 `recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left
