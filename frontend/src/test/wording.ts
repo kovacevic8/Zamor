@@ -1,10 +1,44 @@
 /**
  * docs/SAFETY_AND_LANGUAGE.md: load is never "risk"; no diagnosis, injury prediction or alarm
  * framing, and no weight-loss or calorie wording (minors). The unit scan of the Phase 2 and 3
- * copy (`src/components/load/copy.test.tsx`) matches every string and rendered screen against it.
+ * copy (`src/components/load/copy.test.tsx`), the landing scan and the e2e
+ * `expectNoAlarmWording` match every string and rendered screen against it.
+ *
+ * A superset of the backend checker (`backend/app/safety/language.py`, "Checker rules" in the
+ * safety doc), which only screens AI text; UI copy is held to the stricter rule:
+ * - `risk` anywhere covers `injury_prediction` and `risk_framing` ("at/high/higher/increased/
+ *   elevated risk"); `injur` covers the prevention promises; `diagnos` the diagnosis verbs.
+ * - `overtrain`, `danger` (also "dangerous", "danger zone") and `red zone` as in the backend.
+ * - `condition_name`: tendinitis, tendonitis, tendinopathy, stress fracture(s), impingement, and
+ *   "tear" only as a noun after "a"/"the" (optionally "muscle"/"ligament"); the verb is fine.
+ * - `diagnosis`: "you (likely/probably) have (a/an) tear/fracture/sprain/strain" (on their own,
+ *   "strain" is a load metric and "sprain" a neutral history word, so neither is banned alone).
+ * - `treatment_advice`: take/prescribe/dose of ibuprofen, NSAIDs, painkillers, medication, steroids.
+ * - `advice`: "you should".
  */
-export const BANNED_WORDING =
-  /risk|injur|danger|diagnos|red[\s-]?zone|overtrain|tendinitis|tendinopathy|prevent(?!Default)|lose weight|calorie/i;
+export const BANNED_WORDING = new RegExp(
+  [
+    "risk",
+    "injur",
+    "danger",
+    "diagnos",
+    "red[\\s-]?zone",
+    "overtrain",
+    "tendinitis",
+    "tendonitis",
+    "tendinopathy",
+    "stress fractures?",
+    "impingement",
+    "\\b(?:a|the) (?:muscle |ligament )?tear\\b",
+    "\\byou (?:likely |probably )?have (?:a |an )?(?:tear|fracture|sprain|strain)\\b",
+    "\\b(?:take|prescribe|dose of) (?:ibuprofen|nsaids?|painkillers?|medication|steroids?)\\b",
+    "\\byou should\\b",
+    "prevent(?!Default)",
+    "lose weight",
+    "calorie",
+  ].join("|"),
+  "i",
+);
 
 /**
  * The one API-authored string the wording guards exempt (docs/PROGRESS.md Decisions

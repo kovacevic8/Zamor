@@ -23,3 +23,48 @@ describe("SAFE_FALLBACK exemption", () => {
     expect(withoutSafeFallback(SAFE_FALLBACK.replace("injury", "Injury"))).toMatch(BANNED_WORDING);
   });
 });
+
+/** One positive per backend checker rule (`backend/app/safety/language.py`), plus the deliberate negatives. */
+describe("BANNED_WORDING covers the backend checker rules", () => {
+  it.each([
+    ["diagnosis", "We can diagnose this from your log."],
+    ["diagnosis", "You probably have a sprain."],
+    ["diagnosis", "you have a strain in that shoulder"],
+    ["injury_prediction", "Your injury-risk went up."],
+    ["injury_prediction", "You are likely to get injured."],
+    ["prevention_promise", "This plan prevents shoulder injuries."],
+    ["treatment_advice", "Take ibuprofen after the match."],
+    ["treatment_advice", "a dose of painkillers"],
+    ["danger_zone", "You are in the danger zone."],
+    ["danger_zone", "That is a red zone week."],
+    ["overtraining", "Signs of overtraining."],
+    ["overtraining", "You look overtrained."],
+    ["risk_framing", "Your knee is at risk."],
+    ["risk_framing", "Elevated risk this week."],
+    ["condition_name", "Could be tendinitis."],
+    ["condition_name", "Could be tendonitis."],
+    ["condition_name", "Signs of tendinopathy."],
+    ["condition_name", "Watch for stress fractures."],
+    ["condition_name", "A shoulder impingement."],
+    ["condition_name", "It feels like a tear."],
+    ["condition_name", "the muscle tear is healing"],
+    ["condition_name", "a ligament tear"],
+    ["alarm", "That is dangerous."],
+    ["advice", "You should rest tomorrow."],
+  ])("%s: %s", (_rule, text) => {
+    expect(text).toMatch(BANNED_WORDING);
+  });
+
+  it.each([
+    "You tore through the set.",
+    "Tear up the court.",
+    "Tears after the final.",
+    "Estimated weekly strain 1,240 AU.",
+    "An old ankle sprain, noted in your history.",
+    "Over three days of training.",
+    "Your shoulder carried the most estimated exposure.",
+    "event.preventDefault()",
+  ])("does not flag: %s", (text) => {
+    expect(text).not.toMatch(BANNED_WORDING);
+  });
+});

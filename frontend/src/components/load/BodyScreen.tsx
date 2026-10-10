@@ -26,7 +26,7 @@ import {
   useSoreness,
   type RememberOutcome,
 } from "@/lib/phase3/hooks";
-import type { SorenessCreateRequest, SorenessEntry } from "@/lib/phase3/types";
+import type { SorenessCreateRequest, SorenessCreateResponse, SorenessEntry } from "@/lib/phase3/types";
 import { useHydrated } from "@/lib/useHydrated";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { BodyMap } from "./BodyMap";
@@ -104,7 +104,7 @@ export function BodyScreen() {
   const { deleteSoreness, deleting: deletingSoreness, error: deleteError } = useDeleteSoreness();
   const [logMode, setLogMode] = useState(false);
   const [logRegion, setLogRegion] = useState<string | null>(null);
-  const [lastLogged, setLastLogged] = useState<SorenessEntry | null>(null);
+  const [lastLogged, setLastLogged] = useState<SorenessCreateResponse | null>(null);
   const guidanceByRegion = sorenessState.data?.guidance_by_region ?? null;
   const guidanceNames = regionNamesOf(sorenessState.data?.items ?? []);
   const markers: Record<string, string> = {};

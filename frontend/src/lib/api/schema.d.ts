@@ -453,7 +453,8 @@ export interface paths {
         /**
          * Create Soreness
          * @description Log soreness or pain for one body region on one day (not after today in the athlete's
-         *     timezone). Returns the entry with the region's guidance as of that day.
+         *     timezone). Returns the entry with the region's guidance as of that day (`guidance`) and as
+         *     of today (`guidance_today`).
          */
         post: operations["create_soreness_api_v1_soreness_post"];
         delete?: never;
@@ -492,7 +493,9 @@ export interface paths {
         /**
          * Get Weekly Report
          * @description The week's narrative: cached while its facts are unchanged, written on first view and
-         *     whenever they change. `unavailable` for an empty week or without a narrator.
+         *     whenever they change (rewrites of a stored week: at most 10 per athlete per UTC day, then
+         *     the stored narrative with `stale: true`). `unavailable` for an empty week or without a
+         *     narrator.
          */
         get: operations["get_weekly_report_api_v1_reports_weekly_get"];
         put?: never;
@@ -1423,6 +1426,42 @@ export interface components {
             /** @default metric */
             units: components["schemas"]["Units"];
         };
+        /**
+         * SorenessCreateResponse
+         * @description `POST /soreness`: the stored entry plus the region's guidance as of today.
+         */
+        SorenessCreateResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Region Id */
+            region_id: string;
+            /**
+             * Region Name
+             * @description The knowledge-base display name of `region_id`.
+             */
+            region_name: string;
+            /** Severity */
+            severity: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "soreness" | "pain";
+            /** Note */
+            note: string | null;
+            /** @description For this entry's region as of this entry's date (the 7 days ending on it). */
+            guidance: components["schemas"]["Guidance"];
+            /** @description For this entry's region as of today in the athlete's timezone (the 7 days ending today). Equals `guidance` for an entry dated today; for a back-filled entry it shows at once whether the region's guidance applies now. */
+            guidance_today: components["schemas"]["Guidance"];
+        };
         /** SorenessIn */
         SorenessIn: {
             /**
@@ -1742,9 +1781,15 @@ export interface components {
             /**
              * Label
              * @description Copy shown with the narrative.
-             * @default Written by AI from your logged sessions
+             * @default Written by AI from your logged sessions and check-ins
              */
             label: string;
+            /**
+             * Stale
+             * @description True when the week's inputs changed since this narrative was written but the daily budget of automatic rewrites is spent: the stored narrative is shown as-is until the next UTC day or a manual regeneration. The numbers on `GET /load/weekly` are always current.
+             * @default false
+             */
+            stale: boolean;
         };
         /**
          * WeeklySessionRef
@@ -3103,7 +3148,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SorenessOut"];
+                    "application/json": components["schemas"]["SorenessCreateResponse"];
                 };
             };
             /** @description Unauthorized */

@@ -40,6 +40,12 @@ export type SorenessGuidance = Schemas["Guidance"];
 /** Why the guidance is shown: pain >= 7/10, or pain on 3+ consecutive days. */
 export type GuidanceReason = SorenessGuidance["reasons"][number];
 export type SorenessEntry = Schemas["SorenessOut"];
+/**
+ * `POST /soreness`: the stored entry plus `guidance_today`, the region's guidance as of today
+ * (equal to `guidance` for an entry dated today; for a back-filled entry it says at once whether
+ * the guidance applies now).
+ */
+export type SorenessCreateResponse = Schemas["SorenessCreateResponse"];
 /** `GET /soreness?start=&end=`: the entries plus the current guidance per region. */
 export type SorenessRangeResponse = Schemas["SorenessRangeResponse"];
 

@@ -51,7 +51,9 @@ legend, keyboard activation opening the region detail, the Detailed list, axe on
 and Today). Phase 3 (T5b, against the stub backend): `e2e/checkin.spec.ts` (save a check-in,
 the collapsed card, "Log a few more days to compare with your usual"), `e2e/soreness.spec.ts`
 (Body log mode: pain 8 shows the API's guidance verbatim as a status with "Shown because of
-severe pain."; soreness 9 elsewhere shows none; the entries on Body and `/you`; delete),
+severe pain."; soreness 9 elsewhere shows none; the entries on Body and `/you`; delete; a
+back-filled day that completes 3 consecutive days of pain shows the persistent guidance in the
+save notice from `guidance_today`),
 `e2e/vocabulary.spec.ts` (map an unmatched drill with "Remember this" on, `/you` lists it, the
 exact phrase then parses on the `vocabulary` path, its quantity answer stays on that path,
 "Same as last time" replays on the `repeat` path) and `e2e/narrative.spec.ts` (the stub
@@ -218,7 +220,7 @@ proxy sends it to `/today`.
 - `src/components/you/` (Phase 3) — `YouScreen` (`/you`), `VocabularyList`, `WellnessTable`.
 - `src/lib/phase3/` (Phase 3) — `types.ts` (named aliases into the generated schema for the
   Phase 3 endpoints: `VocabularyItem` = `VocabularyEntryOut`, `WellnessCheckin` = `WellnessOut`,
-  `SorenessEntry` = `SorenessOut`, `SorenessGuidance` = `Guidance`, `WeeklyReport` =
+  `SorenessEntry` = `SorenessOut`, `SorenessCreateResponse`, `SorenessGuidance` = `Guidance`, `WeeklyReport` =
   `WeeklyReportResponse`, `ParsePath`, ...; nothing hand-written), `hooks.ts`
   (`useVocabulary`, `useWellness(range)`, `useSoreness(range)`, `useWeeklyReport(start)` on
   `useLoadRequest`, plus `useMutation` and the named mutations `useSaveCheckin`,
@@ -480,7 +482,9 @@ it's matched straight away." or "The phrase couldn't be saved for next time." (t
 pain" switches the map into log mode (a hint says to tap a region; "Cancel" leaves it); a tap
 opens the sheet for that region: kind (Soreness / Pain), severity 0-10 chips ("0 = none · 10 =
 very intense"), date (today, never later), optional note, "Log it" (`POST /soreness`). After
-saving, "Logged pain 8 of 10 for Quadriceps." and, when the response's `guidance.show` is true,
+saving, "Logged pain 8 of 10 for Quadriceps." and, when the response's `guidance_today.show`
+is true (`SorenessCreateResponse`: the region as of today, so a back-filled entry that makes the
+guidance apply now shows it at once; `guidance`, as of the entry's date, is the fallback),
 the `GuidanceBox`: the API's `guidance.message` **verbatim** (never written in the UI), in a
 primary-soft box with `role="status"` (never red), plus "Shown because of severe pain" / "pain
 on 3 or more consecutive days" from `guidance.reasons`. Regions with active guidance
@@ -497,13 +501,15 @@ first, with the 28-day means as the last row and per-day delete), "Soreness and 
 weight or body-composition fields.
 
 **Trends (Detailed), "Your week in words"** (`NarrativeCard`, above "Day by day") — the label
-(the response's `label`, "Written by AI from your logged sessions"), the API's paragraphs, and per paragraph citation
+(the response's `label`, "Written by AI from your logged sessions and check-ins"), the API's paragraphs, and per paragraph citation
 chips "Mon 5 Oct · Tennis" linking to `/sessions/{id}` (names resolved against the week's
 `sessions[]`; an unknown id reads "Session"). `status: fallback` renders the API's text (the
 backend's `SAFE_FALLBACK`) in a muted box with "The numbers above are still yours.";
 `unavailable` renders "Not available right now."; "Regenerate" posts
 `/reports/weekly/regenerate` and a 429 reads "You can regenerate again tomorrow." (button
-disabled). "Written <date, time>" shows `generated_at`.
+disabled). "Written <date, time>" shows `generated_at`. `stale: true` (the stored narrative,
+served once the day's automatic rewrites are spent) adds a muted line "This summary is from
+earlier today and may not include your latest changes." (no alarm; the numbers above are current).
 
 **"vs your average of the last 4 weeks"** (engine 0.2.4; one baseline wording everywhere,
 docs/PROGRESS.md Decisions 2026-10-10) — region rows, the region detail and the Overall load

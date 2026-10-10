@@ -21,6 +21,7 @@ import {
   NARRATIVE_FALLBACK_NOTE,
   NARRATIVE_HEADING,
   NARRATIVE_LABEL,
+  NARRATIVE_STALE_NOTE,
   NARRATIVE_UNAVAILABLE,
   NarrativeCard,
   REGENERATE_LABEL,
@@ -56,6 +57,7 @@ describe("NarrativeCard", () => {
     expect(chips[3]).toHaveAttribute("href", `/sessions/${FIXTURE_SESSION_IDS.wednesday}`);
     expect(screen.getByTestId("narrative-generated-at")).toHaveTextContent(/^Written /);
     expect(citationLabel("unknown", WEEKLY_SESSIONS_FIXTURE)).toBe(UNKNOWN_SESSION_CHIP);
+    expect(screen.queryByTestId("narrative-stale")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/risk|injur|danger|diagnos/i);
     expect(await runAxe(container)).toHaveNoViolations();
   });
@@ -67,6 +69,22 @@ describe("NarrativeCard", () => {
     expect(box).toHaveTextContent(NARRATIVE_FALLBACK_NOTE);
     expect(box.className).toContain("bg-surface-muted");
     expect(screen.queryAllByTestId("citation-chip")).toHaveLength(0);
+  });
+
+  it("says plainly when the stored summary is stale, and drops the line once a fresh one arrives", async () => {
+    const user = userEvent.setup();
+    report.mockResolvedValueOnce({ ...WEEKLY_REPORT_FIXTURE, stale: true });
+    const { container } = render(<NarrativeCard start="2026-10-05" sessions={WEEKLY_SESSIONS_FIXTURE} />);
+    const note = await screen.findByTestId("narrative-stale");
+    expect(note).toHaveTextContent(NARRATIVE_STALE_NOTE);
+    expect(note.className).toContain("text-muted");
+    expect(note).not.toHaveAttribute("role");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByTestId("narrative-paragraphs")).toBeInTheDocument();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(screen.getByRole("button", { name: REGENERATE_LABEL }));
+    await vi.waitFor(() => expect(screen.queryByTestId("narrative-stale")).not.toBeInTheDocument());
   });
 
   it("says when the narrative is not available", async () => {

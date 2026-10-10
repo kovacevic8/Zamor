@@ -4,7 +4,7 @@
  * "Soreness and pain" (and the region detail) for every region where the API says to show it;
  * regions with active guidance carry a neutral text marker; recent entries list with delete.
  */
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAxe } from "@/test/axe";
@@ -137,6 +137,26 @@ describe("BodyScreen soreness and pain log", () => {
     // The section shows no guidance for calves (soreness never triggers it).
     const section = screen.getByRole("region", { name: "Soreness and pain" });
     expect(within(section).queryByText("Calves")).toBeNull();
+  });
+
+  it("shows the guidance as of today after a back-filled save, even when the entry's own date had none", async () => {
+    const user = userEvent.setup();
+    await renderBody();
+    const dialog = await openSheetFor(user, /^Knee/);
+    await user.click(within(dialog).getByRole("radio", { name: "Pain" }));
+    await user.click(within(within(dialog).getByRole("radiogroup", { name: "How much?" })).getByRole("radio", { name: "2" }));
+    fireEvent.change(within(dialog).getByLabelText("Date"), { target: { value: "2026-10-05" } });
+    await user.click(within(dialog).getByRole("button", { name: LOG_IT_LABEL }));
+
+    expect(create).toHaveBeenCalledWith({ date: "2026-10-05", region_id: "knee", severity: 2, kind: "pain", note: null });
+    const response = await create.mock.results[0]!.value;
+    // As of 5 Oct the knee had no guidance; as of today (10 Oct) it has the persistent one.
+    expect(response.guidance.show).toBe(false);
+    expect(response.guidance_today).toEqual({ show: true, reasons: ["persistent"], message: GUIDANCE_MESSAGE_FIXTURE });
+    const box = await within(screen.getByTestId("soreness-log-control")).findByTestId("guidance-box");
+    expect(box).toHaveAttribute("role", "status");
+    expect(within(box).getByTestId("guidance-message")).toHaveTextContent(GUIDANCE_MESSAGE_FIXTURE);
+    expect(within(box).getByTestId("guidance-reasons")).toHaveTextContent("Shown because of pain on 3 or more consecutive days.");
   });
 
   it("keeps the API's guidance reachable in Soreness and pain for each region where it shows, without a save", async () => {

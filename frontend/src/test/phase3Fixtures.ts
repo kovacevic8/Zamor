@@ -305,6 +305,7 @@ export const WEEKLY_REPORT_FIXTURE: WeeklyReport = {
   generated_at: "2026-10-11T07:00:00Z",
   errors: [],
   label: REPORT_LABEL_FIXTURE,
+  stale: false,
 };
 
 /**
@@ -320,6 +321,7 @@ export const WEEKLY_REPORT_FALLBACK_FIXTURE: WeeklyReport = {
   generated_at: "2026-09-28T07:00:00Z",
   errors: ["paragraphs[0]: safety:diagnosis"],
   label: REPORT_LABEL_FIXTURE,
+  stale: false,
 };
 
 /** Nothing could be generated (here: an empty week): no paragraphs, `model` and `generated_at` null. */
@@ -332,6 +334,7 @@ export const WEEKLY_REPORT_UNAVAILABLE_FIXTURE: WeeklyReport = {
   generated_at: null,
   errors: [],
   label: REPORT_LABEL_FIXTURE,
+  stale: false,
 };
 
 /** The week starting here answers with the fallback report; the empty week with "unavailable". */

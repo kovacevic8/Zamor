@@ -5,12 +5,16 @@ import { RUNNER_TIMEZONE, checkLoadScreen, checkScreen, expectNoSeriousAxeViolat
 const GUIDANCE_MESSAGE =
   "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it.";
 
+type Guidance = { show: boolean; reasons: string[]; message: string | null };
+
+/** `SorenessCreateResponse`: the entry, its guidance as of its date and as of today. */
 type SorenessOut = {
   id: string;
   region_id: string;
   kind: string;
   severity: number;
-  guidance: { show: boolean; reasons: string[]; message: string | null };
+  guidance: Guidance;
+  guidance_today: Guidance;
 };
 
 /** Log mode -> tap the region on the map -> kind, severity -> "Log it"; resolves to the API's answer. */
@@ -55,6 +59,7 @@ test("pain 8 shows the API guidance verbatim; soreness 9 shows none; entries lis
   // Pain 8 on the shoulder -> the guidance box, the API's message verbatim.
   const pain = await logOnMap(page, "shoulder", "Pain", 8);
   expect(pain.guidance).toEqual({ show: true, reasons: ["severe"], message: GUIDANCE_MESSAGE });
+  expect(pain.guidance_today).toEqual(pain.guidance);
   await expect(page.getByTestId("soreness-logged")).toHaveText("Logged pain 8 of 10 for Shoulder.");
   const box = page.getByTestId("soreness-log-control").getByTestId("guidance-box");
   await expect(box).toBeVisible();
@@ -77,6 +82,7 @@ test("pain 8 shows the API guidance verbatim; soreness 9 shows none; entries lis
   // Soreness 9 on the knee: soreness never triggers the guidance.
   const soreness = await logOnMap(page, "knee", "Soreness", 9);
   expect(soreness.guidance).toEqual({ show: false, reasons: [], message: null });
+  expect(soreness.guidance_today).toEqual(soreness.guidance);
   await expect(page.getByTestId("soreness-logged")).toHaveText("Logged soreness 9 of 10 for Knee (incl. patellar tendon).");
   await expect(page.getByTestId("soreness-log-control").getByTestId("guidance-box")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Soreness and pain" }).getByTestId("guidance-box")).toHaveCount(1);
@@ -130,10 +136,11 @@ async function browserDaysAgo(page: Page, days: number): Promise<string> {
 
 /**
  * Back-filled persistence (AC3.4): mild pain on D-2 and D shows no guidance; back-filling D-1
- * makes three consecutive days. That entry's own guidance (as of D-1) is not shown, so there is
- * no save notice, yet "Soreness and pain" on Body shows the API's persistent guidance as of today.
+ * makes three consecutive days. That entry's own guidance (as of D-1) does not apply, but its
+ * `guidance_today` does: the save notice shows the persistent guidance at once, and "Soreness
+ * and pain" on Body shows it too.
  */
-test("back-filling the missing day of pain shows the persistent guidance in the Body section", async ({ page }) => {
+test("back-filling the missing day of pain shows the persistent guidance in the save notice and the Body section", async ({ page }) => {
   await signUpViaApi(page, { timezone: RUNNER_TIMEZONE });
   await page.goto("/body");
   await expect(page.getByRole("heading", { name: "Estimated exposure by region" })).toBeVisible();
@@ -144,14 +151,21 @@ test("back-filling the missing day of pain shows the persistent guidance in the 
 
   const first = await logOnMap(page, "knee", "Pain", 3, twoDaysAgo);
   expect(first.guidance.show).toBe(false);
+  expect(first.guidance_today.show).toBe(false);
   const second = await logOnMap(page, "knee", "Pain", 3, today);
   expect(second.guidance.show).toBe(false);
+  expect(second.guidance_today.show).toBe(false);
   await expect(section.getByTestId("soreness-entry")).toHaveCount(2);
   await expect(section.getByTestId("guidance-box")).toHaveCount(0);
 
   const backfill = await logOnMap(page, "knee", "Pain", 3, yesterday);
   expect(backfill.guidance.show).toBe(false);
-  await expect(page.getByTestId("soreness-log-control").getByTestId("guidance-box")).toHaveCount(0);
+  expect(backfill.guidance_today).toEqual({ show: true, reasons: ["persistent"], message: GUIDANCE_MESSAGE });
+  const notice = page.getByTestId("soreness-log-control").getByTestId("guidance-box");
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveAttribute("role", "status");
+  await expect(notice.getByTestId("guidance-message")).toHaveText(GUIDANCE_MESSAGE);
+  await expect(notice.getByTestId("guidance-reasons")).toHaveText("Shown because of pain on 3 or more consecutive days.");
   await expect(section.getByTestId("soreness-entry")).toHaveCount(3);
   const box = section.getByTestId("guidance-box");
   await expect(box).toHaveCount(1);

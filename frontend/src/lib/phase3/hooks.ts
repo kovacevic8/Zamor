@@ -27,7 +27,7 @@ import { addDays } from "@/lib/load/week";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import type {
   SorenessCreateRequest,
-  SorenessEntry,
+  SorenessCreateResponse,
   SorenessRangeResponse,
   VocabularyItem,
   VocabularyListResponse,
@@ -181,7 +181,7 @@ export function useSaveCheckin(): {
 
 /** `POST /soreness` */
 export function useLogSoreness(): {
-  logSoreness: (body: SorenessCreateRequest) => Promise<SorenessEntry | null>;
+  logSoreness: (body: SorenessCreateRequest) => Promise<SorenessCreateResponse | null>;
   saving: boolean;
   error: string | null;
   clearError: () => void;

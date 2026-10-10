@@ -23,7 +23,7 @@ import type {
 } from "./types";
 import type {
   SorenessCreateRequest,
-  SorenessEntry,
+  SorenessCreateResponse,
   SorenessRangeResponse,
   VocabularyCreateRequest,
   VocabularyItem,
@@ -162,9 +162,9 @@ export function deleteWellness(date: string): Promise<void> {
   return apiFetch<void>(`/wellness/${encodeURIComponent(date)}`, { method: "DELETE" });
 }
 
-/** Logs soreness or pain for one region; the response carries the server's `guidance`. */
-export function createSoreness(body: SorenessCreateRequest): Promise<SorenessEntry> {
-  return apiFetch<SorenessEntry>("/soreness", { method: "POST", body });
+/** Logs soreness or pain for one region; the response carries the server's `guidance` and `guidance_today`. */
+export function createSoreness(body: SorenessCreateRequest): Promise<SorenessCreateResponse> {
+  return apiFetch<SorenessCreateResponse>("/soreness", { method: "POST", body });
 }
 
 /** Entries in `start..end` plus the current guidance per region. */

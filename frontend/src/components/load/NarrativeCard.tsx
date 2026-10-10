@@ -22,6 +22,11 @@ export const NARRATIVE_HEADING = "Your week in words";
 export const NARRATIVE_LABEL = "Written by AI from your logged sessions and check-ins";
 export const NARRATIVE_FALLBACK_NOTE = "The numbers above are still yours.";
 export const NARRATIVE_UNAVAILABLE = "Not available right now.";
+/**
+ * Shown when `stale` is true: the API served the stored narrative because the day's automatic
+ * rewrites are used up. Plain and muted, no alarm; the numbers above are always current.
+ */
+export const NARRATIVE_STALE_NOTE = "This summary is from earlier today and may not include your latest changes.";
 export const REGENERATE_LABEL = "Regenerate";
 export const CITATIONS_LABEL = "Based on";
 /** The chip text for a cited session the week's list does not know (an older or deleted one). */
@@ -90,7 +95,8 @@ function ReportBody({ report, sessions }: { report: WeeklyReport; sessions: read
  * "Your week in words" (AC3.5, docs/PROGRESS.md Phase 3 decisions): the week's narrative as the
  * API wrote and checked it, labelled as AI-written, every paragraph with chips linking to the
  * sessions it cites. A `fallback` report shows the API's SAFE_FALLBACK text in a muted box
- * (the numbers above stay), `unavailable` a one-line notice. "Regenerate" asks for a fresh
+ * (the numbers above stay), `unavailable` a one-line notice, and a `stale` report (the
+ * stored text, served once the day's automatic rewrites are spent) a muted line saying so. "Regenerate" asks for a fresh
  * one; the daily limit reads "You can regenerate again tomorrow."
  */
 export function NarrativeCard({ start, sessions }: NarrativeCardProps) {
@@ -131,6 +137,12 @@ export function NarrativeCard({ start, sessions }: NarrativeCardProps) {
       ) : null}
 
       {report ? <ReportBody report={report} sessions={sessions} /> : null}
+
+      {report?.stale ? (
+        <p className="text-xs text-muted" data-testid="narrative-stale">
+          {NARRATIVE_STALE_NOTE}
+        </p>
+      ) : null}
 
       {report ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">

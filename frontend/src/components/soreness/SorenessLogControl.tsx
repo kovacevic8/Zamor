@@ -2,14 +2,18 @@
 
 import { Button } from "@/components/ui";
 import { SEVERITY_MAX, SORENESS_KIND_LABELS, describeRating } from "@/lib/phase3/copy";
-import type { SorenessEntry } from "@/lib/phase3/types";
+import type { SorenessCreateResponse, SorenessEntry, SorenessGuidance } from "@/lib/phase3/types";
 import { GuidanceBox } from "./GuidanceBox";
 
 type SorenessLogControlProps = {
   logMode: boolean;
   onToggleLogMode: () => void;
-  /** The entry just logged, for the confirmation line and the guidance box. */
-  lastLogged: SorenessEntry | null;
+  /**
+   * The entry just logged, for the confirmation line and the guidance box. The box shows
+   * `guidance_today` (the region as of today) so a back-filled entry that makes the guidance
+   * apply now shows it at once; `guidance` (as of the entry's date) is the fallback.
+   */
+  lastLogged: SorenessEntry | SorenessCreateResponse | null;
   disabled?: boolean;
 };
 
@@ -20,6 +24,11 @@ export const CANCEL_LOG_MODE_LABEL = "Cancel";
 /** "Logged pain 8 of 10 for Shoulder on Fri 9 Oct." */
 export function describeLogged(entry: SorenessEntry): string {
   return `Logged ${SORENESS_KIND_LABELS[entry.kind].toLowerCase()} ${describeRating(entry.severity, SEVERITY_MAX)} for ${entry.region_name}.`;
+}
+
+/** The guidance to show after a save: as of today when the API sent it, else as of the entry's date. */
+export function guidanceNow(entry: SorenessEntry | SorenessCreateResponse): SorenessGuidance {
+  return "guidance_today" in entry && entry.guidance_today ? entry.guidance_today : entry.guidance;
 }
 
 /**
@@ -49,7 +58,7 @@ export function SorenessLogControl({ logMode, onToggleLogMode, lastLogged, disab
           {describeLogged(lastLogged)}
         </p>
       ) : null}
-      {lastLogged ? <GuidanceBox guidance={lastLogged.guidance} regionName={lastLogged.region_name} /> : null}
+      {lastLogged ? <GuidanceBox guidance={guidanceNow(lastLogged)} regionName={lastLogged.region_name} /> : null}
     </div>
   );
 }

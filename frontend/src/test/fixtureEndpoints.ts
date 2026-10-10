@@ -23,6 +23,7 @@ import { ApiError } from "@/lib/api/client";
 import type { ActivityPatch, SessionDetail, WeeklySummary } from "@/lib/api/types";
 import type {
   SorenessCreateRequest,
+  SorenessCreateResponse,
   SorenessEntry,
   SorenessRangeResponse,
   VocabularyCreateRequest,
@@ -47,6 +48,7 @@ import {
 } from "./loadFixtures";
 import {
   FIXTURE_FALLBACK_REPORT_START,
+  FIXTURE_TODAY,
   FIXTURE_UNAVAILABLE_REPORT_START,
   RESERVED_PHRASES_FIXTURE,
   RESERVED_PHRASE_MESSAGE_FIXTURE,
@@ -247,8 +249,8 @@ export const deleteWellness = vi.fn((date: string): Promise<void> => {
 
 let soreness: SorenessEntry[] = [];
 
-/** `POST /soreness`: stores the entry and attaches the guidance as of its date. */
-export const createSoreness = vi.fn((body: SorenessCreateRequest): Promise<SorenessEntry> => {
+/** `POST /soreness`: stores the entry and attaches the guidance as of its date and as of `FIXTURE_TODAY`. */
+export const createSoreness = vi.fn((body: SorenessCreateRequest): Promise<SorenessCreateResponse> => {
   const stored = { ...body, note: body.note ? body.note : null, id: fixtureId("sore") };
   const all = [...soreness, stored];
   const entry: SorenessEntry = {
@@ -257,7 +259,7 @@ export const createSoreness = vi.fn((body: SorenessCreateRequest): Promise<Soren
     guidance: guidanceAsOf(all, body.region_id, body.date),
   };
   soreness = [...soreness, entry];
-  return settle(entry);
+  return settle({ ...entry, guidance_today: guidanceAsOf(soreness, body.region_id, FIXTURE_TODAY) });
 });
 
 /** `GET /soreness?start=&end=`: entries in the range, oldest first, plus the guidance per region as of `end`. */
