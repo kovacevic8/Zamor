@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 ReportStatus = Literal["ok", "fallback", "unavailable"]
 
-REPORT_LABEL = "Written by AI from your logged sessions"
+REPORT_LABEL = "Written by AI from your logged sessions and check-ins"
 """Label the UI shows above the narrative (docs/PROGRESS.md Phase 3 decisions)."""
 
 
@@ -55,3 +55,12 @@ class WeeklyReportResponse(BaseModel):
         )
     )
     label: str = Field(default=REPORT_LABEL, description="Copy shown with the narrative.")
+    stale: bool = Field(
+        default=False,
+        description=(
+            "True when the week's inputs changed since this narrative was written but the "
+            "daily budget of automatic rewrites is spent: the stored narrative is shown as-is "
+            "until the next UTC day or a manual regeneration. The numbers on `GET /load/weekly` "
+            "are always current."
+        ),
+    )

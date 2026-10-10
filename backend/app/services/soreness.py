@@ -26,6 +26,7 @@ from app.knowledge.models import KnowledgeBase
 from app.schemas.soreness import (
     Guidance,
     GuidanceReason,
+    SorenessCreateResponse,
     SorenessIn,
     SorenessKind,
     SorenessOut,
@@ -180,8 +181,10 @@ def create(
     kb: KnowledgeBase,
     *,
     now: datetime | None = None,
-) -> SorenessOut:
-    """Store one entry and return it with the region's guidance as of its date.
+) -> SorenessCreateResponse:
+    """Store one entry and return it with the region's guidance as of its date (`guidance`)
+    and as of today in the athlete's timezone (`guidance_today`; differs for a back-filled
+    entry, e.g. one that completes a run of pain days ending today).
 
     `region_id` must be a knowledge-base body region (422 `unknown_region`); `date` must not
     be after today in the athlete's timezone (422 `date_in_future`).
@@ -207,8 +210,11 @@ def create(
         entry.id,
         payload.date.isoformat(),
     )
-    window = _region_entries(db, athlete, entry.region_id, window_start(entry.date), entry.date)
-    return to_out(entry, kb, evaluate_guidance(window, entry.date))
+    pool = _region_entries(
+        db, athlete, entry.region_id, min(window_start(entry.date), window_start(today)), today
+    )
+    out = to_out(entry, kb, evaluate_guidance(pool, entry.date))
+    return SorenessCreateResponse(**out.model_dump(), guidance_today=evaluate_guidance(pool, today))
 
 
 def get_range(

@@ -14,12 +14,13 @@ from collections.abc import Iterable, Sequence
 from datetime import date, datetime, timedelta
 from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.db.base import utcnow
-from app.db.models import Athlete, WellnessCheckin
+from app.db.models import Athlete, WeeklyReport, WellnessCheckin
 from app.schemas.wellness import (
     WELLNESS_METRICS,
     VsUsual,
@@ -41,6 +42,8 @@ ABOUT_USUAL_TOLERANCE = 0.5
 """A value within this distance of the mean is "about your usual"."""
 MAX_RANGE_DAYS = 90
 """`GET /wellness` accepts `end - start` of at most this many days."""
+REPORT_WEEK_DAYS = 7
+"""Length of a weekly-report week (`app.services.reports.WEEK_DAYS`)."""
 
 
 class WellnessLike(Protocol):
@@ -88,9 +91,10 @@ def baseline(
     return sum(values) / days, days
 
 
-def describe_vs_usual(value: int, mean: float | None) -> VsUsual | None:
+def describe_vs_usual(value: float, mean: float | None) -> VsUsual | None:
     """ "about your usual" within +-`ABOUT_USUAL_TOLERANCE` of `mean`, else "above your usual"
-    / "below your usual"; None when there is no mean yet."""
+    / "below your usual"; None when there is no mean yet. `value` is a day's rating or, for
+    the weekly narrative facts, a week mean (`app.services.reports.build_wellness`)."""
     if mean is None:
         return None
     if abs(value - mean) <= ABOUT_USUAL_TOLERANCE:
@@ -172,6 +176,15 @@ def _owned(db: Session, athlete: Athlete, day: date) -> WellnessCheckin | None:
     )
 
 
+def _apply(entry: WellnessCheckin, payload: WellnessIn) -> WellnessCheckin:
+    entry.sleep_quality = payload.sleep_quality
+    entry.fatigue = payload.fatigue
+    entry.stress = payload.stress
+    entry.soreness = payload.soreness
+    entry.note = payload.note
+    return entry
+
+
 def upsert(
     db: Session,
     athlete: Athlete,
@@ -191,14 +204,20 @@ def upsert(
     entry = _owned(db, athlete, day)
     created = entry is None
     if entry is None:
-        entry = WellnessCheckin(athlete_id=athlete.id, date=day)
+        entry = _apply(WellnessCheckin(athlete_id=athlete.id, date=day), payload)
         db.add(entry)
-    entry.sleep_quality = payload.sleep_quality
-    entry.fatigue = payload.fatigue
-    entry.stress = payload.stress
-    entry.soreness = payload.soreness
-    entry.note = payload.note
-    db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # Lost a race on the unique (athlete_id, date): update the row that won.
+            db.rollback()
+            entry = _owned(db, athlete, day)
+            if entry is None:  # pragma: no cover - the row that won the race is gone again
+                raise
+            created = False
+    if not created:
+        _apply(entry, payload)
+        db.commit()
     logger.info(
         "wellness checkin %s athlete_id=%s date=%s",
         "created" if created else "updated",
@@ -227,11 +246,36 @@ def get_range(db: Session, athlete: Athlete, start: date, end: date) -> Wellness
     )
 
 
+def _report_window_start(day: date) -> date:
+    """Earliest `week_start` whose 7-day week (`week_start..week_start+6`) contains `day`."""
+    try:
+        return day - timedelta(days=REPORT_WEEK_DAYS - 1)
+    except OverflowError:
+        return date.min
+
+
 def delete_checkin(db: Session, athlete: Athlete, day: date) -> None:
-    """Delete the athlete's check-in for `day`; none -> 404."""
+    """Delete the athlete's check-in for `day`; none -> 404. Also deletes every stored weekly
+    narrative of the athlete whose week (`week_start..week_start+6`; reports are keyed by the
+    caller's arbitrary `start`) contains `day`, so no narrative written from the deleted
+    check-in outlives it."""
     entry = _owned(db, athlete, day)
     if entry is None:
         raise errors.not_found()
     db.delete(entry)
+    # The narrative of every stored week containing `day` was written from this check-in:
+    # drop it with the check-in (it is rewritten from the remaining data on the next view).
+    reports = db.execute(
+        delete(WeeklyReport).where(
+            WeeklyReport.athlete_id == athlete.id,
+            WeeklyReport.week_start <= day,
+            WeeklyReport.week_start >= _report_window_start(day),
+        )
+    )
     db.commit()
-    logger.info("wellness checkin deleted athlete_id=%s date=%s", athlete.id, day.isoformat())
+    logger.info(
+        "wellness checkin deleted athlete_id=%s date=%s reports_deleted=%d",
+        athlete.id,
+        day.isoformat(),
+        int(getattr(reports, "rowcount", 0) or 0),
+    )

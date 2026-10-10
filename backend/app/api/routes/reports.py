@@ -39,6 +39,14 @@ def get_regenerate_quota(request: Request) -> report_service.DailyQuota:
 RegenerateQuotaDep = Annotated[report_service.DailyQuota, Depends(get_regenerate_quota)]
 
 
+def get_auto_quota(request: Request) -> report_service.DailyQuota:
+    quota: report_service.DailyQuota = request.app.state.report_auto_quota
+    return quota
+
+
+AutoQuotaDep = Annotated[report_service.DailyQuota, Depends(get_auto_quota)]
+
+
 @router.get("/weekly", response_model=WeeklyReportResponse, responses=error_responses(401))
 def get_weekly_report(
     athlete: CurrentAthlete,
@@ -46,10 +54,13 @@ def get_weekly_report(
     db: DbDep,
     client: NarrativeClientDep,
     kb: KnowledgeBaseDep,
+    auto_quota: AutoQuotaDep,
 ) -> WeeklyReportResponse:
     """The week's narrative: cached while its facts are unchanged, written on first view and
-    whenever they change. `unavailable` for an empty week or without a narrator."""
-    return report_service.get_report(db, athlete, start, client, kb)
+    whenever they change (rewrites of a stored week: at most 10 per athlete per UTC day, then
+    the stored narrative with `stale: true`). `unavailable` for an empty week or without a
+    narrator."""
+    return report_service.get_report(db, athlete, start, client, kb, auto_quota=auto_quota)
 
 
 @router.post(

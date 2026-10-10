@@ -560,6 +560,40 @@ def test_exact_phrase_with_answer_resolves_with_zero_llm_calls(kb: KnowledgeBase
     assert outcome.result.activities[0].count == 60
 
 
+def test_vocabulary_path_scrubs_an_unsafe_saved_phrase_from_the_assumptions(
+    kb: KnowledgeBase,
+) -> None:
+    # The zero-call draft quotes the saved phrase in an assumption; a phrase that trips the
+    # safety checker must not reach the athlete through that assumption.
+    phrase = "prevent injury warmup"
+    vocabulary = [VocabularyEntry(phrase=phrase, canonical_id="general_mobility")]
+    assert find_violations(f"Matched your saved phrase '{phrase}'")
+    fake = FakeLLMClient([])
+    outcome = parse_or_resolve(phrase, _context(vocabulary=vocabulary), fake, kb)
+
+    assert fake.calls == []
+    assert outcome.path == "vocabulary"
+    assert outcome.safety_scrubbed == ["activities[0].assumptions[0]"]
+    assert isinstance(outcome.result, ParsedSession)
+    (activity,) = outcome.result.activities
+    assert activity.canonical_id == "general_mobility"
+    assert activity.assumptions == []
+    # name_raw is the athlete's own words (not AI text) and stays verbatim.
+    assert activity.name_raw == phrase
+    texts = [*activity.assumptions, outcome.result.notes or ""]
+    if outcome.result.clarification is not None:
+        clarification = outcome.result.clarification
+        texts += [clarification.question, clarification.reason, *clarification.options]
+    assert all(find_violations(t) == [] for t in texts)
+
+
+def test_vocabulary_path_with_a_safe_phrase_scrubs_nothing(kb: KnowledgeBase) -> None:
+    outcome = parse_or_resolve("x drill", _context(), FakeLLMClient([]), kb)
+    assert outcome.safety_scrubbed == []
+    assert isinstance(outcome.result, ParsedSession)
+    assert outcome.result.activities[0].assumptions == ["Matched your saved phrase 'x drill'"]
+
+
 def test_other_text_makes_one_llm_call_and_enforces_the_vocabulary(kb: KnowledgeBase) -> None:
     raw = _session(
         activities=[

@@ -79,6 +79,16 @@ class SorenessOut(BaseModel):
     )
 
 
+class SorenessCreateResponse(SorenessOut):
+    """`POST /soreness`: the stored entry plus the region's guidance as of today."""
+
+    guidance_today: Guidance = Field(
+        description="For this entry's region as of today in the athlete's timezone (the 7 days "
+        "ending today). Equals `guidance` for an entry dated today; for a back-filled entry it "
+        "shows at once whether the region's guidance applies now."
+    )
+
+
 class SorenessRangeResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

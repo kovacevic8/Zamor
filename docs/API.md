@@ -320,7 +320,7 @@ on the other two (which are always `success`):
   },
   "failure": null,
   "attempts": 1,
-  "prompt_version": "1.0.0",
+  "prompt_version": "1.1.0",
   "kb_version": "0.1.0",
   "path": "llm"
 }
@@ -335,7 +335,7 @@ Failure example (`status: "failure"`, `attempts: 2`):
   "draft": null,
   "failure": {"raw_text": "{\"sport\": \"tennis\", \"activities\": []", "errors": ["activities: List should have at least 1 item"]},
   "attempts": 2,
-  "prompt_version": "1.0.0",
+  "prompt_version": "1.1.0",
   "kb_version": "0.1.0",
   "path": "llm"
 }
@@ -1100,7 +1100,12 @@ before `end`, excluding it).
 
 ### `DELETE /wellness/{date}` -> `204`
 
-Deletes the check-in for `date`. None -> `404 not_found`.
+Deletes the check-in for `date`. None -> `404 not_found` (nothing else is deleted). It also
+deletes every stored weekly narrative (`weekly_reports` row) of the calling athlete whose week
+`week_start..week_start+6` contains `date` (reports are keyed by the caller's `start`, so that is
+every row with `date - 6 <= week_start <= date`), so no AI text written from the deleted
+check-in outlives it; the next `GET /reports/weekly` for that week writes a new one from the
+remaining data (a first narrative, not counted against the automatic-rewrite budget).
 
 ## Soreness and pain (Phase 3)
 
@@ -1132,7 +1137,7 @@ constant (`GUIDANCE_MESSAGE`), which the UI renders verbatim:
 It names no condition and no cause; it passes `app.safety.language.find_violations`
 (test-guarded). Nothing else in these responses is server-authored text.
 
-### `POST /soreness` -> `201 SorenessOut`
+### `POST /soreness` -> `201 SorenessCreateResponse`
 
 Body: `SorenessIn` (`extra="forbid"`):
 
@@ -1143,8 +1148,14 @@ Body: `SorenessIn` (`extra="forbid"`):
 `region_id` not a knowledge-base body region -> `422 unknown_region`; `date` after today in the
 athlete's timezone -> `422 date_in_future`; `severity` outside 0..10, a `kind` other than the two
 values, a note over 500 characters or unknown keys -> `422` validation error. Nothing is stored
-on any error. Response: the entry plus the region's guidance **as of the entry's date** (the 7
-days ending on it, so a back-filled entry is judged on its own window):
+on any error. Response (`SorenessCreateResponse`: `SorenessOut` plus one field): the entry plus
+the region's guidance **as of the entry's date** in `guidance` (the 7 days ending on it, so a
+back-filled entry is judged on its own window), and the region's guidance **as of today** in the
+athlete's timezone in `guidance_today` (the 7 days ending today). They are equal for an entry
+dated today; for a back-filled entry `guidance_today` shows at once whether the guidance applies
+now (e.g. pain on D-2 and D, then back-filling D-1: `guidance` is no guidance, as of D-1 there
+are only two pain days; `guidance_today` is `persistent`, D-2..D). `GET /soreness` items carry
+`guidance` only (`guidance_by_region` gives the as-of-`end` view):
 
 ```json
 {
@@ -1155,7 +1166,8 @@ days ending on it, so a back-filled entry is judged on its own window):
   "severity": 7,
   "kind": "pain",
   "note": "after the match",
-  "guidance": {"show": true, "reasons": ["severe"], "message": "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."}
+  "guidance": {"show": true, "reasons": ["severe"], "message": "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."},
+  "guidance_today": {"show": true, "reasons": ["severe"], "message": "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."}
 }
 ```
 
@@ -1178,7 +1190,7 @@ An AI-written summary of one week, generated from structured facts and cited bac
 athlete's own sessions (AC3.5). Both endpoints require auth (401 before anything else, including
 `start` validation) and only ever read the calling athlete's rows. `start` follows exactly the
 `GET /load/weekly` rules (first day of the 7-day window; out-of-range or malformed -> `422`).
-The UI shows the paragraphs under the label **"Written by AI from your logged sessions"**
+The UI shows the paragraphs under the label **"Written by AI from your logged sessions and check-ins"**
 (`label` in the response) with one citation chip per session id linking to `/sessions/{id}`; the
 week's numbers come from `GET /load/weekly`, never from the text.
 
@@ -1188,15 +1200,24 @@ or free text): from `GET /load/weekly`'s computation: `week_start`, `week_end`,
 week's sessions (`session_id`, `session_date`, `sport`, `session_rpe_load`, `confidence`,
 `unmapped`), the top 5 regions (`region_id`, `name`, `total`, `change_vs_previous_week_pct`),
 `sport_mix`, `stale_estimates`, `unmapped_count`, `kb_version`, `engine_version`; plus wellness:
-`days_logged` (check-ins in the week), `means` (week mean per metric) and `vs_usual` (week mean
-minus the mean of the 28 days before `start`, per metric, null under 3 logged baseline days;
-`vs_usual` null when no metric has a baseline); `wellness` is null without a check-in that week.
+`days_logged` (check-ins in the week), `means` (week mean per metric) and `vs_usual` (per metric,
+the week mean against the mean of the 28 days before `start` as the check-in descriptor: "about
+your usual" within +-0.5, else "above your usual" / "below your usual" (same rule as "Wellness");
+null under 3 logged baseline days; `vs_usual` null when no metric has a baseline); `wellness` is null without a check-in that week.
 
 **Caching.** `inputs_hash` = sha256 of the facts JSON. `GET` returns the stored narrative when the
 row's hash and narrative prompt version match the current ones (no model call); otherwise it
 writes a new one and upserts the single `weekly_reports` row for that athlete and week. Any
 change to a session, its estimate, a check-in, the KB or engine version therefore regenerates on
-the next view.
+the next view, within a budget: rewriting a week that already has a stored row counts against
+**10 automatic rewrites per athlete per UTC day** (the first narrative of a week is free). Once
+the budget is spent, `GET` makes no model call and returns the stored narrative unchanged with
+`stale: true` (still checked by the citation and safety guard below against the current week,
+so a paragraph citing a session no longer in the week becomes the fallback); an unreadable
+stored row is `unavailable` instead. `stale` is `false` everywhere else. A manual regeneration
+(own quota) or the next UTC day clears it; the week's numbers on `GET /load/weekly` are always
+current. A provider failure (`unavailable`) or any other narrator error (`500`) gives the
+reserved use back. Same in-memory, per-process limitation as the regenerate counter.
 
 **Citation rule.** Every paragraph cites at least one session id of that week. The narrative
 writer retries once on an invalid citation, then falls back; before returning (fresh or cached)
@@ -1214,10 +1235,11 @@ that every paragraph passes the safety checker, and otherwise returns the fallba
      "session_ids": ["3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19", "8d1f0a2b-1c3d-4e5f-8a9b-0c1d2e3f4a5b"]}
   ],
   "model": "claude-...",
-  "prompt_version": "1.0.0",
+  "prompt_version": "1.1.0",
   "generated_at": "2026-10-01T12:00:00Z",
   "errors": [],
-  "label": "Written by AI from your logged sessions"
+  "label": "Written by AI from your logged sessions and check-ins",
+  "stale": false
 }
 ```
 
@@ -1231,6 +1253,10 @@ that every paragraph passes the safety checker, and otherwise returns the fallba
   the UI simply hides the card or shows the numbers.
 - `errors` is empty when the first attempt was accepted (a successful retry lists the first
   attempt's problems).
+- `stale: true` only when the inputs changed but the automatic-rewrite budget is spent (see
+  "Caching"); the UI may say the summary is from earlier data and offer a regeneration.
+- `label` is the copy to show with the paragraphs: "Written by AI from your logged sessions and
+  check-ins".
 
 ### `POST /reports/weekly/regenerate?start=YYYY-MM-DD` -> `200 WeeklyReportResponse`
 
@@ -1238,7 +1264,8 @@ Writes a new narrative even when the inputs are unchanged and stores it (same re
 statuses as `GET`). At most **3 per athlete per UTC day**; the 4th is `429 regenerate_limit` with
 `Retry-After` until the next UTC midnight. Only a regeneration where the narrator returned (status
 `ok` or `fallback`) counts; an empty week, a missing narrator or a provider failure returns
-`unavailable` without counting. Limitation: the counter
+`unavailable` without counting, and any other exception from the narrator (`500`) gives the
+reserved use back too. Limitation: the counter
 is in memory per process (like the login limiter), so a restart resets it and several instances
 each count separately.
 

@@ -148,7 +148,7 @@ CASCADE` (deleting the athlete deletes every row; test-guarded on Postgres). ORM
 them (and every row in them: check-ins, soreness/pain entries and confirmed phrases are the
 athlete's own record, so take a copy before downgrading; `weekly_reports` is derived data,
 regenerated on the next view). API shapes and rules: docs/API.md "Vocabulary", "Wellness",
-"Soreness and pain". The report service and endpoints arrive with Phase 3 T4.
+"Soreness and pain", "Weekly report (Phase 3)".
 
 Notes:
 - `vocabulary_entries.phrase_normalized` is the only form of the phrase kept; the athlete's
@@ -167,8 +167,11 @@ Notes:
 the one row. Wellness and soreness rows are the athlete's private record: there is **no
 retention window and no scrub job** for them (product-owner decision 2026-10-10); they are
 deleted per entry on request and with the account in Phase 6, which must also export them.
-`weekly_reports` rows are overwritten when the week's inputs change (T4) and go with the
-account.
+`weekly_reports` rows are overwritten when the week's inputs change and go with the account.
+`DELETE /wellness/{date}` also deletes the athlete's `weekly_reports` rows whose week
+(`week_start..week_start+6`) contains that date, so a narrative written from a deleted check-in
+does not outlive it (rewritten from the remaining data on the next view; docs/API.md
+"Wellness").
 
 ### Data categories
 Every table that stores athlete data maps to one data category in

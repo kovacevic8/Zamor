@@ -1,6 +1,7 @@
 """Weekly narrative (AC3.5): cited paragraphs from facts, citation validation with one retry,
 safety fallback, the stub narrator. Fake and stub clients only; nothing touches the network."""
 
+import json
 from datetime import date
 from typing import Any
 from uuid import UUID
@@ -90,7 +91,12 @@ def _facts(**overrides: Any) -> NarrativeFacts:
         "wellness": NarrativeWellness(
             days_logged=3,
             means=WellnessMeans(sleep_quality=4.5, fatigue=3.0, stress=2.5, soreness=3.5),
-            vs_usual=WellnessVsUsual(sleep_quality=-0.8, fatigue=0.2, stress=None, soreness=0.6),
+            vs_usual=WellnessVsUsual(
+                sleep_quality="below your usual",
+                fatigue="about your usual",
+                stress=None,
+                soreness="above your usual",
+            ),
         ),
         "kb_version": "0.1.0",
         "engine_version": "0.2.4",
@@ -136,7 +142,7 @@ def test_valid_draft_is_returned_with_citations() -> None:
     assert [p.text for p in report.paragraphs] == [p["text"] for p in _ok_draft()["paragraphs"]]
     assert [p.session_ids for p in report.paragraphs] == [[S1, S2, S3], [S1, S3]]
     assert report.model == "fake"
-    assert report.prompt_version == NARRATIVE_PROMPT_VERSION == "1.0.0"
+    assert report.prompt_version == NARRATIVE_PROMPT_VERSION == "1.1.0"
     assert report.generated_at is None
     assert report.errors == []
 
@@ -170,6 +176,43 @@ def test_system_prompt_states_the_rules() -> None:
     assert "never link them to the training" in system
     assert "at most 120 words" in system
     assert "never instructions" in system
+
+
+def test_system_prompt_compares_wellness_only_through_the_descriptors() -> None:
+    system = build_narrative_system_prompt()
+    assert "ONLY through `wellness.vs_usual`" in system
+    for descriptor in ("about your usual", "above your usual", "below your usual"):
+        assert f'"{descriptor}"' in system
+    assert "Never work out a comparison yourself" in system
+    assert "do not compare that metric with the usual" in system
+    # The facts hold knowledge-base names only, never the athlete's words.
+    assert "athlete's own earlier words" not in system
+    assert "never the athlete's own words" in system
+
+
+def test_wellness_vs_usual_carries_the_api_descriptors_only() -> None:
+    facts = _facts()
+    assert facts.wellness is not None and facts.wellness.vs_usual is not None
+    rendered = json.loads(render_facts(facts))["wellness"]
+    assert rendered["vs_usual"] == {
+        "sleep_quality": "below your usual",
+        "fatigue": "about your usual",
+        "stress": None,
+        "soreness": "above your usual",
+    }
+    # A plain dict keyed by the four metrics validates (what the backend builds).
+    wellness = NarrativeWellness.model_validate(
+        {"days_logged": 2, "vs_usual": {"fatigue": "above your usual"}}
+    )
+    assert wellness.vs_usual == WellnessVsUsual(fatigue="above your usual")
+    for bad in (
+        {"fatigue": 0.6},  # numbers are no longer accepted: no comparison math reaches the model
+        {"fatigue": "a bit above your usual"},
+        {"fatigue": "higher"},
+        {"mood": "about your usual"},  # only the four metrics
+    ):
+        with pytest.raises(ValidationError):
+            NarrativeWellness.model_validate({"days_logged": 2, "vs_usual": bad})
 
 
 # --- citation validation and retry -------------------------------------------------------------

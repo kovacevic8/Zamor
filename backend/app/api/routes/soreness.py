@@ -15,7 +15,7 @@ from fastapi import APIRouter, Query, Response
 
 from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep
 from app.api.errors import error_responses
-from app.schemas.soreness import SorenessIn, SorenessOut, SorenessRangeResponse
+from app.schemas.soreness import SorenessCreateResponse, SorenessIn, SorenessRangeResponse
 from app.services import soreness as soreness_service
 
 router = APIRouter(prefix="/api/v1/soreness", tags=["soreness"])
@@ -26,14 +26,15 @@ RangeDate = Annotated[dt.date, Query(description="YYYY-MM-DD, inclusive.")]
 @router.post(
     "",
     status_code=201,
-    response_model=SorenessOut,
+    response_model=SorenessCreateResponse,
     responses=error_responses(401, 422),
 )
 def create_soreness(
     payload: SorenessIn, athlete: CurrentAthlete, db: DbDep, kb: KnowledgeBaseDep
-) -> SorenessOut:
+) -> SorenessCreateResponse:
     """Log soreness or pain for one body region on one day (not after today in the athlete's
-    timezone). Returns the entry with the region's guidance as of that day."""
+    timezone). Returns the entry with the region's guidance as of that day (`guidance`) and as
+    of today (`guidance_today`)."""
     return soreness_service.create(db, athlete, payload, kb)
 
 

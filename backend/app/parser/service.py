@@ -11,8 +11,8 @@ Flow (see docs/PARSER_CONTRACT.md):
 7. Scrub `notes` / `assumptions` / `clarification` that break the safety language rules.
 
 `parse_or_resolve` puts the zero-call vocabulary path (`app.parser.vocabulary.resolve_exact`)
-in front of `parse_session`. Nothing here logs the athlete's text; log lines carry lengths and
-ids only.
+in front of `parse_session`; its draft gets the same safety scrub (step 7). Nothing here logs
+the athlete's text; log lines carry lengths and ids only.
 """
 
 import logging
@@ -35,7 +35,7 @@ from app.parser.vocabulary import enforce, find_phrases, resolve_exact
 from app.safety.language import find_violations
 from app.schemas.parsed_session import ParsedSession, ParseFailure
 
-PROMPT_VERSION = "1.1.0"
+PROMPT_VERSION = "1.1.1"
 TOOL_NAME = "record_parsed_session"
 VOCABULARY_MODEL = "none:vocabulary"
 """`ParseOutcome.model` on the vocabulary path (no model was called)."""
@@ -292,9 +292,13 @@ def parse_or_resolve(
     )
     if draft is None:
         return parse_session(text, athlete_context, client, kb)
+    # The draft quotes the athlete's saved phrase ("Matched your saved phrase '...'"), so it
+    # goes through the same safety scrub as a model draft.
+    draft, scrubbed = scrub_unsafe_text(draft)
     logger.info(
-        "parse resolved by vocabulary: text_len=%d kb=%s prompt=%s",
+        "parse resolved by vocabulary: text_len=%d scrubbed=%d kb=%s prompt=%s",
         len(text),
+        len(scrubbed),
         kb.version,
         PROMPT_VERSION,
     )
@@ -304,7 +308,7 @@ def parse_or_resolve(
         prompt_version=PROMPT_VERSION,
         kb_version=kb.version,
         model=VOCABULARY_MODEL,
-        safety_scrubbed=[],
+        safety_scrubbed=scrubbed,
         vocabulary_enforced=[],
         path="vocabulary",
     )

@@ -113,7 +113,7 @@ def test_stub_narrator_cites_only_this_weeks_sessions(
     assert body["status"] == "ok" and body["model"] == "stub"
     assert body["week_start"] == START.isoformat()
     assert body["prompt_version"] == NARRATIVE_PROMPT_VERSION
-    assert body["label"] == REPORT_LABEL == "Written by AI from your logged sessions"
+    assert body["label"] == REPORT_LABEL == "Written by AI from your logged sessions and check-ins"
     assert body["generated_at"] is not None and body["errors"] == []
     assert body["paragraphs"]
     for paragraph in body["paragraphs"]:
@@ -300,8 +300,8 @@ def test_wellness_facts_are_week_means_and_vs_usual(
             api_put_wellness(auth_client, START - timedelta(days=offset), fatigue=2).status_code
             == 200
         )
-    api_put_wellness(auth_client, START, fatigue=5)
-    api_put_wellness(auth_client, START + timedelta(days=1), fatigue=6)
+    api_put_wellness(auth_client, START, fatigue=5, sleep_quality=3)
+    api_put_wellness(auth_client, START + timedelta(days=1), fatigue=6, sleep_quality=4)
     api_put_wellness(auth_client, START + timedelta(days=7), fatigue=1)  # next week: excluded
     athlete = db_session.get(Athlete, uuid.UUID(athlete_id_of(auth_client)))
     assert athlete is not None
@@ -309,8 +309,38 @@ def test_wellness_facts_are_week_means_and_vs_usual(
     assert facts is not None and facts.wellness is not None
     assert facts.wellness.days_logged == 2
     assert facts.wellness.means is not None and facts.wellness.means.fatigue == 5.5
-    assert facts.wellness.vs_usual is not None and facts.wellness.vs_usual.fatigue == 3.5
+    vs_usual = facts.wellness.vs_usual
+    assert vs_usual is not None
+    # fatigue: week mean 5.5 vs baseline 2.0 (+3.5) -> above
+    assert vs_usual.fatigue == "above your usual"
+    # sleep: week mean 3.5 vs baseline 5.0 (-1.5) -> below
+    assert vs_usual.sleep_quality == "below your usual"
+    # stress 2 and soreness 4 every day: no difference -> about
+    assert vs_usual.stress == "about your usual"
+    assert vs_usual.soreness == "about your usual"
     assert len(facts.sessions) == 2 and len(facts.top_regions) <= 5
+
+
+def test_wellness_vs_usual_small_negative_difference_is_about_your_usual(
+    auth_client: TestClient, db_session: Session, kb: Any
+) -> None:
+    from app.db.models import Athlete
+
+    _week(auth_client)
+    # baseline stress 5, 5, 5, 4, 4 -> mean 4.6 (5 logged days in the 28 before START)
+    for offset, stress in zip((3, 5, 7, 9, 11), (5, 5, 5, 4, 4), strict=True):
+        res = api_put_wellness(auth_client, START - timedelta(days=offset), stress=stress)
+        assert res.status_code == 200
+    # week stress 4, 5 -> mean 4.5: 4.5 - 4.6 = -0.1, inside +-0.5
+    api_put_wellness(auth_client, START, stress=4)
+    api_put_wellness(auth_client, START + timedelta(days=1), stress=5)
+    athlete = db_session.get(Athlete, uuid.UUID(athlete_id_of(auth_client)))
+    assert athlete is not None
+    facts = report_service.build_facts(db_session, athlete, START, kb)
+    assert facts is not None and facts.wellness is not None
+    assert facts.wellness.means is not None and facts.wellness.means.stress == 4.5
+    assert facts.wellness.vs_usual is not None
+    assert facts.wellness.vs_usual.stress == "about your usual"
 
 
 # --- regeneration ------------------------------------------------------------------------------
@@ -439,5 +469,168 @@ def test_openapi_documents_the_report_endpoints(client: TestClient) -> None:
         assert [p["name"] for p in op["parameters"]] == ["start"]
     schema = spec["components"]["schemas"]["WeeklyReportResponse"]
     assert schema["properties"]["status"]["enum"] == ["ok", "fallback", "unavailable"]
+    assert schema["properties"]["stale"]["type"] == "boolean"
+    assert schema["properties"]["stale"]["default"] is False
     assert {"week_start", "status", "paragraphs", "model", "prompt_version", "generated_at",
             "errors"} <= set(schema["required"])  # fmt: skip
+
+
+# --- automatic rewrite budget and narrator failures --------------------------------------------
+
+
+class _CrashingClient:
+    model = "crashing"
+
+    def model_for(self, use_fallback: bool) -> str:
+        return self.model
+
+    def complete_structured(self, **_: Any) -> dict[str, Any]:
+        raise RuntimeError("unexpected narrator bug")
+
+
+def _server_error_client(fastapi_app: FastAPI, auth_client: TestClient) -> TestClient:
+    """Same athlete, but a 500 is returned as a response instead of re-raised in the test."""
+    c = TestClient(fastapi_app, base_url="https://testserver", raise_server_exceptions=False)
+    c.cookies = auth_client.cookies
+    return c
+
+
+def test_auto_rewrite_budget_defaults_to_10_a_day(fastapi_app: FastAPI) -> None:
+    assert report_service.AUTO_REGENERATE_PER_DAY == 10
+    with TestClient(fastapi_app):
+        pass
+    quota: report_service.DailyQuota = fastapi_app.state.report_auto_quota
+    assert quota.limit == 10
+
+
+def test_auto_rewrites_of_a_stored_week_are_budgeted_then_served_stale(
+    fastapi_app: FastAPI,
+    auth_client: TestClient,
+    fake_narrator: FakeLLMProvider,
+    db_session: Session,
+    fixed_now: datetime,
+) -> None:
+    ids = _week(auth_client)
+    quota = report_service.DailyQuota(2)
+    fastapi_app.state.report_auto_quota = quota
+    key = athlete_id_of(auth_client)
+    fake_narrator.set([_draft(f"V{i}.", *ids) for i in range(3)])
+    first = api_weekly_report(auth_client, START).json()
+    assert first["paragraphs"][0]["text"] == "V0." and first["stale"] is False
+    assert quota.remaining(key, NOW.date()) == 2  # the first narrative of a week is free
+    for i in (1, 2):  # flip a check-in, view again: each rewrite spends one use
+        assert api_put_wellness(auth_client, START, fatigue=i + 1).status_code == 200
+        body = api_weekly_report(auth_client, START).json()
+        assert body["paragraphs"][0]["text"] == f"V{i}." and body["stale"] is False
+    assert quota.remaining(key, NOW.date()) == 0
+    assert api_put_wellness(auth_client, START, fatigue=6).status_code == 200
+    body = api_weekly_report(auth_client, START).json()
+    assert body["stale"] is True and body["status"] == "ok"
+    assert body["paragraphs"][0]["text"] == "V2." and body["model"] == "fake"
+    assert len(fake_narrator.client.calls) == 3  # no model call when the budget is spent
+    [row] = _rows(db_session)
+    assert row.content["paragraphs"][0]["text"] == "V2."  # the stored row is untouched
+
+    # Manual regeneration has its own quota and clears the staleness.
+    fake_narrator.set([_draft("Manual.", *ids)])
+    regenerated = api_regenerate_report(auth_client, START).json()
+    assert regenerated["paragraphs"][0]["text"] == "Manual." and regenerated["stale"] is False
+    again = api_weekly_report(auth_client, START).json()
+    assert again["paragraphs"][0]["text"] == "Manual." and again["stale"] is False
+
+
+def test_spent_auto_budget_does_not_block_the_first_narrative_of_another_week(
+    fastapi_app: FastAPI,
+    auth_client: TestClient,
+    fake_narrator: FakeLLMProvider,
+    fixed_now: datetime,
+) -> None:
+    ids = _week(auth_client)
+    quota = report_service.DailyQuota(1)
+    fastapi_app.state.report_auto_quota = quota
+    key = athlete_id_of(auth_client)
+    assert quota.consume(key, NOW.date())  # budget already spent today
+    fake_narrator.set([_draft("Fresh.", *ids)])
+    body = api_weekly_report(auth_client, START).json()
+    assert body["paragraphs"][0]["text"] == "Fresh." and body["stale"] is False
+
+
+def test_stale_narrative_is_still_guarded_against_the_current_week(
+    fastapi_app: FastAPI,
+    auth_client: TestClient,
+    fake_narrator: FakeLLMProvider,
+    fixed_now: datetime,
+) -> None:
+    ids = _week(auth_client)
+    quota = report_service.DailyQuota(1)
+    fastapi_app.state.report_auto_quota = quota
+    fake_narrator.set([_draft("Both sessions.", *ids)])
+    api_weekly_report(auth_client, START)
+    assert quota.consume(athlete_id_of(auth_client), NOW.date())  # spend the budget
+    assert auth_client.delete(f"/api/v1/sessions/{ids[1]}").status_code == 204
+    body = api_weekly_report(auth_client, START).json()
+    assert body["stale"] is True and body["status"] == "fallback"
+    assert body["paragraphs"][0]["text"] == SAFE_FALLBACK
+    assert _cited(body) == {ids[0]}  # never the deleted session
+    assert len(fake_narrator.client.calls) == 1
+
+
+def test_auto_rewrite_provider_failure_gives_the_use_back(
+    fastapi_app: FastAPI,
+    auth_client: TestClient,
+    fake_narrator: FakeLLMProvider,
+    fixed_now: datetime,
+) -> None:
+    from app.api.routes.reports import get_narrative_client
+
+    ids = _week(auth_client)
+    quota = report_service.DailyQuota(1)
+    fastapi_app.state.report_auto_quota = quota
+    key = athlete_id_of(auth_client)
+    fake_narrator.set([_draft("One.", *ids)])
+    api_weekly_report(auth_client, START)
+    assert api_put_wellness(auth_client, START, fatigue=6).status_code == 200
+    fastapi_app.dependency_overrides[get_narrative_client] = _FailingClient
+    assert api_weekly_report(auth_client, START).json()["status"] == "unavailable"
+    assert quota.remaining(key, NOW.date()) == 1
+    fake_narrator.set([_draft("Two.", *ids)])
+    fastapi_app.dependency_overrides[get_narrative_client] = fake_narrator
+    body = api_weekly_report(auth_client, START).json()
+    assert body["paragraphs"][0]["text"] == "Two." and body["stale"] is False
+    assert quota.remaining(key, NOW.date()) == 0
+
+
+def test_any_narrator_exception_on_regenerate_is_500_and_spends_nothing(
+    fastapi_app: FastAPI, auth_client: TestClient, db_session: Session, fixed_now: datetime
+) -> None:
+    from app.api.routes.reports import get_narrative_client
+
+    _week(auth_client)
+    fastapi_app.dependency_overrides[get_narrative_client] = _CrashingClient
+    with _server_error_client(fastapi_app, auth_client) as c:
+        res = c.post(REPORTS_REGENERATE_URL, params={"start": START.isoformat()})
+    assert res.status_code == 500
+    quota: report_service.DailyQuota = fastapi_app.state.report_regenerate_quota
+    assert quota.remaining(athlete_id_of(auth_client), NOW.date()) == 3
+    assert _rows(db_session) == []
+
+
+def test_any_narrator_exception_on_auto_rewrite_is_500_and_spends_nothing(
+    fastapi_app: FastAPI,
+    auth_client: TestClient,
+    fake_narrator: FakeLLMProvider,
+    fixed_now: datetime,
+) -> None:
+    from app.api.routes.reports import get_narrative_client
+
+    ids = _week(auth_client)
+    quota = report_service.DailyQuota(2)
+    fastapi_app.state.report_auto_quota = quota
+    fake_narrator.set([_draft("One.", *ids)])
+    api_weekly_report(auth_client, START)
+    assert api_put_wellness(auth_client, START, fatigue=6).status_code == 200
+    fastapi_app.dependency_overrides[get_narrative_client] = _CrashingClient
+    with _server_error_client(fastapi_app, auth_client) as c:
+        res = c.get(REPORTS_WEEKLY_URL, params={"start": START.isoformat()})
+    assert res.status_code == 500
+    assert quota.remaining(athlete_id_of(auth_client), NOW.date()) == 2

@@ -385,7 +385,8 @@ class WeeklyReport(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     written from so a changed input regenerates it; `content` is the `NarrativeReport` JSON;
     `status` is `ok` (passed the safety checker) or `fallback` (replaced by `SAFE_FALLBACK`).
     Derived data: dropped by the migration downgrade, regenerated on the next view. Data
-    category: `load` (`app.core.sharing.CATEGORY_OF_TABLE`).
+    category: `wellness` (derived from load and wellness, so the most restrictive of its
+    inputs; `app.core.sharing.CATEGORY_OF_TABLE`).
     """
 
     __tablename__ = "weekly_reports"

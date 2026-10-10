@@ -33,6 +33,7 @@ from app.parser.service import format_validation_errors
 from app.safety.language import SAFE_FALLBACK, find_violations
 from app.schemas.common import Sport
 from app.schemas.load import SportShare
+from app.schemas.wellness import VsUsual
 
 __all__ = [
     "NARRATIVE_PROMPT_VERSION",
@@ -96,14 +97,20 @@ class WellnessMeans(BaseModel):
 
 
 class WellnessVsUsual(BaseModel):
-    """Week mean minus the athlete's 28-day mean per metric; null without a baseline."""
+    """Per metric, the week compared with the athlete's own usual, as the API's descriptor.
+
+    Same rule as the check-in API (`app.services.wellness.describe_vs_usual`, docs/API.md
+    "Wellness"): "about your usual" within +-0.5 of the 28-day mean, else "above" / "below your
+    usual"; null without a baseline. The backend fills it; the model only copies the words and
+    never computes a comparison itself. Validates from a plain dict keyed by the four metrics.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    sleep_quality: float | None = None
-    fatigue: float | None = None
-    stress: float | None = None
-    soreness: float | None = None
+    sleep_quality: VsUsual | None = None
+    fatigue: VsUsual | None = None
+    stress: VsUsual | None = None
+    soreness: VsUsual | None = None
 
 
 class NarrativeWellness(BaseModel):

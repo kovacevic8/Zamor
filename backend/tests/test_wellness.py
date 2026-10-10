@@ -7,6 +7,7 @@ a cookie, and another athlete's rows are invisible. The note is never logged.
 """
 
 import logging
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -17,8 +18,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import WellnessCheckin
-from app.schemas.wellness import WELLNESS_METRICS
+from app.db.models import Athlete, WeeklyReport, WellnessCheckin
+from app.schemas.wellness import WELLNESS_METRICS, WellnessIn
+from app.services import reports as report_service
 from app.services import wellness as wellness_service
 from tests.conftest import (
     WELLNESS_URL,
@@ -107,9 +109,15 @@ def test_baseline_window_excludes_the_date_itself_and_anything_older_than_28_day
         (3, 3.51, "below your usual"),
         (7, 1.0, "above your usual"),
         (1, 7.0, "below your usual"),
+        # week means (floats) from the weekly narrative facts, same +-0.5 rule
+        (4.5, 4.6, "about your usual"),  # -0.1
+        (5.5, 2.0, "above your usual"),
+        (3.5, 5.0, "below your usual"),
+        (4.25, 4.75, "about your usual"),  # exactly -0.5
+        (2.5, None, None),
     ],
 )
-def test_describe_vs_usual(value: int, mean: float | None, expected: str | None) -> None:
+def test_describe_vs_usual(value: float, mean: float | None, expected: str | None) -> None:
     assert wellness_service.describe_vs_usual(value, mean) == expected
 
 
@@ -373,6 +381,81 @@ def test_delete_is_204_then_404(
     assert res.status_code == 404
     assert res.json() == NOT_FOUND
     assert auth_client.delete(f"{WELLNESS_URL}/not-a-date").status_code == 422
+
+
+def test_upsert_that_loses_the_insert_race_updates_the_winning_row(
+    auth_client: TestClient,
+    db_session: Session,
+    clock: list[datetime],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A concurrent PUT inserts the day's row between our lookup and our commit: the unique
+    (athlete_id, date) raises IntegrityError, and the service rolls back, re-selects and
+    updates that row instead of answering 500."""
+    assert api_put_wellness(auth_client, DAY, fatigue=2).status_code == 200  # the "winner"
+    athlete = db_session.get(Athlete, uuid.UUID(athlete_id_of(auth_client)))
+    assert athlete is not None
+    real_owned = wellness_service._owned
+    calls = {"n": 0}
+
+    def owned_misses_once(db: Session, who: Athlete, day: date) -> WellnessCheckin | None:
+        calls["n"] += 1
+        return None if calls["n"] == 1 else real_owned(db, who, day)
+
+    monkeypatch.setattr(wellness_service, "_owned", owned_misses_once)
+    out = wellness_service.upsert(
+        db_session, athlete, DAY, WellnessIn.model_validate(make_wellness(fatigue=6, note="x"))
+    )
+    assert calls["n"] == 2  # the miss, then the re-select after the rollback
+    assert out.fatigue == 6 and out.note == "x"
+    assert _count(db_session) == 1
+    [row] = db_session.scalars(select(WellnessCheckin)).all()
+    assert row.fatigue == 6 and row.note == "x"
+
+
+def _report_row(athlete_id: uuid.UUID, week_start: date) -> WeeklyReport:
+    return WeeklyReport(
+        athlete_id=athlete_id,
+        week_start=week_start,
+        inputs_hash="0" * 64,
+        content={},
+        model="stub",
+        prompt_version="1.1.0",
+        status="ok",
+    )
+
+
+def test_delete_drops_every_stored_weekly_report_whose_week_contains_the_date(
+    auth_client: TestClient, other_client: TestClient, db_session: Session, clock: list[datetime]
+) -> None:
+    assert api_put_wellness(auth_client, DAY).status_code == 200
+    mine = uuid.UUID(athlete_id_of(auth_client))
+    theirs = uuid.UUID(athlete_id_of(other_client))
+    offsets = (-7, -6, -3, 0, 1)  # week_start = DAY + offset; -6..0 contain DAY
+    db_session.add_all([_report_row(mine, DAY + timedelta(days=o)) for o in offsets])
+    db_session.add(_report_row(theirs, DAY))  # another athlete's week: untouched
+    db_session.commit()
+
+    assert wellness_service.REPORT_WEEK_DAYS == report_service.WEEK_DAYS
+    assert auth_client.delete(f"{WELLNESS_URL}/{DAY}").status_code == 204
+    db_session.expire_all()
+    left = {(r.athlete_id, r.week_start) for r in db_session.scalars(select(WeeklyReport))}
+    assert left == {
+        (mine, DAY - timedelta(days=7)),
+        (mine, DAY + timedelta(days=1)),
+        (theirs, DAY),
+    }
+
+
+def test_a_404_delete_keeps_the_reports(
+    auth_client: TestClient, db_session: Session, clock: list[datetime]
+) -> None:
+    mine = uuid.UUID(athlete_id_of(auth_client))
+    db_session.add(_report_row(mine, DAY))
+    db_session.commit()
+    assert auth_client.delete(f"{WELLNESS_URL}/{DAY}").status_code == 404
+    db_session.expire_all()
+    assert len(db_session.scalars(select(WeeklyReport)).all()) == 1
 
 
 # --- authorization -------------------------------------------------------------------------------

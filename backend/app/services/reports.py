@@ -14,6 +14,9 @@ every figure it may mention is in the facts.
   `SAFE_FALLBACK` paragraph.
 - `regenerate` forces a new narrative, at most `REGENERATE_PER_DAY` times per athlete per UTC
   day (an in-memory, per-process counter, like the login limiter; it resets on restart).
+- Automatic rewrites on `GET` of a week that already has a stored narrative are limited to
+  `AUTO_REGENERATE_PER_DAY` per athlete per UTC day (same kind of counter); once spent, the
+  stored narrative is served with `stale: true` and the model is not called.
 
 Log lines carry ids, dates, statuses and counts only, never the narrative text or the facts.
 """
@@ -23,7 +26,7 @@ import logging
 import re
 import threading
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
 from pydantic import ValidationError
@@ -51,7 +54,7 @@ from app.parser.narrative import (
 )
 from app.safety.language import SAFE_FALLBACK, find_violations
 from app.schemas.reports import WeeklyReportParagraph, WeeklyReportResponse
-from app.schemas.wellness import WELLNESS_METRICS
+from app.schemas.wellness import WELLNESS_METRICS, VsUsual
 from app.services import load as load_service
 from app.services import wellness as wellness_service
 
@@ -60,6 +63,9 @@ logger = logging.getLogger(__name__)
 WEEK_DAYS = 7
 REGENERATE_PER_DAY = 3
 """Manual regenerations allowed per athlete per UTC day."""
+AUTO_REGENERATE_PER_DAY = 10
+"""Automatic rewrites (on `GET`, after the inputs changed) of an already stored week allowed per
+athlete per UTC day; the first narrative of a week does not count."""
 WELLNESS_ROUND = 2
 
 
@@ -123,8 +129,9 @@ def _mean(values: Iterable[int]) -> float | None:
 
 def build_wellness(db: Session, athlete: Athlete, start: date) -> NarrativeWellness | None:
     """Week means of the athlete's check-ins (start..start+6) and, per metric, the week mean
-    minus the 28-day mean before `start` (null under 3 logged baseline days). None when the
-    week has no check-in."""
+    against the 28-day mean before `start` as the API's descriptor
+    (`wellness.describe_vs_usual`: "about your usual" within +-0.5, else "above" / "below your
+    usual"; null under 3 logged baseline days). None when the week has no check-in."""
     end = start + timedelta(days=WEEK_DAYS - 1)
     rows = wellness_service.fetch_checkins(db, athlete, wellness_service.window_start(start), end)
     week = [row for row in rows if row.date >= start]
@@ -132,13 +139,13 @@ def build_wellness(db: Session, athlete: Athlete, start: date) -> NarrativeWelln
         return None
     window = wellness_service.baseline_window(rows, start)
     means: dict[str, float] = {}
-    vs_usual: dict[str, float | None] = {}
+    vs_usual: dict[str, VsUsual | None] = {}
     for metric in WELLNESS_METRICS:
         week_mean = _mean(int(getattr(row, metric)) for row in week)
         assert week_mean is not None  # `week` is not empty
         means[metric] = round(week_mean, WELLNESS_ROUND)
         base, _ = wellness_service.baseline(window, metric)
-        vs_usual[metric] = None if base is None else round(week_mean - base, WELLNESS_ROUND)
+        vs_usual[metric] = wellness_service.describe_vs_usual(week_mean, base)
     has_baseline = any(value is not None for value in vs_usual.values())
     return NarrativeWellness(
         days_logged=len(week),
@@ -342,6 +349,17 @@ def _store(
 # --- service -----------------------------------------------------------------------------------
 
 
+def _stale(row: WeeklyReport, facts: NarrativeFacts, start: date) -> WeeklyReportResponse:
+    """The stored narrative served as-is (`stale: true`) when the automatic-regeneration
+    budget is spent. It still passes the defensive guard against the current facts, so a
+    paragraph citing a session that is no longer in the week becomes the fallback."""
+    try:
+        stored = NarrativeReport.model_validate(row.content)
+    except ValidationError:
+        return unavailable(start)  # unreadable row and no budget to write a new one
+    return _to_response(_guarded(stored, facts)).model_copy(update={"stale": True})
+
+
 def _report(
     db: Session,
     athlete: Athlete,
@@ -351,9 +369,17 @@ def _report(
     *,
     now: datetime,
     force: bool,
-    before_call: Callable[[], None] | None = None,
-    on_provider_error: Callable[[], None] | None = None,
+    quota: DailyQuota | None,
 ) -> WeeklyReportResponse:
+    """Shared by `get_report` (`force=False`, `quota` = the automatic budget) and `regenerate`
+    (`force=True`, `quota` = the manual one).
+
+    A use of `quota` is reserved just before the model call and released again if the narrator
+    raises anything (a provider failure answers `unavailable`, any other exception propagates).
+    Manual: a spent quota is `429 regenerate_limit`. Automatic: only rewriting a week that
+    already has a stored row counts (the first narrative of a week is free); a spent budget
+    serves the stored row with `stale: true` and makes no model call.
+    """
     facts = build_facts(db, athlete, start, kb)
     if facts is None:
         logger.info(
@@ -363,8 +389,9 @@ def _report(
         )
         return unavailable(start)
     digest = inputs_hash(facts)
+    row = _owned_row(db, athlete, start)
     if not force:
-        cached = _cached(_owned_row(db, athlete, start), digest)
+        cached = _cached(row, digest)
         if cached is not None:
             report = _guarded(cached, facts)
             logger.info(
@@ -382,8 +409,24 @@ def _report(
             start,
         )
         return unavailable(start)
-    if before_call is not None:
-        before_call()
+
+    key, day = str(athlete.id), now.date()
+    reserved: DailyQuota | None = None
+    if force:
+        if quota is not None:
+            if not quota.consume(key, day):  # spent by a concurrent request since the check
+                raise errors.regenerate_limit(seconds_until_next_utc_day(now))
+            reserved = quota
+    elif row is not None and quota is not None:
+        if not quota.consume(key, day):
+            logger.info(
+                "weekly report athlete_id=%s start=%s stale=1 reason=auto_limit",
+                athlete.id,
+                start,
+            )
+            return _stale(row, facts, start)
+        reserved = quota
+
     try:
         written = write_narrative(facts, client)
     except LLMClientError as exc:
@@ -394,9 +437,14 @@ def _report(
             start,
             exc,
         )
-        if on_provider_error is not None:
-            on_provider_error()
+        if reserved is not None:
+            reserved.release(key, day)
         return unavailable(start)
+    except Exception:
+        # Any other failure must not spend a use either; the error itself propagates (500).
+        if reserved is not None:
+            reserved.release(key, day)
+        raise
     report = _guarded(
         written.model_copy(
             update={"generated_at": now, "errors": [public_error(e) for e in written.errors]}
@@ -425,12 +473,18 @@ def get_report(
     client: LLMClient | None,
     kb: KnowledgeBase,
     *,
+    auto_quota: DailyQuota | None = None,
     now: datetime | None = None,
 ) -> WeeklyReportResponse:
     """`GET /reports/weekly`: the cached narrative when the facts are unchanged, else a new
-    one (generated on first view and whenever the inputs change)."""
+    one (generated on first view and whenever the inputs change).
+
+    Rewriting a week that already has a stored narrative uses one of `auto_quota`'s daily uses
+    (`AUTO_REGENERATE_PER_DAY`); once spent, the stored narrative is served with `stale: true`
+    until the next UTC day. `None` disables the budget (direct service callers).
+    """
     instant = now if now is not None else utcnow()
-    return _report(db, athlete, start, client, kb, now=instant, force=False)
+    return _report(db, athlete, start, client, kb, now=instant, force=False, quota=auto_quota)
 
 
 def regenerate(
@@ -446,36 +500,17 @@ def regenerate(
     """`POST /reports/weekly/regenerate`: a new narrative even when the inputs are unchanged.
 
     Only a regeneration where the narrator returned (status `ok` or `fallback`) counts against
-    the quota; an empty week, a missing narrator or a provider failure (`LLMClientError`) does
-    not. A use is reserved just before the model call (so concurrent requests cannot overspend)
-    and released again if the provider fails. The quota is checked first: a spent quota is a `429
-    regenerate_limit` with `Retry-After` until the next UTC midnight.
+    the quota; an empty week, a missing narrator, a provider failure (`LLMClientError`) or any
+    other exception from the narrator does not. A use is reserved just before the model call (so
+    concurrent requests cannot overspend) and released again if the narrator fails. The quota is
+    checked first: a spent quota is a `429 regenerate_limit` with `Retry-After` until the next
+    UTC midnight.
     """
     instant = now if now is not None else utcnow()
-    key = str(athlete.id)
-    day = instant.date()
-    if quota.remaining(key, day) == 0:
+    if quota.remaining(str(athlete.id), instant.date()) == 0:
         logger.info("weekly report regenerate limited athlete_id=%s start=%s", athlete.id, start)
         raise errors.regenerate_limit(seconds_until_next_utc_day(instant))
-
-    def _consume() -> None:
-        if not quota.consume(key, day):  # spent by a concurrent request since the check
-            raise errors.regenerate_limit(seconds_until_next_utc_day(instant))
-
-    def _release() -> None:
-        quota.release(key, day)
-
-    return _report(
-        db,
-        athlete,
-        start,
-        client,
-        kb,
-        now=instant,
-        force=True,
-        before_call=_consume,
-        on_provider_error=_release,
-    )
+    return _report(db, athlete, start, client, kb, now=instant, force=True, quota=quota)
 
 
 def cited_ids(response: WeeklyReportResponse) -> set[uuid.UUID]:

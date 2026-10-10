@@ -21,7 +21,7 @@ from app.api.routes import (
 )
 from app.core.config import get_settings
 from app.core.rate_limit import SlidingWindowRateLimiter
-from app.services.reports import REGENERATE_PER_DAY, DailyQuota
+from app.services.reports import AUTO_REGENERATE_PER_DAY, REGENERATE_PER_DAY, DailyQuota
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +71,8 @@ def create_app() -> FastAPI:
     )
     # Weekly narrative regenerations per athlete per UTC day (in memory, per process).
     app.state.report_regenerate_quota = DailyQuota(REGENERATE_PER_DAY)
+    # Automatic narrative rewrites of an already stored week, per athlete per UTC day.
+    app.state.report_auto_quota = DailyQuota(AUTO_REGENERATE_PER_DAY)
     app.include_router(health.router)
     app.include_router(load.router)
     app.include_router(auth.router)

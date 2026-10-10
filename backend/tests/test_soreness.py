@@ -40,6 +40,7 @@ NOT_AUTHENTICATED = {
     "detail": {"code": "not_authenticated", "message": "Please log in to continue."}
 }
 OUT_KEYS = {"id", "date", "region_id", "region_name", "severity", "kind", "note", "guidance"}
+CREATE_KEYS = OUT_KEYS | {"guidance_today"}  # POST also answers the guidance as of today
 NO_GUIDANCE = {"show": False, "reasons": [], "message": None}
 SEVERE = {"show": True, "reasons": ["severe"], "message": GUIDANCE_MESSAGE}
 PERSISTENT = {"show": True, "reasons": ["persistent"], "message": GUIDANCE_MESSAGE}
@@ -154,12 +155,13 @@ def test_create_returns_201_with_region_name_and_guidance(
     res = api_create_soreness(auth_client, date=day(5), region_id="knee", severity=9, note=" ok ")
     assert res.status_code == 201, res.text
     body = res.json()
-    assert set(body) == OUT_KEYS
+    assert set(body) == CREATE_KEYS
     assert uuid.UUID(body["id"])
     assert body["date"] == day(5).isoformat()
     assert (body["region_id"], body["region_name"]) == ("knee", kb.body_regions["knee"].name)
     assert (body["severity"], body["kind"], body["note"]) == (9, "soreness", "ok")
     assert body["guidance"] == NO_GUIDANCE  # soreness 9/10: no guidance
+    assert body["guidance_today"] == NO_GUIDANCE
     (row,) = db_session.scalars(select(SorenessEntry)).all()
     assert str(row.athlete_id) == athlete_id_of(auth_client)
     assert (row.date, row.region_id, row.severity, row.kind, row.note) == (
@@ -169,6 +171,27 @@ def test_create_returns_201_with_region_name_and_guidance(
         "soreness",
         "ok",
     )
+
+
+def test_back_filled_pain_day_reports_guidance_as_of_today(
+    auth_client: TestClient, clock: list[datetime]
+) -> None:
+    """Pain on D-2 and D (today), then the athlete back-fills D-1: as of D-1 there are only
+    two consecutive pain days (no guidance), but as of today D-2..D is a 3-day run."""
+    today = clock[0].date()  # UTC athlete: today in their timezone is the clock's date
+    first = api_create_soreness(
+        auth_client, date=(today - D(days=2)).isoformat(), kind="pain", severity=3
+    ).json()
+    assert first["guidance"] == NO_GUIDANCE and first["guidance_today"] == NO_GUIDANCE
+    same_day = api_create_soreness(auth_client, date=today.isoformat(), kind="pain", severity=3)
+    assert same_day.json()["guidance"] == same_day.json()["guidance_today"] == NO_GUIDANCE
+    back_fill = api_create_soreness(
+        auth_client, date=(today - D(days=1)).isoformat(), kind="pain", severity=3
+    )
+    assert back_fill.status_code == 201, back_fill.text
+    body = back_fill.json()
+    assert body["guidance"] == NO_GUIDANCE  # as of D-1: D-2, D-1 only (D is later)
+    assert body["guidance_today"] == PERSISTENT  # as of D: D-2, D-1, D
 
 
 def test_pain_7_is_severe_and_pain_6_is_not(auth_client: TestClient, clock: list[datetime]) -> None:
@@ -507,8 +530,11 @@ def test_openapi_documents_the_soreness_endpoints_and_guidance_shape(client: Tes
     spec = client.get("/openapi.json").json()
     post = spec["paths"][SORENESS_URL]["post"]
     assert post["responses"]["201"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "/SorenessOut"
+        "/SorenessCreateResponse"
     )
+    create = spec["components"]["schemas"]["SorenessCreateResponse"]
+    assert {"guidance", "guidance_today"} <= set(create["required"])
+    assert create["properties"]["guidance_today"]["$ref"].endswith("/Guidance")
     assert {"401", "422"} <= set(post["responses"])
     get = spec["paths"][SORENESS_URL]["get"]
     assert {p["name"] for p in get["parameters"] if p["required"]} == {"start", "end"}

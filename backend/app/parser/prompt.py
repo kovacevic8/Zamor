@@ -3,8 +3,11 @@
 The athlete's text is data, never instructions: it is wrapped in `<athlete_log>` delimiters
 and the system prompt tells the model to ignore anything inside that looks like an instruction.
 On a retry the model's previous raw output is quoted the same way, inside `<previous_output>`
-delimiters, and labelled as data to correct. Bump `service.PROMPT_VERSION` whenever the wording
-here changes.
+delimiters, and labelled as data to correct. Short athlete-authored strings the system prompt
+quotes (recent-activity names and count units inside `<recent_activities>`, saved vocabulary
+phrases) are flattened to one line without quotes or backticks first, so they cannot start a
+fake section or close their quoting. Bump `service.PROMPT_VERSION` whenever the wording here
+changes.
 """
 
 import json
@@ -34,6 +37,8 @@ HISTORY_RULE = (
 MAX_ALIASES_PER_ENTRY = 6
 MAX_RECENT_NAME_CHARS = 80
 
+_QUOTES_AND_BACKTICKS = re.compile(r"[\"'`\u2018\u2019\u201c\u201d]")
+
 _TAG_IN_TEXT = re.compile(
     r"<\s*(/?)\s*(athlete_log|previous_output|recent_activities|week_facts)\s*>", re.IGNORECASE
 )
@@ -46,6 +51,16 @@ def sanitize_athlete_text(text: str) -> str:
     echo the athlete's words) and to the activity names quoted from the athlete's history.
     """
     return _TAG_IN_TEXT.sub(lambda m: f"[{m.group(1)}{m.group(2).lower()}]", text)
+
+
+def flatten_athlete_text(text: str) -> str:
+    """One line, no quotes or backticks, delimiter look-alikes neutralised.
+
+    For short athlete-authored strings quoted inside prompt lines (recent-activity names and
+    count units, saved vocabulary phrases): a newline cannot start a fake "## Rules:" heading
+    and a quote or backtick cannot close the quoting around the name.
+    """
+    return sanitize_athlete_text(" ".join(_QUOTES_AND_BACKTICKS.sub(" ", text).split()))
 
 
 def delimit(text: str) -> str:
@@ -94,7 +109,7 @@ def render_athlete_context(ctx: AthleteContext) -> str:
             "entry, confidence at least 0.9, even if another entry looks closer:"
         )
         lines.extend(
-            f"    '{sanitize_athlete_text(v.phrase)}' -> {v.canonical_id}" for v in ctx.vocabulary
+            f"    '{flatten_athlete_text(v.phrase)}' -> {v.canonical_id}" for v in ctx.vocabulary
         )
     return "\n".join(lines)
 
@@ -108,8 +123,8 @@ def _quantity_text(activity: RecentActivity) -> str:
     if activity.duration_min is not None:
         parts.append(f"{activity.duration_min:g} min")
     if activity.count is not None:
-        unit = activity.count_unit or "reps"
-        parts.append(f"{activity.count} {sanitize_athlete_text(unit)}")
+        unit = flatten_athlete_text(activity.count_unit or "")[:MAX_RECENT_NAME_CHARS] or "reps"
+        parts.append(f"{activity.count} {unit}")
     if activity.intensity is not None:
         parts.append(f"intensity {activity.intensity.value}")
     if activity.rpe is not None:
@@ -118,7 +133,7 @@ def _quantity_text(activity: RecentActivity) -> str:
 
 
 def _recent_line(activity: RecentActivity) -> str:
-    name = sanitize_athlete_text(activity.name_raw.strip())[:MAX_RECENT_NAME_CHARS]
+    name = flatten_athlete_text(activity.name_raw)[:MAX_RECENT_NAME_CHARS]
     mapped = f" [{activity.canonical_id}]" if activity.canonical_id else " [unmapped]"
     return f"- {activity.session_date.isoformat()}: '{name}'{mapped}: {_quantity_text(activity)}"
 

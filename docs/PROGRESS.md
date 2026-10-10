@@ -107,6 +107,16 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 3 review round 1, orchestrator, easy to reverse): parse prompt 1.1.0 -> 1.1.1
+  (athlete text flattened in the system prompt); narrative prompt 1.0.0 -> 1.1.0 (vs-usual
+  descriptors only). Narrative label "Written by AI from your logged sessions and check-ins".
+  Automatic narrative rewrites of an already cached week: 10 per athlete per day, then the cached
+  row is served with `stale: true` (still citation- and safety-guarded); the first narrative of a
+  week is free. Deleting a check-in deletes the narrative rows of weeks containing that date.
+  `POST /soreness` adds `guidance_today` (as of today) for back-filled entries. The widened safety
+  checker may scrub a parser note that repeats the athlete's own condition word (accepted: notes
+  are optional and the athlete's original text is kept). Standalone "strain"/"sprain" are not
+  flagged ("strain" is a load metric).
 - 2026-10-10 (Phase 3 T4, easy to reverse): a repeat replay copies sport, duration, surface,
   activities and quantities, not notes or RPEs (how the session felt is new information). The
   narrative cache key includes the narrative prompt version. Report `errors` are coarse kinds,
@@ -468,7 +478,8 @@ from structured facts, passes the safety checker, cites sessions).
 - Vocabulary phrases are normalised like KB aliases; a phrase must map to a KB activity (the
   picker only offers those); a phrase that equals a KB alias is allowed (it just confirms it).
 - The narrative paragraphs render with citation chips that link to the sessions; the label says
-  "Written by AI from your logged sessions"; the fallback shows `SAFE_FALLBACK` above the numbers.
+  "Written by AI from your logged sessions and check-ins"; the fallback shows `SAFE_FALLBACK` in
+  place of the paragraphs, with the week's numbers still shown.
 
 ## Phase 2 — plan (2026-10-09)
 
