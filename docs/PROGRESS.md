@@ -107,6 +107,11 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 3 T3, easy to reverse): parse prompt 1.0.1 -> 1.1.0 (vocabulary hard
+  constraint, recent-activities facts and modifier rules); narrative prompt 1.0.0. "same as last
+  week" without a single session to replay goes to the LLM with history, not to repeat replay.
+  A narrative that fails the safety checker falls back immediately (no retry). An exact phrase
+  for a strength activity without a dose takes the LLM path (schema requires a dose).
 - 2026-10-10 (Phase 3 go, product owner): `phase-2` (with 2b) merged into `main`. Four new tables in
   migration 0006 incl. a `weekly_reports` cache; no templates table (repeat phrases replay the most
   recent saved session). Vocabulary: an exact confirmed phrase or a repeat phrase skips the LLM;
@@ -211,6 +216,9 @@ The orchestrator updates this file at the end of every task and phase.
   baselines exist.
 
 ## Open questions for the product owner
+- Phase 3: allow a strength activity without a dose while a clarification targets it (schema
+  change to `ParsedSession`/`ParsedActivity`, proposed by parser-engineer), so an exact saved
+  phrase like "heavy squats" could skip the LLM? Decide after the prompt 1.1.0 live eval.
 - (2026-10-10, code-reviewer) Per-region "vs last week" is computed in the frontend
   (`changePct` in `frontend/src/lib/load/format.ts`, the LOAD_MODEL 6.7 rule) from a second
   `GET /load/weekly`. Proposed follow-up: `RegionSummary.change_vs_previous_week_pct` computed by
@@ -387,7 +395,7 @@ from structured facts, passes the safety checker, cites sessions).
   session_date, sets, reps, load_kg, duration_min, count, count_unit, intensity, rpe), filled by
   the backend only when the text contains a reference phrase; `vocabulary.resolve_exact(text,
   vocabulary, kb) -> ParsedSession | None`; `vocabulary.detect_repeat(text) -> RepeatIntent |
-  None`; `vocabulary.enforce(session, matches, kb) -> ParsedSession`; `narrative.write(facts,
+  None`; `vocabulary.enforce(session, matches, kb) -> tuple[ParsedSession, list[str]]`; `narrative.write_narrative(facts,
   client) -> NarrativeReport` with `NARRATIVE_PROMPT_VERSION`. `ParsedSession` unchanged.
 - **Engine 0.2.4:** `RegionSummary.change_vs_previous_week_pct` and `change_vs_4_week_average_pct`
   (same null rules as the week-level fields; LOAD_MODEL 6.9), so the UI drops its second weekly
