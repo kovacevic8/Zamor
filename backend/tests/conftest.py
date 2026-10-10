@@ -417,3 +417,24 @@ def api_weekly_report(client: TestClient, start: Any) -> Any:
 
 def api_regenerate_report(client: TestClient, start: Any) -> Any:
     return client.post(REPORTS_REGENERATE_URL, params={"start": str(start)})
+
+
+# --- Phase 3 edge suites: one frozen clock ---------------------------------------------------
+
+PHASE3_CLOCK_MODULES = (
+    "app.services.auth",  # `today_in_timezone` default (signup's minor check)
+    "app.services.parse",
+    "app.services.wellness",
+    "app.services.soreness",
+    "app.services.reports",
+)
+
+
+def freeze_phase3_clock(monkeypatch: pytest.MonkeyPatch, now: Any) -> None:
+    """Make every Phase 3 service read `now` as the current instant (no wall-clock reads).
+
+    Sessions, JWTs and row timestamps keep the real clock, so "later-created" ordering and
+    cookies behave as in production.
+    """
+    for module in PHASE3_CLOCK_MODULES:
+        monkeypatch.setattr(f"{module}.utcnow", lambda: now)

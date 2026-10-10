@@ -192,6 +192,7 @@ def _parse_response(**overrides: Any) -> dict[str, Any]:
         "attempts": 1,
         "prompt_version": "1.0.0",
         "kb_version": "0.1.0",
+        "path": "llm",
     }
     base.update(overrides)
     return base
@@ -220,11 +221,23 @@ def test_parse_response_success_and_failure_shapes() -> None:
         {"status": "failure", "draft": None},  # failure with nothing
         {"attempts": 0},
         {"status": "pending"},
+        {"path": "vocabulary"},  # a no-model path with attempts 1
+        {"path": "repeat", "attempts": 2},
+        {"path": "repeat", "attempts": 0, "status": "failure", "draft": None,
+         "failure": {"raw_text": "x", "errors": ["e"]}},  # no-model paths always succeed
+        {"path": "template"},
     ],
-)
+)  # fmt: skip
 def test_parse_response_rejects_inconsistent_outcome(overrides: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         ParseResponse.model_validate(_parse_response(**overrides))
+
+
+@pytest.mark.parametrize("path", ["llm", "vocabulary", "repeat"])
+def test_parse_response_always_serialises_path(path: str) -> None:
+    attempts = 1 if path == "llm" else 0
+    dumped = ParseResponse.model_validate(_parse_response(path=path, attempts=attempts))
+    assert dumped.model_dump(mode="json")["path"] == path
 
 
 def test_session_create_request() -> None:
