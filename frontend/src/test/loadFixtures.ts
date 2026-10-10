@@ -24,10 +24,11 @@ import type {
   RegionExposure,
   SessionDetail,
   SessionLoadExplanation,
+  RegionSummary,
   WeeklySessionRef,
   WeeklySummary,
 } from "@/lib/api/types";
-import type { RegionSummaryWithBaselines } from "@/lib/phase3/types";
+import { changePct } from "@/lib/load/format";
 
 export const FIXTURE_KB_VERSION = "0.1.0";
 export const FIXTURE_ENGINE_VERSION = "0.2.4";
@@ -82,7 +83,7 @@ function region(
   contributors: Array<[canonical_id: string, name: string, value: number, pct: number, sessions: number]>,
   confidence: number,
   sessions: number,
-): RegionSummaryWithBaselines {
+): RegionSummary {
   const total = contributors.reduce((sum, [, , value]) => sum + value, 0);
   // `by_day` (engine 0.2.3): the contributors' values on the day their session happened, so the
   // seven entries always add up to the total and line up with `days`.
@@ -799,3 +800,27 @@ export const SESSION_DETAIL_FIXTURE: SessionDetail = {
   ],
   corrections: [],
 };
+
+/**
+ * The regions with `change_vs_previous_week_pct` as the engine would compute it (engine 0.2.4,
+ * docs/LOAD_MODEL.md 6.9) against a previous week given as region totals: null when the region
+ * had 0 or nothing there.
+ */
+export function withPreviousWeekTotals(regions: RegionSummary[], previousTotals: Record<string, number>): RegionSummary[] {
+  return regions.map((region) => ({
+    ...region,
+    change_vs_previous_week_pct: changePct(region.total, previousTotals[region.region_id] ?? null),
+  }));
+}
+
+/**
+ * The fixture regions against a previous week with quadriceps 300 (so +37%), hamstrings 200
+ * (−20%), calves 0 (no baseline) and every other region unchanged (0%, or null at 0 AU).
+ */
+export function regionsVsFixturePreviousWeek(regions: RegionSummary[] = WEEKLY_LOAD_FIXTURE.regions): RegionSummary[] {
+  const previous: Record<string, number> = Object.fromEntries(regions.map((region) => [region.region_id, region.total]));
+  previous.quadriceps = 300;
+  previous.hamstrings = 200;
+  previous.calves = 0;
+  return withPreviousWeekTotals(regions, previous);
+}

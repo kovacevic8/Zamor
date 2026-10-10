@@ -46,8 +46,10 @@ describe("YouScreen", () => {
 
     const phrases = within(screen.getByRole("list", { name: SAVED_PHRASES_LABEL })).getAllByRole("listitem");
     expect(phrases).toHaveLength(3);
-    expect(phrases[0]).toHaveTextContent("“red ball footwork”");
-    expect(phrases[0]).toHaveTextContent("Tennis footwork drill");
+    // In the API's order: sorted by phrase.
+    expect(phrases[0]).toHaveTextContent("“nordics”");
+    expect(phrases[1]).toHaveTextContent("“red ball footwork”");
+    expect(phrases[1]).toHaveTextContent("Tennis footwork drill");
 
     const table = screen.getByTestId("wellness-table");
     const rows = within(table).getAllByTestId("wellness-row");
@@ -70,7 +72,7 @@ describe("YouScreen", () => {
     await renderYou();
 
     await user.click(screen.getByRole("button", { name: "Delete phrase “s2s”" }));
-    expect(deleteVocabulary).toHaveBeenCalledWith(VOCABULARY_FIXTURE.items[1]!.id);
+    expect(deleteVocabulary).toHaveBeenCalledWith(VOCABULARY_FIXTURE.items.find((item) => item.phrase_normalized === "s2s")!.id);
     await vi.waitFor(() => expect(within(screen.getByRole("list", { name: SAVED_PHRASES_LABEL })).getAllByRole("listitem")).toHaveLength(2));
 
     await user.click(screen.getByRole("button", { name: "Delete check-in for Fri 9 Oct" }));

@@ -18,7 +18,7 @@ import type { SessionDetail } from "@/lib/api/types";
 import { formatActivityCount, formatDate, formatDuration } from "@/lib/format";
 import { SPORT_LABELS, SURFACE_LABELS, humanize, labelFor } from "@/lib/labels";
 import { useKbActivities, useSessionLoad } from "@/lib/load/hooks";
-import { rememberPhrases, useRememberPhrase } from "@/lib/phase3/hooks";
+import { describePhrasesNotSaved, rememberPhrases, useRememberPhrase, type PhraseNotSaved } from "@/lib/phase3/hooks";
 import {
   activityDiff,
   activityToForm,
@@ -58,13 +58,20 @@ function savedNotice(subject: "Changes" | "Session", added: number): string {
     : `${subject} saved. ${String(added)} corrections recorded.`;
 }
 
-/** Appended to the saved notice when a "Remember this" phrase could not be saved (non-blocking). */
-export function phrasesNotSavedSuffix(phrases: readonly string[]): string {
-  if (phrases.length === 0) return "";
+function genericPhrasesNotSaved(phrases: readonly string[]): string {
   const quoted = phrases.map((phrase) => `“${phrase}”`).join(", ");
   return phrases.length === 1
-    ? ` The phrase ${quoted} couldn't be saved for next time.`
-    : ` The phrases ${quoted} couldn't be saved for next time.`;
+    ? `The phrase ${quoted} couldn't be saved for next time.`
+    : `The phrases ${quoted} couldn't be saved for next time.`;
+}
+
+/**
+ * Appended to the saved notice when a "Remember this" phrase could not be saved (non-blocking):
+ * the generic sentence, or the API's own message for a reserved phrase (`reserved_phrase`).
+ */
+export function phrasesNotSavedSuffix(failures: readonly PhraseNotSaved[]): string {
+  if (failures.length === 0) return "";
+  return ` ${describePhrasesNotSaved(failures, genericPhrasesNotSaved)}`;
 }
 
 /**

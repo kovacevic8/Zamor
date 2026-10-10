@@ -9,9 +9,9 @@ import { runAxe } from "@/test/axe";
 vi.mock("next/navigation", () => navigationMock);
 vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
-import { getWeeklyLoad, patchActivity } from "@/lib/api/endpoints";
+import { createVocabulary, getWeeklyLoad, listVocabulary, patchActivity } from "@/lib/api/endpoints";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
-import { PICKER_TITLE } from "./ActivityPicker";
+import { PICKER_TITLE, pickerRememberLabel } from "./ActivityPicker";
 import { ALL_REGIONS_HEADING, BODY_TITLE, BodyScreen, PICK_SAVE_ERROR } from "./BodyScreen";
 import { EXPLAIN_TITLE } from "./ExplainPanel";
 import { LOAD_TYPE_FILTER_LABEL } from "./LoadTypeFilter";
@@ -65,9 +65,9 @@ describe("BodyScreen", () => {
     expect(screen.queryByRole("heading", { name: ALL_REGIONS_HEADING })).not.toBeInTheDocument();
     expect(screen.getByText("red-ball footwork")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: PICKER_TITLE })).toBeInTheDocument();
-    // Both weeks are fetched: the shown one and the one before, for the deltas.
+    // Only the shown week is fetched: the "vs last week" deltas come from the engine (0.2.4).
     expect(weekly).toHaveBeenCalledWith("2026-10-05");
-    expect(weekly).toHaveBeenCalledWith("2026-09-28");
+    expect(weekly).not.toHaveBeenCalledWith("2026-09-28");
   });
 
   it("Detailed shows all 16 regions with deltas vs last week, remembered in localStorage", async () => {
@@ -127,15 +127,16 @@ describe("BodyScreen", () => {
     expect(screen.getByRole("heading", { level: 1, name: BODY_TITLE })).toBeInTheDocument();
   });
 
-  it("shows the Last 28 days card on the region detail, fetching the two older weeks only then", async () => {
+  it("shows the Last 28 days card on the region detail, fetching the three older weeks only then", async () => {
     const user = userEvent.setup();
     await renderBody();
-    expect(weekly).toHaveBeenCalledTimes(2);
+    expect(weekly).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: /^Quadriceps: 412 AU/ }));
     const card = await screen.findByRole("region", { name: "Last 28 days" });
     await vi.waitFor(() => expect(within(card).getAllByTestId("history-bar")).toHaveLength(28));
     expect(weekly).toHaveBeenCalledTimes(4);
+    expect(weekly).toHaveBeenCalledWith("2026-09-28");
     expect(weekly).toHaveBeenCalledWith("2026-09-14");
     expect(weekly).toHaveBeenCalledWith("2026-09-21");
     expect(within(card).getByLabelText("Wed 7 Oct, estimated 280 AU")).toBeInTheDocument();
@@ -205,6 +206,63 @@ describe("BodyScreen", () => {
     );
   });
 
+  it("offers Remember this in the picker, on by default, and saves the phrase after the match (decision 2026-10-10)", async () => {
+    const user = userEvent.setup();
+    await renderBody();
+
+    await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
+    const dialog = screen.getByRole("dialog", { name: PICKER_TITLE });
+    const remember = within(dialog).getByRole("checkbox", { name: pickerRememberLabel("red-ball footwork") });
+    expect(remember).toBeChecked();
+    await user.click(await within(dialog).findByRole("button", { name: /Side-to-side groundstroke drill/ }));
+
+    await vi.waitFor(() =>
+      expect(createVocabulary).toHaveBeenCalledWith({ phrase: "red-ball footwork", canonical_id: "tennis_side_to_side_drill" }),
+    );
+    // The match is saved first; the phrase never blocks it.
+    expect(patch.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(createVocabulary).mock.invocationCallOrder[0]!);
+    expect(await screen.findByText(/Saved to your phrases, so next time it's matched straight away\./)).toHaveAttribute("role", "status");
+    const saved = await listVocabulary();
+    expect(saved.items.find((item) => item.phrase_normalized === "red ball footwork")?.canonical_id).toBe("tennis_side_to_side_drill");
+  });
+
+  it("does not remember the phrase when Remember this is switched off", async () => {
+    const user = userEvent.setup();
+    await renderBody();
+
+    await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
+    const dialog = screen.getByRole("dialog", { name: PICKER_TITLE });
+    await user.click(within(dialog).getByRole("checkbox", { name: pickerRememberLabel("red-ball footwork") }));
+    await user.click(await within(dialog).findByRole("button", { name: /Side-to-side groundstroke drill/ }));
+    expect(await screen.findByText(/being refreshed\.$/)).toHaveAttribute("role", "status");
+    expect(createVocabulary).not.toHaveBeenCalled();
+  });
+
+  it("shows the API's message when the phrase is reserved for repeating a session", async () => {
+    const user = userEvent.setup();
+    vi.mocked(createVocabulary).mockRejectedValueOnce(
+      new ApiError({ status: 422, code: "reserved_phrase", message: "That phrase is used for repeating a session, so it can\'t be saved." }),
+    );
+    await renderBody();
+    await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
+    await user.click(await within(screen.getByRole("dialog", { name: PICKER_TITLE })).findByRole("button", { name: /Serve practice/ }));
+    const notice = await screen.findByText(/That phrase is used for repeating a session, so it can't be saved\.$/);
+    expect(notice).toHaveAttribute("role", "status");
+    expect(notice).not.toHaveTextContent("couldn't be saved for next time");
+  });
+
+  it("keeps the match and says so when the phrase cannot be saved", async () => {
+    const user = userEvent.setup();
+    vi.mocked(createVocabulary).mockRejectedValueOnce(new TypeError("offline"));
+    await renderBody();
+    await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
+    const dialog = screen.getByRole("dialog", { name: PICKER_TITLE });
+    await user.click(await within(dialog).findByRole("button", { name: /Serve practice/ }));
+    expect(await screen.findByText(/The phrase couldn't be saved for next time\./)).toHaveAttribute("role", "status");
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(ALL_MATCHED_MESSAGE)).toBeInTheDocument();
+  });
+
   it("reports a failed save and keeps the item", async () => {
     const user = userEvent.setup();
     patch.mockRejectedValueOnce(new TypeError("offline"));
@@ -231,16 +289,28 @@ describe("BodyScreen", () => {
     expect(screen.getByText("2 sessions will be refreshed.")).toBeInTheDocument();
   });
 
-  it("still renders when the previous week fails to load (no deltas, no error)", async () => {
+  it("shows no region deltas when the engine has no previous week, with one request and no error", async () => {
     const user = userEvent.setup();
-    // Hook order: the shown week is requested first, the week before second.
+    // The fixture week after the empty week (every region's change_vs_previous_week_pct is null),
+    // with the week-level change null too, as the engine sends it when last week was not logged.
     const fixture = weekly.getMockImplementation()!;
-    weekly.mockImplementationOnce(fixture).mockRejectedValueOnce(new TypeError("offline"));
+    weekly.mockImplementationOnce(async (start: string) => ({ ...(await fixture(start)), change_vs_previous_week_pct: null }));
+    await renderBody("start=2026-10-05");
+    await user.click(screen.getByRole("tab", { name: "Detailed" }));
+    expect(weekly).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Regions by estimated exposure" });
+    expect(list).not.toHaveTextContent(/last week/);
+  });
+
+  it("shows the engine's region deltas vs last week in Detailed", async () => {
+    const user = userEvent.setup();
+    // The week after a repeat of the fixture week: every region with a value reads about the same.
     await renderBody("start=2026-10-12");
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
-    expect(weekly).toHaveBeenCalledWith("2026-10-05");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText(/last week/)).not.toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Regions by estimated exposure" });
+    expect(within(list).getByRole("button", { name: /^Quadriceps/ })).toHaveTextContent("about the same as last week");
+    expect(weekly).toHaveBeenCalledTimes(1);
   });
 
   it("redirects to /login when saving a match returns 401", async () => {
@@ -271,5 +341,6 @@ describe("BodyScreen", () => {
     await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
     await within(screen.getByRole("dialog")).findByRole("list", { name: "Activities" });
     expect(await runAxe(container)).toHaveNoViolations();
-  });
+    // Four full axe passes over the whole screen; under a parallel run they can exceed the 5s default.
+  }, 20_000);
 });

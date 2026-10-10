@@ -4,7 +4,6 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api/client";
-import { regionBaselines } from "@/lib/phase3/types";
 import {
   createSoreness,
   createVocabulary,
@@ -42,11 +41,11 @@ import {
 } from "./phase3Fixtures";
 
 describe("Phase 3 fixtures", () => {
-  it("has three saved phrases, newest first, mapped to knowledge-base activities by name", () => {
+  it("has three saved phrases, sorted by phrase like the API, mapped to knowledge-base activities by name", () => {
     expect(VOCABULARY_FIXTURE.items).toHaveLength(3);
-    const dates = VOCABULARY_FIXTURE.items.map((item) => item.confirmed_at);
-    expect(dates).toEqual([...dates].sort().reverse());
-    expect(VOCABULARY_FIXTURE.items[0]).toMatchObject({ phrase_normalized: "red ball footwork", activity_name: "Tennis footwork drill" });
+    const phrases = VOCABULARY_FIXTURE.items.map((item) => item.phrase_normalized);
+    expect(phrases).toEqual([...phrases].sort());
+    expect(VOCABULARY_FIXTURE.items[1]).toMatchObject({ phrase_normalized: "red ball footwork", activity_name: "Tennis footwork drill" });
   });
 
   it("normalises phrases like the backend: lower case, letters and digits, single spaces", () => {
@@ -126,27 +125,31 @@ describe("fixture endpoints (Phase 3 state)", () => {
 
   it("serves per-region previous-week deltas like the API: null after the empty week, 0 after a repeat", async () => {
     const afterEmpty = await getWeeklyLoad(FIXTURE_WEEK_START);
-    expect(afterEmpty.regions.every((region) => regionBaselines(region).change_vs_previous_week_pct === null)).toBe(true);
+    expect(afterEmpty.regions.every((region) => region.change_vs_previous_week_pct === null)).toBe(true);
     const afterRepeat = await getWeeklyLoad("2026-10-12");
     const quads = afterRepeat.regions.find((region) => region.region_id === "quadriceps")!;
-    expect(regionBaselines(quads)).toEqual({ change_vs_previous_week_pct: 0, change_vs_4_week_average_pct: 22.4 });
+    expect(quads).toMatchObject({ change_vs_previous_week_pct: 0, change_vs_4_week_average_pct: 22.4 });
   });
 
-  it("upserts vocabulary by normalised phrase, lists newest first and deletes", async () => {
+  it("upserts vocabulary by normalised phrase, lists sorted by phrase and deletes", async () => {
     const created = await createVocabulary({ phrase: "Red-Ball Footwork", canonical_id: "tennis_side_to_side_drill" });
-    expect(created).toMatchObject({ id: VOCABULARY_FIXTURE.items[0]!.id, phrase_normalized: "red ball footwork", activity_name: "Side-to-side groundstroke drill" });
+    expect(created).toMatchObject({ id: VOCABULARY_FIXTURE.items[1]!.id, phrase_normalized: "red ball footwork", activity_name: "Side-to-side groundstroke drill" });
     let list = await listVocabulary();
     expect(list.items).toHaveLength(3);
-    expect(list.items[0]?.id).toBe(created.id);
+    expect(list.items.find((item) => item.id === created.id)?.canonical_id).toBe("tennis_side_to_side_drill");
 
     const added = await createVocabulary({ phrase: "Kick serves", canonical_id: "tennis_serve_practice" });
     list = await listVocabulary();
-    expect(list.items.map((item) => item.phrase_normalized)).toEqual(["kick serves", "red ball footwork", "s2s", "nordics"]);
+    expect(list.items.map((item) => item.phrase_normalized)).toEqual(["kick serves", "nordics", "red ball footwork", "s2s"]);
     await deleteVocabulary(added.id);
     expect((await listVocabulary()).items).toHaveLength(3);
     await expect(deleteVocabulary("nope")).rejects.toMatchObject({ status: 404 });
     await expect(createVocabulary({ phrase: "serves", canonical_id: "unknown_drill" })).rejects.toMatchObject({ status: 422 });
     await expect(createVocabulary({ phrase: "!!!", canonical_id: "tennis_serve_practice" })).rejects.toMatchObject({ status: 422 });
+    await expect(createVocabulary({ phrase: "The usual!", canonical_id: "tennis_serve_practice" })).rejects.toMatchObject({
+      status: 422,
+      code: "reserved_phrase",
+    });
   });
 
   it("stores a check-in, compares it with the days before, lists it in range and deletes it", async () => {
@@ -188,7 +191,7 @@ describe("fixture endpoints (Phase 3 state)", () => {
       expect((await regenerateWeeklyReport(FIXTURE_WEEK_START)).status).toBe("ok");
     }
     await expect(regenerateWeeklyReport(FIXTURE_WEEK_START)).rejects.toBeInstanceOf(ApiError);
-    await expect(regenerateWeeklyReport(FIXTURE_WEEK_START)).rejects.toMatchObject({ status: 429, code: "rate_limited" });
+    await expect(regenerateWeeklyReport(FIXTURE_WEEK_START)).rejects.toMatchObject({ status: 429, code: "regenerate_limit" });
     // Another week has its own budget; a reset restores this one.
     expect((await regenerateWeeklyReport("2026-10-12")).status).toBe("ok");
     resetFixtureState();

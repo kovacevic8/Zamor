@@ -74,7 +74,7 @@ const draft: ParsedSession = {
   notes: null,
 };
 
-function success(parseRunId = "run-1", path?: "llm" | "vocabulary" | "repeat"): ParseResponse & { path?: "llm" | "vocabulary" | "repeat" } {
+function success(parseRunId = "run-1", path: ParseResponse["path"] = "llm"): ParseResponse {
   return {
     parse_run_id: parseRunId,
     status: "success",
@@ -83,7 +83,7 @@ function success(parseRunId = "run-1", path?: "llm" | "vocabulary" | "repeat"): 
     attempts: 1,
     prompt_version: "1.0.1",
     kb_version: "0.1.0",
-    ...(path ? { path } : {}),
+    path,
   };
 }
 
@@ -98,6 +98,7 @@ function failure(): ParseResponse {
     attempts: 2,
     prompt_version: "1.0.1",
     kb_version: "0.1.0",
+    path: "llm",
   };
 }
 

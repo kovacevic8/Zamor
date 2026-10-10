@@ -134,7 +134,7 @@ export function TodayScreen() {
       draft: response.draft,
       parseRunId: response.parse_run_id,
       text: textToParse,
-      path: response.path ?? null,
+      path: response.path,
     };
   }
 

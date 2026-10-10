@@ -91,14 +91,6 @@ export function useWeeklyLoad(start: string | null): AsyncState<WeeklySummary> {
   return useLoadRequest(start, fetchWeekly);
 }
 
-/**
- * The week before `start`, for the "vs last week" deltas of each region (docs/DESIGN.md section
- * 1.3). A failure here never blocks a screen: the deltas are simply left out.
- */
-export function usePreviousWeek(start: string | null): AsyncState<WeeklySummary> {
-  return useLoadRequest(start === null ? null : addDays(start, -7), fetchWeekly);
-}
-
 /** One of the four weeks behind the region history and the 4-weeks heatmap. */
 export type WeekSlot = {
   start: string;
@@ -121,22 +113,25 @@ const NO_HISTORY: RegionHistory = { weeks: [], loading: false, failed: 0, retry:
 
 /**
  * The four weekly summaries ending with the shown week, for the "Last 28 days" bars and the
- * 4-weeks heatmap (docs/DESIGN.md sections 5 and 6). The shown week and the week before are
- * passed in by the screen, which already holds them; only the two older weeks are fetched
- * here, and only while `start` is non-null (the screens pass null until the card is shown).
+ * 4-weeks heatmap (docs/DESIGN.md sections 5 and 6). The shown week is passed in by the screen,
+ * which already holds it; the three older weeks are fetched here, and only while `start` is
+ * non-null (the screens pass null until the card is shown). The "vs last week" deltas come from
+ * the engine (`RegionSummary.change_vs_previous_week_pct`), so no screen fetches the previous
+ * week for them.
  * A failed week never blocks the others: the card renders what loaded plus a notice.
  */
 export function useRegionHistory(
   start: string | null,
-  known: { current: AsyncState<WeeklySummary>; previous: AsyncState<WeeklySummary> },
+  known: { current: AsyncState<WeeklySummary> },
 ): RegionHistory {
+  const oneBack = useLoadRequest(start === null ? null : addDays(start, -7), fetchWeekly);
   const twoBack = useLoadRequest(start === null ? null : addDays(start, -14), fetchWeekly);
   const threeBack = useLoadRequest(start === null ? null : addDays(start, -21), fetchWeekly);
   if (start === null) return NO_HISTORY;
   const states: Array<[string, AsyncState<WeeklySummary>]> = [
     [addDays(start, -21), threeBack],
     [addDays(start, -14), twoBack],
-    [addDays(start, -7), known.previous],
+    [addDays(start, -7), oneBack],
     [start, known.current],
   ];
   const weeks = states.map(([weekStart, state]) => ({

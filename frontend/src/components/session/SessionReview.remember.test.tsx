@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => navigationMock);
 vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { PICKER_TITLE } from "@/components/load/ActivityPicker";
+import { ApiError } from "@/lib/api/client";
 import { createVocabulary } from "@/lib/api/endpoints";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
 import { rememberLabel } from "./RememberPhraseToggle";
@@ -131,6 +132,20 @@ describe("SessionReview: Remember this", () => {
     await user.click(screen.getByRole("button", { name: OPEN_SESSION_LABEL }));
     expect(onSaved).toHaveBeenCalledWith("s1");
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the API's message for a reserved phrase instead of the generic copy", async () => {
+    const user = userEvent.setup();
+    remember.mockRejectedValueOnce(new ApiError({ status: 422, code: "reserved_phrase", message: "That phrase is used for repeating a session, so it can\'t be saved." }));
+    const { onSave, onSaved } = renderReview();
+    await pickFootwork(user);
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+
+    const notice = await screen.findByTestId("phrases-failed");
+    expect(notice).toHaveTextContent("Session saved. “red-ball footwork”: That phrase is used for repeating a session, so it can\'t be saved.");
+    expect(notice).not.toHaveTextContent("couldn't be saved for next time");
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it("says how the draft was produced", () => {

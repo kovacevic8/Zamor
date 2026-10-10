@@ -6,8 +6,8 @@ import { Button, ErrorMessage, PageTitle, SegmentedControl, Spinner, ViewToggle,
 import type { WeeklySummary } from "@/lib/api/types";
 import { explainWeekStat, type WeekStatKey } from "@/lib/load/explain";
 import { formatAu, formatSessionCount } from "@/lib/load/format";
-import { usePreviousWeek, useRecompute, useRegionHistory, useWeeklyLoad, type RegionHistory } from "@/lib/load/hooks";
-import { biggestChanges, rankRegions, regionValueOf, type RegionValue } from "@/lib/load/regionValues";
+import { useRecompute, useRegionHistory, useWeeklyLoad, type RegionHistory } from "@/lib/load/hooks";
+import { biggestChanges, hasPreviousWeek, rankRegions, regionValueOf, type RegionValue } from "@/lib/load/regionValues";
 import { regionShortName } from "@/lib/load/regions";
 import { useViewMode } from "@/lib/load/useViewMode";
 import { useWeekStart } from "@/lib/load/useWeekStart";
@@ -84,18 +84,17 @@ export function TrendsScreen() {
   const start = useWeekStart();
   const week = useWeeklyLoad(start);
   const { data, loading, error, reload } = week;
-  const previous = usePreviousWeek(start);
   const [mode, setMode] = useViewMode("trends");
   const [period, setPeriod] = useState<TrendsPeriod>("week");
   // The two older weeks are only requested while the 4-weeks grid is shown.
-  const history = useRegionHistory(period === "4weeks" ? start : null, { current: week, previous });
+  const history = useRegionHistory(period === "4weeks" ? start : null, { current: week });
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [explainStat, setExplainStat] = useState<WeekStatKey | null>(null);
   const { recomputing, error: recomputeError, recompute } = useRecompute(reload);
 
   const day = data?.days.find((candidate) => candidate.date === selectedDay) ?? null;
-  const previousRegions = previous.data?.regions ?? null;
-  const ranked = data ? rankRegions(data.regions, { previous: previousRegions, start: data.start }) : [];
+  const hadPrevious = data ? hasPreviousWeek(data) : false;
+  const ranked = data ? rankRegions(data.regions, { hadPrevious, start: data.start }) : [];
   const hrefFor = (regionId: string) => regionHref(start, regionId);
   const grid = data ? (period === "week" ? weekHeatmap(data, ranked) : fourWeekHeatmap(history, ranked)) : null;
   const historyNotice = period === "4weeks" ? describeHistoryNotice(history) : null;
@@ -162,7 +161,7 @@ export function TrendsScreen() {
             />
           ) : null}
 
-          <BiggestChanges rows={biggestChanges(ranked)} hadPrevious={previousRegions !== null} hrefFor={hrefFor} />
+          <BiggestChanges rows={biggestChanges(ranked)} hadPrevious={hadPrevious} hrefFor={hrefFor} />
 
           {mode === "detailed" ? (
             <>

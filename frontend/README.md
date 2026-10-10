@@ -48,10 +48,25 @@ load" with confidence and source -> "How was this calculated?" -> session-level 
 `/body?region=`, explanation -> Today's stat cards; axe on Trends, Body and Today) and
 `e2e/body-a11y.spec.ts` (AC2.5: 17 labelled values, accessible names with "AU", the level
 legend, keyboard activation opening the region detail, the Detailed list, axe on Body, Trends
-and Today). History and the auth screens are checked for horizontal overflow at 375px and for
+and Today). Phase 3 (T5b, against the stub backend): `e2e/checkin.spec.ts` (save a check-in,
+the collapsed card, "Log a few more days to compare with your usual"), `e2e/soreness.spec.ts`
+(Body log mode: pain 8 shows the API's guidance verbatim as a status with "Shown because of
+severe pain."; soreness 9 elsewhere shows none; the entries on Body and `/you`; delete),
+`e2e/vocabulary.spec.ts` (map an unmatched drill with "Remember this" on, `/you` lists it, the
+exact phrase then parses on the `vocabulary` path, its quantity answer stays on that path,
+"Same as last time" replays on the `repeat` path) and `e2e/narrative.spec.ts` (the stub
+narrative with its label and a citation chip to the session; `page.route` mocks a `fallback`
+report and a 429 `regenerate_limit`). Axe (serious/critical = 0, `expectNoSeriousAxeViolations`)
+runs on Today, Body in log mode, You and Trends with the narrative. Phase 3 signups pass
+`timezone: RUNNER_TIMEZONE` to `signUpViaApi` so the browser's "today" (check-in and soreness
+dates) is never in the athlete's future. History and the auth screens are checked for horizontal overflow at 375px and for
 banned wording (AC1.11 / safety: no "AU", "load", "risk", "injur"); the load screens (Today,
 Decode session, Trends, Body, session detail) use `checkLoadScreen` (fits 375px, no
-risk/injury/danger/diagnosis wording). Today shows the week's estimates and the Decode screen's
+risk/injury/danger/diagnosis wording). The one exemption, in `expectNoAlarmWording` and in the
+unit scan of `copy.test.tsx`: the backend's exact `SAFE_FALLBACK` string (its safety-approved
+"pain or injury questions" pointer; docs/PROGRESS.md Decisions 2026-10-10), held in
+`src/test/wording.ts` with `BANNED_WORDING` and removed verbatim before matching;
+`src/test/wording.test.ts` reads `backend/app/safety/language.py` so a backend edit fails it. Today shows the week's estimates and the Decode screen's
 primary button is "Add to my body load" from the Zamor design on (`docs/DESIGN.md`), which is
 why those two screens moved from `checkScreen` to `checkLoadScreen`. The Playwright
 project pins `locale: "en-GB"` because the UI formats for the device locale. The backend is
@@ -201,8 +216,10 @@ proxy sends it to `/today`.
   `role="status"`, primary-soft tint, with the reasons in plain words), `SorenessList` (recent
   entries with delete).
 - `src/components/you/` (Phase 3) — `YouScreen` (`/you`), `VocabularyList`, `WellnessTable`.
-- `src/lib/phase3/` (Phase 3) — `types.ts` (**temporary** hand-written types for the Phase 3
-  endpoints, replaced by generated aliases in T5b; see "Phase 3" below), `hooks.ts`
+- `src/lib/phase3/` (Phase 3) — `types.ts` (named aliases into the generated schema for the
+  Phase 3 endpoints: `VocabularyItem` = `VocabularyEntryOut`, `WellnessCheckin` = `WellnessOut`,
+  `SorenessEntry` = `SorenessOut`, `SorenessGuidance` = `Guidance`, `WeeklyReport` =
+  `WeeklyReportResponse`, `ParsePath`, ...; nothing hand-written), `hooks.ts`
   (`useVocabulary`, `useWellness(range)`, `useSoreness(range)`, `useWeeklyReport(start)` on
   `useLoadRequest`, plus `useMutation` and the named mutations `useSaveCheckin`,
   `useLogSoreness`, `useDeleteSoreness`, `useRememberPhrase`, `useForgetPhrase`,
@@ -211,13 +228,14 @@ proxy sends it to `/today`.
   "vs your usual" and guidance-reason wording).
 - `src/lib/load/` (Phase 2) — `levels.ts` (Low / Moderate / High / Very high relative to the
   largest region in the period, docs/DESIGN.md 1.4, with the `--load-*` tokens),
-  `regionValues.ts` (`rankRegions` = the 16 regions with value, level and delta vs last week
-  under an optional load-type filter; `pickHighlights`, `biggestChanges`), `useViewMode.ts`,
+  `regionValues.ts` (`rankRegions` = the 16 regions with value, level, the engine's delta vs
+  last week and vs the average of the last 4 weeks (totals only; a load-type filter has no
+  deltas); `hasPreviousWeek`, `pickHighlights`, `biggestChanges`), `useViewMode.ts`,
   `weekLabel.ts` (`weekAsideLabel`, `regionHref`), `weekRedirect.ts`, `kb.ts` (`weightTier`
   primary / secondary for knowledge-base region weights, chip classes, the chips note),
-  `hooks.ts` (`useWeeklyLoad(start)`, `usePreviousWeek(start)`, `useRegionHistory(start, {
-  current, previous })` = the four weekly summaries ending with the shown week, fetching only
-  the two older ones and only while `start` is non-null, with `failed` and `retry()`,
+  `hooks.ts` (`useWeeklyLoad(start)`, `useRegionHistory(start, { current })` = the four weekly
+  summaries ending with the shown week, fetching the three older ones only while `start` is
+  non-null, with `failed` and `retry()`,
   `useSessionLoad(id)`,
   `useKbActivities()`, `useRecompute()` on the typed endpoints `getWeeklyLoad`,
   `getSessionLoad`, `listKbActivities`, `recomputeLoad`; all return `{ data, loading, error,
@@ -305,9 +323,10 @@ this week"); the title row says "This week" or the shown range. Every screen has
 Detailed toggle (`ViewToggle` + `useViewMode`). Levels (Low / Moderate / High / Very high) are
 relative to the athlete's other regions in the shown week (`src/lib/load/levels.ts`) and always
 come with the word or the number, never colour alone; the legend says so. Comparisons are "vs
-last week" only, in the neutral text colour ("+40% vs last week", "about the same as last
-week", "−5% vs last week"; nearest 5%), from a second `GET /load/weekly` for the previous week
-(`usePreviousWeek`; if it fails the deltas are simply left out). Region rows, shapes and stat
+last week" (plus, from Phase 3, "your average of the last 4 weeks"), in the neutral text
+colour ("+40% vs last week", "about the same as last week", "−5% vs last week"; nearest 5%),
+from the engine's `RegionSummary.change_vs_previous_week_pct` (engine 0.2.4; no second weekly
+request). Region rows, shapes and stat
 cards open the region detail at `/body?start=<week>&region=<id>`. Without the parameter the URL is replaced with Monday of the current week **in the
 device timezone** (`src/lib/load/useWeekStart.ts`, client-side only, so the page needs the
 `Suspense` boundary that `useSearchParams` requires). Every load number is a `LoadStat`:
@@ -372,8 +391,8 @@ again"), the "Type of load" card (bars per load type with AU and %), the "What b
 (stacked bar in a primary-opacity ramp, since a share is not a level, + legend of
 `top_contributors` with AU, % and session count). No AI tip.
 
-The screens are wired to `GET /api/v1/load/weekly?start=` through `useWeeklyLoad` (plus
-`usePreviousWeek` for the deltas); the bottom navigation keeps `?start=` when switching between
+The screens are wired to `GET /api/v1/load/weekly?start=` through `useWeeklyLoad` (one request
+per shown week; the deltas are fields of the summary); the bottom navigation keeps `?start=` when switching between
 Trends and Body (`navHref` in `BottomNav`). The weekly "How was this calculated?" also lists the week's sessions
 (`sessions[]`: date, sport, load, confidence, "older rule set", "N not matched") with a link to
 each `/sessions/{id}`. `StaleNotice` posts `/load/recompute` and reloads the week. The
@@ -418,16 +437,14 @@ see "End-to-end tests" above (`load-flow.spec.ts`, `body-a11y.spec.ts`).
 
 ## Screen specs (Phase 3, athlete memory and self-report; docs/PROGRESS.md "Phase 3 — plan")
 
-Built in T5a against the plan's **fixed interfaces** with fixtures, before the backend endpoints
-existed. The request/response types live in `src/lib/phase3/types.ts` as temporary hand-written
-types with a header comment saying so. **T5b swap:** once the backend is up, `npm run gen:api`
-regenerates `src/lib/api/schema.d.ts`; `src/lib/phase3/types.ts` is then reduced to aliases
-into `components["schemas"]` (or folded into `src/lib/api/types.ts`), `ParseResponseWithPath`
-becomes the generated `ParseResponse` (which has `path`), `regionBaselines()` becomes a plain
-field read, and the fixtures in `src/test/phase3Fixtures.ts` are type-checked against the real
-contract. Nothing else changes: the endpoints in `src/lib/api/endpoints.ts` already use the
-documented paths (`/vocabulary`, `/wellness/{date}`, `/wellness?start&end`, `/soreness`,
-`/soreness?start&end`, `/reports/weekly?start`, `/reports/weekly/regenerate?start`).
+Built in T5a on fixtures, wired to the live API in T5b: `npm run gen:api` regenerated
+`src/lib/api/schema.d.ts`, `src/lib/phase3/types.ts` is aliases into `components["schemas"]`,
+`parseSession` returns the generated `ParseResponse` (with `path`), and the fixtures in
+`src/test/phase3Fixtures.ts` type-check against the real contract (vocabulary sorted by phrase,
+reports with `label`, a fallback citing the week's sessions, `unavailable` with `model: null`,
+429 `regenerate_limit`). The endpoints in `src/lib/api/endpoints.ts` use the documented paths
+(`/vocabulary`, `/wellness/{date}`, `/wellness?start&end`, `/soreness`, `/soreness?start&end`,
+`/reports/weekly?start`, `/reports/weekly/regenerate?start`).
 
 **Today, "How are you feeling today?"** (`CheckinCard`, above the composer) — four rows (Sleep
 quality, Fatigue, Stress, Soreness), each a `RatingGroup` of 1-7 chips with the same plain
@@ -454,7 +471,10 @@ the phrase … couldn't be saved for next time." and an "Open session" button (s
 never saved twice), the detail appends the same sentence to its saved notice. The detail's
 activity cards now show the knowledge-base chips too, and the picker on an unmatched activity
 opens its edit form with the pick applied. `SessionReview.onSave` resolves to the saved
-session; `onSaved(id)` navigates.
+session; `onSaved(id)` navigates. The Body screen's unmapped picker offers the same option
+before the choice ("Remember “<name_raw>” as the activity I pick", on by default): the phrase is
+saved after the `canonical_id` PATCH, and the notice says "Saved to your phrases, so next time
+it's matched straight away." or "The phrase couldn't be saved for next time." (the match stays).
 
 **Body, log mode** (`SorenessLogControl` + `SorenessSheet` under the map) — "Log soreness or
 pain" switches the map into log mode (a hint says to tap a region; "Cancel" leaves it); a tap
@@ -477,7 +497,7 @@ first, with the 28-day means as the last row and per-day delete), "Soreness and 
 weight or body-composition fields.
 
 **Trends (Detailed), "Your week in words"** (`NarrativeCard`, above "Day by day") — the label
-"Written by AI from your logged sessions", the API's paragraphs, and per paragraph citation
+(the response's `label`, "Written by AI from your logged sessions"), the API's paragraphs, and per paragraph citation
 chips "Mon 5 Oct · Tennis" linking to `/sessions/{id}` (names resolved against the week's
 `sessions[]`; an unknown id reads "Session"). `status: fallback` renders the API's text (the
 backend's `SAFE_FALLBACK`) in a muted box with "The numbers above are still yours.";
@@ -485,13 +505,15 @@ backend's `SAFE_FALLBACK`) in a muted box with "The numbers above are still your
 `/reports/weekly/regenerate` and a 429 reads "You can regenerate again tomorrow." (button
 disabled). "Written <date, time>" shows `generated_at`.
 
-**"vs your 4-week average"** (engine 0.2.4) — region rows, the region detail and the Overall
-load card add a neutral line from `change_vs_4_week_average_pct` through the shared nearest-5
-formatter (`formatDeltaVs4WeekAverage`: "about 20% above your 4-week average", "about the same
-as your 4-week average"); null leaves the line out, and a load-type filter never shows it. The
-"vs last week" delta is still computed client-side from the previous week's summary in T5a;
-switching it to the API's per-region `change_vs_previous_week_pct` (and dropping the second
-fetch) is T5b work.
+**"vs your average of the last 4 weeks"** (engine 0.2.4; one baseline wording everywhere,
+docs/PROGRESS.md Decisions 2026-10-10) — region rows, the region detail and the Overall load
+card add a neutral line from `change_vs_4_week_average_pct` through the shared nearest-5
+formatter (`formatDeltaVs4WeekAverage`: "about 20% above your average of the last 4 weeks",
+"about the same as your average of the last 4 weeks"); null leaves the line out, and a
+load-type filter never shows it. The "vs last week" delta is the API's per-region
+`change_vs_previous_week_pct`; "no estimate last week" appears when the previous week was
+logged (`hasPreviousWeek`: the week-level change or any region's change is set) but the region
+had none. The only previous-week request left is the "Last 28 days" / 4-weeks history.
 
 Phase 3 tests (same single seam): `src/test/phase3Fixtures.ts` (three saved phrases, ten
 check-ins in the 14 days before `FIXTURE_TODAY` = 2026-10-10 with the 28-day means computed by
@@ -512,8 +534,9 @@ markers, delete, axe), `src/components/soreness/GuidanceBox.test.tsx`,
 cases in `format.test.ts` / `regionValues.test.ts` / `RegionViews.test.tsx` /
 `OverallLoadCard.test.tsx`, `proxy.test.ts` (`/you`), and `copy.test.tsx`, whose banned-wording
 scan now also covers `components/soreness`, `components/you`, `lib/phase3` and the rendered
-check-in, log mode with the guidance, the profile and the narrative, with `lose weight` and
-`calorie` added to the pattern.
+check-in, log mode with the guidance, the profile and the narrative (ok and fallback, the latter
+with only the exact `SAFE_FALLBACK` string exempted), with `lose weight` and `calorie` added to
+the pattern. The Body picker's "Remember this" is covered in `BodyScreen.test.tsx`.
 
 ## UX rules
 Mobile-first (375px), tap targets ≥ 44px, no medical language, never color-only meaning,

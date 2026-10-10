@@ -14,7 +14,7 @@ vi.mock("@/lib/api/endpoints", async () => ({
 }));
 
 import { AthleteProvider } from "@/components/layout/AthleteProvider";
-import { PICKER_TITLE, describeActivity, filterActivities } from "./ActivityPicker";
+import { PICKER_TITLE, describeActivity, filterActivities, pickerRememberLabel } from "./ActivityPicker";
 import { ALL_MATCHED_MESSAGE, UnmappedList } from "./UnmappedList";
 
 const STRENGTH_ATHLETE: AuthResponse = {
@@ -83,7 +83,9 @@ describe("UnmappedList", () => {
 
     await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
     const dialog = screen.getByRole("dialog", { name: PICKER_TITLE });
-    expect(within(dialog).getByText(/red-ball footwork/)).toBeInTheDocument();
+    // Named in the question and in "Remember this", which is on by default.
+    expect(within(dialog).getAllByText(/red-ball footwork/)).toHaveLength(2);
+    expect(within(dialog).getByRole("checkbox", { name: pickerRememberLabel("red-ball footwork") })).toBeChecked();
 
     const list = await within(dialog).findByRole("list", { name: "Activities" });
     expect(within(list).getAllByRole("button")).toHaveLength(26);
@@ -95,10 +97,12 @@ describe("UnmappedList", () => {
     expect(within(list).getByRole("button", { name: /Tennis footwork drill/ })).toHaveTextContent("Tennis · Drill · by minutes");
 
     await user.click(within(list).getByRole("button", { name: /Tennis footwork drill/ }));
-    // The parent gets the knowledge-base item: its id to save, its display name to show.
+    // The parent gets the knowledge-base item (its id to save, its display name to show) and
+    // whether to remember the phrase.
     expect(onPick).toHaveBeenCalledWith(
       WEEKLY_LOAD_FIXTURE.unmapped[0],
       expect.objectContaining({ id: "tennis_footwork_drill", name: "Tennis footwork drill" }),
+      true,
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

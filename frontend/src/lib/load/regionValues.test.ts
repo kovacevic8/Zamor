@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
-import { biggestChanges, emptyRegion, pickHighlights, rankRegions, regionValueOf, weekStartOf, wholeBodyOf } from "./regionValues";
+import { WEEKLY_LOAD_FIXTURE, regionsVsFixturePreviousWeek } from "@/test/loadFixtures";
+import {
+  biggestChanges,
+  emptyRegion,
+  hasPreviousWeek,
+  pickHighlights,
+  rankRegions,
+  regionValueOf,
+  weekStartOf,
+  wholeBodyOf,
+} from "./regionValues";
 
-const PREVIOUS = WEEKLY_LOAD_FIXTURE.regions.map((region) => {
-  if (region.region_id === "quadriceps") return { ...region, total: 300 };
-  if (region.region_id === "hamstrings") return { ...region, total: 200 };
-  if (region.region_id === "calves") return { ...region, total: 0 };
-  return region;
-});
+/** The engine's deltas vs a week with quadriceps 300, hamstrings 200, calves 0, the rest unchanged. */
+const WITH_DELTAS = regionsVsFixturePreviousWeek();
 
 describe("rankRegions: 4-week baseline (engine 0.2.4)", () => {
   it("carries each region's change vs its 4-week average on the totals, null under a filter or without one", () => {
@@ -18,13 +23,6 @@ describe("rankRegions: 4-week baseline (engine 0.2.4)", () => {
     expect(ranked.find((row) => row.id === "chest")?.fourWeekPct).toBeNull();
     const filtered = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { loadType: "muscular" });
     expect(filtered.every((row) => row.fourWeekPct === null)).toBe(true);
-    // Older summaries without the field still rank.
-    const stripped = WEEKLY_LOAD_FIXTURE.regions.map((region) => {
-      const rest: typeof region & { change_vs_4_week_average_pct?: number | null } = { ...region };
-      delete rest.change_vs_4_week_average_pct;
-      return rest;
-    });
-    expect(rankRegions(stripped).every((row) => row.fourWeekPct === null)).toBe(true);
   });
 });
 
@@ -50,14 +48,31 @@ describe("rankRegions", () => {
     ]);
   });
 
-  it("adds deltas against the previous week, null without a baseline", () => {
-    const ranked = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { previous: PREVIOUS });
+  it("carries the engine's deltas against the previous week, null without a baseline", () => {
+    const ranked = rankRegions(WITH_DELTAS);
     const byId = new Map(ranked.map((row) => [row.id, row]));
     expect(byId.get("quadriceps")?.deltaPct).toBeCloseTo(37.33, 1);
     expect(byId.get("shoulder")?.deltaPct).toBe(0);
     expect(byId.get("hamstrings")?.deltaPct).toBe(-20);
     expect(byId.get("calves")).toMatchObject({ deltaPct: null, hadPrevious: true });
     expect(byId.get("chest")).toMatchObject({ deltaPct: null, hadPrevious: true });
+  });
+
+  it("has no deltas under a load-type filter (the engine's deltas are for the totals)", () => {
+    const filtered = rankRegions(WITH_DELTAS, { loadType: "muscular", hadPrevious: true });
+    expect(filtered.every((row) => row.deltaPct === null && !row.hadPrevious)).toBe(true);
+  });
+
+  it("takes hadPrevious from the screen, else from whether any region has a delta", () => {
+    expect(rankRegions(WEEKLY_LOAD_FIXTURE.regions, { hadPrevious: true })[0]?.hadPrevious).toBe(true);
+    expect(rankRegions(WITH_DELTAS, { hadPrevious: false })[0]?.hadPrevious).toBe(false);
+    expect(rankRegions(WITH_DELTAS)[0]?.hadPrevious).toBe(true);
+  });
+
+  it("hasPreviousWeek: the week-level change or any region's change means last week was logged", () => {
+    expect(hasPreviousWeek({ change_vs_previous_week_pct: null, regions: WEEKLY_LOAD_FIXTURE.regions })).toBe(false);
+    expect(hasPreviousWeek({ change_vs_previous_week_pct: 12, regions: WEEKLY_LOAD_FIXTURE.regions })).toBe(true);
+    expect(hasPreviousWeek({ change_vs_previous_week_pct: null, regions: WITH_DELTAS })).toBe(true);
   });
 
   it("filters by load type, with levels relative to the filtered maximum", () => {
@@ -120,7 +135,7 @@ describe("pickHighlights", () => {
 
 describe("biggestChanges", () => {
   it("returns up to three regions by absolute change, largest first", () => {
-    const rows = biggestChanges(rankRegions(WEEKLY_LOAD_FIXTURE.regions, { previous: PREVIOUS }));
+    const rows = biggestChanges(rankRegions(WITH_DELTAS));
     expect(rows.map((row) => row.id)).toEqual(["quadriceps", "hamstrings", "ankle_foot"]);
     expect(biggestChanges(rankRegions(WEEKLY_LOAD_FIXTURE.regions))).toEqual([]);
   });

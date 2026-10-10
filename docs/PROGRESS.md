@@ -9,7 +9,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
 | 2 — Load intelligence | ✅ complete; merged to main 2026-10-10 (with 2b) | phase-2 -> main | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
-| 3 — Memory & self-report | 🔨 in progress (go 2026-10-10) | phase-3 | plan below |
+| 3 — Memory & self-report | 🟡 built; review round 1 in progress | phase-3 | 1489 backend + 6 Postgres tests, 422 frontend unit, 31 Playwright; engine 0.2.4; prompt 1.1.0; narrative 1.0.0; migration 0006 |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
@@ -217,6 +217,10 @@ The orchestrator updates this file at the end of every task and phase.
   for text that would take the vocabulary or repeat path (the client dependency resolves first).
 - Phase 3: a week still in progress regenerates its narrative on the next view after every change
   (one model call per changed view).
+- Phase 3 verification (2026-10-10): under heavy machine load (load average ~20 from unrelated
+  processes) two vitest files and four Playwright specs timed out; all passed on re-run, and
+  `e2e/body-a11y.spec.ts` (failed once on a `toHaveURL` wait) passed 12/12 with `--repeat-each=3`.
+  Treat its URL wait as a flakiness risk under load.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
@@ -230,6 +234,11 @@ The orchestrator updates this file at the end of every task and phase.
   baselines exist.
 
 ## Open questions for the product owner
+- Phase 3 (T5b): with a load-type filter on Body, region rows show no "vs last week" delta (the
+  engine returns deltas for region totals only). Add per-load-type deltas to the engine?
+- Phase 3 (T5b): a region loaded last week but not this week is absent from `regions[]`, so its
+  drop is not shown (the client used to show -100%). Should the engine list such regions with
+  `total: 0` and their deltas?
 - Phase 3: allow a strength activity without a dose while a clarification targets it (schema
   change to `ParsedSession`/`ParsedActivity`, proposed by parser-engineer), so an exact saved
   phrase like "heavy squats" could skip the LLM? Decide after the prompt 1.1.0 live eval.

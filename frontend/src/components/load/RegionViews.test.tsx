@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
+import { WEEKLY_LOAD_FIXTURE, regionsVsFixturePreviousWeek } from "@/test/loadFixtures";
 import { rankRegions } from "@/lib/load/regionValues";
 import { runAxe } from "@/test/axe";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
@@ -15,35 +15,33 @@ import {
 import { NO_PREVIOUS_ESTIMATE, RegionList, describeRowDelta, describeRowFourWeek, sortedRegions } from "./RegionList";
 import { STALE_MESSAGE, StaleNotice } from "./StaleNotice";
 
-/** Last week: quadriceps 300 (so +37%), shoulder 300 (about the same), hamstrings 200 (−20%), no chest. */
-const PREVIOUS = WEEKLY_LOAD_FIXTURE.regions.map((region) => {
-  if (region.region_id === "quadriceps") return { ...region, total: 300 };
-  if (region.region_id === "hamstrings") return { ...region, total: 200 };
-  if (region.region_id === "calves") return { ...region, total: 0 };
-  return region;
-});
+/**
+ * This week's regions with the engine's "vs last week" deltas against a week with quadriceps 300
+ * (so +37%), shoulder unchanged (about the same), hamstrings 200 (−20%), calves 0 and no chest.
+ */
+const WITH_DELTAS = regionsVsFixturePreviousWeek();
 
-describe("RegionList: vs your 4-week average (engine 0.2.4)", () => {
+describe("RegionList: vs your average of the last 4 weeks (engine 0.2.4)", () => {
   it("adds the 4-week line under the vs-last-week delta and leaves it out without a baseline", () => {
-    render(<RegionList regions={WEEKLY_LOAD_FIXTURE.regions} previousRegions={PREVIOUS} selectedRegion={null} onSelect={vi.fn()} />);
+    render(<RegionList regions={WITH_DELTAS} selectedRegion={null} onSelect={vi.fn()} />);
     const list = screen.getByRole("list", { name: "Regions by estimated exposure" });
     const quads = within(list).getByRole("button", { name: /^Quadriceps/ });
     expect(quads).toHaveTextContent("+35% vs last week");
-    expect(within(quads).getByTestId("region-four-week")).toHaveTextContent("about 20% above your 4-week average");
+    expect(within(quads).getByTestId("region-four-week")).toHaveTextContent("about 20% above your average of the last 4 weeks");
     const hamstrings = within(list).getByRole("button", { name: /^Hamstrings/ });
-    expect(within(hamstrings).getByTestId("region-four-week")).toHaveTextContent("about 25% below your 4-week average");
+    expect(within(hamstrings).getByTestId("region-four-week")).toHaveTextContent("about 25% below your average of the last 4 weeks");
     expect(within(within(list).getByRole("button", { name: /^Ankle/ })).queryByTestId("region-four-week")).not.toBeInTheDocument();
     expect(within(within(list).getByRole("button", { name: /^Chest/ })).queryByTestId("region-four-week")).not.toBeInTheDocument();
     const ranked = rankRegions(WEEKLY_LOAD_FIXTURE.regions);
-    expect(describeRowFourWeek(ranked.find((row) => row.id === "hip_glutes")!)).toBe("about the same as your 4-week average");
+    expect(describeRowFourWeek(ranked.find((row) => row.id === "hip_glutes")!)).toBe("about the same as your average of the last 4 weeks");
   });
 
   it("shows the 4-week line on the region detail as a sentence", () => {
-    const ranked = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { previous: PREVIOUS });
+    const ranked = rankRegions(WITH_DELTAS);
     const row = ranked.find((candidate) => candidate.id === "quadriceps")!;
     render(<RegionDetail region={row.region} row={row} source="reported" weekStart="2026-10-05" onBack={vi.fn()} onExplain={vi.fn()} />);
     expect(screen.getByTestId("region-delta")).toHaveTextContent("+35% vs last week");
-    expect(screen.getByTestId("region-four-week")).toHaveTextContent("About 20% above your 4-week average");
+    expect(screen.getByTestId("region-four-week")).toHaveTextContent("About 20% above your average of the last 4 weeks");
   });
 });
 
@@ -90,11 +88,10 @@ describe("RegionList", () => {
     expect(screen.queryByText(/vs last week/)).not.toBeInTheDocument();
   });
 
-  it("shows neutral 'vs last week' deltas when the previous week is given", () => {
+  it("shows the engine's neutral 'vs last week' deltas", () => {
     render(
       <RegionList
-        regions={WEEKLY_LOAD_FIXTURE.regions}
-        previousRegions={PREVIOUS}
+        regions={WITH_DELTAS}
         selectedRegion={null}
         onSelect={vi.fn()}
       />,
@@ -122,7 +119,7 @@ describe("RegionList", () => {
   });
 
   it("describes a row's delta", () => {
-    const [quads] = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { previous: PREVIOUS });
+    const [quads] = rankRegions(WITH_DELTAS);
     expect(describeRowDelta(quads!)).toBe("+35% vs last week");
     const [noPrevious] = rankRegions(WEEKLY_LOAD_FIXTURE.regions);
     expect(describeRowDelta(noPrevious!)).toBeNull();
@@ -136,11 +133,11 @@ describe("RegionList", () => {
 });
 
 describe("RegionDetail", () => {
-  function renderDetail(regionId = "quadriceps", previous = PREVIOUS) {
+  function renderDetail(regionId = "quadriceps", regions = WITH_DELTAS) {
     const onExplain = vi.fn();
     const onBack = vi.fn();
     const region = WEEKLY_LOAD_FIXTURE.regions.find((r) => r.region_id === regionId)!;
-    const row = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { previous }).find((r) => r.id === regionId)!;
+    const row = rankRegions(regions).find((r) => r.id === regionId)!;
     const utils = render(
       <RegionDetail region={region} row={row} source="reported" weekStart="2026-10-05" onBack={onBack} onExplain={onExplain} />,
     );

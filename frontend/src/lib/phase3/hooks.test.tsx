@@ -8,13 +8,18 @@ import type { WellnessCheckin } from "./types";
 vi.mock("next/navigation", () => navigationMock);
 vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
-import { getWellness, putWellness } from "@/lib/api/endpoints";
+import { createVocabulary, getWellness, putWellness } from "@/lib/api/endpoints";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
 import {
   CHECKIN_SAVE_ERROR,
   REGENERATE_LIMIT_MESSAGE,
   lastDaysRange,
   rememberPhrases,
+  RESERVED_PHRASE_CODE,
+  PHRASE_SAVE_ERROR,
+  describePhrasesNotSaved,
+  useRememberPhrase,
+  type RememberOutcome,
   useRegenerateReport,
   useSaveCheckin,
   useSoreness,
@@ -38,11 +43,11 @@ describe("Phase 3 hooks", () => {
     expect(lastDaysRange("2026-10-10", 7)).toEqual({ start: "2026-10-04", end: "2026-10-10" });
   });
 
-  it("useVocabulary resolves the saved phrases newest first", async () => {
+  it("useVocabulary resolves the saved phrases sorted by phrase", async () => {
     const { result } = renderHook(() => useVocabulary());
     expect(result.current.loading).toBe(true);
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.data?.items.map((item) => item.phrase_normalized)).toEqual(["red ball footwork", "s2s", "nordics"]);
+    expect(result.current.data?.items.map((item) => item.phrase_normalized)).toEqual(["nordics", "red ball footwork", "s2s"]);
   });
 
   it("useWellness and useSoreness fetch nothing until the range is known", async () => {
@@ -116,15 +121,61 @@ describe("Phase 3 hooks", () => {
   });
 
   it("rememberPhrases runs every phrase and resolves to the ones that failed", async () => {
-    const remember = vi.fn(async (phrase: string) =>
-      phrase === "bad" ? null : { id: "v", phrase_normalized: phrase, canonical_id: "x", activity_name: "X", confirmed_at: "" },
+    const remember = vi.fn(
+      async (phrase: string): Promise<RememberOutcome> =>
+        phrase === "bad"
+          ? { ok: false, phrase, message: null }
+          : { ok: true, item: { id: "v", phrase_normalized: phrase, canonical_id: "x", activity_name: "X", confirmed_at: "" } },
     );
     const failed = await rememberPhrases(remember, [
       { phrase: "good", canonicalId: "x" },
       { phrase: "bad", canonicalId: "x" },
     ]);
-    expect(failed).toEqual(["bad"]);
+    expect(failed).toEqual([{ phrase: "bad", message: null }]);
     expect(remember).toHaveBeenCalledTimes(2);
     expect(await rememberPhrases(remember, [])).toEqual([]);
+  });
+
+  it("useRememberPhrase: a reserved_phrase 422 resolves with the API's message; other failures with null", async () => {
+    const reserved = "That phrase is used for repeating a session, so it can't be saved.";
+    vi.mocked(createVocabulary)
+      .mockRejectedValueOnce(new ApiError({ status: 422, code: RESERVED_PHRASE_CODE, message: reserved }))
+      .mockRejectedValueOnce(new ApiError({ status: 422, code: "unknown_activity", message: "Unknown activity." }));
+    const { result } = renderHook(() => useRememberPhrase());
+
+    let outcome: RememberOutcome | undefined;
+    await act(async () => {
+      outcome = await result.current.rememberPhrase("the usual", "tennis_serve_practice");
+    });
+    expect(outcome).toEqual({ ok: false, phrase: "the usual", message: reserved });
+    expect(result.current.error).toBe(reserved);
+
+    await act(async () => {
+      outcome = await result.current.rememberPhrase("x", "nope");
+    });
+    expect(outcome).toEqual({ ok: false, phrase: "x", message: null });
+    expect(result.current.error).toBe(PHRASE_SAVE_ERROR);
+
+    await act(async () => {
+      outcome = await result.current.rememberPhrase("Kick serves", "tennis_serve_practice");
+    });
+    expect(outcome).toMatchObject({ ok: true, item: { phrase_normalized: "kick serves" } });
+    expect(result.current.error).toBeNull();
+  });
+
+  it("describePhrasesNotSaved: the API message for a reserved phrase, the generic sentence for the rest", () => {
+    const generic = (phrases: readonly string[]) => `Generic: ${phrases.join(", ")}.`;
+    const reserved = "That phrase is used for repeating a session, so it can't be saved.";
+    expect(describePhrasesNotSaved([{ phrase: "the usual", message: reserved }], generic)).toBe(`“the usual”: ${reserved}`);
+    expect(
+      describePhrasesNotSaved(
+        [
+          { phrase: "a", message: null },
+          { phrase: "same as last time", message: reserved },
+        ],
+        generic,
+      ),
+    ).toBe(`Generic: a. “same as last time”: ${reserved}`);
+    expect(describePhrasesNotSaved([], generic)).toBe("");
   });
 });

@@ -77,10 +77,10 @@ export function formatFactor(value: number | null | undefined, locale?: string):
 
 /**
  * What a change is measured against, in the athlete's own words ("about 40% above your previous
- * week"). "4-week average" is the per-region wording of docs/DESIGN.md section 1.3 (engine 0.2.4
- * baselines); the week-level comparison list keeps "average of the last 4 weeks".
+ * week"). One 4-week wording everywhere, per region and for the week: "your average of the last
+ * 4 weeks" (docs/PROGRESS.md Decisions 2026-10-10, the Phase 2 safety-approved phrasing).
  */
-export type ChangeBaseline = "previous week" | "average of the last 4 weeks" | "4-week average";
+export type ChangeBaseline = "previous week" | "average of the last 4 weeks";
 
 /** Changes under this size read as "about the same". */
 export const SAME_THRESHOLD_PCT = 5;
@@ -158,15 +158,16 @@ export function formatDeltaVsLastWeek(pct: number | null | undefined, locale?: s
   return `${formatSignedPct(rounded, locale) ?? ""} ${VS_LAST_WEEK}`;
 }
 
-/** The per-region baseline of docs/DESIGN.md section 1.3 ("vs your 4-week average"). */
-export const VS_4_WEEK_AVERAGE = "4-week average";
+/** The 4-week baseline wording, per region and for the week (docs/DESIGN.md section 1.3). */
+export const VS_4_WEEK_AVERAGE = "average of the last 4 weeks";
 
 /**
- * A region's or the week's change against the athlete's own 4-week average, as the line under
- * the "vs last week" delta (docs/SAFETY_AND_LANGUAGE.md: relative to the athlete's own history):
- *   22  -> "about 20% above your 4-week average"
- *   -27 -> "about 25% below your 4-week average"
- *   3   -> "about the same as your 4-week average"
+ * A region's or the week's change against the athlete's own average of the last 4 weeks, as the
+ * line under the "vs last week" delta (docs/SAFETY_AND_LANGUAGE.md: relative to the athlete's own
+ * history):
+ *   22  -> "about 20% above your average of the last 4 weeks"
+ *   -27 -> "about 25% below your average of the last 4 weeks"
+ *   3   -> "about the same as your average of the last 4 weeks"
  *   null -> null (no baseline yet; the line is left out)
  */
 export function formatDeltaVs4WeekAverage(pct: number | null | undefined, locale?: string): string | null {

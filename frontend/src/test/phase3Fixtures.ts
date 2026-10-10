@@ -1,7 +1,6 @@
 /**
  * Fixture data for the Phase 3 endpoints (vocabulary, wellness, soreness, weekly narrative),
- * typed against the temporary contract in `@/lib/phase3/types` (replaced by the generated
- * schema in T5b). `fixtureEndpoints.ts` serves it in place of `@/lib/api/endpoints`, with the
+ * typed against the generated schema through `@/lib/phase3/types`. `fixtureEndpoints.ts` serves it in place of `@/lib/api/endpoints`, with the
  * same stateful behaviour as the real API: upserts and deletes show up in later GETs.
  *
  * Dates sit in and just before the Phase 2 fixture week (2026-10-05 .. 2026-10-11). Tests that
@@ -10,7 +9,7 @@
  *
  * The two safety-critical strings below are copies of backend constants
  * (`backend/app/services/soreness.py` GUIDANCE_MESSAGE, `backend/app/safety/language.py`
- * SAFE_FALLBACK): the UI never hardcodes them, it renders whatever the API sends; the fixture
+ * SAFE_FALLBACK, via `./wording`): the UI never hardcodes them, it renders whatever the API sends; the fixture
  * carries them so the screens can be tested without the backend.
  */
 import { BODY_REGION_NAMES, isBodyRegionId } from "@/lib/load/regions";
@@ -30,6 +29,7 @@ import type {
   WellnessUpsertRequest,
   VsUsual,
 } from "@/lib/phase3/types";
+import { SAFE_FALLBACK } from "./wording";
 import { FIXTURE_KB_VERSION, FIXTURE_SESSION_IDS, FIXTURE_STALE_WEEK_START, FIXTURE_EMPTY_WEEK_START } from "./loadFixtures";
 
 /** The Saturday of the fixture week; tests pin the clock here when "today" matters. */
@@ -42,16 +42,25 @@ export const FIXTURE_RANGE_START = addDays(FIXTURE_TODAY, -(FIXTURE_RANGE_DAYS -
 export const GUIDANCE_MESSAGE_FIXTURE =
   "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it.";
 
-/** Copy of `backend/app/safety/language.py` SAFE_FALLBACK (the fallback narrative's text). */
-export const SAFE_FALLBACK_FIXTURE =
-  "I can't phrase that answer safely. Here is the underlying data instead; for pain or injury questions, please talk to a qualified professional.";
+/** `backend/app/safety/language.py` SAFE_FALLBACK (the fallback narrative's text; drift-tested in `wording.test.ts`). */
+export const SAFE_FALLBACK_FIXTURE = SAFE_FALLBACK;
+
+/** `backend/app/schemas/reports.py` REPORT_LABEL, the `label` of every report response. */
+export const REPORT_LABEL_FIXTURE = "Written by AI from your logged sessions";
 
 // --- Vocabulary -----------------------------------------------------------------------------
 
-/** Three confirmed phrases, newest first; the first one is the fixture week's unmatched drill. */
+/** Three confirmed phrases, sorted by phrase as the API sorts them; "red ball footwork" is the fixture week's unmatched drill. */
 export const VOCABULARY_FIXTURE: VocabularyListResponse = {
   kb_version: FIXTURE_KB_VERSION,
   items: [
+    {
+      id: "b1a7e0c2-1d3f-4e5a-9b6c-7d8e9f0a1b03",
+      phrase_normalized: "nordics",
+      canonical_id: "nordic_curl",
+      activity_name: "Nordic hamstring curl",
+      confirmed_at: "2026-09-26T08:05:00Z",
+    },
     {
       id: "b1a7e0c2-1d3f-4e5a-9b6c-7d8e9f0a1b01",
       phrase_normalized: "red ball footwork",
@@ -66,15 +75,17 @@ export const VOCABULARY_FIXTURE: VocabularyListResponse = {
       activity_name: "Side-to-side groundstroke drill",
       confirmed_at: "2026-10-01T17:40:00Z",
     },
-    {
-      id: "b1a7e0c2-1d3f-4e5a-9b6c-7d8e9f0a1b03",
-      phrase_normalized: "nordics",
-      canonical_id: "nordic_curl",
-      activity_name: "Nordic hamstring curl",
-      confirmed_at: "2026-09-26T08:05:00Z",
-    },
   ],
 };
+
+/** The 422 `reserved_phrase` message of `POST /vocabulary` (docs/API.md "Vocabulary"). */
+export const RESERVED_PHRASE_MESSAGE_FIXTURE = "That phrase is used for repeating a session, so it can't be saved.";
+
+/**
+ * A few normalised repeat phrases the fixture refuses to save, like the backend does for
+ * anything `vocabulary.detect_repeat` recognises (the fixture does not reimplement the regex).
+ */
+export const RESERVED_PHRASES_FIXTURE: readonly string[] = ["same as last time", "the usual", "same as yesterday", "repeat my last session"];
 
 /** The backend's alias normalisation (`app.knowledge.models.normalize_alias`): lower case, letters and digits, single spaces. */
 export function normalizePhrase(text: string): string {
@@ -85,8 +96,9 @@ export function normalizePhrase(text: string): string {
     .replace(/\s+/g, " ");
 }
 
-export function vocabularyItemsNewestFirst(items: VocabularyItem[]): VocabularyItem[] {
-  return [...items].sort((a, b) => b.confirmed_at.localeCompare(a.confirmed_at) || a.id.localeCompare(b.id));
+/** `GET /vocabulary` order: by normalised phrase. */
+export function vocabularyItemsByPhrase(items: VocabularyItem[]): VocabularyItem[] {
+  return [...items].sort((a, b) => a.phrase_normalized.localeCompare(b.phrase_normalized));
 }
 
 // --- Wellness -------------------------------------------------------------------------------
@@ -131,7 +143,7 @@ export function checkinWithUsual(date: string, body: WellnessUpsertRequest, base
     fatigue: body.fatigue,
     stress: body.stress,
     soreness: body.soreness,
-    note: body.note,
+    note: body.note ?? null,
     vs_usual: {
       sleep_quality: describeVsUsualValue(body.sleep_quality, meanOf("sleep_quality")),
       fatigue: describeVsUsualValue(body.fatigue, meanOf("fatigue")),
@@ -292,28 +304,34 @@ export const WEEKLY_REPORT_FIXTURE: WeeklyReport = {
   prompt_version: FIXTURE_NARRATIVE_PROMPT_VERSION,
   generated_at: "2026-10-11T07:00:00Z",
   errors: [],
+  label: REPORT_LABEL_FIXTURE,
 };
 
-/** The safety checker rejected the model's text: the backend's SAFE_FALLBACK is all that is shown. */
+/**
+ * The safety checker rejected the model's text: one paragraph, the backend's SAFE_FALLBACK,
+ * citing every session of the week; `errors` are coarse `<location>: <kind>` entries.
+ */
 export const WEEKLY_REPORT_FALLBACK_FIXTURE: WeeklyReport = {
   week_start: FIXTURE_STALE_WEEK_START,
   status: "fallback",
-  paragraphs: [{ text: SAFE_FALLBACK_FIXTURE, session_ids: [] }],
+  paragraphs: [{ text: SAFE_FALLBACK_FIXTURE, session_ids: [FIXTURE_SESSION_IDS.monday] }],
   model: FIXTURE_NARRATIVE_MODEL,
   prompt_version: FIXTURE_NARRATIVE_PROMPT_VERSION,
   generated_at: "2026-09-28T07:00:00Z",
-  errors: ["safety: 1 violation"],
+  errors: ["paragraphs[0]: safety:diagnosis"],
+  label: REPORT_LABEL_FIXTURE,
 };
 
-/** Nothing could be generated (here: an empty week). */
+/** Nothing could be generated (here: an empty week): no paragraphs, `model` and `generated_at` null. */
 export const WEEKLY_REPORT_UNAVAILABLE_FIXTURE: WeeklyReport = {
   week_start: FIXTURE_EMPTY_WEEK_START,
   status: "unavailable",
   paragraphs: [],
-  model: "",
+  model: null,
   prompt_version: FIXTURE_NARRATIVE_PROMPT_VERSION,
   generated_at: null,
-  errors: ["no sessions in this week"],
+  errors: [],
+  label: REPORT_LABEL_FIXTURE,
 };
 
 /** The week starting here answers with the fallback report; the empty week with "unavailable". */

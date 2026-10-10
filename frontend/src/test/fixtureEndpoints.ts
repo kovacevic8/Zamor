@@ -48,6 +48,8 @@ import {
 import {
   FIXTURE_FALLBACK_REPORT_START,
   FIXTURE_UNAVAILABLE_REPORT_START,
+  RESERVED_PHRASES_FIXTURE,
+  RESERVED_PHRASE_MESSAGE_FIXTURE,
   REGENERATE_DAILY_LIMIT,
   VOCABULARY_FIXTURE,
   WEEKLY_REPORT_FALLBACK_FIXTURE,
@@ -61,7 +63,7 @@ import {
   normalizePhrase,
   seededSoreness,
   seededWellness,
-  vocabularyItemsNewestFirst,
+  vocabularyItemsByPhrase,
 } from "./phase3Fixtures";
 
 // --- Load (Phase 2) --------------------------------------------------------------------------
@@ -166,18 +168,24 @@ function notFound(what: string): ApiError {
   return new ApiError({ status: 404, code: "not_found", message: `${what} not found.` });
 }
 
-/** `GET /vocabulary`: newest first. */
+/** `GET /vocabulary`: sorted by normalised phrase. */
 export const listVocabulary = vi.fn((): Promise<VocabularyListResponse> =>
-  settle({ kb_version: VOCABULARY_FIXTURE.kb_version, items: vocabularyItemsNewestFirst(vocabulary) }),
+  settle({ kb_version: VOCABULARY_FIXTURE.kb_version, items: vocabularyItemsByPhrase(vocabulary) }),
 );
 
-/** `POST /vocabulary`: upserts by normalised phrase; the activity name comes from the KB fixture. */
+/**
+ * `POST /vocabulary`: upserts by normalised phrase; the activity name comes from the KB fixture.
+ * A repeat phrase is a 422 `reserved_phrase`, as in the API.
+ */
 export const createVocabulary = vi.fn((body: VocabularyCreateRequest): Promise<VocabularyItem> => {
   const phrase = normalizePhrase(body.phrase);
   if (phrase.length === 0) {
     return Promise.reject(
       new ApiError({ status: 422, code: "validation_error", message: "phrase needs at least one letter or number" }),
     );
+  }
+  if (RESERVED_PHRASES_FIXTURE.includes(phrase)) {
+    return Promise.reject(new ApiError({ status: 422, code: "reserved_phrase", message: RESERVED_PHRASE_MESSAGE_FIXTURE }));
   }
   const activity = KB_ACTIVITIES_FIXTURE.items.find((item) => item.id === body.canonical_id);
   if (!activity) {
@@ -292,7 +300,7 @@ export const regenerateWeeklyReport = vi.fn((start: string): Promise<WeeklyRepor
     return Promise.reject(
       new ApiError({
         status: 429,
-        code: "rate_limited",
+        code: "regenerate_limit",
         message: "You have regenerated this week's report 3 times today.",
         retryAfter: 3600,
       }),

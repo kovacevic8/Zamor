@@ -18,6 +18,7 @@ vi.mock("@/lib/api/endpoints", async () => ({
 }));
 
 import { PICKER_TITLE } from "@/components/load/ActivityPicker";
+import { ApiError } from "@/lib/api/client";
 import { createVocabulary, patchActivity } from "@/lib/api/endpoints";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
 import { NOT_RECOGNISED_YET } from "./KbChips";
@@ -95,5 +96,17 @@ describe("SessionDetailScreen: knowledge-base chips and Remember this", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Changes saved. 0 corrections recorded. The phrase “red-ball footwork” couldn't be saved for next time."),
     );
     expect(patch).toHaveBeenCalledTimes(2);
+  });
+
+  it("appends the API's message for a reserved phrase to the saved notice", async () => {
+    const user = userEvent.setup();
+    remember.mockRejectedValueOnce(new ApiError({ status: 422, code: "reserved_phrase", message: "That phrase is used for repeating a session, so it can\'t be saved." }));
+    const card = await renderDetail();
+    await pickFootwork(user, card);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/^Changes saved\. .* “red-ball footwork”: That phrase is used for repeating a session, so it can't be saved\.$/),
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("couldn't be saved for next time");
   });
 });

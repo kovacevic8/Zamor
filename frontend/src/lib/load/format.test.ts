@@ -71,10 +71,10 @@ describe("formatFactor", () => {
 });
 
 describe("formatDeltaVs4WeekAverage", () => {
-  it("describes a region against the athlete's own 4-week average, nearest 5%, null without a baseline", () => {
-    expect(formatDeltaVs4WeekAverage(22.4)).toBe("about 20% above your 4-week average");
-    expect(formatDeltaVs4WeekAverage(-27)).toBe("about 25% below your 4-week average");
-    expect(formatDeltaVs4WeekAverage(3.1)).toBe("about the same as your 4-week average");
+  it("describes a region against the athlete's own average of the last 4 weeks, nearest 5%, null without a baseline", () => {
+    expect(formatDeltaVs4WeekAverage(22.4)).toBe("about 20% above your average of the last 4 weeks");
+    expect(formatDeltaVs4WeekAverage(-27)).toBe("about 25% below your average of the last 4 weeks");
+    expect(formatDeltaVs4WeekAverage(3.1)).toBe("about the same as your average of the last 4 weeks");
     expect(formatDeltaVs4WeekAverage(null)).toBeNull();
     expect(formatDeltaVs4WeekAverage(undefined)).toBeNull();
   });

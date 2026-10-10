@@ -72,7 +72,7 @@ const fetchSoreness = (key: string) => {
 };
 const fetchReport = (start: string) => getWeeklyReport(start);
 
-/** `GET /vocabulary`: the athlete's saved phrases, newest first. */
+/** `GET /vocabulary`: the athlete's saved phrases, sorted by phrase. */
 export function useVocabulary(): AsyncState<VocabularyListResponse> {
   return useLoadRequest("vocabulary", fetchVocabulary, VOCABULARY_FETCH_ERROR);
 }
@@ -201,16 +201,53 @@ export function useDeleteSoreness(): {
   return { deleteSoreness: run, deleting: busy, error, clearError };
 }
 
-/** `POST /vocabulary` ("Remember this"). */
+/**
+ * The 422 code of `POST /vocabulary` for a repeat phrase ("the usual", "same as last time"):
+ * those words replay a session, so they can't be saved. Its API message is shown as written.
+ */
+export const RESERVED_PHRASE_CODE = "reserved_phrase";
+
+/** A "Remember this" phrase that was not saved; `message` is the API's wording for a reserved phrase, else null. */
+export type PhraseNotSaved = { phrase: string; message: string | null };
+
+export type RememberOutcome = { ok: true; item: VocabularyItem } | ({ ok: false } & PhraseNotSaved);
+
+/**
+ * `POST /vocabulary` ("Remember this"). Resolves to the saved item or to why it was not saved:
+ * a `reserved_phrase` 422 carries the API's message; anything else carries null (the screens
+ * then use their generic "couldn't be saved for next time" copy). A 401 redirects to /login.
+ */
 export function useRememberPhrase(): {
-  rememberPhrase: (phrase: string, canonicalId: string) => Promise<VocabularyItem | null>;
+  rememberPhrase: (phrase: string, canonicalId: string) => Promise<RememberOutcome>;
   saving: boolean;
   error: string | null;
   clearError: () => void;
 } {
-  const remember = useCallback((phrase: string, canonical_id: string) => createVocabulary({ phrase, canonical_id }), []);
-  const { run, busy, error, clearError } = useMutation(remember, PHRASE_SAVE_ERROR);
-  return { rememberPhrase: run, saving: busy, error, clearError };
+  const redirectIfUnauthorized = useUnauthorizedRedirect();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const rememberPhrase = useCallback(
+    async (phrase: string, canonicalId: string): Promise<RememberOutcome> => {
+      setSaving(true);
+      setError(null);
+      try {
+        const item = await createVocabulary({ phrase, canonical_id: canonicalId });
+        setSaving(false);
+        return { ok: true, item };
+      } catch (cause: unknown) {
+        setSaving(false);
+        if (redirectIfUnauthorized(cause)) return { ok: false, phrase, message: null };
+        const reserved = isApiError(cause) && cause.code === RESERVED_PHRASE_CODE ? cause.message : null;
+        setError(reserved ?? PHRASE_SAVE_ERROR);
+        return { ok: false, phrase, message: reserved };
+      }
+    },
+    [redirectIfUnauthorized],
+  );
+
+  const clearError = useCallback(() => setError(null), []);
+  return { rememberPhrase, saving, error, clearError };
 }
 
 /** `DELETE /vocabulary/{id}` */
@@ -243,12 +280,27 @@ export function useRegenerateReport(): {
 
 /**
  * Remembers several phrases after a session was saved ("Remember this" toggles). Runs them all
- * and resolves to the phrases that could not be saved; nothing here blocks the session.
+ * and resolves to the phrases that could not be saved, each with the API's message when it was
+ * a reserved phrase; nothing here blocks the session.
  */
 export async function rememberPhrases(
-  remember: (phrase: string, canonicalId: string) => Promise<VocabularyItem | null>,
+  remember: (phrase: string, canonicalId: string) => Promise<RememberOutcome>,
   items: ReadonlyArray<{ phrase: string; canonicalId: string }>,
-): Promise<string[]> {
+): Promise<PhraseNotSaved[]> {
   const results = await Promise.all(items.map((item) => remember(item.phrase, item.canonicalId)));
-  return items.filter((_, index) => results[index] === null).map((item) => item.phrase);
+  return results.flatMap((result) => (result.ok ? [] : [{ phrase: result.phrase, message: result.message }]));
+}
+
+/**
+ * The sentence for phrases that were not saved: the API's own message for a reserved phrase
+ * (`“the usual”: That phrase is used for repeating a session, so it can't be saved.`), and
+ * `generic(phrases)` for the rest. Empty for no failures.
+ */
+export function describePhrasesNotSaved(
+  failures: readonly PhraseNotSaved[],
+  generic: (phrases: readonly string[]) => string,
+): string {
+  const reserved = failures.flatMap((failure) => (failure.message ? [`“${failure.phrase}”: ${failure.message}`] : []));
+  const other = failures.filter((failure) => !failure.message).map((failure) => failure.phrase);
+  return [...(other.length > 0 ? [generic(other)] : []), ...reserved].join(" ");
 }

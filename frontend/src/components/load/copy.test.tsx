@@ -28,7 +28,8 @@ import { CheckinCard, SAVE_CHECKIN_LABEL } from "@/components/today/CheckinCard"
 import { YouScreen } from "@/components/you/YouScreen";
 import { SAVED_PHRASES_LABEL } from "@/components/you/VocabularyList";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
-import { FIXTURE_TODAY } from "@/test/phase3Fixtures";
+import { FIXTURE_FALLBACK_REPORT_START, FIXTURE_TODAY } from "@/test/phase3Fixtures";
+import { BANNED_WORDING, SAFE_FALLBACK, withoutSafeFallback } from "@/test/wording";
 import { PICKER_TITLE } from "./ActivityPicker";
 import { BodyScreen, SORENESS_RECENT_LABEL } from "./BodyScreen";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
@@ -36,8 +37,6 @@ import { NARRATIVE_HEADING } from "./NarrativeCard";
 import { BACK_TO_REGIONS_LABEL } from "./RegionDetail";
 import { TrendsScreen } from "./TrendsScreen";
 
-export const BANNED_WORDING =
-  /risk|injur|danger|diagnos|red[\s-]?zone|overtrain|tendinitis|tendinopathy|prevent(?!Default)|lose weight|calorie/i;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -107,6 +106,19 @@ describe("Phase 2 and 3 copy", () => {
     // Every load number is labelled as an estimate with its unit.
     expect(document.body.textContent).toContain("Estimated");
     expect(document.body.textContent).toMatch(/\d AU\b/);
+  });
+
+  it("renders the fallback narrative without banned wording once the exact SAFE_FALLBACK string is exempted", async () => {
+    const user = userEvent.setup();
+    setPathname("/trends");
+    setSearch(`start=${FIXTURE_FALLBACK_REPORT_START}`);
+    render(<TrendsScreen />);
+    await screen.findByText("Estimated weekly total");
+    await user.click(screen.getByRole("tab", { name: "Detailed" }));
+    const fallback = await within(screen.getByRole("region", { name: NARRATIVE_HEADING })).findByTestId("narrative-fallback");
+    // The API's text is rendered verbatim, and it is the only thing the exemption removes.
+    expect(fallback).toHaveTextContent(SAFE_FALLBACK);
+    expect(withoutSafeFallback(document.body.textContent ?? "")).not.toMatch(BANNED_WORDING);
   });
 
   it("renders the Body screen, a region detail, its explanation and the picker without banned wording", async () => {

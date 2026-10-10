@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { dayMonthShort, dayShort, mondayOf } from "@/lib/load/week";
 import { navigationMock, resetNavigation, router, setPathname, setSearch } from "@/test/navigation";
 import { runAxe } from "@/test/axe";
@@ -144,8 +144,8 @@ describe("TrendsScreen", () => {
     expect(indicator).toHaveTextContent("Confidence and source for this week:");
     expect(within(indicator).getByText("Medium confidence")).toBeInTheDocument();
     expect(within(indicator).getByText("Reported by you")).toBeInTheDocument();
-    // Only the shown week and the week before were requested.
-    expect(weekly).toHaveBeenCalledTimes(2);
+    // Only the shown week was requested (the deltas come from the engine).
+    expect(weekly).toHaveBeenCalledTimes(1);
   });
 
   it("4 weeks: columns are the four weeks ending with the shown one; a failed week shows as not available", async () => {
@@ -156,8 +156,19 @@ describe("TrendsScreen", () => {
 
     const period = screen.getByRole("tablist", { name: "Period" });
     expect(within(period).getByRole("tab", { name: "Week" })).toHaveAttribute("aria-selected", "true");
-    // The next request (the week two back, asked for first) fails; the other three weeks render.
-    weekly.mockRejectedValueOnce(new TypeError("offline"));
+    // The week three back fails once; the other three weeks render.
+    const fixture = weekly.getMockImplementation()!;
+    let failed = false;
+    weekly.mockImplementation((start: string) => {
+      if (start === "2026-09-21" && !failed) {
+        failed = true;
+        return Promise.reject(new TypeError("offline"));
+      }
+      return fixture(start);
+    });
+    onTestFinished(() => {
+      weekly.mockImplementation(fixture);
+    });
     await user.click(within(period).getByRole("tab", { name: "4 weeks" }));
 
     const table = await screen.findByRole("table", { name: "Estimated exposure by region over the four weeks ending with this one, in AU" });
@@ -176,6 +187,7 @@ describe("TrendsScreen", () => {
     const indicator = screen.getByTestId("heatmap-confidence");
     expect(within(indicator).getByText("Medium confidence")).toBeInTheDocument();
     expect(within(indicator).getByText("Reported by you")).toBeInTheDocument();
+    expect(weekly).toHaveBeenCalledWith("2026-09-28");
     expect(weekly).toHaveBeenCalledWith("2026-09-14");
     expect(weekly).toHaveBeenCalledWith("2026-09-21");
 

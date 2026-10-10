@@ -103,6 +103,12 @@ describe("CheckinCard", () => {
       soreness: 4,
       note: null,
       vs_usual: { sleep_quality: null, fatigue: null, stress: null, soreness: null },
+      baselines: [
+        { metric: "sleep_quality", mean_28d: null, days_logged: 0 },
+        { metric: "fatigue", mean_28d: null, days_logged: 0 },
+        { metric: "stress", mean_28d: null, days_logged: 0 },
+        { metric: "soreness", mean_28d: null, days_logged: 0 },
+      ],
     });
     render(<CheckinCard date={FIXTURE_TODAY} />);
     await screen.findByRole("radiogroup", { name: "Sleep quality" });

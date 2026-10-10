@@ -18,6 +18,7 @@ type NarrativeCardProps = {
 };
 
 export const NARRATIVE_HEADING = "Your week in words";
+/** Shown until the report arrives; then the API's `label` (the same text) is rendered. */
 export const NARRATIVE_LABEL = "Written by AI from your logged sessions";
 export const NARRATIVE_FALLBACK_NOTE = "The numbers above are still yours.";
 export const NARRATIVE_UNAVAILABLE = "Not available right now.";
@@ -109,7 +110,7 @@ export function NarrativeCard({ start, sessions }: NarrativeCardProps) {
         <h2 id="narrative-heading" className="text-lg font-bold">
           {NARRATIVE_HEADING}
         </h2>
-        <p className="text-xs font-semibold tracking-wide text-muted uppercase">{NARRATIVE_LABEL}</p>
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">{report?.label ?? NARRATIVE_LABEL}</p>
       </div>
 
       {loading && !report ? (

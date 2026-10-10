@@ -8,7 +8,11 @@
   `patchActivity(id, position, patch)`, `patchSession(id, patch)` (session-level corrections:
   `session_rpe`, `duration_min`, `surface`, `notes`; absent = untouched, explicit null = cleared),
   `deleteSession(id)`, and the Phase 2 load calls `getWeeklyLoad(start)`, `getSessionLoad(id)`,
-  `recomputeLoad(force?)`, `listKbActivities()`. Screens and the hooks in `src/lib/load/hooks.ts`
+  `recomputeLoad(force?)`, `listKbActivities()`, and the Phase 3 calls `listVocabulary`,
+  `createVocabulary`, `deleteVocabulary`, `putWellness(date, body)`, `getWellness(start, end)`,
+  `deleteWellness(date)`, `createSoreness`, `getSoreness(start, end)`, `deleteSoreness(id)`,
+  `getWeeklyReport(start)`, `regenerateWeeklyReport(start)` (429 `regenerate_limit`). Their
+  types are aliases in `src/lib/phase3/types.ts`. Screens and the hooks in `src/lib/load/hooks.ts`
   import these, never `apiFetch` directly; unit tests mock this module with
   `src/test/fixtureEndpoints.ts`. `POST /load/preview` is deliberately not wrapped (a
   stateless tool for tests; the UI shows stored estimates only).

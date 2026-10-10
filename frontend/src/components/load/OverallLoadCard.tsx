@@ -14,7 +14,7 @@ export const OVERALL_LOAD_HEADING = "Overall load";
 
 /**
  * The "Overall load" card (docs/DESIGN.md section 4): the lime pill with the change vs last
- * week, the change vs the athlete's 4-week average as a neutral line (section 1.3, when the
+ * week, the change vs the athlete's average of the last 4 weeks as a neutral line (section 1.3, when the
  * baseline exists), the weekly total as a `LoadStat` (Estimated, AU, confidence, source, "How
  * was this calculated?") and the completeness indicator.
  */

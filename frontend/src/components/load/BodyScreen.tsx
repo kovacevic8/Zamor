@@ -10,14 +10,21 @@ import { Button, ErrorMessage, PageTitle, Spinner, ViewToggle } from "@/componen
 import { isApiError } from "@/lib/api/client";
 import { patchActivity } from "@/lib/api/endpoints";
 import { explainRegion } from "@/lib/load/explain";
-import { usePreviousWeek, useRecompute, useRegionHistory, useWeeklyLoad } from "@/lib/load/hooks";
-import { emptyRegion, pickHighlights, rankRegions } from "@/lib/load/regionValues";
+import { useRecompute, useRegionHistory, useWeeklyLoad } from "@/lib/load/hooks";
+import { emptyRegion, hasPreviousWeek, pickHighlights, rankRegions } from "@/lib/load/regionValues";
 import { BODY_REGION_NAMES, WHOLE_BODY_ID, isBodyRegionId, regionName } from "@/lib/load/regions";
 import { useViewMode } from "@/lib/load/useViewMode";
 import { useWeekStart } from "@/lib/load/useWeekStart";
 import { regionHref, weekAsideLabel } from "@/lib/load/weekLabel";
 import type { KBActivityOut, RegionSummary, UnmappedActivityRef } from "@/lib/api/types";
-import { lastDaysRange, useDeleteSoreness, useLogSoreness, useSoreness } from "@/lib/phase3/hooks";
+import {
+  lastDaysRange,
+  useDeleteSoreness,
+  useLogSoreness,
+  useRememberPhrase,
+  useSoreness,
+  type RememberOutcome,
+} from "@/lib/phase3/hooks";
 import type { SorenessCreateRequest, SorenessEntry } from "@/lib/phase3/types";
 import { useHydrated } from "@/lib/useHydrated";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
@@ -34,6 +41,17 @@ import { WeekSelector } from "./WeekSelector";
 export { emptyRegion };
 
 export const PICK_SAVE_ERROR = "Couldn't save that match. Please try again.";
+
+/**
+ * The notice after a picker choice; says whether the phrase was remembered too (`remembered`:
+ * null when "Remember this" was off). A reserved phrase shows the API's own message.
+ */
+export function describePickNotice(nameRaw: string, activityName: string, remembered: RememberOutcome | null): string {
+  const base = `Matched "${nameRaw}" to ${activityName}. The estimates for that session are being refreshed.`;
+  if (remembered === null) return base;
+  if (remembered.ok) return `${base} Saved to your phrases, so next time it's matched straight away.`;
+  return `${base} ${remembered.message ?? "The phrase couldn't be saved for next time."}`;
+}
 export const BODY_TITLE = "Body load";
 export const ALL_REGIONS_HEADING = "All 16 regions";
 export const SORENESS_HEADING = "Soreness and pain";
@@ -62,14 +80,14 @@ export function BodyScreen() {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const week = useWeeklyLoad(start);
   const { data, loading, error, reload } = week;
-  const previous = usePreviousWeek(start);
   const [mode, setMode] = useViewMode("body");
   const [selectedRegion, setSelectedRegion] = useState<string | null>(regionParam);
   // The two older weeks are only requested while a region detail is open.
-  const history = useRegionHistory(selectedRegion && start ? start : null, { current: week, previous });
+  const history = useRegionHistory(selectedRegion && start ? start : null, { current: week });
   const [loadType, setLoadType] = useState<string | null>(null);
   const [explaining, setExplaining] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const { rememberPhrase } = useRememberPhrase();
   const [pickNotice, setPickNotice] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   const { recomputing, error: recomputeError, recompute } = useRecompute(reload);
@@ -95,9 +113,9 @@ export function BodyScreen() {
     setSelectedRegion(regionParam);
   }, [regionParam]);
 
-  const previousRegions = previous.data?.regions ?? null;
-  const ranked = data ? rankRegions(data.regions, { previous: previousRegions, start: data.start }) : [];
-  const rankedFiltered = data && loadType ? rankRegions(data.regions, { previous: previousRegions, loadType, start: data.start }) : ranked;
+  const hadPrevious = data ? hasPreviousWeek(data) : false;
+  const ranked = data ? rankRegions(data.regions, { hadPrevious, start: data.start }) : [];
+  const rankedFiltered = data && loadType ? rankRegions(data.regions, { hadPrevious, loadType, start: data.start }) : ranked;
 
   const regionById = (regionId: string | null): RegionSummary | null => {
     if (!data || !regionId) return null;
@@ -155,9 +173,10 @@ export function BodyScreen() {
   /**
    * "Help us understand this drill": saves the choice as a `canonical_id` correction through
    * `PATCH /sessions/{id}/activities/{position}`. The backend recomputes the estimate
-   * synchronously, so the week is simply re-fetched afterwards.
+   * synchronously, so the week is simply re-fetched afterwards. With "Remember this" on, the
+   * phrase is then saved as the athlete's vocabulary (`POST /vocabulary`).
    */
-  async function handlePick(item: UnmappedActivityRef, choice: KBActivityOut) {
+  async function handlePick(item: UnmappedActivityRef, choice: KBActivityOut, remember: boolean) {
     setSaving(true);
     setPickError(null);
     setPickNotice(null);
@@ -169,8 +188,10 @@ export function BodyScreen() {
       setSaving(false);
       return;
     }
+    // "Remember this": after the match is saved; a failure never undoes it.
+    const remembered = remember ? await rememberPhrase(item.name_raw.trim(), choice.id) : null;
     setSaving(false);
-    setPickNotice(`Matched "${item.name_raw}" to ${choice.name}. The estimates for that session are being refreshed.`);
+    setPickNotice(describePickNotice(item.name_raw, choice.name, remembered));
     reload();
   }
 
@@ -271,8 +292,8 @@ export function BodyScreen() {
                 {ALL_REGIONS_HEADING}
               </h2>
               <RegionList
+                hadPrevious={hadPrevious}
                 regions={data.regions}
-                previousRegions={previousRegions}
                 loadType={loadType}
                 selectedRegion={selectedRegion}
                 onSelect={openRegion}
@@ -286,7 +307,7 @@ export function BodyScreen() {
             </p>
           ) : null}
           {pickError ? <ErrorMessage>{pickError}</ErrorMessage> : null}
-          <UnmappedList items={data.unmapped} onPick={(item, choice) => void handlePick(item, choice)} busy={saving} />
+          <UnmappedList items={data.unmapped} onPick={(item, choice, remember) => void handlePick(item, choice, remember)} busy={saving} />
 
           <section aria-labelledby="soreness-heading" className="flex flex-col gap-2">
             <h2 id="soreness-heading" className="text-base font-semibold">

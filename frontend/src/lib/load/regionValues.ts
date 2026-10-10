@@ -4,9 +4,7 @@
  * change vs last week (section 1.3). Every screen that colours, ranks or compares regions goes
  * through here so the numbers agree everywhere.
  */
-import type { RegionSummary } from "@/lib/api/types";
-import { regionBaselines } from "@/lib/phase3/types";
-import { changePct } from "./format";
+import type { RegionSummary, WeeklySummary } from "@/lib/api/types";
 import { loadLevel, type LoadLevel } from "./levels";
 import { MAPPED_REGION_IDS, WHOLE_BODY_ID, regionName } from "./regions";
 import { addDays } from "./week";
@@ -20,21 +18,28 @@ export type RegionValue = {
   value: number;
   /** Relative to the largest of the 16 regions in the same period and filter. */
   level: LoadLevel;
-  /** Change vs last week in percent; null without a baseline (see `hadPrevious`). */
+  /**
+   * Change vs last week in percent (engine 0.2.4, `RegionSummary.change_vs_previous_week_pct`);
+   * null without a baseline (see `hadPrevious`). Only the unfiltered totals have one: under a
+   * load-type filter it is null.
+   */
   deltaPct: number | null;
-  /** False when the previous week was not available at all, so no row can show a delta. */
+  /** False when there was no previous week to compare with (or a filter is active), so no row can show a delta. */
   hadPrevious: boolean;
   /**
-   * Change vs the athlete's 4-week average in percent (engine 0.2.4,
-   * `RegionSummary.change_vs_4_week_average_pct`); null without a baseline or on older summaries.
-   * Only the unfiltered totals have one: under a load-type filter it is null.
+   * Change vs the athlete's average of the last 4 weeks in percent (engine 0.2.4,
+   * `RegionSummary.change_vs_4_week_average_pct`); null without a baseline. Null under a
+   * load-type filter.
    */
   fourWeekPct: number | null;
 };
 
 export type RankOptions = {
-  /** The previous week's regions, for the deltas; null when that week did not load. */
-  previous?: RegionSummary[] | null;
+  /**
+   * Whether the previous week had anything to compare with (`hasPreviousWeek`). Defaults to
+   * "some region has a `change_vs_previous_week_pct`".
+   */
+  hadPrevious?: boolean;
   /** A load-type id to filter by, or null for the totals. */
   loadType?: string | null;
   /**
@@ -62,8 +67,22 @@ export function emptyRegion(regionId: string, start?: string): RegionSummary {
     by_load_type: {},
     top_contributors: [],
     sessions: 0,
+    change_vs_previous_week_pct: null,
+    change_vs_4_week_average_pct: null,
     by_day: start ? Array.from({ length: 7 }, (_, index) => ({ date: addDays(start, index), total: 0 })) : [],
   };
+}
+
+/**
+ * True when the week before `week` was logged, so a region without a delta means "no estimate
+ * last week" rather than "nothing to compare with". The engine sets the week-level change, or
+ * any region's change, only when the previous week has a logged day.
+ */
+export function hasPreviousWeek(week: Pick<WeeklySummary, "change_vs_previous_week_pct" | "regions">): boolean {
+  return (
+    week.change_vs_previous_week_pct !== null ||
+    week.regions.some((region) => region.change_vs_previous_week_pct !== null)
+  );
 }
 
 /** The value a region contributes under the current filter. */
@@ -74,15 +93,17 @@ export function regionValueOf(region: RegionSummary | undefined, loadType: strin
 }
 
 /**
- * All 16 mapped regions, largest first (ties by id), with levels relative to the largest and
- * deltas against the previous week under the same filter. The whole-body stat is left out.
+ * All 16 mapped regions, largest first (ties by id), with levels relative to the largest and the
+ * engine's deltas against the previous week and the last 4 weeks (totals only; a load-type
+ * filter has no deltas). The whole-body stat is left out.
  */
 export function rankRegions(regions: RegionSummary[], options: RankOptions = {}): RegionValue[] {
   const loadType = options.loadType ?? null;
-  const previous = options.previous ?? null;
+  const hadPrevious =
+    loadType === null &&
+    (options.hadPrevious ?? regions.some((region) => region.change_vs_previous_week_pct !== null));
   const start = options.start ?? weekStartOf(regions);
   const byId = new Map(regions.map((region) => [region.region_id, region]));
-  const previousById = new Map((previous ?? []).map((region) => [region.region_id, region]));
 
   const rows = MAPPED_REGION_IDS.map((id) => {
     const region = byId.get(id) ?? emptyRegion(id, start);
@@ -97,9 +118,9 @@ export function rankRegions(regions: RegionSummary[], options: RankOptions = {})
       region: row.region,
       value: row.value,
       level: loadLevel(row.value, max),
-      deltaPct: previous ? changePct(row.value, regionValueOf(previousById.get(row.id), loadType)) : null,
-      hadPrevious: previous !== null,
-      fourWeekPct: loadType ? null : regionBaselines(row.region).change_vs_4_week_average_pct,
+      deltaPct: loadType ? null : row.region.change_vs_previous_week_pct,
+      hadPrevious,
+      fourWeekPct: loadType ? null : row.region.change_vs_4_week_average_pct,
     }))
     .sort((a, b) => b.value - a.value || a.id.localeCompare(b.id));
 }

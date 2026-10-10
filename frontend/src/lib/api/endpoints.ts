@@ -11,6 +11,7 @@ import type {
   KBActivitiesResponse,
   LoginRequest,
   ParseRequest,
+  ParseResponse,
   RecomputeResponse,
   SessionCreateRequest,
   SessionDetail,
@@ -21,7 +22,6 @@ import type {
   WeeklySummary,
 } from "./types";
 import type {
-  ParseResponseWithPath,
   SorenessCreateRequest,
   SorenessEntry,
   SorenessRangeResponse,
@@ -54,12 +54,11 @@ export function me(): Promise<AuthResponse> {
 }
 
 /**
- * Turns free text into a draft. Saves nothing except a parse run. From Phase 3 the response
- * says which `path` produced the draft (the model, a saved phrase, or a replay of the last
- * session); it is optional until the schema is regenerated in T5b.
+ * Turns free text into a draft. Saves nothing except a parse run. The response says which
+ * `path` produced the draft: the model, a saved phrase, or a replay of the last session.
  */
-export function parseSession(body: ParseRequest): Promise<ParseResponseWithPath> {
-  return apiFetch<ParseResponseWithPath>("/sessions/parse", { method: "POST", body });
+export function parseSession(body: ParseRequest): Promise<ParseResponse> {
+  return apiFetch<ParseResponse>("/sessions/parse", { method: "POST", body });
 }
 
 export function createSession(body: SessionCreateRequest): Promise<SessionDetail> {
@@ -131,8 +130,8 @@ export function listKbActivities(): Promise<KBActivitiesResponse> {
 }
 
 // --- Athlete memory and self-report (Phase 3) ---------------------------------------------------
-// Paths and shapes from docs/PROGRESS.md "Phase 3 — plan" > "Fixed interfaces"; the types are
-// the temporary ones in `@/lib/phase3/types` until `npm run gen:api` in T5b.
+// docs/API.md "Vocabulary", "Wellness", "Soreness and pain", "Weekly report (Phase 3)"; the
+// types are aliases into the generated schema (`@/lib/phase3/types`).
 
 /** The athlete's confirmed phrases, newest first. */
 export function listVocabulary(): Promise<VocabularyListResponse> {
@@ -184,7 +183,7 @@ export function getWeeklyReport(start: string): Promise<WeeklyReport> {
   return apiFetch<WeeklyReport>(`/reports/weekly?${query.toString()}`);
 }
 
-/** Writes the week's narrative again; 429 `rate_limited` once the daily limit is reached. */
+/** Writes the week's narrative again; 429 `regenerate_limit` once the daily limit (3 per UTC day) is reached. */
 export function regenerateWeeklyReport(start: string): Promise<WeeklyReport> {
   const query = new URLSearchParams({ start });
   return apiFetch<WeeklyReport>(`/reports/weekly/regenerate?${query.toString()}`, { method: "POST" });

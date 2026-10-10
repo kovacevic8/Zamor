@@ -5,7 +5,6 @@ import {
   exampleWeek,
   formatExampleAu,
   formatExampleDelta,
-  previousWeek,
 } from "@/lib/demo";
 import { ESTIMATED_LABEL } from "@/lib/load/format";
 import { rankRegions } from "@/lib/load/regionValues";
@@ -13,7 +12,7 @@ import { isBodyRegionId } from "@/lib/load/regions";
 import { VISUAL_COPY } from "./copy";
 import { PhoneFrame, ScreenHeader } from "./PhoneFrame";
 
-const RANKED = rankRegions(exampleWeek.regions, { previous: previousWeek.regions });
+const RANKED = rankRegions(exampleWeek.regions);
 const MAX = Math.max(1, ...RANKED.map((row) => row.value));
 
 /**

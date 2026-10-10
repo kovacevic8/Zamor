@@ -6,7 +6,7 @@ import { isApiError } from "@/lib/api/client";
 import type { ParsedSession, SessionCreateRequest } from "@/lib/api/types";
 import { INTENSITY_LABELS, humanize, labelFor } from "@/lib/labels";
 import { useKbActivities } from "@/lib/load/hooks";
-import { rememberPhrases, useRememberPhrase } from "@/lib/phase3/hooks";
+import { describePhrasesNotSaved, rememberPhrases, useRememberPhrase, type PhraseNotSaved } from "@/lib/phase3/hooks";
 import type { ParsePath } from "@/lib/phase3/types";
 import {
   activityToForm,
@@ -52,6 +52,15 @@ export function phrasesFailedMessage(phrases: readonly string[]): string {
   return phrases.length === 1
     ? `Session saved, but the phrase ${quoted} couldn't be saved for next time.`
     : `Session saved, but the phrases ${quoted} couldn't be saved for next time.`;
+}
+
+/**
+ * The whole notice for phrases that were not saved: the generic sentence for ordinary failures,
+ * and for a reserved phrase (`reserved_phrase`) the API's own message after "Session saved."
+ */
+export function phrasesNotSavedNotice(failures: readonly PhraseNotSaved[]): string {
+  const text = describePhrasesNotSaved(failures, phrasesFailedMessage);
+  return failures.some((failure) => !failure.message) ? text : `Session saved. ${text}`;
 }
 
 /**
@@ -155,7 +164,7 @@ export function SessionReview({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   /** Set when the session saved but some phrases did not: the screen stays with a notice. */
-  const [savedWithFailures, setSavedWithFailures] = useState<{ id: string; phrases: string[] } | null>(null);
+  const [savedWithFailures, setSavedWithFailures] = useState<{ id: string; phrases: PhraseNotSaved[] } | null>(null);
   const { rememberPhrase } = useRememberPhrase();
   const [focusRequest, setFocusRequest] = useState(0);
   const [focusField, setFocusField] = useState<{ id: string; more: boolean } | null>(null);
@@ -398,7 +407,7 @@ export function SessionReview({
       {savedWithFailures ? (
         <>
           <p role="status" className="rounded-card bg-primary-soft px-4 py-3 text-sm" data-testid="phrases-failed">
-            {phrasesFailedMessage(savedWithFailures.phrases)}
+            {phrasesNotSavedNotice(savedWithFailures.phrases)}
           </p>
           <Button fullWidth onClick={() => onSaved?.(savedWithFailures.id)}>
             {OPEN_SESSION_LABEL}
