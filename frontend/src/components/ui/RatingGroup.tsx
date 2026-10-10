@@ -91,8 +91,20 @@ export function RatingGroup({ label, hint, min, max, value, onChange, disabled =
   );
 }
 
+/**
+ * Moves focus into the rating or choice group rendered with `idPrefix` (its one tabbable
+ * option), e.g. to the first group still missing an answer when a form is submitted incomplete.
+ */
+export function focusChoiceGroup(idPrefix: string): void {
+  const group = document.querySelector(`[data-testid="${idPrefix}-group"]`);
+  const target = group?.querySelector<HTMLElement>('[tabindex="0"]') ?? group?.querySelector<HTMLElement>("button");
+  target?.focus();
+}
+
 type ChoiceGroupProps<T extends string> = {
   label: string;
+  /** A short line under the options, read with the group. */
+  hint?: string;
   options: ReadonlyArray<{ value: T; label: string }>;
   value: T | null;
   onChange: (value: T) => void;
@@ -102,8 +114,9 @@ type ChoiceGroupProps<T extends string> = {
 };
 
 /** The same radio-group pattern for a few words instead of numbers ("Soreness" / "Pain"). */
-export function ChoiceGroup<T extends string>({ label, options, value, onChange, disabled = false, idPrefix, className }: ChoiceGroupProps<T>) {
+export function ChoiceGroup<T extends string>({ label, hint, options, value, onChange, disabled = false, idPrefix, className }: ChoiceGroupProps<T>) {
   const labelId = useId();
+  const hintId = useId();
   const focusable = value ?? options[0]?.value;
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -123,7 +136,13 @@ export function ChoiceGroup<T extends string>({ label, options, value, onChange,
       <span id={labelId} className="text-sm font-medium">
         {label}
       </span>
-      <div role="radiogroup" aria-labelledby={labelId} className="flex flex-wrap gap-2" data-testid={`${idPrefix}-group`}>
+      <div
+        role="radiogroup"
+        aria-labelledby={labelId}
+        aria-describedby={hint ? hintId : undefined}
+        className="flex flex-wrap gap-2"
+        data-testid={`${idPrefix}-group`}
+      >
         {options.map((option, index) => {
           const selected = option.value === value;
           return (
@@ -150,6 +169,11 @@ export function ChoiceGroup<T extends string>({ label, options, value, onChange,
           );
         })}
       </div>
+      {hint ? (
+        <p id={hintId} className="text-xs text-muted">
+          {hint}
+        </p>
+      ) : null}
     </div>
   );
 }

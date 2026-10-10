@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { todayIso } from "@/components/auth/validation";
+import { GuidanceList, regionNamesOf, shownGuidanceRegions } from "@/components/soreness/GuidanceList";
 import { SorenessList } from "@/components/soreness/SorenessList";
 import { SorenessLogControl } from "@/components/soreness/SorenessLogControl";
 import { SorenessSheet } from "@/components/soreness/SorenessSheet";
@@ -56,8 +57,11 @@ export const BODY_TITLE = "Body load";
 export const ALL_REGIONS_HEADING = "All 16 regions";
 export const SORENESS_HEADING = "Soreness and pain";
 export const SORENESS_RECENT_LABEL = "Soreness and pain, last 14 days";
-/** The marker text on regions with active guidance (text, not colour only). */
-export const GUIDANCE_MARKER = "guidance available";
+/**
+ * The marker's accessible text on regions with active guidance (text, not colour only). Neutral
+ * on purpose: it points to the note in "Soreness and pain" below, with no alarm framing.
+ */
+export const GUIDANCE_MARKER = "see note below";
 
 const PANEL_ID = "body-panel";
 
@@ -101,10 +105,10 @@ export function BodyScreen() {
   const [logMode, setLogMode] = useState(false);
   const [logRegion, setLogRegion] = useState<string | null>(null);
   const [lastLogged, setLastLogged] = useState<SorenessEntry | null>(null);
+  const guidanceByRegion = sorenessState.data?.guidance_by_region ?? null;
+  const guidanceNames = regionNamesOf(sorenessState.data?.items ?? []);
   const markers: Record<string, string> = {};
-  for (const [regionId, guidance] of Object.entries(sorenessState.data?.guidance_by_region ?? {})) {
-    if (guidance.show) markers[regionId] = GUIDANCE_MARKER;
-  }
+  for (const regionId of shownGuidanceRegions(guidanceByRegion)) markers[regionId] = GUIDANCE_MARKER;
 
   // The URL is the source of truth for the open region (deep links, back button); the local
   // state only lets the detail open before the navigation lands.
@@ -215,6 +219,7 @@ export function BodyScreen() {
           onBack={closeRegion}
           onExplain={() => setExplaining(selected.region_id)}
         />
+        <GuidanceList guidanceByRegion={guidanceByRegion} names={guidanceNames} regionId={selected.region_id} />
         <p className="text-xs text-muted">
           Knowledge base version {data.kb_version} · Engine version {data.engine_version}
         </p>
@@ -329,6 +334,7 @@ export function BodyScreen() {
               </div>
             ) : null}
             {deleteError ? <ErrorMessage>{deleteError}</ErrorMessage> : null}
+            <GuidanceList guidanceByRegion={guidanceByRegion} names={guidanceNames} />
             {sorenessState.data ? (
               <SorenessList
                 items={sorenessState.data.items}

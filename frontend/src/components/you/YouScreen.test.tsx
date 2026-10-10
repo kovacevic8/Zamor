@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAxe } from "@/test/axe";
 import { navigationMock, resetNavigation, router, setPathname } from "@/test/navigation";
-import { VOCABULARY_FIXTURE } from "@/test/phase3Fixtures";
+import { GUIDANCE_MESSAGE_FIXTURE, VOCABULARY_FIXTURE } from "@/test/phase3Fixtures";
 
 vi.mock("next/navigation", () => navigationMock);
 vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
@@ -43,6 +43,9 @@ describe("YouScreen", () => {
     const { container } = await renderYou();
     expect(screen.getByRole("heading", { level: 1, name: YOU_TITLE })).toBeInTheDocument();
     expect(screen.getByText(PRIVACY_NOTE)).toBeInTheDocument();
+    expect(PRIVACY_NOTE).toBe(
+      "Your check-ins and soreness or pain entries are private to you and not shared with anyone. Your weekly check-in averages (never your notes) help write “Your week in words”.",
+    );
 
     const phrases = within(screen.getByRole("list", { name: SAVED_PHRASES_LABEL })).getAllByRole("listitem");
     expect(phrases).toHaveLength(3);
@@ -62,6 +65,16 @@ describe("YouScreen", () => {
     expect(screen.getByText(/Means over the 28 days before today, 10 days logged\./)).toBeInTheDocument();
 
     expect(within(screen.getByRole("list", { name: SORENESS_LIST_LABEL })).getAllByRole("listitem")).toHaveLength(7);
+    // The API's guidance per region, verbatim and persistent (not a live region).
+    const guidance = screen.getByTestId("soreness-guidance");
+    const boxes = within(guidance).getAllByTestId("guidance-box");
+    expect(boxes.map((box) => box.querySelector("p")?.textContent)).toEqual(["Knee (incl. patellar tendon)", "Shoulder"]);
+    for (const box of boxes) {
+      expect(within(box).getByTestId("guidance-message")).toHaveTextContent(GUIDANCE_MESSAGE_FIXTURE);
+      expect(box).not.toHaveAttribute("role");
+    }
+    expect(within(boxes[0]!).getByTestId("guidance-reasons")).toHaveTextContent("Shown because of pain on 3 or more consecutive days.");
+    expect(within(boxes[1]!).getByTestId("guidance-reasons")).toHaveTextContent("Shown because of severe pain.");
     // No weight, body-composition or alarm wording anywhere on the profile.
     expect(document.body.textContent).not.toMatch(/weight|calorie|body composition|risk|injur|danger|diagnos/i);
     expect(await runAxe(container)).toHaveNoViolations();

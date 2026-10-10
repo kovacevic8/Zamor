@@ -135,14 +135,15 @@ describe("BodyMap markers (Phase 3)", () => {
         regions={WEEKLY_LOAD_FIXTURE.regions}
         selectedRegion={null}
         onSelect={vi.fn()}
-        markers={{ shoulder: "guidance available" }}
+        markers={{ shoulder: "see note below" }}
       />,
     );
     const marker = screen.getByTestId("region-marker-shoulder");
     expect(marker).toHaveAttribute("role", "img");
-    expect(marker).toHaveAttribute("aria-label", "guidance available");
-    expect(marker.textContent).toBe("!");
-    expect(screen.getByRole("button", { name: "Shoulder: 300 AU estimated, high, medium confidence, guidance available" })).toBeInTheDocument();
+    expect(marker).toHaveAttribute("aria-label", "see note below");
+    // A neutral "i", never an exclamation mark (no alarm framing).
+    expect(marker.textContent).toBe("i");
+    expect(screen.getByRole("button", { name: "Shoulder: 300 AU estimated, high, medium confidence, see note below" })).toBeInTheDocument();
     expect(screen.queryByTestId("region-marker-quadriceps")).not.toBeInTheDocument();
   });
 });

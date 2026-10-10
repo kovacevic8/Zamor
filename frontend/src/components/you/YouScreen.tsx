@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { todayIso } from "@/components/auth/validation";
 import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
+import { GuidanceList, regionNamesOf } from "@/components/soreness/GuidanceList";
 import { SorenessList } from "@/components/soreness/SorenessList";
 import { Button, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
 import { logout } from "@/lib/api/endpoints";
@@ -17,7 +18,8 @@ import { WELLNESS_HEADING, WellnessTable } from "./WellnessTable";
 export const YOU_TITLE = "You";
 export const SORENESS_HEADING = "Soreness and pain";
 export const SORENESS_LIST_LABEL = "Soreness and pain, last 14 days";
-export const PRIVACY_NOTE = "Your check-ins and soreness or pain entries are private. Nobody else can see them.";
+export const PRIVACY_NOTE =
+  "Your check-ins and soreness or pain entries are private to you and not shared with anyone. Your weekly check-in averages (never your notes) help write “Your week in words”.";
 export const CHECKIN_DELETE_ERROR = "Couldn't delete that check-in. Please try again.";
 
 function SectionError({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -132,6 +134,7 @@ export function YouScreen() {
         ) : null}
         {soreness.error ? <SectionError message={soreness.error} onRetry={soreness.reload} /> : null}
         {sorenessDeleteError ? <ErrorMessage>{sorenessDeleteError}</ErrorMessage> : null}
+        {soreness.data ? <GuidanceList guidanceByRegion={soreness.data.guidance_by_region} names={regionNamesOf(soreness.data.items)} /> : null}
         {soreness.data ? (
           <SorenessList
             items={soreness.data.items}

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
-import { withoutSafeFallback } from "../src/test/wording";
+import { BANNED_WORDING, withoutSafeFallback } from "../src/test/wording";
 
 /** Unique per run so tests never collide on the "email already exists" rule. */
 export function uniqueEmail(prefix = "e2e"): string {
@@ -68,6 +68,7 @@ export async function expectSafeCopy(page: Page): Promise<void> {
   expect(text).not.toMatch(/load/i);
   expect(text).not.toMatch(/risk/i);
   expect(text).not.toMatch(/injur/i);
+  expect(text).not.toMatch(BANNED_WORDING);
 }
 
 /** The three checks every screen must pass. */
@@ -79,14 +80,15 @@ export async function checkScreen(page: Page): Promise<void> {
 /**
  * Load screens (Today, Decode session, Trends, Body, session detail) show estimates ("AU",
  * "load") by design, so they get the wording rules of docs/SAFETY_AND_LANGUAGE.md instead of
- * the no-load rule: never risk, injury, danger, diagnosis or alarm framing. The one exemption is
+ * the no-load rule: the same `BANNED_WORDING` as the unit copy scan (`src/test/wording.ts`:
+ * risk, injury, danger, diagnosis, alarm framing, weight-loss and calorie wording). The one exemption is
  * the backend's exact SAFE_FALLBACK string (its safety-approved "pain or injury questions"
  * pointer to a professional; docs/PROGRESS.md Decisions 2026-10-10): it is removed verbatim
  * before matching, and any other occurrence of the words still fails.
  */
 export async function expectNoAlarmWording(page: Page): Promise<void> {
   const text = withoutSafeFallback(await page.locator("body").innerText());
-  expect(text).not.toMatch(/risk|injur|danger|diagnos|red[\s-]?zone/i);
+  expect(text).not.toMatch(BANNED_WORDING);
 }
 
 /** The athlete's timezone for signups whose dates must match the browser's "today" (the runner's own zone). */

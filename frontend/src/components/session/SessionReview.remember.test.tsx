@@ -148,6 +148,19 @@ describe("SessionReview: Remember this", () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it("saves no phrase when the save resolves void (a 401 that redirected to /login)", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn<(request: SessionCreateRequest) => Promise<{ id: string } | void>>().mockResolvedValue(undefined);
+    const { onSaved } = renderReview({ onSave });
+    await pickFootwork(user);
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: ADD_TO_BODY_LOAD })).toBeEnabled());
+    expect(remember).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("phrases-failed")).not.toBeInTheDocument();
+  });
+
   it("says how the draft was produced", () => {
     const { rerender } = render(
       <SessionReview draft={draft} text="s2s" parseRunId="run-1" path="vocabulary" onSave={vi.fn()} onClarify={vi.fn()} onBack={vi.fn()} />,

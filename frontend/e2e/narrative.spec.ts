@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { SAFE_FALLBACK } from "../src/test/wording";
 import { RUNNER_TIMEZONE, checkLoadScreen, expectNoAlarmWording, expectNoSeriousAxeViolations, signUpViaApi } from "./helpers";
 
-const LABEL = "Written by AI from your logged sessions";
+const LABEL = "Written by AI from your logged sessions and check-ins";
 
 type ReportOut = {
   week_start: string;

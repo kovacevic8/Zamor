@@ -21,8 +21,8 @@ type BodyMapProps = {
   /** The whole-body stat under the map; on by default. */
   showWholeBody?: boolean;
   /**
-   * Regions to mark with a small "!" (Phase 3: active soreness/pain guidance). The value is the
-   * marker's accessible text ("guidance available"); it is also appended to the region's name.
+   * Regions to mark with a small neutral "i" (Phase 3: active soreness/pain guidance). The value
+   * is the marker's accessible text ("see note below"); it is also appended to the region's name.
    */
   markers?: Readonly<Record<string, string>>;
 };
@@ -352,7 +352,7 @@ export function BodyMap({
                             className="body-region-marker"
                             aria-hidden="true"
                           >
-                            !
+                            i
                           </text>
                         </g>
                       ) : null}

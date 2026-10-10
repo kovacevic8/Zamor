@@ -129,6 +129,7 @@ type SessionReviewProps = {
   /**
    * Performs `POST /sessions` and resolves to the saved session (its id); throw an `ApiError`
    * to show its message. The "Remember this" phrases are saved afterwards, then `onSaved` runs.
+   * Resolving to void means nothing was saved (a 401 redirect): no phrases are saved either.
    */
   onSave: (request: SessionCreateRequest) => Promise<{ id: string } | void>;
   /** Called with the saved session's id once everything is done (usually navigates to it). */
@@ -253,17 +254,22 @@ export function SessionReview({
       setSaving(false);
       return;
     }
+    // A void result means nothing was saved (e.g. a 401 that redirected to /login): no phrases.
+    if (!saved) {
+      setSaving(false);
+      return;
+    }
     // "Remember this": after the session is saved, never before; failures do not block it.
     const toRemember = activities
       .filter((activity) => activity.remember && isRemappable(activity))
       .map((activity) => ({ phrase: activity.form.name_raw.trim(), canonicalId: activity.form.canonical_id ?? "" }));
     const failed = toRemember.length > 0 ? await rememberPhrases(rememberPhrase, toRemember) : [];
-    if (saved && failed.length > 0) {
+    if (failed.length > 0) {
       setSavedWithFailures({ id: saved.id, phrases: failed });
       setSaving(false);
       return;
     }
-    if (saved && onSaved) {
+    if (onSaved) {
       onSaved(saved.id);
       return;
     }

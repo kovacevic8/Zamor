@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Sheet } from "@/components/load/Sheet";
-import { Button, ChoiceGroup, ErrorMessage, Input, RatingGroup, TextArea } from "@/components/ui";
+import { Button, ChoiceGroup, ErrorMessage, Input, RatingGroup, TextArea, focusChoiceGroup } from "@/components/ui";
 import {
   NOTE_MAX_CHARS,
   SEVERITY_HINT,
@@ -29,6 +29,8 @@ export const LOG_IT_LABEL = "Log it";
 export const SORENESS_KIND_LABEL = "What is it?";
 export const SEVERITY_LABEL = "How much?";
 export const SORENESS_INCOMPLETE_MESSAGE = "Choose soreness or pain and a number to log it.";
+/** The static line under "What is it?" (safety review): when to pick Pain. */
+export const SORENESS_KIND_HINT = "Choose Pain for anything sharp, unusual, or that isn't easing.";
 
 const KIND_OPTIONS: ReadonlyArray<{ value: SorenessKind; label: string }> = [
   { value: "soreness", label: SORENESS_KIND_LABELS.soreness },
@@ -51,6 +53,7 @@ export function SorenessSheet({ regionId, regionName, defaultDate, maxDate, savi
     event.preventDefault();
     if (kind === null || severity === null) {
       setIncomplete(true);
+      focusChoiceGroup(kind === null ? "soreness-kind" : "soreness-severity");
       return;
     }
     setIncomplete(false);
@@ -64,7 +67,7 @@ export function SorenessSheet({ regionId, regionName, defaultDate, maxDate, savi
         <p className="text-sm text-muted">
           For your <span className="font-semibold text-foreground">{regionName.toLowerCase()}</span>. Only you can see this.
         </p>
-        <ChoiceGroup idPrefix="soreness-kind" label={SORENESS_KIND_LABEL} options={KIND_OPTIONS} value={kind} disabled={saving} onChange={setKind} />
+        <ChoiceGroup idPrefix="soreness-kind" label={SORENESS_KIND_LABEL} hint={SORENESS_KIND_HINT} options={KIND_OPTIONS} value={kind} disabled={saving} onChange={setKind} />
         <RatingGroup
           idPrefix="soreness-severity"
           label={SEVERITY_LABEL}
@@ -97,7 +100,11 @@ export function SorenessSheet({ regionId, regionName, defaultDate, maxDate, savi
           onChange={(event) => setNote(event.target.value)}
           className="min-h-16"
         />
-        {incomplete ? <p className="text-sm text-muted">{SORENESS_INCOMPLETE_MESSAGE}</p> : null}
+        {incomplete ? (
+          <p role="alert" className="text-sm text-muted">
+            {SORENESS_INCOMPLETE_MESSAGE}
+          </p>
+        ) : null}
         {error ? <ErrorMessage>{error}</ErrorMessage> : null}
         <Button type="submit" fullWidth loading={saving}>
           {LOG_IT_LABEL}

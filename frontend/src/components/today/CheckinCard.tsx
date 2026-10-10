@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, ErrorMessage, RatingGroup, Spinner, TextArea } from "@/components/ui";
+import { Button, Card, ErrorMessage, RatingGroup, Spinner, TextArea, focusChoiceGroup } from "@/components/ui";
 import {
   NOTE_MAX_CHARS,
   NO_BASELINE_YET,
@@ -84,6 +84,8 @@ export function CheckinCard({ date }: CheckinCardProps) {
     const body = completeForm(form);
     if (!body) {
       setIncomplete(true);
+      const missing = WELLNESS_METRICS.find((metric) => form[metric.key] === null);
+      if (missing) focusChoiceGroup(`checkin-${missing.key}`);
       return;
     }
     setIncomplete(false);
@@ -179,7 +181,11 @@ export function CheckinCard({ date }: CheckinCardProps) {
             onChange={(event) => setForm((current) => ({ ...current, note: event.target.value }))}
             className="min-h-16"
           />
-          {incomplete ? <p className="text-sm text-muted">{CHECKIN_INCOMPLETE_MESSAGE}</p> : null}
+          {incomplete ? (
+            <p role="alert" className="text-sm text-muted">
+              {CHECKIN_INCOMPLETE_MESSAGE}
+            </p>
+          ) : null}
           {saveError ? <ErrorMessage>{saveError}</ErrorMessage> : null}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" loading={saving} className="flex-1">

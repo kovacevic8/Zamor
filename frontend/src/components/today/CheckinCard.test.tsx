@@ -58,7 +58,13 @@ describe("CheckinCard", () => {
 
     // Nothing is sent until all four are rated.
     await user.click(screen.getByRole("button", { name: SAVE_CHECKIN_LABEL }));
-    expect(screen.getByText(CHECKIN_INCOMPLETE_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(CHECKIN_INCOMPLETE_MESSAGE);
+    expect(within(group("Sleep quality")).getByRole("radio", { name: "1" })).toHaveFocus();
+    expect(wellnessPut).not.toHaveBeenCalled();
+    // Focus goes to the first group still missing a rating.
+    await rate(user, { "Sleep quality": 5, Fatigue: 3 });
+    await user.click(screen.getByRole("button", { name: SAVE_CHECKIN_LABEL }));
+    expect(within(group("Stress")).getByRole("radio", { name: "1" })).toHaveFocus();
     expect(wellnessPut).not.toHaveBeenCalled();
 
     await rate(user, { "Sleep quality": 5, Fatigue: 3, Stress: 2, Soreness: 4 });

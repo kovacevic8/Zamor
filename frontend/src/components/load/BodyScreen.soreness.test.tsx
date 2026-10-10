@@ -1,7 +1,8 @@
 /**
  * Body screen, log mode (AC3.4 UI): "Log soreness or pain" turns a tap on the map into the
- * sheet; the API's guidance is rendered verbatim in a status box; regions with active guidance
- * carry a text marker; recent entries list with delete.
+ * sheet; the API's guidance is rendered verbatim in a status box after the save and stays in
+ * "Soreness and pain" (and the region detail) for every region where the API says to show it;
+ * regions with active guidance carry a neutral text marker; recent entries list with delete.
  */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -16,7 +17,7 @@ vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 import { createSoreness, deleteSoreness } from "@/lib/api/endpoints";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
 import { CANCEL_LOG_MODE_LABEL, LOG_MODE_HINT, LOG_SORENESS_LABEL } from "@/components/soreness/SorenessLogControl";
-import { LOG_IT_LABEL, SORENESS_INCOMPLETE_MESSAGE, SORENESS_SHEET_TITLE } from "@/components/soreness/SorenessSheet";
+import { LOG_IT_LABEL, SORENESS_INCOMPLETE_MESSAGE, SORENESS_KIND_HINT, SORENESS_SHEET_TITLE } from "@/components/soreness/SorenessSheet";
 import { BodyScreen, GUIDANCE_MARKER, SORENESS_RECENT_LABEL } from "./BodyScreen";
 
 const create = vi.mocked(createSoreness);
@@ -62,7 +63,9 @@ describe("BodyScreen soreness and pain log", () => {
     expect(screen.getByTestId("region-marker-shoulder")).toHaveAttribute("aria-label", GUIDANCE_MARKER);
     expect(screen.getByTestId("region-marker-knee")).toBeInTheDocument();
     expect(screen.queryByTestId("region-marker-quadriceps")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Shoulder:.*guidance available$/ })).toBeInTheDocument();
+    expect(GUIDANCE_MARKER).toBe("see note below");
+    expect(screen.getByTestId("region-marker-shoulder")).toHaveTextContent("i");
+    expect(screen.getByRole("button", { name: /^Shoulder:.*see note below$/ })).toBeInTheDocument();
 
     const list = screen.getByRole("list", { name: SORENESS_RECENT_LABEL });
     const rows = within(list).getAllByRole("listitem");
@@ -95,7 +98,7 @@ describe("BodyScreen soreness and pain log", () => {
     await user.click(within(dialog).getByRole("button", { name: LOG_IT_LABEL }));
 
     expect(create).toHaveBeenCalledWith({ date: "2026-10-10", region_id: "quadriceps", severity: 8, kind: "pain", note: null });
-    const box = await screen.findByTestId("guidance-box");
+    const box = await within(screen.getByTestId("soreness-log-control")).findByTestId("guidance-box");
     expect(box).toHaveAttribute("role", "status");
     expect(within(box).getByTestId("guidance-message")).toHaveTextContent(GUIDANCE_MESSAGE_FIXTURE);
     expect(within(box).getByTestId("guidance-reasons")).toHaveTextContent("Shown because of severe pain.");
@@ -106,6 +109,9 @@ describe("BodyScreen soreness and pain log", () => {
     expect(screen.getByRole("button", { name: LOG_SORENESS_LABEL })).toBeInTheDocument();
     await vi.waitFor(() => expect(within(screen.getByRole("list", { name: SORENESS_RECENT_LABEL })).getAllByRole("listitem")).toHaveLength(8));
     await vi.waitFor(() => expect(screen.getByTestId("region-marker-quadriceps")).toBeInTheDocument());
+    // ...and "Soreness and pain" keeps the guidance for the region once the notice is gone.
+    const section = screen.getByRole("region", { name: "Soreness and pain" });
+    await vi.waitFor(() => expect(within(within(section).getByTestId("soreness-guidance")).getByText("Quadriceps")).toBeInTheDocument());
     expect(await runAxe(container)).toHaveNoViolations();
   });
 
@@ -116,7 +122,7 @@ describe("BodyScreen soreness and pain log", () => {
     await user.click(within(dialog).getByRole("radio", { name: "Pain" }));
     await user.click(within(within(dialog).getByRole("radiogroup", { name: "How much?" })).getByRole("radio", { name: "2" }));
     await user.click(within(dialog).getByRole("button", { name: LOG_IT_LABEL }));
-    const box = await screen.findByTestId("guidance-box");
+    const box = await within(screen.getByTestId("soreness-log-control")).findByTestId("guidance-box");
     expect(within(box).getByTestId("guidance-message")).toHaveTextContent(GUIDANCE_MESSAGE_FIXTURE);
     expect(within(box).getByTestId("guidance-reasons")).toHaveTextContent("Shown because of pain on 3 or more consecutive days.");
 
@@ -127,7 +133,70 @@ describe("BodyScreen soreness and pain log", () => {
     await user.click(within(dialog).getByRole("button", { name: LOG_IT_LABEL }));
     expect(create).toHaveBeenLastCalledWith({ date: "2026-10-10", region_id: "calves", severity: 9, kind: "soreness", note: "After hills" });
     await screen.findByText("Logged soreness 9 of 10 for Calves.");
-    expect(screen.queryByTestId("guidance-box")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("soreness-log-control")).queryByTestId("guidance-box")).not.toBeInTheDocument();
+    // The section shows no guidance for calves (soreness never triggers it).
+    const section = screen.getByRole("region", { name: "Soreness and pain" });
+    expect(within(section).queryByText("Calves")).toBeNull();
+  });
+
+  it("keeps the API's guidance reachable in Soreness and pain for each region where it shows, without a save", async () => {
+    const { container } = await renderBody();
+    expect(within(screen.getByTestId("soreness-log-control")).queryByTestId("guidance-box")).not.toBeInTheDocument();
+    const section = screen.getByRole("region", { name: "Soreness and pain" });
+    const boxes = within(within(section).getByTestId("soreness-guidance")).getAllByTestId("guidance-box");
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]).toHaveTextContent("Knee (incl. patellar tendon)");
+    expect(within(boxes[0]!).getByTestId("guidance-reasons")).toHaveTextContent("Shown because of pain on 3 or more consecutive days.");
+    expect(boxes[1]).toHaveTextContent("Shoulder");
+    expect(within(boxes[1]!).getByTestId("guidance-reasons")).toHaveTextContent("Shown because of severe pain.");
+    for (const box of boxes) {
+      expect(within(box).getByTestId("guidance-message")).toHaveTextContent(GUIDANCE_MESSAGE_FIXTURE);
+      // Persistent content, not a live region: no second announcement after a save.
+      expect(box).not.toHaveAttribute("role");
+    }
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("shows the region's guidance in its detail, and none for a region without it", async () => {
+    setSearch("start=2026-10-05&region=shoulder");
+    const { rerender } = render(
+      <main>
+        <BodyScreen />
+      </main>,
+    );
+    await screen.findByRole("button", { name: "Back to all regions" });
+    const guidance = await screen.findByTestId("soreness-guidance");
+    expect(within(guidance).getAllByTestId("guidance-box")).toHaveLength(1);
+    expect(guidance).toHaveTextContent("Shoulder");
+    expect(within(guidance).getByTestId("guidance-message")).toHaveTextContent(GUIDANCE_MESSAGE_FIXTURE);
+    expect(guidance).not.toHaveTextContent("Knee");
+
+    setSearch("start=2026-10-05&region=quadriceps");
+    rerender(
+      <main>
+        <BodyScreen />
+      </main>,
+    );
+    await screen.findByRole("region", { name: "Quadriceps" });
+    expect(screen.queryByTestId("soreness-guidance")).not.toBeInTheDocument();
+  });
+
+  it("says when to choose Pain, and on an incomplete form announces the hint and focuses the first missing group", async () => {
+    const user = userEvent.setup();
+    await renderBody();
+    const dialog = await openSheetFor(user, /^Quadriceps:/);
+    const kindGroup = within(dialog).getByRole("radiogroup", { name: "What is it?" });
+    expect(kindGroup).toHaveAccessibleDescription(SORENESS_KIND_HINT);
+    expect(SORENESS_KIND_HINT).toBe("Choose Pain for anything sharp, unusual, or that isn't easing.");
+
+    await user.click(within(dialog).getByRole("button", { name: LOG_IT_LABEL }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(SORENESS_INCOMPLETE_MESSAGE);
+    expect(within(kindGroup).getByRole("radio", { name: "Soreness" })).toHaveFocus();
+
+    await user.click(within(kindGroup).getByRole("radio", { name: "Pain" }));
+    await user.click(within(dialog).getByRole("button", { name: LOG_IT_LABEL }));
+    expect(within(within(dialog).getByRole("radiogroup", { name: "How much?" })).getByRole("radio", { name: "0" })).toHaveFocus();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("leaves log mode on Cancel so a tap opens the region detail again, and deletes entries", async () => {

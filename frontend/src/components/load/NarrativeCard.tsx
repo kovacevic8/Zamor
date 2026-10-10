@@ -19,7 +19,7 @@ type NarrativeCardProps = {
 
 export const NARRATIVE_HEADING = "Your week in words";
 /** Shown until the report arrives; then the API's `label` (the same text) is rendered. */
-export const NARRATIVE_LABEL = "Written by AI from your logged sessions";
+export const NARRATIVE_LABEL = "Written by AI from your logged sessions and check-ins";
 export const NARRATIVE_FALLBACK_NOTE = "The numbers above are still yours.";
 export const NARRATIVE_UNAVAILABLE = "Not available right now.";
 export const REGENERATE_LABEL = "Regenerate";

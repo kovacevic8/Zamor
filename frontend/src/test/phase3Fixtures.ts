@@ -46,7 +46,7 @@ export const GUIDANCE_MESSAGE_FIXTURE =
 export const SAFE_FALLBACK_FIXTURE = SAFE_FALLBACK;
 
 /** `backend/app/schemas/reports.py` REPORT_LABEL, the `label` of every report response. */
-export const REPORT_LABEL_FIXTURE = "Written by AI from your logged sessions";
+export const REPORT_LABEL_FIXTURE = "Written by AI from your logged sessions and check-ins";
 
 // --- Vocabulary -----------------------------------------------------------------------------
 

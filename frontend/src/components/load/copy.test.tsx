@@ -60,6 +60,9 @@ const NEW_SOURCE_DIRS = [
   join(__dirname, "..", "..", "lib", "phase3"),
 ];
 
+/** Single files outside those directories (the route that renders the profile). */
+const NEW_SOURCE_FILES = [join(__dirname, "..", "..", "app", "(app)", "you", "page.tsx")];
+
 describe("Phase 2 and 3 copy", () => {
   beforeEach(() => {
     resetNavigation();
@@ -74,8 +77,9 @@ describe("Phase 2 and 3 copy", () => {
   });
 
   it("has no banned wording in any string of the new source files", () => {
-    const files = NEW_SOURCE_DIRS.flatMap(walk);
+    const files = [...NEW_SOURCE_DIRS.flatMap(walk), ...NEW_SOURCE_FILES];
     expect(files.length).toBeGreaterThan(20);
+    for (const file of NEW_SOURCE_FILES) expect(statSync(file).isFile(), file).toBe(true);
     for (const file of files) {
       const source = readFileSync(file, "utf8");
       // Everything except comments: string literals, template literals and JSX text alike.
@@ -154,7 +158,9 @@ describe("Phase 2 and 3 copy", () => {
     await user.click(within(sheet).getByRole("radio", { name: "Pain" }));
     await user.click(within(within(sheet).getByRole("radiogroup", { name: "How much?" })).getByRole("radio", { name: "9" }));
     await user.click(within(sheet).getByRole("button", { name: LOG_IT_LABEL }));
-    await screen.findByTestId("guidance-box");
+    await within(screen.getByTestId("soreness-log-control")).findByTestId("guidance-box");
+    // The persistent guidance in "Soreness and pain" as well.
+    await within(screen.getByTestId("soreness-guidance")).findByText("Quadriceps");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
   });
 
@@ -178,6 +184,7 @@ describe("Phase 2 and 3 copy", () => {
     render(<YouScreen />);
     await screen.findByRole("list", { name: SAVED_PHRASES_LABEL });
     await screen.findByTestId("wellness-table");
+    await screen.findByTestId("soreness-guidance");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
   });
 
