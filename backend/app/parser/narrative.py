@@ -17,10 +17,10 @@ week, sets `generated_at`, and caches the report. Nothing here logs the facts or
 import datetime as dt
 import json
 import logging
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from app.parser.client import NARRATIVE_TOOL_NAME, LLMClient
 from app.parser.narrative_prompt import (
@@ -147,7 +147,12 @@ class NarrativeFacts(BaseModel):
 class NarrativeParagraph(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(min_length=1, max_length=MAX_PARAGRAPH_CHARS)
+    # Stripped before the length checks: whitespace-only text is a validation error (retry, then
+    # fallback), never an empty paragraph with citation chips.
+    text: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_PARAGRAPH_CHARS),
+    ]
     session_ids: list[UUID] = Field(
         min_length=1,
         max_length=MAX_IDS_PER_PARAGRAPH,

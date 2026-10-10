@@ -227,6 +227,51 @@ def test_unknown_citation_twice_falls_back() -> None:
     assert all(str(UNKNOWN) in e for e in report.errors)
 
 
+def test_whitespace_only_paragraph_twice_falls_back() -> None:
+    blank = {"paragraphs": [_paragraph("   \n\t ", S1)]}
+    fake = FakeLLMClient([blank, blank])
+    report = write_narrative(_facts(), fake)
+
+    assert report.status == "fallback"
+    assert len(fake.calls) == 2
+    assert len(report.paragraphs) == 1
+    assert report.paragraphs[0].text == SAFE_FALLBACK
+    assert report.paragraphs[0].session_ids == [S1, S2, S3]
+    assert all("paragraphs.0.text" in e for e in report.errors)
+    assert len(report.errors) >= 2
+
+
+def test_whitespace_only_paragraph_then_valid_draft_is_ok() -> None:
+    blank = {"paragraphs": [_paragraph("   ", S1)]}
+    fake = FakeLLMClient([blank, _ok_draft()])
+    report = write_narrative(_facts(), fake)
+
+    assert report.status == "ok"
+    assert len(fake.calls) == 2
+    assert _call(fake, 1)["use_fallback"] is True
+    assert any("paragraphs.0.text" in e for e in report.errors)
+    assert all(p.text.strip() for p in report.paragraphs)
+    assert [p.text for p in report.paragraphs] == [p["text"] for p in _ok_draft()["paragraphs"]]
+
+
+def test_paragraph_text_is_stripped_in_an_ok_report() -> None:
+    padded = {
+        "paragraphs": [
+            _paragraph("  You logged three sessions this week.\n ", S1, S2, S3),
+            _paragraph("\tBoth tennis sessions were on hard court.  ", S1, S3),
+        ]
+    }
+    fake = FakeLLMClient([padded])
+    report = write_narrative(_facts(), fake)
+
+    assert report.status == "ok"
+    assert report.errors == []
+    assert [p.text for p in report.paragraphs] == [
+        "You logged three sessions this week.",
+        "Both tennis sessions were on hard court.",
+    ]
+
+
 # --- safety --------------------------------------------------------------------------------------
 
 
@@ -353,6 +398,8 @@ def test_draft_schema_limits() -> None:
         NarrativeDraft.model_validate({"paragraphs": [_paragraph("x", S1)] * 5})
     with pytest.raises(ValidationError):
         NarrativeDraft.model_validate({"paragraphs": [_paragraph("", S1)]})
+    with pytest.raises(ValidationError):
+        NarrativeDraft.model_validate({"paragraphs": [_paragraph("  \n ", S1)]})
     with pytest.raises(ValidationError):
         NarrativeDraft.model_validate({"paragraphs": [_paragraph("x" * 401, S1)]})
     with pytest.raises(ValidationError):

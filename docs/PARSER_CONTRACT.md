@@ -203,7 +203,10 @@ is in the facts.
   `vs_usual {same four, week mean minus 28-day mean}` or null) or null, `kb_version`,
   `engine_version`. Rendered as indented JSON inside `<week_facts>` tags in the user message.
 - **Tool schema** (`NarrativeDraft`): `paragraphs` (1-4) of `{text: 1-400 chars, session_ids:
-  1-10 UUIDs}`; tool name `write_weekly_narrative`.
+  1-10 UUIDs}`; tool name `write_weekly_narrative`. `text` is whitespace-stripped before the
+  length checks, so whitespace-only text is a validation error (retry, then fallback) and accepted
+  text has no leading/trailing whitespace. Validation-only change: the prompt and
+  `NARRATIVE_PROMPT_VERSION` are unchanged.
 - **Prompt** (`NARRATIVE_PROMPT_VERSION`): 2-4 paragraphs, <= 120 words, second person, facts
   only; every paragraph cites the ids of the sessions it talks about; load described relatively
   ("about 20% above your previous week") and as "estimated" in AU; wellness as what the athlete
