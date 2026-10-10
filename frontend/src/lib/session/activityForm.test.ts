@@ -8,6 +8,9 @@ import {
   sessionToForm,
   validateActivityForm,
   validateSessionForm,
+  sessionDiff,
+  fieldForAssumption,
+  summarizeActivityForm,
 } from "./activityForm";
 
 const drill: ParsedActivity = {
@@ -132,5 +135,71 @@ describe("activityDiff", () => {
   it("treats undefined and null as the same and ignores parser-owned fields", () => {
     const stored = { ...drill, sets: undefined, confidence: 0.4 };
     expect(activityDiff(stored, { ...drill, sets: null, confidence: 0.9 })).toEqual({});
+  });
+});
+
+describe("sessionDiff", () => {
+  const stored = { session_rpe: 7, duration_min: 90, surface: "hard" as const, notes: null };
+  const form = { sport: "tennis" as const, session_date: "2026-10-07", duration_min: "90", session_rpe: "7", surface: "hard" as const, notes: "" };
+
+  it("is empty when nothing changed, including whitespace-only notes", () => {
+    expect(sessionDiff(stored, form)).toEqual({});
+    expect(sessionDiff(stored, { ...form, notes: "   " })).toEqual({});
+  });
+
+  it("sends only the changed fields, with an explicit null when a value was cleared", () => {
+    expect(sessionDiff(stored, { ...form, session_rpe: "8" })).toEqual({ session_rpe: 8 });
+    expect(sessionDiff(stored, { ...form, duration_min: "", surface: "" })).toEqual({ duration_min: null, surface: null });
+    expect(sessionDiff(stored, { ...form, notes: " Felt good " })).toEqual({ notes: "Felt good" });
+    expect(sessionDiff({ ...stored, notes: "Felt good" }, { ...form, notes: "" })).toEqual({ notes: null });
+    expect(sessionDiff(stored, { ...form, session_rpe: "7,5" })).toEqual({ session_rpe: 7.5 });
+  });
+
+  it("never includes sport or date", () => {
+    const patch = sessionDiff(stored, { ...form, sport: "running", session_date: "2026-01-01", session_rpe: "6" });
+    expect(Object.keys(patch)).toEqual(["session_rpe"]);
+  });
+});
+
+describe("summarizeActivityForm (the Decode card header)", () => {
+  const base = activityToForm({
+    name_raw: "x",
+    canonical_id: null,
+    kind: "sport_drill",
+    duration_min: null,
+    sets: null,
+    reps: null,
+    load_kg: null,
+    count: null,
+    count_unit: null,
+    intensity: null,
+    rpe: null,
+    side: null,
+    confidence: 0.9,
+    source: "reported",
+    assumptions: [],
+  });
+
+  it("joins the quantities with middle dots", () => {
+    expect(summarizeActivityForm({ ...base, duration_min: "120", rpe: "8", count: "80", count_unit: "serves" })).toBe(
+      "120 min · RPE 8 · 80 serves",
+    );
+    expect(summarizeActivityForm({ ...base, sets: "4", reps: "5", load_kg: "100" })).toBe("4 \u00d7 5 · 100 kg");
+    expect(summarizeActivityForm({ ...base, sets: "3" })).toBe("3 sets");
+    expect(summarizeActivityForm({ ...base, count: "20" })).toBe("20");
+    expect(summarizeActivityForm({ ...base, duration_min: "45" }, "Hard")).toBe("45 min · Hard");
+    expect(summarizeActivityForm(base)).toBe("");
+  });
+});
+
+describe("fieldForAssumption", () => {
+  it("maps the parser's wording to the field it is about", () => {
+    expect(fieldForAssumption("Took 'hard' as the intensity for this drill.")).toBe("intensity");
+    expect(fieldForAssumption("Used the session RPE (7) as the intensity.")).toBe("intensity");
+    expect(fieldForAssumption("Read '45' as 45 minutes.")).toBe("duration_min");
+    expect(fieldForAssumption("Assumed 3 sets of 8.")).toBe("sets");
+    expect(fieldForAssumption("Assumed 60 kg.")).toBe("load_kg");
+    expect(fieldForAssumption("Counted about 80 serves.")).toBe("count");
+    expect(fieldForAssumption("Stub parser used: no language model configured.")).toBe("name_raw");
   });
 });

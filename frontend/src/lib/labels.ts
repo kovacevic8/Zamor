@@ -8,6 +8,7 @@ import type {
   Handedness,
   Intensity,
   ParsedActivity,
+  SessionPatch,
   Side,
   Source,
   Sport,
@@ -108,6 +109,23 @@ export const ACTIVITY_FIELD_LABELS: Record<keyof ParsedActivity, string> = {
 /** Label for a correction's `field` (a plain string in the API); unknown names are humanized. */
 export function activityFieldLabel(field: string): string {
   return (ACTIVITY_FIELD_LABELS as Record<string, string | undefined>)[field] ?? humanize(field);
+}
+
+/**
+ * Human names for the session-level fields `PATCH /sessions/{id}` can change, keyed by the API
+ * field name. Exhaustive over `SessionPatch` so a new patchable field fails `tsc` here.
+ * `duration_min` exists at both levels; the session one is the total.
+ */
+export const SESSION_FIELD_LABELS: Record<keyof SessionPatch, string> = {
+  session_rpe: "Session RPE",
+  duration_min: "Total duration (min)",
+  surface: "Surface",
+  notes: "Notes",
+};
+
+/** Label for a session-level correction's `field`; unknown names are humanized. */
+export function sessionFieldLabel(field: string): string {
+  return (SESSION_FIELD_LABELS as Record<string, string | undefined>)[field] ?? humanize(field);
 }
 
 export function optionsFrom<Value extends string>(

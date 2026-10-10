@@ -16,7 +16,7 @@ export function Chip({ selected = false, className, children, ...rest }: ChipPro
       type="button"
       aria-pressed={selected}
       className={cn(
-        "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 py-2 text-sm",
+        "inline-flex min-h-11 items-center gap-1.5 rounded-chip border px-4 py-2 text-sm",
         "transition-colors",
         selected
           ? "border-primary bg-primary-soft font-semibold text-foreground"

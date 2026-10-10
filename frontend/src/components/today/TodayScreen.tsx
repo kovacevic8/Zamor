@@ -1,16 +1,26 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SessionReview } from "@/components/session/SessionReview";
-import { ErrorMessage } from "@/components/ui";
+import { ErrorMessage, PageTitle, ViewToggle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { createSession, parseSession } from "@/lib/api/endpoints";
 import type { ParseFailure, ParsedSession, SessionCreateRequest } from "@/lib/api/types";
 import { todayIso } from "@/components/auth/validation";
+import { useViewMode } from "@/lib/load/useViewMode";
+import { mondayOf } from "@/lib/load/week";
+import { formatTodayLabel } from "@/lib/format";
+import { useHydrated } from "@/lib/useHydrated";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
-import { LOG_MAX_CHARS, LogComposer } from "./LogComposer";
+import { BodyThisWeek } from "./BodyThisWeek";
+import { LOG_MAX_CHARS, LOG_TEXT_ID, LogComposer } from "./LogComposer";
 import { RecentSessions } from "./RecentSessions";
+
+export const TODAY_TITLE = "Your body this week";
+/** The composer's anchor: the nav's "+" links to `/today#log` and the box gets focus. */
+export const LOG_ANCHOR_ID = "log";
+const BODY_PANEL_ID = "today-body-panel";
 
 export const PARSE_RETRY_MESSAGE =
   "We couldn't parse that right now. Your text is still here; please try again.";
@@ -58,10 +68,32 @@ export function problemFrom(error: unknown): ParseProblem {
   return new ParseProblem(PARSE_RETRY_MESSAGE);
 }
 
-/** The primary screen: compose (text + mic + Parse) and, on the same route, the review of the draft. */
+/**
+ * Focuses the composer when the page is opened at `#log` (the nav's "+" button), on arrival and
+ * whenever the hash changes while the screen is already open.
+ */
+function useFocusComposerOnHash(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const focusIfRequested = () => {
+      if (window.location.hash !== `#${LOG_ANCHOR_ID}`) return;
+      document.getElementById(LOG_TEXT_ID)?.focus();
+    };
+    focusIfRequested();
+    window.addEventListener("hashchange", focusIfRequested);
+    return () => window.removeEventListener("hashchange", focusIfRequested);
+  }, [active]);
+}
+
+/**
+ * The primary screen: "Your body this week" (docs/DESIGN.md section 4), then compose (text +
+ * mic + Parse) and, on the same route, the "Decode session" review of the draft.
+ */
 export function TodayScreen() {
   const router = useRouter();
   const redirectIfUnauthorized = useUnauthorizedRedirect();
+  const hydrated = useHydrated();
+  const [mode, setMode] = useViewMode("today");
   const [text, setText] = useState("");
   const [sessionDate, setSessionDate] = useState(() => todayIso());
   const [stage, setStage] = useState<Stage>({ kind: "compose" });
@@ -70,6 +102,7 @@ export function TodayScreen() {
   const [clarificationAnswer, setClarificationAnswer] = useState<string | null>(null);
   const [reparsing, setReparsing] = useState(false);
   const [reparseError, setReparseError] = useState<string | null>(null);
+  useFocusComposerOnHash(stage.kind === "compose");
 
   function describeFailure(failure: ParseFailure | null | undefined): ParseProblem {
     return new ParseProblem(PARSE_FAILURE_MESSAGE, failure?.errors);
@@ -157,10 +190,20 @@ export function TodayScreen() {
     );
   }
 
+  // Monday of the current week in the device timezone, known only on the client.
+  const weekStart = hydrated ? mondayOf(new Date()) : null;
+
   return (
-    <div className="flex flex-col gap-8">
-      <div>
-        <h1 className="mb-1 text-2xl font-bold tracking-tight">What did you do today?</h1>
+    <div className="flex flex-col gap-6">
+      <PageTitle eyebrow={hydrated ? formatTodayLabel(new Date()) : "\u00a0"}>{TODAY_TITLE}</PageTitle>
+      <ViewToggle mode={mode} onChange={setMode} panelId={BODY_PANEL_ID} />
+      <BodyThisWeek start={weekStart} mode={mode} panelId={BODY_PANEL_ID} />
+
+      {/* No aria-labelledby here: the textarea's own label is "What did you do today?" too. */}
+      <section id={LOG_ANCHOR_ID} className="scroll-mt-4">
+        <h2 id="log-heading" className="mb-1 text-xl font-bold tracking-tight">
+          What did you do today?
+        </h2>
         <p className="mb-4 text-sm text-muted">
           Describe your training in your own words. You&rsquo;ll review what we understood
           before anything is saved.
@@ -190,7 +233,7 @@ export function TodayScreen() {
           }
           onParse={() => void handleParse()}
         />
-      </div>
+      </section>
       <RecentSessions />
     </div>
   );

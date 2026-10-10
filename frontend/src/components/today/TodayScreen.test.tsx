@@ -10,7 +10,8 @@ const createSession = vi.fn();
 const listSessions = vi.fn();
 const router = { replace: vi.fn(), push: vi.fn(), refresh: vi.fn() };
 
-vi.mock("@/lib/api/endpoints", () => ({
+vi.mock("@/lib/api/endpoints", async () => ({
+  ...(await import("@/test/fixtureEndpoints")),
   DEFAULT_PAGE_SIZE: 20,
   parseSession: (...args: unknown[]) => parseSession(...args),
   createSession: (...args: unknown[]) => createSession(...args),
@@ -21,13 +22,17 @@ vi.mock("@/lib/api/endpoints", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   usePathname: () => "/today",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
+import { ADD_TO_BODY_LOAD, DECODE_TITLE } from "@/components/session/SessionReview";
+import { LOG_TEXT_ID } from "./LogComposer";
 import {
   CLARIFICATION_TOO_LONG_MESSAGE,
   PARSE_FAILURE_MESSAGE,
   PARSE_RETRY_MESSAGE,
   ParseProblem,
+  TODAY_TITLE,
   TodayScreen,
   problemFrom,
 } from "./TodayScreen";
@@ -146,6 +151,32 @@ describe("TodayScreen", () => {
     createSession.mockReset();
     listSessions.mockReset().mockResolvedValue({ items: [], total: 0, limit: 5, offset: 0 });
     router.push.mockReset();
+    window.location.hash = "";
+  });
+
+  it("is titled 'Your body this week' with the date, the Simple / Detailed toggle, the week and the composer", async () => {
+    render(<TodayScreen />);
+
+    expect(screen.getByRole("heading", { level: 1, name: TODAY_TITLE })).toBeInTheDocument();
+    expect(screen.getByRole("tablist", { name: "View" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "What did you do today?" })).toBeInTheDocument();
+    expect(textarea()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Parse" })).toBeDisabled();
+    // The week's numbers arrive without blocking the composer.
+    expect(await screen.findByText("Estimated weekly total")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Regions at a glance" })).toBeInTheDocument();
+  });
+
+  it("focuses the composer when opened at #log (the nav's + button) and on a later hash change", async () => {
+    window.location.hash = "#log";
+    render(<TodayScreen />);
+    expect(document.getElementById(LOG_TEXT_ID)).toHaveFocus();
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    window.location.hash = "";
+    window.location.hash = "#log";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(document.getElementById(LOG_TEXT_ID)).toHaveFocus();
   });
 
   it("never shows a runtime error's message; the text stays in the box", async () => {
@@ -191,7 +222,7 @@ describe("TodayScreen", () => {
     render(<TodayScreen />);
 
     const user = await typeAndParse("45 min rallying");
-    await screen.findByRole("heading", { level: 1, name: "Review your session" });
+    await screen.findByRole("heading", { level: 1, name: DECODE_TITLE });
     await user.click(screen.getByRole("button", { name: "Hitting" }));
 
     expect(parseSession).toHaveBeenCalledTimes(2);
@@ -208,7 +239,7 @@ describe("TodayScreen", () => {
     // Room for fewer characters than the clarification line needs.
     const nearLimit = "a".repeat(LOG_MAX_CHARS - 10);
     const user = await typeAndParse(nearLimit);
-    await screen.findByRole("heading", { level: 1, name: "Review your session" });
+    await screen.findByRole("heading", { level: 1, name: DECODE_TITLE });
 
     const hitting = screen.getByRole("button", { name: "Hitting" });
     await user.click(hitting);
@@ -218,7 +249,7 @@ describe("TodayScreen", () => {
     expect(hitting).toHaveAttribute("aria-pressed", "false");
     expect(hitting).toBeEnabled();
 
-    await user.click(screen.getByRole("button", { name: "Save session" }));
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
 
     expect(createSession).toHaveBeenCalledTimes(1);
     expect(createSession.mock.calls[0]![0]).toMatchObject({

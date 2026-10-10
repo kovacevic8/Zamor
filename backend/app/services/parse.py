@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.config import Settings
+from app.db.base import utcnow
 from app.db.models import Athlete, ParseRun
 from app.knowledge.models import KnowledgeBase
 from app.parser.client import LLMClient, LLMClientError
@@ -26,7 +27,7 @@ from app.safety.language import SAFE_FALLBACK, find_violations
 from app.schemas.common import Handedness, Sport
 from app.schemas.parsed_session import ParsedSession, ParseFailure
 from app.schemas.session import ParseRequest, ParseResponse
-from app.services.auth import today_in_timezone, utcnow
+from app.services.auth import today_in_timezone
 
 logger = logging.getLogger(__name__)
 

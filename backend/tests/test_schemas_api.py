@@ -374,6 +374,7 @@ def test_session_summary_and_detail() -> None:
             "corrections": [
                 {
                     "id": str(uuid4()),
+                    "session_id": str(uuid4()),
                     "activity_id": activity_id,
                     "activity_position": 0,
                     "field": "rpe",

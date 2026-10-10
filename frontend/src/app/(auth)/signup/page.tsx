@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SignupScreen } from "@/components/auth/SignupScreen";
+import { APP_NAME } from "@/lib/brand";
 
 export const metadata: Metadata = { title: "Create account" };
 
@@ -9,7 +10,7 @@ export default function SignupPage() {
     <>
       <h1 className="mb-1 text-2xl font-bold tracking-tight">Create your account</h1>
       <p className="mb-6 text-sm text-muted">
-        A few details so AthleteOS can understand your training.
+        A few details so {APP_NAME} can understand your training.
       </p>
       <SignupScreen />
       <p className="mt-6 text-center text-sm text-muted">

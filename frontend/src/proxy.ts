@@ -4,12 +4,13 @@ import { NextResponse, type NextRequest } from "next/server";
  * Auth gating (Next 16 request proxy). This is a cookie-presence check only: the backend
  * validates the token on every API call, and a 401 in the app redirects to /login again.
  *
- * - /today, /history, /sessions/* without the auth cookie -> /login?next=<path>
+ * - /today, /body, /trends, /week, /history, /sessions/* without the auth cookie -> /login?next=<path>
  * - /login, /signup with the cookie -> /today
+ * - / (the public landing page) with the cookie -> /today; without it the request passes through
  */
 export const AUTH_COOKIE = "athleteos_access";
 
-const PROTECTED_PREFIXES = ["/today", "/history", "/sessions"] as const;
+const PROTECTED_PREFIXES = ["/today", "/body", "/trends", "/week", "/history", "/sessions"] as const;
 const AUTH_PATHS = ["/login", "/signup"] as const;
 
 export function isProtectedPath(pathname: string): boolean {
@@ -20,6 +21,11 @@ export function isProtectedPath(pathname: string): boolean {
 
 export function isAuthPath(pathname: string): boolean {
   return (AUTH_PATHS as readonly string[]).includes(pathname);
+}
+
+/** Paths that send a signed-in athlete to /today instead of showing a signed-out page. */
+export function isSignedInRedirectPath(pathname: string): boolean {
+  return pathname === "/" || isAuthPath(pathname);
 }
 
 export function proxy(request: NextRequest): NextResponse {
@@ -34,7 +40,7 @@ export function proxy(request: NextRequest): NextResponse {
     return NextResponse.redirect(url);
   }
 
-  if (isAuthPath(pathname) && hasCookie) {
+  if (isSignedInRedirectPath(pathname) && hasCookie) {
     const url = request.nextUrl.clone();
     url.pathname = "/today";
     url.search = "";
@@ -45,5 +51,15 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ["/today/:path*", "/history/:path*", "/sessions/:path*", "/login", "/signup"],
+  matcher: [
+    "/",
+    "/today/:path*",
+    "/body/:path*",
+    "/trends/:path*",
+    "/week/:path*",
+    "/history/:path*",
+    "/sessions/:path*",
+    "/login",
+    "/signup",
+  ],
 };

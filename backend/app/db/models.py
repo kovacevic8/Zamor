@@ -1,4 +1,5 @@
-"""Phase 1 tables (docs/DATA_MODEL.md).
+"""Phase 1 tables, the Phase 2 `corrections.session_id` change, the Phase 2 `load_estimates`
+table and the pre-launch `waitlist_signups` table (docs/DATA_MODEL.md).
 
 Enum-valued columns store the lowercase `StrEnum` values from `app.schemas.common` as plain
 strings; validation happens at the DTO layer. `activities` mirrors `ParsedActivity` exactly:
@@ -32,13 +33,39 @@ ACTIVITY_FIELD_ORDER: tuple[str, ...] = tuple(ParsedActivity.model_fields)
 this order and share one `created_at`, so it is also their tie-break when read back
 (docs/API.md "GET /sessions/{id}")."""
 
+SESSION_FIELD_ORDER: tuple[str, ...] = ("session_rpe", "duration_min", "surface", "notes")
+"""The session-level fields `PATCH /sessions/{id}` may correct, in the order one PATCH writes
+them. Session-level corrections rank after every activity field when rows sharing a
+`created_at` are read back. `duration_min` exists at both levels, so a correction's level
+(`activity_id` null or not) is part of its rank, never the field name alone."""
+
+_ACTIVITY_FIELD_RANK: dict[str, int] = {
+    name: index for index, name in enumerate(ACTIVITY_FIELD_ORDER)
+}
+_SESSION_FIELD_RANK: dict[str, int] = {
+    name: len(ACTIVITY_FIELD_ORDER) + index for index, name in enumerate(SESSION_FIELD_ORDER)
+}
+UNKNOWN_FIELD_RANK: int = len(ACTIVITY_FIELD_ORDER) + len(SESSION_FIELD_ORDER)
+"""Rank of a `Correction.field` that is in neither order (sorts last at either level)."""
+
+
+def field_rank(field: str, *, session_level: bool) -> int:
+    """Python twin of `correction_field_rank()`: activity fields 0.., then session fields,
+    then unknown. Used to sort corrections in the API layer exactly as the DB orders them."""
+    ranks = _SESSION_FIELD_RANK if session_level else _ACTIVITY_FIELD_RANK
+    return ranks.get(field, UNKNOWN_FIELD_RANK)
+
 
 def correction_field_rank() -> Case[int]:
-    """SQL rank of `Correction.field` in `ACTIVITY_FIELD_ORDER` (unknown fields sort last)."""
+    """SQL rank of a correction: `ACTIVITY_FIELD_ORDER` position for activity-level rows,
+    then `SESSION_FIELD_ORDER` position (offset past the activity fields) for session-level
+    rows (`activity_id IS NULL`); unknown fields sort last at either level."""
     return case(
-        {name: index for index, name in enumerate(ACTIVITY_FIELD_ORDER)},
-        value=Correction.field,
-        else_=len(ACTIVITY_FIELD_ORDER),
+        (
+            Correction.activity_id.is_(None),
+            case(_SESSION_FIELD_RANK, value=Correction.field, else_=UNKNOWN_FIELD_RANK),
+        ),
+        else_=case(_ACTIVITY_FIELD_RANK, value=Correction.field, else_=UNKNOWN_FIELD_RANK),
     )
 
 
@@ -122,6 +149,20 @@ class TrainingSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         order_by="Activity.position",
         cascade="all, delete-orphan",
     )
+    corrections: Mapped[list["Correction"]] = relationship(
+        back_populates="session",
+        # Every correction of this session, activity-level and session-level alike. Oldest
+        # first; rows sharing a `created_at` follow `ACTIVITY_FIELD_ORDER` then
+        # `SESSION_FIELD_ORDER` (`correction_field_rank`).
+        order_by=lambda: (Correction.created_at, correction_field_rank()),
+        cascade="all, delete-orphan",
+    )
+    load_estimate: Mapped["LoadEstimateRow | None"] = relationship(
+        back_populates="session",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    """The session's stored load estimate (at most one; `None` until first computed)."""
 
     @property
     def activity_count(self) -> int:
@@ -166,19 +207,86 @@ class Activity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class Correction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Append-only record of one athlete correction to one activity field."""
+    """Append-only record of one athlete correction to one field.
+
+    `activity_id` set: a correction to that activity's `field` (`ACTIVITY_FIELD_ORDER`).
+    `activity_id` null: a correction to a session-level `field` (`SESSION_FIELD_ORDER`).
+    `session_id` is always set (an activity-level row carries its activity's session), so one
+    query per session returns both kinds and deleting the session removes both.
+    """
 
     __tablename__ = "corrections"
 
     athlete_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    activity_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("activities.id", ondelete="CASCADE"), nullable=False, index=True
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    activity_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("activities.id", ondelete="CASCADE"), nullable=True, index=True
     )
     field: Mapped[str] = mapped_column(String(40), nullable=False)
     before: Mapped[Any] = mapped_column(json_type(), nullable=False)
     """JSON value before the correction; JSON `null` when the field was unset."""
     after: Mapped[Any] = mapped_column(json_type(), nullable=False)
 
-    activity: Mapped[Activity] = relationship(back_populates="corrections")
+    session: Mapped[TrainingSession] = relationship(back_populates="corrections")
+    activity: Mapped[Activity | None] = relationship(back_populates="corrections")
+
+
+class LoadEstimateRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """The stored load estimate of one session (docs/DATA_MODEL.md "Phase 2", docs/LOAD_MODEL.md).
+
+    One row per session (`session_id` unique), written by `app.services.load.store_estimate`
+    after every session write and lazily on first read for sessions saved before Phase 2.
+    `regional` is the JSON of `RegionalLoadResult` (exposures with contributions, region totals,
+    unmapped activities, per-activity factors). Every value is a relative estimate in AU with
+    its `confidence`, `kb_version` and `engine_version`; a row whose versions differ from the
+    current ones is stale and recomputed, never reinterpreted. `athlete_id` is the owner filter
+    on every query. The class name avoids clashing with the `LoadEstimate` API schema.
+    """
+
+    __tablename__ = "load_estimates"
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kb_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    engine_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    session_rpe_load: Mapped[float | None] = mapped_column(Float, nullable=True)
+    """`duration_min x session_rpe` in AU; NULL when either is missing."""
+    regional: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    """Value-weighted mean of the exposure confidences; NULL when nothing was mapped."""
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    """Least certain `Source` among the session's inputs (reported < wearable < video <
+    ai_estimated); added by migration 0004."""
+    computed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+    session: Mapped[TrainingSession] = relationship(back_populates="load_estimate")
+
+
+class WaitlistSignup(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One early-access request from the public landing page (docs/DATA_MODEL.md "Pre-launch:
+    waitlist"). An email and a 13-or-older self-declaration, nothing else: no foreign keys, never
+    joined to athlete data, excluded from any athlete export, held only until the beta invites
+    go out or deletion is requested. `email` is stored trimmed and lowercased; the unique index
+    is what makes a repeated signup a no-op (`app.services.waitlist`)."""
+
+    __tablename__ = "waitlist_signups"
+
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True, index=True)
+    age_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    """Always true for a stored row (the service rejects anything else); kept as a column so the
+    record of what was declared travels with the email."""
+    source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    """Which entry point showed the form, one of `WAITLIST_SOURCES`
+    (`app.schemas.waitlist`), never free text; null when not given."""

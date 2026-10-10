@@ -32,7 +32,7 @@ export function Input({ id, label, hint, error, optional, className, ...rest }: 
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         className={cn(
-          "min-h-11 w-full rounded-lg border bg-surface px-3 py-2 text-base text-foreground",
+          "min-h-11 w-full rounded-button border bg-surface px-3 py-2 text-base text-foreground",
           "placeholder:text-muted",
           error ? "border-error" : "border-border",
           className,

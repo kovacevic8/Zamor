@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/brand";
 /**
  * Client-side validation for the auth forms. Mirrors the limits in docs/API.md and
  * backend/app/schemas/auth.py; the server remains the source of truth (age, timezone names,
@@ -44,8 +45,7 @@ export type LoginFormInput = Record<LoginField, string>;
 export const MIN_SIGNUP_AGE = 13;
 
 /** Copy from docs/API.md for `signup_under_13`; shown regardless of the server's message. */
-export const UNDER_13_MESSAGE =
-  "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join.";
+export const UNDER_13_MESSAGE = `${APP_NAME} isn't available for athletes under 13 yet. We're building a guardian-approved way to join.`;
 
 export type ValidationResult<Values, Field extends string> =
   | { ok: true; values: Values }

@@ -7,13 +7,38 @@ The orchestrator updates this file at the end of every task and phase.
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
-| 2 — Load intelligence | ⏳ not started | | |
+| 2 — Load intelligence | ✅ built and review-approved (2026-10-09); merge on product-owner call | phase-2 | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
+| 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
 | 3 — Memory & self-report | ⏳ not started | | |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
 
 ## Decisions
+- 2026-10-09 (Zamor design, product owner via the design PDF "Zamor Launch Campaign"; orchestrator
+  adjustments, easy to reverse): the product is branded **Zamor** in the UI, metadata and marketing;
+  the codebase, package names, cookie name and env vars keep `athleteos`. The written spec is
+  `docs/DESIGN.md` (the PDF is not in the repo). Adjustments to the design, all required by
+  `docs/SAFETY_AND_LANGUAGE.md` or the roadmap: every load number keeps "Estimated", AU and a
+  confidence (the design's bare 0-100 "score" is not adopted; a normalised index would be a
+  load-model change); comparisons are "vs last week" in a neutral colour ("vs your average" is a
+  Phase 3 baseline); the Low/Moderate/High/Very high words are relative to the athlete's other
+  regions in the shown period (UI convention, no engine change); no AI tips or advice text; no
+  Coach tab (Phase 6); no sharing, export or "remembers next time" claims (Phases 3, 5, 6); the
+  sports strip lists what the knowledge base covers (tennis, strength, running, mobility) and
+  "16 body regions", not 21. `/week` is renamed `/trends` (redirect kept); the bottom nav is
+  Today, Body, +, Trends, History.
+- 2026-10-09 (waitlist, orchestrator, easy to reverse): the landing page's early-access form posts
+  to an unauthenticated, per-IP rate-limited `POST /api/v1/waitlist` that stores only a
+  normalised email, an "I'm 13 or older" self-declaration and an optional source tag
+  (`waitlist_signups`, migration 0005); duplicates return the same 202 as new emails (no
+  enumeration); emails are never logged. The table is PII kept only until beta invites go out or
+  deletion is requested, and it is never joined to athlete data.
+- 2026-10-09 (engine 0.2.3, orchestrator, additive): `RegionSummary.by_day` (seven per-region daily
+  totals aligned with `WeeklySummary.days`) feeds the Trends heatmap and the 28-day region bars;
+  `GET /kb/activities` adds `movement_patterns` and `regions` (max weight per region) so the Decode
+  screen can show movement and body-part chips before the session is saved. Output-shape changes
+  only; stored 0.2.2 rows are stale and recompute to identical numbers.
 - 2026-09-28 (Phase 1, product owner): `DELETE /api/v1/sessions/{id}` hard-deletes the session,
   its activities and corrections, and **scrubs** the linked `parse_runs` row (`input_text`,
   `raw_output`, `errors` set to null, `scrubbed_at` set); only non-identifying metadata is kept
@@ -56,6 +81,38 @@ The orchestrator updates this file at the end of every task and phase.
   the rewrite is one shared bucket, so production requires a reverse proxy that sets the header.
   The dev/e2e recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only.
   `TRUSTED_PROXY_IPS` accepts a comma-separated string or a JSON list.
+- 2026-10-09 (Phase 2 T4b, easy to reverse): numbers as well as dates follow the device locale
+  (explicit locales in unit tests and Playwright via a `setLocaleOverride` seam); `useWeekStart`
+  returns null until hydration so locale text never mismatches between server and client;
+  session-level and activity-level edits are separate flows ("Save session" vs "Save changes");
+  the session detail card lists the top 5 regions with "Show all" and links to the body map.
+- 2026-10-09 (Phase 2 T4a/T4b, easy to reverse): display uses the device locale (as Phase 1);
+  tests pass an explicit locale. The Week/Body nav preserves `?start=`. Comparison descriptors
+  round to the nearest 5% and say "about the same" under 5%. Taken from the frontend's API
+  requests: `WeeklySummary.sessions[]` (id, date, sport, load, confidence, stale) so the weekly
+  "How was this calculated?" can list sessions, and a stable `reason_code` on unmapped activities.
+  Deferred: KB aliases in the picker (Phase 3 vocabulary) and backend-owned week-level assumption
+  text (the frontend copy is covered by the safety review and its banned-wording test).
+- 2026-10-09 (Phase 2 review round 1): week-level numbers carry `source` too (`WeeklySummary.source`,
+  `WeeklySessionRef.source`; engine 0.2.2, output-shape bump). A failed write-time estimate never
+  fails the committed session write: the hook rolls back, drops the session's previous estimate
+  row, logs ids only, and the next read computes it; a deterministic engine failure therefore
+  surfaces on read rather than serving an outdated row.
+- 2026-10-09 (Phase 2 T3b, orchestrator, additive): `LoadEstimate.source` (and
+  `load_estimates.source`, migration 0004) is the least certain source among the session's inputs,
+  ordered reported < wearable < video < ai_estimated, so every stored estimate carries both a
+  confidence and a source (CLAUDE.md rule 3). Region exposures inside `regional` keep confidence
+  only; their source is the estimate's.
+- 2026-10-09 (Phase 2 T1, easy to reverse): a parse run exactly `retention_days` old counts as
+  stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
+  changed (mirrors the activity PATCH); correction field rank is level-aware because
+  `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-09 (Phase 2 go, product owner): `corrections` gains `session_id` (not null) and
+  `activity_id` becomes nullable so session-level corrections share the table (migration 0002
+  backfills); "help us understand this drill" is a KB picker backed by `GET /api/v1/kb/activities`
+  that PATCHes `canonical_id` as a correction and recomputes (no feedback table until Phase 3);
+  weekly aggregates are computed on read from stored per-session estimates (no cache table yet).
+  All "Decisions proposed for Phase 2" in the plan are confirmed as written.
 - 2026-09-28 (product owner, after Phase 1 review): gold-set policy cases are decided case by case
   after the live eval; any gold-set change must state its reason in this file. Per-IP login limiting
   is accepted as is for now (pre-launch checklist item). Parse-run retention: parse runs not linked
@@ -110,14 +167,56 @@ The orchestrator updates this file at the end of every task and phase.
   athlete's text).
 - The client-side under-13 pre-check uses the device date; the server check in the athlete's
   timezone remains authoritative.
+- Phase 2: the session-RPE load has no confidence of its own; `LoadEstimate.confidence` is the
+  value-weighted mean of regional exposure confidences and is null when no activity is mapped, so
+  the session card then shows "Confidence not available" with the source badge.
+- Phase 2: `GET /load/weekly` loads every session before `start` as history (unbounded; fine at
+  current volumes, bound the window later) and may write (lazy estimate) on read.
+- Phase 2: estimates stored by engine 0.2.0 have no `activity_factors`; until recomputed, their
+  explain rows carry no per-activity factors (the regional totals remain). `POST /load/recompute`
+  refreshes them; the UI offers it from the stale notice.
+- Phase 2: `GET /load/weekly` accepts `start` in `0001-01-29 .. 9999-12-25` only (422 otherwise).
+- Phase 2: week-level `confidence` (the badge on the weekly total, monotony, strain and both
+  rolling averages) is the value-weighted mean of the regional exposure confidences; the
+  session-RPE-derived numbers themselves have no confidence of their own. The weekly explain
+  sheet says so.
+- Phase 2: weekly `source` is the least certain source among the week's sessions regardless of
+  each session's share of the total; one AI-estimated session marks every weekly stat "Estimated
+  by AI". The weekly explain sheet's session rows show which session.
+- Phase 2: the frontend shows an engine `reason` string verbatim only for a `reason_code` unknown
+  to the build (unreachable with the current backend); any new engine reason text must be
+  copy-reviewed before it is added.
+- Phase 2: session-level `notes` corrections store the note text in `corrections.before/after`
+  (deleted with the session); Phase 6 export and deletion must cover it.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
+- Zamor UI (2026-10-10): the body silhouette is still the simplified Phase 2 geometry, not the
+  design's figure; "vs last week" needs a second `GET /load/weekly` per load screen and the
+  region detail / 4-weeks grid fetch two more (client-side; a server-side `previous_week` field
+  would remove them); "What built it" cannot list the sessions behind a contributor because
+  `WeeklySessionRef` carries no activity ids; the waitlist rate limiter is in-memory per process
+  like login's; waitlist rows are deleted manually (no job); the level words Low/Moderate/High/
+  Very high are relative to the athlete's other regions in the shown period until Phase 3
+  baselines exist.
+
 ## Open questions for the product owner
+- (2026-10-10, code-reviewer) Per-region "vs last week" is computed in the frontend
+  (`changePct` in `frontend/src/lib/load/format.ts`, the LOAD_MODEL 6.7 rule) from a second
+  `GET /load/weekly`. Proposed follow-up: `RegionSummary.change_vs_previous_week_pct` computed by
+  the engine from the previous week's regions the service already loads, documented in
+  LOAD_MODEL 6.9, then drop `usePreviousWeek` for deltas. Not blocking; recorded as a decision
+  for the next engine bump.
+- Phase 2 descriptors: a previous week that was logged but carries 0 AU (sessions without an RPE)
+  gives `change_vs_previous_week_pct = null` (no baseline) but enters the 4-week average as a 0
+  term (docs/LOAD_MODEL.md 6.7). Should 0-load weeks be excluded from the 4-week baseline too, so
+  that RPE-less logging never reads as a load drop? (Engine change + doc + version bump if yes.)
 - Auth provider: in-house (Phase 1 default) vs. a hosted provider (Clerk, Auth0, Supabase) later?
 - Which academy / college program will be the first validation cohort?
 
 ## Pre-launch checklist (does not block development)
+- [ ] Schedule `make scrub-parse-runs` daily (30-day parse-run retention; the repo ships the job,
+      not the scheduler).
 - [ ] Put an appending reverse proxy in front of Next.js and set `TRUSTED_PROXY_IPS` to the peer
       the backend sees, so the per-IP login limit is effective (see Decisions, 2026-09-28).
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
@@ -127,12 +226,202 @@ The orchestrator updates this file at the end of every task and phase.
 - [ ] Production settings: real `JWT_SECRET`, `APP_ENV=production`, `DB_AUTO_CREATE=false`
       (the app refuses to start otherwise), `COOKIE_SECURE=true`, CORS allowlist.
 
+- Landing page / waitlist (2026-10-10): set `PRIVACY_CONTACT_EMAIL` in
+  `frontend/src/components/landing/copy.ts` so the small print offers a deletion address; counsel
+  to supply a privacy notice and decide whether the age gate should be a neutral age question
+  rather than the "I'm 13 or older" checkbox (self-declaration, not verification); delete
+  `waitlist_signups` rows once beta invites are sent; use `/?src=instagram` as the Instagram bio
+  link so `source` is recorded; pick the Instagram handle and fill the landing footer; replace the
+  waitlist's in-memory limiter together with login's before running more than one instance;
+  decide on double opt-in (address confirmation) before the first beta email, since the API
+  accepts any address with a 202 (code-reviewer, 2026-10-10).
+
+## Zamor design & landing page (2026-10-10)
+
+Scope (product owner, 2026-10-09, from the design PDF "Zamor Launch Campaign"): restyle the Phase 2
+app to the Zamor design and build the public landing page with an early-access waitlist. Spec and
+safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviations).
+
+### Tasks
+- load-engine-engineer: `RegionSummary.by_day` (engine 0.2.3, `docs/LOAD_MODEL.md` 6.1 and 6.12);
+  `GET /kb/activities` adds `movement_patterns` and `regions`; 18 tests.
+- backend-engineer: `POST /api/v1/waitlist` (unauthenticated, per-email and per-IP sliding window
+  5/hour, same 202 for new and duplicate emails, `source` allowlist `landing | instagram | null`,
+  strict boolean `age_confirmed`, ids-only logging), `waitlist_signups` + migration 0005 (verified
+  with `make test-db`), `docs/API.md` "Waitlist", `docs/DATA_MODEL.md` "Pre-launch: waitlist".
+- frontend-engineer (two steps): tokens and brand, floating nav (Today, Body, +, Trends, History),
+  `/week` -> `/trends`, `/` + cookie -> `/today`, Today / Body / region detail / Trends / Decode
+  restyle, 28-day `RegionHistoryCard`, Trends `Heatmap` (Week / 4 weeks), Decode `KbChips`
+  (primary/secondary tiers), landing page at `/` with the example-week dataset and the
+  early-access form (`?src=instagram`), regenerated `schema.d.ts`, README.
+- test-engineer: `test_edge_by_day.py`, `test_edge_kb_api.py`, `test_waitlist_edges.py`, a
+  safety-copy test for the waitlist responses (no app bugs found; strict `age_confirmed` adopted
+  from its observations).
+
+### Acceptance evidence
+- `make check` on the integrated tree: ruff and mypy clean; backend `1018 passed, 5 deselected`;
+  frontend `Test Files 56 passed, Tests 342 passed`; `next build` green (`○ /` static landing,
+  `○ /trends`, `ƒ /week` redirect, `ƒ Proxy`).
+- `make e2e` on the integrated tree: `26 passed` (orchestrator run, 2026-10-10; AC2.4-2.6 flows extended to
+  the region detail, the 28-day card, both heatmap grids and the Decode chips; landing page at
+  375 and 1280 incl. axe, banned wording and the form's success/error states).
+- AC2.4 / AC2.5 / AC2.6 remain asserted by `e2e/load-flow.spec.ts` and `e2e/body-a11y.spec.ts`
+  with the new labels; no assertion was weakened (replacements listed in the frontend reports:
+  Today and Decode moved from `checkScreen` to `checkLoadScreen`; keyboard check now opens the
+  region detail; the engine-version line is read from the API instead of pinned).
+- `make test-db` (Postgres via docker compose, 2026-10-10): `5 passed`, including
+  `test_migration_0005_creates_waitlist_signups_and_is_reversible` (0004 -> head -> 0004 -> head,
+  autogenerate drift empty, duplicate email rejected by the unique index).
+- Safety checker: clean over `docs/DESIGN.md`, the landing copy, the waitlist responses and every
+  non-test component (safety-reviewer round 1).
+
+### Review log
+- safety-reviewer round 1 (2026-10-10): APPROVE, six should-fix items; all addressed except the
+  neutral age screen (deferred to counsel, pre-launch checklist): "Next highest" / "Least loaded"
+  stat cards with level words, small print matches storage plus `PRIVACY_CONTACT_EMAIL`, `source`
+  allowlist, contributor ramp no longer borrows the level palette, chip tiers instead of level
+  words, 429 copy, landing deltas through the shared nearest-5 formatter.
+- safety-reviewer round 2 (2026-10-10, step-2 additions and the fixes above): APPROVE, no must-fix;
+  three should-fix items closed by the orchestrator: the small print now names the stored
+  entry-point tag ("which link you came from", mirrored in `docs/API.md` and the route docstring),
+  the 28-day card's "Largest day" reads "estimated … AU", and the pre-launch checklist carries the
+  contact address, the promised deletion and the counsel question. Notes applied: the chip title no
+  longer exposes the raw knowledge-base weight, the mean's confidence dots are labelled
+  "confidence for this week", `docs/DESIGN.md` examples read "+40% vs last week", and a strict
+  `age_confirmed` test exists (`test_waitlist_edges.py`).
+- code-reviewer round 1 (2026-10-10): CHANGES REQUIRED, two must-fix, both closed: (1) the Trends
+  heatmap card now carries a confidence indicator and source badge ("Confidence and source for
+  this week"), also on the landing visual, with tests (AC2.4); (2) the suites `make check` skips
+  were run and recorded above (`make test-db` 5 passed; `make e2e` final count below). Should-fix
+  closed: rate-limit wording aligned to "every request that passes body validation, per email
+  plus per client IP when known" (API.md, config docstring, `.env.example`); server-side
+  per-region delta recorded under open questions; double opt-in added to the pre-launch
+  checklist; `useLoadRequest` late-response test added. Nice-to-haves applied: `Retry-After`
+  takes the longer of the two buckets; the signup id is read before commit; `by_day` validator
+  also requires seven consecutive dates (test); placeholder regions carry seven aligned zero
+  days; proxy test for `/?src=instagram` with the cookie. Left as is: the `setTimeout(0)`
+  composer focus on the + button (works, tested; revisit if it flakes).
+- Final verification after all fixes (orchestrator, 2026-10-10): `make check` green (ruff, mypy,
+  backend `1019 passed, 5 deselected`, frontend `56 files / 344 tests`, `next build`), then
+  `make e2e` `26 passed`, and `make test-db` `5 passed`. No second code-review round was run;
+  every must-fix and should-fix item above is closed in this commit.
+
 ## Phase 2 — pre-plan (decided 2026-09-28, not started)
 1. Retention job: scrub `input_text`/`raw_output` of parse runs older than 30 days that are not
    linked to a saved session or were superseded by a clarification re-parse (backend-engineer).
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 2 — plan (2026-10-09)
+
+Branch `phase-2`. Goal (docs/ROADMAP.md): every saved session produces explainable load estimates;
+the athlete sees a weekly view with a body map and "why is this high?". Preflight: Phase 1 complete,
+`make check` green on `main` (689 backend, 94 frontend, 12 e2e). Docker Desktop must be running for
+`make test-db` (it was not at planning time).
+
+### Fixed interfaces (contracts written before code)
+- **Engine version:** `ENGINE_VERSION = "0.2.3"` in `backend/app/load_engine/` (load-engine-engineer;
+  0.2.0 at planning, 0.2.1 for session refs and reason codes, 0.2.2 for week-level `source`,
+  0.2.3 for per-region daily totals `by_day`, see the 2026-10-09 Zamor decisions above).
+  Every stored estimate records `kb_version` and `engine_version`; a mismatch marks it `stale`.
+- **`RegionalLoadResult.activity_factors`** (new optional list, default empty, in
+  `backend/app/schemas/load.py`): per mapped activity the factors the engine used (`activity_index`,
+  `canonical_id`, `base_unit`, `base_units`, `intensity`, `intensity_defaulted`,
+  `intensity_multiplier`, `unit_scale`, `mapping_confidence`, `mapping_factor`, `scaled_units`,
+  `confidence`). This is what "How was this calculated?" renders. Backward compatible.
+- **`LoadEstimate`** (persisted, table `load_estimates`, one row per session): `session_id`,
+  `kb_version`, `engine_version`, `session_rpe_load?` (AU, `duration_min x session_rpe`, null when
+  either is missing), `regional` (JSON `RegionalLoadResult`), `confidence?` (value-weighted mean of
+  exposure confidences, null when nothing mapped), `computed_at`. Recomputed on session create,
+  activity PATCH and session PATCH; pure function of the session + KB + engine version.
+- **`GET /api/v1/load/weekly?start=YYYY-MM-DD`** -> `WeeklyLoadResponse`: `start`, `end` (start+6),
+  `days[7]` (`date`, `session_rpe_load`, `sessions`, `logged`), `total_session_rpe_load`,
+  `days_logged`, `completeness` (= days_logged / 7), `monotony?` (null when SD = 0), `strain?`,
+  `ewma_7?`, `ewma_28?` (at `end`, over the athlete's gap-free daily history, rest days = 0),
+  `change_vs_previous_week_pct?`, `change_vs_4_week_average_pct?` (descriptors only, never a
+  ratio labelled as risk), `sport_mix[]` (`sport`, `load`, `pct`), `regions[]` (`region_id`, `name`,
+  `total`, `confidence`, `by_load_type{}`, `top_contributors[]` with `canonical_id`, `name`, `value`,
+  `pct` summing to 100 +- 0.1), `unmapped[]` (`session_id`, `session_date`, `activity_position`,
+  `name_raw`, `reason`, `reason_code` in `no_match | unknown_id | missing_quantity`), `sessions[]`
+  (`session_id`, `session_date`, `sport`, `session_rpe_load`, `confidence`, `stale`, `unmapped`
+  count; added in T2b), `stale_estimates` (count), `kb_version`, `engine_version`, `unit: "AU"`,
+  `label: "Estimated"`, `confidence?`.
+- **`GET /api/v1/load/sessions/{id}`** -> `SessionLoadExplanation`: the `LoadEstimate` plus one row
+  per activity (`position`, `name_raw`, `canonical_id`, mapped `name`, the `activity_factors` entry
+  or the unmapped `reason`, the activity's `assumptions`, `exposures[]` it produced) and the
+  formula text from docs/LOAD_MODEL.md.
+- **`POST /api/v1/load/recompute`** -> `{recomputed, skipped, kb_version, engine_version}`:
+  recomputes the athlete's stale estimates (`?force=true` recomputes all).
+- **`GET /api/v1/kb/activities`** (auth) -> `{kb_version, items[]: id, name, sport, kind,
+  base_unit}` for the "help us understand this drill" picker.
+- **`PATCH /api/v1/sessions/{id}`** (`SessionPatch`: `session_rpe?`, `duration_min?`, `surface?`,
+  `notes?`, `model_fields_set` semantics) -> `SessionDetail`, one correction row per changed field,
+  then recompute. **Schema change:** `corrections` gains `session_id` (not null, FK cascade) and
+  `activity_id` becomes nullable; `CorrectionOut` gains `session_id`, `activity_id` /
+  `activity_position` become nullable. Migration 0002 backfills `session_id` from the activity.
+- **Retention:** `PARSE_RUN_RETENTION_DAYS=30`; `make scrub-parse-runs` (CLI
+  `python -m app.jobs.scrub_parse_runs`) scrubs `input_text`/`raw_output`/`errors` of parse runs
+  older than the window that are not referenced by any session (this covers abandoned drafts and
+  the superseded runs of clarification re-parses). Scheduling is a deployment concern
+  (pre-launch checklist).
+
+### Tasks
+| # | Task | Owner | Files in scope | ACs | Depends on | Parallel with |
+|---|---|---|---|---|---|---|
+| T1 | Pre-plan items: (a) retention job + setting + Makefile target + tests + DATA_MODEL retention text; (b) corrections schema change + migration 0002 + `SessionPatch` + `PATCH /sessions/{id}` + corrections rows + tests + API/DATA_MODEL docs | backend-engineer | `backend/app/services/{retention,sessions}.py`, `backend/app/jobs/`, `backend/app/db/models.py`, `backend/alembic/versions/0002_*.py`, `backend/app/schemas/session.py`, `backend/app/api/routes/sessions.py`, `backend/app/core/config.py`, `Makefile`, `backend/tests/test_retention.py`, `test_session_patch.py`, `test_migrations.py`, `docs/API.md`, `docs/DATA_MODEL.md` | pre-plan 1, 2 | — | T2, T4a |
+| T2 | Engine: `ENGINE_VERSION`, `activity_factors`, `load_engine/aggregate.py` (daily totals, weekly summary, completeness, monotony/strain via existing `rolling.py`, EWMA at week end, change vs previous week / 4-week average, sport mix, per-region totals + top contributors with percentages, stale detection helper), `schemas/load.py` additions, `docs/LOAD_MODEL.md` section 6 "Aggregation" | load-engine-engineer | `backend/app/load_engine/**`, `backend/app/schemas/load.py`, `backend/tests/test_aggregate.py`, `test_regional.py`, `docs/LOAD_MODEL.md` | AC2.1 (determinism), AC2.2, AC2.3 (math) | — | T1, T4a |
+| T3 | Persistence + API: `load_estimates` table + migration 0003, `services/load.py` (compute-and-store on create / activity PATCH / session PATCH, stale detection, recompute), `GET /load/weekly`, `GET /load/sessions/{id}`, `POST /load/recompute`, `GET /kb/activities`, tests (determinism, percentages sum, missing days, authz 401/404 per endpoint), `docs/API.md`, `docs/DATA_MODEL.md` | backend-engineer | `backend/app/services/load.py`, `backend/app/api/routes/{load,kb}.py`, `backend/app/db/models.py`, `backend/alembic/versions/0003_*.py`, `backend/tests/test_load_api.py`, `test_kb_api.py` | AC2.1, AC2.2, AC2.3, AC2.6 (API) | T1, T2 | T4a |
+| T4a | Frontend components against the fixed DTOs with fixtures: Week screen (`/week`), Body screen (`/body`) with an inline SVG body map (16 regions + "Whole body (systemic)" stat), each region labelled with its number; `LoadStat` ("Estimated", "AU", confidence), region breakdown with percentages, "How was this calculated?" panel, completeness indicator, unmapped list + picker UI, bottom nav Today / Week / Body / History; vitest + axe accessibility tests | frontend-engineer | `frontend/**` | AC2.4, AC2.5 (components) | plan | T1, T2, T3 |
+| T4b | Wire to the API (`gen:api`), session detail "Estimated load" card with explain panel, unmapped picker -> PATCH canonical_id -> recompute -> refresh, Playwright: AC2.4 tap-to-explain, AC2.5 labels, AC2.6 picker flow at 375px | frontend-engineer | `frontend/**` | AC2.4, AC2.5, AC2.6 | T3, T4a | T5a |
+| T5a | Backend edge cases: same input twice identical JSON, percentages sum under float noise, weeks with 0/1/7 days, SD = 0 monotony null, stale after KB/engine bump, recompute idempotent, retention boundary (29/30/31 days, linked runs untouched), session PATCH authz and corrections | test-engineer | `backend/tests/**` | AC2.1–AC2.3 | T3 | T4b |
+| T5b | Frontend unit-test gaps | test-engineer | `frontend/**/*.test.tsx` | AC2.4–AC2.6 | T4b | — |
+| T6 | code-reviewer (full `git diff main...HEAD`) + safety-reviewer (AC2.7: all Phase 2 copy, body map framing, explain panel, change-vs-average wording) in parallel; fix Must-fix items; repeat until APPROVE (max 3 rounds) | reviewers | read-only | all, AC2.7 | T5a, T5b | — |
+| T7 | Record AC evidence, decisions, limitations; final commit; do not merge until told | orchestrator | `docs/PROGRESS.md` | all | T6 | — |
+
+Optional (not required by Phase 2 ACs): `knowledge-curator` adds `conventional_deadlift` and
+`walking` (parser-engineer's suggestion from the gold set) with a KB minor-version bump.
+
+### Decisions proposed for Phase 2 (confirmed or amended on "go")
+- Aggregates are computed on read from stored per-session estimates (no daily/weekly cache
+  table yet); add a cache only if the weekly endpoint becomes slow.
+- Week = 7 days from `start`; the frontend defaults `start` to Monday of the current week in the
+  athlete's timezone. Missing days count as 0 load for monotony/strain (docs/LOAD_MODEL.md) and are
+  reported through `days_logged` / `completeness`.
+- "Help us understand this drill" = the KB picker: the athlete maps the unrecognised item to a
+  knowledge-base activity, which is stored as a correction and recomputes the estimate. No new
+  feedback table in Phase 2 (personal vocabulary arrives in Phase 3).
+- Body map: inline SVG, front and back silhouettes, 16 regions + a separate systemic stat; every
+  region shows its number and name; colour is a secondary cue only.
+- `ENGINE_VERSION` started at `0.2.0`, `0.2.1` after T2b, `0.2.2` after review round 1;
+  `/api/v1/load/preview` stays unauthenticated and stateless.
+
+### Phase 2 — review log
+- Round 1 (2026-10-09): safety-reviewer APPROVE (should-fix wording items taken: confidence-scope
+  line, rolling-average labels, "average of the last 4 weeks", session stale notice, picker name).
+  code-reviewer CHANGES REQUIRED: must-fix raw float noise in the explain sheet; should-fix
+  resilient estimate hook, week-level `source` (engine 0.2.2), single frontend test seam,
+  reason-code-only unmapped copy, migration 0004 docstring. All applied.
+- Round 2 (2026-10-09): safety-reviewer APPROVE; code-reviewer APPROVE. Leftovers applied by the
+  orchestrator: DATA_MODEL bullet order, counts, engine-string tooltip removed, throwaway e2e JWT
+  secret, `.env.example` placeholder secret lengthened.
+
+### Phase 2 — acceptance evidence (2026-10-09)
+Commands: `make check`, `make test-db`, `make e2e`. Counts: backend 887 passed + 4 Postgres-marked
+(`make test-db`), frontend 219 unit tests, 15 Playwright tests at 375x812.
+
+| AC | How it is met |
+|---|---|
+| AC2.1 | `tests/test_load_api.py::test_compute_estimate_is_deterministic`, `test_same_input_saved_twice_stores_identical_estimates`, `test_activity_patch_recomputes_the_estimate`, `test_session_patch_recomputes_session_rpe_load`, `test_delete_session_removes_its_estimate`; `tests/test_edge_load.py::test_same_payload_for_two_athletes_gives_identical_estimates`, `test_explain_and_weekly_read_twice_are_byte_identical`, `test_forced_recompute_twice_gives_identical_estimates`; `tests/test_aggregate.py::test_same_inputs_give_identical_output_regardless_of_input_order`. |
+| AC2.2 | `tests/test_load_api.py::test_weekly_returns_days_totals_monotony_strain_and_regions` (7 days, totals, monotony, strain, region totals, contributor pct sum 100 +- 0.1); `tests/test_edge_week.py::test_many_contributors_in_one_region_share_out_to_exactly_100_percent`, `test_window_is_seven_days_from_start_whatever_the_weekday`, `test_history_feeds_ewma_and_both_comparison_descriptors`; hand-computed engine tests `tests/test_aggregate.py::test_week_with_monday_and_thursday_sessions_hand_computed`, `test_two_drills_in_one_region_split_percentages`. |
+| AC2.3 | `tests/test_load_api.py::test_week_with_two_logged_days_reports_completeness`, `test_empty_week_is_all_zeros_with_null_monotony`, `test_all_equal_week_has_null_monotony`; `tests/test_edge_week.py::test_week_where_every_session_lacks_rpe_has_zero_loads_and_undefined_monotony`, `test_single_logged_day_monotony_is_one_over_root_six`. |
+| AC2.4 | `frontend/e2e/load-flow.spec.ts::"session load, weekly total, body map and the unmapped-drill picker"`: session card, weekly total and region show "Estimated", "AU" and a confidence badge; "How was this calculated?" sheets list activities/sessions, the engine formula, KB and engine versions and assumptions. Unit: `LoadStat.test.tsx`, `ExplainPanel.test.tsx`, `SessionDetailScreen.test.tsx`, `copy.test.tsx` (banned wording). |
+| AC2.5 | `frontend/e2e/body-a11y.spec.ts`: 17 `[data-region-id]` elements each carry a number, 16 region buttons have aria-labels with the value and confidence, keyboard selection works, axe reports no serious/critical issues on Week and Body. Unit: `BodyMap.test.tsx` + axe in `BodyScreen.test.tsx`. |
+| AC2.6 | Unmapped activities are listed on Body and in explain sheets with "Help us understand this drill"; the picker maps the item via `PATCH /sessions/{id}/activities/{position}` and the estimate recomputes: e2e `load-flow.spec.ts`; backend `tests/test_edge_load.py::test_mapping_an_unmapped_activity_through_the_picker_recomputes`, `tests/test_load_api.py::test_activity_patch_to_an_unmapped_id_lists_it_as_unmapped`, `tests/test_kb_api.py`. |
+| AC2.7 | safety-reviewer APPROVE (rounds 1 and 2, 2026-10-09); wording items applied. Copy guards: `frontend/src/components/load/copy.test.tsx`, `tests/test_safety_copy.py`, `tests/test_edge_load.py` (safety sweep over load responses), `tests/test_load_api.py` (deferred-hook logs carry ids only). |
+| Pre-plan 1 | 30-day retention: `tests/test_retention.py` (15 tests), `tests/test_edge_load.py::test_deleting_the_session_scrubs_its_run_and_the_job_then_leaves_it_alone`; `make scrub-parse-runs`. |
+| Pre-plan 2 | `PATCH /sessions/{id}`: `tests/test_session_patch.py` (18 tests), migration 0002 in `tests/test_migrations.py`; UI "Edit session" in e2e `load-flow.spec.ts`. |
+| Postgres | `tests/test_migrations.py` (0001-0004 up/down, drift check) via `make test-db`: 4 passed. |
 
 ## Phase 1 — plan (2026-09-28)
 

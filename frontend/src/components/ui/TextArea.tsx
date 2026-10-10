@@ -44,7 +44,7 @@ export function TextArea({
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         className={cn(
-          "w-full rounded-lg border bg-surface px-3 py-3 text-base leading-relaxed text-foreground",
+          "w-full rounded-button border bg-surface px-3 py-3 text-base leading-relaxed text-foreground",
           "placeholder:text-muted",
           error ? "border-error" : "border-border",
           className,

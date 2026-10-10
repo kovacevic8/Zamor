@@ -1,4 +1,5 @@
-"""In-memory sliding-window counter for failed login attempts (Phase 1, per process).
+"""In-memory sliding-window counter (Phase 1, per process): failed login attempts, and every
+request to the pre-launch waitlist.
 
 Replace with a shared store before running more than one instance (docs/PROGRESS.md).
 """
@@ -58,12 +59,16 @@ class SlidingWindowRateLimiter:
             retry_after = bucket[0] + self.window_seconds - now
             return max(1, math.ceil(retry_after))
 
-    def record_failure(self, key: str) -> None:
+    def record_attempt(self, key: str) -> None:
+        """Count one event against `key` (a failed login, or any waitlist request)."""
         with self._lock:
             now = self._clock()
             self._maybe_gc(now)
             self._prune(key, now)
             self._failures.setdefault(key, deque()).append(now)
+
+    def record_failure(self, key: str) -> None:
+        self.record_attempt(key)
 
     def reset(self, key: str) -> None:
         with self._lock:

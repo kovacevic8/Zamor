@@ -1,19 +1,20 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { APP_NAME } from "@/lib/brand";
 import "./globals.css";
 
 // Icons come from the file conventions src/app/icon.svg and src/app/apple-icon.png. Do not add
 // `icons` here: a config value makes Next drop the file-based icons entirely.
 export const metadata: Metadata = {
   title: {
-    default: "AthleteOS",
-    template: "%s · AthleteOS",
+    default: APP_NAME,
+    template: `%s · ${APP_NAME}`,
   },
-  description: "Describe your training in your own words. AthleteOS keeps track.",
-  applicationName: "AthleteOS",
+  description: `Describe your training in your own words. ${APP_NAME} keeps track.`,
+  applicationName: APP_NAME,
   appleWebApp: {
     capable: true,
-    title: "AthleteOS",
+    title: APP_NAME,
     statusBarStyle: "default",
   },
   formatDetection: {
@@ -30,8 +31,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f6f7f9" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f1216" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f6fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1026" },
   ],
 };
 

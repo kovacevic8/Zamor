@@ -10,7 +10,7 @@ type CardProps = HTMLAttributes<HTMLElement> & {
 export function Card({ as: Tag = "div", className, children, ...rest }: CardProps) {
   return (
     <Tag
-      className={cn("rounded-xl border border-border bg-surface p-4 shadow-sm", className)}
+      className={cn("rounded-card bg-surface p-4 shadow-card", className)}
       {...rest}
     >
       {children}

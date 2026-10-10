@@ -1,6 +1,39 @@
-"""Outputs of the deterministic load engine. All values are relative (arbitrary units, AU)."""
+"""Outputs of the deterministic load engine. All values are relative (arbitrary units, AU).
 
-from pydantic import BaseModel, ConfigDict, Field
+Nothing here is a force, a tissue stress or an injury-risk score. Every estimate carries its
+confidence, its source, `kb_version` and (from Phase 2) `engine_version` so the UI can
+explain it.
+"""
+
+import datetime as dt
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.knowledge.models import MappingConfidence
+from app.schemas.common import ActivityKind, Intensity, Source, Sport
+
+UnmappedReason = Literal["no_match", "unknown_id", "missing_quantity"]
+"""Stable key for why an activity produced no exposure (docs/LOAD_MODEL.md section 6.11):
+`no_match` (no `canonical_id`), `unknown_id` (id not in the knowledge base),
+`missing_quantity` (no value for the KB entry's base unit). `reason` is the human text."""
+
+
+def reason_code_from_text(reason: str) -> UnmappedReason:
+    """The `reason_code` for a reason text written by an engine older than 0.2.1.
+
+    Stored `RegionalLoadResult` JSON computed before `reason_code` existed only has the text;
+    the prefixes below are the ones `load_engine/regional.py` has emitted since v0.
+    """
+    if reason.startswith("unknown canonical_id"):
+        return "unknown_id"
+    if reason.startswith("missing quantity"):
+        return "missing_quantity"
+    return "no_match"
+
+
+# --- per-session regional exposure (Phase 0/1, extended with activity_factors in Phase 2) -----
 
 
 class Contribution(BaseModel):
@@ -28,7 +61,55 @@ class UnmappedActivity(BaseModel):
 
     activity_index: int = Field(ge=0)
     name_raw: str
-    reason: str
+    reason: str = Field(description="Human-readable reason; `reason_code` is the stable key.")
+    reason_code: UnmappedReason
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_reason_code_for_legacy_rows(cls, data: Any) -> Any:
+        """Rows stored before engine 0.2.1 carry no `reason_code`: derive it from `reason`.
+
+        Only fills the field when it is absent and `reason` is a string; everything else is left
+        to normal validation (an explicit code is kept as given, a missing `reason` still fails).
+        """
+        if (
+            isinstance(data, dict)
+            and "reason_code" not in data
+            and isinstance(data.get("reason"), str)
+        ):
+            return {**data, "reason_code": reason_code_from_text(data["reason"])}
+        return data
+
+
+class ActivityFactors(BaseModel):
+    """The factors the engine used for one mapped activity ("How was this calculated?").
+
+    scaled_units = base_units x intensity_multiplier x unit_scale; every exposure of the activity
+    is scaled_units x the KB weight. See docs/LOAD_MODEL.md section 4.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    activity_index: int = Field(ge=0)
+    canonical_id: str
+    base_unit: Literal["minutes", "reps", "count"]
+    base_units: float = Field(ge=0.0, description="duration_min | sets x reps | count")
+    intensity: Intensity
+    intensity_defaulted: bool = Field(
+        description="True when no activity intensity, activity RPE or session RPE was given."
+    )
+    intensity_multiplier: float = Field(gt=0.0)
+    unit_scale: float = Field(gt=0.0)
+    mapping_confidence: MappingConfidence
+    mapping_factor: float = Field(ge=0.0, le=1.0)
+    scaled_units: float = Field(
+        ge=0.0, description="base_units x intensity_multiplier x unit_scale (AU)."
+    )
+    confidence: float = Field(
+        ge=0.0,
+        le=1.0,
+        description="activity confidence x mapping_factor x (0.8 if intensity defaulted).",
+    )
 
 
 class RegionalLoadResult(BaseModel):
@@ -38,6 +119,10 @@ class RegionalLoadResult(BaseModel):
     exposures: list[RegionExposure]
     region_totals: dict[str, float]
     unmapped: list[UnmappedActivity]
+    activity_factors: list[ActivityFactors] = Field(
+        default_factory=list,
+        description="One entry per mapped activity, in activity order (empty for old estimates).",
+    )
     unit: str = "AU"
     label: str = "Estimated relative exposure"
 
@@ -49,3 +134,274 @@ class SessionLoadPreview(BaseModel):
         default=None, description="duration x session RPE, in AU. Null if either is missing."
     )
     regional: RegionalLoadResult
+
+
+# --- weekly aggregation (Phase 2) ----------------------------------------------------------
+
+
+class SessionLoadInput(BaseModel):
+    """The per-session facts the API passes to `load_engine.aggregate` (one per stored estimate)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: UUID
+    session_date: dt.date
+    sport: Sport
+    session_rpe_load: float | None = Field(ge=0.0)
+    regional: RegionalLoadResult
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source = Field(
+        description=(
+            "The stored estimate's source: the least certain source among the session's "
+            "inputs, ordered reported < wearable < video < ai_estimated."
+        )
+    )
+    stale: bool
+
+
+class DailyLoad(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date: dt.date
+    session_rpe_load: float = Field(ge=0.0, description="Sum over the day's sessions (AU).")
+    sessions: int = Field(ge=0)
+    logged: bool
+
+
+class SportShare(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sport: Sport
+    session_rpe_load: float = Field(ge=0.0)
+    pct: float = Field(ge=0.0, description="Share of the weekly total; the shares sum to 100.")
+
+
+class Contributor(BaseModel):
+    """One knowledge-base activity's share of a region's weekly exposure."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    canonical_id: str
+    name: str
+    value: float = Field(ge=0.0)
+    pct: float = Field(ge=0.0, description="Share of the region total; the shares sum to 100.")
+    sessions: int = Field(ge=1, description="Distinct sessions in which this activity appeared.")
+
+
+class RegionDay(BaseModel):
+    """One day of a region's weekly exposure (docs/LOAD_MODEL.md section 6.12)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date: dt.date
+    total: float = Field(
+        ge=0.0, description="Sum of the region's exposures from that day's sessions (AU)."
+    )
+
+
+class RegionSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    region_id: str
+    name: str
+    total: float = Field(ge=0.0)
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    by_load_type: dict[str, float]
+    top_contributors: list[Contributor] = Field(
+        description="All contributors, sorted by value desc then canonical_id; the UI truncates."
+    )
+    sessions: int = Field(ge=1)
+    by_day: list[RegionDay] = Field(
+        description=(
+            "The region's total per day of the week (engine 0.2.3): exactly 7 entries, in the "
+            "same order and with the same dates as `WeeklySummary.days`; 0.0 on days without "
+            "exposure. The entries sum to `total`."
+        )
+    )
+
+    @model_validator(mode="after")
+    def _by_day_covers_the_week(self) -> "RegionSummary":
+        if len(self.by_day) != 7:
+            raise ValueError(f"by_day must have exactly 7 entries, got {len(self.by_day)}")
+        first = self.by_day[0].date
+        for offset, day in enumerate(self.by_day):
+            if day.date != first + dt.timedelta(days=offset):
+                raise ValueError("by_day dates must be seven consecutive days in order")
+        return self
+
+
+class UnmappedActivityRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: UUID
+    session_date: dt.date
+    activity_position: int = Field(ge=0)
+    name_raw: str
+    reason: str
+    reason_code: UnmappedReason
+
+
+class WeeklySessionRef(BaseModel):
+    """One session of the week, so the UI can link days and unmapped items back to sessions."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: UUID
+    session_date: dt.date
+    sport: Sport
+    session_rpe_load: float | None = Field(ge=0.0)
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source = Field(
+        description=(
+            "The session estimate's source: the least certain source among its inputs, "
+            "ordered reported < wearable < video < ai_estimated."
+        )
+    )
+    stale: bool
+    unmapped: int = Field(ge=0, description="Number of unmapped activities in this session.")
+
+
+class WeeklySummary(BaseModel):
+    """Engine output for one 7-day window: relative descriptors of training load in AU."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: dt.date
+    end: dt.date
+    days: list[DailyLoad] = Field(min_length=7, max_length=7)
+    total_session_rpe_load: float = Field(ge=0.0)
+    days_logged: int = Field(ge=0, le=7)
+    completeness: float = Field(ge=0.0, le=1.0, description="days_logged / 7")
+    monotony: float | None = Field(description="Null when the daily SD is 0.")
+    strain: float | None
+    ewma_7: float | None
+    ewma_28: float | None
+    change_vs_previous_week_pct: float | None
+    change_vs_4_week_average_pct: float | None
+    sport_mix: list[SportShare]
+    regions: list[RegionSummary]
+    sessions: list[WeeklySessionRef] = Field(
+        description="The week's sessions, ordered by session_date then session_id."
+    )
+    unmapped: list[UnmappedActivityRef]
+    stale_estimates: int = Field(ge=0)
+    kb_version: str
+    engine_version: str
+    unit: str = "AU"
+    label: str = "Estimated"
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source | None = Field(
+        description=(
+            "The least certain source among the week's sessions, ordered "
+            "reported < wearable < video < ai_estimated; null for a week without sessions."
+        )
+    )
+
+
+class LoadEstimate(BaseModel):
+    """A stored per-session estimate (table `load_estimates`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: UUID
+    session_date: dt.date
+    kb_version: str
+    engine_version: str
+    session_rpe_load: float | None = Field(ge=0.0)
+    regional: RegionalLoadResult
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source = Field(
+        description=(
+            "The least certain source among the session's inputs, ordered "
+            "reported < wearable < video < ai_estimated."
+        )
+    )
+    computed_at: dt.datetime
+    stale: bool
+    unit: str = "AU"
+    label: str = "Estimated"
+
+
+class ActivityExplanation(BaseModel):
+    """One row of "How was this calculated?" for one activity of a session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    position: int = Field(ge=0)
+    name_raw: str
+    canonical_id: str | None
+    name: str | None = Field(description="Knowledge-base name when the id is known.")
+    factors: ActivityFactors | None
+    unmapped_reason: str | None
+    assumptions: list[str]
+    exposures: list[RegionExposure] = Field(
+        description="Only this activity's contributions; value is its own contribution."
+    )
+
+
+class SessionLoadExplanation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    estimate: LoadEstimate
+    activities: list[ActivityExplanation]
+    formula: str
+    kb_version: str
+    engine_version: str
+
+
+class RecomputeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recomputed: int = Field(ge=0)
+    skipped: int = Field(ge=0)
+    kb_version: str
+    engine_version: str
+
+
+class KBMovementPattern(BaseModel):
+    """A movement pattern of a knowledge-base activity, with its display name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+
+
+class KBRegionWeight(BaseModel):
+    """A body region a knowledge-base activity loads, with its strongest relative weight."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    region_id: str
+    name: str
+    weight: float = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Maximum of the entry's per-load-type weights for this region, rounded to 2 "
+            "decimals. Relative demand in [0, 1], not a force."
+        ),
+    )
+
+
+class KBActivityOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+    sport: Sport
+    kind: ActivityKind
+    base_unit: str
+    movement_patterns: list[KBMovementPattern] = Field(
+        description="The entry's movement patterns, in knowledge-base order."
+    )
+    regions: list[KBRegionWeight] = Field(
+        description="Every region the entry loads (incl. whole_body), by weight desc then id."
+    )
+
+
+class KBActivitiesResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kb_version: str
+    items: list[KBActivityOut]

@@ -4,7 +4,7 @@ import json
 from functools import lru_cache
 from typing import Annotated, Literal, Self
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEV_JWT_SECRET = SecretStr("dev-only-insecure-jwt-secret-change-me-0000")
@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     llm_provider: Literal["anthropic", "stub"] = "anthropic"
     parser_timeout_seconds: float = 30.0
     cors_origins: list[str] = ["http://localhost:3000"]
+    parse_run_retention_days: Annotated[int, Field(ge=1)] = 30
+    """Age in days after which `python -m app.jobs.scrub_parse_runs` scrubs the text columns of
+    a `parse_runs` row that no saved session references (docs/DATA_MODEL.md "Deletion and
+    retention"). Rows linked to a session are scrubbed when that session is deleted instead."""
 
     jwt_secret: SecretStr = DEV_JWT_SECRET
     jwt_expire_minutes: int = 10080  # 7 days
@@ -36,6 +40,10 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     login_rate_limit_attempts: int = 10
     login_rate_limit_window_seconds: int = 900
+    waitlist_rate_limit_attempts: int = 5
+    waitlist_rate_limit_window_seconds: int = 3600
+    """`POST /api/v1/waitlist` requests that pass body validation (not only failures) allowed
+    per email, plus per client IP when it is known, within the window (docs/API.md "Waitlist")."""
     trusted_proxy_ips: Annotated[list[str], NoDecode] = []
     """Peer addresses whose `X-Forwarded-For` header is believed. List a peer only if an
     appending reverse proxy fronts it; the Next.js rewrite alone passes the header through

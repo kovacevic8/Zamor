@@ -5,7 +5,7 @@ carry ids only: never emails, passwords, hashes or tokens.
 """
 
 import logging
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -21,6 +21,7 @@ from app.core.security import (
     needs_rehash,
     verify_password,
 )
+from app.db.base import utcnow
 from app.db.models import Athlete, User
 from app.schemas.auth import ChangePasswordRequest, LoginRequest, SignupRequest
 
@@ -28,11 +29,6 @@ logger = logging.getLogger(__name__)
 
 MIN_SIGNUP_AGE = 13
 ADULT_AGE = 18
-
-
-def utcnow() -> datetime:
-    """Wall clock, isolated so tests can monkeypatch `app.services.auth.utcnow`."""
-    return datetime.now(UTC)
 
 
 def compute_age(date_of_birth: date, today: date) -> int:

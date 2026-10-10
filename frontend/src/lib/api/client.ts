@@ -1,5 +1,5 @@
 /**
- * Thin fetch wrapper for the AthleteOS API (docs/API.md).
+ * Thin fetch wrapper for the AthleteOS API (docs/API.md); the athlete-facing copy says Zamor.
  *
  * - Calls the same origin (`/api/v1/...`); next.config.ts rewrites `/api/*` to the backend so
  *   the httpOnly auth cookie is first-party. `credentials: "same-origin"` sends it.
@@ -9,9 +9,11 @@
  *   fetch failures become `network_error`.
  */
 
+import { APP_NAME } from "@/lib/brand";
+
 export const API_BASE = "/api/v1";
 
-export const NETWORK_ERROR_MESSAGE = "Couldn't reach AthleteOS. Check your connection and try again.";
+export const NETWORK_ERROR_MESSAGE = `Couldn't reach ${APP_NAME}. Check your connection and try again.`;
 export const VALIDATION_ERROR_MESSAGE = "Some of the details need a second look.";
 
 export type ApiErrorInit = {

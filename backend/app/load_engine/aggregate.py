@@ -1,0 +1,376 @@
+"""Weekly aggregation of stored per-session estimates. See docs/LOAD_MODEL.md section 6.
+
+Pure functions: no I/O, clock, randomness, LLM or database. The caller (the API) loads the
+athlete's estimates and passes them in as `SessionLoadInput`s. Every number produced here is a
+relative descriptor of training load in arbitrary units (AU); none of them is an injury-risk
+indicator, and the week-over-week comparisons are descriptors, not a risk ratio.
+
+All list outputs are deterministically ordered so that the same inputs give identical JSON.
+"""
+
+import datetime as dt
+from collections import defaultdict
+from collections.abc import Iterator, Sequence
+from statistics import fmean
+from uuid import UUID
+
+from app.knowledge.models import KnowledgeBase
+from app.load_engine.rolling import ewma, weekly_monotony, weekly_strain
+from app.schemas.common import Source, Sport
+from app.schemas.load import (
+    Contributor,
+    DailyLoad,
+    RegionalLoadResult,
+    RegionDay,
+    RegionSummary,
+    SessionLoadInput,
+    SportShare,
+    UnmappedActivityRef,
+    WeeklySessionRef,
+    WeeklySummary,
+)
+
+WEEK_DAYS = 7
+COMPARISON_WEEKS = 4
+EWMA_ACUTE_DAYS = 7
+EWMA_CHRONIC_DAYS = 28
+
+SOURCE_CERTAINTY_ORDER: tuple[Source, ...] = (
+    Source.REPORTED,
+    Source.WEARABLE,
+    Source.VIDEO,
+    Source.AI_ESTIMATED,
+)
+"""Sources from most to least certain; an estimate inherits the least certain of its inputs and
+a week the least certain of its sessions' estimates (docs/LOAD_MODEL.md section 6.3)."""
+
+
+def change_pct(current: float, previous: float | None) -> float | None:
+    """Percentage change from `previous` to `current`; None when there is no usable baseline.
+
+    `(current - previous) / previous x 100`. A baseline of None or 0 has no defined change.
+    """
+    if previous is None or previous == 0:
+        return None
+    return (current - previous) / previous * 100.0
+
+
+def is_stale(kb_version: str, engine_version: str, current_kb: str, current_engine: str) -> bool:
+    """A stored estimate is stale when either version it was computed with has moved on."""
+    return kb_version != current_kb or engine_version != current_engine
+
+
+def session_estimate_confidence(regional: RegionalLoadResult) -> float | None:
+    """Value-weighted mean of the exposure confidences; None when nothing was mapped.
+
+    Also None when every exposure has value 0 (no mass to weight by), which the engine never
+    produces but the schema allows.
+    """
+    total = sum(exposure.value for exposure in regional.exposures)
+    if not regional.exposures or total <= 0:
+        return None
+    return sum(e.value * e.confidence for e in regional.exposures) / total
+
+
+def estimate_source(activity_sources: Sequence[Source], session_source: Source) -> Source:
+    """The source of a session's estimate: the least certain among the session's own source and
+    its activities' sources, ordered reported < wearable < video < ai_estimated
+    (docs/LOAD_MODEL.md section 6.3). With no activities it is the session's source."""
+    return max([session_source, *activity_sources], key=SOURCE_CERTAINTY_ORDER.index)
+
+
+def _load_of(session: SessionLoadInput) -> float:
+    """A session without a session-RPE load (missing duration or RPE) contributes 0 AU."""
+    return 0.0 if session.session_rpe_load is None else session.session_rpe_load
+
+
+def _days(first: dt.date, last: dt.date) -> Iterator[dt.date]:
+    for offset in range((last - first).days + 1):
+        yield first + dt.timedelta(days=offset)
+
+
+def _session_key(session: SessionLoadInput) -> tuple[dt.date, UUID]:
+    return (session.session_date, session.session_id)
+
+
+def daily_totals(sessions: Sequence[SessionLoadInput], start: dt.date) -> list[DailyLoad]:
+    """Seven entries for start..start+6. Sessions outside the window are ignored.
+
+    `session_rpe_load` sums the day's session loads (a missing load counts 0), `sessions` counts
+    every session on that date, `logged` is true when at least one session exists. A day with
+    no session is a missing day: it counts as 0 AU in monotony/strain and as not logged.
+    """
+    end = start + dt.timedelta(days=WEEK_DAYS - 1)
+    load: dict[dt.date, float] = defaultdict(float)
+    count: dict[dt.date, int] = defaultdict(int)
+    for session in sessions:
+        if start <= session.session_date <= end:
+            load[session.session_date] += _load_of(session)
+            count[session.session_date] += 1
+    return [
+        DailyLoad(
+            date=day,
+            session_rpe_load=load[day],
+            sessions=count[day],
+            logged=count[day] > 0,
+        )
+        for day in _days(start, end)
+    ]
+
+
+def daily_series(
+    sessions: Sequence[SessionLoadInput], first: dt.date, last: dt.date
+) -> list[float]:
+    """Gap-free daily session-RPE loads for first..last inclusive (rest days = 0.0), for EWMA."""
+    if last < first:
+        raise ValueError("daily_series needs first <= last")
+    load: dict[dt.date, float] = defaultdict(float)
+    for session in sessions:
+        if first <= session.session_date <= last:
+            load[session.session_date] += _load_of(session)
+    return [load[day] for day in _days(first, last)]
+
+
+def _week_total_if_logged(
+    sessions: Sequence[SessionLoadInput], week_start: dt.date
+) -> float | None:
+    """Total load of the week starting `week_start`, or None when no session was logged in it."""
+    days = daily_totals(sessions, week_start)
+    if not any(day.logged for day in days):
+        return None
+    return float(sum(day.session_rpe_load for day in days))
+
+
+def _check_inputs(
+    week: Sequence[SessionLoadInput],
+    history: Sequence[SessionLoadInput],
+    start: dt.date,
+    end: dt.date,
+) -> None:
+    for session in week:
+        if not start <= session.session_date <= end:
+            raise ValueError(
+                f"session {session.session_id} dated {session.session_date} is outside the "
+                f"week {start}..{end}"
+            )
+    for session in history:
+        if session.session_date >= start:
+            raise ValueError(
+                f"history session {session.session_id} dated {session.session_date} is not "
+                f"before the week start {start}"
+            )
+    ids = [session.session_id for session in (*week, *history)]
+    if len(set(ids)) != len(ids):
+        raise ValueError("the same session_id appears more than once in the inputs")
+
+
+def _sport_mix(week: Sequence[SessionLoadInput], total: float) -> list[SportShare]:
+    if total <= 0:
+        return []
+    by_sport: dict[Sport, float] = defaultdict(float)
+    for session in week:
+        by_sport[session.sport] += _load_of(session)
+    return [
+        SportShare(sport=sport, session_rpe_load=load, pct=load / total * 100.0)
+        for sport, load in sorted(by_sport.items(), key=lambda item: (-item[1], item[0]))
+    ]
+
+
+def _regions(
+    week: Sequence[SessionLoadInput], start: dt.date, kb: KnowledgeBase
+) -> list[RegionSummary]:
+    """Per-region weekly totals with load-type, per-day and per-activity breakdowns.
+
+    Everything is summed from the sessions' exposures (the region total, its load-type split,
+    its daily totals and its contributors are four views of the same contributions), so they
+    agree up to float rounding and contributor percentages sum to 100. `by_day` covers
+    `start..start+6` gap-free (0.0 on days without exposure), aligned with `WeeklySummary.days`
+    (docs/LOAD_MODEL.md section 6.12).
+    """
+    end = start + dt.timedelta(days=WEEK_DAYS - 1)
+    value: dict[str, float] = defaultdict(float)
+    weighted_conf: dict[str, float] = defaultdict(float)
+    by_type: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    by_day: dict[str, dict[dt.date, float]] = defaultdict(lambda: defaultdict(float))
+    sessions: dict[str, set[UUID]] = defaultdict(set)
+    contrib_value: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    contrib_sessions: dict[str, dict[str, set[UUID]]] = defaultdict(lambda: defaultdict(set))
+
+    for session in week:
+        for exposure in session.regional.exposures:
+            region = exposure.region_id
+            value[region] += exposure.value
+            weighted_conf[region] += exposure.value * exposure.confidence
+            by_type[region][exposure.load_type] += exposure.value
+            by_day[region][session.session_date] += exposure.value
+            sessions[region].add(session.session_id)
+            for contribution in exposure.contributions:
+                contrib_value[region][contribution.canonical_id] += contribution.value
+                contrib_sessions[region][contribution.canonical_id].add(session.session_id)
+
+    summaries: list[RegionSummary] = []
+    for region, total in value.items():
+        if total <= 0:
+            continue  # nothing to show or to share out
+        contributors = [
+            Contributor(
+                canonical_id=canonical_id,
+                name=_activity_name(kb, canonical_id),
+                value=amount,
+                pct=amount / total * 100.0,
+                sessions=len(contrib_sessions[region][canonical_id]),
+            )
+            for canonical_id, amount in sorted(
+                contrib_value[region].items(), key=lambda item: (-item[1], item[0])
+            )
+        ]
+        summaries.append(
+            RegionSummary(
+                region_id=region,
+                name=_region_name(kb, region),
+                total=total,
+                confidence=weighted_conf[region] / total,
+                by_load_type=dict(sorted(by_type[region].items())),
+                top_contributors=contributors,
+                sessions=len(sessions[region]),
+                by_day=[
+                    RegionDay(date=day, total=by_day[region][day]) for day in _days(start, end)
+                ],
+            )
+        )
+    summaries.sort(key=lambda summary: (-summary.total, summary.region_id))
+    return summaries
+
+
+def _activity_name(kb: KnowledgeBase, canonical_id: str) -> str:
+    """KB display name; falls back to the id for an activity the current KB no longer has."""
+    definition = kb.activities.get(canonical_id)
+    return definition.name if definition is not None else canonical_id
+
+
+def _region_name(kb: KnowledgeBase, region_id: str) -> str:
+    entry = kb.body_regions.get(region_id)
+    return entry.name if entry is not None else region_id
+
+
+def _sessions(week: Sequence[SessionLoadInput]) -> list[WeeklySessionRef]:
+    """One reference per session of the week, in the caller's (already sorted) order.
+
+    `unmapped` is the session's own count, so the counts sum to `len(WeeklySummary.unmapped)`.
+    """
+    return [
+        WeeklySessionRef(
+            session_id=session.session_id,
+            session_date=session.session_date,
+            sport=session.sport,
+            session_rpe_load=session.session_rpe_load,
+            confidence=session.confidence,
+            source=session.source,
+            stale=session.stale,
+            unmapped=len(session.regional.unmapped),
+        )
+        for session in week
+    ]
+
+
+def _unmapped(week: Sequence[SessionLoadInput]) -> list[UnmappedActivityRef]:
+    return [
+        UnmappedActivityRef(
+            session_id=session.session_id,
+            session_date=session.session_date,
+            activity_position=item.activity_index,
+            name_raw=item.name_raw,
+            reason=item.reason,
+            reason_code=item.reason_code,
+        )
+        for session in week
+        for item in sorted(session.regional.unmapped, key=lambda u: u.activity_index)
+    ]
+
+
+def _weekly_confidence(regions: Sequence[RegionSummary]) -> float | None:
+    """Value-weighted mean of the region confidences over the region totals."""
+    scored = [r for r in regions if r.confidence is not None]
+    mass = sum(r.total for r in scored)
+    if mass <= 0:
+        return None
+    return sum(r.total * r.confidence for r in scored if r.confidence is not None) / mass
+
+
+def _weekly_source(week: Sequence[SessionLoadInput]) -> Source | None:
+    """The least certain source among the week's session estimates, ordered
+    reported < wearable < video < ai_estimated (docs/LOAD_MODEL.md section 6.3); None for a
+    week without sessions. Only the week's own sessions count: history never influences it."""
+    if not week:
+        return None
+    return max((session.source for session in week), key=SOURCE_CERTAINTY_ORDER.index)
+
+
+def weekly_summary(
+    sessions_in_week: Sequence[SessionLoadInput],
+    start: dt.date,
+    *,
+    history: Sequence[SessionLoadInput] = (),
+    kb: KnowledgeBase,
+    kb_version: str,
+    engine_version: str,
+) -> WeeklySummary:
+    """Aggregate one week (start..start+6) of per-session estimates. See LOAD_MODEL.md section 6.
+
+    `sessions_in_week` must all fall inside the week; `history` holds the athlete's sessions
+    dated before `start` (any amount) and feeds only the EWMA values and the week-over-week
+    comparisons. Both are validated (ValueError) rather than silently filtered so that a
+    mis-queried caller cannot produce quietly wrong numbers.
+    """
+    end = start + dt.timedelta(days=WEEK_DAYS - 1)
+    week = sorted(sessions_in_week, key=_session_key)
+    past = sorted(history, key=_session_key)
+    _check_inputs(week, past, start, end)
+
+    days = daily_totals(week, start)
+    loads = [day.session_rpe_load for day in days]
+    total = float(sum(loads))
+    days_logged = sum(1 for day in days if day.logged)
+
+    ewma_7: float | None = None
+    ewma_28: float | None = None
+    if week or past:
+        first = past[0].session_date if past else start
+        series = daily_series([*past, *week], first, end)
+        ewma_7 = ewma(series, EWMA_ACUTE_DAYS)[-1]
+        ewma_28 = ewma(series, EWMA_CHRONIC_DAYS)[-1]
+
+    previous_total = _week_total_if_logged(past, start - dt.timedelta(days=WEEK_DAYS))
+    logged_week_totals = [
+        week_total
+        for k in range(1, COMPARISON_WEEKS + 1)
+        if (week_total := _week_total_if_logged(past, start - dt.timedelta(days=WEEK_DAYS * k)))
+        is not None
+    ]
+    four_week_average = fmean(logged_week_totals) if logged_week_totals else None
+
+    regions = _regions(week, start, kb)
+
+    return WeeklySummary(
+        start=start,
+        end=end,
+        days=days,
+        total_session_rpe_load=total,
+        days_logged=days_logged,
+        completeness=days_logged / WEEK_DAYS,
+        monotony=weekly_monotony(loads),
+        strain=weekly_strain(loads),
+        ewma_7=ewma_7,
+        ewma_28=ewma_28,
+        change_vs_previous_week_pct=change_pct(total, previous_total),
+        change_vs_4_week_average_pct=change_pct(total, four_week_average),
+        sport_mix=_sport_mix(week, total),
+        regions=regions,
+        sessions=_sessions(week),
+        unmapped=_unmapped(week),
+        stale_estimates=sum(1 for session in week if session.stale),
+        kb_version=kb_version,
+        engine_version=engine_version,
+        confidence=_weekly_confidence(regions),
+        source=_weekly_source(week),
+    )

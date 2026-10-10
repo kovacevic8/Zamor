@@ -1,4 +1,8 @@
-/** Display formatting helpers. Dates from the API are ISO `YYYY-MM-DD`; timestamps are UTC ISO 8601. */
+/**
+ * Display formatting helpers. Dates from the API are ISO `YYYY-MM-DD`; timestamps are UTC ISO
+ * 8601. Everything is formatted for the device locale (`@/lib/locale`, pinned in tests).
+ */
+import { resolveLocale } from "@/lib/locale";
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -15,7 +19,7 @@ export function parseIsoDate(value: string): Date | null {
 export function formatDate(value: string, locale?: string): string {
   const date = parseIsoDate(value);
   if (!date) return value;
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(resolveLocale(locale), {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -23,11 +27,20 @@ export function formatDate(value: string, locale?: string): string {
   }).format(date);
 }
 
+/** The Today header line: `Thursday, 9 Oct` (device locale; `Thursday, Oct 9` in en-US). */
+export function formatTodayLabel(date: Date, locale?: string): string {
+  return new Intl.DateTimeFormat(resolveLocale(locale), {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+  }).format(date);
+}
+
 /** ISO timestamp -> `28 Sep 2026, 10:05` in the device timezone. Falls back to the raw string. */
 export function formatDateTime(value: string, locale?: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(resolveLocale(locale), {
     day: "numeric",
     month: "short",
     year: "numeric",

@@ -1,5 +1,5 @@
 # AthleteOS task runner. `make check` is the definition of done.
-.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser e2e test-db
+.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser e2e test-db scrub-parse-runs
 
 BACKEND := cd backend &&
 HAS_FRONTEND := $(wildcard frontend/package.json)
@@ -50,3 +50,8 @@ e2e:
 
 test-db:
 	$(BACKEND) DATABASE_URL=postgresql+psycopg://athleteos:athleteos@localhost:5432/athleteos uv run pytest -m postgres
+
+# Scrub stale, unlinked parse runs (docs/DATA_MODEL.md "Deletion and retention").
+# Pass flags with SCRUB_ARGS, e.g. `make scrub-parse-runs SCRUB_ARGS="--dry-run --days 45"`.
+scrub-parse-runs:
+	$(BACKEND) uv run python -m app.jobs.scrub_parse_runs $(SCRUB_ARGS)

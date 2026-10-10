@@ -1,0 +1,169 @@
+/**
+ * The landing page as a whole: structure, the hero figure with its estimate wording, the
+ * example-week labels, axe, and the wording rules of docs/SAFETY_AND_LANGUAGE.md on every
+ * string of the landing sources and on the rendered page (no risk, injury, danger, diagnosis
+ * or alarm framing; no AI tips, coach, sharing, export or memory claims).
+ */
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { WAITLIST_COPY } from "@/lib/waitlist";
+import { runAxe } from "@/test/axe";
+import { LANDING_COPY, PRIVACY_CONTACT_EMAIL, VISUAL_COPY } from "./copy";
+import { LandingPage } from "./LandingPage";
+
+const BANNED_WORDING = /risk|injur|danger|diagnos|red[\s-]?zone|overtrain|tendinitis|tendinopathy|prevent(?!Default)/i;
+/** Later-phase features the landing page must not promise (docs/DESIGN.md section 1.5, 1.6). */
+const OUT_OF_SCOPE_CLAIMS = /\bcoach\b|\bshare\b|\bsharing\b|\bexport\b|remembers|\btip\b|wearable|\bvideo\b/i;
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) return walk(path);
+    return /\.(ts|tsx)$/.test(entry) && !/\.test\.tsx?$/.test(entry) ? [path] : [];
+  });
+}
+
+const LANDING_SOURCE_DIRS = [
+  __dirname,
+  join(__dirname, "..", "..", "lib", "demo"),
+  join(__dirname, "..", "..", "lib", "waitlist"),
+];
+
+describe("LandingPage", () => {
+  it("has no banned wording in any string of the landing sources, and no out-of-scope claims in the copy", () => {
+    const files = LANDING_SOURCE_DIRS.flatMap(walk);
+    expect(files.length).toBeGreaterThan(10);
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      // Everything except comments: string literals, template literals and JSX text alike.
+      const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      expect(withoutComments, file).not.toMatch(BANNED_WORDING);
+    }
+    // The claims check runs on the copy itself (the source code legitimately says `export`).
+    const copy = JSON.stringify([LANDING_COPY, VISUAL_COPY, WAITLIST_COPY]);
+    expect(copy).not.toMatch(BANNED_WORDING);
+    expect(copy).not.toMatch(OUT_OF_SCOPE_CLAIMS);
+  });
+
+  it("renders one h1, the section headings, the nav and the form", () => {
+    render(<LandingPage />);
+
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Know what training does to your body.");
+    expect(screen.getByRole("heading", { level: 2, name: "What it actually does." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Simple or detailed." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Want to try it early?" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "It's not a doctor" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main");
+
+    const nav = screen.getByRole("navigation", { name: "Landing" });
+    expect(within(nav).getByRole("link", { name: "Get early access" })).toHaveAttribute("href", "#early-access");
+    expect(within(nav).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "#privacy");
+    expect(document.getElementById("privacy")).not.toBeNull();
+    expect(document.getElementById("early-access")).not.toBeNull();
+    expect(document.getElementById("features")).not.toBeNull();
+    expect(document.getElementById("simple-detailed")).not.toBeNull();
+
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("I'm 13 or older")).toBeRequired();
+    expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
+
+    // The small print says what is stored, for how long, and (only once a contact is set) how to be removed sooner.
+    const smallPrint = screen.getByTestId("small-print");
+    expect(smallPrint).toHaveTextContent(
+      "We store your email, your age confirmation, when you signed up and which link you came from, nothing else. We'll delete it once the beta opens.",
+    );
+    expect(PRIVACY_CONTACT_EMAIL).toBeNull();
+    expect(within(smallPrint).queryByRole("link")).not.toBeInTheDocument();
+    expect(smallPrint).not.toHaveTextContent("To be removed sooner");
+  });
+
+  it("shows the hero estimate with Estimated, AU, the level, the delta, confidence and source", () => {
+    render(<LandingPage />);
+
+    const hero = screen.getByTestId("hero-load");
+    expect(hero).toHaveTextContent("Shoulder");
+    expect(hero).toHaveTextContent("Estimated 1,240 AU");
+    expect(hero).toHaveTextContent("Very high");
+    expect(hero).toHaveTextContent("+40% vs last week");
+    expect(hero).toHaveTextContent("Medium confidence");
+    expect(hero).toHaveTextContent("Reported by you");
+    expect(screen.getByText("Above last week · +20%")).toBeInTheDocument();
+    expect(screen.getByText("Estimated weekly total")).toBeInTheDocument();
+    expect(screen.getByText("3,120 AU")).toBeInTheDocument();
+  });
+
+  it("renders the real body map with the 16 regions and moves the hero card to a tapped region", async () => {
+    const user = userEvent.setup();
+    render(<LandingPage />);
+
+    const regions = screen.getAllByRole("button").filter((b) => b.hasAttribute("data-region-id"));
+    expect(regions).toHaveLength(16);
+    expect(screen.getByRole("button", { name: /^Shoulder:/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^Elbow: 300 AU estimated, .*medium confidence$/ })).toBeInTheDocument();
+    expect(screen.getByText("Estimated whole body (systemic)")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Elbow:/ }));
+    const hero = screen.getByTestId("hero-load");
+    expect(hero).toHaveTextContent("Elbow");
+    expect(hero).toHaveTextContent("Estimated 300 AU");
+    expect(hero).toHaveTextContent("Low");
+    expect(hero).toHaveTextContent("−5% vs last week");
+  });
+
+  it("labels every phone visual as the example week and prints numbers in the static screens", () => {
+    render(<LandingPage />);
+
+    const figures = screen.getAllByRole("figure");
+    expect(figures).toHaveLength(5);
+    for (const figure of figures) {
+      expect(figure).toHaveAccessibleName(/^Example week: /);
+      expect(figure).toHaveTextContent(/Example week/);
+    }
+    // Heatmap: 16 rows, seven day columns, numbers in the cells.
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByRole("row")).toHaveLength(17);
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(8);
+    expect(within(table).getByRole("rowheader", { name: "Shoulder" })).toBeInTheDocument();
+    // AC2.4: the heatmap card carries the example week's confidence and source.
+    const heatmapCard = screen.getByRole("figure", { name: "Example week: weekly heatmap" });
+    const heatmapConfidence = within(heatmapCard).getByTestId("heatmap-confidence");
+    expect(within(heatmapConfidence).getByText("Medium confidence")).toBeInTheDocument();
+    expect(within(heatmapConfidence).getByText("Reported by you")).toBeInTheDocument();
+    // Region list: 16 rows, each with Estimated ... AU and a confidence word.
+    const list = screen.getByRole("list", { name: "All 16 regions" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(16);
+    for (const row of rows) {
+      expect(row).toHaveTextContent(/Estimated [\d,]+ AU/);
+      expect(row).toHaveTextContent(/confidence/i);
+    }
+    expect(rows[0]).toHaveTextContent("+40% vs last week");
+    expect(rows[15]).toHaveTextContent("−5% vs last week");
+    // Region detail: the shoulder's contributors with percentages.
+    const detail = screen.getByRole("figure", { name: "Example week: region detail" });
+    expect(within(detail).getByText("Serve practice")).toBeInTheDocument();
+    expect(within(detail).getByText(/645 AU · 52%/)).toBeInTheDocument();
+    expect(within(detail).getByText("Estimated shoulder")).toBeInTheDocument();
+    expect(within(detail).getByText("Very high")).toBeInTheDocument();
+    // Decode: the sentence, the three activities with chips, and the assumption.
+    const decode = screen.getByRole("figure", { name: "Example week: decode session" });
+    expect(within(decode).getByText(/Two hours of tennis, ~80 serves, then deadlifts\./)).toBeInTheDocument();
+    expect(within(decode).getByRole("list", { name: "Decoded activities" }).children).toHaveLength(3);
+    expect(within(decode).getByRole("list", { name: "Serve practice: body parts" })).toHaveTextContent("Shoulder");
+    expect(within(decode).getByText("I assumed full-court play for the rest of tennis.")).toBeInTheDocument();
+  });
+
+  it("renders without banned wording and passes axe", async () => {
+    const { container } = render(<LandingPage />);
+
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(document.body.textContent).not.toMatch(OUT_OF_SCOPE_CLAIMS);
+    expect(document.body.textContent).toContain("Estimated");
+    expect(document.body.textContent).toMatch(/\d AU\b/);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+});

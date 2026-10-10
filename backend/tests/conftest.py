@@ -292,3 +292,52 @@ def seed_parse_run(
     db.add(run)
     db.commit()
     return str(run.id)
+
+
+# --- load endpoints (Phase 2) ----------------------------------------------------------------
+
+WEEKLY_URL = "/api/v1/load/weekly"
+EXPLAIN_URL = "/api/v1/load/sessions"
+RECOMPUTE_URL = "/api/v1/load/recompute"
+KB_ACTIVITIES_URL = "/api/v1/kb/activities"
+
+
+def api_weekly(client: TestClient, start: Any) -> Any:
+    """`GET /load/weekly?start=...` (`start` as a `date` or an ISO string)."""
+    return client.get(WEEKLY_URL, params={"start": str(start)})
+
+
+def api_explain(client: TestClient, session_id: str) -> Any:
+    return client.get(f"{EXPLAIN_URL}/{session_id}")
+
+
+def api_recompute(client: TestClient, *, force: bool | None = None) -> Any:
+    params = {} if force is None else {"force": "true" if force else "false"}
+    return client.post(RECOMPUTE_URL, params=params)
+
+
+def api_patch_session(client: TestClient, session_id: str, body: dict[str, Any]) -> Any:
+    return client.patch(f"{SESSIONS_URL}/{session_id}", json=body)
+
+
+def collect_keys(node: Any, keys: set[str]) -> None:
+    """Every dict key anywhere inside a JSON value."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            keys.add(str(key))
+            collect_keys(value, keys)
+    elif isinstance(node, list):
+        for item in node:
+            collect_keys(item, keys)
+
+
+def collect_strings(node: Any, out: list[tuple[str, str]], path: str = "$") -> None:
+    """Every string value anywhere inside a JSON value, with its path."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            collect_strings(value, out, f"{path}.{key}")
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            collect_strings(item, out, f"{path}[{index}]")
+    elif isinstance(node, str):
+        out.append((path, node))

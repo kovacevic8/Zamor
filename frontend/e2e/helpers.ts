@@ -43,9 +43,22 @@ export async function expectFitsViewport(page: Page): Promise<void> {
   expect(widths.scroll).toBeLessThanOrEqual(widths.client);
 }
 
+/** Monday (`YYYY-MM-DD`) of the week containing an ISO date, as the Trends/Body screens compute it. */
+export function mondayOf(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number) as [number, number, number];
+  const date = new Date(y, m - 1, d);
+  const day = date.getDay();
+  date.setDate(date.getDate() + (day === 0 ? -6 : 1 - day));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 /**
  * AC1.11 and docs/SAFETY_AND_LANGUAGE.md: no load numbers or wording, no risk/injury language
- * anywhere in the Phase 1 UI. "AU" is matched as a whole word so ordinary words are not hit.
+ * anywhere in the load-free screens (History, auth). "AU" is matched as a whole word so
+ * ordinary words are not hit. From the Zamor design on (docs/DESIGN.md), Today shows the week's
+ * estimates and the Decode screen's primary button says "Add to my body load", so those screens
+ * and the session detail are checked with `checkLoadScreen` instead.
  */
 export async function expectSafeCopy(page: Page): Promise<void> {
   const text = await page.locator("body").innerText();
@@ -59,4 +72,20 @@ export async function expectSafeCopy(page: Page): Promise<void> {
 export async function checkScreen(page: Page): Promise<void> {
   await expectFitsViewport(page);
   await expectSafeCopy(page);
+}
+
+/**
+ * Load screens (Today, Decode session, Trends, Body, session detail) show estimates ("AU",
+ * "load") by design, so they get the wording rules of docs/SAFETY_AND_LANGUAGE.md instead of
+ * the no-load rule: never risk, injury, danger, diagnosis or alarm framing.
+ */
+export async function expectNoAlarmWording(page: Page): Promise<void> {
+  const text = await page.locator("body").innerText();
+  expect(text).not.toMatch(/risk|injur|danger|diagnos|red[\s-]?zone/i);
+}
+
+/** The checks every Phase 2 (load) screen must pass. */
+export async function checkLoadScreen(page: Page): Promise<void> {
+  await expectFitsViewport(page);
+  await expectNoAlarmWording(page);
 }

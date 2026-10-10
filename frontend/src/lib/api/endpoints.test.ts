@@ -3,12 +3,17 @@ import {
   createSession,
   deleteSession,
   getSession,
+  getSessionLoad,
+  getWeeklyLoad,
+  listKbActivities,
   listSessions,
   login,
   logout,
   me,
   parseSession,
   patchActivity,
+  patchSession,
+  recomputeLoad,
   signup,
 } from "./endpoints";
 
@@ -114,5 +119,30 @@ describe("endpoints", () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     await expect(deleteSession("abc-123")).resolves.toBeUndefined();
     expect(lastCall()).toMatchObject({ url: "/api/v1/sessions/abc-123", method: "DELETE" });
+  });
+
+  it("patchSession PATCHes the session path with only the given fields, nulls included", async () => {
+    await patchSession("abc-123", { session_rpe: 7, notes: null });
+    expect(lastCall()).toEqual({
+      url: "/api/v1/sessions/abc-123",
+      method: "PATCH",
+      body: { session_rpe: 7, notes: null },
+    });
+  });
+
+  it("load endpoints use the documented paths and query parameters", async () => {
+    await getWeeklyLoad("2026-10-05");
+    expect(lastCall()).toMatchObject({ url: "/api/v1/load/weekly?start=2026-10-05", method: undefined });
+
+    await getSessionLoad("abc-123");
+    expect(lastCall()).toMatchObject({ url: "/api/v1/load/sessions/abc-123", method: undefined });
+
+    await recomputeLoad();
+    expect(lastCall()).toMatchObject({ url: "/api/v1/load/recompute?force=false", method: "POST", body: undefined });
+    await recomputeLoad(true);
+    expect(lastCall().url).toBe("/api/v1/load/recompute?force=true");
+
+    await listKbActivities();
+    expect(lastCall()).toMatchObject({ url: "/api/v1/kb/activities", method: undefined });
   });
 });

@@ -19,6 +19,7 @@ from app.schemas.session import (
     SessionCreateRequest,
     SessionDetail,
     SessionListResponse,
+    SessionPatch,
 )
 from app.services import parse as parse_service
 from app.services import sessions as session_service
@@ -85,6 +86,22 @@ def patch_activity(
     """Correct one activity; every changed field is recorded as a `corrections` row."""
     session = session_service.patch_activity(db, athlete, session_id, position, patch)
     return session_service.to_detail(session)
+
+
+@router.patch(
+    "/{session_id}",
+    response_model=SessionDetail,
+    responses=error_responses(401, 404, 422),
+)
+def patch_session(
+    session_id: uuid.UUID,
+    patch: SessionPatch,
+    athlete: CurrentAthlete,
+    db: DbDep,
+) -> SessionDetail:
+    """Correct session-level fields (`session_rpe`, `duration_min`, `surface`, `notes`); every
+    changed field is recorded as a `corrections` row with `activity_id = null`."""
+    return session_service.patch_session(db, athlete, session_id, patch)
 
 
 @router.delete(

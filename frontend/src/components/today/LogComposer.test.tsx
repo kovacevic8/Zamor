@@ -89,7 +89,7 @@ describe("LogComposer dictation", () => {
     );
     // Plain wording: the hint explains where audio goes without alarm or medical framing.
     expect(hint.textContent).toMatch(/browser may send audio to its speech provider/);
-    expect(hint.textContent).toMatch(/Only the text in this box is sent to AthleteOS/);
+    expect(hint.textContent).toMatch(/Only the text in this box is sent to Zamor/);
     expect(hint.textContent).not.toMatch(/risk|injur|load/i);
   });
 

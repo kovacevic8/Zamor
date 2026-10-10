@@ -3,14 +3,21 @@
 - `client.ts` — `apiFetch<T>(path, init)` and `ApiError`. Paths are relative to `/api/v1`
   (`apiFetch("/auth/me")`). The request goes to the Next.js origin, which rewrites `/api/*` to
   the backend (`next.config.ts`, `API_URL`), so the httpOnly auth cookie is first-party.
-- `endpoints.ts` — one typed function per Phase 1 endpoint: `signup`, `login`, `logout`, `me`,
+- `endpoints.ts` — one typed function per endpoint: `signup`, `login`, `logout`, `me`,
   `parseSession`, `createSession`, `listSessions(limit, offset)`, `getSession(id)`,
-  `patchActivity(id, position, patch)`, `deleteSession(id)`. Screens import these, never
-  `apiFetch` directly. `POST /load/preview` is deliberately not wrapped (AC1.11).
+  `patchActivity(id, position, patch)`, `patchSession(id, patch)` (session-level corrections:
+  `session_rpe`, `duration_min`, `surface`, `notes`; absent = untouched, explicit null = cleared),
+  `deleteSession(id)`, and the Phase 2 load calls `getWeeklyLoad(start)`, `getSessionLoad(id)`,
+  `recomputeLoad(force?)`, `listKbActivities()`. Screens and the hooks in `src/lib/load/hooks.ts`
+  import these, never `apiFetch` directly; unit tests mock this module with
+  `src/test/fixtureEndpoints.ts`. `POST /load/preview` is deliberately not wrapped (a
+  stateless tool for tests; the UI shows stored estimates only).
 - `types.ts` — named aliases into the generated schema (`ParsedSession`, `SessionDetail`,
-  `Sport`, ...). Nothing is hand-written; a backend change becomes a type error after
-  regeneration. Enum labels live in `src/lib/labels.ts` as `Record<Enum, string>` so a new
-  enum member fails to compile until it has a label.
+  `SessionPatch`, `Sport`, and the load schemas `WeeklySummary`, `SessionLoadExplanation`,
+  `LoadEstimate`, `RegionSummary`, `UnmappedActivityRef`, `UnmappedReason`, `KBActivityOut`,
+  ...). Nothing is hand-written; a backend change becomes a type error after regeneration.
+  Enum labels live in `src/lib/labels.ts` as `Record<Enum, string>` so a new enum member fails
+  to compile until it has a label.
 - `schema.d.ts` — **generated and committed.** Run `npm run gen:api` with the backend up
   (`make dev`, or the SQLite/stub command in `frontend/README.md`) to regenerate it from
   `http://localhost:8000/openapi.json`. Never edit it by hand; it is excluded from ESLint.

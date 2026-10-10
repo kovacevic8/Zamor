@@ -128,10 +128,10 @@ describe("SignupForm", () => {
     expect(screen.queryByText(UNDER_13_MESSAGE)).not.toBeInTheDocument();
   });
 
-  it("keeps the hint that AthleteOS is for athletes aged 13 and up", () => {
+  it("keeps the hint that Zamor is for athletes aged 13 and up", () => {
     render(<SignupForm onSubmit={vi.fn()} />);
     expect(screen.getByLabelText("Date of birth")).toHaveAccessibleDescription(
-      "AthleteOS is for athletes aged 13 and up.",
+      "Zamor is for athletes aged 13 and up.",
     );
   });
 

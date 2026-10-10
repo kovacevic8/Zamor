@@ -434,7 +434,21 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/sessions"),
     ("GET", "/api/v1/sessions/{session_id}"),
     ("PATCH", "/api/v1/sessions/{session_id}/activities/{position}"),
+    # Phase 2 T1: session-level corrections (docs/API.md "PATCH /sessions/{id}"). Still no
+    # route lists or exposes users or athletes.
+    ("PATCH", "/api/v1/sessions/{session_id}"),
     ("DELETE", "/api/v1/sessions/{session_id}"),
+    # Phase 2 T3: load estimates and the KB picker (docs/API.md "Load endpoints (Phase 2)").
+    # All four require auth and operate on the calling athlete's own rows only; the KB list is
+    # static per deployment and contains no athlete data.
+    ("GET", "/api/v1/load/weekly"),
+    ("GET", "/api/v1/load/sessions/{session_id}"),
+    ("POST", "/api/v1/load/recompute"),
+    ("GET", "/api/v1/kb/activities"),
+    # Pre-launch: the landing page's early-access waitlist (docs/API.md "Waitlist").
+    # Unauthenticated by design; it stores an email and an age self-declaration only, has no
+    # foreign keys and is never joined to users or athletes.
+    ("POST", "/api/v1/waitlist"),
 }
 
 
