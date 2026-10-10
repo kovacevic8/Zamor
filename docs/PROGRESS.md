@@ -107,6 +107,12 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 3 T5a, orchestrator, easy to reverse): `SAFE_FALLBACK` stays as written (its
+  "pain or injury questions" pointer to a professional is the safety-approved text); the
+  frontend wording guards exempt that exact API-authored string instead. One baseline wording
+  everywhere: "your average of the last 4 weeks" (Phase 2 safety-approved). The Body picker also
+  offers "Remember this". Phrase chips show the normalised phrase. Soreness list and markers use
+  the last 14 days ending today regardless of the shown week.
 - 2026-10-10 (Phase 3 T3, easy to reverse): parse prompt 1.0.1 -> 1.1.0 (vocabulary hard
   constraint, recent-activities facts and modifier rules); narrative prompt 1.0.0. "same as last
   week" without a single session to replay goes to the LLM with history, not to repeat replay.
