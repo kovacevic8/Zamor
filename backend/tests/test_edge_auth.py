@@ -463,6 +463,10 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/v1/soreness"),
     ("GET", "/api/v1/soreness"),
     ("DELETE", "/api/v1/soreness/{entry_id}"),
+    # Phase 3 T4: the weekly narrative (docs/API.md "Weekly report (Phase 3)"). Both require
+    # auth and cite only the calling athlete's own sessions of that week.
+    ("GET", "/api/v1/reports/weekly"),
+    ("POST", "/api/v1/reports/weekly/regenerate"),
 }
 
 

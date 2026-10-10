@@ -107,6 +107,10 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 3 T4, easy to reverse): a repeat replay copies sport, duration, surface,
+  activities and quantities, not notes or RPEs (how the session felt is new information). The
+  narrative cache key includes the narrative prompt version. Report `errors` are coarse kinds,
+  never model text. The regeneration counter is in-memory per process (limitation, like login).
 - 2026-10-10 (Phase 3 T5a, orchestrator, easy to reverse): `SAFE_FALLBACK` stays as written (its
   "pain or injury questions" pointer to a professional is the safety-approved text); the
   frontend wording guards exempt that exact API-authored string instead. One baseline wording
@@ -209,6 +213,10 @@ The orchestrator updates this file at the end of every task and phase.
   copy-reviewed before it is added.
 - Phase 2: session-level `notes` corrections store the note text in `corrections.before/after`
   (deleted with the session); Phase 6 export and deletion must cover it.
+- Phase 3: `POST /sessions/parse` still returns 503 when `LLM_PROVIDER=anthropic` has no key, even
+  for text that would take the vocabulary or repeat path (the client dependency resolves first).
+- Phase 3: a week still in progress regenerates its narrative on the next view after every change
+  (one model call per changed view).
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 

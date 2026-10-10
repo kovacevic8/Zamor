@@ -59,6 +59,7 @@ UNKNOWN_REGION = "unknown_region"
 INVALID_PHRASE = "invalid_phrase"
 DATE_IN_FUTURE = "date_in_future"
 INVALID_RANGE = "invalid_range"
+REGENERATE_LIMIT = "regenerate_limit"
 
 
 def not_authenticated() -> ApiError:
@@ -163,6 +164,16 @@ def invalid_range(max_days: int) -> ApiError:
         422,
         INVALID_RANGE,
         f"The range must run from start to end and cover at most {max_days} days.",
+    )
+
+
+def regenerate_limit(retry_after_seconds: int) -> ApiError:
+    """`POST /reports/weekly/regenerate` after the day's regenerations are used up."""
+    return ApiError(
+        429,
+        REGENERATE_LIMIT,
+        "You can refresh this summary 3 times a day. Please try again tomorrow.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
     )
 
 

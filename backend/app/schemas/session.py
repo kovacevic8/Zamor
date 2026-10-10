@@ -45,18 +45,39 @@ class ParseRequest(BaseModel):
     )
 
 
+ParsePath = Literal["llm", "vocabulary", "repeat"]
+"""How the draft was produced (docs/API.md "POST /sessions/parse"): `llm` (one or two model
+calls), `vocabulary` (an exact confirmed phrase, no model call) or `repeat` (a replayed saved
+session, no model call)."""
+
+
+def _require_path(schema: dict[str, Any]) -> None:
+    """`path` always appears in responses: mark it required in the OpenAPI schema even though
+    the Python model defaults it to "llm" (Phase 1/2 constructors stay valid)."""
+    required: list[str] = schema.setdefault("required", [])
+    if "path" not in required:
+        required.append("path")
+
+
 class ParseResponse(BaseModel):
     """Outcome of one parse call. Nothing is saved except the `parse_runs` row."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_require_path)
 
     parse_run_id: UUID
     status: Literal["success", "failure"]
     draft: ParsedSession | None = None
     failure: ParseFailure | None = None
-    attempts: Annotated[int, Field(ge=1)]
+    attempts: Annotated[int, Field(ge=0)] = Field(
+        description="Model calls made: 1 or 2 on the `llm` path, 0 on `vocabulary` / `repeat`."
+    )
     prompt_version: str
     kb_version: str
+    path: ParsePath = Field(
+        default="llm",
+        description="`llm`, `vocabulary` (exact confirmed phrase, no model call) or `repeat` "
+        "(replayed saved session, no model call).",
+    )
 
     @model_validator(mode="after")
     def _exactly_one_outcome(self) -> Self:
@@ -64,6 +85,10 @@ class ParseResponse(BaseModel):
             raise ValueError("status 'success' requires draft and no failure")
         if self.status == "failure" and (self.failure is None or self.draft is not None):
             raise ValueError("status 'failure' requires failure and no draft")
+        if self.path == "llm" and self.attempts < 1:
+            raise ValueError("path 'llm' requires at least one attempt")
+        if self.path != "llm" and (self.attempts != 0 or self.status != "success"):
+            raise ValueError("paths 'vocabulary' and 'repeat' are successes with no attempts")
         return self
 
 

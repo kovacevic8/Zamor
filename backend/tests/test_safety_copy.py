@@ -50,6 +50,8 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("invalid_phrase", errors.invalid_phrase),
     ("date_in_future", errors.date_in_future),
     ("invalid_range", lambda: errors.invalid_range(90)),
+    # Phase 3 T4 (docs/API.md "Weekly report (Phase 3)").
+    ("regenerate_limit", lambda: errors.regenerate_limit(3600)),
 ]
 
 
@@ -72,6 +74,7 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "signup_under_13", "not_found", "parser_unavailable", "parse_run_not_found",
         "invalid_activity", "wrong_password", "age_confirmation_required",
         "unknown_activity", "unknown_region", "invalid_phrase", "date_in_future", "invalid_range",
+        "regenerate_limit",
     }  # fmt: skip
     constants = {
         value

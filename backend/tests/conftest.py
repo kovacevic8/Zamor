@@ -390,3 +390,30 @@ def api_create_soreness(client: TestClient, **overrides: Any) -> Any:
 
 def api_get_soreness(client: TestClient, start: Any, end: Any) -> Any:
     return client.get(SORENESS_URL, params={"start": str(start), "end": str(end)})
+
+
+# --- Phase 3: weekly report ------------------------------------------------------------------
+
+REPORTS_WEEKLY_URL = "/api/v1/reports/weekly"
+REPORTS_REGENERATE_URL = "/api/v1/reports/weekly/regenerate"
+
+
+@pytest.fixture()
+def fake_narrator(fastapi_app: FastAPI) -> FakeLLMProvider:
+    """Route the weekly-report narrator (`get_narrative_client`) to a `FakeLLMClient`.
+
+    Without this fixture the reports use the configured provider (`stub` in tests).
+    """
+    from app.api.routes.reports import get_narrative_client
+
+    provider = FakeLLMProvider()
+    fastapi_app.dependency_overrides[get_narrative_client] = provider
+    return provider
+
+
+def api_weekly_report(client: TestClient, start: Any) -> Any:
+    return client.get(REPORTS_WEEKLY_URL, params={"start": str(start)})
+
+
+def api_regenerate_report(client: TestClient, start: Any) -> Any:
+    return client.post(REPORTS_REGENERATE_URL, params={"start": str(start)})
