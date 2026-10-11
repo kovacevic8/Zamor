@@ -107,6 +107,10 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-11 (Phase 4 values, orchestrator, literature-informed): clay and grass deceleration
+  1.1 -> 1.0 and carpet impact 0.9 -> 1.0 (evidence conflicts or is absent); clay/grass impact 0.9
+  kept (weak support); volley share 0.85 -> 0.9, side-to-side 0.7 -> 0.75. Still expert estimates;
+  the sport-scientist review remains required. See docs/research/phase4-tennis-loading.md.
 - 2026-10-11 (Phase 5 defaults; decided by the orchestrator under delegation, from
   docs/research/phase5-privacy-safeguarding.md; most protective option where sources differ;
   counsel review stays on the pre-launch checklist):
@@ -389,6 +393,11 @@ The orchestrator updates this file at the end of every task and phase.
   baselines exist.
 
 ## Open questions for the product owner
+- For the sport-scientist review (literature review done 2026-10-11, docs/research/
+  phase4-tennis-loading.md): definition of the deceleration load type; surface multipliers on top
+  of session RPE (double counting); a clay-match repetition/rotational multiplier; grass
+  deceleration and carpet impact values; a per-athlete backhand type for the side share; surface
+  transitions.
 - Pending human reviews only (everything else was decided on 2026-10-11 by delegation): the
   sport-scientist review of the Phase 4 values and KB, and counsel review of minors/consent and
   provider data terms (pre-launch checklist).
