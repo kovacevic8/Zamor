@@ -270,13 +270,14 @@ def test_regional_output_is_identical_across_fresh_kb_loads(kb: KnowledgeBase) -
         ("0.2.0", "0.3.0", True),  # engine 0.3.0 -> 0.3.1 (surface_adjusted, output shape)
         ("0.2.0", "0.3.1", True),  # engine 0.3.1 -> 0.3.2 (baseline rule, new fields)
         ("0.2.0", "0.3.2", True),  # KB 0.2.0 -> 0.3.0 (dominant_side_share values)
-        ("0.3.0", "0.3.2", False),
+        ("0.3.0", "0.3.2", True),  # engine 0.3.2 -> 0.4.0 (Phase 6 outputs, version policy)
+        ("0.3.0", "0.4.0", False),
     ],
 )
 def test_rows_from_before_kb_0_2_0_or_engine_0_3_0_are_stale(
     kb: KnowledgeBase, kb_version: str, engine_version: str, stale: bool
 ) -> None:
-    assert (kb.version, ENGINE_VERSION) == ("0.3.0", "0.3.2")
+    assert (kb.version, ENGINE_VERSION) == ("0.3.0", "0.4.0")
     assert is_stale(kb_version, engine_version, kb.version, ENGINE_VERSION) is stale
 
 

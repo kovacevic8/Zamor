@@ -273,7 +273,7 @@ def test_rows_from_kb_0_1_0_or_engine_0_2_4_are_stale_until_recomputed(
     shoulder = _regions(body)["shoulder"]["side_split"]
     assert shoulder is not None and shoulder["dominant_pct"] == pytest.approx(90.0)
     stored = _estimate_row(db_session, created["id"])
-    assert (stored.kb_version, stored.engine_version) == ("0.3.0", "0.3.2")
+    assert (stored.kb_version, stored.engine_version) == ("0.3.0", "0.4.0")
 
 
 def test_handedness_changes_never_mark_an_estimate_stale(
