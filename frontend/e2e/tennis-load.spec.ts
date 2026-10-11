@@ -12,12 +12,15 @@ import {
 
 const EXPLAIN = "How was this calculated?";
 const EXPERT = "expert estimate, not yet reviewed";
+const SURFACE_NOTE = `Includes a surface adjustment (${EXPERT})`;
 
 /**
  * Phase 4 load depth end to end on 375x812 with the stub parser: a clay serve session mapped to
  * Serve practice on the detail with a count of 80 -> the Trends Serves card shows 80 serves; the
  * shoulder detail shows the dominant-side split with the expert-estimate flag while the dominant
- * hand is set, and the link to /you once it is cleared; the explain sheet shows the clay factor.
+ * hand is set, and the link to /you once it is cleared; the explain sheet shows the clay factor;
+ * the session load card shows the session's split; Trends and the knee (serve practice has knee
+ * impact, which clay adjusts) carry the surface-adjusted note, the shoulder does not.
  */
 test("serves on Trends, the dominant-side split and the surface factor", async ({ page }) => {
   await signUpViaApi(page, { timezone: RUNNER_TIMEZONE, handedness: "right" });
@@ -54,16 +57,28 @@ test("serves on Trends, the dominant-side split and the surface factor", async (
   await expectNoAlarmWording(page);
   await sheet.getByRole("button", { name: "Done" }).click();
 
+  // The session load card: the shoulder's split with its confidence and the expert-estimate flag.
+  const sessionSplit = page.getByTestId("session-side-split");
+  const sessionShoulder = sessionSplit.locator('[data-region-id="shoulder"]');
+  await expect(sessionShoulder.getByTestId("side-split-text")).toHaveText(
+    /^About \d+% of this estimated tennis load was on your dominant \(right\) side$/,
+  );
+  await expect(sessionShoulder).toContainText(/confidence/i);
+  await expect(sessionShoulder.getByText("Expert estimate, not yet reviewed")).toBeVisible();
+  await expectNoSeriousAxeViolations(page);
+
   // Trends: the Serves card, a reported count with its confidence and source, 80 on today.
   const weekStart = mondayOf(localIsoDate(0));
   await page.goto(`/trends?start=${weekStart}`);
   const serves = page.getByRole("region", { name: "Serves" });
   await expect(serves.getByTestId("serves-total")).toHaveText("80 serves");
-  await expect(serves.getByText("A count you reported, not an estimate.", { exact: false })).toBeVisible();
+  await expect(serves.getByText("A count from your log, not a load estimate.", { exact: false })).toBeVisible();
   await expect(serves).toContainText(/confidence/i);
   await expect(serves.getByText("Reported by you")).toBeVisible();
   await expect(serves.getByRole("list", { name: "Serves by day" }).getByTestId("serve-day")).toHaveCount(7);
   await expect(serves.getByRole("list", { name: "Serves by day" }).getByText(/: 80 serves$/)).toHaveCount(1);
+  // The week includes a clay-adjusted estimate: one neutral note.
+  await expect(page.getByTestId("surface-adjusted-note")).toHaveText(SURFACE_NOTE);
   await checkLoadScreen(page);
   await expectNoSeriousAxeViolations(page);
 
@@ -75,8 +90,17 @@ test("serves on Trends, the dominant-side split and the surface factor", async (
   await expect(split.getByTestId("side-split-text")).toHaveText(/^About \d+% of this estimated tennis load was on your dominant \(right\) side$/);
   await expect(split).toContainText(/confidence/i);
   await expect(split.getByText("Expert estimate, not yet reviewed")).toBeVisible();
+  // Serve practice reaches the shoulder through no load type clay changes.
+  await expect(shoulder.getByTestId("surface-adjusted-note")).toHaveCount(0);
   await checkLoadScreen(page);
   await expectNoSeriousAxeViolations(page);
+
+  // The knee's impact was adjusted for clay: its detail says so.
+  await page.goto(`/body?start=${weekStart}&region=knee`);
+  const knee = page.getByRole("region", { name: "Knee" });
+  await expect(knee.getByRole("heading", { level: 1, name: "Knee" })).toBeVisible();
+  await expect(knee.getByTestId("surface-adjusted-note")).toHaveText(SURFACE_NOTE);
+  await checkLoadScreen(page);
 
   // Clear the dominant hand on /you: the split gives way to a link back to /you.
   await page.goto("/you");

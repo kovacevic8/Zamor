@@ -42,6 +42,7 @@ import { buildExtras, weatherChips, weatherOf, type Weather } from "@/lib/tennis
 
 export const REVIEW_FIX_MESSAGE = "Some fields need a second look before saving.";
 export const SAVE_FAILED_MESSAGE = "Couldn't save the session. Please try again.";
+export const EDIT_CONDITIONS_LABEL = "Edit conditions";
 export const DECODE_TITLE = "Decode session";
 export const ADD_TO_BODY_LOAD = "Add to my body load";
 export const EDIT_DETAILS_LABEL = "Edit details";
@@ -445,11 +446,13 @@ export function SessionReview({
 
       {/* Optional context, folded away unless the parser heard some, so logging stays quick. */}
       <section aria-labelledby="review-conditions-heading" className="rounded-card bg-surface shadow-card">
+        {/* The heading sits outside <summary>, whose button role would hide its heading semantics. */}
+        <h2 id="review-conditions-heading" className="px-4 pt-3 text-lg font-bold">
+          {CONDITIONS_HEADING}
+        </h2>
         <details open={weatherInitiallyOpen} className="group" data-testid="review-conditions">
           <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 py-2">
-            <h2 id="review-conditions-heading" className="text-lg font-bold">
-              {CONDITIONS_HEADING}
-            </h2>
+            <span className="text-sm font-semibold text-primary">{EDIT_CONDITIONS_LABEL}</span>
             <span className="text-sm text-muted">{weatherSummary.length > 0 ? weatherSummary.join(" · ") : "Optional"}</span>
           </summary>
           <div className="flex flex-col gap-3 px-4 pb-4">

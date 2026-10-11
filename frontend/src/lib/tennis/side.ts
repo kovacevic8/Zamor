@@ -3,7 +3,7 @@
  * relative descriptor of where the estimated tennis exposure falls, from expert-estimate shares.
  * Never "imbalance", never risk, never good or bad (section 8.5).
  */
-import type { Handedness, SideSplit } from "@/lib/api/types";
+import type { Handedness, SessionLoadExplanation, SideSplit } from "@/lib/api/types";
 import { formatAu } from "@/lib/load/format";
 
 /** The regions that can carry a split (`UPPER_LIMB_REGIONS`). */
@@ -42,4 +42,35 @@ export function sideSplitState(
   if (split) return "split";
   if (handedness === null) return "set_handedness";
   return "none";
+}
+
+/** What the session load card shows for `SessionLoadExplanation.side_split` (section 8.4). */
+export type SessionSideSplitState =
+  | { kind: "splits"; entries: Array<[regionId: string, split: SideSplit]> }
+  | { kind: "set_handedness" }
+  | { kind: "none" };
+
+/**
+ * - `splits`: the upper-limb regions the API split, in shoulder, elbow, forearm order;
+ * - `set_handedness`: no split because the dominant hand is not set, while the session has an
+ *   activity with a dominant-side share that reached an upper-limb region (so a split would exist);
+ * - `none`: otherwise (no tennis stroke in the session, or the profile is still loading).
+ */
+export function sessionSideSplitState(
+  explanation: Pick<SessionLoadExplanation, "side_split" | "activities">,
+  handedness: Handedness | null | undefined,
+): SessionSideSplitState {
+  const order = [...SIDE_SPLIT_REGION_IDS];
+  const entries = Object.entries(explanation.side_split ?? {})
+    .filter(([regionId]) => SIDE_SPLIT_REGION_IDS.has(regionId))
+    .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
+  if (entries.length > 0) return { kind: "splits", entries };
+  if (handedness !== null) return { kind: "none" };
+  const couldSplit = explanation.activities.some(
+    (activity) =>
+      activity.factors?.dominant_side_share !== null &&
+      activity.factors?.dominant_side_share !== undefined &&
+      activity.exposures.some((row) => SIDE_SPLIT_REGION_IDS.has(row.region_id) && row.value > 0),
+  );
+  return couldSplit ? { kind: "set_handedness" } : { kind: "none" };
 }

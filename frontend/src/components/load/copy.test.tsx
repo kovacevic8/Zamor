@@ -43,7 +43,9 @@ import { AthleteProvider } from "@/components/layout/AthleteProvider";
 import { ExplainPanel } from "./ExplainPanel";
 import { explainSession } from "@/lib/load/explain";
 import { CLAY_SIDE_TO_SIDE_FACTORS, SESSION_LOAD_EXPLANATION_FIXTURE } from "@/test/loadFixtures";
-import { FIXTURE_DROPPED_WEEK_START, setFixtureHandedness } from "@/test/fixtureEndpoints";
+import { FIXTURE_DROPPED_WEEK_START, FIXTURE_SURFACE_WEEK_START, setFixtureHandedness } from "@/test/fixtureEndpoints";
+import { SessionLoadCard } from "@/components/session/SessionLoadCard";
+import { SURFACE_ADJUSTED_NOTE } from "@/lib/tennis/copy";
 import { TOURNAMENT_IDS } from "@/test/tennisFixtures";
 
 
@@ -299,8 +301,49 @@ describe("Phase 2, 3 and 4 copy", () => {
         index === 0 ? { ...activity, factors: CLAY_SIDE_TO_SIDE_FACTORS } : activity,
       ),
     };
-    render(<ExplainPanel open content={explainSession(clay)} onClose={() => undefined} />);
+    const explain = render(<ExplainPanel open content={explainSession(clay)} onClose={() => undefined} />);
     expect(screen.getByText("Clay: impact x0.9, deceleration x1.1, expert estimate, not yet reviewed")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    explain.unmount();
+
+    // Engine 0.3.1: the surface-adjusted note on the Body rows and detail, and on Trends.
+    setPathname("/body");
+    setSearch(`start=${FIXTURE_SURFACE_WEEK_START}`);
+    const surfaceBody = render(<BodyScreen />);
+    await screen.findByRole("heading", { name: "Estimated exposure by region" });
+    await user.click(screen.getByRole("tab", { name: "Detailed" }));
+    expect(screen.getAllByText(SURFACE_ADJUSTED_NOTE).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    await user.click(screen.getByRole("button", { name: /^Quadriceps:/ }));
+    await screen.findByRole("heading", { level: 1, name: "Quadriceps" });
+    expect(screen.getByText(SURFACE_ADJUSTED_NOTE)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    surfaceBody.unmount();
+    setPathname("/trends");
+    setSearch(`start=${FIXTURE_SURFACE_WEEK_START}`);
+    const surfaceTrends = render(<TrendsScreen />);
+    await screen.findByText(SURFACE_ADJUSTED_NOTE);
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    surfaceTrends.unmount();
+
+    // The session load card with its split, and with the prompt to set the dominant hand.
+    for (const [handedness, testId] of [["right", "side-split-text"], [null, "session-side-split"]] as const) {
+      setFixtureHandedness(handedness);
+      const card = render(
+        <AthleteProvider>
+          <SessionLoadCard
+            state={{
+              data: handedness === null ? { ...SESSION_LOAD_EXPLANATION_FIXTURE, side_split: {} } : SESSION_LOAD_EXPLANATION_FIXTURE,
+              loading: false,
+              error: null,
+              reload: () => undefined,
+            }}
+          />
+        </AthleteProvider>,
+      );
+      expect((await screen.findAllByTestId(testId)).length).toBeGreaterThan(0);
+      expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+      card.unmount();
+    }
   });
 });

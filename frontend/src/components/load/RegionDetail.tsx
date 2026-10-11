@@ -1,5 +1,6 @@
 import { useAthleteHandedness } from "@/components/layout/AthleteProvider";
 import { SideSplitCard } from "@/components/tennis/SideSplitCard";
+import { SurfaceAdjustedNote } from "@/components/tennis/SurfaceAdjustedNote";
 import { Button, Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { RegionSummary, Source } from "@/lib/api/types";
@@ -96,6 +97,7 @@ export function RegionDetail({ region, row, source, weekStart, history, onBack, 
           {fourWeek ? <p data-testid="region-four-week">{fourWeek}</p> : null}
         </div>
       ) : null}
+      <SurfaceAdjustedNote adjusted={region.surface_adjusted} />
 
       <SideSplitCard regionId={region.region_id} split={region.side_split} handedness={handedness} />
 

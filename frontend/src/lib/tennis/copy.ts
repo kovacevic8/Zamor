@@ -87,8 +87,12 @@ export const BRIEF_NO_SESSIONS = "No sessions logged in the 28 days before the t
 // --- Equipment -------------------------------------------------------------------------------
 
 export const EQUIPMENT_HEADING = "Equipment";
+/**
+ * Usage is all logged tennis since the item's date (sessions carry no equipment), so the note
+ * says so plainly: the hours are not time spent with that particular item.
+ */
 export const EQUIPMENT_NOTE =
-  "Hours count the tennis you logged since the date you set, for every item in use. Nothing is linked to a session.";
+  "Hours are all the tennis you logged since each item's date, not time with that particular item. Sessions are not linked to equipment.";
 export const NO_EQUIPMENT_MESSAGE = "No equipment yet.";
 export const ADD_EQUIPMENT_LABEL = "Add equipment";
 export const SAVE_EQUIPMENT_LABEL = "Save equipment";
@@ -123,7 +127,7 @@ export const NO_START_DATE_MESSAGE = "Add a restrung, replaced or started-using 
 // --- Serves ----------------------------------------------------------------------------------
 
 export const SERVES_HEADING = "Serves";
-export const SERVES_NOTE = "A count you reported, not an estimate.";
+export const SERVES_NOTE = "A count from your log, not a load estimate.";
 export const NO_SERVES_MESSAGE =
   "No serves counted this week. Serves are counted from serve practice with a number, or a match with a number of serves.";
 
@@ -131,11 +135,20 @@ export const NO_SERVES_MESSAGE =
 
 export const SIDE_SPLIT_HEADING = "Dominant and non-dominant side";
 export const SET_HANDEDNESS_MESSAGE = "Set your dominant hand on You to see the split";
+/** The session load card lists the split of each upper-limb region the session touched. */
+export const SESSION_SIDE_SPLIT_LABEL = "Dominant and non-dominant side by region";
+
+// --- Surface adjustment (engine 0.3.1) ------------------------------------------------------
+
+/**
+ * Next to a region total (Body row and detail) and the week on Trends when
+ * `surface_adjusted` is true: some of the estimate includes a surface multiplier.
+ */
+export const SURFACE_ADJUSTED_NOTE = `Includes a surface adjustment (${EXPERT_ESTIMATE_NOTE})`;
 
 // --- Handedness setting (/you) ---------------------------------------------------------------
 
 export const HANDEDNESS_HEADING = "Dominant hand";
 /** /you is held to the no-load wording rule (e2e `checkScreen`), so this says "exposure", not "load". */
-export const HANDEDNESS_NOTE =
-  "Used to show how the estimated tennis exposure of your shoulder, elbow and forearm divides between your dominant and non-dominant side.";
+export const HANDEDNESS_NOTE = `Used to show how the estimated tennis exposure of your shoulder, elbow and forearm divides between your dominant and non-dominant side (${EXPERT_ESTIMATE_NOTE}).`;
 export const HANDEDNESS_SAVE_ERROR = "Couldn't save your dominant hand. Please try again.";

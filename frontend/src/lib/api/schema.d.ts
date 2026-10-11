@@ -1788,6 +1788,12 @@ export interface components {
             by_day: components["schemas"]["RegionDay"][];
             /** @description Dominant/non-dominant split (engine 0.3.0, LOAD_MODEL.md section 8) for shoulder, elbow and forearm_wrist; null without handedness, for other regions, or when no contribution has a dominant_side_share. */
             side_split?: components["schemas"]["SideSplit"] | null;
+            /**
+             * Surface Adjusted
+             * @description True when at least one of this week's contributions to the region came from an activity whose surface multiplier for that contribution's load type is not 1.0 (engine 0.3.1, LOAD_MODEL.md sections 6.9 and 7.4); false for a region that dropped to zero. The multipliers are expert estimates, not yet reviewed.
+             * @default false
+             */
+            surface_adjusted: boolean;
         };
         /** RegionalLoadResult */
         RegionalLoadResult: {
@@ -2841,6 +2847,12 @@ export interface components {
             source: components["schemas"]["Source"] | null;
             /** @description Reported serve totals (engine 0.3.0); a count, not AU, never risk. */
             serves: components["schemas"]["WeeklyServes"];
+            /**
+             * Surface Adjusted
+             * @description True when any region's `surface_adjusted` is true (engine 0.3.1, LOAD_MODEL.md section 7.4): some estimated exposure this week includes a surface multiplier.
+             * @default false
+             */
+            surface_adjusted: boolean;
         };
         /**
          * WellnessBaseline

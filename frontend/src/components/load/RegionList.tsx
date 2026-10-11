@@ -3,6 +3,7 @@ import { formatDeltaVs4WeekAverage, formatDeltaVsLastWeek } from "@/lib/load/for
 import { rankRegions, type RegionValue } from "@/lib/load/regionValues";
 import { WHOLE_BODY_ID } from "@/lib/load/regions";
 import type { RegionSummary } from "@/lib/api/types";
+import { SurfaceAdjustedNote } from "@/components/tennis/SurfaceAdjustedNote";
 import { CompactLoadValue } from "./LoadStat";
 
 type RegionListProps = {
@@ -60,7 +61,8 @@ export function describeRowFourWeek(row: RegionValue): string | null {
 /**
  * "All 16 regions" (docs/DESIGN.md section 5): every mapped region, largest first, each row a
  * 56px button with the name, a bar relative to the largest region, the compact estimate with
- * confidence dots and the change vs last week in the neutral text colour.
+ * confidence dots and the change vs last week in the neutral text colour; a region total that
+ * includes a surface multiplier (engine 0.3.1) says so in a small neutral line.
  */
 export function RegionList({
   regions,
@@ -108,6 +110,8 @@ export function RegionList({
                       {fourWeek}
                     </span>
                   ) : null}
+                  {/* The flag is per region total, so it is left out under a load-type filter. */}
+                  {loadType === null ? <SurfaceAdjustedNote adjusted={row.region.surface_adjusted} /> : null}
                 </span>
                 <CompactLoadValue value={row.value} confidence={row.region.confidence} className="shrink-0" />
               </button>

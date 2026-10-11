@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useAthleteHandedness } from "@/components/layout/AthleteProvider";
 import { ExplainPanel } from "@/components/load/ExplainPanel";
+import { SessionSideSplit } from "@/components/tennis/SessionSideSplit";
 import { ConfidenceOrUnknown, LoadStat } from "@/components/load/LoadStat";
 import { StaleNotice } from "@/components/load/StaleNotice";
 import { Button, Card, ErrorMessage, Spinner } from "@/components/ui";
@@ -32,7 +34,7 @@ export const REGIONS_PREVIEW = 5;
 
 /**
  * The session's stored estimate (AC2.4): session load with confidence and source, the regions
- * it touched (numbers, never colour), a stale notice with Recompute, and "How was this
+ * it touched (numbers, never colour), the dominant-side split of its upper-limb regions, a stale notice with Recompute, and "How was this
  * calculated?" with the engine's factors, formula, assumptions and versions.
  */
 export function SessionLoadCard({ state }: SessionLoadCardProps) {
@@ -40,6 +42,7 @@ export function SessionLoadCard({ state }: SessionLoadCardProps) {
   const [explaining, setExplaining] = useState(false);
   const [showAllRegions, setShowAllRegions] = useState(false);
   const { recomputing, error: recomputeError, recompute } = useRecompute(reload);
+  const handedness = useAthleteHandedness();
 
   const regions = data ? regionTotals(data.estimate.regional.exposures) : [];
   const listed = showAllRegions ? regions : regions.slice(0, REGIONS_PREVIEW);
@@ -124,6 +127,8 @@ export function SessionLoadCard({ state }: SessionLoadCardProps) {
               </>
             )}
           </section>
+
+          <SessionSideSplit explanation={data} handedness={handedness} />
 
           {weekStart ? (
             <Link

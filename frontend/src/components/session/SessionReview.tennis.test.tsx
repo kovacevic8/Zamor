@@ -83,6 +83,10 @@ describe("SessionReview: matches and conditions (Phase 4)", () => {
     // The conditions the parser heard are shown open, as chosen chips.
     const conditions = screen.getByTestId("review-conditions");
     expect(conditions).toHaveAttribute("open");
+    // The heading stays a heading: it sits outside <summary>, which would hide its semantics.
+    const conditionsHeading = screen.getByRole("heading", { level: 2, name: "Conditions" });
+    expect(conditionsHeading.closest("summary")).toBeNull();
+    expect(screen.getByRole("region", { name: "Conditions" })).toContainElement(conditions);
     expect(within(conditions).getByRole("radio", { name: "Hot" })).toHaveAttribute("aria-checked", "true");
     expect(within(conditions).getByRole("radio", { name: "High humidity" })).toHaveAttribute("aria-checked", "true");
 

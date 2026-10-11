@@ -17,8 +17,9 @@
  *
  * Phase 4: the athlete (`me`, `updateProfile`; `setFixtureHandedness`), matches, tournaments
  * (October Open ahead, September Open over) and equipment are stateful too; the week starting
- * `FIXTURE_DROPPED_WEEK_START` lists a region that dropped to zero, and with no dominant hand
- * set the weekly regions carry no `side_split`.
+ * `FIXTURE_DROPPED_WEEK_START` lists a region that dropped to zero, the week starting
+ * `FIXTURE_SURFACE_WEEK_START` is surface-adjusted, and with no dominant hand set the weekly
+ * regions and the session explanation carry no split.
  *
  * Only the functions the load, Today, Body, Trends, /you, tournament and session-detail screens
  * call are provided; a test that needs `getSession`, `patchSession`, ... adds its own mocks on top.
@@ -167,6 +168,21 @@ export const logout = vi.fn(async (): Promise<void> => settle(undefined));
  */
 export const FIXTURE_DROPPED_WEEK_START = "2026-09-14";
 
+/**
+ * The week starting here was played on clay (engine 0.3.1, docs/LOAD_MODEL.md section 7.4):
+ * the lower-body regions the surface multipliers reach, and the week, are `surface_adjusted`.
+ */
+export const FIXTURE_SURFACE_WEEK_START = "2026-09-07";
+export const FIXTURE_SURFACE_REGIONS: ReadonlySet<string> = new Set(["quadriceps", "hip_glutes", "hip_adductors", "knee", "ankle_foot"]);
+
+function withSurfaceAdjusted(week: WeeklySummary): WeeklySummary {
+  return {
+    ...week,
+    surface_adjusted: true,
+    regions: week.regions.map((item) => ({ ...item, surface_adjusted: FIXTURE_SURFACE_REGIONS.has(item.region_id) })),
+  };
+}
+
 function withDroppedElbow(week: WeeklySummary): WeeklySummary {
   return {
     ...week,
@@ -184,6 +200,7 @@ function withDroppedElbow(week: WeeklySummary): WeeklySummary {
         sessions: 0,
         by_day: week.days.map((day) => ({ date: day.date, total: 0 })),
         side_split: null,
+        surface_adjusted: false,
       },
     ],
   };
@@ -202,14 +219,16 @@ export const getWeeklyLoad = vi.fn((start: string): Promise<WeeklySummary> => {
     return settle(withHandedness(withRegionDeltas(withoutMapped(redateWeek(STALE_WEEKLY_LOAD_FIXTURE, start)), start)));
   }
   const week = withHandedness(withRegionDeltas(withoutMapped(redateWeek(WEEKLY_LOAD_FIXTURE, start)), start));
+  if (start === FIXTURE_SURFACE_WEEK_START) return settle(withSurfaceAdjusted(week));
   return settle(start === FIXTURE_DROPPED_WEEK_START ? withDroppedElbow(week) : week);
 });
 
-/** `GET /load/sessions/{id}`: the Wednesday explanation under the requested id. */
+/** `GET /load/sessions/{id}`: the Wednesday explanation under the requested id (no split without a dominant hand). */
 export const getSessionLoad = vi.fn((sessionId: string) =>
   settle({
     ...SESSION_LOAD_EXPLANATION_FIXTURE,
     estimate: { ...SESSION_LOAD_EXPLANATION_FIXTURE.estimate, session_id: sessionId },
+    side_split: athlete.handedness === null ? {} : SESSION_LOAD_EXPLANATION_FIXTURE.side_split,
   }),
 );
 

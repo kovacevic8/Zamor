@@ -14,6 +14,7 @@ import { useWeekStart } from "@/lib/load/useWeekStart";
 import { dayMonthShort, dayShort, weekdayLong, weekdayShort } from "@/lib/load/week";
 import { regionHref, weekAsideLabel } from "@/lib/load/weekLabel";
 import { ServesCard } from "@/components/tennis/ServesCard";
+import { SurfaceAdjustedNote } from "@/components/tennis/SurfaceAdjustedNote";
 import { BiggestChanges } from "./BiggestChanges";
 import { ExplainPanel } from "./ExplainPanel";
 import { Heatmap, type HeatmapColumn, type HeatmapRow } from "./Heatmap";
@@ -161,6 +162,9 @@ export function TrendsScreen() {
               }
             />
           ) : null}
+
+          {/* Engine 0.3.1: some of this week's regional estimate includes a surface multiplier. */}
+          <SurfaceAdjustedNote adjusted={data.surface_adjusted} className="px-1" />
 
           <BiggestChanges rows={biggestChanges(ranked)} hadPrevious={hadPrevious} hrefFor={hrefFor} />
 

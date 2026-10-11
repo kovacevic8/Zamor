@@ -126,7 +126,14 @@ load this week"; the explain sheet lists the surface factor and the dominant-sid
 flagged "expert estimate, not yet reviewed". The banned-wording scan (`src/test/wording.ts`)
 adds imbalance, overload, overuse and wear(s)/wearing/worn out, and the copy scan covers the
 new directories. Fixtures: `src/test/tennisFixtures.ts`, served statefully by
-`fixtureEndpoints.ts` (`setFixtureHandedness`, `FIXTURE_DROPPED_WEEK_START`).
+`fixtureEndpoints.ts` (`setFixtureHandedness`, `FIXTURE_DROPPED_WEEK_START`,
+`FIXTURE_SURFACE_WEEK_START`). Phase 4 review fixes (engine 0.3.1): a region total (Body row,
+not under a load-type filter, and detail) or the week (Trends, under the heatmap) with
+`surface_adjusted` shows "Includes a surface adjustment (expert estimate, not yet reviewed)";
+the session load card lists `SessionLoadExplanation.side_split` per upper-limb region (same
+descriptor, confidence, badge and unsplit line as the region detail; the /you link when the
+dominant hand is unset and the session has a stroke with a share). `src/lib/tennis/scoreCases.test.ts`
+runs the backend's shared `backend/tests/fixtures/score_cases.json` through `normalizeScore`.
 
 API types: `npm run gen:api` (backend must be up) regenerates `src/lib/api/schema.d.ts` from
 the OpenAPI schema. The file **is committed** so `tsc` works without a running backend;

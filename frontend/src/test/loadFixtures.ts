@@ -112,6 +112,7 @@ function region(
     by_day: byDay.map((dayTotal, index) => ({ date: addDays(FIXTURE_WEEK_START, index), total: dayTotal })),
     change_vs_previous_week_pct: null,
     change_vs_4_week_average_pct: FOUR_WEEK_CHANGE_FIXTURE[region_id] ?? null,
+    surface_adjusted: false,
   };
 }
 
@@ -373,6 +374,7 @@ export const WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   confidence: 0.6,
   source: "reported",
   serves: SERVES_FIXTURE,
+  surface_adjusted: false,
 };
 
 WEEKLY_LOAD_FIXTURE.regions = WEEKLY_LOAD_FIXTURE.regions.map((item) =>
@@ -418,6 +420,7 @@ export const EMPTY_WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   confidence: null,
   source: null,
   serves: emptyServes("2026-09-28"),
+  surface_adjusted: false,
 };
 
 /** Moves every date in a fixture week so `start` is its first day. */
@@ -641,6 +644,43 @@ export const SESSION_LOAD_FORMULA =
   "exposure = base_units x intensity_multiplier x unit_scale x weight[region][load_type]; " +
   "confidence = activity confidence x mapping_factor x (0.8 if intensity defaulted)";
 
+/**
+ * The session's split per upper-limb region (engine 0.3.0, section 8.4), from the activities'
+ * dominant-side shares (drill 0.6, point play 0.7): shoulder 13.52 x 0.6 + 77.22 x 0.7 ->
+ * 62.17 / 28.57 AU (68.5%); forearm 13.52 x 0.6 + 38.61 x 0.7 -> 35.14 / 16.99 AU (67.4%).
+ */
+function sessionSideSplit(regionId: string): SideSplit {
+  let dominant = 0;
+  let nonDominant = 0;
+  let weighted = 0;
+  for (const factors of [SIDE_TO_SIDE_FACTORS, POINT_PLAY_FACTORS]) {
+    const share = factors.dominant_side_share ?? 0;
+    const value = Object.values(WEIGHTS[factors.canonical_id]?.[regionId] ?? {}).reduce(
+      (sum, weight) => sum + round2(factors.scaled_units * weight),
+      0,
+    );
+    dominant += value * share;
+    nonDominant += value * (1 - share);
+    weighted += value * factors.confidence;
+  }
+  const total = dominant + nonDominant;
+  return {
+    dominant_side: "right",
+    dominant: round2(dominant),
+    non_dominant: round2(nonDominant),
+    unsplit: 0,
+    dominant_pct: round2((dominant / total) * 100),
+    confidence: round2(weighted / total),
+    unit: "AU",
+    label: "Estimated",
+  };
+}
+
+export const SESSION_SIDE_SPLIT_FIXTURE: Record<string, SideSplit> = {
+  forearm_wrist: sessionSideSplit("forearm_wrist"),
+  shoulder: sessionSideSplit("shoulder"),
+};
+
 export const SESSION_LOAD_EXPLANATION_FIXTURE: SessionLoadExplanation = {
   estimate: SESSION_LOAD_ESTIMATE_FIXTURE,
   activities: [
@@ -678,6 +718,7 @@ export const SESSION_LOAD_EXPLANATION_FIXTURE: SessionLoadExplanation = {
   formula: SESSION_LOAD_FORMULA,
   kb_version: FIXTURE_KB_VERSION,
   engine_version: FIXTURE_ENGINE_VERSION,
+  side_split: SESSION_SIDE_SPLIT_FIXTURE,
 };
 
 // --- Knowledge base -------------------------------------------------------------------------

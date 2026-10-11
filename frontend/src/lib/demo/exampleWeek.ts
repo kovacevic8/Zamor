@@ -300,6 +300,7 @@ function buildRegion(spec: RegionSpec, total: number, start: string, previous: n
     change_vs_4_week_average_pct: null,
     // `RegionSummary.by_day` (engine 0.2.3): the total spread over Mon..Sun, summing exactly.
     by_day: dayValues.map((value, index) => ({ date: addDays(start, index), total: value })),
+    surface_adjusted: false,
   };
 }
 
@@ -397,6 +398,7 @@ function buildWeek({ start, sessions, totalOf, previousOf, previousTotal }: Week
     ),
     sessions: sessionRefs,
     unmapped: [],
+    surface_adjusted: false,
     // The landing page shows no serve card; an empty count keeps the example week a valid summary.
     serves: {
       total: 0,

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EquipmentOut } from "@/lib/api/types";
 import { BANNED_WORDING } from "@/test/wording";
 import { EMPTY_BRIEF, OCTOBER_BRIEF, seededEquipment } from "@/test/tennisFixtures";
-import { CLAY_SIDE_TO_SIDE_FACTORS } from "@/test/loadFixtures";
+import { CLAY_SIDE_TO_SIDE_FACTORS, SESSION_LOAD_EXPLANATION_FIXTURE, SESSION_SIDE_SPLIT_FIXTURE } from "@/test/loadFixtures";
 import {
   describeAsOf,
   describeMatchesOnSurface,
@@ -13,11 +13,20 @@ import {
   describeSurfaceExposure,
   describeWindow,
 } from "./brief";
-import { EXPERT_ESTIMATE_NOTE, NOT_IN_USE_LABEL, NO_START_DATE_MESSAGE, SET_HANDEDNESS_MESSAGE } from "./copy";
+import {
+  EQUIPMENT_NOTE,
+  EXPERT_ESTIMATE_NOTE,
+  HANDEDNESS_NOTE,
+  NOT_IN_USE_LABEL,
+  NO_START_DATE_MESSAGE,
+  SERVES_NOTE,
+  SET_HANDEDNESS_MESSAGE,
+  SURFACE_ADJUSTED_NOTE,
+} from "./copy";
 import { describeDetails, describeUsage, hoursOfTennis } from "./equipment";
 import { validateEquipmentForm, emptyEquipmentForm, formToEquipmentIn, validateEventForm } from "./equipmentForm";
 import { describeServesVs4Weeks, describeServesVsLastWeek, formatServes } from "./serves";
-import { describeSideSplit, describeUnsplit, roundToFive, sideSplitState } from "./side";
+import { describeSideSplit, describeUnsplit, roundToFive, sessionSideSplitState, sideSplitState } from "./side";
 import { describeSideShare, describeSurfaceFactor } from "./surface";
 import { emptyTournamentForm, tournamentDiff, validateTournamentForm } from "./tournamentForm";
 import { buildExtras, weatherChips, weatherDiff, EMPTY_WEATHER } from "./weather";
@@ -69,6 +78,72 @@ describe("dominant-side split (LOAD_MODEL.md section 8.5)", () => {
     expect(sideSplitState("shoulder", null, undefined)).toBe("none");
     expect(sideSplitState("quadriceps", null, null)).toBe("none");
     expect(SET_HANDEDNESS_MESSAGE).toBe("Set your dominant hand on You to see the split");
+  });
+});
+
+describe("session side split (LOAD_MODEL.md section 8.4)", () => {
+  const session = SESSION_LOAD_EXPLANATION_FIXTURE;
+
+  it("lists the upper-limb splits in shoulder, elbow, forearm order", () => {
+    const state = sessionSideSplitState(session, "right");
+    expect(state.kind).toBe("splits");
+    if (state.kind !== "splits") return;
+    expect(state.entries.map(([regionId]) => regionId)).toEqual(["shoulder", "forearm_wrist"]);
+    expect(state.entries[0]?.[1]).toBe(SESSION_SIDE_SPLIT_FIXTURE.shoulder);
+    // 62.17 / 28.57 AU -> 68.5% -> "About 70%".
+    expect(describeSideSplit(state.entries[0]![1])).toBe("About 70% of this estimated tennis load was on your dominant (right) side");
+  });
+
+  it("shows the splits the API sent even before the profile has loaded", () => {
+    expect(sessionSideSplitState(session, undefined).kind).toBe("splits");
+  });
+
+  it("asks for the dominant hand only when it is unset and the session has a stroke with a share", () => {
+    const unsplit = { ...session, side_split: {} };
+    expect(sessionSideSplitState(unsplit, null)).toEqual({ kind: "set_handedness" });
+    expect(sessionSideSplitState({ ...session, side_split: undefined }, null)).toEqual({ kind: "set_handedness" });
+    // Handedness set (or still loading) and no split: nothing to show.
+    expect(sessionSideSplitState(unsplit, "left")).toEqual({ kind: "none" });
+    expect(sessionSideSplitState(unsplit, undefined)).toEqual({ kind: "none" });
+    // No activity with a dominant-side share (strength work only): nothing either.
+    const strength = {
+      side_split: {},
+      activities: session.activities.map((activity) =>
+        activity.factors ? { ...activity, factors: { ...activity.factors, dominant_side_share: null } } : activity,
+      ),
+    };
+    expect(sessionSideSplitState(strength, null)).toEqual({ kind: "none" });
+  });
+
+  it("ignores keys outside the upper-limb regions", () => {
+    const odd = { ...session, side_split: { quadriceps: SESSION_SIDE_SPLIT_FIXTURE.shoulder! } };
+    expect(sessionSideSplitState(odd, "right")).toEqual({ kind: "none" });
+  });
+});
+
+describe("Phase 4 review copy", () => {
+  it("flags the surface adjustment as an unreviewed expert estimate", () => {
+    expect(SURFACE_ADJUSTED_NOTE).toBe("Includes a surface adjustment (expert estimate, not yet reviewed)");
+  });
+
+  it("calls serves a count from the log, not a load estimate", () => {
+    expect(SERVES_NOTE).toBe("A count from your log, not a load estimate.");
+  });
+
+  it("flags the dominant-hand note on /you as an expert estimate without the word load", () => {
+    expect(HANDEDNESS_NOTE).toContain(`(${EXPERT_ESTIMATE_NOTE})`);
+    expect(HANDEDNESS_NOTE).not.toMatch(/\bload\b/i);
+  });
+
+  it("says equipment hours are all logged tennis since the date, not time with the item", () => {
+    expect(EQUIPMENT_NOTE).toMatch(/all the tennis you logged since/);
+    expect(EQUIPMENT_NOTE).toMatch(/not time with that particular item/);
+  });
+
+  it("has no banned wording", () => {
+    for (const text of [SURFACE_ADJUSTED_NOTE, SERVES_NOTE, HANDEDNESS_NOTE, EQUIPMENT_NOTE]) {
+      expect(text).not.toMatch(BANNED_WORDING);
+    }
   });
 });
 

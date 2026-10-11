@@ -19,8 +19,12 @@ export const SCORE_MAX_LENGTH = 60;
 export const OPPONENT_LEVEL_MAX_LENGTH = 40;
 export const WALKOVER_SCORE = "w/o";
 
-const SET = String.raw`\d{1,2}-\d{1,2}(?:\(\d{1,2}\))?`;
-/** 1-5 sets separated by single spaces, optionally ` ret`; or exactly `ret` or `w/o`. */
+/** ASCII digits only, written as `[0-9]` like the backend (whose Python `\d` would match any digit). */
+const SET = String.raw`[0-9]{1,2}-[0-9]{1,2}(?:\([0-9]{1,2}\))?`;
+/**
+ * 1-5 sets separated by single spaces, optionally ` ret`; or exactly `ret` or `w/o`. Checked
+ * against the backend's shared cases in `scoreCases.test.ts`.
+ */
 export const SCORE_PATTERN = new RegExp(`^(?:${SET}(?: ${SET}){0,4}(?: ret)?|ret|w/o)$`);
 
 /**
