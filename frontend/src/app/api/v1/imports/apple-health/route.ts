@@ -10,17 +10,26 @@ import { proxyUpload } from "@/lib/server/uploadProxy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-/** Seconds, for hosts that honour it: the import is synchronous and real exports are large. */
+/** Seconds, for hosts that honour it: the import is synchronous and real exports are large
+ * (the handler's own limits are an idle timeout while sending and a response timeout after). */
 export const maxDuration = 300;
 
-/** The backend's `IMPORT_MAX_UPLOAD_BYTES` default (512 MB); the backend enforces its own cap too. */
-const UPLOAD_MAX_BYTES = 512 * 1024 * 1024;
-const UPLOAD_TIMEOUT_MS = 300_000;
+/**
+ * The backend caps the file part at `IMPORT_MAX_UPLOAD_BYTES` (512 MB by default); the whole
+ * request also carries the multipart boundaries and part headers, so allow 64 KB on top. The
+ * backend enforces its own cap.
+ */
+const UPLOAD_MAX_BYTES = 512 * 1024 * 1024 + 64 * 1024;
+/** A stalled upload (no chunk for a minute) is aborted; a slow but steady one is not. */
+const UPLOAD_IDLE_TIMEOUT_MS = 60_000;
+/** The synchronous import's answer, once the whole file has been sent. */
+const UPLOAD_RESPONSE_TIMEOUT_MS = 300_000;
 
 export function POST(request: Request): Promise<Response> {
   return proxyUpload(request, {
     target: `${backendOrigin()}/api/v1/imports/apple-health`,
     maxBytes: UPLOAD_MAX_BYTES,
-    timeoutMs: UPLOAD_TIMEOUT_MS,
+    idleTimeoutMs: UPLOAD_IDLE_TIMEOUT_MS,
+    responseTimeoutMs: UPLOAD_RESPONSE_TIMEOUT_MS,
   });
 }

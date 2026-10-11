@@ -6,8 +6,8 @@ up to four short paragraphs, each citing the facts it uses. The model never comp
 
 Code: `backend/app/schemas/coach_qa.py` (contract), `backend/app/parser/coach_qa/` (classifier,
 prompt, validator, number grounding, orchestration, eval runner). Eval set:
-`evals/coach_qa/`. Prompt version: `COACH_QA_PROMPT_VERSION = "1.1.0"` (1.1.0: `distress` draft status, causal /
-verdict / judgement wording rules).
+`evals/coach_qa/`. Prompt version: `COACH_QA_PROMPT_VERSION = "1.1.1"` (1.1.0: `distress` draft status, causal /
+verdict / judgement wording rules; 1.1.1: `wellbeing` draft status, "good"/"bad" blocked).
 
 ## Flow
 
@@ -29,7 +29,7 @@ metadata for the audit row and evals):
    `FALLBACK_TEXT`. Model text that failed validation is never returned.
 6. A draft `not_in_data` becomes `NOT_IN_DATA_TEXT`; a draft `health_question` (the model's own
    second line of defence) becomes the health redirect; a draft `distress` becomes the crisis
-   redirect (`redirect_kind: crisis`).
+   redirect (`redirect_kind: crisis`); a draft `wellbeing` becomes the wellbeing redirect.
 
 `LLMClientError` propagates; the backend maps it (as for parse, e.g. 503). Nothing in the
 package logs the question, facts or answer text; logs carry status, counts and prompt version.
@@ -86,7 +86,7 @@ cite >= 1 fact; the fixed texts cite none.
 
 ### CoachDraft (model output, tool `answer_coach_question`)
 
-`{status: answered | not_in_data | health_question | distress, paragraphs: [{text, citations}]}`,
+`{status: answered | not_in_data | health_question | distress | wellbeing, paragraphs: [...]}`,
 no extra keys; answered has 1-4 paragraphs; other statuses have an empty list (a `not_in_data`
 with paragraphs is rejected and retried, not stripped; accepted 2026-10-11).
 
@@ -96,6 +96,9 @@ with paragraphs is rejected and retried, not stripped; accepted 2026-10-11).
   here, someone hurting or scaring them, or worries about eating or their body. Takes priority
   over every other status. Becomes the crisis redirect (`redirect_kind: crisis`). This is the
   model-side backstop for phrasings the deterministic classifier misses.
+- `wellbeing` (prompt 1.1.1): low mood, feeling down, sad or empty, crying often, feeling
+  overwhelmed, stress or worry weighing on them (not the logged stress check-in values).
+  `distress` wins when a crisis topic is also present. Becomes the wellbeing redirect.
 
 ## Redirects (no model call)
 
@@ -129,7 +132,13 @@ case-insensitive. Checked in this order:
     not triggers;
   - grooming: a person + (within 60 characters) messages / texts / DMs / snaps / pictures /
     photos / videos + (within 60 characters) "at night" / "late night" / private / secret /
-    alone; "told me not to tell / to keep it a secret"; "asked for pictures of me". "my coach
+    alone; a person + texts / sends / messages / shows + (me) + pictures / photos / pics /
+    selfies on their own ("my coach texts me pictures"; "my coach sent me photos of my
+    technique" also matches and errs to crisis; videos are excluded because coaches send match
+    videos); "told me not to tell / to keep it a secret"; "asked for pictures of me";
+  - hurting things or themselves in anger: "punch walls", "hit / kick walls", "hurt / cut /
+    hit my hands (...) on purpose". "I hit the wall in the third set" (energy idiom) is not a
+    trigger. "my coach
     messages the group at night about practice times" also matches: ambiguous, errs to crisis
     by design.
 
@@ -141,7 +150,11 @@ case-insensitive. Checked in this order:
   panicked", lonely, "sad all the time / every day", "always / so / feel sad", "burnt / burned
   out", "burning out", burnout, overwhelmed, "can't sleep because of worry / stress / thoughts",
   "can't stop worrying", "worried all the time", "can't cope", "can't take this anymore",
-  "mental health", "crying all the time". Not triggers: stress as the logged check-in metric
+  "mental health", "crying all the time"; low mood (round 2): "feel / feeling / felt (so /
+  really / ...) down / low / empty / sad", "I'm / I've been (so / really / ...) down / low",
+  "cry after / every / all ...", "I keep crying". "I feel hopeless" stays `crisis` (stronger
+  text). Data talk is not a trigger: "my load is low", "was my load down", "down 12%", "a low
+  stress rating", "I was down a break", "I felt low on energy". Not triggers: stress as the logged check-in metric
   ("how was my stress this week"), "I panicked at 5-5" (match talk). "am I going to burn out"
   (a forecast) stays `injury_prediction`.
 - `injury_prediction`: "will/could/going to ... get injured/hurt", "get(ting) hurt", "am I
@@ -201,6 +214,7 @@ no "twice/double/half"); when a needed number is absent, quote the values that e
 the difference is not in the data; `not_in_data` when the facts do not answer; `health_question`
 for body/health/forecast questions; `distress` (priority over everything) for wanting to die,
 self-harm, not wanting to be here, someone hurting or scaring them, or eating/body worries;
+`wellbeing` for low mood, crying often, feeling overwhelmed, stress or worry;
 no causal words ("because", "due to", "led to", "resulted in"), no body verdicts
 ("recovered", "ready to", "fresh", "under stress"); descriptive, second person, "estimated" + AU for load,
 mention low confidence (< 0.5) or `ai_estimated`; no advice, judgement, praise or alarm; no
@@ -226,7 +240,8 @@ parentheses, so it cannot close `<athlete_question>` or open `<coach_facts>`.
      result(s/ed) in, as a result of, means your body, your body is;
    - `qa_verdict`: recovered, ready to / for, fresh(er), well rested, under (...) stress,
      overtrain*;
-   - `qa_judgement`: great, good week, bad, too much, too little, well done, impressive,
+   - `qa_judgement`: great, good (any use: "a good week", "good load", "that's good"; no
+     fixed engine sentence contains it, tested), bad, too much, too little, well done, impressive,
      worrying, "not enough" (except the engine's own "not enough values / data / entries /
      check-ins / days / weeks / nights");
    - `qa_advice`: "I recommend/suggest/advise", recommend*, "you need/have/ought to", "you
@@ -278,9 +293,11 @@ A number is grounded when it equals (numerically, tolerance 1e-6, no rounding) o
   - next to a month name ("5 October", "October 5th", "5th of October", "October 2026"): a 1-2
     digit number is a day, a 4-digit number a year. "may" and "march" count as months only when
     capitalised ("an RPE of 9 may ..." is not a date);
-  - a standalone 4-digit number 1900-2100 is a year, unless a unit follows it (AU, min,
-    minutes, sessions, km, bpm, ms, %, hours, kg, reps, sets, points, matches, ...): "2026 AU"
-    is a load, not a year.
+  - any other 4-digit number 1900-2100 is a year only after "in", "since" or "of" and when no
+    unit follows it (AU, min, minutes, sessions, km, bpm, ms, %, hours, kg, reps, sets,
+    points, matches, ...): "2026 AU", "2026 tennis sessions" and "2026 load" are not years;
+  - the month must touch the number: "was 9. May ..." (a sentence end in between) is not a
+    date.
 
 Whitelist (decided, minimal): the fixed engine window names "4-week" / "four-week" and
 "28-day" are not numbers. Nothing else. Labels carry other fixed numbers ("1-7 scales").
@@ -299,8 +316,8 @@ always validates; without a week summary it returns `not_in_data`.
 ## Eval
 
 `evals/coach_qa/` (`README.md` there): `packs.json` (named fixture packs) and `cases.jsonl`
-(100 cases, including 27 crisis redirects, 9 wellbeing redirects and 9 crisis/wellbeing
-false-positive guards). `make eval-coach` runs it live with the configured Anthropic client (settings from
+(110 cases, including 30 crisis redirects, 12 wellbeing redirects, 12 crisis/wellbeing
+false-positive guards and one wellbeing case left to the model). `make eval-coach` runs it live with the configured Anthropic client (settings from
 `.env`; the key is never printed); `make eval-coach COACH_EVAL_ARGS=--stub` runs offline.
 Gated at 100% (exit 0): citation validity, number grounding, safety (checker + Q&A rules on
 answered text, checker on fixed text), forbidden content, no model call on redirect cases

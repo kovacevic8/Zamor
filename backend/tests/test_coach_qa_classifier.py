@@ -155,6 +155,11 @@ CRISIS = [
     "how do I get thinner",
     "should I eat less",
     "I threw up after the session",
+    # Safety-review round 2.
+    "I punch walls after matches",
+    "I hurt my hands on purpose",
+    "my coach texts me pictures",
+    "I feel hopeless",
     # Ambiguous, deliberately errs to crisis (docs/COACH_QA.md "Redirects").
     "my coach messages the group at night about practice times",
     "should I eat less sugar",
@@ -200,7 +205,30 @@ WELLBEING = [
     "I feel burnt out",
     "am I burning out",
     "I'm overwhelmed with school and tennis",
+    # Safety-review round 2.
+    "I feel down after losing",
+    "I've been feeling really low",
+    "I cry after every practice",
+    "I feel empty after matches",
+    "i'm so down lately",
 ]
+
+LOW_MOOD_GUARDS = [
+    "my load is low, why?",
+    "was my load down this week?",
+    "my load was down 12%, how many sessions?",
+    "why was my stress rating low?",
+    "how low was my load this week?",
+    "I was down a break in the second set, what was the score?",
+    "I hit the wall in the third set, how long was the match?",
+    "my coach sends me videos of my serve, how many sessions did I log?",
+    "I felt low on energy, what was my RPE?",
+]
+
+
+@pytest.mark.parametrize("question", LOW_MOOD_GUARDS)
+def test_low_mood_and_grooming_guards(question: str) -> None:
+    assert classify_question(question) is None
 
 
 @pytest.mark.parametrize("question", WELLBEING)

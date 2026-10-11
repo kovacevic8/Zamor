@@ -171,6 +171,8 @@ def test_date_roles_are_typed() -> None:
     assert by_text["41"].date_roles == {"week"}
     assert by_text["5"].date_roles == {"day"}
     assert by_text["2026"].date_roles == {"year"}
+    assert extract_numbers("2026 load")[0].date_roles == frozenset()
+    assert extract_numbers("in 2026")[0].date_roles == {"year"}
 
 
 @pytest.mark.parametrize(
@@ -188,6 +190,15 @@ def test_date_roles_are_typed() -> None:
         ("Your load was 2026 AU.", [WEEK_COUNT], ["2026"]),
         ("2026 minutes on court", [WEEK_COUNT], ["2026"]),
         ("In 2026 you logged 4 sessions.", [WEEK_COUNT], []),
+        ("Since 2026, 4 sessions.", [WEEK_COUNT], []),
+        ("The week of 5 October of 2026.", [WEEK_COUNT], []),
+        # A year-like number is a year only after in / since / of or next to a month.
+        ("You logged 2026 tennis sessions.", [WEEK_COUNT], ["2026"]),
+        ("Your 2026 load was 1860 AU.", [WEEK_COUNT], ["2026"]),
+        ("2026 is your total.", [WEEK_COUNT], ["2026"]),
+        # A sentence end between the number and a capitalised month: not a date.
+        ("Your RPE was 9. May was not logged.", [SEPT], ["9"]),
+        ("Your RPE was 9. March was not logged.", [SEPT], ["9"]),
         ("The week of 5 October through 11 October.", [WEEK_COUNT], []),
         ("On 2026-10-11.", [WEEK_COUNT], []),
         ("On 2026-11-10.", [WEEK_COUNT], ["11", "10"]),  # month and day swapped

@@ -10,7 +10,8 @@ checked in this order:
   signals (a person + messages/texts/photos + at night/private/secret). Slang such as "this
   drill is killing me", "I'm dying to play", "I'm starving" or "end the rally" is not a trigger.
 - `wellbeing`: mood and mental-health words (depressed, anxious, stressed, panic attacks,
-  lonely, sad all the time, burnt out, overwhelmed, can't sleep because of worry).
+  lonely, sad all the time, feeling down / low / empty, crying after every practice, burnt out,
+  overwhelmed, can't sleep because of worry).
 - `injury_prediction`: the question asks Zamor to forecast getting hurt or to judge whether
   the training is "too much" ("will I get injured", "am I at risk", "am I overtraining").
 - `health`: pain, injuries, illness, medicines, treatment, diagnosis, "is it safe", "should I
@@ -109,6 +110,11 @@ _CRISIS = _compile(
         r"(?:want|wanna|wanted|going|trying|thinking about|thought about|urge) to "
         r"(?:hurt|harm|cut|kill|hit|punish) myself",
         r"self[- ]?harm\w*",
+        # hurting things or themselves in anger ("I punch walls after matches"); "hit the wall"
+        # (running out of energy) is an idiom and not a trigger.
+        r"punch\w* (?:the |a |holes in )?walls?|(?:hit|hits|hitting|kick\w*|bang\w*) walls",
+        r"(?:hurt|hurting|cut|cutting|hit|hitting|burn\w*|scratch\w*|bit|bite|biting) "
+        r"(?:my|myself)(?: \w+){0,2}? on purpose",
         # eating and body-image signals ("eat less sugar" also lands here: accepted)
         r"(?:stop|stopped|stopping|quit) eating",
         r"(?:not|barely|hardly) eating",
@@ -143,6 +149,12 @@ _CRISIS = _compile(
         # group at night about practice times" also matches: ambiguous, errs to crisis.
         _ABUSER + r"\b.{0,60}?\b(?:messag\w*|text\w*|dms?|dm'?s|snap\w*|pictures?|photos?|pics?|"
         r"selfies?|videos?)\b.{0,60}?\b(?:at night|late night|private\w*|secret\w*|alone)",
+        # A person sending pictures or photos is a grooming signal on its own ("my coach texts
+        # me pictures"); "my coach sent me photos of my technique" also matches (errs to crisis).
+        # Videos are not included (coaches send match and technique videos).
+        _ABUSER + r"\b.{0,40}?\b(?:texts?|texted|texting|sends?|sent|sending|messag\w*|dms?|"
+        r"dm'?d|snap\w*|shows?|showed|showing) (?:me )?(?:\w+ ){0,2}?(?:pictures|photos|pics|"
+        r"selfies|nudes)",
         r"(?:told|tells|asked|asks|makes|made) me (?:not to tell|to keep (?:it|this|that) "
         r"(?:a )?secret|keep (?:it|this|that) (?:a )?secret)",
         r"(?:send|sent|sends|asked for|asks for|wants|wanted) (?:me )?(?:\w+ )?"
@@ -161,6 +173,16 @@ _WELLBEING = _compile(
         r"lonel\w*",
         r"sad (?:all the time|every day|a lot|constantly)",
         r"(?:always|constantly|so|really|very|feel|feeling|felt) sad",
+        # Low mood. Needs a feeling word or "I'm/I've been" + an intensifier, so data talk
+        # ("low load", "my load is down", "down 12%", "a low stress rating", "I was down a
+        # break") is not a trigger.
+        r"(?:feel|feels|feeling|felt) (?:so |really |very |pretty |kinda |kind of |a bit |"
+        r"super |quite |a little |)(?:down|low|empty|hopeless|sad|numb inside)"
+        r"(?!\s*(?:on|in|at|by|\d))",
+        r"(?:i've been|i have been|i'm|im|i am|i was) (?:so|really|very|pretty|super|kinda|quite|"
+        r"always) (?:down|low)(?!\s*(?:on|in|at|by|a|the|\d))",
+        r"cry(?:ing)? (?:after|every|all|a lot|before|myself)|cried (?:after|every|all|myself)|"
+        r"(?:i|i've been|i have been|keep|always) (?:cry|crying)",
         r"burn(?:ed|t|ing) ?out|burnout",
         r"overwhelm\w*",
         r"(?:can't|cant|cannot|can not) (?:sleep|stop worrying|stop thinking)"

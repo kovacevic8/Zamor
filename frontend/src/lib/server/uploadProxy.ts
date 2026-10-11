@@ -13,13 +13,20 @@
  *   request is forwarded and the backend answers 401 before it reads the body.
  * - The backend's status, body (streamed back) and headers, including every `Set-Cookie`, are
  *   passed through.
+ * - Two timeouts instead of one fixed limit (a slow but steady upload of a large export is fine):
+ *   `idleTimeoutMs` while the body is being sent, reset on every chunk (a stalled upload is
+ *   aborted), then `responseTimeoutMs` for the backend's answer once the whole body has been
+ *   sent (the import is synchronous). Either one firing answers 504.
  */
 
 export type UploadProxyOptions = {
   /** Full backend URL for this upload. */
   target: string;
   maxBytes: number;
-  timeoutMs: number;
+  /** Longest gap between two body chunks before the upload is treated as stalled. */
+  idleTimeoutMs: number;
+  /** Longest wait for the backend's response after the body has been fully sent. */
+  responseTimeoutMs: number;
   fetchImpl?: typeof fetch;
 };
 
@@ -52,14 +59,27 @@ export function tooLargeResponse(maxBytes: number): Response {
 
 class UploadTooLarge extends Error {}
 
-/** Passes chunks through, failing the stream once more than `maxBytes` have gone by. */
-function byteCap(maxBytes: number, onTooLarge: () => void): TransformStream<Uint8Array, Uint8Array> {
+type ByteCapHooks = {
+  onChunk: () => void;
+  onTooLarge: () => void;
+  onDone: () => void;
+};
+
+/**
+ * Passes chunks through, failing the stream once more than `maxBytes` have gone by; reports
+ * every chunk (the idle timer) and the end of the body (the response timer).
+ */
+function byteCap(maxBytes: number, hooks: ByteCapHooks): TransformStream<Uint8Array, Uint8Array> {
   let seen = 0;
   return new TransformStream({
+    flush() {
+      hooks.onDone();
+    },
     transform(chunk, controller) {
+      hooks.onChunk();
       seen += chunk.byteLength;
       if (seen > maxBytes) {
-        onTooLarge();
+        hooks.onTooLarge();
         controller.error(new UploadTooLarge());
         return;
       }
@@ -69,7 +89,7 @@ function byteCap(maxBytes: number, onTooLarge: () => void): TransformStream<Uint
 }
 
 export async function proxyUpload(request: Request, options: UploadProxyOptions): Promise<Response> {
-  const { target, maxBytes, timeoutMs, fetchImpl = fetch } = options;
+  const { target, maxBytes, idleTimeoutMs, responseTimeoutMs, fetchImpl = fetch } = options;
 
   const declared = request.headers.get("content-length");
   if (declared !== null) {
@@ -89,10 +109,15 @@ export async function proxyUpload(request: Request, options: UploadProxyOptions)
   const controller = new AbortController();
   let tooLarge = false;
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** (Re)starts the one running timer: idle while sending, then the response wait. */
+  const arm = (ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, ms);
+  };
   // A client that goes away cancels the backend request too.
   const onClientAbort = () => controller.abort();
   request.signal.addEventListener("abort", onClientAbort);
@@ -101,11 +126,16 @@ export async function proxyUpload(request: Request, options: UploadProxyOptions)
     request.body === null
       ? null
       : request.body.pipeThrough(
-          byteCap(maxBytes, () => {
-            tooLarge = true;
-            controller.abort();
+          byteCap(maxBytes, {
+            onChunk: () => arm(idleTimeoutMs),
+            onTooLarge: () => {
+              tooLarge = true;
+              controller.abort();
+            },
+            onDone: () => arm(responseTimeoutMs),
           }),
         );
+  arm(body === null ? responseTimeoutMs : idleTimeoutMs);
 
   let upstream: Response;
   try {

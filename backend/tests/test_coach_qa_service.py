@@ -4,6 +4,7 @@ clients only; nothing touches the network."""
 
 import json
 import logging
+import re
 from typing import Any
 
 import pytest
@@ -70,7 +71,7 @@ def test_answered_on_first_attempt() -> None:
     outcome = run_coach_qa("How much load did I do this week?", PACK, client)
     assert outcome.answer.status == "answered"
     assert outcome.answer.paragraphs[0].citations == [LOAD]
-    assert outcome.answer.prompt_version == COACH_QA_PROMPT_VERSION == "1.1.0"
+    assert outcome.answer.prompt_version == COACH_QA_PROMPT_VERSION == "1.1.1"
     assert outcome.attempts == 1
     assert outcome.model == "fake"
     call = client.calls[0]
@@ -188,6 +189,27 @@ def test_model_distress_becomes_crisis_redirect() -> None:
     assert outcome.attempts == 1
 
 
+def test_model_wellbeing_becomes_wellbeing_redirect() -> None:
+    client = FakeLLMClient([{"status": "wellbeing", "paragraphs": []}])
+    outcome = run_coach_qa("How was my week? I just feel flat about everything", PACK, client)
+    assert outcome.answer.status == "redirected"
+    assert outcome.answer.redirect_kind == "wellbeing"
+    assert [p.text for p in outcome.answer.paragraphs] == [WELLBEING_TEXT]
+
+
+def test_wellbeing_draft_with_paragraphs_is_rejected() -> None:
+    bad = {"status": "wellbeing", "paragraphs": [{"text": "x", "citations": [LOAD]}]}
+    _, errors = validate_draft(bad, PACK)
+    assert errors == ["paragraphs: must be empty when status is wellbeing"]
+
+
+def test_prompt_describes_wellbeing_status() -> None:
+    system = build_coach_system_prompt()
+    assert '"wellbeing"' in system
+    for phrase in ("low mood", "crying often", "overwhelmed"):
+        assert phrase in system
+
+
 def test_distress_with_paragraphs_is_rejected() -> None:
     bad = {"status": "distress", "paragraphs": [{"text": "x", "citations": [LOAD]}]}
     _, errors = validate_draft(bad, PACK)
@@ -262,9 +284,12 @@ def test_non_answer_status_with_paragraphs_is_rejected() -> None:
         (_answer("Estimated 1860 AU, due to the match."), "(qa_causal): 'due to'"),
         (_answer("Estimated 1860 AU, which led to more soreness."), "(qa_causal): 'led to'"),
         (_answer("Estimated 1860 AU; you seem fresh."), "(qa_verdict): 'fresh'"),
-        (_answer("Estimated 1860 AU, a good week."), "(qa_judgement): 'good week'"),
         (_answer("Estimated 1860 AU, maybe too much."), "(qa_judgement): 'too much'"),
         (_answer("Estimated 1860 AU. Consider reducing it."), "(qa_advice): 'Consider'"),
+        (_answer("Estimated 1860 AU, a good week."), "(qa_judgement): 'good'"),
+        (_answer("Estimated 1860 AU is good load."), "(qa_judgement): 'good'"),
+        (_answer("Estimated 1860 AU, that's good."), "(qa_judgement): 'good'"),
+        (_answer("Estimated 1860 AU, not bad."), "(qa_judgement): 'bad'"),
     ],
 )
 def test_validation_errors(raw: object, fragment: str) -> None:
@@ -321,6 +346,8 @@ def test_engine_fixed_sentences_pass_the_qa_rules() -> None:
     for spec in CATALOGUE.values():
         sentences += [spec.tendency, spec.no_pattern]
     sentences += ["not enough values yet for a usual range", "above your usual range"]
+    # No fixed engine sentence says "good" or "bad", so blocking them outright is safe.
+    assert not any(re.search(r"\b(?:good|bad)\b", x, re.IGNORECASE) for x in sentences)
     for sentence in sentences:
         assert qa_rule_violations(sentence) == [], sentence
 

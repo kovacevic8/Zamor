@@ -4,9 +4,9 @@
 accepted only when all of these hold:
 
 1. Strict shape (`CoachDraft`): a JSON object, `status` one of `answered` / `not_in_data` /
-   `health_question` / `distress`, no extra keys; `answered` has 1-4 paragraphs, each with
-   non-blank text of at most 400 characters and 1-8 citations; the other statuses have no
-   paragraphs.
+   `health_question` / `distress` / `wellbeing`, no extra keys; `answered` has 1-4
+   paragraphs, each with non-blank text of at most 400 characters and 1-8 citations; the other
+   statuses have no paragraphs.
 2. Every citation is the id of a fact in the pack.
 3. Every number in a paragraph is grounded in the facts that paragraph cites
    (`app.parser.coach_qa.numbers`).
@@ -35,7 +35,7 @@ from app.schemas.coach_qa import (
 
 __all__ = ["CoachDraft", "DraftParagraph", "DraftStatus", "qa_rule_violations", "validate_draft"]
 
-DraftStatus = Literal["answered", "not_in_data", "health_question", "distress"]
+DraftStatus = Literal["answered", "not_in_data", "health_question", "distress", "wellbeing"]
 
 # Q&A-specific rules on top of the shared checker (docs/COACH_QA.md "Q&A language rules"):
 # Ask Zamor answers from logged data only, so any mention of injuries, causal links, readiness
@@ -63,7 +63,7 @@ _QA_RULES: list[tuple[str, re.Pattern[str]]] = [
     (
         "qa_judgement",
         re.compile(
-            r"\b(?:great|good week|bad|too much|too little|well done|impressive|worrying|"
+            r"\b(?:great|good|bad|too much|too little|well done|impressive|worrying|"
             r"not enough(?! (?:values|data|entries|check-ins|days|weeks|nights)\b))\b",
             re.IGNORECASE,
         ),

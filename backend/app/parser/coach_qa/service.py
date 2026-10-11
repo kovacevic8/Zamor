@@ -9,8 +9,8 @@
 4. One model call with the facts and the delimited question; `validate_draft`.
 5. On any problem, one retry (fallback model) with the problems quoted; a second failure gives
    the fixed fallback text. Model text that failed validation is never returned.
-6. A draft with `not_in_data`, `health_question` or `distress` is replaced by the matching
-   fixed text (`distress` gets the crisis text).
+6. A draft with `not_in_data`, `health_question`, `distress` or `wellbeing` is replaced by the
+   matching fixed text (`distress` gets the crisis text).
 
 `LLMClientError` propagates (the backend decides what to show). Nothing here logs the question,
 the facts or any answer text.
@@ -139,6 +139,8 @@ def redirect_answer(kind: RedirectKind) -> CoachAnswer:
 def _from_draft(draft: CoachDraft) -> CoachAnswer:
     if draft.status == "distress":
         return redirect_answer("crisis")
+    if draft.status == "wellbeing":
+        return redirect_answer("wellbeing")
     if draft.status == "health_question":
         return redirect_answer("health")
     if draft.status == "not_in_data":

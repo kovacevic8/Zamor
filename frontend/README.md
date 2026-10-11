@@ -104,10 +104,13 @@ filesystem; verified on Next 16.3 with the dev server: the handler answered, the
 showed only the forwarded requests, and other `/api` paths still hit the 10 MB cap). The
 handler (`src/lib/server/uploadProxy.ts`) streams `request.body` to the backend with
 `duplex: "half"` and never buffers it; answers `413 import_too_large` when the declared
-`Content-Length` is above 512 MB (the backend's `IMPORT_MAX_UPLOAD_BYTES` default) before
-forwarding anything, and aborts with 413 once the streamed bytes pass 512 MB; forwards
-content type and length, the cookie and the headers the rewrite would pass; allows 5 minutes
-(this route only; 504 after that, 502 when the backend is unreachable); and passes the
+`Content-Length` is above 512 MB + 64 KB (the backend's `IMPORT_MAX_UPLOAD_BYTES` default caps
+the file part at 512 MB; the 64 KB covers the multipart boundaries and part headers) before
+forwarding anything, and aborts with 413 once the streamed bytes pass that cap; forwards
+content type and length, the cookie and the headers the rewrite would pass; times out (this
+route only, 504) after 60 s without a body chunk while sending (reset on every chunk, so a slow
+but steady upload of any length is fine) and after 5 minutes waiting for the backend's answer
+once the body is fully sent (502 when the backend is unreachable); and passes the
 backend's status, body and every `Set-Cookie` through. Authentication stays with the backend
 (it answers 401 before reading the body). `src/proxy.ts` does not match `/api`, so nothing
 buffers the body before the handler.

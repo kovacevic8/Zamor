@@ -31,8 +31,10 @@ Grounding (`ground`) succeeds when the number equals (numerically, after the for
   - next to a month name ("5 October", "October 5th", "October 2026"): a 1-2 digit number is a
     day, a 4-digit number a year. "may" and "march" count as months only when capitalised
     ("an RPE of 9 may ..." is not a date);
-  - a standalone 4-digit number 1900-2100 is a year, unless a unit follows it (AU, min,
-    minutes, sessions, km, bpm, ms, %, ...);
+  - any other 4-digit number 1900-2100 is a year only after "in", "since" or "of" and when no
+    unit follows it (AU, min, minutes, sessions, km, bpm, ms, %, ...): "2026 tennis sessions"
+    and "2026 load" are not years. The month must touch the number: "was 9. May ..." (a
+    sentence end in between) is not a date;
 - the whitelisted window names "4-week" and "28-day" (fixed engine metric names).
 """
 
@@ -63,6 +65,7 @@ _ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _MONTH_BEFORE = re.compile(r"\b" + _M + r"\.?\s*$", re.IGNORECASE)
 _MONTH_AFTER = re.compile(r"^(?:st|nd|rd|th)?(?:\s+of)?\s*,?\s*" + _M + r"\b", re.IGNORECASE)
 _DAY_MONTH_BEFORE = re.compile(r"\b" + _M + r"\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s*$", re.I)
+_YEAR_BEFORE = re.compile(r"\b(?:in|since|of)\s+$", re.IGNORECASE)
 _WEEK_BEFORE = re.compile(r"\bweek\s*(?:no\.?|number|#)?\s*$", re.IGNORECASE)
 _UNIT_AFTER = re.compile(
     r"^\s*(?:%|au\b|a\.u\.|mins?\b|minutes?\b|sessions?\b|kms?\b|bpm\b|ms\b|hours?\b|hrs?\b|"
@@ -193,7 +196,7 @@ def _date_roles(
             roles.add("year")
         elif len(raw) <= 2 and 1 <= int(raw) <= 31:
             roles.add("day")
-    if year_like and not _UNIT_AFTER.match(after):
+    if year_like and _YEAR_BEFORE.search(before) and not _UNIT_AFTER.match(after):
         roles.add("year")
     return frozenset(roles)
 
