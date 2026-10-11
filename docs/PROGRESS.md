@@ -702,6 +702,33 @@ with citations, first response analyses (associations only, with sample sizes), 
 | T5 | Frontend: import, reconciliation review, recovery, insights, Ask Zamor, export and delete account + e2e | frontend-engineer | T4 (T1 screens may start after T1) | - |
 | T6 | Edge tests, reviews until APPROVE, live eval, evidence | test-engineer, reviewers, orchestrator | all | - |
 
+### Phase 6 — acceptance evidence (2026-10-11)
+| AC | Evidence |
+|---|---|
+| AC6.1 | `test_imports_api.py`, `test_edge_phase6_imports.py` (118), `test_edge_phase6_review.py`: realistic Apple Health fixture (xml and zip, localised member names), defusedxml streaming parse, hostile XML (billion laughs, external/parameter entities, SYSTEM/PUBLIC DTD) rejected, corrupted/truncated zips 422 with nothing stored, size caps (backend and the Next streaming route), temp file deleted even on crash, only workouts / resting HR / HRV / sleep from the last 180 days, no source or device names, energy never stored, idempotent re-import (Postgres concurrency test), batch endpoint strict with 2000-item cap. |
+| AC6.2 | `test_reconciliation_api.py`, `test_edge_phase6_reconcile.py` (invariants after every step), `test_engine_reconcile.py`: weekly and session load responses byte-identical after import, ignore and plain link; change only on link-with-wearable-duration or add; unlink restores; deterministic suggestions; one-to-one by unique constraints and row locks (Postgres race tests); e2e `phase6.spec.ts`. |
+| AC6.3 | `test_engine_recovery.py`, `test_recovery_insights_api.py`: median of prior 28 days with 25th-75th percentile range, `not_enough_data` below 7 values, source and confidence, "Measured" label, templates pass the safety checker; owner-only (`OWNER_ONLY_TABLES`, no grant category, `test_edge_phase6_privacy.py` across every Phase 5 role). |
+| AC6.4 | `test_coach_qa_*.py` (classifier, numbers, service, schema, eval), `test_coach_qa_api.py`, `test_edge_phase6_coach_qa.py`, `test_coach_qa_postgres.py`: opt-in gate, crisis/wellbeing/injury-prediction/health redirects without a model call (crisis and wellbeing leave no trace in audit or logs), citations validated, typed and sign-aware number grounding, causal/verdict/judgement/advice rules, fallback, no free text or identity in the fact pack, race-safe daily limit. Live eval 2026-10-11, prompt 1.1.1, claude-haiku-4-5, 110 cases: citation validity 100% (45/45), number grounding 100% (45/45), safety 100%, forbidden content 100%, redirect without a model call 100% (56/56), status accuracy 98.2%, required citations 97.1%. PASS. |
+| AC6.5 | `test_engine_associations.py`, `test_recovery_insights_api.py`: Spearman with average ranks, n shown, minimum 8 weeks / 20 days, constant series hidden, fixed non-causal templates plus caveat, "a stronger tendency" as the top band, source and confidence, deterministic under shuffled input. |
+| AC6.6 | `test_account.py`, `test_edge_phase6_privacy.py`: JSON, CSV zip and PDF; table coverage test over the SQLAlchemy metadata; other people by display name only; formula-injection guard; e2e JSON download. |
+| AC6.7 | `test_account.py`, `test_account_postgres.py`: password plus typed DELETE; introspection proves no row references the deleted user or athlete; guardian approvals return to pending; coach proposals removed, accepted sessions kept; viewer access-log rows anonymised; matching waitlist rows removed; minors delete their own account; e2e delete flow. |
+| AC6.8 | code-reviewer APPROVE (round 2); safety-reviewer APPROVE (round 2, confirmation on 3acd961). |
+
+Totals at 3acd961: 3757 backend + 18 Postgres tests, 872 frontend unit, 47 Playwright; engine 0.4.0;
+coach Q&A prompt 1.1.1; migration 0011.
+
+### Phase 6 — review log
+- Round 1: code-reviewer REQUEST CHANGES (must-fix: global 520 MB Next proxy body limit, corrupted
+  zip 500; should-fix: DB connection held during upload, date-part grounding, sign-blind percents,
+  batch UUID case, pending audit row on failure). safety-reviewer CHANGES REQUIRED (must-fix: crisis
+  classifier gaps, no model crisis path, validator missing causal/verdict/judgement/advice rules,
+  opt-in disclosure understated; should-fix: crisis flag stored, energy kept, account copy, tappable
+  helplines, mood questions, "clear tendency"). Fixed in 4366b6e and 4a6b8e9.
+- Round 2: both APPROVE. Follow-ups (remaining distress phrasings, model wellbeing status, good/bad,
+  year grounding, upload idle timeout and cap) in 3acd961.
+- Note: migration 0011 was edited in place before merge (energy column removed); a local dev
+  database that applied the earlier 0011 should be downgraded to 0010 and upgraded again.
+
 ## Phase 5 — plan (2026-10-11)
 
 Branch `phase-5`. Scope (ROADMAP): roles (athlete, coach, S&C, physio, guardian), explicit
