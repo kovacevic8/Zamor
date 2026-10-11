@@ -198,8 +198,30 @@ def _assert_invariants(
         assert sum(s.session_rpe_load for s in summary.sport_mix) == pytest.approx(
             summary.total_session_rpe_load
         )
+    previous_by_hand = (
+        None if history is None else _region_totals_by_hand(history, summary.start - D(days=7))
+    )
     for region in summary.regions:
+        if region.total == 0:
+            # a region that dropped to zero (engine 0.3.0, LOAD_MODEL.md 6.9): empty views,
+            # -100 % deltas, listed only because the previous week loaded it
+            assert region.by_load_type == {} and region.top_contributors == []
+            assert region.sessions == 0 and region.confidence is None
+            assert region.side_split is None
+            assert [d.total for d in region.by_day] == [0.0] * 7
+            assert region.change_vs_previous_week_pct == -100.0
+            assert region.change_vs_4_week_average_pct == -100.0
+            if previous_by_hand is not None:
+                assert previous_by_hand.get(region.region_id, 0.0) > 0
+            continue
         assert region.total > 0
+        assert region.sessions >= 1
+        if region.side_split is not None:
+            split = region.side_split
+            assert split.dominant + split.non_dominant + split.unsplit == pytest.approx(
+                region.total
+            )
+            assert region.region_id in {"shoulder", "elbow", "forearm_wrist"}
         assert sum(region.by_load_type.values()) == pytest.approx(region.total)
         assert sum(c.value for c in region.top_contributors) == pytest.approx(region.total)
         # by_day (LOAD_MODEL.md 6.12): aligned with `days`, non-negative, sums to the total
@@ -244,6 +266,13 @@ def _assert_invariants(
     assert all(r.unmapped >= 0 for r in summary.sessions)
     assert summary.unit == "AU"
     assert summary.label == "Estimated"
+    # serve totals (engine 0.3.0, LOAD_MODEL.md 9.2): a count aligned with `days`
+    serves = summary.serves
+    assert [d.date for d in serves.by_day] == [d.date for d in summary.days]
+    assert sum(d.total for d in serves.by_day) == serves.total
+    assert serves.unit == "serves"
+    if serves.total == 0:
+        assert serves.confidence is None and serves.source is None and serves.sessions == 0
 
 
 # --- the hand-computed week ------------------------------------------------------------------
@@ -290,7 +319,7 @@ def test_week_with_monday_and_thursday_sessions_hand_computed(kb: KnowledgeBase)
     assert s.stale_estimates == 0
     assert s.unmapped == []
     assert s.kb_version == kb.version
-    assert s.engine_version == "0.2.4"
+    assert s.engine_version == "0.3.0"
 
     # one reference per session, in date order; confidence = 0.8 x 0.75 = 0.6 for the default drill
     assert [
@@ -574,10 +603,12 @@ def test_change_pct_edge_cases() -> None:
 # --- per-region comparisons (engine 0.2.4, LOAD_MODEL.md 6.9) ----------------------------------
 
 
-def test_engine_version_is_0_2_4_and_0_2_3_rows_are_stale() -> None:
-    """The per-region deltas are an output-shape change: the engine bumps, 0.2.3 rows are stale."""
-    assert ENGINE_VERSION == "0.2.4"
+def test_engine_version_is_0_3_0_and_0_2_x_rows_are_stale() -> None:
+    """The per-region deltas were an output-shape change (0.2.4); the surface modifier of 0.3.0
+    is a formula change. Every older row is stale."""
+    assert ENGINE_VERSION == "0.3.0"
     assert is_stale("0.1.0", "0.2.3", "0.1.0", ENGINE_VERSION) is True
+    assert is_stale("0.1.0", "0.2.4", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", ENGINE_VERSION, "0.1.0", ENGINE_VERSION) is False
 
 
@@ -710,12 +741,19 @@ def test_rpe_less_baseline_week_gives_a_region_baseline_but_no_week_level_one(
     assert quad.change_vs_4_week_average_pct == pytest.approx(25.0)
 
 
-def test_regions_present_only_in_history_are_not_listed(kb: KnowledgeBase) -> None:
+def test_regions_only_in_older_history_are_not_listed_but_previous_week_ones_are(
+    kb: KnowledgeBase,
+) -> None:
+    """Engine 0.3.0 (LOAD_MODEL.md 6.9): a region loaded in the previous week and not this week
+    is listed with total 0 (calves); one loaded only 2-4 weeks ago is not (hamstrings)."""
     week = [_raw_input(1, MONDAY, {"quadriceps": 100.0})]
-    history = [_raw_input(2, MONDAY - D(days=7), {"quadriceps": 80.0, "calves": 50.0})]
+    history = [
+        _raw_input(2, MONDAY - D(days=7), {"quadriceps": 80.0, "calves": 50.0}),
+        _raw_input(3, MONDAY - D(days=14), {"hamstrings": 40.0}),
+    ]
     s = _summary(kb, week, history)
     _assert_invariants(s, history)
-    assert [r.region_id for r in s.regions] == ["quadriceps"]
+    assert [r.region_id for r in s.regions] == ["quadriceps", "calves"]
 
 
 def test_region_previous_week_baseline_is_that_region_total_in_the_previous_week_summary(

@@ -91,8 +91,9 @@ def _series(region: Any) -> list[float]:
 
 def test_history_sessions_never_contribute_to_by_day(kb: KnowledgeBase) -> None:
     """History feeds the EWMA and the comparisons only: two heavy side-to-side sessions dated
-    the day before `start` and eight days before leave no trace in any region series, and the
-    shoulder (which only they load) is not a region of the week at all."""
+    the day before `start` and eight days before leave no trace in any region series: the
+    shoulder (which only they load) is at most a zero-total "dropped to zero" entry (engine
+    0.3.0, LOAD_MODEL.md 6.9) with an all-zero series."""
     heavy = [make_activity(duration_min=120)]
     history = [
         _input(kb, 10, MONDAY - D(days=1), 2000.0, heavy),
@@ -101,7 +102,8 @@ def test_history_sessions_never_contribute_to_by_day(kb: KnowledgeBase) -> None:
     s = _summary(kb, [_input(kb, 1, MONDAY + D(days=2), 100.0, [FOOTWORK])], history=history)
     _assert_invariants(s)
     assert s.ewma_7 is not None and s.change_vs_previous_week_pct is not None  # history used
-    assert "shoulder" not in {r.region_id for r in s.regions}  # ...but not here
+    shoulder = _region(s, "shoulder")  # ...but not here: listed only as dropped to zero
+    assert shoulder.total == 0 and _series(shoulder) == [0.0] * 7 and shoulder.sessions == 0
     quad = _region(s, "quadriceps")
     assert _series(quad) == pytest.approx([0, 0, 10.92, 0, 0, 0, 0])
     assert quad.total == pytest.approx(10.92) and quad.sessions == 1
@@ -298,9 +300,17 @@ def test_randomised_week_by_day_agrees_with_an_independent_recomputation(
     for session in week:
         for exposure in session.regional.exposures:
             expected[exposure.region_id][session.session_date] += exposure.value
-    assert {r.region_id for r in s.regions} == {
-        region for region, by_date in expected.items() if sum(by_date.values()) > 0
-    }
+    loaded = {region for region, by_date in expected.items() if sum(by_date.values()) > 0}
+    # engine 0.3.0 (LOAD_MODEL.md 6.9): regions loaded in the previous week only are listed too,
+    # with total 0
+    previous_week: dict[str, float] = defaultdict(float)
+    for session in history:
+        if MONDAY - D(days=7) <= session.session_date <= MONDAY - D(days=1):
+            for exposure in session.regional.exposures:
+                previous_week[exposure.region_id] += exposure.value
+    dropped = {region for region, total in previous_week.items() if total > 0} - loaded
+    assert {r.region_id for r in s.regions} == loaded | dropped
+    assert all(r.total == 0 for r in s.regions if r.region_id in dropped)
     for region in s.regions:
         assert [d.date for d in region.by_day] == WEEK_DATES == [d.date for d in s.days]
         assert _series(region) == pytest.approx(
@@ -374,7 +384,7 @@ def test_stored_rows_never_carry_by_day_and_the_row_schema_would_reject_it(
 def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     auth_client: TestClient, db_session: Session
 ) -> None:
-    """A 0.2.2 row's `regional` JSON is exactly what 0.2.4 stores (section 6.1: the bump only
+    """A 0.2.2 row's `regional` JSON is exactly what 0.2.4 stored (section 6.1: the bump only
     changed the weekly output shape, and per-session rows never hold `by_day`). Marking every
     row as 0.2.2 changes the stale flags and nothing else in the summary, `by_day` included."""
     monday = api_create_session(
@@ -397,7 +407,7 @@ def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     # fetch both first: `row_for` expires the session, which would drop an unflushed edit
     stored_rows = [row_for(db_session, created["id"]) for created in (monday, thursday)]
     for row in stored_rows:
-        assert row.engine_version == ENGINE_VERSION == "0.2.4"
+        assert row.engine_version == ENGINE_VERSION == "0.3.0"
         keys: set[str] = set()
         collect_keys(row.regional, keys)
         assert "by_day" not in keys
@@ -407,7 +417,7 @@ def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     stale = api_weekly(auth_client, MONDAY).json()
     assert stale["stale_estimates"] == 2
     assert [r["stale"] for r in stale["sessions"]] == [True, True]
-    assert stale["engine_version"] == "0.2.4"  # the current engine, not the rows'
+    assert stale["engine_version"] == "0.3.0"  # the current engine, not the rows'
 
     def without_stale_flags(body: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -443,15 +453,16 @@ def test_sessions_dated_just_outside_the_week_never_appear_in_by_day(
     auth_client: TestClient,
 ) -> None:
     """`start-1` and `start+7` are the neighbours' edge days: the requested week shows neither
-    (only footwork on Sunday, so no shoulder region at all), while the neighbouring weeks show
-    each on its own edge."""
+    (only footwork on Sunday, so the shoulder is at most a zero-total "dropped to zero" entry,
+    engine 0.3.0, LOAD_MODEL.md 6.9), while the neighbouring weeks show each on its own edge."""
     before = api_create_session(auth_client, session_date=iso(MONDAY - D(days=1)))
     after = api_create_session(auth_client, session_date=iso(MONDAY + D(days=7)))
     inside = api_create_session(auth_client, session_date=iso(SUNDAY), activities=[FOOTWORK])
 
     body = api_weekly(auth_client, MONDAY).json()
     assert [r["session_id"] for r in body["sessions"]] == [inside["id"]]
-    assert "shoulder" not in {r["region_id"] for r in body["regions"]}
+    shoulder = _json_region(body, "shoulder")
+    assert shoulder["total"] == 0 and [d["total"] for d in shoulder["by_day"]] == [0.0] * 7
     quad = _json_region(body, "quadriceps")
     assert [d["total"] for d in quad["by_day"]] == pytest.approx([0, 0, 0, 0, 0, 0, 10.92])
     assert quad["total"] == pytest.approx(10.92) and quad["sessions"] == 1

@@ -30,6 +30,8 @@ scaled      = base_units x intensity_multiplier x unit_scale
 exposure    = scaled x weight[region][load_type]
 confidence  = activity.confidence x mapping_factor x (0.8 if intensity defaulted)
 ```
+From engine 0.3.0, a tennis entry in a session with a `surface` also multiplies by the per-load-type
+surface multiplier of section 7 (`exposure = scaled x surface_multiplier x weight`).
 Intensity source priority: activity intensity > activity RPE > session RPE > default moderate.
 RPE bands: <=2 very_low, <=4 low, <=6 moderate, <=8 high, >8 very_high.
 Multipliers: very_low 0.5, low 0.75, moderate 1.0, high 1.3, very_high 1.6.
@@ -58,7 +60,7 @@ engine never touches a database or a clock. All outputs are relative descriptors
 produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.2.4"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.3.0"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
 formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
@@ -75,7 +77,7 @@ shape bumps `ENGINE_VERSION` and updates this document. A stored estimate is **s
 `kb_version` or `engine_version` differs from the current ones (`is_stale`); stale estimates are
 recomputed, never silently reinterpreted.
 
-**Engine 0.3.0 (Phase 4; specified here, not yet implemented).** 0.3.0 is the first **formula**
+**Engine 0.3.0 (Phase 4; implemented in `load_engine/regional.py`, `side.py`, `aggregate.py`).** 0.3.0 is the first **formula**
 change since 0.2.0: the surface modifier of section 7 changes the exposure values of tennis
 activities in sessions that carry a `surface`. It also changes the output shape: the
 `ActivityFactors` fields of sections 7.4 and 8.2, the per-session serve count of section 9.1, the
@@ -93,10 +95,11 @@ appear). Session-RPE load (section 1) never changes. The KB 0.2.0 release (curat
 numbers section 4 used: `base_unit`, `base_units`, `intensity` and whether it was defaulted,
 `intensity_multiplier`, `unit_scale`, `mapping_confidence`, `mapping_factor`,
 `scaled_units = base_units x intensity_multiplier x unit_scale`, and the activity's confidence
-(after the mapping factor and the defaulted-intensity penalty). Unmapped activities have no
-factors; they are listed in `unmapped` with a reason. The explanation text shown to athletes is
-the fixed string `exposure = base_units x intensity_multiplier x unit_scale x weight;
-session load = duration_min x session_rpe` (`load_engine/explain.py`).
+(after the mapping factor and the defaulted-intensity penalty). From engine 0.3.0 the factors also
+carry `surface`, `surface_multipliers` (section 7.4) and `dominant_side_share` (section 8.2),
+null on rows stored by older engines. Unmapped activities have no factors; they are listed in
+`unmapped` with a reason. The explanation text shown to athletes is the fixed string
+(`FORMULA_TEXT`, `load_engine/explain.py`) of section 7.4.
 
 ### 6.3 Per-session confidence and source
 `confidence = sum(value x confidence) / sum(value)` over the session's exposures (value-weighted
@@ -357,7 +360,9 @@ dominant_pct = dominant / (dominant + non_dominant) x 100
 confidence   = sum(v x conf_i) / sum(v)   over the contributions with a share
 ```
 `SideSplit` = `{dominant_side, dominant, non_dominant, unsplit, dominant_pct, confidence}`, unit
-AU, labelled "Estimated". `dominant_pct` is the value-weighted mean share of the split part only;
+AU, labelled "Estimated" (`schemas/load.py`; computed in `load_engine/side.py`). The share and
+the activity confidence come from the stored `ActivityFactors` (section 8.2), matched to the
+contribution by `activity_index`; a contribution without factors (a pre-0.3.0 row) is unsplit. `dominant_pct` is the value-weighted mean share of the split part only;
 `unsplit` (strength work, bilateral drills, entries without a share) is reported next to it, not
 folded in.
 
@@ -369,8 +374,10 @@ surface-independent.
 ### 8.4 Where it appears
 - Weekly: `RegionSummary.side_split` for shoulder, elbow and forearm_wrist, over the week's
   contributions (history is not split).
-- Session: a pure function over a stored `RegionalLoadResult` plus handedness gives the same
-  `SideSplit` per upper-limb region for the session detail.
+- Session: `side_split_for_session(regional, handedness)` (`load_engine/side.py`), a pure
+  function over a stored `RegionalLoadResult` plus handedness, gives the same `SideSplit` per
+  upper-limb region for the session detail (only regions with a split, keys sorted; empty
+  without handedness). It needs no knowledge base: the shares are the stored factors.
 
 ### 8.5 Descriptor
 "About N% of this estimated tennis load was on your dominant (right) side", where N =
@@ -404,6 +411,12 @@ is counted whether or not it was mapped (e.g. a match with `count: 40, count_uni
 no duration is `missing_quantity` for exposure yet still contributes 40 serves), because the
 count is reported, not derived. A stored row from before 0.3.0 has no `serve_count`; it reads as 0
 and is stale (section 6.1), so it is recomputed.
+Next to the count, the row stores `serve_confidence` (count-weighted mean of the counted
+activities' parser `confidence`) and `serve_source` (least certain `source` of the counted
+activities, section 6.3 order), both null when `serve_count = 0`, so the weekly confidence and
+source of 9.2 can be computed from stored rows alone (weighting each session's
+`serve_confidence` by its `serve_count` gives the count-weighted mean over all counted
+activities).
 
 ### 9.2 Weekly serve totals
 `WeeklySummary.serves`:
@@ -418,7 +431,11 @@ and is stale (section 6.1), so it is recomputed.
   is 0;
 - `confidence` = count-weighted mean of the counted activities' parser `confidence`, null when
   `total = 0`; `source` = the least certain source among the counted activities (section 6.3
-  order), null when `total = 0`.
+  order), null when `total = 0`. The session's own `source` does not count here: serves are
+  the activities' reported counts.
+- Shape (`WeeklyServes`, `schemas/load.py`): `{total, by_day: [{date, total}] x 7, sessions,
+  change_vs_previous_week_pct, change_vs_4_week_average_pct, confidence, source, unit:
+  "serves", label: "Reported"}`.
 Descriptor: "N serves this week, M% more/fewer than your average of the last 4 weeks" (the Phase 2
 baseline wording). Determinism and validation as section 6.10.
 

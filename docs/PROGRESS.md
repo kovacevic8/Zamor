@@ -107,6 +107,11 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 4 T2, orchestrator, easy to reverse): engine 0.3.0 adds
+  `RegionalLoadResult.serve_confidence`/`serve_source` (feed the weekly serve confidence/source);
+  `side_split_for_session(regional, handedness)` reads shares from stored factors (no KB
+  argument); `dominant_pct`/`confidence` clamped to 100/1.0 to absorb float noise only. A surface
+  patch now rescales the stored estimate (by design, section 7).
 - 2026-10-10 (Phase 4 go; product owner delegated the answers to the orchestrator): (1) no
   sport scientist is named yet; surface multipliers and side shares ship as `expert_estimate`
   placeholders, flagged in LOAD_MODEL.md, the KB and the UI ("expert estimate, not yet reviewed");
@@ -246,8 +251,6 @@ The orchestrator updates this file at the end of every task and phase.
   copy-reviewed before it is added.
 - Phase 2: session-level `notes` corrections store the note text in `corrections.before/after`
   (deleted with the session); Phase 6 export and deletion must cover it.
-- Phase 3: `POST /sessions/parse` still returns 503 when `LLM_PROVIDER=anthropic` has no key, even
-  for text that would take the vocabulary or repeat path (the client dependency resolves first).
 - Phase 3: a week still in progress regenerates its narrative on the next view after every change
   (one model call per changed view).
 - Phase 3 verification (2026-10-10): under heavy machine load (load average ~20 from unrelated
