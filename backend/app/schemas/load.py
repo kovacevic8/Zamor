@@ -12,7 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.knowledge.models import MappingConfidence
-from app.schemas.common import ActivityKind, Intensity, Source, Sport
+from app.schemas.common import ActivityKind, Handedness, Intensity, Source, Sport, Surface
 
 UnmappedReason = Literal["no_match", "unknown_id", "missing_quantity"]
 """Stable key for why an activity produced no exposure (docs/LOAD_MODEL.md section 6.11):
@@ -85,7 +85,9 @@ class ActivityFactors(BaseModel):
     """The factors the engine used for one mapped activity ("How was this calculated?").
 
     scaled_units = base_units x intensity_multiplier x unit_scale; every exposure of the activity
-    is scaled_units x the KB weight. See docs/LOAD_MODEL.md section 4.
+    is scaled_units x surface_multiplier[load_type] x the KB weight (the surface multiplier is
+    1.0 unless the modifier applied). See docs/LOAD_MODEL.md sections 4, 7 and 8.
+    The engine 0.3.0 fields default to null so rows stored by older engines still load.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -110,6 +112,30 @@ class ActivityFactors(BaseModel):
         le=1.0,
         description="activity confidence x mapping_factor x (0.8 if intensity defaulted).",
     )
+    surface: Surface | None = Field(
+        default=None,
+        description=(
+            "The session's surface when the surface modifier applied (tennis KB entry and a "
+            "session surface; engine 0.3.0, LOAD_MODEL.md section 7), else null."
+        ),
+    )
+    surface_multipliers: dict[str, float] | None = Field(
+        default=None,
+        description=(
+            "load_type -> surface multiplier for every load type in the entry's regions "
+            "(including 1.0 entries, keys sorted); null when the modifier did not apply. "
+            "Expert estimate, not yet reviewed."
+        ),
+    )
+    dominant_side_share: float | None = Field(
+        default=None,
+        ge=0.5,
+        le=1.0,
+        description=(
+            "The KB entry's dominant_side_share for tennis entries, else null (engine 0.3.0, "
+            "LOAD_MODEL.md section 8.2). Expert estimate, not yet reviewed."
+        ),
+    )
 
 
 class RegionalLoadResult(BaseModel):
@@ -122,6 +148,24 @@ class RegionalLoadResult(BaseModel):
     activity_factors: list[ActivityFactors] = Field(
         default_factory=list,
         description="One entry per mapped activity, in activity order (empty for old estimates).",
+    )
+    serve_count: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Reported serves in the session (engine 0.3.0, LOAD_MODEL.md section 9.1): a count, "
+            "unit `serves`, not AU. 0 when none, and for rows stored before 0.3.0."
+        ),
+    )
+    serve_confidence: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Count-weighted mean parser confidence of the counted activities; null at 0.",
+    )
+    serve_source: Source | None = Field(
+        default=None,
+        description="Least certain source among the counted activities; null when 0 serves.",
     )
     unit: str = "AU"
     label: str = "Estimated relative exposure"
@@ -199,13 +243,39 @@ class RegionDay(BaseModel):
     )
 
 
+class SideSplit(BaseModel):
+    """Dominant/non-dominant split of an upper-limb region's estimated exposure (engine 0.3.0,
+    docs/LOAD_MODEL.md section 8). A relative descriptor, never a risk or imbalance indicator.
+
+    `dominant + non_dominant + unsplit` = the region total; `dominant_pct` covers the split part
+    only (`dominant / (dominant + non_dominant) x 100`).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    dominant_side: Handedness
+    dominant: float = Field(ge=0.0)
+    non_dominant: float = Field(ge=0.0)
+    unsplit: float = Field(
+        ge=0.0, description="Exposure from activities without a dominant_side_share."
+    )
+    dominant_pct: float = Field(ge=0.0, le=100.0)
+    confidence: float = Field(
+        ge=0.0, le=1.0, description="Value-weighted mean confidence of the split contributions."
+    )
+    unit: str = "AU"
+    label: str = "Estimated"
+
+
 class RegionSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     region_id: str
     name: str
     total: float = Field(ge=0.0)
-    confidence: float | None = Field(ge=0.0, le=1.0)
+    confidence: float | None = Field(
+        ge=0.0, le=1.0, description="Null for a region that dropped to zero (engine 0.3.0)."
+    )
     change_vs_previous_week_pct: float | None = Field(
         description=(
             "This region's `total` vs its total over the previous week, start-7..start-1 "
@@ -229,13 +299,32 @@ class RegionSummary(BaseModel):
     top_contributors: list[Contributor] = Field(
         description="All contributors, sorted by value desc then canonical_id; the UI truncates."
     )
-    sessions: int = Field(ge=1)
+    sessions: int = Field(
+        ge=0, description="Distinct sessions with exposure here; 0 for a region that dropped to 0."
+    )
     by_day: list[RegionDay] = Field(
         description=(
             "The region's total per day of the week (engine 0.2.3): exactly 7 entries, in the "
             "same order and with the same dates as `WeeklySummary.days`; 0.0 on days without "
             "exposure. The entries sum to `total`."
         )
+    )
+    side_split: SideSplit | None = Field(
+        default=None,
+        description=(
+            "Dominant/non-dominant split (engine 0.3.0, LOAD_MODEL.md section 8) for shoulder, "
+            "elbow and forearm_wrist; null without handedness, for other regions, or when no "
+            "contribution has a dominant_side_share."
+        ),
+    )
+    surface_adjusted: bool = Field(
+        default=False,
+        description=(
+            "True when at least one of this week's contributions to the region came from an "
+            "activity whose surface multiplier for that contribution's load type is not 1.0 "
+            "(engine 0.3.1, LOAD_MODEL.md sections 6.9 and 7.4); false for a region that "
+            "dropped to zero. The multipliers are expert estimates, not yet reviewed."
+        ),
     )
 
     @model_validator(mode="after")
@@ -280,6 +369,37 @@ class WeeklySessionRef(BaseModel):
     unmapped: int = Field(ge=0, description="Number of unmapped activities in this session.")
 
 
+class ServeDay(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date: dt.date
+    total: int = Field(ge=0, description="Reported serves in that day's sessions.")
+
+
+class WeeklyServes(BaseModel):
+    """Weekly reported serve totals (engine 0.3.0, docs/LOAD_MODEL.md section 9.2).
+
+    A reported count (unit `serves`), a training-volume descriptor: not AU, not a load estimate,
+    never a risk indicator.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    total: int = Field(ge=0)
+    by_day: list[ServeDay] = Field(
+        min_length=7, max_length=7, description="Same dates as `WeeklySummary.days`."
+    )
+    sessions: int = Field(ge=0, description="Sessions of the week with at least one serve.")
+    change_vs_previous_week_pct: float | None
+    change_vs_4_week_average_pct: float | None
+    confidence: float | None = Field(
+        ge=0.0, le=1.0, description="Count-weighted parser confidence; null when total is 0."
+    )
+    source: Source | None = Field(description="Least certain source; null when total is 0.")
+    unit: str = "serves"
+    label: str = "Reported"
+
+
 class WeeklySummary(BaseModel):
     """Engine output for one 7-day window: relative descriptors of training load in AU."""
 
@@ -315,6 +435,49 @@ class WeeklySummary(BaseModel):
             "reported < wearable < video < ai_estimated; null for a week without sessions."
         )
     )
+    serves: WeeklyServes = Field(
+        description="Reported serve totals (engine 0.3.0); a count, not AU, never risk."
+    )
+    surface_adjusted: bool = Field(
+        default=False,
+        description=(
+            "True when any region's `surface_adjusted` is true (engine 0.3.1, LOAD_MODEL.md "
+            "section 7.4): some estimated exposure this week includes a surface multiplier."
+        ),
+    )
+
+
+class WindowLoad(BaseModel):
+    """Session-RPE load summed over an arbitrary date window (engine 0.3.1, docs/LOAD_MODEL.md
+    section 6.13). A relative descriptor in AU, never a risk indicator."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: dt.date
+    end: dt.date
+    total_session_rpe_load: float = Field(
+        ge=0.0, description="Sum of the window's session-RPE loads; a missing load counts 0 AU."
+    )
+    sessions: int = Field(ge=0, description="Sessions dated in start..end.")
+    sessions_with_load: int = Field(
+        ge=0, description="Sessions in the window with a session-RPE load (duration and RPE)."
+    )
+    confidence: float | None = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Value-weighted mean of the window's exposure confidences; null when nothing in the "
+            "window was mapped."
+        ),
+    )
+    source: Source | None = Field(
+        description=(
+            "The least certain source among the window's sessions, ordered "
+            "reported < wearable < video < ai_estimated; null for an empty window."
+        )
+    )
+    unit: str = "AU"
+    label: str = "Estimated"
 
 
 class LoadEstimate(BaseModel):
@@ -366,6 +529,14 @@ class SessionLoadExplanation(BaseModel):
     formula: str
     kb_version: str
     engine_version: str
+    side_split: dict[str, SideSplit] = Field(
+        default_factory=dict,
+        description=(
+            "Dominant/non-dominant split per upper-limb region of this session (engine 0.3.0, "
+            "LOAD_MODEL.md section 8.4): only regions with a split, keys sorted; empty when the "
+            "athlete has no handedness. A relative descriptor, never risk or imbalance."
+        ),
+    )
 
 
 class RecomputeResponse(BaseModel):

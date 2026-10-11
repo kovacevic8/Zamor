@@ -13,6 +13,7 @@ from app.parser.client import FakeLLMClient
 from app.parser.context import AthleteContext, RecentActivity, VocabularyEntry
 from app.parser.eval_runner import (
     EVAL_TODAY,
+    EXTRAS_METRICS,
     METRICS,
     CaseResult,
     GoldCase,
@@ -207,7 +208,7 @@ def test_summarize_and_thresholds(kb: KnowledgeBase) -> None:
     results = run_eval(cases, fake, kb)
     summary = summarize(results)
 
-    assert set(summary) == set(METRICS)
+    assert set(summary) == set(METRICS) | set(EXTRAS_METRICS)
     assert (summary["canonical_id"].correct, summary["canonical_id"].total) == (3, 4)
     assert summary["canonical_id"].accuracy == pytest.approx(0.75)
     assert (summary["numeric"].correct, summary["numeric"].total) == (13, 14)

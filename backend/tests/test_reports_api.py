@@ -343,6 +343,45 @@ def test_wellness_vs_usual_small_negative_difference_is_about_your_usual(
     assert facts.wellness.vs_usual.stress == "about your usual"
 
 
+def test_top_regions_never_include_a_region_dropped_to_zero(
+    auth_client: TestClient, db_session: Session, kb: Any
+) -> None:
+    """A region loaded the previous week but not this one is in the weekly summary with
+    total 0 (engine 0.3.0); it must never reach the narrative facts (safety should-fix)."""
+    from app.db.models import Athlete
+    from app.services import load as load_service
+
+    def mobility(canonical_id: str) -> dict[str, Any]:
+        return make_activity(
+            name_raw=canonical_id, canonical_id=canonical_id, kind="mobility", duration_min=20
+        )
+
+    common = {"sport": "other", "duration_min": 30, "session_rpe": 3}
+    api_create_session(
+        auth_client,
+        activities=[mobility("shoulder_band_routine")],
+        session_date=(START - timedelta(days=3)).isoformat(),
+        **common,
+    )
+    api_create_session(
+        auth_client,
+        activities=[mobility("general_mobility")],
+        session_date=START.isoformat(),
+        **common,
+    )
+    athlete = db_session.get(Athlete, uuid.UUID(athlete_id_of(auth_client)))
+    assert athlete is not None
+    summary = load_service.weekly(db_session, athlete, START, kb)
+    dropped = {r.region_id for r in summary.regions if r.total == 0}
+    assert {"shoulder", "upper_back"} <= dropped  # the scenario really has dropped regions
+
+    facts = report_service.build_facts(db_session, athlete, START, kb)
+    assert facts is not None
+    assert facts.top_regions, "the week's loaded region is still reported"
+    assert all(region.total > 0 for region in facts.top_regions)
+    assert not dropped & {region.region_id for region in facts.top_regions}
+
+
 # --- regeneration ------------------------------------------------------------------------------
 
 

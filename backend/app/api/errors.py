@@ -61,6 +61,8 @@ RESERVED_PHRASE = "reserved_phrase"
 DATE_IN_FUTURE = "date_in_future"
 INVALID_RANGE = "invalid_range"
 REGENERATE_LIMIT = "regenerate_limit"
+TOO_MANY_MATCHES = "too_many_matches"
+INVALID_MATCH = "invalid_match"
 
 
 def not_authenticated() -> ApiError:
@@ -185,6 +187,16 @@ def regenerate_limit(retry_after_seconds: int) -> ApiError:
         "You can refresh this summary 3 times a day. Please try again tomorrow.",
         headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
     )
+
+
+def too_many_matches(limit: int) -> ApiError:
+    """`POST /sessions/{id}/matches` on a session that already holds `limit` matches."""
+    return ApiError(422, TOO_MANY_MATCHES, f"A session can hold at most {limit} matches.")
+
+
+def invalid_match(message: str) -> ApiError:
+    """`PATCH /matches/{id}` whose merged match fails `MatchIn` validation."""
+    return ApiError(422, INVALID_MATCH, message)
 
 
 def error_responses(*status_codes: int) -> dict[int | str, dict[str, object]]:

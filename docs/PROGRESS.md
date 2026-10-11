@@ -9,8 +9,8 @@ The orchestrator updates this file at the end of every task and phase.
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
 | 2 — Load intelligence | ✅ complete; merged to main 2026-10-10 (with 2b) | phase-2 -> main | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
-| 3 — Memory & self-report | ✅ built, review-approved, live eval PASS (2026-10-10); merge on product-owner call | phase-3 | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
-| 4 — Tennis depth | ⏳ not started | | |
+| 3 — Memory & self-report | ✅ complete; merged to main 2026-10-10 | phase-3 -> main | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
+| 4 — Tennis depth | 🟡 built, review-approved, live eval PASS, merged to main (2026-10-10); complete after the sport-scientist review | phase-4 -> main | 2154 backend + 7 Postgres tests, 613 frontend unit, 36 Playwright; engine 0.3.1; KB 0.2.0; parse prompt 1.2.1; migration 0007 |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
 
@@ -107,6 +107,63 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 4 eval, orchestrator): prompt 1.2.0 failed the live eval (numeric 88.0%, one
+  parse failure from a `{session: ...}` wrapper invited by the tool schema description). Fixed in
+  prompt 1.2.1 without touching the gold set: 1.1.1 session rules restored verbatim, a session
+  checklist, an explicit tool-input shape, extras section shortened and moved after the rules,
+  `indoor` null unless stated, and a deterministic unwrap of a `session` wrapper (counted).
+  Grounding: each score set consumes one text occurrence; tiebreak points must follow their set;
+  `ret` needs a retirement phrase (bare "stopped" excluded); opponent level must appear in the text.
+- 2026-10-10 (Phase 4 review round 1, orchestrator, easy to reverse): engine 0.3.1 adds
+  `surface_adjusted` on regions and the week; a region is flagged only when a contribution's
+  multiplier for its own load type differs from 1.0 (so clay flags lower-limb impact/deceleration
+  regions, not the shoulder). `window_load` moves the tournament-window sum into the engine.
+  `dominant_side_share` is allowed on tennis entries only.
+- 2026-10-10 (Phase 4 T5a, orchestrator, easy to reverse): brief line "Last 28 days on clay: 180
+  min"; Conditions folded away on Decode unless the parser heard weather; History gets Sessions /
+  Tournaments tabs; no tournament picker on matches (the tournament screen groups by date);
+  "Retire" records a `retired` event then sets `active: false` (two calls; no un-retire yet).
+- 2026-10-10 (Phase 4 T3b, orchestrator, easy to reverse): `PATCH /auth/profile` takes only
+  `handedness` and requires the key (`{}` is 422, `null` clears) so "unchanged" and "cleared"
+  cannot be confused. Changing handedness never makes an estimate stale (the split is computed on
+  read from stored factors).
+- 2026-10-10 (Phase 4 T4, orchestrator, easy to reverse): parse prompt 1.1.1 -> 1.2.0 (matches
+  and weather into `extras` via one optional property on the same tool call; `ParsedSession`
+  unchanged). Every extracted score must appear in the athlete's text (otherwise dropped as
+  invented, with the assumption "Couldn't read the match score; please add it"); invalid extras
+  never fail a parse. Temperature bands: < 12 C cool, 12-21 mild, 22-29 warm, >= 30 hot. Gold set
+  40 -> 48 (10 with `expected_extras`); extras metrics reported separately from AC1.8.
+- 2026-10-10 (Phase 4 T3, orchestrator, easy to reverse): equipment usage counts tennis sessions
+  dated strictly after the latest restrung/replaced/started_using event; every active item counts
+  every tennis session (no session-equipment link); `retired` neither resets nor deactivates. The
+  tournament brief's windows end the day before the start (or today if earlier). Limits: 31 days
+  per tournament, 10 matches per session; scores may end in " ret"; `w/o` pairs with
+  `walkover`. Matches, tournaments and equipment are the athlete's own report and carry no
+  source/confidence (parser-proposed matches are confirmed on review before save).
+  `SessionSummary.match_count` added for History. `GET /tournaments/{id}` may store a missing load
+  estimate on read (as `/load/weekly` does).
+- 2026-10-10 (Phase 4 T2, orchestrator, easy to reverse): engine 0.3.0 adds
+  `RegionalLoadResult.serve_confidence`/`serve_source` (feed the weekly serve confidence/source);
+  `side_split_for_session(regional, handedness)` reads shares from stored factors (no KB
+  argument); `dominant_pct`/`confidence` clamped to 100/1.0 to absorb float noise only. A surface
+  patch now rescales the stored estimate (by design, section 7).
+- 2026-10-10 (Phase 4 go; product owner delegated the answers to the orchestrator): (1) no
+  sport scientist is named yet; surface multipliers and side shares ship as `expert_estimate`
+  placeholders, flagged in LOAD_MODEL.md, the KB and the UI ("expert estimate, not yet reviewed");
+  Phase 4 is "built" but not "complete" until the review is recorded here (pre-launch checklist).
+  (2) Surface modifier: tennis activities only, per load type, coarse values, engine constants
+  documented in LOAD_MODEL.md before code. (3) Weather: athlete-entered context only (temperature
+  band, humidity band, indoor), never a load modifier in Phase 4. (4) Pre-tournament brief:
+  deterministic facts only, no AI text (no new model cost, no new safety surface). (5) Equipment:
+  display only, no reminders. (6) Data categories: `matches` and `tournaments` -> matches;
+  `equipment`/`equipment_events` -> training; weather context lives on the session (training).
+  (7) Phase 3 follow-ups: lazy AI client (vocabulary/repeat parse without a key) yes; regions that
+  dropped to zero listed with `total: 0` in engine 0.3.0 yes; per-load-type region deltas deferred.
+  Asymmetry design: KB tennis entries gain an optional `dominant_side_share` (0.5-1.0, upper-limb
+  regions only); the engine splits upper-limb exposure into dominant/non-dominant using
+  `athletes.handedness`; null when handedness is unknown. Surface multipliers are engine constants,
+  not KB data. Knowledge-base schema additions (`app/knowledge/models.py`) are made by the
+  load-engine-engineer because the engine consumes them.
 - 2026-10-10 (Phase 3 review round 2, orchestrator, easy to reverse): a per-athlete cap of 30
   narrative model calls a day across first narratives, automatic rewrites and regenerations; when
   spent, a cached row is served (stale only if its inputs changed) and a regenerate refused by the
@@ -229,8 +286,6 @@ The orchestrator updates this file at the end of every task and phase.
   copy-reviewed before it is added.
 - Phase 2: session-level `notes` corrections store the note text in `corrections.before/after`
   (deleted with the session); Phase 6 export and deletion must cover it.
-- Phase 3: `POST /sessions/parse` still returns 503 when `LLM_PROVIDER=anthropic` has no key, even
-  for text that would take the vocabulary or repeat path (the client dependency resolves first).
 - Phase 3: a week still in progress regenerates its narrative on the next view after every change
   (one model call per changed view).
 - Phase 3 verification (2026-10-10): under heavy machine load (load average ~20 from unrelated
@@ -258,6 +313,15 @@ The orchestrator updates this file at the end of every task and phase.
   the guarded stale path). If soreness ever enters the facts, add the same deletion cascade.
 - Phase 3: a stale narrative may describe an edited (not deleted) check-in with the old
   descriptors until the automatic budget resets (next UTC day); the stale note is shown.
+- Phase 4 -> Phase 5: before any coach or guardian grant can include the `matches` category,
+  review free-text `opponent_level` (third-party or minor names) and equipment notes for sharing;
+  manually typed values are not run through the safety checker (athlete's own text, shown only to
+  them today).
+- Phase 4: surface multipliers and side shares are unreviewed expert estimates; the "surface
+  adjustment" note shows at region-total and week level, not per load type or per session.
+- Phase 4: opponent level is kept only when it appears literally in the athlete's text (synonyms
+  and paraphrases are dropped; the athlete re-enters it on review). "stopped" counts as a
+  retirement word, so "stopped at 4-4 for rain" can accept a proposed "ret" score.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
@@ -271,6 +335,18 @@ The orchestrator updates this file at the end of every task and phase.
   baselines exist.
 
 ## Open questions for the product owner
+- Phase 4: a reported result without a score ("lost in three") cannot become a match because
+  `MatchIn.score` is required; make it optional? `retired` does not say who retired; split it?
+- Phase 4 KB 0.2.0, for the sport-scientist review: one- vs two-handed backhand as an athlete
+  profile field (would raise rally shares to ~0.9); two-handed backhand arm split; forehand-only and
+  backhand-only entries; a doubles entry; overheads by minutes or count; "practice match" mapped to
+  point play; mini-tennis scale; lumbar rotation 0.4 on match/point play.
+- Phase 4, for the sport-scientist review (expert estimates until then): surface multiplier
+  directions and sizes (clay/grass deceleration 1.1, impact 0.9; carpet; indoor_hard = hard);
+  whether clay should raise rotational/repetition; lower-limb-only tendon effects; share values
+  for serve, groundstroke, volley, return (two-handed backhands); whether point-play serves count
+  in serve totals; whether `ParsedActivity.side` should override the share; match surface vs
+  session surface on mixed days; an extra confidence penalty for the share's uncertainty.
 - Phase 3 (T5b): with a load-type filter on Body, region rows show no "vs last week" delta (the
   engine returns deltas for region totals only). Add per-load-type deltas to the engine?
 - Phase 3 (T5b): a region loaded last week but not this week is absent from `regions[]`, so its
@@ -300,6 +376,8 @@ The orchestrator updates this file at the end of every task and phase.
 - [ ] Disclose in the privacy notice that weekly check-in averages are sent to the model provider
       (name the provider processing explicitly, not only "help write")
       for "Your week in words"; counsel to review the provider's data terms (minors).
+- [ ] Sport-scientist review of the Phase 4 surface multipliers, `dominant_side_share` values and all
+      tennis KB entries; record it here and mark Phase 4 complete.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
       (GDPR/UK GDPR, FERPA/NCAA, HIPAA applicability, FDA general-wellness positioning).
 - [ ] Sport-scientist review of the tennis knowledge-base entries before any load feature reaches
@@ -393,6 +471,96 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 4 — plan (2026-10-10)
+
+Branch `phase-4` from `main` after the Phase 3 merge (`make check` green: backend 1555, frontend
+467, e2e 32, test-db 6). The roadmap gives scope but no acceptance criteria; the ACs below are
+proposed and become binding on "go". Next migration 0007; engine 0.2.4 -> 0.3.0 (first formula
+change since Phase 2); KB 0.1.0 -> 0.2.0.
+
+Scope (docs/ROADMAP.md): surface as a load modifier (documented in LOAD_MODEL.md first), match
+logging, tournament mode with a pre-tournament brief, equipment tracking, serve-count trends,
+dominant/non-dominant asymmetry, weather/heat context; knowledge-curator review of all tennis
+entries; sport-scientist review recorded here.
+
+### Proposed acceptance criteria
+- AC4.1 Surface modifier: LOAD_MODEL.md gains a section defining per-surface, per-load-type
+  multipliers (clay, grass, hard, indoor hard, carpet, other; e.g. impact and deceleration differ)
+  with rationale and `expert_estimate` status BEFORE code; the engine applies them to tennis
+  activities only; same input + KB + engine = identical output; explain sheets show the surface
+  factor (tests).
+- AC4.2 Match logging: a session can carry one or more matches (opponent level, score, result,
+  self-rating 1-10, surface); the parser extracts them from text ("won 6-4 6-3 vs a 4.5"); score
+  format validated; matches visible on the session and in History (tests + e2e).
+- AC4.3 Tournament mode: a tournament (name, dates, surface) groups sessions/matches; a multi-match
+  day aggregates correctly; the pre-tournament brief is a deterministic summary of the athlete's
+  own recent load, match count and surface exposure (no AI advice; optional AI narrative reuses
+  the Phase 3 narrative safeguards) (tests).
+- AC4.4 Equipment: rackets, strings (restring dates, tension), shoes; usage hours derived from
+  logged tennis minutes; "restrung N hours ago" descriptors, never wear or injury claims (tests).
+- AC4.5 Serve-count trends: weekly serve totals from `count` on serve activities, with "vs your
+  average of the last 4 weeks"; serve count never labelled as risk (tests).
+- AC4.6 Asymmetry: dominant vs non-dominant upper-body exposure split using `athletes.handedness`
+  and per-side KB weights for tennis strokes; shown as a relative split with confidence; null when
+  handedness is unknown (tests).
+- AC4.7 Weather/heat: athlete-entered context per session (temperature band, humidity, indoor);
+  shown as context only; NOT a load modifier in Phase 4 (heat modelling needs evidence) (tests).
+- AC4.8 knowledge-curator review of all tennis entries (aliases, weights, side weights, surface
+  notes) with KB version bump and CHANGELOG; sport-scientist review recorded in PROGRESS.md.
+- AC4.9 safety-reviewer APPROVE on all Phase 4 copy (brief, equipment, asymmetry, serve trends).
+
+### Tasks (sketch; detailed after go)
+| # | Task | Owner | Depends on |
+|---|---|---|---|
+| T1 | LOAD_MODEL.md surface + asymmetry sections (spec only) and KB review: tennis entries, per-side weights, surface notes, KB 0.2.0 | load-engine-engineer (doc) + knowledge-curator (KB) | go |
+| T2 | Engine 0.3.0: surface multipliers, side split, serve totals, explain factors | load-engine-engineer | T1 |
+| T3 | Data + API: migration 0007 (`matches`, `tournaments`, `equipment`, `equipment_events`, session weather context), endpoints, equipment usage, tournament brief (deterministic) | backend-engineer | T1 (schema), parallel with T2 |
+| T4 | Parser: match extraction (score/result/opponent level), surface and weather words, prompt 1.2.0, gold cases | parser-engineer | T3 schema |
+| T5 | Frontend: match entry on review/detail, tournament screen with brief, equipment on /you, serve trend card, asymmetry card, weather chips | frontend-engineer | T2-T4 |
+| T6 | Edge tests, then code-reviewer + safety-reviewer until APPROVE, live eval, evidence | test-engineer, reviewers, orchestrator | all |
+
+### Questions for the product owner (block "go")
+1. Sport-scientist review: AC4.8 requires one, recorded here. Who reviews, and do we ship the
+   surface multipliers and side weights as flagged `expert_estimate` placeholders pending that
+   review (phase "built" but not "complete" until it is recorded)?
+2. Surface modifier strength: tennis activities only, per load type, coarse (e.g. clay impact 0.9,
+   deceleration 1.1; grass deceleration 1.1); confirm the approach before values are written.
+3. Weather/heat: manual athlete entry only (no weather API until Phase 6 integrations), context only,
+   not a load modifier. Confirm.
+4. Pre-tournament brief: deterministic facts only, or also an AI narrative with the Phase 3
+   safeguards (counts against the 30/day cap)?
+5. Equipment: no reminders or notifications in Phase 4 (display only). Confirm.
+6. Data category for `matches`/`tournaments` = `matches`; `equipment` = `training`. Confirm.
+7. Fold the Phase 3 follow-ups in as T0 (lazy AI client so saved-phrase and repeat parses work
+   without a key; per-load-type region deltas; zero-load regions listed)? Recommended: lazy client
+   yes (small), the two engine items only if you want them now.
+
+### Phase 4 — acceptance evidence (2026-10-10)
+Commands: `make check`, `make test-db`, `make e2e`, `make eval-parser`. Counts: backend 2154 passed +
+7 Postgres-marked (migrations 0001-0007, drift-checked), frontend 613 unit tests, 36 Playwright tests.
+
+| AC | How it is met |
+|---|---|
+| AC4.1 | LOAD_MODEL section 7 committed (746445d) before engine code (d64c196); `tests/test_surface_side_serves.py`, `tests/test_edge_phase4_engine.py` (every surface vs the 7.3 table, tennis KB entries only, determinism, confidence unchanged), `tests/test_edge_phase4_api.py` (surface PATCH rescales only tennis impact/deceleration); explain sheet surface line and `surface_adjusted` note (frontend tests, e2e `tennis-load.spec.ts`). |
+| AC4.2 | `tests/test_matches.py`, `tests/test_parser_extras.py`, `tests/test_edge_phase4_parse.py` (score formats, grounding, 10-match cap, extras on create); e2e `matches.spec.ts` (review, detail, History "1 match"). |
+| AC4.3 | `tests/test_tournaments.py`, `tests/test_edge_phase4_api.py` (multi-match days, brief windows before/during/after, `window_load` totals, no AI text); e2e `tournaments.spec.ts`. |
+| AC4.4 | `tests/test_equipment.py`, `tests/test_edge_phase4_api.py` (usage boundaries, events, timezones); e2e `equipment.spec.ts`; no wear/injury wording (copy scan). |
+| AC4.5 | `tests/test_surface_side_serves.py` and `tests/test_load_api_phase4.py` (serve totals, units, deltas vs the average of the last 4 weeks); Trends Serves card (unit tests, e2e). |
+| AC4.6 | `tests/test_surface_side_serves.py`, `tests/test_load_api_phase4.py` (dominant + non_dominant + unsplit = total, confidence, null without handedness, left/right symmetric); region detail and session card (unit tests, e2e). |
+| AC4.7 | `tests/test_session_weather.py`, `tests/test_edge_phase4_api.py` (weather never changes the estimate). |
+| AC4.8 | knowledge-curator review of all tennis entries, KB 0.1.0 -> 0.2.0 with CHANGELOG; **sport-scientist review pending** (pre-launch checklist; Phase 4 complete once recorded). |
+| AC4.9 | safety-reviewer APPROVE (rounds 1 and 2). |
+| Live eval | 2026-10-10, prompt 1.2.1, 51 cases, 0 parse failures: canonical_id 96.2% (76/79), numeric 98.7% (148/150), kind 100%, intensity 86.4%, clarification 92.2%, activity count 98.0%, safety 100%; extras match count 92.3%, score 88.9%, result 88.9%, weather 100%. PASS. (Prompt 1.2.0: canonical_id 87.3%, numeric 88.0%, FAIL; fixed in 1.2.1.) Remaining misses: clarification under-asking (4), policy cases `unknown_drill`/`abbreviations`, two time-total misses (`blueprint_mixed`, `time_formats`), `match_stopped_for_rain` produced no unfinished match. |
+
+### Phase 4 — review log
+- Round 1 (2026-10-10): safety-reviewer APPROVE (should-fix: ground opponent level, show the surface
+  adjustment outside the explain sheet, serves copy, no zero regions in the narrative). code-reviewer
+  CHANGES REQUIRED (score grounding counted pairs as a set; a bad optional field dropped the match
+  with a wrong note) plus should-fix items (sum outside the engine, ASCII digits and a shared score
+  fixture, per-session side split, retirement grounding). All fixed (engine 0.3.1).
+- Round 2 (2026-10-10): safety-reviewer APPROVE; code-reviewer APPROVE. Final should-fixes applied
+  (details note only for kept matches, retirement phrases, tiebreak grounding).
 
 ## Phase 3 — plan (2026-10-10)
 

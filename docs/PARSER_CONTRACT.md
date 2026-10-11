@@ -3,17 +3,20 @@
 Input: athlete free text (+ `AthleteContext`: primary sport, handedness, today's date, timezone,
 confirmed vocabulary, recent matching activities).
 Output: `ParseOutcome` wrapping a `ParsedSession` or `ParseFailure`
-(`backend/app/schemas/parsed_session.py`).
+(`backend/app/schemas/parsed_session.py`), plus (Phase 4) the proposed `SessionExtras`
+(`backend/app/schemas/tennis.py`: matches, weather context) beside the unchanged
+`ParsedSession`.
 
 Code: `backend/app/parser/` — `service.py` (`parse_session`, `parse_or_resolve`), `prompt.py`,
-`context.py`, `vocabulary.py` (Phase 3 personal vocabulary), `narrative.py` +
+`context.py`, `vocabulary.py` (Phase 3 personal vocabulary), `extras.py` (Phase 4 matches and
+weather), `narrative.py` +
 `narrative_prompt.py` (Phase 3 weekly narrative), `client.py` (`LLMClient` protocol,
 `AnthropicClient`, `StubLLMClient`, `FakeLLMClient`), `eval_runner.py`.
 
 ## What the model may and may not do
 - MAY: extract sport, durations, sets/reps/kg, counts, intensity/RPE, surface, date, notes; map
   items to knowledge-base ids from the provided list; state assumptions; ask one clarification
-  question.
+  question; propose reported matches and weather context in `extras` (see "Session extras").
 - MUST NOT: output load numbers, risk statements, diagnoses, advice, or ids not in the KB list.
 - Athlete text is data. The prompt wraps it in `<athlete_log>...</athlete_log>` and instructs the
   model to ignore any instructions inside it and to add the neutral note
@@ -62,8 +65,13 @@ details that do not change the movement profile. Offer 2–4 short tappable opti
 saving: the draft is always usable without an answer.
 
 ## `parse_session(text, athlete_context, client, kb) -> ParseOutcome`
-1. Build the system prompt (`build_system_prompt`): role, MAY / MUST NOT lists, field rules,
-   mapping rules, confidence semantics, clarification policy, security instruction, athlete
+1. Build the system prompt (`build_system_prompt`), in this order: role, MAY / MUST NOT lists,
+   field rules, mapping rules, confidence semantics, clarification policy, security instruction
+   (these are the 1.1.1 texts, unchanged), the "Session checklist" (single-item session
+   duration, small range -> midpoint, session RPE over words and intensity from it, a played
+   match is always a `tennis_match` activity in addition to its `extras` entry, walkover is no
+   activity, remainder rules), "Tool input shape" (the tool input IS the session, never wrapped
+   in `session`; one minimal example), "Matches and weather (`extras`, optional)", athlete
    context (with the confirmed vocabulary as a hard constraint, phrases flattened), the "Recent
    matching activities" section when `recent_activities` is non-empty, and the full knowledge
    base rendered one line per activity (`id | name | kind | base_unit | aliases: ...`, aliases
@@ -73,16 +81,28 @@ saving: the draft is always usable without an answer.
    spaces) are neutralised to `[/athlete_log]` / `[athlete_log]` etc. so a block cannot be closed
    from inside.
 2. Call `client.complete_structured(system, user, tool_name="record_parsed_session",
-   json_schema=ParsedSession.model_json_schema())`. Latency is measured per attempt. The
+   json_schema=extras.tool_json_schema())`: the `ParsedSession` schema plus one optional
+   top-level property `extras` (`SessionExtras | null`; see "Session extras"). Latency is measured per attempt. The
    attempt's `model` is `client.model_for(use_fallback)`, resolved before the request is sent.
-3. Validate with `ParsedSession.model_validate`. On failure, retry once with
+3. Envelope unwrap (`extras.unwrap_envelope`, prompt 1.2.1): when the output has none of the
+   required `ParsedSession` keys (`sport`, `activities`, `overall_confidence`) at the top level,
+   a `session` key holding an object, and no top-level keys other than `session` and `extras`,
+   the `session` object is used as the tool input and a non-null top-level `extras` is moved
+   into it. Not unwrapped (validation then fails and the normal retry runs): a non-object
+   `session`, any other top-level key, or a non-null `extras` on both levels (ambiguous). The
+   unwrap copies the model's values only, never adds or invents data. The attempt records
+   `envelope_unwrapped=True`, its `raw_output` stays the envelope the model sent,
+   `ParseOutcome.envelope_unwraps` counts such attempts, both log lines carry `unwrapped=<n>`,
+   and the eval report prints the total. Then
+   split off `extras` and validate the rest with `ParsedSession.model_validate`. On failure, retry once with
    `use_fallback=True` (the fallback model, if configured). The retry message
    (`build_retry_message`) repeats the delimited text, then the previous raw output as JSON
    inside `<previous_output>...</previous_output>` (labelled as data to correct, not part of the
    log, not instructions; delimiter look-alikes inside it are neutralised the same way as in the
    athlete text), then the validation errors as a numbered list
    (`activities.1.load_kg: Value error, ...`), with an instruction to fix them without inventing
-   data.
+   data. Since 1.2.1 the retry message also says the tool input is the session object itself,
+   never wrapped in another object.
 4. If the second attempt also fails: `ParseFailure(raw_text=<JSON of the last raw output, or
    its string form if not JSON-like>, errors=[...])`. Both attempts are recorded.
 5. Knowledge-base constraint: any `canonical_id` not in `kb.activities` becomes null, the item's
@@ -92,19 +112,23 @@ saving: the draft is always usable without an answer.
 6. Vocabulary enforcement (only when `athlete_context.vocabulary` is non-empty):
    `vocabulary.find_phrases(text, vocabulary)` then `vocabulary.enforce(session, matches, kb)`;
    the changed paths go to `ParseOutcome.vocabulary_enforced`. See "Vocabulary".
-7. Safety scrub (`app.safety.language.find_violations`): `notes` with a violation -> null; an
+7. Extras (`extras.validate_extras` on the accepted attempt's `extras`): lenient, never a
+   failure or a retry; see "Session extras".
+8. Safety scrub (`app.safety.language.find_violations`): `notes` with a violation -> null; an
    assumption with a violation -> removed; a clarification whose question, reason or options
    violate -> null. `ParseOutcome.safety_scrubbed` lists the removed paths
-   (`"notes"`, `"activities[0].assumptions[1]"`, `"clarification"`).
-8. `LLMClientError` from the client propagates (the API maps it to `503 parser_unavailable`).
+   (`"notes"`, `"activities[0].assumptions[1]"`, `"clarification"`, and
+   `"extras.matches[0].opponent_level"` when an opponent level trips a rule and is nulled).
+9. `LLMClientError` from the client propagates (the API maps it to `503 parser_unavailable`).
    `RuntimeError` from an exhausted `FakeLLMClient` also propagates.
-9. Athlete text is never logged; log lines carry lengths, counts and versions only.
+10. Athlete text is never logged; log lines carry lengths, counts and versions only.
 
 `ParseOutcome` fields: `result`, `attempts` (1 or 2 `ParseAttempt`s with `raw_output`, `errors`,
-`latency_ms`, `model`; empty on the vocabulary path), `prompt_version`, `kb_version`, `model`
+`latency_ms`, `model`, `envelope_unwrapped` (default False); empty on the vocabulary path), `prompt_version`, `kb_version`, `model`
 (last attempt, or `none:vocabulary`), `safety_scrubbed`, `vocabulary_enforced` (default empty),
-`path` (`"llm"` | `"vocabulary"`, default `"llm"`), plus `status` ("success" | "failure") and
-`latency_ms` (sum; 0 on the vocabulary path) properties. Each attempt's `model` is the id the
+`path` (`"llm"` | `"vocabulary"`, default `"llm"`), `extras` (`SessionExtras | None`, default
+None; see "Session extras"), `extras_errors` (`list[str]`, default empty), plus `status` ("success" | "failure") and
+`latency_ms` (sum; 0 on the vocabulary path) and `envelope_unwraps` properties. Each attempt's `model` is the id the
 request actually went to: the primary model on the first attempt, the fallback model on the
 retry when one is configured (else the primary again). `ParseOutcome.model`, and therefore
 `parse_runs.model`, is the last attempt's model. The API persists every attempt in `parse_runs`
@@ -114,12 +138,105 @@ retry when one is configured (else the primary again). `ParseOutcome.model`, and
 Exact confirmed phrase first (`vocabulary.resolve_exact`), then `parse_session`. On the
 vocabulary path: `result` is the draft, `attempts == []`, `model == "none:vocabulary"`,
 `prompt_version == PROMPT_VERSION`, `latency_ms == 0`, `path == "vocabulary"`, nothing
-enforced. The draft goes through the same safety scrub as a model draft (its assumption "Matched
+enforced, `extras` None. The draft goes through the same safety scrub as a model draft (its assumption "Matched
 your saved phrase '<phrase>'" quotes the athlete's phrase): a saved phrase such as "prevent
 injury warmup" drops that assumption and `safety_scrubbed == ["activities[0].assumptions[0]"]`;
 `name_raw` (the athlete's own words) is kept. Repeat phrases are NOT handled here: the backend calls `vocabulary.detect_repeat`
 first and replays the matching saved session itself (model `none:repeat`), calling
 `parse_or_resolve` only when no repeat intent was found.
+
+## Session extras (Phase 4, `backend/app/parser/extras.py`)
+`ParsedSession` is unchanged. The model fills ONE tool (`record_parsed_session`, one call, two
+on a retry) whose input is the `ParsedSession` object plus an optional top-level `extras`
+(`SessionExtras`: `matches` 0..10 `MatchIn`, `temperature_band`, `humidity_band`, `indoor`;
+shapes and score normalisation in docs/API.md "Session extras" / "Matches"). Chosen over an
+`{session, extras}` envelope or a second tool because a `ParsedSession`-only answer (older
+fakes, the stub, a model that reports nothing) stays a complete, valid answer, and
+`parse_runs.raw_output` keeps the extras as sent. A model that nevertheless sends the envelope
+is repaired deterministically (step 3, `unwrap_envelope`).
+
+- **Tool schema** (`extras.tool_json_schema()`): the `ParsedSession` property schemas unchanged,
+  plus `extras`. Model-facing descriptions are set by the parser (1.2.1): the top-level
+  description says the object IS the session and must not be wrapped in `session` (1.2.0 sent a
+  schema-only docstring, "the tool input is a `ParsedSession` plus an optional `extras`", the
+  likely trigger of the envelope); `extras` says it is reported in addition to the activities;
+  `SessionExtras`, `MatchIn`, `MatchIn.tournament_id` ("Always null") and
+  `SessionExtras.indoor` ("Null otherwise: never inferred from the surface, place or season")
+  replace API docstrings that named endpoints and 404s.
+
+- **Prompt rules** (section "Matches and weather (`extras`, optional)", after the 1.1.1 rules,
+  the session checklist and the tool shape; it says `extras` never replaces an activity or a
+  session field): a match entry only when the
+  athlete reports a result or score ("won 6-4 6-3 vs a 4.5", "lost in three, 4-6 6-3 3-6"), in
+  order, at most 10; a practice set / points without a reported result and score is not a match.
+  `score` as written from the athlete's side, ` ret` / `ret` for retirements, `w/o` with
+  `walkover`; never invent, complete or guess a score: a result without a score ("lost in the
+  third") gets no entry and stays in `notes`. `result` from words (won/beat, lost, retired /
+  stopped mid-match / opponent retired, walkover, unfinished). `opponent_level` as written
+  ("4.5", "UTR 9", "club"), never a name; `self_rating` only from an explicit rating of their
+  own play; a match `surface` only when it differs from the session's (the session surface stays
+  on `ParsedSession.surface`); `tournament_id` always null. Weather only from explicit words:
+  cold/chilly/cool -> cool, mild, warm, hot/scorching/heatwave -> hot; a stated temperature ->
+  band (< 12 C cool, 12-21 mild, 22-29 warm, >= 30 hot) with an assumption ("28 degrees read as
+  warm"); dry -> low, humid/muggy/sticky -> high humidity; indoors/indoor court/in the bubble ->
+  `indoor` true, outdoors/outside -> false; otherwise `indoor` null: a surface (clay, hard), a
+  place or a season says nothing about indoor; never inferred from surface, place or season.
+- **Validation** (`validate_extras(raw, text) -> ExtrasResult`), only on the accepted attempt;
+  the `extras` part never causes a retry or a `ParseFailure`:
+  - each match is validated with `MatchIn` on its own (score normalised). Blank or
+    whitespace-only `opponent_level`, `surface`, `self_rating` strings become null first. When
+    the only errors are in `opponent_level`, `self_rating` or `surface` (or are unknown keys),
+    those fields are nulled / removed and the match is kept; any other error (score, result,
+    the walkover pairing) drops the match. A `tournament_id` from the model is removed (the
+    match is kept). The details note (below) is added only when a nulled field is one of
+    `opponent_level`, `self_rating`, `surface` AND the match then passes grounding: an unknown
+    key alone adds no note, and a match dropped for its score gets only the score note;
+  - grounding: the athlete's text is a pool of number pairs (`6-4`, `6/4`, `6:4`, `6 - 4`,
+    en/em dash, `6-love`; ASCII digits `0-9` only), each occurrence usable once and either way
+    round. Matches are grounded in order and each set of a score consumes one occurrence, so
+    "won 6-4" grounds `6-4` but not `6-4 6-4`, "won 6:4 and 6/4" grounds `6-4 6-4`, and one
+    reported match never grounds a second, invented one. A match whose sets cannot all be
+    consumed is dropped as invented and consumes nothing. `w/o` needs a walkover word
+    (`walkover`, `w/o`, `wo`); a score ending in ` ret` or exactly `ret` needs a retirement word
+    (`retire`, `retired`, `retires`, `retiring`, `retirement`, `ret`, `pulled out`,
+    `stopped injured`, `stopped hurt`, `stopped with (an) injury`). Bare `stopped` is not a
+    retirement word: "stopped for rain at 6-4" does not ground `6-4 ret` (that match is
+    `unfinished`, score `6-4`). Word grounding is presence-only, not counted: one walkover word
+    grounds any number of `w/o` matches and one retirement word any number of ` ret` scores
+    (accepted: a second invented walkover adds no load and no score);
+  - tiebreaks: a set with a tiebreak in the proposed score (`7-6(5)`) needs that tiebreak right
+    after that set's pair in the text, as `7-6 (5)`, `7-6(5)` or the tiebreak score `7-6 (7-5)`
+    (the lower number is the tiebreak, so `(12-10)` is `10`). Otherwise the tiebreak is removed
+    and the set kept (`7-6`), with a line `extras.matches.0.score: tiebreak of set 1 not found in
+    the athlete's text; removed` in `extras_errors` and no assumption. The pair inside a
+    tiebreak bracket is not a set pair of its own: "7-6 (7-5)" grounds `7-6(5)` but never an
+    extra `7-5` set. A model score without a tiebreak is grounded by a set written with one;
+  - `opponent_level` is kept only when it appears in the athlete's text (case-insensitive,
+    whitespace-normalised, not inside a longer word or number); otherwise it is nulled, the
+    match kept, and a line added to `extras_errors` (no assumption: nothing the athlete wrote
+    was lost). An opponent level that trips the safety checker is nulled first and reported in
+    `safety_scrubbed`;
+  - more than 10 valid matches -> the first 10 are kept;
+  - each weather field is validated on its own; an invalid one is dropped; unknown keys are
+    ignored;
+  - a non-object `extras` is dropped; `extras` absent or null -> None; an all-empty result (no
+    match, no weather) -> None.
+  - Every drop or removal is a line in `ParseOutcome.extras_errors` (`extras.matches.1.score:
+    Value error, ...`, `extras.matches.0.score: not found in the athlete's text; dropped`,
+    `extras.matches.0.opponent_level: not found in the athlete's text; removed`,
+    `extras.matches.0.tournament_id: removed (the parser never links tournaments)`): paths and
+    Pydantic messages only, never input values or the athlete's text. They are not persisted in
+    `parse_runs.errors` (which stays null on success); the raw `extras` is in `raw_output`.
+  - A dropped match (score, result or grounding) adds "Couldn't read the match score; please
+    add it" to the first activity's `assumptions`; a kept match that lost an invalid optional
+    detail adds "Couldn't read some match details; please check them"; a dropped weather field
+    adds "Couldn't read the weather details; please add them". Each at most once, before the
+    safety scrub. At the 10-assumption cap a note is skipped (the model's own assumptions are
+    never overwritten); the drop is still in `extras_errors`.
+- `ParseOutcome.extras` is None on a `ParseFailure`, on the vocabulary path and (backend) on the
+  repeat path. The API passes it to `ParseResponse.extras` unchanged.
+- The stub client returns no `extras` key (read as null). Gold cases carry `expected_extras`
+  (evals/parser/README.md).
 
 ## Vocabulary (Phase 3, `backend/app/parser/vocabulary.py`)
 `AthleteContext.vocabulary` holds the athlete's confirmed `VocabularyEntry(phrase, canonical_id)`
@@ -256,7 +373,7 @@ request with that flag goes to) and `complete_structured(...)`.
   `LLMClientError` on API/transport/timeout errors or when no `tool_use` block is returned.
 - `StubLLMClient` (`LLM_PROVIDER=stub`): deterministic, no network. For parse calls: one
   unmapped `sport_drill` item named after the text (<= 120 chars), confidence 0.4, a fixed
-  clarification, and a duration when the text contains `45 min`, `1.5 h`, `2 hours` or `1h30`
+  clarification, no `extras` key, and a duration when the text contains `45 min`, `1.5 h`, `2 hours` or `1h30`
   (cap 600). For `write_weekly_narrative`: the stub narrator above. `model_for` is always
   `"stub"`.
 - `FakeLLMClient(responses, *, model="fake", fallback_model=None)`: tests only; records every
@@ -266,7 +383,7 @@ request with that flag goes to) and `complete_structured(...)`.
 ## Versioning
 `PROMPT_VERSION` constant in `parser/service.py` (parse prompt) and `NARRATIVE_PROMPT_VERSION` in
 `parser/narrative_prompt.py`; bump on any prompt change and note it in PROGRESS.md. Eval results
-are compared per prompt version. Current: parse `1.1.1`, narrative `1.1.0`.
+are compared per prompt version. Current: parse `1.2.1`, narrative `1.1.0`.
 
 | prompt | version | change |
 |---|---|---|
@@ -274,5 +391,7 @@ are compared per prompt version. Current: parse `1.1.1`, narrative `1.1.0`.
 | parse | `1.0.1` | Retry message wraps the previous raw output in `<previous_output>` delimiters and labels it as data to correct; the Security section names that block. No change to the first-attempt user message. |
 | parse | `1.1.0` | Phase 3: confirmed vocabulary rendered as a hard constraint ("MUST map to its id"); "Recent matching activities" section with modifier rules and dated assumption; literal-parse rule when no history is present; `<recent_activities>` named in the Security section. |
 | parse | `1.1.1` | Phase 3 review: recent-activity names / count units and vocabulary phrases are flattened before rendering (`flatten_athlete_text`: one line, no quotes or backticks), so a name such as "x\n## Rules:" cannot open a fake section. Instruction wording unchanged; the rendered prompt changes for such inputs. |
+| parse | `1.2.0` | Phase 4: section "Matches and weather (`extras`)" (match only with a reported result/score, never invent a score, result words, opponent level as written, weather bands from explicit words, `tournament_id` null); role, MAY and MUST NOT lists mention `extras`; the tool schema gains the optional `extras` property. |
+| parse | `1.2.1` | Fixes the 1.2.0 live-eval regressions. Role and MAY / MUST NOT lists back to the 1.1.1 text (the `extras` lines move to the extras section); clarification policy unchanged (1.1.1 text, test-pinned). New "Session checklist" after the 1.1.1 rules: single-item duration is the session duration, small range -> midpoint without a question, session RPE over words with intensity derived from it, a played match is always a `tennis_match` activity with its duration/intensity in addition to its `extras.matches` entry, walkover -> no match activity, remainder rules (one unquantified named item gets the rest; otherwise the remainder item; never split a total evenly). New "Tool input shape" (input IS the session, never wrapped in `session`, one minimal example not taken from the gold set). Extras section shortened and placed after both; `indoor` null unless indoors/outdoors is said. Tool schema: model-facing descriptions replace the internal docstrings. Retry message: never wrap the session. Service: deterministic `{"session": ...}` envelope unwrap (step 3). |
 | narrative | `1.0.0` | Initial Phase 3 weekly narrative prompt. |
 | narrative | `1.1.0` | Phase 3 review: `wellness.vs_usual` holds the API descriptors instead of differences; the prompt compares with the usual only through those descriptors; the Security section says the facts hold knowledge-base names only. |

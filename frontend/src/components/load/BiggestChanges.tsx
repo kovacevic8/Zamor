@@ -3,6 +3,7 @@ import { Card } from "@/components/ui";
 import { VS_LAST_WEEK, formatSignedPct } from "@/lib/load/format";
 import type { RegionValue } from "@/lib/load/regionValues";
 import { CompactLoadValue } from "./LoadStat";
+import { DROPPED_TO_ZERO, droppedToZero } from "./RegionList";
 
 type BiggestChangesProps = {
   /** Up to three regions, largest absolute change first (`biggestChanges`). */
@@ -37,10 +38,17 @@ export function BiggestChanges({ rows, hadPrevious, hrefFor }: BiggestChangesPro
               >
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-sm font-semibold">{row.name}</span>
-                  <span className="text-xl font-black tabular-nums" data-testid="change-pct">
-                    {formatSignedPct(row.deltaPct)}{" "}
-                    <span className="text-xs font-medium text-muted">{VS_LAST_WEEK}</span>
-                  </span>
+                  {droppedToZero(row) ? (
+                    <span className="text-sm font-semibold" data-testid="change-pct">
+                      {DROPPED_TO_ZERO.charAt(0).toUpperCase()}
+                      {DROPPED_TO_ZERO.slice(1)}
+                    </span>
+                  ) : (
+                    <span className="text-xl font-black tabular-nums" data-testid="change-pct">
+                      {formatSignedPct(row.deltaPct)}{" "}
+                      <span className="text-xs font-medium text-muted">{VS_LAST_WEEK}</span>
+                    </span>
+                  )}
                 </span>
                 <CompactLoadValue value={row.value} confidence={row.region.confidence} className="shrink-0" />
               </Link>

@@ -1,6 +1,8 @@
 """Phase 1 tables, the Phase 2 `corrections.session_id` change, the Phase 2 `load_estimates`
 table, the pre-launch `waitlist_signups` table and the Phase 3 `vocabulary_entries`,
-`wellness_checkins`, `soreness_entries` and `weekly_reports` tables (docs/DATA_MODEL.md).
+`wellness_checkins`, `soreness_entries` and `weekly_reports` tables, and the Phase 4 session weather
+context with the `tournaments`, `matches`, `equipment` and `equipment_events` tables
+(docs/DATA_MODEL.md).
 
 Enum-valued columns store the lowercase `StrEnum` values from `app.schemas.common` as plain
 strings; validation happens at the DTO layer. `activities` mirrors `ParsedActivity` exactly:
@@ -37,7 +39,15 @@ ACTIVITY_FIELD_ORDER: tuple[str, ...] = tuple(ParsedActivity.model_fields)
 this order and share one `created_at`, so it is also their tie-break when read back
 (docs/API.md "GET /sessions/{id}")."""
 
-SESSION_FIELD_ORDER: tuple[str, ...] = ("session_rpe", "duration_min", "surface", "notes")
+SESSION_FIELD_ORDER: tuple[str, ...] = (
+    "session_rpe",
+    "duration_min",
+    "surface",
+    "notes",
+    "temperature_band",
+    "humidity_band",
+    "indoor",
+)
 """The session-level fields `PATCH /sessions/{id}` may correct, in the order one PATCH writes
 them. Session-level corrections rank after every activity field when rows sharing a
 `created_at` are read back. `duration_min` exists at both levels, so a correction's level
@@ -147,6 +157,12 @@ class TrainingSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     overall_confidence: Mapped[float] = mapped_column(Float, nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
+    temperature_band: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """Phase 4 athlete-entered context (`TemperatureBand`); never a load modifier."""
+    humidity_band: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """Phase 4 athlete-entered context (`HumidityBand`); never a load modifier."""
+    indoor: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    """Phase 4 athlete-entered context; null when not said."""
 
     activities: Mapped[list["Activity"]] = relationship(
         back_populates="session",
@@ -167,10 +183,20 @@ class TrainingSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         cascade="all, delete-orphan",
     )
     """The session's stored load estimate (at most one; `None` until first computed)."""
+    matches: Mapped[list["Match"]] = relationship(
+        back_populates="session",
+        order_by="Match.position",
+        cascade="all, delete-orphan",
+    )
+    """Phase 4: matches played in this session, in `position` order."""
 
     @property
     def activity_count(self) -> int:
         return len(self.activities)
+
+    @property
+    def match_count(self) -> int:
+        return len(self.matches)
 
 
 class Activity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -405,3 +431,99 @@ class WeeklyReport(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+
+
+class Tournament(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A tournament the athlete entered (docs/DATA_MODEL.md "Phase 4"): a name, a date range
+    (`end_date >= start_date`, at most 31 days, validated by the DTO) and optional surface and
+    location. It groups sessions by date and matches by `matches.tournament_id`; deleting it
+    unlinks its matches (`SET NULL`). Data category: `matches` (`app.core.sharing`)."""
+
+    __tablename__ = "tournaments"
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    start_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    surface: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    location: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
+class Match(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One match played in a session (docs/DATA_MODEL.md "Phase 4"). `score` is stored
+    normalised (`app.schemas.tennis.normalize_score`), `result` is a `MatchResult`, `surface`
+    null means the session's surface applies, `self_rating` is 1-10, `position` orders the
+    session's matches (unique per session). Deleted with its session (CASCADE); unlinked when
+    its tournament is deleted (SET NULL). Data category: `matches`. The athlete's own report:
+    nothing here is estimated, so there is no `source`/`confidence` column."""
+
+    __tablename__ = "matches"
+    __table_args__ = (
+        UniqueConstraint("session_id", "position", name="uq_matches_session_id_position"),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    tournament_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("tournaments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    opponent_level: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    score: Mapped[str] = mapped_column(String(60), nullable=False)
+    result: Mapped[str] = mapped_column(String(16), nullable=False)
+    surface: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    self_rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+
+    session: Mapped[TrainingSession] = relationship(back_populates="matches")
+
+
+class Equipment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A racket, set of strings or pair of shoes (docs/DATA_MODEL.md "Phase 4"). `details` is
+    the JSON of `EquipmentDetails` (model, string type, tension with unit, size); `active`
+    false hides its usage minutes. Display only: no reminders, no wear claims. Data category:
+    `training`."""
+
+    __tablename__ = "equipment"
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    details: Mapped[dict[str, Any] | None] = mapped_column(
+        json_type(none_as_null=True), nullable=True
+    )
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    events: Mapped[list["EquipmentEvent"]] = relationship(
+        back_populates="equipment",
+        cascade="all, delete-orphan",
+        order_by=lambda: (EquipmentEvent.date.desc(), EquipmentEvent.created_at.desc()),
+    )
+
+
+class EquipmentEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A dated event of one equipment item (`restrung`, `replaced`, `started_using`, `retired`)
+    with an optional private note. Deleted with its item (CASCADE). Data category: `training`."""
+
+    __tablename__ = "equipment_events"
+    __table_args__ = (Index("ix_equipment_events_equipment_id_date", "equipment_id", "date"),)
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    equipment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("equipment.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    """Private free text; never logged."""
+
+    equipment: Mapped[Equipment] = relationship(back_populates="events")

@@ -317,24 +317,33 @@ def test_replay_never_copies_notes_or_any_rpe(
     assert (draft["activities"][1]["sets"], draft["activities"][1]["load_kg"]) == (5, 120)
 
 
-def test_repeat_while_anthropic_has_no_key_is_503_known_limitation(
+def test_repeat_and_vocabulary_work_while_anthropic_has_no_key_and_only_llm_text_is_503(
     fastapi_app: FastAPI, auth_client: TestClient, db_session: Session
 ) -> None:
-    """docs/PROGRESS.md limitation: the client dependency resolves before the handler, so even
-    a repeat (or vocabulary) text that needs no model gets 503. When this is fixed, this test
-    fails on purpose: update it to expect 200 / `path: repeat` and the docs with it."""
+    """Phase 4 lazy AI client (formerly the Phase 3 known limitation): with
+    `LLM_PROVIDER=anthropic` and no key, a repeat or confirmed-phrase text needs no model and
+    returns 200 with a run row; only text that reaches the model is `503 parser_unavailable`,
+    with no row written for it."""
     _save(auth_client, 1, [make_activity()])
     _remember(auth_client, "red ball footwork", FOOTWORK)
     settings = get_settings().model_copy(
         update={"llm_provider": "anthropic", "anthropic_api_key": None}
     )
     fastapi_app.dependency_overrides[get_settings_dep] = lambda: settings
-    for text in ("same as last time", "red ball footwork"):
+    for text, path in (("same as last time", "repeat"), ("red ball footwork", "vocabulary")):
         res = auth_client.post(PARSE_URL, json={"text": text})
-        assert res.status_code == 503, text
-        assert res.json()["detail"]["code"] == "parser_unavailable"
+        assert res.status_code == 200, text
+        body = res.json()
+        assert (body["path"], body["status"], body["attempts"]) == (path, "success", 0)
     db_session.expire_all()
-    assert db_session.scalars(select(ParseRun)).all() == []
+    runs = db_session.scalars(select(ParseRun)).all()
+    assert sorted(run.model for run in runs) == ["none:repeat", "none:vocabulary"]
+
+    res = auth_client.post(PARSE_URL, json={"text": "45 min rallying then serves"})
+    assert res.status_code == 503
+    assert res.json()["detail"]["code"] == "parser_unavailable"
+    db_session.expire_all()
+    assert len(db_session.scalars(select(ParseRun)).all()) == 2  # no row for the 503
 
 
 # --- AC3.2: history retrieval -------------------------------------------------------------------

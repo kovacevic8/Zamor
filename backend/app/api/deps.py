@@ -6,7 +6,7 @@ every query the services run is filtered by that athlete's id.
 """
 
 import ipaddress
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, Request
 from sqlalchemy import select
@@ -20,7 +20,7 @@ from app.db.models import Athlete, User
 from app.db.session import get_db
 from app.knowledge.loader import get_knowledge_base
 from app.knowledge.models import KnowledgeBase
-from app.parser.client import AnthropicClient, LLMClient, StubLLMClient
+from app.parser.client import AnthropicClient, LLMClient, LLMClientError, StubLLMClient
 
 
 def get_settings_dep() -> Settings:
@@ -127,23 +127,59 @@ ClientIpDep = Annotated[str | None, Depends(get_client_ip)]
 KnowledgeBaseDep = Annotated[KnowledgeBase, Depends(get_knowledge_base)]
 
 
-def get_llm_client(settings: SettingsDep) -> LLMClient:
-    """The parser's LLM client, chosen by `LLM_PROVIDER` (docs/API.md "POST /sessions/parse").
+class UnavailableLLMClient:
+    """Stand-in when `LLM_PROVIDER=anthropic` has no API key (docs/API.md "POST /sessions/parse").
+
+    Resolving the dependency never fails, so the parse paths that need no model (`repeat`,
+    `vocabulary`) work without a key. Only a request that actually reaches the model raises
+    `LLMClientError`, which the parse service turns into `503 parser_unavailable` with no
+    `parse_runs` row, exactly as a provider failure before any output.
+    """
+
+    model = "unavailable"
+
+    def model_for(self, use_fallback: bool) -> str:
+        return self.model
+
+    def complete_structured(
+        self,
+        *,
+        system: str,
+        user: str,
+        tool_name: str,
+        json_schema: dict[str, Any],
+        use_fallback: bool = False,
+    ) -> dict[str, Any]:
+        raise LLMClientError("provider not configured (no API key)")
+
+
+def build_llm_client(settings: Settings) -> LLMClient | None:
+    """The configured provider's client, or None when `anthropic` has no API key.
 
     `stub` -> `StubLLMClient` (deterministic, no network). `anthropic` -> `AnthropicClient`
-    built from `Settings`; without an API key the parser is unavailable (503) and nothing is
-    stored. Tests override this dependency with a `FakeLLMClient`.
+    built from `Settings` (constructing it never contacts the network).
     """
     if settings.llm_provider == "stub":
         return StubLLMClient()
     if settings.anthropic_api_key is None:
-        raise errors.parser_unavailable()
+        return None
     return AnthropicClient(
         api_key=settings.anthropic_api_key.get_secret_value(),
         model=settings.parser_model,
         fallback_model=settings.parser_fallback_model,
         timeout_s=settings.parser_timeout_seconds,
     )
+
+
+def get_llm_client(settings: SettingsDep) -> LLMClient:
+    """The parser's LLM client, chosen by `LLM_PROVIDER` (docs/API.md "POST /sessions/parse").
+
+    Lazy about a missing key (Phase 4 decision 7): without one this is an
+    `UnavailableLLMClient`, so only the `llm` path is a 503. Tests override this dependency
+    with a `FakeLLMClient`.
+    """
+    client = build_llm_client(settings)
+    return UnavailableLLMClient() if client is None else client
 
 
 LLMClientDep = Annotated[LLMClient, Depends(get_llm_client)]

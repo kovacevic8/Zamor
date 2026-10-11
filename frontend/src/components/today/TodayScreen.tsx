@@ -6,7 +6,7 @@ import { SessionReview } from "@/components/session/SessionReview";
 import { ErrorMessage, PageTitle, ViewToggle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { createSession, parseSession } from "@/lib/api/endpoints";
-import type { ParseFailure, ParsedSession, SessionCreateRequest } from "@/lib/api/types";
+import type { ParseFailure, ParsedSession, SessionCreateRequest, SessionExtras } from "@/lib/api/types";
 import { todayIso } from "@/components/auth/validation";
 import { useViewMode } from "@/lib/load/useViewMode";
 import { mondayOf } from "@/lib/load/week";
@@ -38,7 +38,15 @@ const SHOWABLE_API_ERROR_CODES = new Set(["parser_unavailable", "validation_erro
 
 type Stage =
   | { kind: "compose" }
-  | { kind: "review"; draft: ParsedSession; parseRunId: string; text: string; path: ParsePath | null };
+  | {
+      kind: "review";
+      draft: ParsedSession;
+      parseRunId: string;
+      text: string;
+      path: ParsePath | null;
+      /** Phase 4: the parser's proposed matches and weather (`ParseResponse.extras`), confirmed on review. */
+      extras: SessionExtras | null;
+    };
 
 /** How many saved phrases the composer offers as chips. */
 export const COMPOSER_PHRASE_CHIPS = 3;
@@ -135,6 +143,7 @@ export function TodayScreen() {
       parseRunId: response.parse_run_id,
       text: textToParse,
       path: response.path,
+      extras: response.extras ?? null,
     };
   }
 
@@ -207,6 +216,7 @@ export function TodayScreen() {
         onSave={handleSave}
         onSaved={(sessionId) => router.push(`/sessions/${sessionId}`)}
         path={stage.path}
+        extras={stage.extras}
       />
     );
   }

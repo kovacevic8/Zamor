@@ -1,0 +1,155 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ParsedSession, SessionCreateRequest, SessionExtras } from "@/lib/api/types";
+import { runAxe } from "@/test/axe";
+import { navigationMock, resetNavigation } from "@/test/navigation";
+
+vi.mock("next/navigation", () => navigationMock);
+vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
+
+import { MATCHES_HEADING, SCORE_ERROR, SCORE_HINT } from "@/lib/tennis/copy";
+import { resetFixtureState } from "@/test/fixtureEndpoints";
+import { ADD_TO_BODY_LOAD, REVIEW_FIX_MESSAGE, SessionReview } from "./SessionReview";
+
+/** "won 6-4 7-6 (5) vs a 4.5 on clay, hot and humid, then 20 min serves" as a confident draft. */
+const draft: ParsedSession = {
+  sport: "tennis",
+  session_date: "2026-10-07",
+  duration_min: 110,
+  session_rpe: 7,
+  surface: "clay",
+  activities: [
+    {
+      name_raw: "match",
+      canonical_id: "tennis_match",
+      kind: "match",
+      duration_min: 90,
+      sets: null,
+      reps: null,
+      load_kg: null,
+      count: null,
+      count_unit: null,
+      intensity: "high",
+      rpe: null,
+      side: null,
+      confidence: 0.9,
+      source: "reported",
+      assumptions: [],
+    },
+  ],
+  clarification: null,
+  overall_confidence: 0.9,
+  notes: null,
+};
+
+const extras: SessionExtras = {
+  matches: [{ score: "6-4, 7-6 (5)", result: "won", opponent_level: "4.5", surface: null, self_rating: null, tournament_id: null }],
+  temperature_band: "hot",
+  humidity_band: "high",
+  indoor: null,
+};
+
+function renderReview(props: { extras?: SessionExtras | null; sport?: ParsedSession["sport"] } = {}) {
+  const onSave = vi.fn<(request: SessionCreateRequest) => Promise<{ id: string }>>().mockResolvedValue({ id: "s-1" });
+  const utils = render(
+    <main>
+      <SessionReview
+        draft={{ ...draft, sport: props.sport ?? "tennis" }}
+        text="won 6-4 7-6 (5) vs a 4.5 on clay, hot and humid"
+        parseRunId="run-1"
+        onSave={onSave}
+        onClarify={vi.fn()}
+        onBack={vi.fn()}
+        extras={props.extras ?? null}
+      />
+    </main>,
+  );
+  return { onSave, ...utils };
+}
+
+describe("SessionReview: matches and conditions (Phase 4)", () => {
+  beforeEach(() => {
+    resetNavigation();
+    resetFixtureState();
+  });
+
+  it("shows the parser's proposed match and weather, and sends what the athlete confirmed as extras", async () => {
+    const user = userEvent.setup();
+    const { onSave, container } = renderReview({ extras });
+
+    const matches = screen.getByRole("region", { name: MATCHES_HEADING });
+    expect(within(matches).getByTestId("match-summary")).toHaveTextContent("Won · 6-4 7-6(5) · vs 4.5 · Clay");
+    // The conditions the parser heard are shown open, as chosen chips.
+    const conditions = screen.getByTestId("review-conditions");
+    expect(conditions).toHaveAttribute("open");
+    // The heading stays a heading: it sits outside <summary>, which would hide its semantics.
+    const conditionsHeading = screen.getByRole("heading", { level: 2, name: "Conditions" });
+    expect(conditionsHeading.closest("summary")).toBeNull();
+    expect(screen.getByRole("region", { name: "Conditions" })).toContainElement(conditions);
+    expect(within(conditions).getByRole("radio", { name: "Hot" })).toHaveAttribute("aria-checked", "true");
+    expect(within(conditions).getByRole("radio", { name: "High humidity" })).toHaveAttribute("aria-checked", "true");
+
+    // The athlete corrects the rating and says it was outdoors.
+    await user.click(within(matches).getByRole("button", { name: "Edit match 1" }));
+    await user.click(within(within(matches).getByRole("radiogroup", { name: /How you rated your play/ })).getByRole("radio", { name: "8" }));
+    await user.click(within(matches).getByRole("button", { name: "Done" }));
+    await user.click(within(conditions).getByRole("radio", { name: "Outdoor" }));
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0]?.[0].extras).toEqual({
+      matches: [{ score: "6-4 7-6(5)", result: "won", opponent_level: "4.5", surface: null, self_rating: 8, tournament_id: null }],
+      temperature_band: "hot",
+      humidity_band: "high",
+      indoor: false,
+    });
+  });
+
+  it("adds a match: the score hint is shown, a malformed score blocks saving, a fixed one is sent", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderReview();
+    expect(screen.getByTestId("review-conditions")).not.toHaveAttribute("open");
+
+    await user.click(screen.getByRole("button", { name: "Add a match" }));
+    expect(screen.getByText(SCORE_HINT)).toBeInTheDocument();
+    const score = screen.getByLabelText("Score");
+    await user.type(score, "six four");
+    await user.click(screen.getByRole("radio", { name: "Lost" }));
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText(REVIEW_FIX_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByLabelText("Score")).toHaveAccessibleDescription(`${SCORE_HINT} ${SCORE_ERROR}`);
+
+    await user.clear(screen.getByLabelText("Score"));
+    await user.type(screen.getByLabelText("Score"), "4-6 6-7(3)");
+    await user.selectOptions(screen.getByLabelText(/Match surface/), "hard");
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    expect(onSave.mock.calls[0]?.[0].extras).toEqual({
+      matches: [{ score: "4-6 6-7(3)", result: "lost", opponent_level: null, surface: "hard", self_rating: null, tournament_id: null }],
+      temperature_band: null,
+      humidity_band: null,
+      indoor: null,
+    });
+  });
+
+  it("sends no extras when there is no match and nothing about the conditions", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderReview();
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("extras");
+  });
+
+  it("removes a proposed match, and offers no Matches card for a non-tennis session without matches", async () => {
+    const user = userEvent.setup();
+    const { onSave, unmount } = renderReview({ extras: { ...extras, temperature_band: null, humidity_band: null } });
+    await user.click(screen.getByRole("button", { name: "Remove match 1" }));
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("extras");
+    unmount();
+
+    renderReview({ sport: "strength" });
+    expect(screen.queryByRole("region", { name: MATCHES_HEADING })).not.toBeInTheDocument();
+  });
+});

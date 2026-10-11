@@ -226,9 +226,10 @@ def test_list_sessions_orders_and_paginates(auth_client: TestClient) -> None:
     summary = body["items"][0]
     assert set(summary) == {
         "id", "session_date", "sport", "duration_min", "session_rpe", "surface",
-        "activity_count", "overall_confidence", "source", "created_at",
+        "activity_count", "match_count", "overall_confidence", "source", "created_at",
     }  # fmt: skip
     assert summary["activity_count"] == 1
+    assert summary["match_count"] == 0
     assert "original_text" not in summary and "activities" not in summary
 
     page = auth_client.get(SESSIONS, params={"limit": 2, "offset": 0}).json()

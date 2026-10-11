@@ -36,6 +36,17 @@ import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
 import { NARRATIVE_HEADING } from "./NarrativeCard";
 import { BACK_TO_REGIONS_LABEL } from "./RegionDetail";
 import { TrendsScreen } from "./TrendsScreen";
+import { HistoryScreen } from "@/components/history/HistoryScreen";
+import { TournamentDetailScreen } from "@/components/tennis/TournamentDetailScreen";
+import { MatchesCard } from "@/components/tennis/MatchesCard";
+import { AthleteProvider } from "@/components/layout/AthleteProvider";
+import { ExplainPanel } from "./ExplainPanel";
+import { explainSession } from "@/lib/load/explain";
+import { CLAY_SIDE_TO_SIDE_FACTORS, SESSION_LOAD_EXPLANATION_FIXTURE } from "@/test/loadFixtures";
+import { FIXTURE_DROPPED_WEEK_START, FIXTURE_SURFACE_WEEK_START, setFixtureHandedness } from "@/test/fixtureEndpoints";
+import { SessionLoadCard } from "@/components/session/SessionLoadCard";
+import { SURFACE_ADJUSTED_NOTE } from "@/lib/tennis/copy";
+import { TOURNAMENT_IDS } from "@/test/tennisFixtures";
 
 
 function walk(dir: string): string[] {
@@ -58,12 +69,21 @@ const NEW_SOURCE_DIRS = [
   join(__dirname, "..", "soreness"),
   join(__dirname, "..", "you"),
   join(__dirname, "..", "..", "lib", "phase3"),
+  // Phase 4
+  join(__dirname, "..", "tennis"),
+  join(__dirname, "..", "..", "lib", "tennis"),
+  join(__dirname, "..", "history"),
 ];
 
 /** Single files outside those directories (the route that renders the profile). */
-const NEW_SOURCE_FILES = [join(__dirname, "..", "..", "app", "(app)", "you", "page.tsx")];
+const NEW_SOURCE_FILES = [
+  join(__dirname, "..", "..", "app", "(app)", "you", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "history", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "tournaments", "[id]", "page.tsx"),
+  join(__dirname, "..", "..", "lib", "labels.ts"),
+];
 
-describe("Phase 2 and 3 copy", () => {
+describe("Phase 2, 3 and 4 copy", () => {
   beforeEach(() => {
     resetNavigation();
     resetFixtureState();
@@ -216,5 +236,114 @@ describe("Phase 2 and 3 copy", () => {
     await user.click(screen.getByRole("button", { name: "Edit session" }));
     expect(screen.getByLabelText(/^Session RPE \(0-10\)/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+  });
+
+  it("renders History's tournaments, a tournament with its brief and edit form, and the matches card without banned wording", async () => {
+    const user = userEvent.setup();
+    setPathname("/history");
+    const { unmount } = render(<HistoryScreen />);
+    await user.click(screen.getByRole("tab", { name: "Tournaments" }));
+    await screen.findByRole("list", { name: "Tournaments" });
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    unmount();
+
+    for (const id of [TOURNAMENT_IDS.october, TOURNAMENT_IDS.september]) {
+      setPathname(`/tournaments/${id}`);
+      const view = render(<TournamentDetailScreen id={id} />);
+      await screen.findByTestId("tournament-brief");
+      expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+      await user.click(screen.getByRole("button", { name: "Edit tournament" }));
+      await user.click(screen.getByRole("button", { name: "Delete tournament" }));
+      expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+      view.unmount();
+    }
+
+    render(<MatchesCard sessionId="s-1" matches={[]} sessionSurface="clay" onChanged={() => undefined} />);
+    await user.click(screen.getByRole("button", { name: "Add a match" }));
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+  });
+
+  it("renders the serves card, the dominant-side split, its prompt, a dropped region and the surface factor without banned wording", async () => {
+    const user = userEvent.setup();
+    setPathname("/trends");
+    setSearch("start=2026-10-05");
+    const trends = render(<TrendsScreen />);
+    await screen.findByTestId("serves-card");
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    trends.unmount();
+
+    for (const handedness of ["right", null] as const) {
+      setFixtureHandedness(handedness);
+      setPathname("/body");
+      setSearch("start=2026-10-05&region=shoulder");
+      const body = render(
+        <AthleteProvider>
+          <BodyScreen />
+        </AthleteProvider>,
+      );
+      await screen.findByTestId("side-split");
+      expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+      body.unmount();
+    }
+
+    setPathname("/body");
+    setSearch(`start=${FIXTURE_DROPPED_WEEK_START}`);
+    const dropped = render(<BodyScreen />);
+    await screen.findByRole("heading", { name: "Estimated exposure by region" });
+    await user.click(screen.getByRole("tab", { name: "Detailed" }));
+    expect(document.body.textContent).toContain("down from last week");
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    dropped.unmount();
+
+    const clay = {
+      ...SESSION_LOAD_EXPLANATION_FIXTURE,
+      activities: SESSION_LOAD_EXPLANATION_FIXTURE.activities.map((activity, index) =>
+        index === 0 ? { ...activity, factors: CLAY_SIDE_TO_SIDE_FACTORS } : activity,
+      ),
+    };
+    const explain = render(<ExplainPanel open content={explainSession(clay)} onClose={() => undefined} />);
+    expect(screen.getByText("Clay: impact x0.9, deceleration x1.1, expert estimate, not yet reviewed")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    explain.unmount();
+
+    // Engine 0.3.1: the surface-adjusted note on the Body rows and detail, and on Trends.
+    setPathname("/body");
+    setSearch(`start=${FIXTURE_SURFACE_WEEK_START}`);
+    const surfaceBody = render(<BodyScreen />);
+    await screen.findByRole("heading", { name: "Estimated exposure by region" });
+    await user.click(screen.getByRole("tab", { name: "Detailed" }));
+    expect(screen.getAllByText(SURFACE_ADJUSTED_NOTE).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    await user.click(screen.getByRole("button", { name: /^Quadriceps:/ }));
+    await screen.findByRole("heading", { level: 1, name: "Quadriceps" });
+    expect(screen.getByText(SURFACE_ADJUSTED_NOTE)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    surfaceBody.unmount();
+    setPathname("/trends");
+    setSearch(`start=${FIXTURE_SURFACE_WEEK_START}`);
+    const surfaceTrends = render(<TrendsScreen />);
+    await screen.findByText(SURFACE_ADJUSTED_NOTE);
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    surfaceTrends.unmount();
+
+    // The session load card with its split, and with the prompt to set the dominant hand.
+    for (const [handedness, testId] of [["right", "side-split-text"], [null, "session-side-split"]] as const) {
+      setFixtureHandedness(handedness);
+      const card = render(
+        <AthleteProvider>
+          <SessionLoadCard
+            state={{
+              data: handedness === null ? { ...SESSION_LOAD_EXPLANATION_FIXTURE, side_split: {} } : SESSION_LOAD_EXPLANATION_FIXTURE,
+              loading: false,
+              error: null,
+              reload: () => undefined,
+            }}
+          />
+        </AthleteProvider>,
+      );
+      expect((await screen.findAllByTestId(testId)).length).toBeGreaterThan(0);
+      expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+      card.unmount();
+    }
   });
 });

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { SessionListItem } from "@/components/session/SessionListItem";
-import { Button, EmptyState, ErrorMessage, Spinner } from "@/components/ui";
+import { TournamentsSection } from "@/components/tennis/TournamentsSection";
+import { Button, EmptyState, ErrorMessage, SegmentedControl, Spinner, type SegmentOption } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { DEFAULT_PAGE_SIZE, listSessions } from "@/lib/api/endpoints";
 import type { SessionSummary } from "@/lib/api/types";
@@ -14,8 +16,52 @@ type State =
   | { status: "error"; message: string }
   | { status: "ready"; items: SessionSummary[]; total: number; moreError: string | null };
 
-/** Reverse-chronological list of saved sessions, 20 at a time. */
+export type HistoryTab = "sessions" | "tournaments";
+
+export const HISTORY_TABS: ReadonlyArray<SegmentOption<HistoryTab>> = [
+  { value: "sessions", label: "Sessions" },
+  { value: "tournaments", label: "Tournaments" },
+];
+
+const HISTORY_PANEL_ID = "history-panel";
+
+/** `?tab=tournaments` opens the Tournaments tab (the tournament screen links back to it). */
+export function historyTabFromSearch(search: string): HistoryTab {
+  return new URLSearchParams(search).get("tab") === "tournaments" ? "tournaments" : "sessions";
+}
+
+/**
+ * History: the saved sessions, reverse-chronological, 20 at a time, and (Phase 4) a
+ * Tournaments tab with the athlete's tournaments and "Add a tournament".
+ */
 export function HistoryScreen() {
+  const router = useRouter();
+  const [tab, setTab] = useState<HistoryTab>("sessions");
+
+  // Read on the client only, so the server render and the first client render agree.
+  useEffect(() => {
+    const fromUrl = historyTabFromSearch(window.location.search);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (fromUrl !== "sessions") setTab(fromUrl);
+  }, []);
+
+  return (
+    <>
+      <h1 className="mb-4 text-2xl font-bold tracking-tight">History</h1>
+      <SegmentedControl options={HISTORY_TABS} value={tab} onChange={setTab} label="History" panelId={HISTORY_PANEL_ID} className="mb-4" />
+      <div id={HISTORY_PANEL_ID} role="tabpanel" aria-label={tab === "sessions" ? "Sessions" : "Tournaments"}>
+        {tab === "sessions" ? (
+          <SessionsList />
+        ) : (
+          <TournamentsSection onCreated={(id) => router.push(`/tournaments/${encodeURIComponent(id)}`)} />
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Reverse-chronological list of saved sessions, 20 at a time. */
+function SessionsList() {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const [state, setState] = useState<State>({ status: "loading" });
   const [fetchingMore, setFetchingMore] = useState(false);
@@ -66,8 +112,6 @@ export function HistoryScreen() {
 
   return (
     <>
-      <h1 className="mb-4 text-2xl font-bold tracking-tight">History</h1>
-
       {state.status === "loading" ? (
         <div className="flex justify-center py-10">
           <Spinner label="Fetching sessions" />

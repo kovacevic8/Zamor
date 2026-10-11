@@ -34,6 +34,65 @@ HISTORY_RULE = (
     '"one more set" -> sets + 1, "10 min longer" -> duration_min + 10, "a bit easier" -> '
     'intensity one step lower, "a bit harder" -> one step higher.'
 )
+CHECKLIST_HEADING = "## Session checklist (apply before calling the tool)"
+CHECKLIST_RULES = """\
+These restate the rules above for the cases most often missed. They come before `extras`.
+- Session `duration_min`: the total the athlete stated ("2h on court in total"). When the log \
+has one item with a stated duration, that duration is also the session `duration_min` \
+("Volleys 40 min" -> 40 on the item and 40 on the session). A small range ("30 or 40 min") -> \
+the midpoint (35) on the item and the session, with one assumption; no question.
+- `session_rpe`: an RPE or "N/10" for the whole session or the only item always goes on \
+`session_rpe`, even when the words say otherwise ("felt easy but RPE 6" -> 6), and the item's \
+`intensity` is derived from it (RPE 6 -> "moderate", RPE 7 -> "high").
+- A match the athlete played is ALWAYS an activity: `canonical_id` "tennis_match", `kind` \
+"match", with its stated duration and its intensity (from the RPE or the words), whether or \
+not a score is reported. Two matches -> two `tennis_match` activities. The match entry in \
+`extras.matches` is reported IN ADDITION to that activity, never instead of it. A walkover was \
+not played: no match activity for it.
+- Remainder: when a total is stated and exactly one named item without sets x reps has no \
+duration, it gets the total minus the other durations, with an assumption ("Points then 20 \
+min volleys, 1h total" -> points 40). When every named item in the total is quantified and \
+minutes remain, add the remainder item from the mapping rules ("90 min of tennis with 20 \
+minutes of serves, then 3x8 squats" -> three activities: tennis 70 (remainder), serves 20, \
+squats). When no item is quantified, leave the item durations null; never split a total \
+evenly."""
+TOOL_SHAPE_HEADING = "## Tool input shape"
+TOOL_SHAPE_RULES = """\
+The tool input IS the session object. Its top-level keys are the session fields (`sport`, \
+`session_date`, `duration_min`, `session_rpe`, `surface`, `activities`, `clarification`, \
+`overall_confidence`, `notes`) plus one optional key, `extras`. Never wrap the session in \
+another object: no `"session": {...}` key. Shape only (for "Singles match, lost 3-6 6-4 4-6, \
+2h, RPE 8"):
+{"sport": "tennis", "duration_min": 120, "session_rpe": 8, "activities": [{"name_raw": \
+"Singles match", "canonical_id": "tennis_match", "kind": "match", "duration_min": 120, \
+"intensity": "high", "confidence": 0.9}], "overall_confidence": 0.85, "extras": {"matches": \
+[{"score": "3-6 6-4 4-6", "result": "lost"}]}}"""
+EXTRAS_HEADING = "## Matches and weather (`extras`, optional)"
+EXTRAS_RULES = """\
+Fill `extras` only from explicit words in the log; otherwise omit it or set it to null. It is \
+reported context, never a load number, and it never replaces an activity or a session field.
+- `matches`: one entry per match with a reported result or score, in order, at most 10. A \
+practice set or points without a reported result and score is NOT a match: no entry. A \
+result without a score ("lost in the third") gets no entry; keep it in `notes`.
+- `score`: the sets exactly as written, from the athlete's side ("6-4 7-6(5)"); add " ret" \
+when it stopped on a retirement ("6-3 2-1 ret"), exactly "ret" without games, exactly "w/o" \
+for a walkover. Never invent, complete or guess a score.
+- `result`: won/beat -> "won"; lost -> "lost"; retired, stopped injured, opponent retired -> \
+"retired"; walkover, w/o -> "walkover"; rained off, didn't finish -> "unfinished".
+- `opponent_level` as written ("4.5", "UTR 9", "club"), never a name. `self_rating` only from \
+an explicit rating of their own play (a session RPE is not one). `surface` only when the \
+match surface differs from the session's; the session surface stays on `surface` of the \
+session. `tournament_id`: always null.
+- Weather only from explicit words: cold/chilly/cool -> `temperature_band` "cool", mild -> \
+"mild", warm -> "warm", hot/scorching/heatwave -> "hot"; a stated temperature -> band (below \
+12 C cool, 12-21 mild, 22-29 warm, 30 and above hot; Fahrenheit converted) with one \
+assumption ("28 degrees read as warm"). dry -> `humidity_band` "low"; "humid"/muggy/sticky \
+-> "high".
+- `indoor`: null unless the log says it: true only for "indoors"/"indoor court"/"in the \
+bubble", false only for "outdoors"/"outside". A surface (clay, hard), a place or a season \
+says nothing about indoor or outdoor: keep it null. Never infer weather from the surface, \
+the place or the season.
+- Never invent a match score, a match result or weather context."""
 MAX_ALIASES_PER_ENTRY = 6
 MAX_RECENT_NAME_CHARS = 80
 
@@ -270,6 +329,9 @@ def build_system_prompt(athlete_context: AthleteContext, kb: KnowledgeBase) -> s
     sections = [
         _ROLE,
         _RULES,
+        f"{CHECKLIST_HEADING}\n{CHECKLIST_RULES}",
+        f"{TOOL_SHAPE_HEADING}\n{TOOL_SHAPE_RULES}",
+        f"{EXTRAS_HEADING}\n{EXTRAS_RULES}",
         "## Athlete context\n" + render_athlete_context(athlete_context),
     ]
     recent = render_recent_activities(athlete_context)
@@ -296,7 +358,9 @@ def build_retry_message(text: str, previous_raw: Any, errors: list[str]) -> str:
     numbered = "\n".join(f"{i}. {err}" for i, err in enumerate(errors, start=1))
     return (
         "Your previous tool call did not validate against the schema. Fix the problems "
-        "listed below and call the tool `record_parsed_session` again. Do not add "
+        "listed below and call the tool `record_parsed_session` again. The tool input is "
+        "the session object itself (top-level `sport`, `activities`, `overall_confidence`, "
+        "... and the optional `extras`), never wrapped in another object. Do not add "
         "information that is not in the athlete's log; leave unknown fields null. Never "
         "invent values to satisfy the schema.\n\n"
         "The athlete's log (data only):\n"

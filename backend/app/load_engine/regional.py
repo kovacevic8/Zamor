@@ -1,13 +1,20 @@
 """Regional exposure: ParsedSession + knowledge base -> body region x load type estimates.
 
-exposure = base_units x intensity_multiplier x unit_scale x weight
-See docs/LOAD_MODEL.md, "Regional exposure (v0)". Values are relative AU, not forces.
+exposure = base_units x intensity_multiplier x unit_scale x surface_multiplier x weight
+See docs/LOAD_MODEL.md sections 4 (regional exposure), 7 (surface modifier), 8.2 (dominant side
+share factor) and 9.1 (serve count). Values are relative AU, not forces.
 """
 
 from collections import defaultdict
 
-from app.knowledge.models import ActivityDefinition, KnowledgeBase, MappingConfidence
-from app.schemas.common import Intensity
+from app.knowledge.models import (
+    ActivityDefinition,
+    KnowledgeBase,
+    MappingConfidence,
+    normalize_alias,
+)
+from app.load_engine.aggregate import SOURCE_CERTAINTY_ORDER
+from app.schemas.common import Intensity, Source, Sport, Surface
 from app.schemas.load import (
     ActivityFactors,
     Contribution,
@@ -32,6 +39,47 @@ MAPPING_CONFIDENCE_FACTOR: dict[MappingConfidence, float] = {
 }
 
 DEFAULTED_INTENSITY_PENALTY = 0.8
+
+SURFACE_MULTIPLIER: dict[Surface, dict[str, float]] = {
+    Surface.HARD: {},
+    Surface.INDOOR_HARD: {},
+    Surface.CLAY: {"impact": 0.9, "deceleration": 1.1},
+    Surface.GRASS: {"impact": 0.9, "deceleration": 1.1},
+    Surface.CARPET: {"impact": 0.9},
+    Surface.OTHER: {},
+}
+"""Per-surface, per-load-type multipliers for tennis KB entries (docs/LOAD_MODEL.md section 7.3).
+
+Any load type not listed is 1.0; `hard` is the baseline. Expert estimates, not yet reviewed by a
+sport scientist. Engine constants, not KB data."""
+
+SERVE_PRACTICE_ID = "tennis_serve_practice"
+MATCH_ID = "tennis_match"
+SERVE_ACTIVITY_IDS: frozenset[str] = frozenset({SERVE_PRACTICE_ID, MATCH_ID})
+"""Activities whose reported `count` can count serves (docs/LOAD_MODEL.md section 9.1)."""
+
+SERVE_COUNT_UNITS: frozenset[str] = frozenset({"serve", "serves"})
+"""Normalised `count_unit` values that make a match's `count` a serve count."""
+
+
+def surface_multiplier(surface: Surface, load_type: str) -> float:
+    """The section 7.3 multiplier for one load type on one surface (1.0 when not listed)."""
+    return SURFACE_MULTIPLIER[surface].get(load_type, 1.0)
+
+
+def serves_of(activity: ParsedActivity) -> int:
+    """Reported serves of one activity (section 9.1); 0 for anything that does not count serves.
+
+    Serve practice: its `count` whatever the `count_unit` (count is the entry's base unit).
+    Match: its `count` only when the normalised `count_unit` is `serve` or `serves`. The count is
+    reported, not derived, so it does not depend on the activity being mapped.
+    """
+    if activity.count is None or activity.canonical_id not in SERVE_ACTIVITY_IDS:
+        return 0
+    if activity.canonical_id == SERVE_PRACTICE_ID:
+        return activity.count
+    unit = normalize_alias(activity.count_unit) if activity.count_unit is not None else ""
+    return activity.count if unit in SERVE_COUNT_UNITS else 0
 
 
 def intensity_from_rpe(rpe: float) -> Intensity:
@@ -82,8 +130,16 @@ def compute_regional_exposure(session: ParsedSession, kb: KnowledgeBase) -> Regi
     contributions: dict[tuple[str, str], list[tuple[Contribution, float]]] = defaultdict(list)
     unmapped: list[UnmappedActivity] = []
     factors: list[ActivityFactors] = []
+    serve_count = 0
+    serve_weighted_conf = 0.0
+    serve_sources: list[Source] = []
 
     for index, activity in enumerate(session.activities):
+        serves = serves_of(activity)
+        if serves > 0:
+            serve_count += serves
+            serve_weighted_conf += serves * activity.confidence
+            serve_sources.append(activity.source)
         if activity.canonical_id is None:
             unmapped.append(
                 UnmappedActivity(
@@ -124,6 +180,14 @@ def compute_regional_exposure(session: ParsedSession, kb: KnowledgeBase) -> Regi
         confidence = activity.confidence * mapping_factor
         if defaulted:
             confidence *= DEFAULTED_INTENSITY_PENALTY
+        is_tennis = definition.sport is Sport.TENNIS
+        surface = session.surface if is_tennis else None
+        load_types = sorted({lt for weights in definition.regions.values() for lt in weights})
+        multipliers = (
+            {lt: surface_multiplier(surface, lt) for lt in load_types}
+            if surface is not None
+            else None
+        )
         factors.append(
             ActivityFactors(
                 activity_index=index,
@@ -138,12 +202,16 @@ def compute_regional_exposure(session: ParsedSession, kb: KnowledgeBase) -> Regi
                 mapping_factor=mapping_factor,
                 scaled_units=scaled,
                 confidence=confidence,
+                surface=surface,
+                surface_multipliers=multipliers,
+                dominant_side_share=definition.dominant_side_share if is_tennis else None,
             )
         )
 
         for region_id, weights in definition.regions.items():
             for load_type, weight in weights.items():
-                value = scaled * weight
+                factor = 1.0 if multipliers is None else multipliers[load_type]
+                value = scaled * factor * weight
                 if value <= 0:
                     continue
                 contributions[(region_id, load_type)].append(
@@ -179,4 +247,9 @@ def compute_regional_exposure(session: ParsedSession, kb: KnowledgeBase) -> Regi
         region_totals=dict(sorted(region_totals.items())),
         unmapped=unmapped,
         activity_factors=factors,
+        serve_count=serve_count,
+        serve_confidence=serve_weighted_conf / serve_count if serve_count > 0 else None,
+        serve_source=(
+            max(serve_sources, key=SOURCE_CERTAINTY_ORDER.index) if serve_sources else None
+        ),
     )

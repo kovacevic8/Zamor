@@ -444,7 +444,9 @@ def test_explain_activities_slices_sum_back_to_the_session_exposures(kb: Knowled
 
 
 def test_formula_text_matches_load_model_doc() -> None:
+    # engine 0.3.0 adds the surface term (LOAD_MODEL.md section 7.4)
     assert FORMULA_TEXT == (
-        "exposure = base_units x intensity_multiplier x unit_scale x weight; "
+        "exposure = base_units x intensity_multiplier x unit_scale x surface_multiplier x weight "
+        "(surface_multiplier: tennis activities only, 1.0 otherwise); "
         "session load = duration_min x session_rpe"
     )

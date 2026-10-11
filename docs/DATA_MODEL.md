@@ -9,7 +9,7 @@ and are filtered by it in every query. Values that can be estimated carry `sourc
 |---|---|
 | `users` | email (unique, lowercased), password_hash (argon2id), is_active, token_version (int, default 0; incremented on password change and `logout-all`; embedded in every JWT as `tv` and checked on every request) |
 | `athletes` | user_id (1:1), display_name, date_of_birth, is_minor, primary_sport (`Sport`), handedness? (`Handedness`: `left|right`), timezone (IANA name), units (`Units`: `metric|imperial`) |
-| `sessions` | athlete_id, session_date, sport, duration_min?, session_rpe?, surface?, notes?, original_text, parse_run_id?, overall_confidence, source |
+| `sessions` | athlete_id, session_date, sport, duration_min?, session_rpe?, surface?, notes?, original_text, parse_run_id?, overall_confidence, source; Phase 4: temperature_band?, humidity_band?, indoor? (below) |
 | `activities` | session_id, position (order), name_raw, canonical_id?, kind, duration_min?, sets?, reps?, load_kg?, count?, count_unit?, intensity?, rpe?, side?, confidence, source, assumptions (JSON array) |
 | `parse_runs` | athlete_id, input_text?, model, prompt_version, kb_version, raw_output? (JSON), status (`success|failure`), errors? (JSON), latency_ms, attempts, scrubbed_at? |
 | `corrections` | athlete_id, session_id, activity_id?, field, before (JSON), after (JSON) |
@@ -21,7 +21,8 @@ activity query joins through its session and filters by the owner.
 `corrections` is append-only, one row per corrected field. `session_id` is always set.
 `activity_id` is set for an activity-level correction (`PATCH /sessions/{id}/activities/{position}`;
 `field` is a `ParsedActivity` column) and null for a session-level one (`PATCH /sessions/{id}`;
-`field` is `session_rpe`, `duration_min`, `surface` or `notes`). `before`/`after` are the JSON
+`field` is `session_rpe`, `duration_min`, `surface`, `notes` or, from Phase 4,
+`temperature_band`, `humidity_band`, `indoor`). `before`/`after` are the JSON
 values (enums as their string; JSON `null` when unset). Phase 1 rows were activity-level only;
 migration 0002 added `session_id` and backfilled it from the activity.
 
@@ -58,8 +59,8 @@ are documented in `docs/API.md`.
   `0002_session_level_corrections.py` (both reversible; 0002 backfills `corrections.session_id`
   from the activity and, on downgrade, deletes the session-level rows 0001 cannot hold),
   `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below),
-  `0005_waitlist_signups.py` (pre-launch waitlist, below) and `0006_phase3_tables.py` (Phase 3,
-  below); the ORM
+  `0005_waitlist_signups.py` (pre-launch waitlist, below), `0006_phase3_tables.py` (Phase 3,
+  below) and `0007_phase4_tables.py` (Phase 4, below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -184,15 +185,56 @@ model unnoticed. `DEFAULT_SHARED_CATEGORIES` is empty: **nothing is shared by de
 default-visible set and never implied by another category's grant; Phase 5's `grants` must name
 each of them explicitly (`is_shared(category, grants)` is the one question every future read
 path asks). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
-`vocabulary_entries` -> `training`; `load_estimates` -> `load`; `wellness_checkins`,
-`weekly_reports` -> `wellness`; `soreness_entries` -> `soreness`. A derived artefact takes the
+`vocabulary_entries`, `equipment`, `equipment_events` -> `training`; `load_estimates` -> `load`;
+`wellness_checkins`, `weekly_reports` -> `wellness`; `soreness_entries` -> `soreness`;
+`matches`, `tournaments` -> `matches` (Phase 4 decision 6; session weather context lives on
+`sessions`, so it is `training`). A derived artefact takes the
 most restrictive category among its inputs: the weekly narrative is built from load and wellness
 facts, so `weekly_reports` is `wellness` (Phase 5 may later split out a load-only narrative).
 
-## Phase 4+
+## Phase 4
+| Table | Key fields |
+|---|---|
+| `sessions` (new columns) | temperature_band? (String 16: `cool|mild|warm|hot`), humidity_band? (String 16: `low|moderate|high`), indoor? (Boolean) |
+| `tournaments` | athlete_id, name (String 120), start_date, end_date (Date; `end_date >= start_date`, at most 31 days, validated by the DTO), surface? (String 32, `Surface`), location? (String 120); index athlete_id |
+| `matches` | athlete_id, session_id (FK sessions CASCADE), tournament_id? (FK tournaments SET NULL), position (Integer; order within the session; **unique (session_id, position)**), opponent_level? (String 40), score (String 60, stored normalised), result (String 16: `won|lost|retired|walkover|unfinished`), surface? (String 32; null = the session's), self_rating? (SmallInteger 1-10); indexes athlete_id, session_id, tournament_id |
+| `equipment` | athlete_id, kind (String 16: `racket|strings|shoes`), name (String 80), details? (JSON/JSONB: `EquipmentDetails`: model, string_type, tension + tension_unit `kg|lb`, size), active (Boolean); index athlete_id |
+| `equipment_events` | athlete_id, equipment_id (FK equipment CASCADE), kind (String 16: `restrung|replaced|started_using|retired`), date, note? (String 300, private); indexes athlete_id, (equipment_id, date) |
+
+Every new table carries `id`, `created_at`, `updated_at` and an `athlete_id` foreign key `ON
+DELETE CASCADE`. ORM models `Tournament`, `Match`, `Equipment`, `EquipmentEvent` (and the three
+`TrainingSession` columns) in `backend/app/db/models.py`; DTOs in `backend/app/schemas/tennis.py`;
+API in docs/API.md "Session extras and weather context", "Matches", "Tournaments and brief",
+"Equipment". Migration `0007_phase4_tables.py` adds the three nullable session columns (no
+backfill) and creates the four tables; its downgrade drops them, and with them every match,
+tournament, equipment item and event and each session's weather context (the athlete's own
+record: take a copy first).
+
+Notes:
+- No `source` / `confidence` columns: matches, tournaments, equipment and weather are the
+  athlete's own report (a parser proposal in `ParseResponse.extras` is confirmed by the athlete
+  before it is saved). The only derived numbers, the tournament brief's totals and the equipment
+  usage minutes, are computed on read and never stored; the brief's load totals come from the
+  stored `load_estimates` and carry their confidence and source.
+- Weather context is never a load modifier (Phase 4 decision 3); `load_estimates` do not depend on
+  it.
+- A match's `score` is normalised on write (`app.schemas.tennis.normalize_score`); its
+  `opponent_level`, a tournament's `name`/`location`, an item's `name`/`details` and an event's
+  `note` are the athlete's words: never logged.
+- Equipment is not linked to sessions: `usage_minutes_since_last_event` counts every tennis
+  session dated after the item's latest reset event (docs/API.md "Equipment").
+
+### Deletion (Phase 4 tables)
+- `DELETE /sessions/{id}` also deletes the session's matches (`ON DELETE CASCADE`, and the ORM
+  relationship `TrainingSession.matches` cascades the same way).
+- `DELETE /matches/{id}`, `DELETE /tournaments/{id}`, `DELETE /equipment/{id}` and
+  `DELETE /equipment/events/{id}` hard-delete one row. Deleting a tournament unlinks its matches
+  (`tournament_id` -> null, `ON DELETE SET NULL`); deleting an item deletes its events.
+- Every Phase 4 row is deleted with the athlete (`ON DELETE CASCADE`; test-guarded on Postgres)
+  and must be covered by Phase 6 export and deletion. No retention window.
+
+## Phase 5+
 | Table | Purpose |
 |---|---|
-| `matches` | session_id, opponent_level?, score, result, surface, self_rating? |
-| `equipment` / `equipment_events` | racket/strings/shoes and restring or replacement dates |
 | `grants` | owner athlete_id, grantee user_id, role, data_categories[] (values of `DataCategory`), granted_by (athlete or guardian), expires_at? |
 | `guardianships` | guardian user_id, minor athlete_id, verified_at |

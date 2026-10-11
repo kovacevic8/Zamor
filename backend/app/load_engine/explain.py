@@ -10,10 +10,11 @@ from app.schemas.load import ActivityExplanation, RegionalLoadResult, RegionExpo
 from app.schemas.parsed_session import ParsedSession
 
 FORMULA_TEXT = (
-    "exposure = base_units x intensity_multiplier x unit_scale x weight; "
+    "exposure = base_units x intensity_multiplier x unit_scale x surface_multiplier x weight "
+    "(surface_multiplier: tennis activities only, 1.0 otherwise); "
     "session load = duration_min x session_rpe"
 )
-"""Fixed formula text shown in the explanation panel (docs/LOAD_MODEL.md sections 1 and 4)."""
+"""Fixed formula text shown in the explanation panel (docs/LOAD_MODEL.md sections 1, 4, 7.4)."""
 
 
 def explain_activities(

@@ -51,6 +51,12 @@ describe("BANNED_WORDING covers the backend checker rules", () => {
     ["condition_name", "a ligament tear"],
     ["alarm", "That is dangerous."],
     ["advice", "You should rest tomorrow."],
+    ["phase4", "A left-right imbalance in the shoulder."],
+    ["phase4", "Shoulder overload this week."],
+    ["phase4", "Signs of overuse."],
+    ["phase4", "Strings wear out after 20 hours."],
+    ["phase4", "Your shoes are worn out."],
+    ["phase4", "The grip is wearing out."],
   ])("%s: %s", (_rule, text) => {
     expect(text).toMatch(BANNED_WORDING);
   });
@@ -64,6 +70,8 @@ describe("BANNED_WORDING covers the backend checker rules", () => {
     "Over three days of training.",
     "Your shoulder carried the most estimated exposure.",
     "event.preventDefault()",
+    "From a wearable",
+    "Restrung 12 hours of tennis ago",
   ])("does not flag: %s", (text) => {
     expect(text).not.toMatch(BANNED_WORDING);
   });

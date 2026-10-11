@@ -30,6 +30,8 @@ scaled      = base_units x intensity_multiplier x unit_scale
 exposure    = scaled x weight[region][load_type]
 confidence  = activity.confidence x mapping_factor x (0.8 if intensity defaulted)
 ```
+From engine 0.3.0, a tennis entry in a session with a `surface` also multiplies by the per-load-type
+surface multiplier of section 7 (`exposure = scaled x surface_multiplier x weight`).
 Intensity source priority: activity intensity > activity RPE > session RPE > default moderate.
 RPE bands: <=2 very_low, <=4 low, <=6 moderate, <=8 high, >8 very_high.
 Multipliers: very_low 0.5, low 0.75, moderate 1.0, high 1.3, very_high 1.6.
@@ -44,7 +46,9 @@ entries; (2) compare against next-day regional soreness reports (Phase 3) and we
 `engine_version` or the KB version.
 
 ## 5. Not yet modeled
-`load_kg` relative to strength level, surface effects (Phase 4), heat, asymmetry (Phase 4).
+`load_kg` relative to strength level, heat and weather (Phase 4 records weather as athlete-entered
+context only, never as a load modifier). Surface effects and the dominant/non-dominant split are
+specified in sections 7 and 8 (engine 0.3.0).
 
 ## 6. Weekly aggregation (Phase 2)
 Implemented in `load_engine/aggregate.py` as pure functions over the stored per-session
@@ -56,7 +60,7 @@ engine never touches a database or a clock. All outputs are relative descriptors
 produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.2.4"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.3.1"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
 formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
@@ -73,15 +77,35 @@ shape bumps `ENGINE_VERSION` and updates this document. A stored estimate is **s
 `kb_version` or `engine_version` differs from the current ones (`is_stale`); stale estimates are
 recomputed, never silently reinterpreted.
 
+**Engine 0.3.0 (Phase 4; implemented in `load_engine/regional.py`, `side.py`, `aggregate.py`).** 0.3.0 is the first **formula**
+change since 0.2.0: the surface modifier of section 7 changes the exposure values of tennis
+activities in sessions that carry a `surface`. It also changes the output shape: the
+`ActivityFactors` fields of sections 7.4 and 8.2, the per-session serve count of section 9.1, the
+weekly side split (section 8), the weekly serve totals (section 9) and the zero-total regions of
+section 6.9. Every stored row with `engine_version` 0.2.x becomes stale on deploy. Unlike the
+0.2.1 to 0.2.4 bumps, recomputing a stale row does **not** always give the same numbers: a tennis
+session with a `surface` other than `hard`, `indoor_hard` or `other` recomputes to different
+exposure values (section 7.2). Sessions without a surface, with surface `hard`, `indoor_hard` or
+`other`, and non-tennis activities recompute to the same exposure numbers (only the new fields
+appear). Session-RPE load (section 1) never changes. The KB 0.2.0 release (curator review and
+`dominant_side_share` values) makes rows stale through `kb_version` as well.
+
+**Engine 0.3.1 (Phase 4 review fixes).** An output-shape change only: `RegionSummary.surface_adjusted`
+and `WeeklySummary.surface_adjusted` (sections 6.9 and 7.4) and the pure `window_load` helper of
+section 6.13 (new function, no stored field). No formula, factor or aggregation rule changed, and
+the per-session rows never hold the new fields, so a stale 0.3.0 row recomputes to identical
+numbers.
+
 ### 6.2 Per-activity factors
 `RegionalLoadResult.activity_factors` records, for every mapped activity (in activity order), the
 numbers section 4 used: `base_unit`, `base_units`, `intensity` and whether it was defaulted,
 `intensity_multiplier`, `unit_scale`, `mapping_confidence`, `mapping_factor`,
 `scaled_units = base_units x intensity_multiplier x unit_scale`, and the activity's confidence
-(after the mapping factor and the defaulted-intensity penalty). Unmapped activities have no
-factors; they are listed in `unmapped` with a reason. The explanation text shown to athletes is
-the fixed string `exposure = base_units x intensity_multiplier x unit_scale x weight;
-session load = duration_min x session_rpe` (`load_engine/explain.py`).
+(after the mapping factor and the defaulted-intensity penalty). From engine 0.3.0 the factors also
+carry `surface`, `surface_multipliers` (section 7.4) and `dominant_side_share` (section 8.2),
+null on rows stored by older engines. Unmapped activities have no factors; they are listed in
+`unmapped` with a reason. The explanation text shown to athletes is the fixed string
+(`FORMULA_TEXT`, `load_engine/explain.py`) of section 7.4.
 
 ### 6.3 Per-session confidence and source
 `confidence = sum(value x confidence) / sum(value)` over the session's exposures (value-weighted
@@ -165,10 +189,34 @@ For every region with a positive exposure in the week, summed from the sessions'
     excluded for the same reason as there (a gap in logging must not read as a rise). Because
     "logged" ignores the session-RPE load, a baseline week of RPE-less sessions with exposures
     gives a region baseline even though the week-level `previous` is 0 (null delta).
-  Regions present only in the baseline weeks and not in the current week are not listed
-  (unchanged rule). Like the week-level descriptors these are "vs your 4-week average"
-  comparisons, never a ratio labelled as risk.
-Regions are sorted by total descending, then region id. The weekly `confidence` is the
+  Like the week-level descriptors these are "vs your 4-week average" comparisons, never a
+  ratio labelled as risk.
+- `surface_adjusted` (engine 0.3.1) = true when at least one of the week's contributions to the
+  region came from an activity whose stored surface multiplier (section 7.4,
+  `ActivityFactors.surface_multipliers`, matched to the contribution by `activity_index`) **for
+  that exposure's load type** is not 1.0. Per load type, not "any multiplier of the activity":
+  footwork on clay adjusts the quadriceps (deceleration) and ankle_foot (impact) but not the
+  calves (muscular, tendon), whose numbers are the same as on a hard court. False when the
+  modifier did not apply (no surface, non-tennis entry, a row without factors), on `hard`,
+  `indoor_hard` and `other` (every multiplier 1.0), and for a zero-total region. History never
+  sets it. `WeeklySummary.surface_adjusted` = any region's `surface_adjusted`. It lets the week
+  views show "includes a surface adjustment (expert estimate, not yet reviewed)" next to a region,
+  not only in the explain sheet; it is a disclosure flag, never a risk signal.
+- **Regions that dropped to zero (engine 0.3.0).** A region with a positive total over the
+  previous week (`start-7 .. start-1`) and no exposure in the current week is listed too, with
+  `total = 0.0`, `by_load_type = {}`, `top_contributors = []`, `sessions = 0`, `by_day` = seven
+  entries of `0.0`, `confidence = null`, `side_split = null` (section 8) and `surface_adjusted = false`. Its deltas follow
+  the rules above unchanged: `change_vs_previous_week_pct = -100.0` (the previous week is logged
+  and its region total is positive by construction), and `change_vs_4_week_average_pct = -100.0`
+  as well (the previous week is one of the logged baseline weeks, so the mean is positive). Only
+  the previous week triggers a listing: a region last loaded two to four weeks ago and in neither
+  the current nor the previous week is not listed. Before 0.3.0 such regions were omitted. Zero-total regions do not change
+  any invariant: they add 0 to the weekly confidence weights, and every sum identity above holds
+  with empty lists. Schema note: `RegionSummary.sessions` relaxes from `ge=1` to `ge=0` and
+  `confidence` is already nullable (`schemas/load.py`, changed with the 0.3.0 code).
+  The copy says the region "had no logged load this week", never that it "recovered" or is
+  "rested".
+Regions are sorted by total descending, then region id (so zero-total regions come last, by id). The weekly `confidence` is the
 value-weighted mean of the region confidences over the region totals (null with no regions).
 `unmapped` lists every session's unmapped activities with the session id and date so the UI can
 offer "help us understand this drill"; `stale_estimates` counts the week's stale inputs.
@@ -209,3 +257,232 @@ load still contributes its exposure. The series is summed from the same exposure
 are in `total`. The UI builds the week heatmap from one summary and the 28-day region chart from
 four consecutive weekly summaries. Like every other output it is a relative descriptor of
 exposure in AU, not a risk indicator.
+
+### 6.13 Window load (engine 0.3.1)
+`window_load(inputs, first, last) -> WindowLoad` (`load_engine/aggregate.py`, schema in
+`schemas/load.py`) sums session-RPE load over any inclusive date window `first .. last`, for
+callers such as the pre-tournament brief's 7- and 28-day windows that are not calendar weeks:
+- the sessions dated in the window are selected; sessions outside it are **filtered**, not
+  rejected (unlike `weekly_summary`, section 6.10), because the caller passes everything it
+  loaded and the window selects;
+- `total_session_rpe_load` = `sum(daily_series(window sessions, first, last))` (section 6.4
+  rules: a missing load counts 0 AU);
+- `sessions` = sessions in the window; `sessions_with_load` = those with a session-RPE load;
+- `confidence` = section 6.3's value-weighted mean over **all** the window's exposures
+  (`sum(value x confidence) / sum(value)`), null when nothing in the window was mapped;
+- `source` = the least certain session source (section 6.3 order), null for an empty window;
+- `start`, `end`, `unit: "AU"`, `label: "Estimated"`.
+`ValueError` when `last < first` or a session id appears twice. Inputs are sorted by
+`(session_date, session_id)`, so the result does not depend on input order. A relative descriptor,
+never a risk indicator; it adds no new formula (sections 1, 6.3 and 6.4 applied to a window).
+
+## 7. Surface modifier (Phase 4, engine 0.3.0)
+
+**Status: `expert_estimate`, not yet reviewed by a sport scientist.** The values below are coarse
+placeholders (steps of 0.1) chosen from general reasoning about court construction and movement;
+no specific study is cited and none may be added without a verified reference. They are shown in
+the UI with "expert estimate, not yet reviewed" (PROGRESS.md decision 2026-10-10). Like every
+other factor, they describe relative exposure, not forces, and never injury risk.
+
+### 7.1 Scope
+The modifier applies to an activity when **both** hold:
+- the activity's knowledge-base entry has `sport: tennis` (the KB entry's sport, not the
+  session's: a strength exercise logged inside a tennis session is not modified, a tennis
+  footwork drill is), and
+- the session has a `surface` (`ParsedSession.surface`, the session-level field).
+Otherwise the multiplier is **1.0** for every load type (absent surface, non-tennis entry). The
+surface of a match record (Phase 4 matches) does not override the session surface in 0.3.0.
+
+### 7.2 Formula
+For a mapped activity with section 4's `scaled_units`, for every `(region, load_type, weight)`
+of its KB entry:
+```
+exposure = scaled_units x surface_multiplier[surface][load_type] x weight
+```
+i.e. the multiplier scales `scaled_units` per load type before the region weight is applied.
+`scaled_units` itself (and `ActivityFactors.scaled_units`) stays surface-free so section 4 and
+6.2 keep their meaning. A multiplier is never 0, so an exposure that was positive stays positive.
+
+### 7.3 Multipliers (`SURFACE_MULTIPLIER`, engine constant, not KB data)
+Any load type not listed in a row is 1.0. `hard` is the baseline.
+
+| surface | impact | deceleration | muscular, joint, tendon, rotational, neuromuscular, metabolic, repetition |
+|---|---|---|---|
+| `hard` | 1.0 | 1.0 | 1.0 |
+| `indoor_hard` | 1.0 | 1.0 | 1.0 |
+| `clay` | 0.9 | 1.1 | 1.0 |
+| `grass` | 0.9 | 1.1 | 1.0 |
+| `carpet` | 0.9 | 1.0 | 1.0 |
+| `other` | 1.0 | 1.0 | 1.0 |
+
+Rationale per value:
+- **Only `impact` and `deceleration` are modified.** In the tennis KB entries these two load
+  types occur only on lower-limb regions (knee, calves, ankle_foot for impact; quadriceps,
+  hip_glutes, hip_adductors, knee, ankle_foot for deceleration), so a per-load-type multiplier
+  touches ground interaction and nothing else. `joint`, `tendon` and `muscular` also carry
+  shoulder, elbow and forearm weights in the same entries, so modifying them would change upper-
+  limb exposure for a surface reason; they stay 1.0. `metabolic`, `repetition` and `rotational`
+  differ between surfaces mainly through rally length and stroke rate, which the intensity
+  multiplier (activity intensity or RPE) already carries; scaling them again would double count,
+  and would also wrongly scale per-serve units of count-based entries (`tennis_serve_practice`).
+- `hard` = 1.0: the reference surface the v0 KB weights were written for.
+- `indoor_hard` = 1.0 everywhere: same court construction as `hard`; indoor conditions (no wind,
+  often faster) affect ball speed and rally length, carried by intensity, not ground interaction.
+- `clay` impact 0.9: a loose granular top layer over a compliant base is assumed to soften foot
+  strike compared with acrylic hard courts. `clay` deceleration 1.1: players slide into many
+  shots, braking over a longer distance in wide, low positions, which is assumed to add eccentric
+  braking work for the quadriceps, glutes and adductors per minute of play.
+- `grass` impact 0.9: natural turf is compliant. `grass` deceleration 1.1: lower and more variable
+  traction is assumed to require shorter adjusting steps and more braking effort per change of
+  direction in a lower stance.
+- `carpet` impact 0.9: textile surfaces are usually laid over cushioning. `carpet` deceleration
+  1.0: traction varies widely between products (from slick to very grippy), so no direction is
+  assumed.
+- `other` = 1.0: unknown construction, so no adjustment (same as an absent surface, but recorded
+  in the explain factors as `other`).
+
+### 7.4 Confidence and explain factors
+- **Confidence is unchanged** by the surface: the surface is reported by the athlete, and the
+  multiplier's own uncertainty is disclosed through its `expert_estimate` status. A penalty would
+  make a clay session look less certain than the same session with no surface given.
+- `ActivityFactors` gains `surface` (the session's surface when the modifier applied, else null)
+  and `surface_multipliers` (`load_type -> multiplier` for **every** load type in the activity's
+  KB regions, including 1.0 entries, keys sorted; null when the modifier did not apply). So a
+  tennis activity on `other` shows `surface: "other"` with all multipliers 1.0, and a strength
+  activity in a clay session shows `surface: null`.
+- The fixed explanation text becomes `exposure = base_units x intensity_multiplier x unit_scale x
+  surface_multiplier x weight (surface_multiplier: tennis activities only, 1.0 otherwise);
+  session load = duration_min x session_rpe`.
+- Contributions carry the surface-adjusted values, so every section 6.9 / 6.12 identity
+  (`sum(by_load_type) = sum(contributors) = sum(by_day) = total`) still holds.
+- Weekly visibility (engine 0.3.1): `RegionSummary.surface_adjusted` and
+  `WeeklySummary.surface_adjusted` (section 6.9) mark the regions, and the week, whose estimated
+  exposure includes a multiplier other than 1.0, so the week and region views can disclose the
+  adjustment and its "expert estimate, not yet reviewed" status outside the explain sheet.
+
+### 7.5 Edge cases (tests in 0.3.0)
+No surface; surface on a non-tennis entry; tennis entry with no impact or deceleration weights
+(identical numbers on every surface); `other`; same input + KB + engine = byte-identical output;
+scaling duration scales exposure linearly on every surface.
+
+## 8. Dominant/non-dominant split (Phase 4)
+
+**Status: `expert_estimate`, not yet reviewed by a sport scientist.** The per-activity shares are
+knowledge-base data (`dominant_side_share`, filled by the knowledge-curator for KB 0.2.0); this
+section only defines how the engine uses them. The split is a relative descriptor of where the
+estimated exposure falls; it is **never** labelled as risk, imbalance or a problem.
+
+### 8.1 Inputs
+- `ActivityDefinition.dominant_side_share` `s` in [0.5, 1.0] (0.5 = symmetric, 1.0 = dominant side
+  only), optional. The loader only allows it on entries whose `regions` contain at least one of
+  `UPPER_LIMB_REGIONS = {shoulder, elbow, forearm_wrist}` (`app/knowledge/models.py`) and,
+  from engine 0.3.1, only on entries with `sport: tennis` (section 8.2 ignores it elsewhere, so a
+  share on another entry would be silently unused; `app/knowledge/loader.py` rejects it).
+- `athletes.handedness` (`left` | `right` | null), passed to the aggregation as an input
+  argument. It is **not** stored in the per-session estimate: the split numbers do not depend on
+  it (it only names the dominant side and switches the split on), so changing handedness never
+  makes an estimate stale.
+- `ParsedActivity.side` is ignored in Phase 4 (open question for the sport-scientist review).
+
+### 8.2 Per-session factor
+`ActivityFactors.dominant_side_share` = the KB entry's `s` when the entry's `sport` is `tennis`,
+else null. It is recorded at compute time so a stored estimate explains itself and a KB change
+reaches it only through the `kb_version` staleness rule.
+
+### 8.3 Formula
+For each upper-limb region `r` and each contribution `c` (activity `i`, value `v`, activity
+confidence `conf_i`) to any load type of `r` within the scope (a session, or all sessions of a
+week):
+```
+if s_i is not null:  dominant += s_i x v ;  non_dominant += (1 - s_i) x v
+else:                unsplit  += v
+dominant + non_dominant + unsplit = region total        (totals unchanged)
+dominant_pct = dominant / (dominant + non_dominant) x 100
+confidence   = sum(v x conf_i) / sum(v)   over the contributions with a share
+```
+`SideSplit` = `{dominant_side, dominant, non_dominant, unsplit, dominant_pct, confidence}`, unit
+AU, labelled "Estimated" (`schemas/load.py`; computed in `load_engine/side.py`). The share and
+the activity confidence come from the stored `ActivityFactors` (section 8.2), matched to the
+contribution by `activity_index`; a contribution without factors (a pre-0.3.0 row) is unsplit. `dominant_pct` is the value-weighted mean share of the split part only;
+`unsplit` (strength work, bilateral drills, entries without a share) is reported next to it, not
+folded in.
+
+`side_split` is **null** when handedness is null, when `r` is not an upper-limb region, or when
+`dominant + non_dominant = 0` (no contribution with a share, which includes a zero-total region of
+section 6.9). Surface (section 7) does not touch upper-limb load types, so the split is
+surface-independent.
+
+### 8.4 Where it appears
+- Weekly: `RegionSummary.side_split` for shoulder, elbow and forearm_wrist, over the week's
+  contributions (history is not split).
+- Session: `side_split_for_session(regional, handedness)` (`load_engine/side.py`), a pure
+  function over a stored `RegionalLoadResult` plus handedness, gives the same `SideSplit` per
+  upper-limb region for the session detail (only regions with a split, keys sorted; empty
+  without handedness). It needs no knowledge base: the shares are the stored factors.
+  Served as `SessionLoadExplanation.side_split` (`GET /load/sessions/{id}`) and shown on the
+  session explain sheet with the section 8.5 descriptor.
+
+### 8.5 Descriptor
+"About N% of this estimated tennis load was on your dominant (right) side", where N =
+`dominant_pct` rounded to the nearest 5 at the presentation layer (the shares are coarse; the
+engine does not round). Shown with its confidence and the "expert estimate, not yet reviewed"
+flag. Forbidden in copy: "imbalance", "risk", "overload", "asymmetry problem" or any suggestion
+that a split is good or bad.
+
+### 8.6 Edge cases (tests)
+Handedness null; region with only unsplit contributions; mixed shared and unshared activities
+(`dominant + non_dominant + unsplit = total`); `s = 0.5` gives 50/50; `s = 1.0` gives
+`non_dominant = 0`; left vs right handedness gives identical numbers with a different
+`dominant_side`; non-upper-limb regions never carry a split.
+
+## 9. Serve totals (Phase 4)
+
+A **reported count**, unit `serves` (not AU, not an estimate of load), shown as a training-volume
+descriptor. **Never labelled as risk** or compared with a "safe" number.
+
+### 9.1 Per-session serve count (engine 0.3.0)
+`RegionalLoadResult.serve_count: int` (0 when none) = sum over the session's activities of:
+- `count`, for every activity with `canonical_id = tennis_serve_practice` and a `count`. The
+  `count_unit` is not checked: `count` is that entry's base unit, so it counts serves by
+  definition (the vocabulary fast path writes `count_unit: "reps"`, PARSER_CONTRACT.md);
+- `count`, for every activity with `canonical_id = tennis_match` and a `count` whose
+  `normalize_alias(count_unit)` is `serve` or `serves` (a match's `count` may count games or
+  points, so the unit must say serves);
+- nothing for any other activity (including `tennis_point_play`; open question for the sport-scientist review).
+`SERVE_ACTIVITY_IDS = {tennis_serve_practice, tennis_match}` is an engine constant. An activity
+is counted whether or not it was mapped (e.g. a match with `count: 40, count_unit: "serves"` but
+no duration is `missing_quantity` for exposure yet still contributes 40 serves), because the
+count is reported, not derived. A stored row from before 0.3.0 has no `serve_count`; it reads as 0
+and is stale (section 6.1), so it is recomputed.
+Next to the count, the row stores `serve_confidence` (count-weighted mean of the counted
+activities' parser `confidence`) and `serve_source` (least certain `source` of the counted
+activities, section 6.3 order), both null when `serve_count = 0`, so the weekly confidence and
+source of 9.2 can be computed from stored rows alone (weighting each session's
+`serve_confidence` by its `serve_count` gives the count-weighted mean over all counted
+activities).
+
+### 9.2 Weekly serve totals
+`WeeklySummary.serves`:
+- `total` = sum of `serve_count` over the week's sessions; `by_day` = seven daily sums (0 on days
+  without serves, same dates as `days`); `sessions` = sessions with `serve_count > 0`;
+- `change_vs_previous_week_pct` and `change_vs_4_week_average_pct` = section 6.7's
+  `change_pct(current, previous)` with `current = total` and the same windows and null rules as
+  the region deltas of 6.9: previous-week `previous` = the serve total over `start-7 .. start-1`,
+  null when that week has no logged day or its total is 0; 4-week `previous` = the mean of the
+  serve totals of the 4 weeks before `start` **that have at least one logged day** (a logged week
+  without serves is a 0 term; unlogged weeks are excluded), null when none is logged or the mean
+  is 0;
+- `confidence` = count-weighted mean of the counted activities' parser `confidence`, null when
+  `total = 0`; `source` = the least certain source among the counted activities (section 6.3
+  order), null when `total = 0`. The session's own `source` does not count here: serves are
+  the activities' reported counts.
+- Shape (`WeeklyServes`, `schemas/load.py`): `{total, by_day: [{date, total}] x 7, sessions,
+  change_vs_previous_week_pct, change_vs_4_week_average_pct, confidence, source, unit:
+  "serves", label: "Reported"}`.
+Descriptor: "N serves this week, M% more/fewer than your average of the last 4 weeks" (the Phase 2
+baseline wording). Determinism and validation as section 6.10.
+
+### 9.3 Edge cases (tests)
+No serves in the week (total 0, null deltas when the baseline is 0); serve practice without a
+count (unmapped, 0 serves); a match `count` in games (not counted); unit spelling "Serves" or
+"serve" (counted); stale pre-0.3.0 rows (0, stale).

@@ -274,4 +274,5 @@ def parse_text(
         prompt_version=outcome.prompt_version,
         kb_version=outcome.kb_version,
         path=path,
+        extras=outcome.extras,
     )

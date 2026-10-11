@@ -55,6 +55,8 @@ test("body map regions carry numbers and accessible names; Today, Trends and Bod
   await expect(history.getByTestId("history-bar").first()).toHaveAttribute("aria-label", /estimated 0 AU$/);
   await expect(history.getByTestId("history-mean")).toContainText("Estimated 0 AU");
   await checkLoadScreen(page);
+  // The region detail is a client-side state of /body; the document keeps a non-empty title.
+  await expect(page).toHaveTitle(/.+/);
   const detailAxe = await new AxeBuilder({ page }).analyze();
   expect(detailAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   await page.getByRole("button", { name: "Back to all regions" }).click();

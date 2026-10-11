@@ -17,6 +17,7 @@ describe("proxy", () => {
     expect(isProtectedPath("/week")).toBe(true);
     expect(isProtectedPath("/body")).toBe(true);
     expect(isProtectedPath("/you")).toBe(true);
+    expect(isProtectedPath("/tournaments/7a1b2c3d-0000-4000-8000-00000000a001")).toBe(true);
     expect(isProtectedPath("/youx")).toBe(false);
     expect(isProtectedPath("/bodyx")).toBe(false);
     expect(isProtectedPath("/trendsx")).toBe(false);

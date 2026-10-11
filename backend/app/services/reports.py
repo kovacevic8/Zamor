@@ -167,7 +167,8 @@ def build_facts(
     """The structured facts the narrative may use, or None for a week without sessions.
 
     Load numbers are the engine's (`load_service.weekly`); nothing is computed here beyond
-    picking the top regions and the wellness means.
+    picking the top regions (only those with `total > 0`: a region dropped to zero never
+    reaches the narrative) and the wellness means.
     """
     summary = load_service.weekly(db, athlete, start, kb)
     if not summary.sessions:
@@ -198,7 +199,7 @@ def build_facts(
                 total=region.total,
                 change_vs_previous_week_pct=region.change_vs_previous_week_pct,
             )
-            for region in summary.regions[:MAX_TOP_REGIONS]
+            for region in [r for r in summary.regions if r.total > 0][:MAX_TOP_REGIONS]
         ],
         sport_mix=list(summary.sport_mix),
         stale_estimates=summary.stale_estimates,

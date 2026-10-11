@@ -8,6 +8,21 @@ import { apiFetch } from "./client";
 import type {
   ActivityPatch,
   AuthResponse,
+  EquipmentDetail,
+  EquipmentEventIn,
+  EquipmentEventOut,
+  EquipmentIn,
+  EquipmentListResponse,
+  EquipmentPatch,
+  MatchIn,
+  MatchOut,
+  MatchPatch,
+  ProfilePatch,
+  TournamentDetail,
+  TournamentIn,
+  TournamentListResponse,
+  TournamentOut,
+  TournamentPatch,
   KBActivitiesResponse,
   LoginRequest,
   ParseRequest,
@@ -90,9 +105,10 @@ export function patchActivity(
 }
 
 /**
- * Corrects the session-level fields (`session_rpe`, `duration_min`, `surface`, `notes`); only
- * the keys present in `patch` are applied, an explicit null clears. Records one correction per
- * changed field and recomputes the session's estimate.
+ * Corrects the session-level fields (`session_rpe`, `duration_min`, `surface`, `notes`, and the
+ * Phase 4 weather context `temperature_band`, `humidity_band`, `indoor`); only the keys present
+ * in `patch` are applied, an explicit null clears. Records one correction per changed field and
+ * recomputes the session's estimate (weather never changes it).
  */
 export function patchSession(id: string, patch: SessionPatch): Promise<SessionDetail> {
   return apiFetch<SessionDetail>(`/sessions/${encodeURIComponent(id)}`, {
@@ -187,4 +203,85 @@ export function getWeeklyReport(start: string): Promise<WeeklyReport> {
 export function regenerateWeeklyReport(start: string): Promise<WeeklyReport> {
   const query = new URLSearchParams({ start });
   return apiFetch<WeeklyReport>(`/reports/weekly/regenerate?${query.toString()}`, { method: "POST" });
+}
+
+// --- Tennis depth (Phase 4) ------------------------------------------------------------------
+// docs/API.md "Matches", "Tournaments and brief", "Equipment". Matches, tournaments and
+// equipment are the athlete's own report: no load number, confidence or source on them.
+
+/** Appends a match to a session (at most 10 per session: 422 `too_many_matches`). */
+export function createMatch(sessionId: string, body: MatchIn): Promise<MatchOut> {
+  return apiFetch<MatchOut>(`/sessions/${encodeURIComponent(sessionId)}/matches`, { method: "POST", body });
+}
+
+/** Only the keys present are applied; an explicit null clears a nullable field. */
+export function patchMatch(id: string, body: MatchPatch): Promise<MatchOut> {
+  return apiFetch<MatchOut>(`/matches/${encodeURIComponent(id)}`, { method: "PATCH", body });
+}
+
+export function deleteMatch(id: string): Promise<void> {
+  return apiFetch<void>(`/matches/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** The athlete's tournaments, newest `start_date` first. */
+export function listTournaments(limit: number = DEFAULT_PAGE_SIZE, offset: number = 0): Promise<TournamentListResponse> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  return apiFetch<TournamentListResponse>(`/tournaments?${query.toString()}`);
+}
+
+export function createTournament(body: TournamentIn): Promise<TournamentOut> {
+  return apiFetch<TournamentOut>("/tournaments", { method: "POST", body });
+}
+
+/** The tournament with its matches, sessions and the deterministic brief. */
+export function getTournament(id: string): Promise<TournamentDetail> {
+  return apiFetch<TournamentDetail>(`/tournaments/${encodeURIComponent(id)}`);
+}
+
+export function patchTournament(id: string, body: TournamentPatch): Promise<TournamentOut> {
+  return apiFetch<TournamentOut>(`/tournaments/${encodeURIComponent(id)}`, { method: "PATCH", body });
+}
+
+/** Its matches stay with their sessions (unlinked). */
+export function deleteTournament(id: string): Promise<void> {
+  return apiFetch<void>(`/tournaments/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** Active items first, then racket, strings, shoes, then oldest first. */
+export function listEquipment(): Promise<EquipmentListResponse> {
+  return apiFetch<EquipmentListResponse>("/equipment");
+}
+
+export function createEquipment(body: EquipmentIn): Promise<EquipmentDetail> {
+  return apiFetch<EquipmentDetail>("/equipment", { method: "POST", body });
+}
+
+export function getEquipment(id: string): Promise<EquipmentDetail> {
+  return apiFetch<EquipmentDetail>(`/equipment/${encodeURIComponent(id)}`);
+}
+
+/** `name`, `details` (replaced whole) and `active`; the kind is fixed. */
+export function patchEquipment(id: string, body: EquipmentPatch): Promise<EquipmentDetail> {
+  return apiFetch<EquipmentDetail>(`/equipment/${encodeURIComponent(id)}`, { method: "PATCH", body });
+}
+
+export function deleteEquipment(id: string): Promise<void> {
+  return apiFetch<void>(`/equipment/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** Restrung, replaced, started using or retired on `date` (not after today: 422 `date_in_future`). */
+export function createEquipmentEvent(equipmentId: string, body: EquipmentEventIn): Promise<EquipmentEventOut> {
+  return apiFetch<EquipmentEventOut>(`/equipment/${encodeURIComponent(equipmentId)}/events`, { method: "POST", body });
+}
+
+export function deleteEquipmentEvent(id: string): Promise<void> {
+  return apiFetch<void>(`/equipment/events/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/**
+ * Sets or clears the athlete's dominant hand (`PATCH /auth/profile`). Returns the refreshed
+ * `AuthResponse`; the screens re-read `GET /auth/me` through the athlete provider.
+ */
+export function updateProfile(body: ProfilePatch): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>("/auth/profile", { method: "PATCH", body });
 }

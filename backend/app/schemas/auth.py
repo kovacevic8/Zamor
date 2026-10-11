@@ -84,6 +84,20 @@ class ChangePasswordRequest(BaseModel):
     new_password: Password
 
 
+class ProfilePatch(BaseModel):
+    """`PATCH /auth/profile` body (Phase 4): only `handedness` can change after signup.
+
+    The field is required so "absent" and "clear" are never confused: `null` clears it. Any
+    other field is rejected (422); date of birth, minor status and email are not editable here.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    handedness: Handedness | None = Field(
+        description="`left`, `right`, or null to clear. Names the dominant side of the split."
+    )
+
+
 class UserOut(BaseModel):
     """Public view of a user. NEVER add password_hash or token_version here."""
 

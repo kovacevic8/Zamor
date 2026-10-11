@@ -10,6 +10,9 @@ from app.schemas.common import ActivityKind, Sport
 Id = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+$", max_length=80)]
 Weight = Annotated[float, Field(ge=0.0, le=1.0)]
 
+UPPER_LIMB_REGIONS: frozenset[str] = frozenset({"shoulder", "elbow", "forearm_wrist"})
+"""Regions whose exposure the dominant/non-dominant split covers (docs/LOAD_MODEL.md section 8)."""
+
 
 class MappingConfidence(StrEnum):
     LOW = "low"
@@ -54,6 +57,22 @@ class ActivityDefinition(BaseModel):
     )
     mapping_confidence: MappingConfidence
     evidence: list[Evidence] = Field(min_length=1)
+    dominant_side_share: float | None = Field(
+        default=None,
+        ge=0.5,
+        le=1.0,
+        description="Share of this activity's upper-limb exposure attributed to the dominant "
+        "side (0.5 = symmetric, 1.0 = dominant side only). Expert estimate; see "
+        "docs/LOAD_MODEL.md section 8.",
+    )
+    """Optional dominant-side share s in [0.5, 1.0] for unilateral sport actions (Phase 4).
+
+    The engine reports the activity's shoulder, elbow and forearm_wrist exposure as
+    dominant = s x value and non-dominant = (1 - s) x value when the athlete's handedness is
+    known (docs/LOAD_MODEL.md section 8); totals are unchanged. Null means "no split" (the
+    exposure stays unattributed). The loader rejects a share on an entry that loads none of
+    `UPPER_LIMB_REGIONS`. A relative descriptor of exposure, never a risk indicator.
+    """
 
 
 class ActivityFile(BaseModel):

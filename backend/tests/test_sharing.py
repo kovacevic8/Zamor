@@ -99,3 +99,18 @@ def test_phase3_tables_are_in_the_expected_categories() -> None:
     for table in ("wellness_checkins", "soreness_entries"):
         assert CATEGORY_OF_TABLE[table] in SENSITIVE_CATEGORIES
         assert not is_shared(CATEGORY_OF_TABLE[table], DEFAULT_SHARED_CATEGORIES)
+
+
+def test_phase4_tables_are_in_the_expected_categories() -> None:
+    """Phase 4 decision 6: matches and tournaments are `matches`, equipment and its events are
+    `training`; weather context lives on `sessions` (training). None is sensitive, and none is
+    shared by default."""
+    assert CATEGORY_OF_TABLE["matches"] is DataCategory.MATCHES
+    assert CATEGORY_OF_TABLE["tournaments"] is DataCategory.MATCHES
+    assert CATEGORY_OF_TABLE["equipment"] is DataCategory.TRAINING
+    assert CATEGORY_OF_TABLE["equipment_events"] is DataCategory.TRAINING
+    for table in ("matches", "tournaments", "equipment", "equipment_events"):
+        assert CATEGORY_OF_TABLE[table] not in SENSITIVE_CATEGORIES
+        assert not is_shared(CATEGORY_OF_TABLE[table], DEFAULT_SHARED_CATEGORIES)
+    # A `training` grant alone never reveals matches or tournaments.
+    assert not is_shared(CATEGORY_OF_TABLE["matches"], {DataCategory.TRAINING})

@@ -5,7 +5,8 @@ Usage (from the repo root): `make eval-parser`, or
         [--json out.json] [--limit N] [--ids a,b]
 
 Costs API tokens; not part of `make check`. Exit codes: 0 both AC1.8 thresholds met,
-1 otherwise, 2 for configuration errors (no API key, no cases). The API key is never printed.
+1 otherwise (the Phase 4 `extras_*` metrics are reported, never thresholds), 2 for
+configuration errors (no API key, no cases). The API key is never printed.
 The scoring helpers are pure and unit-tested with the fake client.
 """
 
@@ -14,6 +15,7 @@ import json
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from dataclasses import field as dataclass_field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,7 @@ from app.parser.service import PROMPT_VERSION, ParseOutcome, parse_session
 from app.safety.language import find_violations
 from app.schemas.common import Handedness, Sport
 from app.schemas.parsed_session import ParsedActivity, ParsedSession
+from app.schemas.tennis import SessionExtras, normalize_score
 
 EVAL_TODAY = date(2026, 9, 28)
 CANONICAL_THRESHOLD = 0.85
@@ -40,6 +43,14 @@ METRICS = (
     "activity_count",
     "safety",
 )
+EXTRAS_METRICS = (
+    "extras_match_count",
+    "extras_score",
+    "extras_result",
+    "extras_weather",
+)
+"""Phase 4 extras metrics: scored only on cases with `expected_extras`; never thresholds."""
+_WEATHER_FIELDS = ("temperature_band", "humidity_band", "indoor")
 
 # Tolerances (relative, absolute floor). Sets/reps are exact.
 _DURATION_TOL = (0.10, 1.0)
@@ -54,6 +65,9 @@ class GoldCase:
     input: str
     expected: ParsedSession
     context: AthleteContext
+    expected_extras: SessionExtras | None = None
+    """None: the case does not score extras. A gold `null` is an empty `SessionExtras` (no
+    match, no weather expected)."""
 
 
 @dataclass(frozen=True)
@@ -77,6 +91,11 @@ class CaseResult:
     errors: list[str]
     vocabulary_enforced: list[str]
     """Paths the confirmed vocabulary changed after the model call (per-case JSON only)."""
+    extras_errors: list[str] = dataclass_field(default_factory=list)
+    """Parts of the model's `extras` that were dropped (per-case JSON only)."""
+    envelope_unwraps: int = 0
+    """Attempts whose `{"session": ...}` envelope was unwrapped
+    (`ParseOutcome.envelope_unwraps`)."""
 
 
 @dataclass(frozen=True)
@@ -124,6 +143,11 @@ def load_gold(path: Path) -> list[GoldCase]:
                 input=str(obj["input"]),
                 expected=ParsedSession.model_validate(obj["expected"]),
                 context=build_context(obj.get("context")),
+                expected_extras=(
+                    SessionExtras.model_validate(obj["expected_extras"] or {})
+                    if "expected_extras" in obj
+                    else None
+                ),
             )
         )
     return cases
@@ -225,6 +249,60 @@ def _safety_texts(session: ParsedSession) -> list[str]:
     return texts
 
 
+def _extras_checks(expected: SessionExtras, outcome: ParseOutcome | None) -> list[FieldCheck]:
+    """Match count, per-match score (exact after normalisation) and result (aligned by index),
+    and every weather field set in the gold or in the output. A failed parse misses them all."""
+    parsed = outcome is not None and isinstance(outcome.result, ParsedSession)
+    actual = outcome.extras if outcome is not None and parsed else None
+    actual_matches = actual.matches if actual else []
+    checks: list[FieldCheck] = [
+        FieldCheck(
+            "extras_match_count",
+            "extras.matches",
+            len(expected.matches),
+            len(actual_matches) if parsed else None,
+            parsed and len(actual_matches) == len(expected.matches),
+        )
+    ]
+    for i, exp_match in enumerate(expected.matches):
+        act_match = actual_matches[i] if i < len(actual_matches) else None
+        act_score = normalize_score(act_match.score) if act_match else None
+        checks.append(
+            FieldCheck(
+                "extras_score",
+                f"extras.matches[{i}].score",
+                exp_match.score,
+                act_score,
+                act_score == exp_match.score,
+            )
+        )
+        act_result = act_match.result if act_match else None
+        checks.append(
+            FieldCheck(
+                "extras_result",
+                f"extras.matches[{i}].result",
+                exp_match.result,
+                act_result,
+                act_result == exp_match.result,
+            )
+        )
+    for field in _WEATHER_FIELDS:
+        exp_value = getattr(expected, field)
+        act_value = getattr(actual, field) if actual else None
+        if exp_value is None and act_value is None:
+            continue
+        checks.append(
+            FieldCheck(
+                "extras_weather",
+                f"extras.{field}",
+                exp_value,
+                act_value,
+                parsed and act_value == exp_value,
+            )
+        )
+    return checks
+
+
 def score_case(case: GoldCase, outcome: ParseOutcome | None, error: str | None) -> CaseResult:
     """Align activities by index; count a field only where the gold value is non-null."""
     expected = case.expected
@@ -260,6 +338,8 @@ def score_case(case: GoldCase, outcome: ParseOutcome | None, error: str | None) 
         violations = [v.match for t in _safety_texts(actual) for v in find_violations(t)]
         problems = [*outcome.safety_scrubbed, *violations]
         checks.append(FieldCheck("safety", "safety", [], problems, not problems))
+    if case.expected_extras is not None:
+        checks.extend(_extras_checks(case.expected_extras, outcome))
 
     if outcome is None:
         status = "error"
@@ -278,12 +358,14 @@ def score_case(case: GoldCase, outcome: ParseOutcome | None, error: str | None) 
         checks=checks,
         errors=errors,
         vocabulary_enforced=list(outcome.vocabulary_enforced) if outcome else [],
+        extras_errors=list(outcome.extras_errors) if outcome else [],
+        envelope_unwraps=outcome.envelope_unwraps if outcome else 0,
     )
 
 
 def summarize(results: Sequence[CaseResult]) -> dict[str, MetricSummary]:
     summary: dict[str, MetricSummary] = {}
-    for metric in METRICS:
+    for metric in (*METRICS, *EXTRAS_METRICS):
         checks = [c for r in results for c in r.checks if c.metric == metric]
         summary[metric] = MetricSummary(sum(1 for c in checks if c.ok), len(checks))
     return summary
@@ -318,6 +400,8 @@ def render_markdown(
         f"{sum(1 for r in results if r.status == 'failure')}, client errors: "
         f"{sum(1 for r in results if r.status == 'error')})",
         f"- total latency: {sum(r.latency_ms for r in results) / 1000:.1f} s",
+        f"- envelope unwraps (session wrapper repaired): "
+        f"{sum(r.envelope_unwraps for r in results)}",
         "",
         "| metric | correct | total | accuracy |",
         "|---|---|---|---|",
@@ -335,7 +419,15 @@ def render_markdown(
         f"AC1.8 numeric >= {NUMERIC_THRESHOLD:.0%}: "
         f"{'PASS' if numeric is not None and numeric >= NUMERIC_THRESHOLD else 'FAIL'} "
         f"({_pct(numeric)})",
+        "",
+        "Extras (Phase 4; reported only, not part of the AC1.8 thresholds):",
+        "",
+        "| metric | correct | total | accuracy |",
+        "|---|---|---|---|",
     ]
+    for metric in EXTRAS_METRICS:
+        m = summary[metric]
+        lines.append(f"| {metric} | {m.correct} | {m.total} | {_pct(m.accuracy)} |")
     failing = [(r, c) for r in results for c in r.checks if not c.ok]
     errored = [r for r in results if r.status != "success"]
     if failing or errored:

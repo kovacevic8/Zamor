@@ -80,6 +80,13 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
                       ))}
                     </ul>
                   ) : null}
+                  {activity.estimateNotes.length > 0 ? (
+                    <ul className="mt-1 flex flex-col gap-0.5 text-xs" aria-label="Expert estimates" data-testid="explain-estimate-notes">
+                      {activity.estimateNotes.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : null}
                   {activity.regionLines.length > 0 ? (
                     <p className="mt-1 text-xs text-muted">
                       Regions: {activity.regionLines.join("; ")}

@@ -1,0 +1,158 @@
+[
+  {
+    "input": "6-4",
+    "normalized": "6-4"
+  },
+  {
+    "input": "6-4 6-3",
+    "normalized": "6-4 6-3"
+  },
+  {
+    "input": "6-4, 7-6 (5)",
+    "normalized": "6-4 7-6(5)"
+  },
+  {
+    "input": "7-6(5) 6-7(10) 7-6(2)",
+    "normalized": "7-6(5) 6-7(10) 7-6(2)"
+  },
+  {
+    "input": "6-0 6-1 6-2 6-3 6-4",
+    "normalized": "6-0 6-1 6-2 6-3 6-4"
+  },
+  {
+    "input": "  6 - 4 ,  6 - 2  ",
+    "normalized": "6-4 6-2"
+  },
+  {
+    "input": "6\u20134 6\u20142",
+    "normalized": "6-4 6-2"
+  },
+  {
+    "input": "6\u22124",
+    "normalized": "6-4"
+  },
+  {
+    "input": "6-4,6-3",
+    "normalized": "6-4 6-3"
+  },
+  {
+    "input": "6-4\t6-3",
+    "normalized": "6-4 6-3"
+  },
+  {
+    "input": "10-8",
+    "normalized": "10-8"
+  },
+  {
+    "input": "6-4 3-1 ret",
+    "normalized": "6-4 3-1 ret"
+  },
+  {
+    "input": "6-4 3-1 RET",
+    "normalized": "6-4 3-1 ret"
+  },
+  {
+    "input": "ret",
+    "normalized": "ret"
+  },
+  {
+    "input": "RET",
+    "normalized": "ret"
+  },
+  {
+    "input": "w/o",
+    "normalized": "w/o"
+  },
+  {
+    "input": "W/O",
+    "normalized": "w/o"
+  },
+  {
+    "input": " w/o ",
+    "normalized": "w/o"
+  },
+  {
+    "input": "",
+    "normalized": null
+  },
+  {
+    "input": "   ",
+    "normalized": null
+  },
+  {
+    "input": "6",
+    "normalized": null
+  },
+  {
+    "input": "6-",
+    "normalized": null
+  },
+  {
+    "input": "-4",
+    "normalized": null
+  },
+  {
+    "input": "6:4",
+    "normalized": null
+  },
+  {
+    "input": "6-4 6-3 6-2 6-1 6-0 6-1",
+    "normalized": null
+  },
+  {
+    "input": "100-4",
+    "normalized": null
+  },
+  {
+    "input": "6-4(100)",
+    "normalized": null
+  },
+  {
+    "input": "6-4()",
+    "normalized": null
+  },
+  {
+    "input": "6-4 ret ret",
+    "normalized": null
+  },
+  {
+    "input": "ret 6-4",
+    "normalized": null
+  },
+  {
+    "input": "w/o 6-4",
+    "normalized": null
+  },
+  {
+    "input": "wo",
+    "normalized": null
+  },
+  {
+    "input": "walkover",
+    "normalized": null
+  },
+  {
+    "input": "6-4 / 6-3",
+    "normalized": null
+  },
+  {
+    "input": "won 6-4",
+    "normalized": null
+  },
+  {
+    "input": "\u0666-\u0664",
+    "normalized": null
+  },
+  {
+    "input": "\uff16-\uff14",
+    "normalized": null
+  },
+  {
+    "input": "\u096c-\u096a",
+    "normalized": null
+  },
+  {
+    "input": "6-4 7-6(\u0665)",
+    "normalized": null
+  }
+]

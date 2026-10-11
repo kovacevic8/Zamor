@@ -493,7 +493,11 @@ def test_openapi_documents_patch_session(client: TestClient) -> None:
     assert response_schema["$ref"].endswith("/SessionDetail")
 
     patch_schema = spec["components"]["schemas"]["SessionPatch"]
-    assert set(patch_schema["properties"]) == {"session_rpe", "duration_min", "surface", "notes"}
+    assert set(patch_schema["properties"]) == {
+        "session_rpe", "duration_min", "surface", "notes",
+        # Phase 4: athlete-entered weather context (docs/API.md "Session weather context").
+        "temperature_band", "humidity_band", "indoor",
+    }  # fmt: skip
     assert patch_schema["additionalProperties"] is False
     assert "required" not in patch_schema
 

@@ -212,6 +212,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Profile
+         * @description Set or clear the caller's own `handedness` (Phase 4). No other field is editable.
+         */
+        patch: operations["update_profile_api_v1_auth_profile_patch"];
+        trace?: never;
+    };
     "/api/v1/sessions/parse": {
         parameters: {
             query?: never;
@@ -494,8 +514,9 @@ export interface paths {
          * Get Weekly Report
          * @description The week's narrative: cached while its facts are unchanged, written on first view and
          *     whenever they change (rewrites of a stored week: at most 10 per athlete per UTC day, then
-         *     the stored narrative with `stale: true`). `unavailable` for an empty week or without a
-         *     narrator.
+         *     the stored narrative with `stale: true`). At most 30 narrative model calls per athlete per
+         *     UTC day in total; after that the stored narrative (`stale: true`) or `unavailable`.
+         *     `unavailable` for an empty week or without a narrator.
          */
         get: operations["get_weekly_report_api_v1_reports_weekly_get"];
         put?: never;
@@ -518,9 +539,197 @@ export interface paths {
         /**
          * Regenerate Weekly Report
          * @description Write a new narrative for the week, at most 3 times per athlete per UTC day
-         *     (`429 regenerate_limit`).
+         *     (`429 regenerate_limit`). Also counts against the 30 narrative model calls per athlete per
+         *     UTC day; once those are spent, the stored narrative (or `unavailable`) without a model call.
          */
         post: operations["regenerate_weekly_report_api_v1_reports_weekly_regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Match
+         * @description Add a match to one of the athlete's sessions (after its last match; at most 10 per
+         *     session, else `422 too_many_matches`). A `tournament_id` must be the athlete's own.
+         */
+        post: operations["create_match_api_v1_sessions__session_id__matches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matches/{match_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Match
+         * @description Delete one match. Unknown or not owned -> 404.
+         */
+        delete: operations["delete_match_api_v1_matches__match_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Patch Match
+         * @description Correct a match: only keys present are applied; an explicit null clears a nullable
+         *     field. The merged match is re-validated (`422 invalid_match`).
+         */
+        patch: operations["patch_match_api_v1_matches__match_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/tournaments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tournaments
+         * @description Own tournaments, newest `start_date` first.
+         */
+        get: operations["list_tournaments_api_v1_tournaments_get"];
+        put?: never;
+        /** Create Tournament */
+        post: operations["create_tournament_api_v1_tournaments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tournaments/{tournament_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tournament
+         * @description The tournament with its matches, its sessions and the pre-tournament brief (counts,
+         *     estimated session-RPE load in AU with confidence and source, minutes per surface).
+         */
+        get: operations["get_tournament_api_v1_tournaments__tournament_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Tournament
+         * @description Delete the tournament; its matches stay with their sessions, unlinked.
+         */
+        delete: operations["delete_tournament_api_v1_tournaments__tournament_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Patch Tournament
+         * @description Only keys present are applied; merged dates out of order or longer than 31 days ->
+         *     `422 invalid_range`.
+         */
+        patch: operations["patch_tournament_api_v1_tournaments__tournament_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/equipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Equipment
+         * @description Own items: active first, then racket, strings, shoes, then oldest first.
+         */
+        get: operations["list_equipment_api_v1_equipment_get"];
+        put?: never;
+        /** Create Equipment */
+        post: operations["create_equipment_api_v1_equipment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Equipment Event
+         * @description Delete one event. Unknown or not owned -> 404.
+         */
+        delete: operations["delete_equipment_event_api_v1_equipment_events__event_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/{equipment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Equipment
+         * @description The item with its events, newest first.
+         */
+        get: operations["get_equipment_api_v1_equipment__equipment_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Equipment
+         * @description Delete the item and its events.
+         */
+        delete: operations["delete_equipment_api_v1_equipment__equipment_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Patch Equipment
+         * @description Only keys present are applied; `details` is replaced as a whole (null clears it).
+         */
+        patch: operations["patch_equipment_api_v1_equipment__equipment_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/equipment/{equipment_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Equipment Event
+         * @description Record a dated event (`restrung`, `replaced`, `started_using`, `retired`); not after
+         *     today in the athlete's timezone (`422 date_in_future`).
+         */
+        post: operations["create_equipment_event_api_v1_equipment__equipment_id__events_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -563,7 +772,9 @@ export interface components {
          * @description The factors the engine used for one mapped activity ("How was this calculated?").
          *
          *     scaled_units = base_units x intensity_multiplier x unit_scale; every exposure of the activity
-         *     is scaled_units x the KB weight. See docs/LOAD_MODEL.md section 4.
+         *     is scaled_units x surface_multiplier[load_type] x the KB weight (the surface multiplier is
+         *     1.0 unless the modifier applied). See docs/LOAD_MODEL.md sections 4, 7 and 8.
+         *     The engine 0.3.0 fields default to null so rows stored by older engines still load.
          */
         ActivityFactors: {
             /** Activity Index */
@@ -603,6 +814,20 @@ export interface components {
              * @description activity confidence x mapping_factor x (0.8 if intensity defaulted).
              */
             confidence: number;
+            /** @description The session's surface when the surface modifier applied (tennis KB entry and a session surface; engine 0.3.0, LOAD_MODEL.md section 7), else null. */
+            surface?: components["schemas"]["Surface"] | null;
+            /**
+             * Surface Multipliers
+             * @description load_type -> surface multiplier for every load type in the entry's regions (including 1.0 entries, keys sorted); null when the modifier did not apply. Expert estimate, not yet reviewed.
+             */
+            surface_multipliers?: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Dominant Side Share
+             * @description The KB entry's dominant_side_share for tennis entries, else null (engine 0.3.0, LOAD_MODEL.md section 8.2). Expert estimate, not yet reviewed.
+             */
+            dominant_side_share?: number | null;
         };
         /**
          * ActivityKind
@@ -734,6 +959,48 @@ export interface components {
             user: components["schemas"]["UserOut"];
             athlete: components["schemas"]["AthleteOut"];
         };
+        /**
+         * BriefWindow
+         * @description The athlete's own logged sessions and matches in `start..end` (inclusive).
+         */
+        BriefWindow: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Sessions */
+            sessions: number;
+            /**
+             * Sessions With Load
+             * @description Sessions with a session-RPE load (duration and RPE both logged).
+             */
+            sessions_with_load: number;
+            /**
+             * Total Session Rpe Load
+             * @description Estimated session-RPE load (AU): sum over the window's sessions; a session without duration or RPE counts 0.
+             */
+            total_session_rpe_load: number;
+            /**
+             * Load Label
+             * @default Estimated session-RPE load (AU)
+             */
+            load_label: string;
+            /**
+             * Confidence
+             * @description Value-weighted mean of the window's regional exposure confidences; null when nothing was mapped.
+             */
+            confidence: number | null;
+            /** @description Least certain source among the window's estimates; null without sessions. */
+            source: components["schemas"]["Source"] | null;
+            /** Matches */
+            matches: number;
+        };
         /** ChangePasswordRequest */
         ChangePasswordRequest: {
             /** Current Password */
@@ -837,6 +1104,173 @@ export interface components {
             /** Logged */
             logged: boolean;
         };
+        /** EquipmentDetail */
+        EquipmentDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["EquipmentKind"];
+            /** Name */
+            name: string;
+            details: components["schemas"]["EquipmentDetails"] | null;
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** @description The latest event of any kind (by date, then creation). */
+            last_event: components["schemas"]["EquipmentEventOut"] | null;
+            /**
+             * Usage Minutes Since Last Event
+             * @description Logged tennis minutes (`duration_min`, else the sum of activity durations) of sessions dated after the latest `restrung`, `replaced` or `started_using` event. Null for an inactive item or one without such an event. Derived from the athlete's logs only; it says nothing about wear.
+             */
+            usage_minutes_since_last_event: number | null;
+            /**
+             * Events
+             * @description Newest first (by date, then creation).
+             */
+            events: components["schemas"]["EquipmentEventOut"][];
+        };
+        /**
+         * EquipmentDetails
+         * @description Optional structured details (no free-text notes).
+         */
+        EquipmentDetails: {
+            /** Model */
+            model?: string | null;
+            /** String Type */
+            string_type?: string | null;
+            /**
+             * Tension
+             * @description String tension.
+             */
+            tension?: number | null;
+            tension_unit?: components["schemas"]["TensionUnit"] | null;
+            /** Size */
+            size?: string | null;
+        };
+        /** EquipmentEventIn */
+        EquipmentEventIn: {
+            kind: components["schemas"]["EquipmentEventKind"];
+            /**
+             * Date
+             * Format: date
+             * @description Not after today in the athlete's timezone.
+             */
+            date: string;
+            /**
+             * Note
+             * @description Optional private note (<= 300 characters). Blank stores null.
+             */
+            note?: string | null;
+        };
+        /**
+         * EquipmentEventKind
+         * @enum {string}
+         */
+        EquipmentEventKind: "restrung" | "replaced" | "started_using" | "retired";
+        /** EquipmentEventOut */
+        EquipmentEventOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Equipment Id
+             * Format: uuid
+             */
+            equipment_id: string;
+            kind: components["schemas"]["EquipmentEventKind"];
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** EquipmentIn */
+        EquipmentIn: {
+            kind: components["schemas"]["EquipmentKind"];
+            /** Name */
+            name: string;
+            details?: components["schemas"]["EquipmentDetails"] | null;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+        };
+        /**
+         * EquipmentKind
+         * @enum {string}
+         */
+        EquipmentKind: "racket" | "strings" | "shoes";
+        /** EquipmentListResponse */
+        EquipmentListResponse: {
+            /**
+             * Items
+             * @description Active items first, then by kind (racket, strings, shoes), then oldest first.
+             */
+            items: components["schemas"]["EquipmentOut"][];
+        };
+        /** EquipmentOut */
+        EquipmentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["EquipmentKind"];
+            /** Name */
+            name: string;
+            details: components["schemas"]["EquipmentDetails"] | null;
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** @description The latest event of any kind (by date, then creation). */
+            last_event: components["schemas"]["EquipmentEventOut"] | null;
+            /**
+             * Usage Minutes Since Last Event
+             * @description Logged tennis minutes (`duration_min`, else the sum of activity durations) of sessions dated after the latest `restrung`, `replaced` or `started_using` event. Null for an inactive item or one without such an event. Derived from the athlete's logs only; it says nothing about wear.
+             */
+            usage_minutes_since_last_event: number | null;
+        };
+        /**
+         * EquipmentPatch
+         * @description Partial update; `kind` is fixed at creation. `name` and `active` cannot be null.
+         */
+        EquipmentPatch: {
+            /** Name */
+            name?: string | null;
+            details?: components["schemas"]["EquipmentDetails"] | null;
+            /** Active */
+            active?: boolean | null;
+        };
         /**
          * ErrorDetail
          * @description Business-error payload, returned as `{"detail": ErrorDetail}` (see docs/API.md).
@@ -891,6 +1325,11 @@ export interface components {
             /** Kb Version */
             kb_version: string;
         };
+        /**
+         * HumidityBand
+         * @enum {string}
+         */
+        HumidityBand: "low" | "moderate" | "high";
         /**
          * Intensity
          * @enum {string}
@@ -1009,6 +1448,94 @@ export interface components {
          */
         MappingConfidence: "low" | "moderate" | "high";
         /**
+         * MatchIn
+         * @description One match played in a session (`POST /sessions/{id}/matches`, `SessionExtras.matches`).
+         */
+        MatchIn: {
+            /**
+             * Score
+             * @description 1-5 sets like '6-4 3-6 7-6(5)', optionally ending in 'ret', or 'ret' / 'w/o'. Stored normalised (lowercase, single spaces, tiebreak without a space).
+             */
+            score: string;
+            result: components["schemas"]["MatchResult"];
+            /** Opponent Level */
+            opponent_level?: string | null;
+            /** @description Null: the session's surface applies. */
+            surface?: components["schemas"]["Surface"] | null;
+            /** Self Rating */
+            self_rating?: number | null;
+            /**
+             * Tournament Id
+             * @description One of the calling athlete's tournaments, else 404.
+             */
+            tournament_id?: string | null;
+        };
+        /** MatchOut */
+        MatchOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Session Date
+             * Format: date
+             */
+            session_date: string;
+            /**
+             * Position
+             * @description Order within the session.
+             */
+            position: number;
+            /** Score */
+            score: string;
+            result: components["schemas"]["MatchResult"];
+            /** Opponent Level */
+            opponent_level: string | null;
+            surface: components["schemas"]["Surface"] | null;
+            /** Self Rating */
+            self_rating: number | null;
+            /** Tournament Id */
+            tournament_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * MatchPatch
+         * @description Partial update of a match: only keys present are applied; an explicit null clears a
+         *     nullable field (`score` and `result` cannot be null). At least one key.
+         */
+        MatchPatch: {
+            /** Score */
+            score?: string | null;
+            result?: components["schemas"]["MatchResult"] | null;
+            /** Opponent Level */
+            opponent_level?: string | null;
+            surface?: components["schemas"]["Surface"] | null;
+            /** Self Rating */
+            self_rating?: number | null;
+            /** Tournament Id */
+            tournament_id?: string | null;
+        };
+        /**
+         * MatchResult
+         * @enum {string}
+         */
+        MatchResult: "won" | "lost" | "retired" | "walkover" | "unfinished";
+        /**
          * ParseFailure
          * @description Returned when the model output cannot be validated after the allowed retry.
          */
@@ -1061,6 +1588,8 @@ export interface components {
              * @enum {string}
              */
             path: "llm" | "vocabulary" | "repeat";
+            /** @description Phase 4: matches and weather context proposed from the text, beside the unchanged `draft`; null when nothing was proposed. */
+            extras?: components["schemas"]["SessionExtras"] | null;
         };
         /**
          * ParsedActivity
@@ -1135,6 +1664,40 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** PreviousTournament */
+        PreviousTournament: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Matches */
+            matches: number;
+            result_summary: components["schemas"]["ResultCounts"];
+        };
+        /**
+         * ProfilePatch
+         * @description `PATCH /auth/profile` body (Phase 4): only `handedness` can change after signup.
+         *
+         *     The field is required so "absent" and "clear" are never confused: `null` clears it. Any
+         *     other field is rejected (422); date of birth, minor status and email are not editable here.
+         */
+        ProfilePatch: {
+            /** @description `left`, `right`, or null to clear. Names the dominant side of the split. */
+            handedness: components["schemas"]["Handedness"] | null;
+        };
         /** RecomputeResponse */
         RecomputeResponse: {
             /** Recomputed */
@@ -1189,7 +1752,10 @@ export interface components {
             name: string;
             /** Total */
             total: number;
-            /** Confidence */
+            /**
+             * Confidence
+             * @description Null for a region that dropped to zero (engine 0.3.0).
+             */
             confidence: number | null;
             /**
              * Change Vs Previous Week Pct
@@ -1210,13 +1776,24 @@ export interface components {
              * @description All contributors, sorted by value desc then canonical_id; the UI truncates.
              */
             top_contributors: components["schemas"]["Contributor"][];
-            /** Sessions */
+            /**
+             * Sessions
+             * @description Distinct sessions with exposure here; 0 for a region that dropped to 0.
+             */
             sessions: number;
             /**
              * By Day
              * @description The region's total per day of the week (engine 0.2.3): exactly 7 entries, in the same order and with the same dates as `WeeklySummary.days`; 0.0 on days without exposure. The entries sum to `total`.
              */
             by_day: components["schemas"]["RegionDay"][];
+            /** @description Dominant/non-dominant split (engine 0.3.0, LOAD_MODEL.md section 8) for shoulder, elbow and forearm_wrist; null without handedness, for other regions, or when no contribution has a dominant_side_share. */
+            side_split?: components["schemas"]["SideSplit"] | null;
+            /**
+             * Surface Adjusted
+             * @description True when at least one of this week's contributions to the region came from an activity whose surface multiplier for that contribution's load type is not 1.0 (engine 0.3.1, LOAD_MODEL.md sections 6.9 and 7.4); false for a region that dropped to zero. The multipliers are expert estimates, not yet reviewed.
+             * @default false
+             */
+            surface_adjusted: boolean;
         };
         /** RegionalLoadResult */
         RegionalLoadResult: {
@@ -1236,6 +1813,19 @@ export interface components {
              */
             activity_factors?: components["schemas"]["ActivityFactors"][];
             /**
+             * Serve Count
+             * @description Reported serves in the session (engine 0.3.0, LOAD_MODEL.md section 9.1): a count, unit `serves`, not AU. 0 when none, and for rows stored before 0.3.0.
+             * @default 0
+             */
+            serve_count: number;
+            /**
+             * Serve Confidence
+             * @description Count-weighted mean parser confidence of the counted activities; null at 0.
+             */
+            serve_confidence?: number | null;
+            /** @description Least certain source among the counted activities; null when 0 serves. */
+            serve_source?: components["schemas"]["Source"] | null;
+            /**
              * Unit
              * @default AU
              */
@@ -1245,6 +1835,35 @@ export interface components {
              * @default Estimated relative exposure
              */
             label: string;
+        };
+        /**
+         * ResultCounts
+         * @description Match counts per result (no wording, no judgement).
+         */
+        ResultCounts: {
+            /** Won */
+            won: number;
+            /** Lost */
+            lost: number;
+            /** Retired */
+            retired: number;
+            /** Walkover */
+            walkover: number;
+            /** Unfinished */
+            unfinished: number;
+        };
+        /** ServeDay */
+        ServeDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Total
+             * @description Reported serves in that day's sessions.
+             */
+            total: number;
         };
         /** SessionCreateRequest */
         SessionCreateRequest: {
@@ -1256,6 +1875,8 @@ export interface components {
              * @description Must belong to the calling athlete, else 404.
              */
             parse_run_id?: string | null;
+            /** @description Phase 4: matches (stored in list order) and weather context. A `tournament_id` must be one of the calling athlete's tournaments, else 404. */
+            extras?: components["schemas"]["SessionExtras"] | null;
         };
         /** SessionDetail */
         SessionDetail: {
@@ -1277,6 +1898,11 @@ export interface components {
             surface: components["schemas"]["Surface"] | null;
             /** Activity Count */
             activity_count: number;
+            /**
+             * Match Count
+             * @description Phase 4: matches logged.
+             */
+            match_count: number;
             /** Overall Confidence */
             overall_confidence: number;
             source: components["schemas"]["Source"];
@@ -1298,7 +1924,7 @@ export interface components {
             activities: components["schemas"]["ActivityOut"][];
             /**
              * Corrections
-             * @description Activity-level and session-level corrections together, oldest first, newest last; rows sharing a `created_at` follow `ParsedActivity` field order, then the session field order (`session_rpe`, `duration_min`, `surface`, `notes`).
+             * @description Activity-level and session-level corrections together, oldest first, newest last; rows sharing a `created_at` follow `ParsedActivity` field order, then the session field order (`session_rpe`, `duration_min`, `surface`, `notes`, `temperature_band`, `humidity_band`, `indoor`).
              */
             corrections: components["schemas"]["CorrectionOut"][];
             /**
@@ -1306,6 +1932,32 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Matches
+             * @description Phase 4: ordered by `position` ascending.
+             */
+            matches: components["schemas"]["MatchOut"][];
+            temperature_band: components["schemas"]["TemperatureBand"] | null;
+            humidity_band: components["schemas"]["HumidityBand"] | null;
+            /** Indoor */
+            indoor: boolean | null;
+        };
+        /**
+         * SessionExtras
+         * @description Phase 4 session context next to `ParsedSession` (which stays unchanged): matches and the
+         *     athlete-entered weather context. On `ParseResponse` it is the parser's proposal (null until
+         *     the parser fills it); on `SessionCreateRequest` it is what the athlete confirmed.
+         */
+        SessionExtras: {
+            /**
+             * Matches
+             * @description Matches played in the session, in order (at most 10).
+             */
+            matches?: components["schemas"]["MatchIn"][];
+            temperature_band?: components["schemas"]["TemperatureBand"] | null;
+            humidity_band?: components["schemas"]["HumidityBand"] | null;
+            /** Indoor */
+            indoor?: boolean | null;
         };
         /** SessionListResponse */
         SessionListResponse: {
@@ -1329,6 +1981,13 @@ export interface components {
             kb_version: string;
             /** Engine Version */
             engine_version: string;
+            /**
+             * Side Split
+             * @description Dominant/non-dominant split per upper-limb region of this session (engine 0.3.0, LOAD_MODEL.md section 8.4): only regions with a split, keys sorted; empty when the athlete has no handedness. A relative descriptor, never risk or imbalance.
+             */
+            side_split?: {
+                [key: string]: components["schemas"]["SideSplit"];
+            };
         };
         /** SessionLoadPreview */
         SessionLoadPreview: {
@@ -1352,6 +2011,8 @@ export interface components {
          *     - For each applied field whose value differs from the stored one, a `corrections` row is
          *       written with `activity_id = null` and the before/after values as JSON (enums as their
          *       string value). Sending the stored value writes no row.
+         *     - Phase 4: the weather context (`temperature_band`, `humidity_band`, `indoor`) is patchable
+         *       the same way, with corrections rows; it is context only, never a load modifier.
          *     - `sport`, `session_date`, `activities` and `original_text` are not patchable here.
          */
         SessionPatch: {
@@ -1362,6 +2023,10 @@ export interface components {
             surface?: components["schemas"]["Surface"] | null;
             /** Notes */
             notes?: string | null;
+            temperature_band?: components["schemas"]["TemperatureBand"] | null;
+            humidity_band?: components["schemas"]["HumidityBand"] | null;
+            /** Indoor */
+            indoor?: boolean | null;
         };
         /** SessionSummary */
         SessionSummary: {
@@ -1383,6 +2048,11 @@ export interface components {
             surface: components["schemas"]["Surface"] | null;
             /** Activity Count */
             activity_count: number;
+            /**
+             * Match Count
+             * @description Phase 4: matches logged.
+             */
+            match_count: number;
             /** Overall Confidence */
             overall_confidence: number;
             source: components["schemas"]["Source"];
@@ -1397,6 +2067,43 @@ export interface components {
          * @enum {string}
          */
         Side: "left" | "right" | "both";
+        /**
+         * SideSplit
+         * @description Dominant/non-dominant split of an upper-limb region's estimated exposure (engine 0.3.0,
+         *     docs/LOAD_MODEL.md section 8). A relative descriptor, never a risk or imbalance indicator.
+         *
+         *     `dominant + non_dominant + unsplit` = the region total; `dominant_pct` covers the split part
+         *     only (`dominant / (dominant + non_dominant) x 100`).
+         */
+        SideSplit: {
+            dominant_side: components["schemas"]["Handedness"];
+            /** Dominant */
+            dominant: number;
+            /** Non Dominant */
+            non_dominant: number;
+            /**
+             * Unsplit
+             * @description Exposure from activities without a dominant_side_share.
+             */
+            unsplit: number;
+            /** Dominant Pct */
+            dominant_pct: number;
+            /**
+             * Confidence
+             * @description Value-weighted mean confidence of the split contributions.
+             */
+            confidence: number;
+            /**
+             * Unit
+             * @default AU
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Estimated
+             */
+            label: string;
+        };
         /** SignupRequest */
         SignupRequest: {
             /**
@@ -1571,6 +2278,209 @@ export interface components {
          * @enum {string}
          */
         Surface: "hard" | "clay" | "grass" | "indoor_hard" | "carpet" | "other";
+        /**
+         * TemperatureBand
+         * @description Athlete-entered temperature context for a session (no thresholds implied).
+         * @enum {string}
+         */
+        TemperatureBand: "cool" | "mild" | "warm" | "hot";
+        /**
+         * TensionUnit
+         * @enum {string}
+         */
+        TensionUnit: "kg" | "lb";
+        /**
+         * TournamentBrief
+         * @description Deterministic facts from the athlete's own stored sessions, matches and load estimates.
+         *     No AI text and no advice (Phase 4 decision 4).
+         */
+        TournamentBrief: {
+            /**
+             * Today
+             * Format: date
+             * @description Today in the athlete's timezone.
+             */
+            today: string;
+            /**
+             * As Of
+             * Format: date
+             * @description The windows end here: the day before `start_date`, or today if earlier.
+             */
+            as_of: string;
+            /**
+             * Days Until Start
+             * @description `start_date - today` in days; 0 on the first day, negative once started.
+             */
+            days_until_start: number;
+            last_7_days: components["schemas"]["BriefWindow"];
+            last_28_days: components["schemas"]["BriefWindow"];
+            /**
+             * Surface Exposure 28D
+             * @description Tennis minutes per surface in `last_28_days` (`duration_min`, else the sum of activity durations); sessions without a surface are not listed.
+             */
+            surface_exposure_28d: {
+                [key: string]: number;
+            };
+            /**
+             * Matches On This Surface 28D
+             * @description Matches in `last_28_days` on the tournament's surface (the match's surface, else its session's); null when the tournament has no surface.
+             */
+            matches_on_this_surface_28d: number | null;
+            /** @description The athlete's latest tournament that ended before this one started. */
+            previous_tournament: components["schemas"]["PreviousTournament"] | null;
+            /**
+             * Stale Estimates
+             * @description Window sessions whose stored estimate predates the current versions.
+             */
+            stale_estimates: number;
+        };
+        /** TournamentDetail */
+        TournamentDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            surface: components["schemas"]["Surface"] | null;
+            /** Location */
+            location: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Matches
+             * @description Matches linked to this tournament, plus unlinked matches of sessions dated within `start_date..end_date`; by session date, then session, then position.
+             */
+            matches: components["schemas"]["MatchOut"][];
+            /**
+             * Sessions
+             * @description Sessions dated within `start_date..end_date`, oldest first.
+             */
+            sessions: components["schemas"]["TournamentSessionRef"][];
+            brief: components["schemas"]["TournamentBrief"];
+        };
+        /** TournamentIn */
+        TournamentIn: {
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             * @description On or after `start_date`, at most 31 days later.
+             */
+            end_date: string;
+            surface?: components["schemas"]["Surface"] | null;
+            /** Location */
+            location?: string | null;
+        };
+        /** TournamentListResponse */
+        TournamentListResponse: {
+            /**
+             * Items
+             * @description Newest `start_date` first.
+             */
+            items: components["schemas"]["TournamentOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** TournamentOut */
+        TournamentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            surface: components["schemas"]["Surface"] | null;
+            /** Location */
+            location: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * TournamentPatch
+         * @description Partial update; the merged dates are re-checked (`422 invalid_range`). `name`,
+         *     `start_date` and `end_date` cannot be null.
+         */
+        TournamentPatch: {
+            /** Name */
+            name?: string | null;
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            surface?: components["schemas"]["Surface"] | null;
+            /** Location */
+            location?: string | null;
+        };
+        /** TournamentSessionRef */
+        TournamentSessionRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Session Date
+             * Format: date
+             */
+            session_date: string;
+            sport: components["schemas"]["Sport"];
+            /** Duration Min */
+            duration_min: number | null;
+            /** Session Rpe */
+            session_rpe: number | null;
+            surface: components["schemas"]["Surface"] | null;
+            /** Match Count */
+            match_count: number;
+        };
         /**
          * Units
          * @description Display units preference. Stored values are always metric.
@@ -1792,6 +2702,48 @@ export interface components {
             stale: boolean;
         };
         /**
+         * WeeklyServes
+         * @description Weekly reported serve totals (engine 0.3.0, docs/LOAD_MODEL.md section 9.2).
+         *
+         *     A reported count (unit `serves`), a training-volume descriptor: not AU, not a load estimate,
+         *     never a risk indicator.
+         */
+        WeeklyServes: {
+            /** Total */
+            total: number;
+            /**
+             * By Day
+             * @description Same dates as `WeeklySummary.days`.
+             */
+            by_day: components["schemas"]["ServeDay"][];
+            /**
+             * Sessions
+             * @description Sessions of the week with at least one serve.
+             */
+            sessions: number;
+            /** Change Vs Previous Week Pct */
+            change_vs_previous_week_pct: number | null;
+            /** Change Vs 4 Week Average Pct */
+            change_vs_4_week_average_pct: number | null;
+            /**
+             * Confidence
+             * @description Count-weighted parser confidence; null when total is 0.
+             */
+            confidence: number | null;
+            /** @description Least certain source; null when total is 0. */
+            source: components["schemas"]["Source"] | null;
+            /**
+             * Unit
+             * @default serves
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Reported
+             */
+            label: string;
+        };
+        /**
          * WeeklySessionRef
          * @description One session of the week, so the UI can link days and unmapped items back to sessions.
          */
@@ -1893,6 +2845,14 @@ export interface components {
             confidence: number | null;
             /** @description The least certain source among the week's sessions, ordered reported < wearable < video < ai_estimated; null for a week without sessions. */
             source: components["schemas"]["Source"] | null;
+            /** @description Reported serve totals (engine 0.3.0); a count, not AU, never risk. */
+            serves: components["schemas"]["WeeklyServes"];
+            /**
+             * Surface Adjusted
+             * @description True when any region's `surface_adjusted` is true (engine 0.3.1, LOAD_MODEL.md section 7.4): some estimated exposure this week includes a surface multiplier.
+             * @default false
+             */
+            surface_adjusted: boolean;
         };
         /**
          * WellnessBaseline
@@ -2404,6 +3364,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_profile_api_v1_auth_profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfilePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3300,6 +4302,711 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_match_api_v1_sessions__session_id__matches_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_match_api_v1_matches__match_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_match_api_v1_matches__match_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_tournaments_api_v1_tournaments_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TournamentListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_tournament_api_v1_tournaments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TournamentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TournamentOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_tournament_api_v1_tournaments__tournament_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournament_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TournamentDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_tournament_api_v1_tournaments__tournament_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournament_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_tournament_api_v1_tournaments__tournament_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tournament_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TournamentPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TournamentOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_equipment_api_v1_equipment_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquipmentListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_equipment_api_v1_equipment_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EquipmentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquipmentDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_equipment_event_api_v1_equipment_events__event_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_equipment_api_v1_equipment__equipment_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                equipment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquipmentDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_equipment_api_v1_equipment__equipment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                equipment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_equipment_api_v1_equipment__equipment_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                equipment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EquipmentPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquipmentDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_equipment_event_api_v1_equipment__equipment_id__events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                equipment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EquipmentEventIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquipmentEventOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

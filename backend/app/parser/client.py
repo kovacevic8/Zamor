@@ -198,7 +198,8 @@ def stub_narrative(user: str) -> dict[str, Any]:
 class StubLLMClient:
     """Deterministic, network-free client for local dev and end-to-end tests.
 
-    Output is intentionally low-confidence and asks the athlete to check every field.
+    Output is intentionally low-confidence and asks the athlete to check every field. It never
+    proposes matches or weather: its output has no `extras` key, which the parser reads as null.
     """
 
     model = "stub"

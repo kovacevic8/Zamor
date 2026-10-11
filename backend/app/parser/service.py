@@ -2,16 +2,22 @@
 
 Flow (see docs/PARSER_CONTRACT.md):
 1. Build the system prompt and a user message with the text inside `<athlete_log>` tags.
-2. Call the client with tool-use against the `ParsedSession` JSON schema.
-3. Validate. On failure retry once (fallback model), quoting the validation errors and the
-   previous output as delimited data. Each attempt records the model it went to.
+2. Call the client with tool-use against the `ParsedSession` JSON schema plus an optional
+   `extras` key (`SessionExtras`: matches, weather context; `app.parser.extras`).
+3. Unwrap a `{"session": {...}, "extras": ...}` envelope when the required session keys are
+   absent at the top level (`extras.unwrap_envelope`; recorded on the attempt, never adds
+   data). Validate the `ParsedSession` part. On failure retry once (fallback model), quoting the
+   validation errors and the previous output as delimited data. Each attempt records the model
+   it went to. The `extras` part never causes a retry or a failure.
 4. Second failure -> `ParseFailure` with the raw output preserved.
 5. Replace unknown knowledge-base ids with null (lower confidence, add an assumption).
 6. Enforce the athlete's confirmed vocabulary (the saved mapping wins over the model).
-7. Scrub `notes` / `assumptions` / `clarification` that break the safety language rules.
+7. Validate `extras` leniently: invalid parts are dropped, recorded in `extras_errors`, and the
+   first activity gets an assumption asking the athlete to add them.
+8. Scrub `notes` / `assumptions` / `clarification` that break the safety language rules.
 
 `parse_or_resolve` puts the zero-call vocabulary path (`app.parser.vocabulary.resolve_exact`)
-in front of `parse_session`; its draft gets the same safety scrub (step 7). Nothing here logs
+in front of `parse_session`; its draft gets the same safety scrub (step 8). Nothing here logs
 the athlete's text; log lines carry lengths and ids only.
 """
 
@@ -25,6 +31,13 @@ from pydantic import ValidationError
 from app.knowledge.models import KnowledgeBase
 from app.parser.client import LLMClient
 from app.parser.context import AthleteContext
+from app.parser.extras import (
+    add_extras_assumptions,
+    split_tool_output,
+    tool_json_schema,
+    unwrap_envelope,
+    validate_extras,
+)
 from app.parser.prompt import (
     build_retry_message,
     build_system_prompt,
@@ -34,8 +47,9 @@ from app.parser.prompt import (
 from app.parser.vocabulary import enforce, find_phrases, resolve_exact
 from app.safety.language import find_violations
 from app.schemas.parsed_session import ParsedSession, ParseFailure
+from app.schemas.tennis import SessionExtras
 
-PROMPT_VERSION = "1.1.1"
+PROMPT_VERSION = "1.2.1"
 TOOL_NAME = "record_parsed_session"
 VOCABULARY_MODEL = "none:vocabulary"
 """`ParseOutcome.model` on the vocabulary path (no model was called)."""
@@ -57,6 +71,9 @@ class ParseAttempt:
     latency_ms: int
     model: str
     """Model id the request went to (`client.model_for(use_fallback)`)."""
+    envelope_unwrapped: bool = False
+    """The model wrapped the session in `{"session": {...}, "extras": ...}` and it was unwrapped
+    before validation (`extras.unwrap_envelope`). `raw_output` keeps what the model sent."""
 
 
 @dataclass(frozen=True)
@@ -75,6 +92,11 @@ class ParseOutcome:
     """Paths changed by the confirmed vocabulary, e.g. "activities[1].canonical_id"."""
     path: ParsePath = "llm"
     """"vocabulary" when `parse_or_resolve` built the draft without a model call."""
+    extras: SessionExtras | None = None
+    """Matches and weather context proposed from the text (LLM path, success only). None when
+    the text reported neither, on a failure, and on the vocabulary path."""
+    extras_errors: list[str] = field(default_factory=list)
+    """Why parts of the model's `extras` were dropped (paths and messages, no athlete text)."""
 
     @property
     def status(self) -> Literal["success", "failure"]:
@@ -83,6 +105,11 @@ class ParseOutcome:
     @property
     def latency_ms(self) -> int:
         return sum(a.latency_ms for a in self.attempts)
+
+    @property
+    def envelope_unwraps(self) -> int:
+        """How many attempts had their `{"session": ...}` envelope unwrapped."""
+        return sum(1 for a in self.attempts if a.envelope_unwrapped)
 
 
 def format_validation_errors(exc: ValidationError) -> list[str]:
@@ -99,6 +126,8 @@ class _AttemptResult:
     attempt: ParseAttempt
     session: ParsedSession | None
     raw: object
+    extras_raw: object = None
+    """The unvalidated `extras` value of a successful attempt (None when absent)."""
 
 
 def _run_attempt(
@@ -125,12 +154,19 @@ def _run_attempt(
         return _AttemptResult(ParseAttempt(None, errors, latency_ms, model), None, raw)
 
     raw_output: dict[str, Any] = dict(raw)
+    unwrapped = unwrap_envelope(raw_output)
+    session_part, extras_raw = split_tool_output(raw_output if unwrapped is None else unwrapped)
+    was_unwrapped = unwrapped is not None
     try:
-        session = ParsedSession.model_validate(raw_output)
+        session = ParsedSession.model_validate(session_part)
     except ValidationError as exc:
         errors = format_validation_errors(exc)
-        return _AttemptResult(ParseAttempt(raw_output, errors, latency_ms, model), None, raw)
-    return _AttemptResult(ParseAttempt(raw_output, [], latency_ms, model), session, raw)
+        return _AttemptResult(
+            ParseAttempt(raw_output, errors, latency_ms, model, was_unwrapped), None, raw
+        )
+    return _AttemptResult(
+        ParseAttempt(raw_output, [], latency_ms, model, was_unwrapped), session, raw, extras_raw
+    )
 
 
 def _truncate(text: str, limit: int) -> str:
@@ -205,7 +241,7 @@ def parse_session(
     `RuntimeError` from an exhausted fake) propagate.
     """
     system = build_system_prompt(athlete_context, kb)
-    json_schema = ParsedSession.model_json_schema()
+    json_schema = tool_json_schema()
     attempts: list[ParseAttempt] = []
 
     first = _run_attempt(
@@ -217,6 +253,7 @@ def parse_session(
     )
     attempts.append(first.attempt)
     session = first.session
+    extras_raw = first.extras_raw
 
     if session is None:
         second = _run_attempt(
@@ -228,9 +265,11 @@ def parse_session(
         )
         attempts.append(second.attempt)
         session = second.session
+        extras_raw = second.extras_raw
         if session is None:
             logger.info(
-                "parse_session failed validation twice: text_len=%d kb=%s prompt=%s",
+                "parse_session failed validation twice: unwrapped=%d text_len=%d kb=%s prompt=%s",
+                sum(1 for a in attempts if a.envelope_unwrapped),
                 len(text),
                 kb.version,
                 PROMPT_VERSION,
@@ -252,14 +291,20 @@ def parse_session(
     if athlete_context.vocabulary:
         matches = find_phrases(text, athlete_context.vocabulary)
         session, enforced = enforce(session, matches, kb)
+    extras = validate_extras(extras_raw, text)
+    session = add_extras_assumptions(session, extras, MAX_ASSUMPTIONS)
     session, scrubbed = scrub_unsafe_text(session)
+    scrubbed.extend(extras.scrubbed)
     logger.info(
-        "parse_session ok: attempts=%d activities=%d enforced=%d scrubbed=%d text_len=%d "
-        "kb=%s prompt=%s",
+        "parse_session ok: attempts=%d activities=%d enforced=%d scrubbed=%d matches=%d "
+        "extras_errors=%d unwrapped=%d text_len=%d kb=%s prompt=%s",
         len(attempts),
         len(session.activities),
         len(enforced),
         len(scrubbed),
+        len(extras.extras.matches) if extras.extras else 0,
+        len(extras.errors),
+        sum(1 for a in attempts if a.envelope_unwrapped),
         len(text),
         kb.version,
         PROMPT_VERSION,
@@ -272,6 +317,8 @@ def parse_session(
         model=attempts[-1].model,
         safety_scrubbed=scrubbed,
         vocabulary_enforced=enforced,
+        extras=extras.extras,
+        extras_errors=list(extras.errors),
     )
 
 
@@ -285,7 +332,7 @@ def parse_or_resolve(
 
     Repeat phrases ("same as last time") are the backend's job (`vocabulary.detect_repeat`
     before calling this). On the vocabulary path the outcome has no attempts, `model`
-    `VOCABULARY_MODEL`, `latency_ms` 0 and `path` "vocabulary".
+    `VOCABULARY_MODEL`, `latency_ms` 0, `path` "vocabulary" and `extras` None.
     """
     draft = (
         resolve_exact(text, athlete_context.vocabulary, kb) if athlete_context.vocabulary else None

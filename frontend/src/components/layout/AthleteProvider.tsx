@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { isApiError } from "@/lib/api/client";
 import { me } from "@/lib/api/endpoints";
-import type { AthleteOut } from "@/lib/api/types";
+import type { AthleteOut, Handedness } from "@/lib/api/types";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 
 export type AthleteState =
@@ -55,4 +55,22 @@ export function useAthlete(): AthleteContextValue {
 /** The signed-in athlete when ready, else null (also outside the provider, e.g. in unit tests). */
 export function useOptionalAthlete(): AthleteOut | null {
   return useContext(AthleteContext)?.athlete ?? null;
+}
+
+/** Re-fetches `GET /auth/me` (e.g. after the dominant hand changed); a no-op outside the provider. */
+export function useRefreshAthlete(): () => void {
+  const refresh = useContext(AthleteContext)?.refresh;
+  return refresh ?? noop;
+}
+
+function noop(): void {}
+
+/**
+ * The athlete's dominant hand: `"left"` / `"right"`, `null` when not set, `undefined` while the
+ * profile is loading or outside the provider (callers then show nothing rather than a prompt).
+ */
+export function useAthleteHandedness(): Handedness | null | undefined {
+  const value = useContext(AthleteContext);
+  if (!value || value.status !== "ready") return undefined;
+  return value.athlete.handedness;
 }

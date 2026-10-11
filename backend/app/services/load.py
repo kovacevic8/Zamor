@@ -34,7 +34,8 @@ from app.load_engine.aggregate import (
 from app.load_engine.explain import FORMULA_TEXT, explain_activities
 from app.load_engine.regional import compute_regional_exposure
 from app.load_engine.session_rpe import session_rpe_load
-from app.schemas.common import Source, Sport, Surface
+from app.load_engine.side import side_split_for_session
+from app.schemas.common import Handedness, Source, Sport, Surface
 from app.schemas.load import (
     KBActivitiesResponse,
     KBActivityOut,
@@ -214,6 +215,15 @@ def _owned_sessions_query(athlete: Athlete) -> Select[TrainingSession]:
     )
 
 
+def athlete_handedness(athlete: Athlete) -> Handedness | None:
+    """The athlete's handedness as the engine input of LOAD_MODEL.md section 8 (None if unset).
+
+    Not stored in any estimate: it only names the dominant side and switches the split on, so
+    changing it never makes an estimate stale.
+    """
+    return Handedness(athlete.handedness) if athlete.handedness is not None else None
+
+
 # --- endpoints' services -----------------------------------------------------------------------
 
 
@@ -246,6 +256,7 @@ def weekly(db: Session, athlete: Athlete, start: date, kb: KnowledgeBase) -> Wee
         kb=kb,
         kb_version=kb.version,
         engine_version=ENGINE_VERSION,
+        handedness=athlete_handedness(athlete),
     )
     logger.info(
         "weekly load athlete_id=%s start=%s sessions=%d history=%d computed=%d stale=%d",
@@ -274,6 +285,7 @@ def explain(
         formula=FORMULA_TEXT,
         kb_version=kb.version,
         engine_version=ENGINE_VERSION,
+        side_split=side_split_for_session(estimate.regional, athlete_handedness(athlete)),
     )
 
 

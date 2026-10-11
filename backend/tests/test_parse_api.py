@@ -19,8 +19,12 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_llm_client, get_settings_dep
-from app.api.errors import ApiError
+from app.api.deps import (
+    UnavailableLLMClient,
+    build_llm_client,
+    get_llm_client,
+    get_settings_dep,
+)
 from app.core.config import get_settings
 from app.db.models import ParseRun, TrainingSession
 from app.parser.client import AnthropicClient, LLMClientError, StubLLMClient
@@ -176,9 +180,10 @@ def test_response_shape_and_versions(
     body = parse(auth_client, fake_llm, TEXT, [make_session()]).json()
     assert set(body) == {
         "parse_run_id", "status", "draft", "failure", "attempts", "prompt_version", "kb_version",
-        "path",
+        "path", "extras",
     }  # fmt: skip
     assert body["path"] == "llm"
+    assert body["extras"] is None  # the model proposed no matches or weather
     assert set(body["draft"]) == set(ParsedSession.model_fields)
     assert body["prompt_version"] == PROMPT_VERSION
     assert body["kb_version"] == kb.version
@@ -456,12 +461,20 @@ def test_get_llm_client_selects_the_provider_from_settings() -> None:
         get_llm_client(base.model_copy(update={"llm_provider": "stub"})), StubLLMClient
     )
 
-    with pytest.raises(ApiError) as excinfo:
-        get_llm_client(
+    # Phase 4 (lazy client): without a key the dependency resolves to a stand-in that fails
+    # only when the model is actually called, so the repeat and vocabulary paths still work.
+    keyless = get_llm_client(
+        base.model_copy(update={"llm_provider": "anthropic", "anthropic_api_key": None})
+    )
+    assert isinstance(keyless, UnavailableLLMClient)
+    with pytest.raises(LLMClientError):
+        keyless.complete_structured(system="s", user="u", tool_name="t", json_schema={})
+    assert (
+        build_llm_client(
             base.model_copy(update={"llm_provider": "anthropic", "anthropic_api_key": None})
         )
-    assert excinfo.value.status_code == 503
-    assert excinfo.value.code == "parser_unavailable"
+        is None
+    )
 
     configured = base.model_copy(
         update={
@@ -816,3 +829,124 @@ def test_parse_response_path_is_required_in_openapi(client: TestClient) -> None:
     schema = client.get("/openapi.json").json()["components"]["schemas"]["ParseResponse"]
     assert "path" in schema["required"]
     assert schema["properties"]["path"]["enum"] == ["llm", "vocabulary", "repeat"]
+
+
+# --- Phase 4: lazy AI client (docs/API.md "POST /sessions/parse") ----------------------------
+
+
+def _keyless(fastapi_app: FastAPI) -> None:
+    settings = get_settings().model_copy(
+        update={"llm_provider": "anthropic", "anthropic_api_key": None}
+    )
+    fastapi_app.dependency_overrides[get_settings_dep] = lambda: settings
+
+
+def test_vocabulary_path_needs_no_key_and_only_the_llm_path_is_503(
+    fastapi_app: FastAPI, auth_client: TestClient, db_session: Session
+) -> None:
+    res = auth_client.post(
+        "/api/v1/vocabulary",
+        json={"phrase": "red ball footwork", "canonical_id": "tennis_footwork_drill"},
+    )
+    assert res.status_code == 201, res.text
+    _keyless(fastapi_app)
+
+    res = auth_client.post(PARSE, json={"text": "red ball footwork"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert (body["path"], body["attempts"], body["extras"]) == ("vocabulary", 0, None)
+    assert body["draft"]["activities"][0]["canonical_id"] == "tennis_footwork_drill"
+
+    res = auth_client.post(PARSE, json={"text": TEXT})
+    assert res.status_code == 503
+    assert res.json() == PARSER_UNAVAILABLE
+    runs = parse_runs_of(db_session, auth_client)
+    assert [run.model for run in runs] == ["none:vocabulary"]  # no row for the 503
+
+
+def test_repeat_path_needs_no_key(
+    fastapi_app: FastAPI, auth_client: TestClient, db_session: Session
+) -> None:
+    saved = auth_client.post(SESSIONS, json=make_create_payload(session_date="2026-09-27"))
+    assert saved.status_code == 201, saved.text
+    _keyless(fastapi_app)
+    res = auth_client.post(PARSE, json={"text": "same as last time"})
+    assert res.status_code == 200, res.text
+    assert (res.json()["path"], res.json()["attempts"]) == ("repeat", 0)
+    assert [run.model for run in parse_runs_of(db_session, auth_client)] == ["none:repeat"]
+
+
+def test_unauthenticated_parse_is_still_401_without_a_key(
+    fastapi_app: FastAPI, client: TestClient
+) -> None:
+    _keyless(fastapi_app)
+    res = client.post(PARSE, json={"text": TEXT})
+    assert res.status_code == 401
+    assert res.json() == NOT_AUTHENTICATED
+
+
+def test_the_weekly_narrator_stays_unavailable_without_a_key() -> None:
+    from app.api.routes.reports import get_narrative_client
+
+    keyless = get_settings().model_copy(
+        update={"llm_provider": "anthropic", "anthropic_api_key": None}
+    )
+    assert get_narrative_client(keyless) is None
+    assert isinstance(
+        get_narrative_client(keyless.model_copy(update={"llm_provider": "stub"})), StubLLMClient
+    )
+
+
+# --- Phase 4 T4: extras pass-through (docs/API.md "Session extras") ----------------------------
+
+
+def test_parse_passes_the_parser_extras_through(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session
+) -> None:
+    text = "Singles vs a 4.5, won 6-4, 7-6 (5) indoors"
+    extras = {
+        "matches": [{"score": "6-4, 7-6 (5)", "result": "won", "opponent_level": "4.5"}],
+        "indoor": True,
+    }
+    res = parse(auth_client, fake_llm, text, [{**make_session(), "extras": extras}])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "success" and body["path"] == "llm"
+    assert body["extras"] == {
+        "matches": [
+            {
+                "score": "6-4 7-6(5)",
+                "result": "won",
+                "opponent_level": "4.5",
+                "surface": None,
+                "self_rating": None,
+                "tournament_id": None,
+            }
+        ],
+        "temperature_band": None,
+        "humidity_band": None,
+        "indoor": True,
+    }
+    assert ParsedSession.model_validate(body["draft"]).activities[0].assumptions == []
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert run.raw_output is not None and run.raw_output["extras"] == extras  # raw kept
+    assert run.status == "success" and run.errors is None
+
+
+def test_parse_with_an_unreadable_score_still_succeeds_without_extras(
+    auth_client: TestClient, fake_llm: FakeLLMProvider
+) -> None:
+    extras = {"matches": [{"score": "six-four", "result": "won"}]}
+    res = parse(auth_client, fake_llm, "won six-four", [{**make_session(), "extras": extras}])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "success" and body["extras"] is None
+    assert body["draft"]["activities"][0]["assumptions"] == [
+        "Couldn't read the match score; please add it"
+    ]
+
+
+def test_parse_failure_has_no_extras(auth_client: TestClient, fake_llm: FakeLLMProvider) -> None:
+    invalid = {**INVALID_EMPTY, "extras": {"indoor": True}}
+    body = parse(auth_client, fake_llm, "indoors", [invalid, invalid]).json()
+    assert body["status"] == "failure" and body["extras"] is None

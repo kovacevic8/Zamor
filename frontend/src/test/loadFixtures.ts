@@ -25,6 +25,8 @@ import type {
   SessionDetail,
   SessionLoadExplanation,
   RegionSummary,
+  SideSplit,
+  WeeklyServes,
   WeeklySessionRef,
   WeeklySummary,
 } from "@/lib/api/types";
@@ -110,6 +112,7 @@ function region(
     by_day: byDay.map((dayTotal, index) => ({ date: addDays(FIXTURE_WEEK_START, index), total: dayTotal })),
     change_vs_previous_week_pct: null,
     change_vs_4_week_average_pct: FOUR_WEEK_CHANGE_FIXTURE[region_id] ?? null,
+    surface_adjusted: false,
   };
 }
 
@@ -156,6 +159,52 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     unmapped: 0,
   },
 ];
+
+/**
+ * Engine 0.3.0 weekly serve totals (docs/LOAD_MODEL.md section 9.2): the Monday serve practice
+ * (`count: 80`). Previous week 70 serves (+14.3%), average of the last 4 weeks 102.6 (−22%).
+ */
+export const SERVES_FIXTURE: WeeklyServes = {
+  total: 80,
+  by_day: [80, 0, 0, 0, 0, 0, 0].map((total, index) => ({ date: addDays(FIXTURE_WEEK_START, index), total })),
+  sessions: 1,
+  change_vs_previous_week_pct: 14.29,
+  change_vs_4_week_average_pct: -22.0,
+  confidence: 0.9,
+  source: "reported",
+  unit: "serves",
+  label: "Reported",
+};
+
+/** A week without serves: total 0, null deltas, confidence and source (section 9.3). */
+export function emptyServes(start: string): WeeklyServes {
+  return {
+    total: 0,
+    by_day: Array.from({ length: 7 }, (_, index) => ({ date: addDays(start, index), total: 0 })),
+    sessions: 0,
+    change_vs_previous_week_pct: null,
+    change_vs_4_week_average_pct: null,
+    confidence: null,
+    source: null,
+    unit: "serves",
+    label: "Reported",
+  };
+}
+
+/**
+ * The shoulder's dominant/non-dominant split for a right-handed athlete (engine 0.3.0, section
+ * 8): serve practice 180 AU x 0.8, rally 72 x 0.7, point play 48 x 0.7 -> 228 / 72 AU, 76%.
+ */
+export const SHOULDER_SIDE_SPLIT_FIXTURE: SideSplit = {
+  dominant_side: "right",
+  dominant: 228,
+  non_dominant: 72,
+  unsplit: 0,
+  dominant_pct: 76,
+  confidence: 0.55,
+  unit: "AU",
+  label: "Estimated",
+};
 
 export const WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   start: FIXTURE_WEEK_START,
@@ -324,7 +373,13 @@ export const WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   label: "Estimated",
   confidence: 0.6,
   source: "reported",
+  serves: SERVES_FIXTURE,
+  surface_adjusted: false,
 };
+
+WEEKLY_LOAD_FIXTURE.regions = WEEKLY_LOAD_FIXTURE.regions.map((item) =>
+  item.region_id === "shoulder" ? { ...item, side_split: SHOULDER_SIDE_SPLIT_FIXTURE } : item,
+);
 
 /** The same week after a knowledge-base bump: two of the three estimates are stale. */
 export const STALE_WEEKLY_LOAD_FIXTURE: WeeklySummary = {
@@ -364,6 +419,8 @@ export const EMPTY_WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   label: "Estimated",
   confidence: null,
   source: null,
+  serves: emptyServes("2026-09-28"),
+  surface_adjusted: false,
 };
 
 /** Moves every date in a fixture week so `start` is its first day. */
@@ -383,6 +440,7 @@ export function redateWeek(week: WeeklySummary, start: string): WeeklySummary {
       by_day: region.by_day.map((day, index) => ({ ...day, date: addDays(start, index) })),
     })),
     sessions: week.sessions.map((item) => ({ ...item, session_date: moved(item.session_date) })),
+    serves: { ...week.serves, by_day: week.serves.by_day.map((day, index) => ({ ...day, date: addDays(start, index) })) },
     unmapped: week.unmapped.map((item) => ({ ...item, session_date: moved(item.session_date) })),
   };
 }
@@ -403,6 +461,19 @@ const SIDE_TO_SIDE_FACTORS: ActivityFactors = {
   mapping_factor: 0.75,
   scaled_units: 33.8,
   confidence: 0.6375, // 0.85 x 0.75
+  // Engine 0.3.0: a tennis activity in a session on a hard court (section 7: every multiplier 1.0).
+  surface: "hard",
+  surface_multipliers: {
+    deceleration: 1,
+    joint: 1,
+    metabolic: 1,
+    muscular: 1,
+    neuromuscular: 1,
+    repetition: 1,
+    rotational: 1,
+    tendon: 1,
+  },
+  dominant_side_share: 0.6,
 };
 
 /** 45 min point play, no intensity given: session RPE 7 -> "high": 45 x 1.3 x 1.1 = 64.35. */
@@ -419,6 +490,38 @@ const POINT_PLAY_FACTORS: ActivityFactors = {
   mapping_factor: 0.75,
   scaled_units: 64.35,
   confidence: 0.675, // 0.9 x 0.75
+  surface: "hard",
+  surface_multipliers: {
+    deceleration: 1,
+    joint: 1,
+    metabolic: 1,
+    muscular: 1,
+    neuromuscular: 1,
+    repetition: 1,
+    rotational: 1,
+    tendon: 1,
+  },
+  dominant_side_share: 0.7,
+};
+
+/**
+ * The side-to-side drill's factors had the session been on clay (section 7.3): impact x0.9 and
+ * deceleration x1.1, every other load type 1.0.
+ */
+export const CLAY_SIDE_TO_SIDE_FACTORS: ActivityFactors = {
+  ...SIDE_TO_SIDE_FACTORS,
+  surface: "clay",
+  surface_multipliers: {
+    deceleration: 1.1,
+    impact: 0.9,
+    joint: 1,
+    metabolic: 1,
+    muscular: 1,
+    neuromuscular: 1,
+    repetition: 1,
+    rotational: 1,
+    tendon: 1,
+  },
 };
 
 function round2(value: number): number {
@@ -522,6 +625,9 @@ export const SESSION_LOAD_ESTIMATE_FIXTURE: LoadEstimate = {
       },
     ],
     activity_factors: [SIDE_TO_SIDE_FACTORS, POINT_PLAY_FACTORS],
+    serve_count: 0,
+    serve_confidence: null,
+    serve_source: null,
     unit: "AU",
     label: "Estimated relative exposure",
   },
@@ -537,6 +643,43 @@ export const SESSION_LOAD_FORMULA =
   "session load = duration_min x session_rpe; " +
   "exposure = base_units x intensity_multiplier x unit_scale x weight[region][load_type]; " +
   "confidence = activity confidence x mapping_factor x (0.8 if intensity defaulted)";
+
+/**
+ * The session's split per upper-limb region (engine 0.3.0, section 8.4), from the activities'
+ * dominant-side shares (drill 0.6, point play 0.7): shoulder 13.52 x 0.6 + 77.22 x 0.7 ->
+ * 62.17 / 28.57 AU (68.5%); forearm 13.52 x 0.6 + 38.61 x 0.7 -> 35.14 / 16.99 AU (67.4%).
+ */
+function sessionSideSplit(regionId: string): SideSplit {
+  let dominant = 0;
+  let nonDominant = 0;
+  let weighted = 0;
+  for (const factors of [SIDE_TO_SIDE_FACTORS, POINT_PLAY_FACTORS]) {
+    const share = factors.dominant_side_share ?? 0;
+    const value = Object.values(WEIGHTS[factors.canonical_id]?.[regionId] ?? {}).reduce(
+      (sum, weight) => sum + round2(factors.scaled_units * weight),
+      0,
+    );
+    dominant += value * share;
+    nonDominant += value * (1 - share);
+    weighted += value * factors.confidence;
+  }
+  const total = dominant + nonDominant;
+  return {
+    dominant_side: "right",
+    dominant: round2(dominant),
+    non_dominant: round2(nonDominant),
+    unsplit: 0,
+    dominant_pct: round2((dominant / total) * 100),
+    confidence: round2(weighted / total),
+    unit: "AU",
+    label: "Estimated",
+  };
+}
+
+export const SESSION_SIDE_SPLIT_FIXTURE: Record<string, SideSplit> = {
+  forearm_wrist: sessionSideSplit("forearm_wrist"),
+  shoulder: sessionSideSplit("shoulder"),
+};
 
 export const SESSION_LOAD_EXPLANATION_FIXTURE: SessionLoadExplanation = {
   estimate: SESSION_LOAD_ESTIMATE_FIXTURE,
@@ -575,6 +718,7 @@ export const SESSION_LOAD_EXPLANATION_FIXTURE: SessionLoadExplanation = {
   formula: SESSION_LOAD_FORMULA,
   kb_version: FIXTURE_KB_VERSION,
   engine_version: FIXTURE_ENGINE_VERSION,
+  side_split: SESSION_SIDE_SPLIT_FIXTURE,
 };
 
 // --- Knowledge base -------------------------------------------------------------------------
@@ -753,6 +897,7 @@ export const SESSION_DETAIL_FIXTURE: SessionDetail = {
   session_rpe: 7,
   surface: "hard",
   activity_count: 3,
+  match_count: 0,
   overall_confidence: 0.85,
   source: "reported",
   created_at: "2026-10-07T18:30:00Z",
@@ -799,6 +944,10 @@ export const SESSION_DETAIL_FIXTURE: SessionDetail = {
     },
   ],
   corrections: [],
+  matches: [],
+  temperature_band: null,
+  humidity_band: null,
+  indoor: null,
 };
 
 /**

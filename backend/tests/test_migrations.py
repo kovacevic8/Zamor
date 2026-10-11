@@ -904,3 +904,207 @@ def test_migration_0006_creates_the_phase3_tables_and_is_reversible(postgres_url
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")
+
+
+# --- 0007: Phase 4 tables and session weather (docs/DATA_MODEL.md "Phase 4") ----------------------
+
+PHASE4_TABLES = {"tournaments", "matches", "equipment", "equipment_events"}
+PHASE4_COLUMNS: dict[str, set[str]] = {
+    "tournaments": {
+        "id", "athlete_id", "name", "start_date", "end_date", "surface", "location",
+        "created_at", "updated_at",
+    },
+    "matches": {
+        "id", "athlete_id", "session_id", "tournament_id", "position", "opponent_level", "score",
+        "result", "surface", "self_rating", "created_at", "updated_at",
+    },
+    "equipment": {
+        "id", "athlete_id", "kind", "name", "details", "active", "created_at", "updated_at",
+    },
+    "equipment_events": {
+        "id", "athlete_id", "equipment_id", "kind", "date", "note", "created_at", "updated_at",
+    },
+}  # fmt: skip
+WEATHER_COLUMNS = {"temperature_band", "humidity_band", "indoor"}
+
+
+def _insert_phase4_rows(engine: Any, ids: dict[str, uuid.UUID], stamp: datetime) -> None:
+    """A session with weather, a tournament, a linked match, an item and an event."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO sessions (id, athlete_id, session_date, sport, original_text, "
+                "overall_confidence, source, temperature_band, humidity_band, indoor, "
+                "created_at, updated_at) VALUES (:id, :athlete_id, '2026-10-10', 'tennis', "
+                "'match day', 0.8, 'reported', 'hot', 'high', false, :t, :t)"
+            ),
+            {"id": ids["session"], "athlete_id": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO tournaments (id, athlete_id, name, start_date, end_date, surface, "
+                "location, created_at, updated_at) VALUES (:id, :athlete_id, 'Open', "
+                "'2026-10-10', '2026-10-12', 'clay', NULL, :t, :t)"
+            ),
+            {"id": ids["tournament"], "athlete_id": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO matches (id, athlete_id, session_id, tournament_id, position, "
+                "opponent_level, score, result, surface, self_rating, created_at, updated_at) "
+                "VALUES (:id, :athlete_id, :session_id, :tournament_id, 0, '4.5', '6-4 6-3', "
+                "'won', NULL, 7, :t, :t)"
+            ),
+            {
+                "id": ids["match"],
+                "athlete_id": ids["athlete"],
+                "session_id": ids["session"],
+                "tournament_id": ids["tournament"],
+                "t": stamp,
+            },
+        )
+        conn.execute(
+            text(
+                "INSERT INTO equipment (id, athlete_id, kind, name, details, active, created_at, "
+                "updated_at) VALUES (:id, :athlete_id, 'racket', 'Blue', "
+                'CAST(\'{"tension": 23, "tension_unit": "kg"}\' AS jsonb), true, :t, :t)'
+            ),
+            {"id": ids["equipment"], "athlete_id": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO equipment_events (id, athlete_id, equipment_id, kind, date, note, "
+                "created_at, updated_at) VALUES (:id, :athlete_id, :equipment_id, 'restrung', "
+                "'2026-10-01', NULL, :t, :t)"
+            ),
+            {
+                "id": ids["event"],
+                "athlete_id": ids["athlete"],
+                "equipment_id": ids["equipment"],
+                "t": stamp,
+            },
+        )
+
+
+def _count(engine: Any, table: str, where: str = "") -> int:
+    with engine.connect() as conn:
+        return int(conn.execute(text(f"SELECT count(*) FROM {table} {where}")).scalar_one())
+
+
+def _phase4_counts(engine: Any) -> dict[str, int]:
+    return {table: _count(engine, table) for table in sorted(PHASE4_TABLES)}
+
+
+def test_migration_0007_creates_the_phase4_tables_and_is_reversible(postgres_url: str) -> None:
+    """0006 -> 0007 adds the three nullable weather columns to `sessions` and creates the four
+    Phase 4 tables exactly as the ORM declares them (FK actions, uniques, indexes, JSONB
+    `details`); the cascades and SET NULL hold; 0007 -> 0006 drops them again and leaves the
+    sessions (without weather) and every earlier table untouched."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")  # clean slate even after a previously failed run
+    names = ("user", "athlete", "session", "tournament", "match", "equipment", "event")
+    ids = {name: uuid.uuid4() for name in names}
+    stamp = datetime(2026, 10, 10, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0006")
+        assert _tables(postgres_url).isdisjoint(PHASE4_TABLES)
+        assert WEATHER_COLUMNS.isdisjoint(_columns(postgres_url, "sessions"))
+
+        command.upgrade(cfg, "0007")
+        assert _tables(postgres_url) >= PHASE1_TABLES | PHASE3_TABLES | PHASE4_TABLES
+        sessions = _columns(postgres_url, "sessions")
+        assert set(sessions) >= WEATHER_COLUMNS
+        assert all(sessions[column]["nullable"] is True for column in WEATHER_COLUMNS)
+        inspector = inspect(engine)
+        for table, expected in PHASE4_COLUMNS.items():
+            columns = _columns(postgres_url, table)
+            assert set(columns) == expected, table
+            for required in ("athlete_id", "created_at", "updated_at"):
+                assert columns[required]["nullable"] is False, (table, required)
+            (athlete_fk,) = [
+                fk
+                for fk in inspector.get_foreign_keys(table)
+                if fk["constrained_columns"] == ["athlete_id"]
+            ]
+            assert athlete_fk["referred_table"] == "athletes"
+            assert str(athlete_fk["options"].get("ondelete", "")).upper() == "CASCADE"
+            assert f"ix_{table}_athlete_id" in _index_names(postgres_url, table)
+        fk_actions = {
+            (fk["constrained_columns"][0], fk["referred_table"]): str(
+                fk["options"].get("ondelete", "")
+            ).upper()
+            for table in ("matches", "equipment_events")
+            for fk in inspector.get_foreign_keys(table)
+        }
+        assert fk_actions[("session_id", "sessions")] == "CASCADE"
+        assert fk_actions[("tournament_id", "tournaments")] == "SET NULL"
+        assert fk_actions[("equipment_id", "equipment")] == "CASCADE"
+        assert {tuple(u["column_names"]) for u in inspector.get_unique_constraints("matches")} == {
+            ("session_id", "position")
+        }
+        assert {"ix_matches_session_id", "ix_matches_tournament_id"} <= _index_names(
+            postgres_url, "matches"
+        )
+        assert "ix_equipment_events_equipment_id_date" in _index_names(
+            postgres_url, "equipment_events"
+        )
+        assert _columns(postgres_url, "matches")["score"]["type"].length == 60
+        assert _columns(postgres_url, "matches")["tournament_id"]["nullable"] is True
+        with engine.connect() as conn:
+            jsonb = conn.execute(
+                text(
+                    "select data_type from information_schema.columns "
+                    "where table_name = 'equipment' and column_name = 'details'"
+                )
+            ).scalar_one()
+            assert jsonb == "jsonb"
+        assert _schema_drift(postgres_url) == []  # 0007 matches the ORM models
+
+        _insert_athlete(engine, ids, stamp, "mig7@example.com")
+        _insert_phase4_rows(engine, ids, stamp)
+        assert _phase4_counts(engine) == dict.fromkeys(sorted(PHASE4_TABLES), 1)
+
+        # One position per session.
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO matches (id, athlete_id, session_id, position, score, result, "
+                    "created_at, updated_at) VALUES (:id, :a, :s, 0, '6-0', 'won', :t, :t)"
+                ),
+                {"id": uuid.uuid4(), "a": ids["athlete"], "s": ids["session"], "t": stamp},
+            )
+
+        # Deleting the tournament unlinks the match; deleting the item deletes its event;
+        # deleting the session deletes its match.
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM tournaments WHERE id = :id"), {"id": ids["tournament"]})
+        assert _count(engine, "matches", "WHERE tournament_id IS NULL") == 1
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM equipment WHERE id = :id"), {"id": ids["equipment"]})
+            conn.execute(text("DELETE FROM sessions WHERE id = :id"), {"id": ids["session"]})
+        assert _phase4_counts(engine) == dict.fromkeys(sorted(PHASE4_TABLES), 0)
+
+        # Downgrade drops the tables and the weather columns; the session rows stay.
+        _insert_phase4_rows(engine, dict(ids, session=uuid.uuid4()), stamp)
+        command.downgrade(cfg, "0006")
+        assert _tables(postgres_url).isdisjoint(PHASE4_TABLES)
+        assert WEATHER_COLUMNS.isdisjoint(_columns(postgres_url, "sessions"))
+        assert _tables(postgres_url) >= PHASE1_TABLES | PHASE2_TABLES | PHASE3_TABLES
+        assert _count(engine, "sessions") == 1
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        assert _count(engine, "sessions", "WHERE temperature_band IS NULL AND indoor IS NULL") == 1
+        assert _phase4_counts(engine) == dict.fromkeys(sorted(PHASE4_TABLES), 0)
+
+        # ON DELETE CASCADE from athletes reaches every Phase 4 table.
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM sessions"))
+        _insert_phase4_rows(engine, ids, stamp)
+        assert _phase4_counts(engine) == dict.fromkeys(sorted(PHASE4_TABLES), 1)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM athletes WHERE id = :id"), {"id": ids["athlete"]})
+        assert _phase4_counts(engine) == dict.fromkeys(sorted(PHASE4_TABLES), 0)
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")

@@ -5,7 +5,13 @@
  */
 import type {
   ActivityKind,
+  EquipmentEventKind,
+  EquipmentKind,
   Handedness,
+  HumidityBand,
+  MatchResult,
+  TemperatureBand,
+  TensionUnit,
   Intensity,
   ParsedActivity,
   SessionPatch,
@@ -121,12 +127,65 @@ export const SESSION_FIELD_LABELS: Record<keyof SessionPatch, string> = {
   duration_min: "Total duration (min)",
   surface: "Surface",
   notes: "Notes",
+  temperature_band: "Temperature",
+  humidity_band: "Humidity",
+  indoor: "Indoor or outdoor",
 };
 
 /** Label for a session-level correction's `field`; unknown names are humanized. */
 export function sessionFieldLabel(field: string): string {
   return (SESSION_FIELD_LABELS as Record<string, string | undefined>)[field] ?? humanize(field);
 }
+
+// --- Tennis depth (Phase 4) ------------------------------------------------------------------
+
+/** A match result as the athlete reports it. */
+export const MATCH_RESULT_LABELS: Record<MatchResult, string> = {
+  won: "Won",
+  lost: "Lost",
+  retired: "Retired",
+  walkover: "Walkover",
+  unfinished: "Unfinished",
+};
+
+/** The athlete's own weather words; context only, never a load modifier (Phase 4 decision 3). */
+export const TEMPERATURE_BAND_LABELS: Record<TemperatureBand, string> = {
+  cool: "Cool",
+  mild: "Mild",
+  warm: "Warm",
+  hot: "Hot",
+};
+
+export const HUMIDITY_BAND_LABELS: Record<HumidityBand, string> = {
+  low: "Low humidity",
+  moderate: "Moderate humidity",
+  high: "High humidity",
+};
+
+export const EQUIPMENT_KIND_LABELS: Record<EquipmentKind, string> = {
+  racket: "Racket",
+  strings: "Strings",
+  shoes: "Shoes",
+};
+
+/** Plural headings for the equipment list on /you. */
+export const EQUIPMENT_KIND_HEADINGS: Record<EquipmentKind, string> = {
+  racket: "Rackets",
+  strings: "Strings",
+  shoes: "Shoes",
+};
+
+export const EQUIPMENT_EVENT_KIND_LABELS: Record<EquipmentEventKind, string> = {
+  restrung: "Restrung",
+  replaced: "Replaced",
+  started_using: "Started using",
+  retired: "Retired",
+};
+
+export const TENSION_UNIT_LABELS: Record<TensionUnit, string> = {
+  kg: "kg",
+  lb: "lb",
+};
 
 export function optionsFrom<Value extends string>(
   labels: Record<Value, string>,
@@ -156,3 +215,11 @@ export function humanize(id: string): string {
   if (words.length === 0) return id;
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+export const MATCH_RESULT_OPTIONS = optionsFrom(MATCH_RESULT_LABELS);
+export const TEMPERATURE_BAND_OPTIONS = optionsFrom(TEMPERATURE_BAND_LABELS);
+export const HUMIDITY_BAND_OPTIONS = optionsFrom(HUMIDITY_BAND_LABELS);
+export const EQUIPMENT_KIND_OPTIONS = optionsFrom(EQUIPMENT_KIND_LABELS);
+export const EQUIPMENT_EVENT_KIND_OPTIONS = optionsFrom(EQUIPMENT_EVENT_KIND_LABELS);
+export const TENSION_UNIT_OPTIONS = optionsFrom(TENSION_UNIT_LABELS);
+export const HANDEDNESS_OPTIONS = optionsFrom(HANDEDNESS_LABELS);

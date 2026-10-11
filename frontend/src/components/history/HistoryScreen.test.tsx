@@ -30,6 +30,7 @@ function summary(index: number): SessionSummary {
     session_rpe: null,
     surface: null,
     activity_count: index + 1,
+    match_count: 0,
     overall_confidence: 0.4,
     source: "reported",
     created_at: "2026-09-28T10:00:00Z",

@@ -1,5 +1,6 @@
 """Session API DTOs (documented in docs/API.md): Phase 1 plus the Phase 2 `SessionPatch` and
-session-level `CorrectionOut` rows.
+session-level `CorrectionOut` rows, and the Phase 4 `extras` (matches, weather context; shapes in
+`app.schemas.tennis`).
 
 These models carry structure only. No load-estimate fields live here (AC1.11): load numbers
 arrive in Phase 2 through separate endpoints. `load_kg` on activities is the weight the
@@ -29,6 +30,7 @@ from app.schemas.parsed_session import (
     Sets,
     ShortText,
 )
+from app.schemas.tennis import HumidityBand, MatchOut, SessionExtras, TemperatureBand
 
 LogText = Annotated[str, StringConstraints(min_length=1, max_length=4000, strip_whitespace=True)]
 """The athlete's free-text log. Stored on the session and in parse_runs; never logged."""
@@ -78,6 +80,11 @@ class ParseResponse(BaseModel):
         description="`llm`, `vocabulary` (exact confirmed phrase, no model call) or `repeat` "
         "(replayed saved session, no model call).",
     )
+    extras: SessionExtras | None = Field(
+        default=None,
+        description="Phase 4: matches and weather context proposed from the text, beside the "
+        "unchanged `draft`; null when nothing was proposed.",
+    )
 
     @model_validator(mode="after")
     def _exactly_one_outcome(self) -> Self:
@@ -99,6 +106,11 @@ class SessionCreateRequest(BaseModel):
     original_text: LogText
     parse_run_id: UUID | None = Field(
         default=None, description="Must belong to the calling athlete, else 404."
+    )
+    extras: SessionExtras | None = Field(
+        default=None,
+        description="Phase 4: matches (stored in list order) and weather context. A "
+        "`tournament_id` must be one of the calling athlete's tournaments, else 404.",
     )
 
 
@@ -164,6 +176,8 @@ class SessionPatch(BaseModel):
     - For each applied field whose value differs from the stored one, a `corrections` row is
       written with `activity_id = null` and the before/after values as JSON (enums as their
       string value). Sending the stored value writes no row.
+    - Phase 4: the weather context (`temperature_band`, `humidity_band`, `indoor`) is patchable
+      the same way, with corrections rows; it is context only, never a load modifier.
     - `sport`, `session_date`, `activities` and `original_text` are not patchable here.
     """
 
@@ -173,6 +187,9 @@ class SessionPatch(BaseModel):
     duration_min: DurationMin | None = None
     surface: Surface | None = None
     notes: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    temperature_band: TemperatureBand | None = None
+    humidity_band: HumidityBand | None = None
+    indoor: bool | None = None
 
     @model_validator(mode="after")
     def _at_least_one_field(self) -> Self:
@@ -210,6 +227,7 @@ class SessionSummary(BaseModel):
     session_rpe: float | None
     surface: Surface | None
     activity_count: Annotated[int, Field(ge=0)]
+    match_count: Annotated[int, Field(ge=0)] = Field(description="Phase 4: matches logged.")
     overall_confidence: Confidence
     source: Source
     created_at: datetime
@@ -223,9 +241,14 @@ class SessionDetail(SessionSummary):
     corrections: list[CorrectionOut] = Field(
         description="Activity-level and session-level corrections together, oldest first, "
         "newest last; rows sharing a `created_at` follow `ParsedActivity` field order, then "
-        "the session field order (`session_rpe`, `duration_min`, `surface`, `notes`)."
+        "the session field order (`session_rpe`, `duration_min`, `surface`, `notes`, "
+        "`temperature_band`, `humidity_band`, `indoor`)."
     )
     updated_at: datetime
+    matches: list[MatchOut] = Field(description="Phase 4: ordered by `position` ascending.")
+    temperature_band: TemperatureBand | None
+    humidity_band: HumidityBand | None
+    indoor: bool | None
 
 
 class SessionListResponse(BaseModel):

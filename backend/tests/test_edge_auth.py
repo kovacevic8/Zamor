@@ -467,6 +467,28 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # auth and cite only the calling athlete's own sessions of that week.
     ("GET", "/api/v1/reports/weekly"),
     ("POST", "/api/v1/reports/weekly/regenerate"),
+    # Phase 4 T3: matches, tournaments with the deterministic brief, equipment (docs/API.md
+    # "Matches", "Tournaments and brief", "Equipment"). All require auth and read or write the
+    # calling athlete's own rows only (another athlete's row is a 404). Matches and
+    # tournaments are the `matches` category, equipment is `training` (`app/core/sharing.py`).
+    ("POST", "/api/v1/sessions/{session_id}/matches"),
+    ("PATCH", "/api/v1/matches/{match_id}"),
+    ("DELETE", "/api/v1/matches/{match_id}"),
+    ("POST", "/api/v1/tournaments"),
+    ("GET", "/api/v1/tournaments"),
+    ("GET", "/api/v1/tournaments/{tournament_id}"),
+    ("PATCH", "/api/v1/tournaments/{tournament_id}"),
+    ("DELETE", "/api/v1/tournaments/{tournament_id}"),
+    ("POST", "/api/v1/equipment"),
+    ("GET", "/api/v1/equipment"),
+    ("GET", "/api/v1/equipment/{equipment_id}"),
+    ("PATCH", "/api/v1/equipment/{equipment_id}"),
+    ("DELETE", "/api/v1/equipment/{equipment_id}"),
+    ("POST", "/api/v1/equipment/{equipment_id}/events"),
+    ("DELETE", "/api/v1/equipment/events/{event_id}"),
+    # Phase 4 T3b: the caller sets or clears their own handedness (docs/API.md
+    # "PATCH /auth/profile"). Returns the caller's own AuthResponse only; no other athlete.
+    ("PATCH", "/api/v1/auth/profile"),
 }
 
 
@@ -482,8 +504,9 @@ def _collect_refs(node: Any, refs: set[str]) -> None:
 
 
 def test_no_route_lists_users_or_athletes(client: TestClient) -> None:
-    """Phase 1 has no sharing surface (docs/API.md "Minors"): the only route that returns a
-    profile is `/auth/me`, and there is no listing endpoint for users or athletes."""
+    """Phase 1 has no sharing surface (docs/API.md "Minors"): only `/auth/*` routes return a
+    profile (the caller's own: `/auth/me`, and `PATCH /auth/profile` from Phase 4), and there is
+    no listing endpoint for users or athletes."""
     spec = client.get("/openapi.json").json()
     routes = {
         (method.upper(), path)

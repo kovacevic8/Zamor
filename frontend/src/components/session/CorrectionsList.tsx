@@ -1,6 +1,19 @@
 import type { CorrectionOut } from "@/lib/api/types";
 import { formatCorrectionValue, formatDateTime } from "@/lib/format";
-import { activityFieldLabel, sessionFieldLabel } from "@/lib/labels";
+import { HUMIDITY_BAND_LABELS, TEMPERATURE_BAND_LABELS, activityFieldLabel, sessionFieldLabel } from "@/lib/labels";
+import { INDOOR_OPTION_LABEL, OUTDOOR_OPTION_LABEL } from "@/lib/tennis/copy";
+
+/** A session-level value as the athlete saw it: weather bands and indoor/outdoor by their labels. */
+export function formatSessionCorrectionValue(field: string, value: unknown): string {
+  if (field === "indoor" && typeof value === "boolean") return value ? INDOOR_OPTION_LABEL : OUTDOOR_OPTION_LABEL;
+  if (field === "temperature_band" && typeof value === "string") {
+    return (TEMPERATURE_BAND_LABELS as Record<string, string | undefined>)[value] ?? value;
+  }
+  if (field === "humidity_band" && typeof value === "string") {
+    return (HUMIDITY_BAND_LABELS as Record<string, string | undefined>)[value] ?? value;
+  }
+  return formatCorrectionValue(value);
+}
 
 /** "Activity 2" for an activity-level row, "Session" for a session-level one (`activity_position` null). */
 export function correctionScope(correction: Pick<CorrectionOut, "activity_position">): string {
@@ -33,7 +46,9 @@ export function CorrectionsList({ corrections }: { corrections: readonly Correct
               {sessionLevel ? sessionFieldLabel(correction.field) : activityFieldLabel(correction.field)}
             </span>{" "}
             <span>
-              {formatCorrectionValue(correction.before)} -&gt; {formatCorrectionValue(correction.after)}
+              {sessionLevel
+                ? `${formatSessionCorrectionValue(correction.field, correction.before)} -> ${formatSessionCorrectionValue(correction.field, correction.after)}`
+                : `${formatCorrectionValue(correction.before)} -> ${formatCorrectionValue(correction.after)}`}
             </span>
             <time dateTime={correction.created_at} className="block text-xs text-muted">
               {formatDateTime(correction.created_at)}

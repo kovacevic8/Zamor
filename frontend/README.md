@@ -84,7 +84,7 @@ auth cookie set by FastAPI is first-party. `API_URL` is read on the Next.js serv
 never exposed to the client.
 
 Auth gating: `src/proxy.ts` (Next 16 request proxy) redirects `/today`, `/body`, `/trends`,
-`/week`, `/history`, `/sessions/*`, `/you` to `/login?next=<path>` when the `athleteos_access` cookie is
+`/week`, `/history`, `/sessions/*`, `/tournaments/*`, `/you` to `/login?next=<path>` when the `athleteos_access` cookie is
 absent, and `/login` / `/signup` **and the landing root `/`** to `/today` when it is present
 (without the cookie `/` passes through untouched: it is the public landing page). This is a
 presence check only; the backend validates the token, and any 401 from the API clears the
@@ -105,6 +105,35 @@ with `source` "landing", or "instagram" when the page was opened with `?src=inst
 print says what is stored and that it is deleted once the beta opens, and adds "To be removed
 sooner, email <address>." only when `PRIVACY_CONTACT_EMAIL` in `src/components/landing/copy.ts`
 is set (null until launch).
+
+Phase 4 (tennis depth, T5a on fixtures; `src/components/tennis/`, `src/lib/tennis/`):
+Decode session gains a Matches card (tennis sessions, or when the parser proposed matches;
+score with the API's format hint, result chips, opponent level, the athlete's 1-10 rating,
+surface defaulting to the session's) and a folded "Conditions" section (temperature band,
+humidity band, indoor/outdoor), sent as `SessionCreateRequest.extras` only when something was
+said. The session detail edits matches through `/sessions/{id}/matches` and `/matches/{id}`
+and conditions through `PATCH /sessions/{id}`. History has Sessions / Tournaments tabs
+(`?tab=tournaments`); `/tournaments/[id]` shows dates, the deterministic brief as plain facts
+("Last 7 days: 4 sessions, estimated 1,240 AU, 2 matches", with confidence and source), the
+matches and the sessions, with edit and delete. `/you` adds the dominant hand
+(`PATCH /auth/profile`) and equipment by kind ("Restrung 12 hours of tennis ago", whole hours
+from `usage_minutes_since_last_event`; add, add a date, retire, delete). Trends has a Serves
+card (a reported count, "Reported", confidence, source, day strip, "vs last week" and "vs your
+average of the last 4 weeks"); the shoulder, elbow and forearm details show "About N% of this
+estimated tennis load was on your dominant (right) side" (N rounded to 5) or a link to set the
+dominant hand; regions that dropped to zero read "0 AU" with "down from last week, no logged
+load this week"; the explain sheet lists the surface factor and the dominant-side share, each
+flagged "expert estimate, not yet reviewed". The banned-wording scan (`src/test/wording.ts`)
+adds imbalance, overload, overuse and wear(s)/wearing/worn out, and the copy scan covers the
+new directories. Fixtures: `src/test/tennisFixtures.ts`, served statefully by
+`fixtureEndpoints.ts` (`setFixtureHandedness`, `FIXTURE_DROPPED_WEEK_START`,
+`FIXTURE_SURFACE_WEEK_START`). Phase 4 review fixes (engine 0.3.1): a region total (Body row,
+not under a load-type filter, and detail) or the week (Trends, under the heatmap) with
+`surface_adjusted` shows "Includes a surface adjustment (expert estimate, not yet reviewed)";
+the session load card lists `SessionLoadExplanation.side_split` per upper-limb region (same
+descriptor, confidence, badge and unsplit line as the region detail; the /you link when the
+dominant hand is unset and the session has a stroke with a share). `src/lib/tennis/scoreCases.test.ts`
+runs the backend's shared `backend/tests/fixtures/score_cases.json` through `normalizeScore`.
 
 API types: `npm run gen:api` (backend must be up) regenerates `src/lib/api/schema.d.ts` from
 the OpenAPI schema. The file **is committed** so `tsc` works without a running backend;
@@ -151,10 +180,12 @@ src/app/(auth)/login, signup      src/app/(app)/today        src/app/(app)/sessi
 src/app/(app)/body, trends        src/app/(app)/history      src/components/
 src/app/(app)/week (redirect)     src/app/page.tsx (landing) src/lib/load/ (Phase 2 DTOs, fixtures, hooks)
 src/app/(app)/you (profile)       src/lib/phase3/ (Phase 3 types, hooks, copy)
+src/app/(app)/tournaments/[id]    src/lib/tennis/ (Phase 4 forms, descriptors, copy, hooks)
 src/lib/api/ (typed client + schema.d.ts)                    src/proxy.ts (auth gating)
 ```
 Route groups do not affect URLs: `/login`, `/signup`, `/today`, `/body` (and `/body?region=<id>`
-for the region detail), `/trends`, `/history`, `/sessions/:id`, `/you`. `/week` is a server redirect to
+for the region detail), `/trends`, `/history` (`?tab=tournaments`), `/sessions/:id`,
+`/tournaments/:id`, `/you`. `/week` is a server redirect to
 `/trends` that keeps a valid `?start=` (`src/lib/load/weekRedirect.ts`). `(app)/layout.tsx` is
 the signed-in shell (header with the **Zamor** wordmark, the athlete's name (a link to `/you`) and "Log out", 16px
 gutters, safe-area padding, the floating pill bottom navigation Today / Body / **+** / Trends /

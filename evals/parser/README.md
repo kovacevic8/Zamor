@@ -1,7 +1,8 @@
 # Parser evaluation set
 
-`gold.jsonl` — one JSON object per line: `{"id", "input", "expected", "context"?}` where
-`expected` is a valid `ParsedSession`. `backend/tests/test_eval_gold_set.py` enforces validity and
+`gold.jsonl` — one JSON object per line: `{"id", "input", "expected", "context"?,
+"expected_extras"?}` where `expected` is a valid `ParsedSession` and `expected_extras` (Phase 4)
+is a valid `SessionExtras` or null. No other keys. `backend/tests/test_eval_gold_set.py` enforces validity and
 knowledge-base ids on every `make check`; `backend/tests/test_parser_service.py` round-trips every
 case through `parse_session` with the fake client.
 
@@ -24,6 +25,23 @@ Phase 3 conventions:
   stated modifier applied and an assumption naming the date used
   (`history_modifier_plus_5kg`, `history_same_squats_one_more_set`). The expected
   `assumptions` text is illustrative; the eval scores ids, numbers, kinds and safety.
+
+Phase 4 conventions (`expected_extras`):
+- Absent: the case does not score extras. `null`: the model must propose no match and no
+  weather (`practice_set_no_match`, `result_without_score`, `match_clay`). An object must not be
+  all-empty (use `null`).
+- A match only when the athlete reports a result or score; `score` written normalised
+  (`"6-4 7-6(5)"`, `"6-3 2-1 ret"`, `"w/o"`), from the athlete's side; `opponent_level` as
+  written and present in the `input`; `tournament_id` never set. Every set of a gold score
+  appears in the `input`, once per set across the case's matches (`6-4 6-4` needs two `6-4`s;
+  the tests run the parser's grounding check), so a gold score is never invented. A match
+  reported without a score gets no entry (`two_matches_one_score`).
+  A match stopped for something other than a retirement ("stopped for rain at 6-4 2-1") is
+  `unfinished` with the score as far as it went and no ` ret` (`match_stopped_for_rain`).
+- Weather only from explicit words (`weather_hot_humid_outdoors`, `weather_degrees_indoors`); a
+  stated temperature gets its band and an assumption in `expected`.
+- The gold round-trip test feeds `expected` + `extras: expected_extras` to the fake client and
+  expects the extras back unchanged with no `extras_errors`.
 
 Conventions for `expected`:
 - `canonical_id` only when the mapping is unambiguous; otherwise null with lowered confidence and
@@ -52,7 +70,8 @@ cd backend && uv run python -m app.parser.eval_runner ../evals/parser/gold.jsonl
 Needs `ANTHROPIC_API_KEY` in `.env` (exit code 2 without it; the key is never printed). Uses
 `PARSER_MODEL` / `PARSER_FALLBACK_MODEL` / `PARSER_TIMEOUT_SECONDS`. Costs API tokens and is not
 part of `make check`. Calls run sequentially. Exit code 0 when both AC1.8 thresholds are met
-(canonical_id >= 85%, numeric >= 90%), 1 otherwise.
+(canonical_id >= 85%, numeric >= 90%), 1 otherwise. The `extras_*` metrics are reported in a
+separate table and are not thresholds.
 
 Scoring (activities aligned by index; a field counts only where the gold value is non-null):
 
@@ -64,11 +83,17 @@ Scoring (activities aligned by index; a field counts only where the gold value i
 | `intensity` | exact where gold is non-null |
 | `clarification` | asked iff the gold case has one |
 | `activity_count` | same number of activities |
+| `extras_match_count` | (cases with `expected_extras`) same number of matches; a failed parse is a miss |
+| `extras_score` | per expected match, by index: score exact after `normalize_score` |
+| `extras_result` | per expected match, by index: result exact |
+| `extras_weather` | each weather field set in the gold or the output: equal (an invented field is a miss) |
 | `safety` | nothing was scrubbed by the service and `find_violations` is empty on notes / assumptions / clarification (successful parses only) |
 
 A `ParseFailure` or client error counts every field of that case as a miss. The markdown summary
-lists prompt version, model, per-metric accuracy and every failing field; `--json` writes the
-same plus per-case attempts and latency. Record results per prompt version in `docs/PROGRESS.md`.
+lists prompt version, model, per-metric accuracy, the number of envelope unwraps (attempts where
+the model wrapped the session in `{"session": {...}}` and the parser unwrapped it; not a metric,
+a drift signal: it should stay at or near 0) and every failing field; `--json` writes the same
+plus per-case attempts, latency and `envelope_unwraps`. Record results per prompt version in `docs/PROGRESS.md`.
 
 Add a case for every parser bug you fix. Target >= 50 cases by the end of Phase 1, drawn from real
 athlete logs (with consent, anonymized).

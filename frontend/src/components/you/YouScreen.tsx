@@ -12,6 +12,8 @@ import { lastDaysRange, useDeleteSoreness, useForgetPhrase, useMutation, useSore
 import { deleteWellness } from "@/lib/api/endpoints";
 import type { SorenessEntry, VocabularyItem, WellnessCheckin } from "@/lib/phase3/types";
 import { useHydrated } from "@/lib/useHydrated";
+import { EquipmentSection } from "@/components/tennis/EquipmentSection";
+import { HandednessSetting } from "@/components/tennis/HandednessSetting";
 import { SAVED_PHRASES_HEADING, VocabularyList } from "./VocabularyList";
 import { WELLNESS_HEADING, WellnessTable } from "./WellnessTable";
 
@@ -38,7 +40,8 @@ function SectionError({ message, onRetry }: { message: string; onRetry: () => vo
 /**
  * The profile screen (`/you`, docs/PROGRESS.md Phase 3 T5a): the athlete's saved phrases, the
  * last 14 days of check-ins with the 28-day means, the last 14 days of soreness and pain
- * entries, each with per-entry delete, and "Log out". No weight or body-composition fields.
+ * entries, each with per-entry delete, (Phase 4) the dominant hand and the tennis equipment,
+ * and "Log out". No weight or body-composition fields.
  */
 export function YouScreen() {
   const router = useRouter();
@@ -144,6 +147,10 @@ export function YouScreen() {
           />
         ) : null}
       </section>
+
+      <HandednessSetting />
+
+      <EquipmentSection today={today} />
 
       <section aria-labelledby="logout-heading" className="flex flex-col gap-2">
         <h2 id="logout-heading" className="sr-only">

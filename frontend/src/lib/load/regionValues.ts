@@ -69,6 +69,7 @@ export function emptyRegion(regionId: string, start?: string): RegionSummary {
     sessions: 0,
     change_vs_previous_week_pct: null,
     change_vs_4_week_average_pct: null,
+    surface_adjusted: false,
     by_day: start ? Array.from({ length: 7 }, (_, index) => ({ date: addDays(start, index), total: 0 })) : [],
   };
 }
