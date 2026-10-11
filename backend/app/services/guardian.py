@@ -1,0 +1,258 @@
+"""Guardian side: redeem a minor's invite code, see linked minors and their pending grants,
+approve or revoke a minor's grants to coaches / S&C / physios, cancel a link
+(docs/API.md "Guardian links").
+
+A guardian never creates grants for a minor and never sees the minor's data through the link
+alone: data reaches a guardian only through a guardian-role grant the minor made
+(`app.core.permissions.authorize`). Every action requires an ACTIVE link (accepted by the minor,
+48-hour cooling-off over, minor still under 18); otherwise the minor's grants are a 404.
+Log lines carry ids only: never codes, emails or names.
+"""
+
+import logging
+import uuid
+from datetime import datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api import errors
+from app.core.config import Settings
+from app.core.permissions import (
+    CANCELLED_BY_GUARDIAN,
+    LIVE_LINK_STATES,
+    STORED_GRANT_ACTIVE,
+    STORED_GRANT_PENDING,
+    active_guardian_ids,
+    effective_grant_status,
+    effective_link_status,
+    is_minor_at,
+    link_is_active,
+)
+from app.core.sharing import DataCategory
+from app.db.models import Athlete, Grant, GuardianInvite, GuardianLink, User
+from app.schemas.sharing import (
+    ADULT_GRANTEE_ROLES,
+    GrantRole,
+    GrantStatus,
+    GuardianGrantView,
+    GuardianLinkStatus,
+    GuardianMinorOut,
+    GuardianMinorsResponse,
+)
+from app.services.sharing import athlete_of_user, display_names, end_link, hash_code, revoke
+
+logger = logging.getLogger(__name__)
+
+ADULT_GRANTEE_ROLE_VALUES = frozenset(role.value for role in ADULT_GRANTEE_ROLES)
+
+
+def _guardian_view(
+    grant: Grant,
+    minor: Athlete,
+    now: datetime,
+    guardians: set[uuid.UUID],
+    names: dict[uuid.UUID, str],
+) -> GuardianGrantView:
+    return GuardianGrantView(
+        id=grant.id,
+        role=GrantRole(grant.role),
+        categories=[DataCategory(value) for value in grant.categories],
+        grantee_display_name=names.get(grant.grantee_user_id, ""),
+        status=effective_grant_status(grant, minor, now, guardians),
+        digest=grant.digest,
+        ends_at=grant.ends_at,
+    )
+
+
+def _minor_out(db: Session, link: GuardianLink, minor: Athlete, now: datetime) -> GuardianMinorOut:
+    status, _, _ = effective_link_status(link, minor, now)
+    grants: list[GuardianGrantView] = []
+    if status is GuardianLinkStatus.ACTIVE:
+        guardians = active_guardian_ids(db, minor, now)
+        rows = db.scalars(
+            select(Grant)
+            .where(
+                Grant.owner_athlete_id == minor.id,
+                Grant.role.in_(ADULT_GRANTEE_ROLE_VALUES),
+                Grant.status.in_([STORED_GRANT_ACTIVE, STORED_GRANT_PENDING]),
+            )
+            .order_by(Grant.created_at.desc(), Grant.id)
+        ).all()
+        live = [row for row in rows if now <= row.ends_at]
+        names = display_names(db, [row.grantee_user_id for row in live])
+        grants = [_guardian_view(row, minor, now, guardians, names) for row in live]
+    return GuardianMinorOut(
+        link_id=link.id,
+        minor_athlete_id=minor.id,
+        minor_display_name=minor.display_name,
+        status=status,
+        active_from=link.active_from,
+        grants=grants,
+    )
+
+
+def redeem(
+    db: Session, guardian: User, code: str, settings: Settings, now: datetime
+) -> GuardianMinorOut:
+    """An adult redeems a minor's invite code -> a `pending_acceptance` link.
+
+    The redeemer's own age is checked first (18+, else 422), so the response never says whether
+    a code exists before that. An unknown, used or expired code, or the minor's own account, is
+    a 404. A second live link between the same two accounts is a 409.
+    """
+    guardian_athlete = athlete_of_user(db, guardian.id)
+    if guardian_athlete is None or is_minor_at(guardian_athlete, now):
+        raise errors.guardian_must_be_adult()
+    invite = db.scalar(
+        select(GuardianInvite).where(GuardianInvite.code_hash == hash_code(code, settings))
+    )
+    if invite is None or invite.redeemed_at is not None or now >= invite.expires_at:
+        logger.info("guardian invite redeem refused guardian_user_id=%s", guardian.id)
+        raise errors.not_found()
+    minor = db.get(Athlete, invite.minor_athlete_id)
+    if minor is None or minor.user_id == guardian.id or not is_minor_at(minor, now):
+        raise errors.not_found()
+    existing = db.scalars(
+        select(GuardianLink).where(
+            GuardianLink.guardian_user_id == guardian.id,
+            GuardianLink.minor_athlete_id == minor.id,
+            GuardianLink.status.in_(LIVE_LINK_STATES),
+        )
+    ).all()
+    if any(
+        effective_link_status(link, minor, now)[0]
+        in {
+            GuardianLinkStatus.PENDING_ACCEPTANCE,
+            GuardianLinkStatus.COOLING_OFF,
+            GuardianLinkStatus.ACTIVE,
+        }
+        for link in existing
+    ):
+        raise errors.guardian_link_exists()
+    invite.redeemed_by_user_id = guardian.id
+    invite.redeemed_at = now
+    invite.updated_at = now
+    link = GuardianLink(
+        guardian_user_id=guardian.id,
+        minor_athlete_id=minor.id,
+        status=GuardianLinkStatus.PENDING_ACCEPTANCE.value,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(link)
+    db.commit()
+    logger.info(
+        "guardian invite redeemed invite_id=%s link_id=%s guardian_user_id=%s minor_athlete_id=%s",
+        invite.id,
+        link.id,
+        guardian.id,
+        minor.id,
+    )
+    return _minor_out(db, link, minor, now)
+
+
+def list_minors(db: Session, guardian: User, now: datetime) -> GuardianMinorsResponse:
+    """The caller's links that are not cancelled or ended (pending, cooling-off, active), with
+    the minor's coach / S&C / physio grants (pending and active) while the link is active."""
+    links = db.scalars(
+        select(GuardianLink)
+        .where(
+            GuardianLink.guardian_user_id == guardian.id,
+            GuardianLink.status.in_(LIVE_LINK_STATES),
+        )
+        .order_by(GuardianLink.created_at.desc(), GuardianLink.id)
+    ).all()
+    items: list[GuardianMinorOut] = []
+    for link in links:
+        minor = db.get(Athlete, link.minor_athlete_id)
+        if minor is None:
+            continue
+        status, _, _ = effective_link_status(link, minor, now)
+        if status in {GuardianLinkStatus.CANCELLED, GuardianLinkStatus.ENDED}:
+            continue
+        items.append(_minor_out(db, link, minor, now))
+    return GuardianMinorsResponse(items=items)
+
+
+def _grant_for_guardian(
+    db: Session, guardian: User, grant_id: uuid.UUID, now: datetime
+) -> tuple[Grant, Athlete]:
+    """A coach / S&C / physio grant of a minor the caller holds an ACTIVE link to, else 404."""
+    grant = db.get(Grant, grant_id)
+    if grant is None or grant.role not in ADULT_GRANTEE_ROLE_VALUES:
+        raise errors.not_found()
+    minor = db.get(Athlete, grant.owner_athlete_id)
+    if minor is None or guardian.id not in active_guardian_ids(db, minor, now):
+        raise errors.not_found()
+    return grant, minor
+
+
+def approve_grant(
+    db: Session, guardian: User, grant_id: uuid.UUID, now: datetime
+) -> GuardianGrantView:
+    """Approve a minor's pending grant to a coach / S&C / physio. Only a grant whose effective
+    status is `pending_guardian` can be approved (409 otherwise)."""
+    grant, minor = _grant_for_guardian(db, guardian, grant_id, now)
+    guardians = active_guardian_ids(db, minor, now)
+    if effective_grant_status(grant, minor, now, guardians) is not GrantStatus.PENDING_GUARDIAN:
+        raise errors.invalid_grant_state()
+    grant.status = STORED_GRANT_ACTIVE
+    grant.guardian_approved_by_user_id = guardian.id
+    grant.guardian_approved_at = now
+    grant.updated_at = now
+    db.commit()
+    logger.info(
+        "grant approved by guardian grant_id=%s guardian_user_id=%s minor_athlete_id=%s",
+        grant.id,
+        guardian.id,
+        minor.id,
+    )
+    names = display_names(db, [grant.grantee_user_id])
+    return _guardian_view(grant, minor, now, guardians, names)
+
+
+def revoke_grant(
+    db: Session, guardian: User, grant_id: uuid.UUID, now: datetime
+) -> GuardianGrantView:
+    """Revoke (or block, when pending) a minor's grant to a coach / S&C / physio."""
+    grant, minor = _grant_for_guardian(db, guardian, grant_id, now)
+    revoke(grant, guardian.id, now)
+    db.commit()
+    logger.info(
+        "grant revoked grant_id=%s by=guardian guardian_user_id=%s minor_athlete_id=%s",
+        grant.id,
+        guardian.id,
+        minor.id,
+    )
+    guardians = active_guardian_ids(db, minor, now)
+    return _guardian_view(grant, minor, now, guardians, display_names(db, [grant.grantee_user_id]))
+
+
+def cancel_link(db: Session, guardian: User, link_id: uuid.UUID, now: datetime) -> GuardianMinorOut:
+    link = db.scalar(
+        select(GuardianLink).where(
+            GuardianLink.id == link_id, GuardianLink.guardian_user_id == guardian.id
+        )
+    )
+    if link is None:
+        raise errors.not_found()
+    minor = db.get(Athlete, link.minor_athlete_id)
+    if minor is None:
+        raise errors.not_found()
+    end_link(db, link, minor, guardian.id, CANCELLED_BY_GUARDIAN, now)
+    db.commit()
+    logger.info(
+        "guardian link cancelled link_id=%s by=guardian guardian_user_id=%s", link.id, guardian.id
+    )
+    return _minor_out(db, link, minor, now)
+
+
+def is_active_guardian_of(db: Session, user: User, minor: Athlete, now: datetime) -> bool:
+    links = db.scalars(
+        select(GuardianLink).where(
+            GuardianLink.guardian_user_id == user.id,
+            GuardianLink.minor_athlete_id == minor.id,
+        )
+    ).all()
+    return any(link_is_active(link, minor, now) for link in links)

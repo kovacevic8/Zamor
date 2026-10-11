@@ -63,6 +63,14 @@ INVALID_RANGE = "invalid_range"
 REGENERATE_LIMIT = "regenerate_limit"
 TOO_MANY_MATCHES = "too_many_matches"
 INVALID_MATCH = "invalid_match"
+GRANTEE_NOT_ELIGIBLE = "grantee_not_eligible"
+INVALID_GRANT_PERIOD = "invalid_grant_period"
+GRANT_EXISTS = "grant_exists"
+INVALID_GRANT_STATE = "invalid_grant_state"
+GUARDIAN_NOT_APPLICABLE = "guardian_not_applicable"
+GUARDIAN_MUST_BE_ADULT = "guardian_must_be_adult"
+GUARDIAN_LINK_EXISTS = "guardian_link_exists"
+INVALID_LINK_STATE = "invalid_link_state"
 
 
 def not_authenticated() -> ApiError:
@@ -197,6 +205,80 @@ def too_many_matches(limit: int) -> ApiError:
 def invalid_match(message: str) -> ApiError:
     """`PATCH /matches/{id}` whose merged match fails `MatchIn` validation."""
     return ApiError(422, INVALID_MATCH, message)
+
+
+# --- Phase 5 sharing (docs/API.md "Sharing (Phase 5)", "Guardian links") ------------------
+
+_NO_PRESSURE = "Sharing is always your choice; a coach can never require it."
+
+
+def grantee_not_eligible() -> ApiError:
+    """One response for an unknown email, the caller's own email and an under-18 account, so
+    the endpoint cannot be used to find out who has an account."""
+    return ApiError(
+        422,
+        GRANTEE_NOT_ELIGIBLE,
+        "We couldn't share with that account. The person needs their own AthleteOS account and "
+        f"must be 18 or older. {_NO_PRESSURE}",
+    )
+
+
+def guardian_grantee_not_eligible() -> ApiError:
+    """A guardian-role grant to someone who is not the caller's active, verified guardian."""
+    return ApiError(
+        422,
+        GRANTEE_NOT_ELIGIBLE,
+        "You can share with a guardian once they are linked to your account and the 48-hour "
+        f"waiting period is over. {_NO_PRESSURE}",
+    )
+
+
+def invalid_grant_period(max_days: int) -> ApiError:
+    return ApiError(
+        422,
+        INVALID_GRANT_PERIOD,
+        f"The end date must be in the future and at most {max_days} days after sharing starts.",
+    )
+
+
+def grant_exists() -> ApiError:
+    return ApiError(
+        409,
+        GRANT_EXISTS,
+        "You already share with this person. Edit that sharing instead.",
+    )
+
+
+def invalid_grant_state() -> ApiError:
+    return ApiError(
+        409,
+        INVALID_GRANT_STATE,
+        "This sharing can't be changed in its current state.",
+    )
+
+
+def guardian_not_applicable() -> ApiError:
+    return ApiError(
+        422,
+        GUARDIAN_NOT_APPLICABLE,
+        "Guardian links are for athletes under 18.",
+    )
+
+
+def guardian_must_be_adult() -> ApiError:
+    return ApiError(
+        422,
+        GUARDIAN_MUST_BE_ADULT,
+        "Only an adult (18 or older) with their own account can be a guardian.",
+    )
+
+
+def guardian_link_exists() -> ApiError:
+    return ApiError(409, GUARDIAN_LINK_EXISTS, "You are already linked to this athlete.")
+
+
+def invalid_link_state() -> ApiError:
+    return ApiError(409, INVALID_LINK_STATE, "This link can't be changed in its current state.")
 
 
 def error_responses(*status_codes: int) -> dict[int | str, dict[str, object]]:

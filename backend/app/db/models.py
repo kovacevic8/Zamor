@@ -28,6 +28,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     case,
+    event,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -529,3 +530,132 @@ class EquipmentEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Private free text; never logged."""
 
     equipment: Mapped[Equipment] = relationship(back_populates="events")
+
+
+# --- Phase 5: sharing, guardian links, access log (docs/DATA_MODEL.md "Phase 5") -------------
+
+
+class Grant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One owner athlete's grant of named data categories to one grantee user in one role
+    (docs/DATA_MODEL.md "Phase 5", docs/PROGRESS.md Decisions 2026-10-11 Phase 5 defaults).
+
+    Only the owner creates a grant (never a guardian, never the grantee). `categories` is a JSON
+    list of `DataCategory` values; nothing is implied by another category. `status` stores
+    `active`, `pending_guardian` or `revoked`; `expired` is derived (`now > ends_at`) and the
+    effective status (minor owner, guardian approval still backed by an ACTIVE guardian link) is
+    computed by `app.core.permissions.effective_grant_status`. `reviewed_at` is set when the
+    owner edits or confirms the grant; a grant created while the owner was a minor and not
+    reviewed since their 18th birthday is listed with `needs_review`. Grants are never deleted
+    by the API (revoked instead), so the access log keeps its reference. Account metadata:
+    `app.core.sharing.ACCOUNT_METADATA_TABLES`, never itself shareable.
+    """
+
+    __tablename__ = "grants"
+    __table_args__ = (Index("ix_grants_grantee_user_id_status", "grantee_user_id", "status"),)
+
+    owner_athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    grantee_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    """`coach`, `s_and_c`, `physio` or `guardian` (`app.schemas.sharing.GrantRole`)."""
+    categories: Mapped[list[str]] = mapped_column(json_type(), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(120), nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    """At most `starts_at + 365 days` (validated by the service)."""
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    digest: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    guardian_approved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    guardian_approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    revoked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class GuardianInvite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A one-time code a minor creates for a guardian to redeem (docs/DATA_MODEL.md "Phase 5").
+
+    Only an HMAC-SHA256 hash of the code is stored (`code_hash`, unique); the code itself is
+    returned once to the minor and never stored or logged. Valid for 7 days; creating a new
+    invite closes the minor's earlier open ones. Account metadata, never shareable."""
+
+    __tablename__ = "guardian_invites"
+
+    minor_athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    redeemed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    redeemed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class GuardianLink(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A guardian user linked to a minor athlete (docs/DATA_MODEL.md "Phase 5").
+
+    Stored `status`: `pending_acceptance` (redeemed, the minor has not accepted), `cooling_off`
+    (accepted; `active_from = accepted_at + 48 h`), `cancelled` (either side, before or after
+    activation) or `ended`. `active` and the 18th-birthday end (`ended_reason = turned_18`) are
+    derived by `app.core.permissions.effective_link_status`. A link alone exposes no data.
+    Account metadata, never shareable."""
+
+    __tablename__ = "guardian_links"
+
+    guardian_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    minor_athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    active_from: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    ended_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class AccessLogEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One read of an athlete's data by another user through a grant (docs/DATA_MODEL.md
+    "Phase 5"). Append-only: written by `app.core.permissions.authorize` in the same transaction
+    as the read; no API route updates or deletes it, and the ORM refuses updates and deletes
+    (`_refuse_access_log_change`). Rows go only with the owner athlete (CASCADE). `viewer_user_id`
+    and `grant_id` become null if that account or grant row is ever removed, so the owner keeps
+    the record. `updated_at` exists for the all-tables convention and always equals
+    `created_at`."""
+
+    __tablename__ = "access_log"
+    __table_args__ = (
+        Index("ix_access_log_owner_athlete_id_created_at", "owner_athlete_id", "created_at"),
+    )
+
+    owner_athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
+    )
+    viewer_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("grants.id", ondelete="SET NULL"), nullable=True
+    )
+    category: Mapped[str] = mapped_column(String(16), nullable=False)
+    endpoint: Mapped[str] = mapped_column(String(120), nullable=False)
+
+
+def _refuse_access_log_change(*_args: Any) -> None:
+    raise RuntimeError("access_log is append-only")
+
+
+event.listen(AccessLogEntry, "before_update", _refuse_access_log_change)
+event.listen(AccessLogEntry, "before_delete", _refuse_access_log_change)

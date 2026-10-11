@@ -10,12 +10,15 @@ from app.api.errors import request_validation_error_handler
 from app.api.routes import (
     auth,
     equipment,
+    guardian,
     health,
     kb,
     load,
     matches,
     reports,
     sessions,
+    shared,
+    sharing,
     soreness,
     tournaments,
     vocabulary,
@@ -96,6 +99,9 @@ def create_app() -> FastAPI:
     app.include_router(matches.router)
     app.include_router(tournaments.router)
     app.include_router(equipment.router)
+    app.include_router(sharing.router)
+    app.include_router(guardian.router)
+    app.include_router(shared.router)
     return app
 
 

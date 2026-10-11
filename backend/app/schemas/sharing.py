@@ -1,0 +1,350 @@
+"""Phase 5 sharing DTOs: grants, guardian links, the access log and shared reads
+(docs/API.md "Sharing (Phase 5)", "Guardian links", "Shared reads", "Access log";
+docs/DATA_MODEL.md "Phase 5").
+
+Rules these shapes encode:
+- Nothing is shared by default; a grant names each data category explicitly (no "all" value)
+  and only `GRANTABLE_CATEGORIES` (`app.core.sharing`) are accepted.
+- Grantees are identified to the owner by display name only; emails are accepted on create and
+  never returned. Invite codes are returned once, on creation, and never again.
+- Shared session and match payloads withhold free text (session notes, original text, parse
+  runs, corrections, a match's opponent level); wellness and soreness notes are returned as
+  null. Free text belongs to the `journal` category, which Phase 5 does not share.
+- No response carries a date of birth; `is_minor` reaches only a verified guardian of that
+  minor.
+"""
+
+import datetime as dt
+from enum import StrEnum
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+)
+
+from app.core.sharing import GRANTABLE_CATEGORIES, DataCategory
+from app.schemas.common import Source, Sport, Surface
+from app.schemas.session import ActivityOut
+from app.schemas.tennis import HumidityBand, MatchOut, TemperatureBand
+
+
+class GrantRole(StrEnum):
+    """The grantee's role. Roles are distinct: a physio grant implies no coach visibility."""
+
+    COACH = "coach"
+    S_AND_C = "s_and_c"
+    PHYSIO = "physio"
+    GUARDIAN = "guardian"
+
+
+ADULT_GRANTEE_ROLES: frozenset[GrantRole] = frozenset(
+    {GrantRole.COACH, GrantRole.S_AND_C, GrantRole.PHYSIO}
+)
+"""Roles that need guardian co-approval when the owner is a minor."""
+
+
+class GrantStatus(StrEnum):
+    """Effective status. `expired` is derived (`now > ends_at`); a minor's grant whose guardian
+    approval is no longer backed by an active guardian link reads as `pending_guardian`."""
+
+    ACTIVE = "active"
+    PENDING_GUARDIAN = "pending_guardian"
+    REVOKED = "revoked"
+    EXPIRED = "expired"
+
+
+class GuardianLinkStatus(StrEnum):
+    """Effective status. `active` is derived (`now >= active_from` after acceptance); `ended`
+    with reason `turned_18` is derived from the minor's date of birth and timezone."""
+
+    PENDING_ACCEPTANCE = "pending_acceptance"
+    COOLING_OFF = "cooling_off"
+    ACTIVE = "active"
+    CANCELLED = "cancelled"
+    ENDED = "ended"
+
+
+Purpose = Annotated[str, StringConstraints(min_length=1, max_length=120, strip_whitespace=True)]
+
+
+def _check_categories(value: list[DataCategory]) -> list[DataCategory]:
+    if len(set(value)) != len(value):
+        raise ValueError("each category may appear only once")
+    not_grantable = [category for category in value if category not in GRANTABLE_CATEGORIES]
+    if not_grantable:
+        raise ValueError(
+            "categories must be among "
+            + ", ".join(sorted(category.value for category in GRANTABLE_CATEGORIES))
+        )
+    return value
+
+
+GrantCategories = Annotated[list[DataCategory], Field(min_length=1, max_length=5)]
+
+
+class GrantCreate(BaseModel):
+    """`POST /sharing/grants`. The owner is always the caller; there is no owner field."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    grantee_email: EmailStr = Field(
+        description="The grantee's account email. Never returned or logged."
+    )
+    role: GrantRole
+    categories: GrantCategories = Field(
+        description="Each category named explicitly; health-adjacent ones are separate opt-ins."
+    )
+    purpose: Purpose
+    ends_at: AwareDatetime = Field(
+        description="After now and at most 365 days after the grant starts (now)."
+    )
+    digest: bool = Field(
+        default=False, description="Include this athlete in the grantee's exception digest."
+    )
+
+    @field_validator("grantee_email")
+    @classmethod
+    def _lowercase_email(cls, value: str) -> str:
+        return value.lower()
+
+    @field_validator("categories")
+    @classmethod
+    def _categories(cls, value: list[DataCategory]) -> list[DataCategory]:
+        return _check_categories(value)
+
+
+class GrantPatch(BaseModel):
+    """`PATCH /sharing/grants/{id}`. Every field optional; none may be null. Any PATCH (even
+    `{}`) records that the owner reviewed the grant."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    categories: GrantCategories | None = None
+    ends_at: AwareDatetime | None = None
+    purpose: Purpose | None = None
+    digest: bool | None = None
+
+    @field_validator("categories")
+    @classmethod
+    def _categories(cls, value: list[DataCategory] | None) -> list[DataCategory]:
+        if value is None:
+            raise ValueError("categories cannot be null")
+        return _check_categories(value)
+
+    @field_validator("ends_at", "purpose", "digest", mode="before")
+    @classmethod
+    def _not_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("this field cannot be null")
+        return value
+
+
+class GrantOut(BaseModel):
+    """One of the owner's grants (owner view)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    role: GrantRole
+    categories: list[DataCategory]
+    purpose: str
+    grantee_display_name: str
+    starts_at: dt.datetime
+    ends_at: dt.datetime
+    status: GrantStatus
+    digest: bool
+    needs_review: bool = Field(
+        description=(
+            "True when the grant was made while the athlete was under 18 and they have not "
+            "reviewed it since turning 18."
+        )
+    )
+    guardian_approved_at: dt.datetime | None
+    revoked_at: dt.datetime | None
+    revoked_by: Literal["athlete", "guardian"] | None
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class GrantListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[GrantOut] = Field(description="Newest first.")
+
+
+class SharingSummary(BaseModel):
+    """`GET /sharing/summary`: the "Shared with N people" indicator."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    shared_with_count: int = Field(ge=0, description="People with at least one active grant.")
+    pending_guardian_count: int = Field(ge=0)
+    needs_review_count: int = Field(ge=0)
+
+
+class AccessLogItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    viewer_display_name: str | None = Field(description="Null if that account no longer exists.")
+    role: GrantRole | None
+    category: DataCategory
+    viewed_at: dt.datetime
+
+
+class AccessLogResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AccessLogItem] = Field(description="Newest first.")
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=100)
+    offset: int = Field(ge=0)
+
+
+# --- guardian links -------------------------------------------------------------------------
+
+
+class GuardianInviteCreated(BaseModel):
+    """`POST /sharing/guardian-invites`: the code is shown once and never stored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    expires_at: dt.datetime
+
+
+class GuardianRedeemRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: Annotated[str, StringConstraints(min_length=1, max_length=32)]
+
+
+class GuardianLinkOut(BaseModel):
+    """A guardian link as the minor sees it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    guardian_display_name: str
+    status: GuardianLinkStatus
+    accepted_at: dt.datetime | None
+    active_from: dt.datetime | None
+    ended_at: dt.datetime | None
+    ended_reason: str | None
+    created_at: dt.datetime
+
+
+class GuardianLinkListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[GuardianLinkOut]
+
+
+class GuardianGrantView(BaseModel):
+    """A minor's grant to a coach, S&C or physio as a verified guardian sees it: role,
+    categories and the grantee's display name (no purpose text)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    role: GrantRole
+    categories: list[DataCategory]
+    grantee_display_name: str
+    status: GrantStatus
+    digest: bool
+    ends_at: dt.datetime
+
+
+class GuardianMinorOut(BaseModel):
+    """One link as the guardian sees it. `grants` is filled only while the link is active."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    link_id: UUID
+    minor_athlete_id: UUID
+    minor_display_name: str
+    status: GuardianLinkStatus
+    active_from: dt.datetime | None
+    grants: list[GuardianGrantView]
+
+
+class GuardianMinorsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[GuardianMinorOut]
+
+
+# --- shared reads ---------------------------------------------------------------------------
+
+
+class SharedAthleteOut(BaseModel):
+    """An athlete who granted the caller something active."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    athlete_id: UUID
+    display_name: str
+    grant_id: UUID
+    role: GrantRole
+    categories: list[DataCategory]
+    ends_at: dt.datetime
+    is_minor: bool | None = Field(
+        description="Set only for the athlete's verified guardian; null for everyone else."
+    )
+
+
+class SharedAthletesResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[SharedAthleteOut]
+
+
+class SharedSessionOut(BaseModel):
+    """A session as a `training` grantee sees it: the owner's `SessionDetail` without free text
+    (`notes`, `original_text`), parse-run and correction history, and matches (`matches` is a
+    separate category)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    session_date: dt.date
+    sport: Sport
+    duration_min: float | None
+    session_rpe: float | None
+    surface: Surface | None
+    activity_count: int = Field(ge=0)
+    overall_confidence: float = Field(ge=0.0, le=1.0)
+    source: Source
+    temperature_band: TemperatureBand | None
+    humidity_band: HumidityBand | None
+    indoor: bool | None
+    activities: list[ActivityOut]
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class SharedSessionListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[SharedSessionOut] = Field(description="Newest `session_date` first.")
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=100)
+    offset: int = Field(ge=0)
+
+
+class SharedMatchListResponse(BaseModel):
+    """Matches as a `matches` grantee sees them (`opponent_level` is always null)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[MatchOut] = Field(description="Newest session first, then position.")
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=100)
+    offset: int = Field(ge=0)

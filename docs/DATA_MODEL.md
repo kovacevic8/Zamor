@@ -61,7 +61,8 @@ are documented in `docs/API.md`.
   `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below),
   `0005_waitlist_signups.py` (pre-launch waitlist, below), `0006_phase3_tables.py` (Phase 3,
   below), `0007_phase4_tables.py` (Phase 4, below) and
-  `0008_match_score_optional_retired_by.py` (Phase 5 T0, below); the ORM
+  `0008_match_score_optional_retired_by.py` (Phase 5 T0, below) and `0009_phase5_sharing.py`
+  (Phase 5 T1, below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -185,13 +186,22 @@ model unnoticed. `DEFAULT_SHARED_CATEGORIES` is empty: **nothing is shared by de
 `SENSITIVE_CATEGORIES` (`wellness`, `soreness`, `journal`, `cycle`) are never in any
 default-visible set and never implied by another category's grant; Phase 5's `grants` must name
 each of them explicitly (`is_shared(category, grants)` is the one question every future read
-path asks). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
+path asks; from Phase 5 the gate `app.core.permissions.authorize` enforces it). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
 `vocabulary_entries`, `equipment`, `equipment_events` -> `training`; `load_estimates` -> `load`;
 `wellness_checkins`, `weekly_reports` -> `wellness`; `soreness_entries` -> `soreness`;
 `matches`, `tournaments` -> `matches` (Phase 4 decision 6; session weather context lives on
 `sessions`, so it is `training`). A derived artefact takes the
 most restrictive category among its inputs: the weekly narrative is built from load and wellness
 facts, so `weekly_reports` is `wellness` (Phase 5 may later split out a load-only narrative).
+
+Phase 5 sharing metadata (`grants`, `guardian_invites`, `guardian_links`, `access_log`)
+references an athlete through `owner_athlete_id` / `minor_athlete_id` but is not athlete data a
+grant can expose: it is listed in `ACCOUNT_METADATA_TABLES` (never in `CATEGORY_OF_TABLE`), so no
+`DataCategory`, and therefore no grant, includes it. The registry tests treat any table with a
+column ending in `athlete_id` (or a foreign key to athletes, sessions or activities) as
+athlete-referencing and require it in exactly one of the two registries. Grants may name only
+`GRANTABLE_CATEGORIES` (`training`, `load`, `wellness`, `soreness`, `matches`); `journal` and
+`cycle` are not grantable in Phase 5.
 
 ## Phase 4
 | Table | Key fields |
@@ -243,8 +253,35 @@ Notes:
 - Every Phase 4 row is deleted with the athlete (`ON DELETE CASCADE`; test-guarded on Postgres)
   and must be covered by Phase 6 export and deletion. No retention window.
 
-## Phase 5+
-| Table | Purpose |
+## Phase 5
+Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults). API: docs/API.md
+"Sharing (Phase 5)", "Guardian links", "Shared reads", "Access log".
+
+| Table | Key fields |
 |---|---|
-| `grants` | owner athlete_id, grantee user_id, role, data_categories[] (values of `DataCategory`), granted_by (athlete or guardian), expires_at? |
-| `guardianships` | guardian user_id, minor athlete_id, verified_at |
+| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id (FK users CASCADE), role (String 16: `coach|s_and_c|physio|guardian`), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `active|pending_guardian|revoked`; `expired` is derived when `now > ends_at`), digest (Boolean, default false), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
+| `guardian_invites` | minor_athlete_id (FK athletes CASCADE), code_hash (String 64, **unique**: HMAC-SHA256 of the normalised code keyed with the server secret; the code itself is never stored or logged), expires_at (created + 7 days; set to now when a newer invite closes it), redeemed_by_user_id? (FK users SET NULL), redeemed_at?; index minor_athlete_id |
+| `guardian_links` | guardian_user_id (FK users CASCADE), minor_athlete_id (FK athletes CASCADE), status (String 24, stored `pending_acceptance|cooling_off|cancelled|ended`; `active` is derived when `now >= active_from`, and `ended` with reason `turned_18` is derived from the minor's date of birth and timezone), accepted_at?, active_from? (accepted_at + 48 h), ended_at?, ended_reason? (String 32: `cancelled_by_minor|cancelled_by_guardian|turned_18`); indexes guardian_user_id, minor_athlete_id |
+| `access_log` | owner_athlete_id (FK athletes CASCADE), viewer_user_id? (FK users SET NULL), grant_id? (FK grants SET NULL), category (String 16), endpoint (String 120, the route template), created_at (= the read time); index (owner_athlete_id, created_at) |
+
+All four carry `id`, `created_at`, `updated_at`. ORM models `Grant`, `GuardianInvite`,
+`GuardianLink`, `AccessLogEntry` in `backend/app/db/models.py`; DTOs in
+`backend/app/schemas/sharing.py`; the gate and the pure status helpers in
+`backend/app/core/permissions.py`. Migration `0009_phase5_sharing.py` creates them; its downgrade
+drops them, and with them every grant, link, open invite and the whole access history (take a
+copy first). The digital-age-of-consent values (GDPR Art. 8; default 16; counsel-pending,
+UNVERIFIED) are a static module, `backend/app/core/consent.py`, not a table.
+
+Notes:
+- Effective statuses are computed at request time from the stored row, the clock and the
+  owner's date of birth and timezone (`effective_grant_status`, `effective_link_status`,
+  `needs_review`); nothing is rewritten on read. A minor's coach / S&C / physio grant is
+  effective only while its approver holds an ACTIVE link; a minor's `guardian` grant only while
+  its grantee does.
+- `access_log` is append-only: written only by `authorize`, in the same transaction as the read;
+  no API route updates or deletes it and the ORM raises on update or delete. Its rows go with the
+  owner athlete (CASCADE); if the viewer's account or the grant row is removed, the reference
+  becomes null and the owner keeps the record.
+- No `source` / `confidence` columns: these rows are account metadata, not estimates.
+- Grants are never deleted through the API (revoked instead). All Phase 5 rows must be covered by
+  Phase 6 export and deletion.

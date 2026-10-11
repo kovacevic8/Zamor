@@ -1,0 +1,81 @@
+"""Guardian-side endpoints (docs/API.md "Guardian links").
+
+Every handler depends on `CurrentUser` first (401 before anything else runs). A guardian acts
+only on minors they hold an ACTIVE link to; anything else is a 404. There is no endpoint through
+which a guardian creates a grant for a minor, and none that returns a minor's data: data reaches
+a guardian only through `/shared/...` and a guardian-role grant the minor made.
+"""
+
+import uuid
+
+from fastapi import APIRouter
+
+from app.api.deps import CurrentUser, DbDep, NowDep, SettingsDep
+from app.api.errors import error_responses
+from app.schemas.sharing import (
+    GuardianGrantView,
+    GuardianMinorOut,
+    GuardianMinorsResponse,
+    GuardianRedeemRequest,
+)
+from app.services import guardian as guardian_service
+
+router = APIRouter(prefix="/api/v1/guardian", tags=["guardian"])
+
+
+@router.post(
+    "/redeem",
+    status_code=201,
+    response_model=GuardianMinorOut,
+    responses=error_responses(401, 404, 409, 422),
+)
+def redeem_invite(
+    payload: GuardianRedeemRequest,
+    user: CurrentUser,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+) -> GuardianMinorOut:
+    """Redeem a minor's invite code (adults only). The link waits for the minor to accept."""
+    return guardian_service.redeem(db, user, payload.code, settings, now)
+
+
+@router.get("/minors", response_model=GuardianMinorsResponse, responses=error_responses(401))
+def list_minors(user: CurrentUser, db: DbDep, now: NowDep) -> GuardianMinorsResponse:
+    """Linked minors; while a link is active, the minor's coach / S&C / physio grants
+    (pending ones need approval)."""
+    return guardian_service.list_minors(db, user, now)
+
+
+@router.post(
+    "/grants/{grant_id}/approve",
+    response_model=GuardianGrantView,
+    responses=error_responses(401, 404, 409),
+)
+def approve_grant(
+    grant_id: uuid.UUID, user: CurrentUser, db: DbDep, now: NowDep
+) -> GuardianGrantView:
+    """Approve a linked minor's pending grant to a coach, S&C coach or physio."""
+    return guardian_service.approve_grant(db, user, grant_id, now)
+
+
+@router.post(
+    "/grants/{grant_id}/revoke",
+    response_model=GuardianGrantView,
+    responses=error_responses(401, 404),
+)
+def revoke_grant(
+    grant_id: uuid.UUID, user: CurrentUser, db: DbDep, now: NowDep
+) -> GuardianGrantView:
+    """Revoke or block a linked minor's grant to a coach, S&C coach or physio."""
+    return guardian_service.revoke_grant(db, user, grant_id, now)
+
+
+@router.post(
+    "/links/{link_id}/cancel",
+    response_model=GuardianMinorOut,
+    responses=error_responses(401, 404, 409),
+)
+def cancel_link(link_id: uuid.UUID, user: CurrentUser, db: DbDep, now: NowDep) -> GuardianMinorOut:
+    """End the caller's link to a minor."""
+    return guardian_service.cancel_link(db, user, link_id, now)

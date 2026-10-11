@@ -171,15 +171,25 @@ def ensure_estimate(db: Session, session: TrainingSession, kb: KnowledgeBase) ->
     return row
 
 
-def row_to_estimate(row: LoadEstimateRow, session_date: date, kb: KnowledgeBase) -> LoadEstimate:
+def row_to_estimate(
+    row: LoadEstimateRow, session: TrainingSession, kb: KnowledgeBase
+) -> LoadEstimate:
     """A stored row as the API's `LoadEstimate`, with `stale` judged against the current
-    knowledge base and engine versions."""
+    knowledge base and engine versions.
+
+    `session_rpe_confidence` is not a column: it is the pure engine function
+    `session_rpe_confidence` of the stored session (its parse `overall_confidence` when duration
+    and session RPE are both present, else null; LOAD_MODEL.md section 6.3), computed at read so
+    every stored estimate exposes it. The row is rewritten on every session write, so the
+    session and the row describe the same inputs.
+    """
     return LoadEstimate(
         session_id=row.session_id,
-        session_date=session_date,
+        session_date=session.session_date,
         kb_version=row.kb_version,
         engine_version=row.engine_version,
         session_rpe_load=row.session_rpe_load,
+        session_rpe_confidence=session_rpe_confidence(to_parsed_session(session)),
         regional=RegionalLoadResult.model_validate(row.regional),
         confidence=row.confidence,
         source=Source(row.source),
@@ -191,7 +201,7 @@ def row_to_estimate(row: LoadEstimateRow, session_date: date, kb: KnowledgeBase)
 def _to_input(
     session: TrainingSession, row: LoadEstimateRow, kb: KnowledgeBase
 ) -> SessionLoadInput:
-    estimate = row_to_estimate(row, session.session_date, kb)
+    estimate = row_to_estimate(row, session, kb)
     return SessionLoadInput(
         session_id=session.id,
         session_date=session.session_date,
@@ -279,7 +289,7 @@ def explain(
     if session is None:
         raise errors.not_found()
     row = ensure_estimate(db, session, kb)
-    estimate = row_to_estimate(row, session.session_date, kb)
+    estimate = row_to_estimate(row, session, kb)
     return SessionLoadExplanation(
         estimate=estimate,
         activities=explain_activities(to_parsed_session(session), estimate.regional, kb),

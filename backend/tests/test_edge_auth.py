@@ -489,7 +489,35 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # Phase 4 T3b: the caller sets or clears their own handedness (docs/API.md
     # "PATCH /auth/profile"). Returns the caller's own AuthResponse only; no other athlete.
     ("PATCH", "/api/v1/auth/profile"),
+    # Phase 5 T1: sharing (docs/API.md "Sharing (Phase 5)", "Guardian links", "Access log").
+    # The owner manages only their own grants, invites, links and access log.
+    ("GET", "/api/v1/sharing/grants"),
+    ("POST", "/api/v1/sharing/grants"),
+    ("PATCH", "/api/v1/sharing/grants/{grant_id}"),
+    ("POST", "/api/v1/sharing/grants/{grant_id}/revoke"),
+    ("GET", "/api/v1/sharing/summary"),
+    ("GET", "/api/v1/sharing/access-log"),
+    ("POST", "/api/v1/sharing/guardian-invites"),
+    ("GET", "/api/v1/sharing/guardian-links"),
+    ("POST", "/api/v1/sharing/guardian-links/{link_id}/accept"),
+    ("POST", "/api/v1/sharing/guardian-links/{link_id}/cancel"),
+    # Guardian side: act only on minors linked through an ACTIVE link; no grant creation.
+    ("POST", "/api/v1/guardian/redeem"),
+    ("GET", "/api/v1/guardian/minors"),
+    ("POST", "/api/v1/guardian/grants/{grant_id}/approve"),
+    ("POST", "/api/v1/guardian/grants/{grant_id}/revoke"),
+    ("POST", "/api/v1/guardian/links/{link_id}/cancel"),
+    # Shared reads: every one goes through `app.core.permissions.authorize` (404 on denial,
+    # access-log row on every allowed read). These are the only paths naming "athletes".
+    ("GET", "/api/v1/shared/athletes"),
+    ("GET", "/api/v1/shared/athletes/{athlete_id}/sessions"),
+    ("GET", "/api/v1/shared/athletes/{athlete_id}/load/weekly"),
+    ("GET", "/api/v1/shared/athletes/{athlete_id}/wellness"),
+    ("GET", "/api/v1/shared/athletes/{athlete_id}/soreness"),
+    ("GET", "/api/v1/shared/athletes/{athlete_id}/matches"),
 }
+
+SHARED_PREFIX = "/api/v1/shared/athletes"
 
 
 def _collect_refs(node: Any, refs: set[str]) -> None:
@@ -504,9 +532,16 @@ def _collect_refs(node: Any, refs: set[str]) -> None:
 
 
 def test_no_route_lists_users_or_athletes(client: TestClient) -> None:
-    """Phase 1 has no sharing surface (docs/API.md "Minors"): only `/auth/*` routes return a
-    profile (the caller's own: `/auth/me`, and `PATCH /auth/profile` from Phase 4), and there is
-    no listing endpoint for users or athletes."""
+    """No route lists users, and the only route that lists athletes is the Phase 5
+    `GET /shared/athletes` (docs/API.md "Shared reads").
+
+    Before Phase 5 the assertion was "no path names an athlete at all". Phase 5 adds sharing, so
+    it is revisited precisely rather than dropped: the only paths naming athletes are under
+    `/api/v1/shared/athletes`, and the listing there returns only athletes who currently grant
+    the caller something (behaviour proven in `test_permissions.py`, e.g.
+    `test_shared_athletes_lists_exactly_the_athletes_who_granted_me`). Its item schema carries
+    a display name and the grant, never a date of birth, email or the `AthleteOut` profile;
+    only `/auth/*` routes return a profile (the caller's own)."""
     spec = client.get("/openapi.json").json()
     routes = {
         (method.upper(), path)
@@ -515,7 +550,11 @@ def test_no_route_lists_users_or_athletes(client: TestClient) -> None:
     }
     assert routes == PHASE_1_ROUTES
     for _, path in routes:
-        assert "athlete" not in path and "user" not in path
+        assert "user" not in path
+        if "athlete" in path:
+            assert path.startswith(SHARED_PREFIX), path
+    listing = {path for _, path in routes if path.rstrip("/").endswith("athletes")}
+    assert listing == {SHARED_PREFIX}
 
     schemas = spec["components"]["schemas"]
     referencing_athlete_out = {
@@ -528,6 +567,16 @@ def test_no_route_lists_users_or_athletes(client: TestClient) -> None:
             _collect_refs(operation.get("responses", {}), refs)
             if "AuthResponse" in refs:
                 assert path.startswith("/api/v1/auth/"), (method, path)
+    shared_item = set(schemas["SharedAthleteOut"]["properties"])
+    assert shared_item == {
+        "athlete_id",
+        "display_name",
+        "grant_id",
+        "role",
+        "categories",
+        "ends_at",
+        "is_minor",
+    }
 
 
 def _refs_of(schema: dict[str, Any]) -> set[str]:

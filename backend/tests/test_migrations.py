@@ -1168,7 +1168,9 @@ def test_migration_0008_makes_score_nullable_adds_retired_by_and_is_reversible(
         with pytest.raises(IntegrityError):
             _insert_match(engine, ids, stamp, position=1, score=None, result="lost")
 
-        command.upgrade(cfg, "0008")
+        # To head (0008 plus later revisions that do not touch `matches`), so the drift check
+        # compares against today's models, as the earlier revisions' tests do.
+        command.upgrade(cfg, "head")
         columns = _columns(postgres_url, "matches")
         assert columns["score"]["nullable"] is True
         assert columns["score"]["type"].length == 60
@@ -1176,7 +1178,7 @@ def test_migration_0008_makes_score_nullable_adds_retired_by_and_is_reversible(
         assert isinstance(columns["retired_by"]["type"], String)
         assert columns["retired_by"]["type"].length == 16
         assert set(columns) == PHASE4_COLUMNS["matches"] | {"retired_by"}
-        assert _schema_drift(postgres_url) == []  # 0008 matches the ORM models
+        assert _schema_drift(postgres_url) == []  # 0008 (at head) matches the ORM models
         assert _count(engine, "matches", "WHERE score = '6-4 6-3' AND retired_by IS NULL") == 1
 
         _insert_match(engine, ids, stamp, position=1, score=None, result="lost")
@@ -1201,6 +1203,138 @@ def test_migration_0008_makes_score_nullable_adds_retired_by_and_is_reversible(
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
         assert _count(engine, "matches", "WHERE retired_by IS NULL") == 2
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0009: Phase 5 sharing tables (docs/DATA_MODEL.md "Phase 5") -------------------------------
+
+PHASE5_TABLES = {"grants", "guardian_invites", "guardian_links", "access_log"}
+
+
+def _insert_phase5_rows(
+    engine: Any, ids: dict[str, uuid.UUID], other_user: uuid.UUID, stamp: datetime
+) -> None:
+    """A grant from `ids["athlete"]` to `other_user`, an invite, a link and an access-log row."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (id, email, password_hash, is_active, token_version, "
+                "created_at, updated_at) VALUES (:id, 'coach9@example.com', '$argon2id$stub', "
+                "true, 0, :t, :t)"
+            ),
+            {"id": other_user, "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO grants (id, owner_athlete_id, grantee_user_id, role, categories, "
+                "purpose, starts_at, ends_at, status, digest, created_by_user_id, "
+                "guardian_approved_by_user_id, revoked_by_user_id, created_at, updated_at) "
+                "VALUES (:id, :a, :g, 'coach', CAST(:c AS jsonb), 'Block', :t, :t, 'active', "
+                "false, :u, :g, :g, :t, :t)"
+            ),
+            {
+                "id": ids["grant"],
+                "a": ids["athlete"],
+                "g": other_user,
+                "u": ids["user"],
+                "c": '["training"]',
+                "t": stamp,
+            },
+        )
+        conn.execute(
+            text(
+                "INSERT INTO guardian_invites (id, minor_athlete_id, code_hash, expires_at, "
+                "redeemed_by_user_id, created_at, updated_at) "
+                "VALUES (:id, :a, :h, :t, :g, :t, :t)"
+            ),
+            {"id": ids["invite"], "a": ids["athlete"], "h": "a" * 64, "g": other_user, "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO guardian_links (id, guardian_user_id, minor_athlete_id, status, "
+                "created_at, updated_at) VALUES (:id, :g, :a, 'pending_acceptance', :t, :t)"
+            ),
+            {"id": ids["link"], "g": other_user, "a": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO access_log (id, owner_athlete_id, viewer_user_id, grant_id, "
+                "category, endpoint, created_at, updated_at) "
+                "VALUES (:id, :a, :g, :gr, 'training', '/x', :t, :t)"
+            ),
+            {
+                "id": ids["log"],
+                "a": ids["athlete"],
+                "g": other_user,
+                "gr": ids["grant"],
+                "t": stamp,
+            },
+        )
+
+
+def test_migration_0009_creates_the_phase5_tables_and_is_reversible(postgres_url: str) -> None:
+    """0008 -> 0009 creates the four sharing tables exactly as the ORM declares them (no drift);
+    `code_hash` is unique and `categories` is JSONB; deleting the viewer keeps the owner's
+    access-log row (viewer and approver SET NULL) while deleting the grantee removes the grant;
+    deleting the owner athlete removes every Phase 5 row; 0009 -> 0008 drops the tables."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    ids = {name: uuid.uuid4() for name in ("user", "athlete", "grant", "invite", "link", "log")}
+    other_user = uuid.uuid4()
+    stamp = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0008")
+        assert _tables(postgres_url).isdisjoint(PHASE5_TABLES)
+        command.upgrade(cfg, "0009")
+        assert _tables(postgres_url) >= PHASE5_TABLES
+        assert _schema_drift(postgres_url) == []
+        assert "ix_access_log_owner_athlete_id_created_at" in _index_names(
+            postgres_url, "access_log"
+        )
+        assert _columns(postgres_url, "access_log")["viewer_user_id"]["nullable"] is True
+        with engine.connect() as conn:
+            jsonb = conn.execute(
+                text(
+                    "select data_type from information_schema.columns "
+                    "where table_name = 'grants' and column_name = 'categories'"
+                )
+            ).scalar_one()
+            assert jsonb == "jsonb"
+
+        _insert_athlete(engine, ids, stamp, "mig9@example.com")
+        _insert_phase5_rows(engine, ids, other_user, stamp)
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO guardian_invites (id, minor_athlete_id, code_hash, expires_at, "
+                    "created_at, updated_at) VALUES (:id, :a, :h, :t, :t, :t)"
+                ),
+                {"id": uuid.uuid4(), "a": ids["athlete"], "h": "a" * 64, "t": stamp},
+            )
+
+        # The grantee/viewer account goes: grant and link go with it, the log row stays.
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": other_user})
+        assert _count(engine, "grants") == 0
+        assert _count(engine, "guardian_links") == 0
+        assert _count(engine, "guardian_invites", "WHERE redeemed_by_user_id IS NULL") == 1
+        assert (
+            _count(engine, "access_log", "WHERE viewer_user_id IS NULL AND grant_id IS NULL") == 1
+        )
+
+        # The owner goes: every Phase 5 row referencing them goes too.
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM athletes WHERE id = :id"), {"id": ids["athlete"]})
+        for table in PHASE5_TABLES:
+            assert _count(engine, table) == 0, table
+
+        command.downgrade(cfg, "0008")
+        assert _tables(postgres_url).isdisjoint(PHASE5_TABLES)
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

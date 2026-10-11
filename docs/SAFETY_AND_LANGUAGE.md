@@ -48,6 +48,14 @@ approved copy it trips is reported, never silently allowed.
 
 ## Privacy
 - Default private. Sharing is per data category, per grantee, revocable (Phase 5).
+- Every read of another athlete's data goes through one gate,
+  `backend/app/core/permissions.py` `authorize()`: default deny, `404` (never `403`) on any
+  denial, an append-only access-log row on every allowed read (the athlete sees "who viewed
+  what"). New shared read paths must call it; there is no other way to read someone else's rows.
+- Shared payloads carry no free text (session notes and original text, check-in and soreness
+  notes, a match's opponent level); free text is the `journal` category, not shareable in
+  Phase 5.
+- Sharing copy never pressures: "Sharing is always your choice; a coach can never require it."
 - Wellness, soreness/pain, journal and menstrual-cycle data are never included in coach views
   without an explicit grant for that category.
 - No sharing with sponsors or across organizations. No selling data.
@@ -57,6 +65,10 @@ approved copy it trips is reported, never silently allowed.
 ## Minors (13–17)
 - Under-13 signup blocked until a verified guardian-consent flow exists.
 - No adult access to a minor's data without a guardian grant; no private coach–minor messaging.
+  Enforced in `authorize()`: a minor's coach / S&C / physio grant needs approval from a guardian
+  with an active, verified link at the time of each read; a guardian link alone exposes nothing;
+  at 18 guardian links end and grants are flagged for review. No messaging routes exist
+  (route inventory test).
 - No weight-loss, calorie-restriction or body-composition targets for minors.
 
 This is product policy, not legal advice. Before launch, have counsel review COPPA, GDPR/UK GDPR,

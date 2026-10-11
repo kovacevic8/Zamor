@@ -75,6 +75,31 @@ CATEGORY_OF_TABLE: dict[str, DataCategory] = {
 `users`, `athletes` and `waitlist_signups` are not data categories: the profile is shown only
 through `/auth/me`, and the waitlist is never joined to athlete data."""
 
+ACCOUNT_METADATA_TABLES: frozenset[str] = frozenset(
+    {"grants", "guardian_invites", "guardian_links", "access_log"}
+)
+"""Phase 5 sharing metadata: who may see what (`grants`), guardian verification
+(`guardian_invites`, `guardian_links`) and who viewed what (`access_log`). They reference an
+athlete (`owner_athlete_id` / `minor_athlete_id`) but are not athlete data a grant can expose:
+no `DataCategory` maps to them, so no grant can ever include them. They are shown only through
+the owner's own sharing endpoints and the guardian's own guardian endpoints
+(docs/API.md "Sharing (Phase 5)"), and must be covered by Phase 6 export and deletion. The
+registry test treats every table with a column ending in `athlete_id` as athlete-referencing:
+it must be in `CATEGORY_OF_TABLE` or here, never in both."""
+
+GRANTABLE_CATEGORIES: frozenset[DataCategory] = frozenset(
+    {
+        DataCategory.TRAINING,
+        DataCategory.LOAD,
+        DataCategory.WELLNESS,
+        DataCategory.SORENESS,
+        DataCategory.MATCHES,
+    }
+)
+"""Categories a Phase 5 grant may name: those with a shared read path. `journal` (no journal
+sharing in Phase 5; free text such as session notes is withheld from every shared payload) and
+`cycle` (out of scope; never visible to coaches of minors) are rejected with a 422."""
+
 
 def is_shared(category: DataCategory, grants: Iterable[DataCategory]) -> bool:
     """True only when `category` was explicitly granted.

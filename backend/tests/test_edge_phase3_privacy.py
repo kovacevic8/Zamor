@@ -22,7 +22,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import ForeignKey
 
-from app.core.sharing import CATEGORY_OF_TABLE, SENSITIVE_CATEGORIES, DataCategory
+from app.core.sharing import (
+    ACCOUNT_METADATA_TABLES,
+    CATEGORY_OF_TABLE,
+    SENSITIVE_CATEGORIES,
+    DataCategory,
+)
 from app.db.base import Base
 from app.safety.language import find_violations
 from app.services.soreness import GUIDANCE_MESSAGE
@@ -238,11 +243,18 @@ def _owned_through_fk(table: Any) -> bool:
 
 def test_every_table_with_a_foreign_key_to_athlete_data_has_a_category() -> None:
     """Stronger than the column-name check in test_sharing: any table whose rows point at an
-    athlete, a session or an activity (whatever the column is called) needs a category."""
+    athlete, a session or an activity (whatever the column is called) needs a category.
+
+    Phase 5: the sharing metadata tables (`grants`, `guardian_invites`, `guardian_links`,
+    `access_log`) point at an athlete but are not data a grant can expose; they are registered
+    explicitly in `ACCOUNT_METADATA_TABLES` instead (never in both registries), so a new table
+    still cannot fall outside the model unnoticed."""
     tables = {t.name: t for t in Base.metadata.sorted_tables}
     owned = {name for name, table in tables.items() if _owned_through_fk(table)}
-    missing = owned - set(CATEGORY_OF_TABLE)
+    assert ACCOUNT_METADATA_TABLES.isdisjoint(CATEGORY_OF_TABLE)
+    missing = owned - set(CATEGORY_OF_TABLE) - ACCOUNT_METADATA_TABLES
     assert not missing, f"tables without a DataCategory: {sorted(missing)}"
+    assert owned & ACCOUNT_METADATA_TABLES == ACCOUNT_METADATA_TABLES
     for name in ("wellness_checkins", "soreness_entries"):
         assert CATEGORY_OF_TABLE[name] in SENSITIVE_CATEGORIES
     assert CATEGORY_OF_TABLE["wellness_checkins"] is DataCategory.WELLNESS

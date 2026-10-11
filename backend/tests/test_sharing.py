@@ -8,8 +8,10 @@ The registry is pure, so these tests need no fixtures beyond `Base.metadata`.
 import pytest
 
 from app.core.sharing import (
+    ACCOUNT_METADATA_TABLES,
     CATEGORY_OF_TABLE,
     DEFAULT_SHARED_CATEGORIES,
+    GRANTABLE_CATEGORIES,
     SENSITIVE_CATEGORIES,
     DataCategory,
     is_shared,
@@ -79,8 +81,35 @@ def test_every_athlete_owned_table_maps_to_exactly_one_category() -> None:
     assert owned == set(CATEGORY_OF_TABLE)
     assert set(CATEGORY_OF_TABLE) <= set(tables)
     assert all(isinstance(category, DataCategory) for category in CATEGORY_OF_TABLE.values())
-    # The non-category tables: identity, profile and the pre-launch waitlist.
-    assert set(tables) - owned == {"users", "athletes", "waitlist_signups"}
+    # Phase 5 sharing metadata references an athlete through a differently named column
+    # (`owner_athlete_id`, `minor_athlete_id`): it must be registered as account metadata,
+    # never as a data category, so no grant can ever include it.
+    referencing = {
+        name
+        for name, table in tables.items()
+        if any(column.name.endswith("athlete_id") for column in table.columns)
+    }
+    assert referencing - owned == ACCOUNT_METADATA_TABLES
+    assert set(tables) >= ACCOUNT_METADATA_TABLES
+    assert ACCOUNT_METADATA_TABLES.isdisjoint(CATEGORY_OF_TABLE)
+    # The non-category tables: identity, profile, the pre-launch waitlist and the metadata.
+    assert set(tables) - owned == {"users", "athletes", "waitlist_signups"} | (
+        ACCOUNT_METADATA_TABLES
+    )
+
+
+def test_grantable_categories_exclude_journal_and_cycle() -> None:
+    """Phase 5: a grant may name only categories with a shared read path; journal and cycle
+    are never grantable yet, and nothing is grantable by default."""
+    assert {
+        DataCategory.TRAINING,
+        DataCategory.LOAD,
+        DataCategory.WELLNESS,
+        DataCategory.SORENESS,
+        DataCategory.MATCHES,
+    } == GRANTABLE_CATEGORIES
+    assert DataCategory.JOURNAL not in GRANTABLE_CATEGORIES
+    assert DataCategory.CYCLE not in GRANTABLE_CATEGORIES
 
 
 def test_phase3_tables_are_in_the_expected_categories() -> None:

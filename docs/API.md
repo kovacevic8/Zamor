@@ -1,9 +1,10 @@
-# HTTP API (Phases 1-4)
+# HTTP API (Phases 1-5)
 
 The contract between `backend/app/api` (backend-engineer) and `frontend/` (frontend-engineer).
 Request/response models live in `backend/app/schemas/auth.py`, `backend/app/schemas/session.py`,
 (load, Phase 2) `backend/app/schemas/load.py` and (Phase 3) `backend/app/schemas/vocabulary.py`,
-`wellness.py`, `soreness.py`, `reports.py` and (Phase 4) `backend/app/schemas/tennis.py`;
+`wellness.py`, `soreness.py`, `reports.py`, (Phase 4) `backend/app/schemas/tennis.py` and
+(Phase 5) `backend/app/schemas/sharing.py`;
 FastAPI publishes them at `/openapi.json`,
 which the frontend uses to generate its types.
 If this document and the code disagree, fix the code or update this document in the same change.
@@ -88,6 +89,14 @@ Two shapes, and only two:
 | `regenerate_limit` | 429 | A 4th `POST /reports/weekly/regenerate` by the same athlete in one UTC day | "You can refresh this summary 3 times a day. Please try again tomorrow." |
 | `too_many_matches` | 422 | `POST /sessions/{id}/matches` on a session that already holds 10 matches; nothing is stored | "A session can hold at most 10 matches." |
 | `invalid_match` | 422 | `PATCH /matches/{id}` whose merged match fails validation (score `w/o` and result `walkover` go together); nothing is stored | The validation message, e.g. "score 'w/o' and result 'walkover' go together" |
+| `grantee_not_eligible` | 422 | `POST /sharing/grants` to an email with no account, the caller's own, a deactivated or an under-18 account (one identical response, so the endpoint reveals no accounts); or a `guardian` grant to someone who is not the caller's active guardian | "We couldn't share with that account. The person needs their own AthleteOS account and must be 18 or older. Sharing is always your choice; a coach can never require it." / (guardian) "You can share with a guardian once they are linked to your account and the 48-hour waiting period is over. Sharing is always your choice; a coach can never require it." |
+| `invalid_grant_period` | 422 | `ends_at` not after now, or more than 365 days after the grant's `starts_at` (create and PATCH) | "The end date must be in the future and at most 365 days after sharing starts." |
+| `grant_exists` | 409 | `POST /sharing/grants` while a live (not revoked, not expired) grant to the same person exists | "You already share with this person. Edit that sharing instead." |
+| `invalid_grant_state` | 409 | PATCH of a revoked or expired grant; guardian approval of a grant that is not `pending_guardian` | "This sharing can't be changed in its current state." |
+| `guardian_not_applicable` | 422 | An athlete aged 18+ creates a guardian invite or a `guardian` grant | "Guardian links are for athletes under 18." |
+| `guardian_must_be_adult` | 422 | `POST /guardian/redeem` by an account under 18 (checked before the code is looked up) | "Only an adult (18 or older) with their own account can be a guardian." |
+| `guardian_link_exists` | 409 | Redeeming a code while a live link between the same two accounts exists | "You are already linked to this athlete." |
+| `invalid_link_state` | 409 | Accepting a link that is not `pending_acceptance`; cancelling a cancelled or ended link | "This link can't be changed in its current state." |
 
 `429` responses include a `Retry-After` header (seconds); for `regenerate_limit` it is the time
 until the next UTC midnight.
@@ -121,6 +130,10 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `TournamentIn`, `TournamentPatch`, `TournamentOut`, `TournamentListResponse`, `TournamentDetail`, `TournamentSessionRef`, `TournamentBrief`, `BriefWindow`, `PreviousTournament`, `ResultCounts` | `schemas/tennis.py` | `/tournaments` (Phase 4) |
 | `EquipmentIn`, `EquipmentPatch`, `EquipmentDetails`, `EquipmentOut`, `EquipmentDetail`, `EquipmentListResponse`, `EquipmentEventIn`, `EquipmentEventOut` | `schemas/tennis.py` | `/equipment` (Phase 4) |
 | `TemperatureBand`, `HumidityBand`, `MatchResult`, `EquipmentKind`, `EquipmentEventKind`, `TensionUnit` | `schemas/tennis.py` | Phase 4 enums |
+| `GrantCreate`, `GrantPatch`, `GrantOut`, `GrantListResponse`, `SharingSummary`, `AccessLogItem`, `AccessLogResponse`, `GuardianInviteCreated`, `GuardianLinkOut`, `GuardianLinkListResponse` | `schemas/sharing.py` | `/sharing` (Phase 5) |
+| `GuardianRedeemRequest`, `GuardianMinorOut`, `GuardianMinorsResponse`, `GuardianGrantView` | `schemas/sharing.py` | `/guardian` (Phase 5) |
+| `SharedAthleteOut`, `SharedAthletesResponse`, `SharedSessionOut`, `SharedSessionListResponse`, `SharedMatchListResponse` | `schemas/sharing.py` | `/shared` (Phase 5; the load, wellness and soreness reads reuse `WeeklySummary`, `WellnessRangeResponse`, `SorenessRangeResponse`) |
+| `GrantRole`, `GrantStatus`, `GuardianLinkStatus` | `schemas/sharing.py` | Phase 5 enums |
 
 `UserOut` never contains `password_hash` or `token_version` (test-guarded).
 
@@ -691,6 +704,15 @@ Rules that hold for every number these endpoints return:
   `RegionSummary` and `WeeklySummary` (see `GET /load/weekly`) and the engine's `window_load`
   helper used by the tournament brief. No formula changed; a 0.3.0 row is stale after the deploy
   (engine version differs) and recomputes to identical numbers.
+- **Engine 0.3.2 (Phase 5 T0).** `RegionSummary.by_load_type_change_vs_previous_week_pct`
+  (per-load-type "vs last week", same null rules as the region delta); a logged week whose
+  session-RPE total is 0 is excluded from the week-level 4-week baseline (docs/LOAD_MODEL.md
+  section 6.7); `LoadEstimate.session_rpe_confidence`; the literature-informed surface table
+  (clay and grass `deceleration` 1.0, carpet `impact` 1.0). `session_rpe_confidence` is not a
+  stored column: every `LoadEstimate` (stored or fresh, stale or not) computes it at read from
+  the session (the parse `overall_confidence` when duration and session RPE are both present,
+  else null). A 0.3.1 row is stale after the deploy; recompute changes numbers only for
+  clay/grass deceleration and carpet impact exposures.
 - **Logging:** ids, counts and versions only (session id, athlete id, `kb_version`,
   `engine_version`, numbers of mapped/unmapped/stale/recomputed rows); never activity names,
   notes or assumptions.
@@ -741,6 +763,7 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
       "change_vs_previous_week_pct": null,
       "change_vs_4_week_average_pct": null,
       "by_load_type": {"deceleration": 23.14, "muscular": 18.2},
+      "by_load_type_change_vs_previous_week_pct": {"deceleration": null, "muscular": null},
       "top_contributors": [
         {"canonical_id": "tennis_side_to_side_drill", "name": "Side-to-side groundstroke drill", "value": 30.42, "pct": 73.58, "sessions": 2},
         {"canonical_id": "tennis_footwork_drill", "name": "Tennis footwork drill", "value": 10.92, "pct": 26.42, "sessions": 1}
@@ -766,6 +789,7 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
       "change_vs_previous_week_pct": null,
       "change_vs_4_week_average_pct": null,
       "by_load_type": {"joint": 12.0, "muscular": 12.0, "repetition": 15.0, "tendon": 9.0},
+      "by_load_type_change_vs_previous_week_pct": {"joint": null, "muscular": null, "repetition": null, "tendon": null},
       "top_contributors": [
         {"canonical_id": "tennis_serve_practice", "name": "Serve practice", "value": 48.0, "pct": 100.0, "sessions": 1}
       ],
@@ -790,6 +814,7 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
       "change_vs_previous_week_pct": -100.0,
       "change_vs_4_week_average_pct": -100.0,
       "by_load_type": {},
+      "by_load_type_change_vs_previous_week_pct": {"muscular": -100.0},
       "top_contributors": [],
       "sessions": 0,
       "by_day": [
@@ -821,7 +846,7 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
   ],
   "stale_estimates": 0,
   "kb_version": "0.2.0",
-  "engine_version": "0.3.1",
+  "engine_version": "0.3.2",
   "unit": "AU",
   "label": "Estimated",
   "confidence": 0.6,
@@ -893,6 +918,12 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   is `>= 0`, it was `>= 1` before 0.3.0), seven `0.0` `by_day` entries, `confidence = null`,
   `side_split = null`, and both deltas `-100.0`. Only the previous week triggers a listing.
   Copy says the region "had no logged load this week", never "recovered" or "rested".
+  `by_load_type_change_vs_previous_week_pct` (engine 0.3.2, docs/LOAD_MODEL.md section 6.9):
+  `load_type -> change_pct(this week, previous week)` for every load type present in the region
+  this week or last week (absent side counts 0), keys sorted; null for every key when the previous
+  week has no logged day, null for a load type first loaded this week, -100.0 for one that
+  dropped to zero (a region that dropped to zero lists last week's load types at -100.0). Lets a
+  load-type filter on Body show "vs last week". No 4-week variant. Descriptors only.
   `side_split` (engine 0.3.0, docs/LOAD_MODEL.md section 8): for `shoulder`, `elbow` and
   `forearm_wrist` only, a `SideSplit` `{dominant_side, dominant, non_dominant, unsplit,
   dominant_pct, confidence, unit: "AU", label: "Estimated"}` over the week's contributions:
@@ -947,15 +978,16 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
     "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
     "session_date": "2026-10-05",
     "kb_version": "0.2.0",
-    "engine_version": "0.3.1",
+    "engine_version": "0.3.2",
     "session_rpe_load": 630.0,
+    "session_rpe_confidence": 0.8,
     "regional": {
       "kb_version": "0.2.0",
       "exposures": [
-        {"region_id": "quadriceps", "load_type": "deceleration", "value": 9.295, "confidence": 0.6,
-         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 9.295}]}
+        {"region_id": "quadriceps", "load_type": "deceleration", "value": 8.45, "confidence": 0.6,
+         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 8.45}]}
       ],
-      "region_totals": {"quadriceps": 16.055, "shoulder": 3.38, "forearm_wrist": 3.38},
+      "region_totals": {"quadriceps": 15.21, "shoulder": 3.38, "forearm_wrist": 3.38},
       "unmapped": [{"activity_index": 1, "name_raw": "mystery shadow drill", "reason": "no confident knowledge-base match", "reason_code": "no_match"}],
       "activity_factors": [
         {"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "base_unit": "minutes",
@@ -963,8 +995,8 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
          "intensity_multiplier": 1.3, "unit_scale": 1.3, "mapping_confidence": "moderate",
          "mapping_factor": 0.75, "scaled_units": 8.45, "confidence": 0.6,
          "surface": "clay",
-         "surface_multipliers": {"deceleration": 1.1, "joint": 1.0, "metabolic": 1.0, "muscular": 1.0, "neuromuscular": 1.0, "repetition": 1.0, "rotational": 1.0, "tendon": 1.0},
-         "dominant_side_share": 0.7}
+         "surface_multipliers": {"deceleration": 1.0, "joint": 1.0, "metabolic": 1.0, "muscular": 1.0, "neuromuscular": 1.0, "repetition": 1.0, "rotational": 1.0, "tendon": 1.0},
+         "dominant_side_share": 0.75}
       ],
       "serve_count": 0,
       "serve_confidence": null,
@@ -985,12 +1017,12 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
       "name_raw": "side to side hitting",
       "canonical_id": "tennis_side_to_side_drill",
       "name": "Side-to-side groundstroke drill",
-      "factors": {"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "base_unit": "minutes", "base_units": 5.0, "intensity": "high", "intensity_defaulted": false, "intensity_multiplier": 1.3, "unit_scale": 1.3, "mapping_confidence": "moderate", "mapping_factor": 0.75, "scaled_units": 8.45, "confidence": 0.6, "surface": "clay", "surface_multipliers": {"deceleration": 1.1, "joint": 1.0, "metabolic": 1.0, "muscular": 1.0, "neuromuscular": 1.0, "repetition": 1.0, "rotational": 1.0, "tendon": 1.0}, "dominant_side_share": 0.7},
+      "factors": {"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "base_unit": "minutes", "base_units": 5.0, "intensity": "high", "intensity_defaulted": false, "intensity_multiplier": 1.3, "unit_scale": 1.3, "mapping_confidence": "moderate", "mapping_factor": 0.75, "scaled_units": 8.45, "confidence": 0.6, "surface": "clay", "surface_multipliers": {"deceleration": 1.0, "joint": 1.0, "metabolic": 1.0, "muscular": 1.0, "neuromuscular": 1.0, "repetition": 1.0, "rotational": 1.0, "tendon": 1.0}, "dominant_side_share": 0.75},
       "unmapped_reason": null,
       "assumptions": ["Assumed 5 min."],
       "exposures": [
-        {"region_id": "quadriceps", "load_type": "deceleration", "value": 9.295, "confidence": 0.6,
-         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 9.295}]}
+        {"region_id": "quadriceps", "load_type": "deceleration", "value": 8.45, "confidence": 0.6,
+         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 8.45}]}
       ]
     },
     {
@@ -1006,10 +1038,10 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   ],
   "formula": "exposure = base_units x intensity_multiplier x unit_scale x surface_multiplier x weight (surface_multiplier: tennis activities only, 1.0 otherwise); session load = duration_min x session_rpe",
   "kb_version": "0.2.0",
-  "engine_version": "0.3.1",
+  "engine_version": "0.3.2",
   "side_split": {
-    "forearm_wrist": {"dominant_side": "right", "dominant": 2.366, "non_dominant": 1.014, "unsplit": 0.0, "dominant_pct": 70.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"},
-    "shoulder": {"dominant_side": "right", "dominant": 2.366, "non_dominant": 1.014, "unsplit": 0.0, "dominant_pct": 70.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"}
+    "forearm_wrist": {"dominant_side": "right", "dominant": 2.535, "non_dominant": 0.845, "unsplit": 0.0, "dominant_pct": 75.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"},
+    "shoulder": {"dominant_side": "right", "dominant": 2.535, "non_dominant": 0.845, "unsplit": 0.0, "dominant_pct": 75.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"}
   }
 }
 ```
@@ -1017,7 +1049,10 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
 (A clay session of a right-handed athlete; `exposures` cut to one entry per list,
 `region_totals` to three.) Semantics:
 - `estimate` is the stored `LoadEstimate`: `session_rpe_load` (null when the session has no
-  duration or no RPE), `regional` (the engine's `RegionalLoadResult`, docs/LOAD_MODEL.md
+  duration or no RPE), `session_rpe_confidence` (engine 0.3.2, docs/LOAD_MODEL.md section 6.3:
+  the session's parse `overall_confidence` when duration and RPE are both present, else null;
+  computed at read from the session, so stored rows expose it too; shown next to the session
+  load), `regional` (the engine's `RegionalLoadResult`, docs/LOAD_MODEL.md
   section 4: exposures per region x load type with per-activity contributions, `region_totals`,
   `unmapped`, `activity_factors`), `confidence` (value-weighted mean of the exposure
   confidences; null when nothing was mapped), `source` (the least certain source among the
@@ -1055,7 +1090,7 @@ creates the missing ones; `force=true` recomputes every session. Idempotent: a s
 without changes recomputes 0. No body.
 
 ```json
-{"recomputed": 2, "skipped": 0, "kb_version": "0.2.0", "engine_version": "0.3.1"}
+{"recomputed": 2, "skipped": 0, "kb_version": "0.2.0", "engine_version": "0.3.2"}
 ```
 
 `recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left
@@ -1649,6 +1684,165 @@ linked to sessions: every active item counts every tennis session.
   logged). Recording `retired` does not change `active`.
 - `DELETE /equipment/events/{id}` -> `204`.
 
+## Sharing (Phase 5)
+
+Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults) items 1-8. Nothing
+is shared by default. A **grant** is one owner athlete -> one grantee account, one role (`coach`,
+`s_and_c`, `physio`, `guardian`), a list of data categories, a purpose label and an end date
+(at most 365 days), revocable at any time. Roles are distinct (a physio grant gives a coach
+nothing). Categories are named one by one; the health-adjacent ones (`wellness`, `soreness`) are
+separate opt-ins and never implied by another category. Phase 5 accepts `training`, `load`,
+`wellness`, `soreness`, `matches` (`GRANTABLE_CATEGORIES`); `journal` and `cycle` are a
+validation `422` (no journal sharing yet; cycle data is out of scope). There is no "all data"
+value and no team-wide grant. A coach can never require a grant (error copy says so).
+
+All endpoints require the cookie (`401 not_authenticated` first) and act on the caller's own
+grants only; there is no field through which anyone names another owner (an unknown body field is
+a `422`). Another athlete's grant or link is `404 not_found`, never `403`. Logs carry ids only.
+
+**Minors (13-17).** Only the athlete creates grants. A minor's `coach` / `s_and_c` / `physio`
+grant starts `pending_guardian` and works only once approved by a guardian who holds an ACTIVE
+guardian link (below) **at the time of each read**: if that guardian's link is cancelled the
+grant reads `pending_guardian` again until another active guardian approves it. A minor's
+`guardian` grant (to an active guardian) needs no co-approval. A guardian can revoke or block
+(revoke while pending) any coach / S&C / physio grant of a minor they are actively linked to,
+but cannot create grants for the minor. Minor status is computed from date of birth in the
+athlete's timezone at request time (not the stored `is_minor` flag), so the 18th birthday takes
+effect at local midnight.
+
+**Status** (`GrantStatus`, effective at request time): `active`, `pending_guardian`, `revoked`,
+`expired` (derived: `now > ends_at`). `needs_review` is true for a live grant made while the
+athlete was under 18 and not reviewed since their 18th birthday; any PATCH (even `{}`) records
+the review. At 18 every guardian link ends (`turned_18`), active grants keep working and are
+flagged; a grant still `pending_guardian` stays pending (denied) until the now-adult athlete
+reviews it with a PATCH, which activates it.
+
+### `GET /sharing/grants` -> `200 GrantListResponse`
+Every grant the caller made (any status), newest first:
+
+```json
+{"items": [{
+  "id": "5c1f...", "role": "coach", "categories": ["training", "load"],
+  "purpose": "Autumn block", "grantee_display_name": "Coach Kim",
+  "starts_at": "2026-10-11T12:00:00Z", "ends_at": "2027-01-09T12:00:00Z",
+  "status": "pending_guardian", "digest": false, "needs_review": false,
+  "guardian_approved_at": null, "revoked_at": null, "revoked_by": null,
+  "created_at": "2026-10-11T12:00:00Z", "updated_at": "2026-10-11T12:00:00Z"
+}]}
+```
+`revoked_by` is `athlete` or `guardian` (who revoked), null otherwise. The grantee's email is
+never returned.
+
+### `POST /sharing/grants` -> `201 GrantOut`
+Body `GrantCreate`: `grantee_email`, `role`, `categories` (1-5, unique, grantable), `purpose`
+(1-120 characters after trimming), `ends_at` (timezone-aware; after now and `<= now + 365
+days`), `digest` (default false; for minors it is part of what the guardian approves).
+`starts_at` is now. Errors: `422 grantee_not_eligible` (one identical response for an unknown
+email, the caller's own, a deactivated or an under-18 account; for `guardian`: the grantee is
+not the caller's active guardian), `422 guardian_not_applicable` (`guardian` role by an adult),
+`422 invalid_grant_period`, `409 grant_exists` (one live grant per grantee), `422` validation.
+
+### `PATCH /sharing/grants/{id}` -> `200 GrantOut`
+Any of `categories`, `ends_at`, `purpose`, `digest` (none may be null). `ends_at` stays within
+`starts_at + 365 days`. While the athlete is a minor, a change that widens a coach / S&C /
+physio grant (a new category, `digest` turned on, a later `ends_at`) sends it back to
+`pending_guardian` and clears the approval; narrowing keeps it active. A revoked or expired
+grant is `409 invalid_grant_state`.
+
+### `POST /sharing/grants/{id}/revoke` -> `200 GrantOut`
+Stops sharing; the grantee is denied on the next request. Idempotent.
+
+### `GET /sharing/summary` -> `200 SharingSummary`
+`{"shared_with_count": 2, "pending_guardian_count": 1, "needs_review_count": 0}`.
+`shared_with_count` = people with at least one effective `active` grant: the "Shared with N
+people" indicator, shown whenever it is above 0.
+
+## Guardian links
+
+Verification (decision 4; in-app substitute for "email plus", counsel to confirm): the minor
+creates a one-time code, an adult account redeems it, the minor accepts, and the link becomes
+active after a 48-hour cooling-off during which either side can cancel. **A link alone exposes
+no data**: a guardian sees a category only through a `guardian` grant the minor makes. Link
+statuses (`GuardianLinkStatus`, effective at request time): `pending_acceptance`, `cooling_off`,
+`active` (derived from `active_from`), `cancelled` (`ended_reason` `cancelled_by_minor` or
+`cancelled_by_guardian`), `ended` (`turned_18`, derived from the minor's date of birth and
+timezone; `ended_at` is that local midnight). Cancelling a link also revokes the minor's
+`guardian` grants to that guardian.
+
+### `POST /sharing/guardian-invites` -> `201 GuardianInviteCreated` (minor)
+`{"code": "K7QM-3TXH-PWA9", "expires_at": "2026-10-18T12:00:00Z"}`. The code (12 symbols, about
+59 bits) is shown **once**; only an HMAC-SHA256 hash keyed with the server secret is stored, and
+it is never logged. Valid 7 days; a new invite closes the caller's earlier open ones. Adults:
+`422 guardian_not_applicable`.
+
+### `GET /sharing/guardian-links` -> `200 GuardianLinkListResponse` (minor)
+`items[]`: `id`, `guardian_display_name`, `status`, `accepted_at`, `active_from`, `ended_at`,
+`ended_reason`, `created_at`; newest first.
+
+### `POST /sharing/guardian-links/{id}/accept` -> `200 GuardianLinkOut` (minor)
+`pending_acceptance` -> `cooling_off` with `active_from = now + 48 h`. Other states:
+`409 invalid_link_state`; someone else's link: `404`.
+
+### `POST /sharing/guardian-links/{id}/cancel` -> `200 GuardianLinkOut` (minor)
+Cancels a pending, cooling-off or active link (`409 invalid_link_state` once cancelled or ended).
+
+### `POST /guardian/redeem` -> `201 GuardianMinorOut` (adult)
+Body `{"code": "..."}` (case, spaces and dashes ignored). The caller must be 18 or older
+(`422 guardian_must_be_adult`, checked before the code). Unknown, used or expired code: `404`.
+A live link between the same accounts: `409 guardian_link_exists`. Creates a
+`pending_acceptance` link and returns it with the minor's display name.
+
+### `GET /guardian/minors` -> `200 GuardianMinorsResponse`
+The caller's links that are not cancelled or ended: `link_id`, `minor_athlete_id`,
+`minor_display_name`, `status`, `active_from`, `grants[]`. `grants` is filled only while the
+link is `active`: the minor's live `coach` / `s_and_c` / `physio` grants (`id`, `role`,
+`categories`, `grantee_display_name`, `status`, `digest`, `ends_at`; no purpose text). The
+minor's `guardian` grants to other guardians are not shown.
+
+### `POST /guardian/grants/{id}/approve` -> `200 GuardianGrantView`
+Requires an active link to the grant's owner and a coach / S&C / physio grant whose effective
+status is `pending_guardian` (else `409 invalid_grant_state`); anything else is `404`.
+
+### `POST /guardian/grants/{id}/revoke` -> `200 GuardianGrantView`
+Revokes (or blocks, while pending) a linked minor's coach / S&C / physio grant. Same `404` rules.
+
+### `POST /guardian/links/{id}/cancel` -> `200 GuardianMinorOut`
+The guardian ends their own link.
+
+## Shared reads
+
+Grantee side. Every data read goes through `app.core.permissions.authorize(db, viewer, owner,
+category, *, now, endpoint)`, the single gate: allowed only for the owner or through a grant from
+the owner to the caller that is stored `active`, has started, has not ended, names the category
+and, for a minor owner, is backed by an ACTIVE guardian link as above. **Every denial is the same
+`404 not_found` as an unknown athlete id** (no grant, pending, revoked, expired, another
+category, unbacked). Every allowed non-owner read writes one `access_log` row (viewer, grant,
+category, endpoint, time) committed together with the read; a read that fails afterwards (e.g.
+a `422` range) commits no row. Query validation (`start`, `limit`) is a `422` before the gate.
+
+Responses reuse the owner's services, so numbers are identical to the owner's own endpoints, but
+**free text never leaves through a grant** (it belongs to `journal`, not shareable in Phase 5):
+
+| Endpoint | Category | Response |
+|---|---|---|
+| `GET /shared/athletes` | - | `SharedAthletesResponse`: athletes with an effective grant to the caller (`athlete_id`, `display_name`, `grant_id`, `role`, `categories` (effective ones), `ends_at`, `is_minor`); `is_minor` is set only for the athlete's active guardian, null for everyone else. No date of birth. Not logged (no athlete data) |
+| `GET /shared/athletes/{id}/sessions?limit=20&offset=0` | `training` | `SharedSessionListResponse`: `SharedSessionOut` items (session fields and `activities`) without `notes`, `original_text`, `parse_run_id`, corrections and matches |
+| `GET /shared/athletes/{id}/load/weekly?start=` | `load` | `WeeklySummary`, identical to the owner's `GET /load/weekly` |
+| `GET /shared/athletes/{id}/wellness?start=&end=` | `wellness` | `WellnessRangeResponse` with every `note` null |
+| `GET /shared/athletes/{id}/soreness?start=&end=` | `soreness` | `SorenessRangeResponse` with every `note` null |
+| `GET /shared/athletes/{id}/matches?limit=20&offset=0` | `matches` | `SharedMatchListResponse` (`MatchOut` items, newest session first) with `opponent_level` null (it can name a third party) |
+
+`/shared/athletes` is the only route that lists athletes; it lists only those who currently
+grant the caller something (test-guarded in `test_edge_auth.py` and `test_permissions.py`).
+
+## Access log
+
+### `GET /sharing/access-log?limit=50&offset=0` -> `200 AccessLogResponse`
+"Who viewed what", the owner's own rows, newest first: `items[]` (`id`, `viewer_display_name`
+(null if that account no longer exists), `role` (of the grant used), `category`, `viewed_at`),
+`total`, `limit` (1-100), `offset`. Minors see their own log too. The log is append-only: no
+route updates or deletes it (route inventory test) and the ORM refuses updates and deletes.
+
 ## Unauthenticated endpoints
 
 - `GET /health` -> `{"status": "ok", "kb_version": "0.2.0"}`
@@ -1660,12 +1854,14 @@ linked to sessions: every active item counts every tennis session.
 
 ## Minors
 
-`athletes.is_minor` is computed once at signup from `date_of_birth` and stored. In Phase 1 there is
-no sharing surface at all: every session/activity/correction row is visible only to the athlete
-who owns it, whether or not they are a minor. The same holds for the Phase 3 vocabulary, wellness
-and soreness/pain rows and the Phase 4 matches, tournaments and equipment (test-guarded for a minor's check-ins and entries). Guardian controls
-arrive in Phase 5; until then no feature may expose a minor's data to any other user, and
-wellness and soreness will then need their own explicit grant (`app/core/sharing.py`).
+`athletes.is_minor` is computed once at signup from `date_of_birth` and stored; Phase 5 sharing
+decisions do not use it but recompute minor status from `date_of_birth` in the athlete's
+timezone at each request (so the 18th birthday applies on the day). Every row is visible only
+to the athlete who owns it, except through the Phase 5 shared reads above: a minor's data
+reaches another adult only through a grant the minor made that a verified, actively linked
+guardian approved (coach / S&C / physio), or a `guardian` grant to an actively linked guardian.
+A guardian link alone exposes nothing. There is no messaging or other free-text channel between
+accounts (AC5.6, route inventory test).
 
 ## Logging
 
@@ -1673,7 +1869,9 @@ Application logs contain ids (user id, athlete id, session id, parse_run id), st
 latencies, error codes and, for load estimates, counts and versions (`kb_version`,
 `engine_version`) only, and for the Phase 3 tables entry ids, dates and counts, and for the
 Phase 4 tables ids, counts and patched field names (never scores, opponent levels, ratings,
-tournament names or locations, equipment names, details or event notes). They never
+tournament names or locations, equipment names, details or event notes), and for Phase 5
+grant, link, invite, user and athlete ids, roles, categories and statuses (never emails, invite
+codes, purposes or display names). They never
 contain athlete text, `original_text`, `raw_output`, vocabulary phrases, check-in ratings or
 notes, soreness regions, severities or notes, weekly narrative text or facts, emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
 include request bodies in their messages. SQLAlchemy engines are created with

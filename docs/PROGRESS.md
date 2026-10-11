@@ -107,6 +107,21 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-11 (Phase 5 T1 permission core, orchestrator, easy to reverse): grantable categories are
+  training, load, wellness, soreness, matches (journal and cycle 422 until those features exist).
+  Shared payloads carry no free text (session notes/original text/corrections/parse runs dropped;
+  wellness and soreness notes null; match opponent level null); load-only shares also drop the
+  athlete-written `unmapped[].name_raw` (T3). One live grant per grantee; ineligible grantees get one
+  generic message ("a coach can never require it"; no account enumeration). Statuses are derived at
+  request time. While the owner is a minor, widening a coach/S&C/physio grant returns it to
+  `pending_guardian`. At 18: coach/S&C/physio grants keep working and are flagged for review;
+  guardian-role grants END (an adult's parent keeps no silent access; the athlete can re-grant).
+  Cancelling a guardian link revokes that guardian's grants and suspends coach grants it approved
+  until another active guardian approves. Guardians see only the minor's coach/S&C/physio grants
+  (never other guardians' grants or purpose text). Only minors create invites; 12-character codes
+  stored as keyed hashes; invite redemption is rate-limited and a minor has at most 2 active
+  guardians (T3). The access log keeps rows when the viewer account or grant is deleted (references
+  nulled). Minor status is recomputed from date of birth on every request.
 - 2026-10-11 (Phase 4 values, orchestrator, literature-informed): clay and grass deceleration
   1.1 -> 1.0 and carpet impact 0.9 -> 1.0 (evidence conflicts or is absent); clay/grass impact 0.9
   kept (weak support); volley share 0.85 -> 0.9, side-to-side 0.7 -> 0.75. Still expert estimates;
