@@ -169,8 +169,9 @@ retention window and no scrub job** for them (product-owner decision 2026-10-10)
 deleted per entry on request and with the account in Phase 6, which must also export them.
 `weekly_reports` rows are overwritten when the week's inputs change and go with the account.
 `DELETE /wellness/{date}` also deletes the athlete's `weekly_reports` rows whose week
-(`week_start..week_start+6`) contains that date, so a narrative written from a deleted check-in
-does not outlive it (rewritten from the remaining data on the next view; docs/API.md
+(`week_start..week_start+6`) contains that date or whose 28-day `vs_usual` baseline
+(`week_start-28..week_start-1`) includes it (`date - 6 <= week_start <= date + 28`), so a
+narrative written from a deleted check-in does not outlive it (rewritten from the remaining data on the next view; docs/API.md
 "Wellness").
 
 ### Data categories

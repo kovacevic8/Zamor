@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_settings_dep
 from app.core.config import get_settings
 from app.db.models import WeeklyReport
-from app.parser.client import LLMClientError
+from app.parser.client import LLMClientError, StubLLMClient
 from app.parser.narrative import NARRATIVE_PROMPT_VERSION
 from app.safety.language import SAFE_FALLBACK, find_violations
 from app.schemas.reports import REPORT_LABEL
@@ -634,3 +634,159 @@ def test_any_narrator_exception_on_auto_rewrite_is_500_and_spends_nothing(
         res = c.get(REPORTS_WEEKLY_URL, params={"start": START.isoformat()})
     assert res.status_code == 500
     assert quota.remaining(athlete_id_of(auth_client), NOW.date()) == 2
+
+
+# --- total cap on narrative model calls --------------------------------------------------------
+
+
+class _CountingStub:
+    """The stub narrator, counting model calls."""
+
+    model = "stub"
+
+    def __init__(self) -> None:
+        self.inner = StubLLMClient()
+        self.calls = 0
+
+    def model_for(self, use_fallback: bool) -> str:
+        return self.model
+
+    def complete_structured(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls += 1
+        return self.inner.complete_structured(**kwargs)
+
+
+def _counting_narrator(fastapi_app: FastAPI) -> _CountingStub:
+    from app.api.routes.reports import get_narrative_client
+
+    counter = _CountingStub()
+    fastapi_app.dependency_overrides[get_narrative_client] = lambda: counter
+    return counter
+
+
+def test_total_narrative_cap_defaults_to_30_a_day(fastapi_app: FastAPI) -> None:
+    assert report_service.TOTAL_NARRATIVE_CALLS_PER_DAY == 30
+    quota: report_service.DailyQuota = fastapi_app.state.report_total_quota
+    assert quota.limit == 30
+
+
+def test_varying_start_stops_calling_the_model_after_30_first_narratives(
+    fastapi_app: FastAPI,
+    auth_client: TestClient,
+    fixed_now: datetime,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for k in range(5):  # one session a week: every start START-34..START has a session
+        _save(auth_client, START - timedelta(days=7 * k))
+    counter = _counting_narrator(fastapi_app)
+    statuses = []
+    calls_after: list[int] = []
+    for d in range(35):
+        body = api_weekly_report(auth_client, START - timedelta(days=d)).json()
+        statuses.append(body["status"])
+        calls_after.append(counter.calls)
+    assert all(s in {"ok", "fallback"} for s in statuses[:30])
+    assert statuses[30:] == ["unavailable"] * 5  # no stored row: unavailable, no model call
+    assert calls_after[30:] == [calls_after[29]] * 5
+    total: report_service.DailyQuota = fastapi_app.state.report_total_quota
+    assert total.remaining(athlete_id_of(auth_client), NOW.date()) == 0
+    # A stored week with unchanged inputs is still served from the cache.
+    cached = api_weekly_report(auth_client, START).json()
+    assert cached["status"] in {"ok", "fallback"} and cached["stale"] is False
+    # A stored week whose inputs changed is served stale, without a model call.
+    _save(auth_client, START + timedelta(days=1))
+    stale = api_weekly_report(auth_client, START).json()
+    assert stale["stale"] is True and counter.calls == calls_after[29]
+    # The next UTC day the budget is back.
+    monkeypatch.setattr("app.services.reports.utcnow", lambda: NOW + timedelta(days=1))
+    fresh = api_weekly_report(auth_client, START - timedelta(days=34)).json()
+    assert fresh["status"] in {"ok", "fallback"} and counter.calls > calls_after[29]
+
+
+def test_delete_and_re_add_checkin_loop_stops_calling_the_model_after_30(
+    fastapi_app: FastAPI, auth_client: TestClient, db_session: Session, fixed_now: datetime
+) -> None:
+    _week(auth_client)
+    counter = _counting_narrator(fastapi_app)
+    key = athlete_id_of(auth_client)
+    statuses = []
+    for i in range(31):
+        assert api_put_wellness(auth_client, START, fatigue=1 + i % 7).status_code == 200
+        statuses.append(api_weekly_report(auth_client, START).json()["status"])
+        assert auth_client.delete(f"/api/v1/wellness/{START}").status_code == 204
+    assert all(s in {"ok", "fallback"} for s in statuses[:30])
+    assert statuses[30] == "unavailable"  # the row went with the check-in: nothing to serve
+    calls = counter.calls
+    assert api_weekly_report(auth_client, START).json()["status"] == "unavailable"
+    assert counter.calls == calls
+    auto: report_service.DailyQuota = fastapi_app.state.report_auto_quota
+    assert auto.remaining(key, NOW.date()) == 10  # every one of them was a "first" narrative
+    assert _rows(db_session) == []
+
+
+def test_regenerate_draws_on_the_total_and_still_429s_at_3(
+    fastapi_app: FastAPI, auth_client: TestClient, fixed_now: datetime
+) -> None:
+    _week(auth_client)
+    key = athlete_id_of(auth_client)
+    total: report_service.DailyQuota = fastapi_app.state.report_total_quota
+    assert api_weekly_report(auth_client, START).json()["status"] in {"ok", "fallback"}
+    for _ in range(3):
+        assert api_regenerate_report(auth_client, START).status_code == 200
+    res = api_regenerate_report(auth_client, START)
+    assert res.status_code == 429 and res.json()["detail"]["code"] == "regenerate_limit"
+    assert total.remaining(key, NOW.date()) == 30 - 4
+
+
+def test_spent_total_cap_on_regenerate_serves_the_stored_row_without_counting(
+    fastapi_app: FastAPI, auth_client: TestClient, fixed_now: datetime
+) -> None:
+    _week(auth_client)
+    counter = _counting_narrator(fastapi_app)
+    key = athlete_id_of(auth_client)
+    total = report_service.DailyQuota(1)
+    fastapi_app.state.report_total_quota = total
+    first = api_weekly_report(auth_client, START).json()
+    calls = counter.calls
+    same = api_regenerate_report(auth_client, START)
+    assert same.status_code == 200
+    assert same.json()["paragraphs"] == first["paragraphs"] and same.json()["stale"] is False
+    assert api_put_wellness(auth_client, START, fatigue=6).status_code == 200
+    stale = api_regenerate_report(auth_client, START).json()
+    assert stale["stale"] is True and stale["paragraphs"] == first["paragraphs"]
+    assert counter.calls == calls
+    regen: report_service.DailyQuota = fastapi_app.state.report_regenerate_quota
+    assert regen.remaining(key, NOW.date()) == 3  # refused by the total: not counted
+    # Another week without a stored row: unavailable.
+    _save(auth_client, START + timedelta(days=14))
+    other = api_regenerate_report(auth_client, START + timedelta(days=14)).json()
+    assert other["status"] == "unavailable" and counter.calls == calls
+
+
+def test_provider_failure_releases_both_reservations(
+    fastapi_app: FastAPI,
+    auth_client: TestClient,
+    fake_narrator: FakeLLMProvider,
+    fixed_now: datetime,
+) -> None:
+    from app.api.routes.reports import get_narrative_client
+
+    ids = _week(auth_client)
+    key = athlete_id_of(auth_client)
+    total: report_service.DailyQuota = fastapi_app.state.report_total_quota
+    regen: report_service.DailyQuota = fastapi_app.state.report_regenerate_quota
+    auto: report_service.DailyQuota = fastapi_app.state.report_auto_quota
+    fastapi_app.dependency_overrides[get_narrative_client] = _FailingClient
+    assert api_weekly_report(auth_client, START).json()["status"] == "unavailable"  # first
+    assert api_regenerate_report(auth_client, START).json()["status"] == "unavailable"  # manual
+    assert total.remaining(key, NOW.date()) == 30
+    assert regen.remaining(key, NOW.date()) == 3
+    fake_narrator.set([_draft("One.", *ids)])
+    fastapi_app.dependency_overrides[get_narrative_client] = fake_narrator
+    api_weekly_report(auth_client, START)
+    assert total.remaining(key, NOW.date()) == 29
+    assert api_put_wellness(auth_client, START, fatigue=6).status_code == 200
+    fastapi_app.dependency_overrides[get_narrative_client] = _FailingClient
+    assert api_weekly_report(auth_client, START).json()["status"] == "unavailable"  # automatic
+    assert total.remaining(key, NOW.date()) == 29
+    assert auto.remaining(key, NOW.date()) == 10

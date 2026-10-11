@@ -17,6 +17,9 @@ every figure it may mention is in the facts.
 - Automatic rewrites on `GET` of a week that already has a stored narrative are limited to
   `AUTO_REGENERATE_PER_DAY` per athlete per UTC day (same kind of counter); once spent, the
   stored narrative is served with `stale: true` and the model is not called.
+- Every narrative model call (first narrative of a week, automatic rewrite, manual
+  regeneration) also draws on `TOTAL_NARRATIVE_CALLS_PER_DAY` per athlete per UTC day; once
+  spent, no model call: a stored row is served `stale: true` (guarded), else `unavailable`.
 
 Log lines carry ids, dates, statuses and counts only, never the narrative text or the facts.
 """
@@ -66,6 +69,10 @@ REGENERATE_PER_DAY = 3
 AUTO_REGENERATE_PER_DAY = 10
 """Automatic rewrites (on `GET`, after the inputs changed) of an already stored week allowed per
 athlete per UTC day; the first narrative of a week does not count."""
+TOTAL_NARRATIVE_CALLS_PER_DAY = 30
+"""All narrative model calls (first narratives, automatic rewrites and manual regenerations
+together) allowed per athlete per UTC day: varying `start` or deleting and re-adding a check-in
+cannot buy unlimited "first" narratives."""
 WELLNESS_ROUND = 2
 
 
@@ -370,15 +377,18 @@ def _report(
     now: datetime,
     force: bool,
     quota: DailyQuota | None,
+    total_quota: DailyQuota | None,
 ) -> WeeklyReportResponse:
     """Shared by `get_report` (`force=False`, `quota` = the automatic budget) and `regenerate`
-    (`force=True`, `quota` = the manual one).
+    (`force=True`, `quota` = the manual one); `total_quota` caps every model call of both.
 
-    A use of `quota` is reserved just before the model call and released again if the narrator
-    raises anything (a provider failure answers `unavailable`, any other exception propagates).
-    Manual: a spent quota is `429 regenerate_limit`. Automatic: only rewriting a week that
-    already has a stored row counts (the first narrative of a week is free); a spent budget
-    serves the stored row with `stale: true` and makes no model call.
+    Uses of `quota` and `total_quota` are reserved just before the model call and released
+    again if the narrator raises anything (a provider failure answers `unavailable`, any other
+    exception propagates). Manual: a spent `quota` is `429 regenerate_limit`. Automatic: only
+    rewriting a week that already has a stored row counts against `quota` (the first narrative
+    of a week does not); a spent budget serves the stored row with `stale: true` and makes no
+    model call. A spent `total_quota` makes no model call either: the stored row `stale: true`
+    (or as-is when its inputs are unchanged), else `unavailable`.
     """
     facts = build_facts(db, athlete, start, kb)
     if facts is None:
@@ -411,12 +421,17 @@ def _report(
         return unavailable(start)
 
     key, day = str(athlete.id), now.date()
-    reserved: DailyQuota | None = None
+    reserved: list[DailyQuota] = []
+
+    def release_all() -> None:
+        for used in reserved:
+            used.release(key, day)
+
     if force:
         if quota is not None:
             if not quota.consume(key, day):  # spent by a concurrent request since the check
                 raise errors.regenerate_limit(seconds_until_next_utc_day(now))
-            reserved = quota
+            reserved.append(quota)
     elif row is not None and quota is not None:
         if not quota.consume(key, day):
             logger.info(
@@ -425,7 +440,23 @@ def _report(
                 start,
             )
             return _stale(row, facts, start)
-        reserved = quota
+        reserved.append(quota)
+    if total_quota is not None:
+        if not total_quota.consume(key, day):
+            release_all()  # no model call: nothing counts
+            logger.info(
+                "weekly report athlete_id=%s start=%s reason=total_limit stored=%d",
+                athlete.id,
+                start,
+                int(row is not None),
+            )
+            if row is None:
+                return unavailable(start)
+            current = _cached(row, digest)
+            if current is not None:  # forced, but the stored narrative is still current
+                return _to_response(_guarded(current, facts))
+            return _stale(row, facts, start)
+        reserved.append(total_quota)
 
     try:
         written = write_narrative(facts, client)
@@ -437,13 +468,11 @@ def _report(
             start,
             exc,
         )
-        if reserved is not None:
-            reserved.release(key, day)
+        release_all()
         return unavailable(start)
     except Exception:
         # Any other failure must not spend a use either; the error itself propagates (500).
-        if reserved is not None:
-            reserved.release(key, day)
+        release_all()
         raise
     report = _guarded(
         written.model_copy(
@@ -474,6 +503,7 @@ def get_report(
     kb: KnowledgeBase,
     *,
     auto_quota: DailyQuota | None = None,
+    total_quota: DailyQuota | None = None,
     now: datetime | None = None,
 ) -> WeeklyReportResponse:
     """`GET /reports/weekly`: the cached narrative when the facts are unchanged, else a new
@@ -481,10 +511,23 @@ def get_report(
 
     Rewriting a week that already has a stored narrative uses one of `auto_quota`'s daily uses
     (`AUTO_REGENERATE_PER_DAY`); once spent, the stored narrative is served with `stale: true`
-    until the next UTC day. `None` disables the budget (direct service callers).
+    until the next UTC day. Every model call (first narrative included) also uses one of
+    `total_quota`'s (`TOTAL_NARRATIVE_CALLS_PER_DAY`); once spent, the stored narrative is
+    served `stale: true`, or `unavailable` without one. `None` disables a budget (direct
+    service callers).
     """
     instant = now if now is not None else utcnow()
-    return _report(db, athlete, start, client, kb, now=instant, force=False, quota=auto_quota)
+    return _report(
+        db,
+        athlete,
+        start,
+        client,
+        kb,
+        now=instant,
+        force=False,
+        quota=auto_quota,
+        total_quota=total_quota,
+    )
 
 
 def regenerate(
@@ -495,6 +538,7 @@ def regenerate(
     kb: KnowledgeBase,
     quota: DailyQuota,
     *,
+    total_quota: DailyQuota | None = None,
     now: datetime | None = None,
 ) -> WeeklyReportResponse:
     """`POST /reports/weekly/regenerate`: a new narrative even when the inputs are unchanged.
@@ -504,13 +548,25 @@ def regenerate(
     other exception from the narrator does not. A use is reserved just before the model call (so
     concurrent requests cannot overspend) and released again if the narrator fails. The quota is
     checked first: a spent quota is a `429 regenerate_limit` with `Retry-After` until the next
-    UTC midnight.
+    UTC midnight. The call also draws on `total_quota` (all narrative model calls); when that
+    is spent there is no model call and no manual use is counted: the stored narrative is
+    returned (`stale: true` when its inputs changed), else `unavailable`.
     """
     instant = now if now is not None else utcnow()
     if quota.remaining(str(athlete.id), instant.date()) == 0:
         logger.info("weekly report regenerate limited athlete_id=%s start=%s", athlete.id, start)
         raise errors.regenerate_limit(seconds_until_next_utc_day(instant))
-    return _report(db, athlete, start, client, kb, now=instant, force=True, quota=quota)
+    return _report(
+        db,
+        athlete,
+        start,
+        client,
+        kb,
+        now=instant,
+        force=True,
+        quota=quota,
+        total_quota=total_quota,
+    )
 
 
 def cited_ids(response: WeeklyReportResponse) -> set[uuid.UUID]:

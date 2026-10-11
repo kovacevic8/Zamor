@@ -320,7 +320,7 @@ on the other two (which are always `success`):
   },
   "failure": null,
   "attempts": 1,
-  "prompt_version": "1.1.0",
+  "prompt_version": "1.1.1",
   "kb_version": "0.1.0",
   "path": "llm"
 }
@@ -335,7 +335,7 @@ Failure example (`status: "failure"`, `attempts: 2`):
   "draft": null,
   "failure": {"raw_text": "{\"sport\": \"tennis\", \"activities\": []", "errors": ["activities: List should have at least 1 item"]},
   "attempts": 2,
-  "prompt_version": "1.1.0",
+  "prompt_version": "1.1.1",
   "kb_version": "0.1.0",
   "path": "llm"
 }
@@ -1101,11 +1101,14 @@ before `end`, excluding it).
 ### `DELETE /wellness/{date}` -> `204`
 
 Deletes the check-in for `date`. None -> `404 not_found` (nothing else is deleted). It also
-deletes every stored weekly narrative (`weekly_reports` row) of the calling athlete whose week
-`week_start..week_start+6` contains `date` (reports are keyed by the caller's `start`, so that is
-every row with `date - 6 <= week_start <= date`), so no AI text written from the deleted
-check-in outlives it; the next `GET /reports/weekly` for that week writes a new one from the
-remaining data (a first narrative, not counted against the automatic-rewrite budget).
+deletes every stored weekly narrative (`weekly_reports` row) of the calling athlete written from
+it: those whose week `week_start..week_start+6` contains `date`, and those whose 28-day
+`vs_usual` baseline (`week_start-28..week_start-1`) includes it (reports are keyed by the
+caller's `start`, so that is every row with `date - 6 <= week_start <= date + 28`), so no AI text
+written from the deleted check-in outlives it; the next `GET /reports/weekly` for such a week
+writes a new one from the remaining data (a first narrative: not counted against the
+automatic-rewrite budget, but counted against the 30/day total of narrative model calls; see
+"Weekly report" "Caching").
 
 ## Soreness and pain (Phase 3)
 
@@ -1219,6 +1222,18 @@ stored row is `unavailable` instead. `stale` is `false` everywhere else. A manua
 current. A provider failure (`unavailable`) or any other narrator error (`500`) gives the
 reserved use back. Same in-memory, per-process limitation as the regenerate counter.
 
+**Total cap.** Every narrative model call (first narrative of a week, automatic rewrite and
+manual regeneration together) also counts against **30 narrative model calls per athlete per
+UTC day**, so varying `start` or deleting and re-adding a check-in cannot buy unlimited "first"
+narratives. A use is reserved before the call and given back on a provider failure or any other
+narrator error. Once spent, there is no model call: a week with a stored row returns it with
+`stale: true` (guarded as above; as-is with `stale: false` when its inputs are unchanged), a
+week without one is `unavailable`. A regeneration refused by this cap does not count against
+the 3/day manual quota. Same in-memory, per-process limitation.
+
+A stored row served with `stale: true` may have been written under an older narrative prompt
+version (its `prompt_version` says which); it still passes the citation and safety guard.
+
 **Citation rule.** Every paragraph cites at least one session id of that week. The narrative
 writer retries once on an invalid citation, then falls back; before returning (fresh or cached)
 the service checks again that every cited id is one of this athlete's sessions of the week and
@@ -1253,8 +1268,8 @@ that every paragraph passes the safety checker, and otherwise returns the fallba
   the UI simply hides the card or shows the numbers.
 - `errors` is empty when the first attempt was accepted (a successful retry lists the first
   attempt's problems).
-- `stale: true` only when the inputs changed but the automatic-rewrite budget is spent (see
-  "Caching"); the UI may say the summary is from earlier data and offer a regeneration.
+- `stale: true` only when the inputs changed (or the narrative prompt version did) but the
+  automatic-rewrite budget or the 30/day total cap is spent (see "Caching"); the UI may say the summary is from earlier data and offer a regeneration.
 - `label` is the copy to show with the paragraphs: "Written by AI from your logged sessions and
   check-ins".
 
@@ -1265,7 +1280,10 @@ statuses as `GET`). At most **3 per athlete per UTC day**; the 4th is `429 regen
 `Retry-After` until the next UTC midnight. Only a regeneration where the narrator returned (status
 `ok` or `fallback`) counts; an empty week, a missing narrator or a provider failure returns
 `unavailable` without counting, and any other exception from the narrator (`500`) gives the
-reserved use back too. Limitation: the counter
+reserved use back too. A regeneration also counts against the 30/day total cap (see
+"Caching"); once that is spent it makes no model call and returns the stored narrative
+(`stale: true` when its inputs changed) or `unavailable`, without counting against the 3/day
+quota. Limitation: the counter
 is in memory per process (like the login limiter), so a restart resets it and several instances
 each count separately.
 

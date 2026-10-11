@@ -254,21 +254,33 @@ def _report_window_start(day: date) -> date:
         return date.min
 
 
+def _report_window_end(day: date) -> date:
+    """Latest `week_start` whose `vs_usual` baseline (the `BASELINE_DAYS` days before
+    `week_start`) includes `day`."""
+    try:
+        return day + timedelta(days=BASELINE_DAYS)
+    except OverflowError:
+        return date.max
+
+
 def delete_checkin(db: Session, athlete: Athlete, day: date) -> None:
     """Delete the athlete's check-in for `day`; none -> 404. Also deletes every stored weekly
-    narrative of the athlete whose week (`week_start..week_start+6`; reports are keyed by the
-    caller's arbitrary `start`) contains `day`, so no narrative written from the deleted
-    check-in outlives it."""
+    narrative of the athlete written from it: those whose week (`week_start..week_start+6`;
+    reports are keyed by the caller's arbitrary `start`) contains `day`, and those whose 28-day
+    `vs_usual` baseline (`week_start-28..week_start-1`) includes it, i.e. every row with
+    `day - 6 <= week_start <= day + 28`. No narrative written from the deleted check-in
+    outlives it."""
     entry = _owned(db, athlete, day)
     if entry is None:
         raise errors.not_found()
     db.delete(entry)
-    # The narrative of every stored week containing `day` was written from this check-in:
-    # drop it with the check-in (it is rewritten from the remaining data on the next view).
+    # The narrative of every stored week containing `day`, or whose baseline includes it, was
+    # written from this check-in: drop it with the check-in (it is rewritten from the remaining
+    # data on the next view).
     reports = db.execute(
         delete(WeeklyReport).where(
             WeeklyReport.athlete_id == athlete.id,
-            WeeklyReport.week_start <= day,
+            WeeklyReport.week_start <= _report_window_end(day),
             WeeklyReport.week_start >= _report_window_start(day),
         )
     )

@@ -425,24 +425,26 @@ def _report_row(athlete_id: uuid.UUID, week_start: date) -> WeeklyReport:
     )
 
 
-def test_delete_drops_every_stored_weekly_report_whose_week_contains_the_date(
+def test_delete_drops_every_stored_weekly_report_whose_week_or_baseline_contains_the_date(
     auth_client: TestClient, other_client: TestClient, db_session: Session, clock: list[datetime]
 ) -> None:
     assert api_put_wellness(auth_client, DAY).status_code == 200
     mine = uuid.UUID(athlete_id_of(auth_client))
     theirs = uuid.UUID(athlete_id_of(other_client))
-    offsets = (-7, -6, -3, 0, 1)  # week_start = DAY + offset; -6..0 contain DAY
+    # week_start = DAY + offset: -6..0 contain DAY; 1..28 have DAY in their 28-day baseline
+    offsets = (-7, -6, -3, 0, 1, 28, 29)
     db_session.add_all([_report_row(mine, DAY + timedelta(days=o)) for o in offsets])
     db_session.add(_report_row(theirs, DAY))  # another athlete's week: untouched
     db_session.commit()
 
     assert wellness_service.REPORT_WEEK_DAYS == report_service.WEEK_DAYS
+    assert wellness_service.BASELINE_DAYS == 28
     assert auth_client.delete(f"{WELLNESS_URL}/{DAY}").status_code == 204
     db_session.expire_all()
     left = {(r.athlete_id, r.week_start) for r in db_session.scalars(select(WeeklyReport))}
     assert left == {
         (mine, DAY - timedelta(days=7)),
-        (mine, DAY + timedelta(days=1)),
+        (mine, DAY + timedelta(days=29)),
         (theirs, DAY),
     }
 

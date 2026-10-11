@@ -9,7 +9,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
 | 2 — Load intelligence | ✅ complete; merged to main 2026-10-10 (with 2b) | phase-2 -> main | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
-| 3 — Memory & self-report | 🟡 built; review round 1 in progress | phase-3 | 1489 backend + 6 Postgres tests, 422 frontend unit, 31 Playwright; engine 0.2.4; prompt 1.1.0; narrative 1.0.0; migration 0006 |
+| 3 — Memory & self-report | ✅ built and review-approved (2026-10-10); live eval of prompt 1.1.1 and merge on product-owner call | phase-3 | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
@@ -107,6 +107,12 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 3 review round 2, orchestrator, easy to reverse): a per-athlete cap of 30
+  narrative model calls a day across first narratives, automatic rewrites and regenerations; when
+  spent, a cached row is served (stale only if its inputs changed) and a regenerate refused by the
+  cap returns that row with 200, not 429. Deleting a check-in removes narrative rows of weeks
+  starting 6 days before to 28 days after it (its week and every baseline it fed). Stale note:
+  "This summary was written before your latest changes. The numbers above are up to date."
 - 2026-10-10 (Phase 3 review round 1, orchestrator, easy to reverse): parse prompt 1.1.0 -> 1.1.1
   (athlete text flattened in the system prompt); narrative prompt 1.0.0 -> 1.1.0 (vs-usual
   descriptors only). Narrative label "Written by AI from your logged sessions and check-ins".
@@ -490,6 +496,31 @@ from structured facts, passes the safety checker, cites sessions).
 - The narrative paragraphs render with citation chips that link to the sessions; the label says
   "Written by AI from your logged sessions and check-ins"; the fallback shows `SAFE_FALLBACK` in
   place of the paragraphs, with the week's numbers still shown.
+
+### Phase 3 — acceptance evidence (2026-10-10)
+Commands: `make check`, `make test-db`, `make e2e`. Counts: backend 1555 passed + 6 Postgres-marked
+(`make test-db`, migrations 0001-0006 with drift checks), frontend 467 unit tests, 32 Playwright
+tests at 375x812.
+
+| AC | How it is met |
+|---|---|
+| AC3.1 | `tests/test_parse_api.py` AC3.1 tests (exact phrase and phrase + clarification answer: `fake_llm` call count 0, `path == "vocabulary"`, parse run `none:vocabulary`; phrase inside longer text: one call, mapping enforced); `tests/test_parser_vocabulary.py` (`parse_or_resolve` with `fake.calls == []`); `tests/test_edge_phase3_parse.py` (normalisation, overlap, per-athlete isolation, deleted phrase, KB-removed id); repeat replay with zero calls; e2e `vocabulary.spec.ts`. |
+| AC3.2 | `tests/test_parse_api.py::test_ac3_2_same_squats_as_last_week_plus_5_kg_uses_history` (prompt carries the dated back squat 5x5 at 120 kg; response 125 kg with the dated assumption); `tests/test_parser_service.py` AC3.2 test; `tests/test_history.py`; `tests/test_edge_phase3_parse.py` (60-day window, newest first, other athletes never included); gold case `history_modifier_plus_5kg`. |
+| AC3.3 | `tests/test_sharing.py` (empty default grants, wellness/soreness/journal/cycle sensitive, every athlete-owned table mapped, `weekly_reports` = wellness); `tests/test_edge_phase3_privacy.py` (401/404 for every Phase 3 endpoint, no self-report data in any Phase 1-2 response, logs without notes/phrases/ratings, minors identical). |
+| AC3.4 | `tests/test_soreness.py` and `tests/test_edge_phase3_privacy.py` (severity 6/7/10, 3 consecutive days incl. month/year/leap boundaries, soreness never triggers, message passes the checker and names no condition, `guidance_today` for back-fills); frontend `GuidanceBox`/`GuidanceList` tests; e2e `soreness.spec.ts` (verbatim message after save, after reload, on /you, back-fill). safety-reviewer APPROVE. |
+| AC3.5 | `tests/test_parser_narrative.py`, `tests/test_reports_api.py`, `tests/test_edge_phase3_reports.py` (every paragraph cites >= 1 session of that week; foreign or other-week citations -> retry -> fallback; any checker violation -> `SAFE_FALLBACK` citing all sessions; cached rows re-guarded); e2e `narrative.spec.ts` (citation chip, fallback, 429). |
+| Live eval | Pending: run `make eval-parser` for parse prompt 1.1.1 (40 gold cases) before merge. |
+
+### Phase 3 — review log
+- Round 1 (2026-10-10): safety-reviewer CHANGES REQUIRED (narrative label/privacy note understated
+  provider processing; guidance not findable after logging; narrative vs-usual inconsistent with
+  the API rule; safety checker too narrow). code-reviewer CHANGES REQUIRED (guidance unreachable
+  after save; vocabulary drafts skipped the scrub; WeeklyReport docstring category). All fixed,
+  plus should-fix items (prompt flattening, auto-rewrite budget, quota release, upsert race, form
+  hints, wording guard alignment).
+- Round 2 (2026-10-10): safety-reviewer APPROVE; code-reviewer APPROVE. Should-fix items applied
+  after round 2: total daily narrative cap (budget bypass by varying `start`), stale note wording,
+  wider narrative deletion on check-in delete, prompt version in API examples.
 
 ## Phase 2 — plan (2026-10-09)
 

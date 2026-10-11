@@ -26,7 +26,7 @@ export const NARRATIVE_UNAVAILABLE = "Not available right now.";
  * Shown when `stale` is true: the API served the stored narrative because the day's automatic
  * rewrites are used up. Plain and muted, no alarm; the numbers above are always current.
  */
-export const NARRATIVE_STALE_NOTE = "This summary is from earlier today and may not include your latest changes.";
+export const NARRATIVE_STALE_NOTE = "This summary was written before your latest changes. The numbers above are up to date.";
 export const REGENERATE_LABEL = "Regenerate";
 export const CITATIONS_LABEL = "Based on";
 /** The chip text for a cited session the week's list does not know (an older or deleted one). */
