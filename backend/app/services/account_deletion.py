@@ -7,7 +7,8 @@ deletes another person's account. What happens to each kind of row:
 
 - Every row about the athlete goes: all athlete-data tables (sessions, activities, corrections,
   parse runs, load estimates, vocabulary, wellness, soreness, weekly reports, tournaments,
-  matches, equipment and events, planned sessions), the grants they made and the grants made to
+  matches, equipment and events, planned sessions; Phase 6: import batches, imported workouts,
+  recovery metrics and the Ask Zamor audit), the grants they made and the grants made to
   them, their guardian invites and their guardian links (as the minor or as the guardian), the
   group plans they authored, and the access-log rows about them. These go by the database's
   `ON DELETE CASCADE` from `users` / `athletes` when the user row is deleted last.
@@ -21,6 +22,9 @@ deletes another person's account. What happens to each kind of row:
   endpoint) with `viewer_user_id` NULL: the one anonymising update the append-only log allows
   (`app.db.models.anonymise_access_log_viewer`). Their `grant_id` becomes NULL when the grant
   goes (SET NULL).
+- A pre-launch `waitlist_signups` row whose email equals the account's email
+  (case-insensitive) is deleted too (decision 2026-10-11, the protective option): the waitlist
+  is never joined to athlete data, but the same person asked for their data to go.
 - Other references to this user that are not "about" them become NULL through their foreign
   keys: `grants.revoked_by_user_id` (a grant this guardian revoked stays revoked),
   `guardian_invites.redeemed_by_user_id` (the invite stays used).
@@ -32,7 +36,7 @@ import logging
 import uuid
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api import errors
@@ -44,6 +48,7 @@ from app.db.models import (
     Grant,
     PlannedSession,
     User,
+    WaitlistSignup,
     anonymise_access_log_viewer,
 )
 from app.schemas.account import AccountDeleteRequest
@@ -121,14 +126,23 @@ def erase_account(db: Session, user_id: uuid.UUID, now: datetime) -> None:
 
     anonymised = anonymise_access_log_viewer(db, user_id)
 
+    waitlist = db.execute(
+        delete(WaitlistSignup)
+        .where(func.lower(WaitlistSignup.email) == user.email.strip().lower())
+        .execution_options(synchronize_session=False)
+    )
+    waitlist_rows = int(getattr(waitlist, "rowcount", 0) or 0)
+
     # Last: the user row. `ON DELETE CASCADE` removes the athlete and every row about them;
     # `ON DELETE SET NULL` clears the remaining references (module docstring).
     db.execute(delete(User).where(User.id == user_id).execution_options(synchronize_session=False))
     db.expunge_all()
     logger.info(
-        "account deleted user_id=%s athlete_id=%s approvals_reset=%s access_log_anonymised=%s",
+        "account deleted user_id=%s athlete_id=%s approvals_reset=%s access_log_anonymised=%s "
+        "waitlist_rows=%s",
         user_id,
         athlete_id,
         len(approved),
         anonymised,
+        waitlist_rows,
     )

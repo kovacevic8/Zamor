@@ -52,6 +52,27 @@ class Settings(BaseSettings):
     export_rate_limit_window_seconds: int = 3600
     """`GET /api/v1/account/export` requests (any format, any outcome past authentication)
     allowed per user within the window (docs/API.md "Account"). In memory, per process."""
+    import_max_upload_bytes: Annotated[int, Field(ge=1)] = 512 * 1024 * 1024
+    """`POST /api/v1/imports/apple-health`: the largest upload accepted (the multipart body is
+    streamed to a temporary file and cut off with a 413 above this)."""
+    import_max_uncompressed_bytes: Annotated[int, Field(ge=1)] = 4 * 1024 * 1024 * 1024
+    """Zip uploads: the most bytes read from the export.xml member (zip-bomb guard)."""
+    import_max_zip_members: Annotated[int, Field(ge=1)] = 200_000
+    """Zip uploads: archives with more members than this are refused (zip-bomb guard)."""
+    import_max_age_days: Annotated[int, Field(ge=1)] = 180
+    """Data minimisation: imported workouts and recovery values older than this are skipped."""
+    import_tmp_dir: str | None = None
+    """Directory for the upload's temporary file (deleted right after parsing); None = the
+    system temporary directory."""
+    import_rate_limit_attempts: int = 5
+    import_rate_limit_window_seconds: int = 3600
+    """Apple Health file imports per user within the window (in memory, per process)."""
+    batch_import_rate_limit_attempts: int = 60
+    batch_import_rate_limit_window_seconds: int = 3600
+    """Companion-app batch imports per user within the window (in memory, per process)."""
+    coach_qa_daily_limit: Annotated[int, Field(ge=1)] = 20
+    """Ask Zamor questions per athlete per UTC day that reach the model (redirects to the
+    fixed safety texts are always answered and not counted)."""
     trusted_proxy_ips: Annotated[list[str], NoDecode] = []
     """Peer addresses whose `X-Forwarded-For` header is believed. List a peer only if an
     appending reverse proxy fronts it; the Next.js rewrite alone passes the header through

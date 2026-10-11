@@ -64,7 +64,8 @@ PROFILE_USER_COLUMNS: tuple[str, ...] = ("id", "email", "is_active", "created_at
 NOT_EXPORTED: dict[str, str] = {
     "users": "the account itself: exported as `profile` (PROFILE_USER_COLUMNS) only",
     "athletes": "the athlete profile: exported as `profile`",
-    "waitlist_signups": "pre-launch emails; no user or athlete reference, never joined to them",
+    "waitlist_signups": "pre-launch emails with no user or athlete reference; a row with the "
+    "account's email is deleted with the account (app.services.account_deletion)",
 }
 """Tables deliberately not in `tables`, with the reason. Every other table in the metadata
 must be in `TABLE_EXPORTS` (test-enforced)."""
@@ -83,6 +84,10 @@ _OWN_ROWS_BY_ATHLETE_ID = (
     "equipment",
     "equipment_events",
     "planned_sessions",
+    "import_batches",
+    "wearable_workouts",
+    "recovery_metrics",
+    "coach_qa_audit",
 )
 
 
@@ -329,6 +334,8 @@ def collect(
         "handedness": athlete.handedness,
         "timezone": athlete.timezone,
         "units": athlete.units,
+        "ai_coach_opt_in": athlete.ai_coach_opt_in,
+        "ai_coach_opt_in_at": _jsonable(athlete.ai_coach_opt_in_at),
     }
     return ExportSnapshot(
         generated_at=now,
@@ -464,6 +471,10 @@ TABLE_LABELS: dict[str, str] = {
     "guardian_links": "Guardian links",
     "access_log": "Access history (who viewed your data)",
     "group_plans": "Group plans you proposed",
+    "import_batches": "Wearable imports",
+    "wearable_workouts": "Imported workouts",
+    "recovery_metrics": "Imported recovery values",
+    "coach_qa_audit": "Ask Zamor questions (counts only, no text)",
 }
 
 

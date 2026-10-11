@@ -76,6 +76,20 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     # Phase 5 safeguarding follow-up (docs/API.md "Planning (Phase 5)", "Sharing (Phase 5)").
     ("invalid_plan", errors.invalid_plan),
     ("family_not_applicable", errors.family_not_applicable),
+    # Phase 6 T4 (docs/API.md "Imports", "Reconciliation", "Ask Zamor").
+    ("invalid_import", errors.invalid_import),
+    ("import_too_large", lambda: errors.import_too_large(512 * 1024 * 1024)),
+    ("unsupported_import_file", errors.unsupported_import_file),
+    ("rate_limited", lambda: errors.import_rate_limited(3600)),
+    ("invalid_workout_state", errors.invalid_workout_state),
+    ("session_already_linked", errors.session_already_linked),
+    (
+        "invalid_workout",
+        lambda: errors.invalid_workout("This workout is longer than a session can be."),
+    ),
+    ("coach_qa_not_enabled", errors.coach_qa_not_enabled),
+    ("coach_qa_limit", lambda: errors.coach_qa_limit(20, 3600)),
+    ("coach_qa_unavailable", errors.coach_qa_unavailable),
 ]
 
 
@@ -109,6 +123,10 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "guardian_limit", "invalid_plan_state",
         # Phase 5 safeguarding follow-up (docs/API.md "Planning (Phase 5)", "Sharing (Phase 5)").
         "invalid_plan", "family_not_applicable",
+        # Phase 6 T4 (docs/API.md "Imports", "Reconciliation", "Ask Zamor").
+        "invalid_import", "import_too_large", "unsupported_import_file", "invalid_workout_state",
+        "session_already_linked", "invalid_workout", "coach_qa_not_enabled", "coach_qa_limit",
+        "coach_qa_unavailable",
     }  # fmt: skip
     constants = {
         value

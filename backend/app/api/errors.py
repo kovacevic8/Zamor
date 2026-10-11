@@ -75,6 +75,15 @@ GUARDIAN_LIMIT = "guardian_limit"
 INVALID_PLAN_STATE = "invalid_plan_state"
 INVALID_PLAN = "invalid_plan"
 FAMILY_NOT_APPLICABLE = "family_not_applicable"
+INVALID_IMPORT = "invalid_import"
+IMPORT_TOO_LARGE = "import_too_large"
+UNSUPPORTED_IMPORT_FILE = "unsupported_import_file"
+INVALID_WORKOUT_STATE = "invalid_workout_state"
+SESSION_ALREADY_LINKED = "session_already_linked"
+INVALID_WORKOUT = "invalid_workout"
+COACH_QA_NOT_ENABLED = "coach_qa_not_enabled"
+COACH_QA_LIMIT = "coach_qa_limit"
+COACH_QA_UNAVAILABLE = "coach_qa_unavailable"
 
 
 def not_authenticated() -> ApiError:
@@ -380,6 +389,91 @@ def account_delete_rate_limited(retry_after_seconds: int) -> ApiError:
         RATE_LIMITED,
         "Too many attempts. Please try again in a few minutes.",
         headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+# --- Phase 6 imports, reconciliation, Ask Zamor (docs/API.md "Imports", "Ask Zamor") -------
+
+
+def invalid_import() -> ApiError:
+    """The upload is not a readable Apple Health export (malformed or unsafe XML, no export.xml
+    in the zip). Nothing was stored; the message never quotes the file."""
+    return ApiError(
+        422,
+        INVALID_IMPORT,
+        "We couldn't read that file as an Apple Health export. Nothing was imported. Export it "
+        "again from the Health app and upload the zip or export.xml.",
+    )
+
+
+def import_too_large(max_bytes: int) -> ApiError:
+    megabytes = max(1, max_bytes // (1024 * 1024))
+    return ApiError(
+        413,
+        IMPORT_TOO_LARGE,
+        f"That file is too large to import (the limit is {megabytes} MB). Nothing was imported.",
+    )
+
+
+def unsupported_import_file() -> ApiError:
+    return ApiError(
+        415,
+        UNSUPPORTED_IMPORT_FILE,
+        "Upload the Apple Health export as a .zip file or as export.xml.",
+    )
+
+
+def import_rate_limited(retry_after_seconds: int) -> ApiError:
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many imports. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def invalid_workout_state() -> ApiError:
+    return ApiError(
+        409,
+        INVALID_WORKOUT_STATE,
+        "This workout has already been reviewed. Undo that first to change it.",
+    )
+
+
+def session_already_linked() -> ApiError:
+    return ApiError(
+        409,
+        SESSION_ALREADY_LINKED,
+        "That session is already linked to another imported workout.",
+    )
+
+
+def invalid_workout(message: str) -> ApiError:
+    return ApiError(422, INVALID_WORKOUT, message)
+
+
+def coach_qa_not_enabled() -> ApiError:
+    return ApiError(
+        409,
+        COACH_QA_NOT_ENABLED,
+        "Ask Zamor is off. Turn it on in settings to ask questions about your logged training.",
+    )
+
+
+def coach_qa_limit(daily_limit: int, retry_after_seconds: int) -> ApiError:
+    return ApiError(
+        429,
+        COACH_QA_LIMIT,
+        f"You can ask Zamor {daily_limit} questions a day. Please try again tomorrow.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def coach_qa_unavailable() -> ApiError:
+    return ApiError(
+        503,
+        COACH_QA_UNAVAILABLE,
+        "Ask Zamor is temporarily unavailable. Please try again shortly.",
     )
 
 

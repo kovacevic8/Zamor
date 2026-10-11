@@ -13,6 +13,7 @@ from app.core.sharing import (
     DEFAULT_SHARED_CATEGORIES,
     GRANTABLE_CATEGORIES,
     GRANTEE_AUTHORED_TABLES,
+    OWNER_ONLY_TABLES,
     SENSITIVE_CATEGORIES,
     DataCategory,
     is_shared,
@@ -79,7 +80,11 @@ def test_every_athlete_owned_table_maps_to_exactly_one_category() -> None:
     owned = {
         name for name, table in tables.items() if "athlete_id" in table.c or "session_id" in table.c
     }
-    assert owned == set(CATEGORY_OF_TABLE)
+    # Phase 6: owner-only athlete data (wearable imports, recovery, Ask Zamor audit) has no
+    # category at all, so no grant can include it; it must be registered explicitly.
+    assert OWNER_ONLY_TABLES.isdisjoint(CATEGORY_OF_TABLE)
+    assert owned == set(CATEGORY_OF_TABLE) | OWNER_ONLY_TABLES
+    assert set(tables) >= OWNER_ONLY_TABLES
     assert set(CATEGORY_OF_TABLE) <= set(tables)
     assert all(isinstance(category, DataCategory) for category in CATEGORY_OF_TABLE.values())
     # Phase 5 sharing metadata references an athlete through a differently named column

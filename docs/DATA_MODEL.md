@@ -61,8 +61,9 @@ are documented in `docs/API.md`.
   `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below),
   `0005_waitlist_signups.py` (pre-launch waitlist, below), `0006_phase3_tables.py` (Phase 3,
   below), `0007_phase4_tables.py` (Phase 4, below) and
-  `0008_match_score_optional_retired_by.py` (Phase 5 T0, below) and `0009_phase5_sharing.py`
-  (Phase 5 T1, below); the ORM
+  `0008_match_score_optional_retired_by.py` (Phase 5 T0, below), `0009_phase5_sharing.py`
+  (Phase 5 T1, below), `0010_phase5_planning.py` (Phase 5 T3) and
+  `0011_phase6_integrations.py` (Phase 6, below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -132,7 +133,9 @@ docs/API.md "Waitlist"): one row per normalised email, written before any accoun
 PII held only until the beta invites are sent or the person asks for deletion, after which the
 rows are deleted. It has no `athlete_id` and no foreign keys, is never joined to `users`,
 `athletes` or any athlete data (an invited person signs up through `POST /auth/signup` like
-anyone else), and is excluded from any athlete export. `age_confirmed` records the "I'm 13 or
+anyone else), and is excluded from any athlete export. The one exception (Phase 6, decision
+2026-10-11, the protective option): account deletion also deletes a row whose email equals the
+account's email, compared case-insensitively ("Account export and deletion" below). `age_confirmed` records the "I'm 13 or
 older" self-declaration, not a verified age. The ORM model is `WaitlistSignup`; the unique index
 `ix_waitlist_signups_email` is what makes a repeated signup a no-op (the service treats a lost
 race on it as a duplicate), and the email is never logged. Migration `0005_waitlist_signups.py`
@@ -206,7 +209,11 @@ athlete-referencing and require it in exactly one of the two registries. Phase 5
 `group_plans` (a coach's own group proposal: title, date, plan; no athlete reference) is in a
 third registry, `GRANTEE_AUTHORED_TABLES`: rows a grantee authors about their own work, shown
 only to their author, never in `CATEGORY_OF_TABLE`, so no grant includes them. Each recipient's
-copy is a `planned_sessions` row, which is that athlete's `training` data. Grants may name only
+copy is a `planned_sessions` row, which is that athlete's `training` data. Phase 6: imported
+wearable data and the Ask Zamor audit (`wearable_workouts`, `recovery_metrics`,
+`import_batches`, `coach_qa_audit`) have an `athlete_id` but no category at all: they are in a
+fourth registry, `OWNER_ONLY_TABLES`, shown only to the owner through their own endpoints, with
+no shared read path, so no grant can include them. Grants may name only
 `GRANTABLE_CATEGORIES` (`training`, `load`, `wellness`, `soreness`, `matches`); `journal` and
 `cycle` are not grantable in Phase 5.
 
@@ -330,10 +337,54 @@ Notes:
   session or adjustments. Rows stored before the safeguarding follow-up keep the activity names
   they were stored with (no data migration).
 
+## Phase 6: wearable imports, recovery metrics, Ask Zamor
+Binding defaults: docs/PROGRESS.md Phase 6 defaults 1-5. API: docs/API.md "Imports",
+"Reconciliation", "Recovery", "Insights", "Ask Zamor". Engine rules: docs/LOAD_MODEL.md section
+11. Migration `0011_phase6_integrations.py` (reversible; the downgrade drops the four tables and
+the two athlete columns). Every table has `id`, `created_at`, `updated_at` and an owner
+`athlete_id` (`ON DELETE CASCADE`), and is in `OWNER_ONLY_TABLES` (no data category, no grant).
+
+| Table | Key fields |
+|---|---|
+| `import_batches` | athlete_id, source_app (`apple_health` \| `health_connect`), kind (`file` \| `batch`), counts (JSON `ImportCounts`: workouts_new, workouts_existing, recovery_days, recovery_existing, skipped). **No file name and no file content.** |
+| `wearable_workouts` | athlete_id, source_app, source_key (String(64): the source's UUID when the export has one, else the SHA-256 hex of `type|start|end|duration`; companion apps send their record id), workout_type (the engine-normalized type, `normalize_workout_type`, when it is in the engine's `WORKOUT_TYPE_FAMILY`, else `other`: never free text), family (engine family), start_at / end_at (UTC, aware), local_date (date of `start_at` in the athlete's timezone), duration_min (`end_at - start_at`, the engine's workout duration; Apple's own `duration` attribute, which excludes pauses, is used only in the content hash), avg_hr?, max_hr?, distance_m?, energy_kcal?, source (`wearable`), confidence (0.9, the engine's `WEARABLE_SESSION_CONFIDENCE`), status (`unreviewed` \| `linked` \| `added` \| `ignored`), linked_session_id? (FK sessions, SET NULL, **unique**), created_session_id? (FK sessions, SET NULL, **unique**), duration_replaced, previous_duration_min?, previous_session_source?, import_batch_id? (FK import_batches, SET NULL). Unique (athlete_id, source_app, source_key); index (athlete_id, local_date). |
+| `recovery_metrics` | athlete_id, metric (`resting_hr` bpm \| `hrv_sdnn` ms \| `sleep_min` minutes), date (sleep: the wake-up date), value, source_app, source (`wearable`), confidence, import_batch_id? (SET NULL). Unique (athlete_id, metric, date, source_app). |
+| `coach_qa_audit` | athlete_id, status (`answered` \| `not_in_data` \| `redirected` \| `fallback` \| `unavailable`), redirect_kind?, prompt_version, model?, n_facts, n_citations, latency_ms, attempts. **Never the question, the answer, the facts or a model error.** Index (athlete_id, created_at). |
+| `athletes` (new columns) | ai_coach_opt_in (bool, NOT NULL, server default false: existing athletes start opted out), ai_coach_opt_in_at? (when it was last turned on). |
+
+- **Imported workouts never count toward load on their own.** Only an athlete's confirmation
+  changes a session: a link with the wearable duration sets the session's `duration_min` to
+  the workout's, its `source` to `wearable` (so its estimate's source becomes `wearable`) and
+  writes one session-level `corrections` row; the previous duration and source are kept on the
+  workout row and restored on unlink when the session still has the workout's duration (a
+  duration the athlete edited since is kept). "Add as session" creates a normal session
+  (`source` and activity `source` `wearable`, confidence 0.9, `original_text` empty, one
+  activity named by its knowledge-base entry or a fixed label such as "Imported strength
+  workout", assumption "Duration from an imported workout").
+- One-to-one: a workout links to one session; a session is linked to (or created from) at most
+  one workout (the two unique columns; the service also refuses a session already used by the
+  other column).
+- Idempotent imports: an existing (source_app, source_key) or (metric, date, source_app) is
+  never changed by a re-import. One import is one transaction (all or nothing).
+- Recovery values: Apple Health resting HR and HRV are reduced to the median of the day's
+  records (local date of the record start), sleep is summed per wake-up date from merged
+  asleep intervals grouped into episodes (records less than 2 h apart), with `InBed` time used
+  only for a night without any asleep stage. Confidence (expert defaults): resting HR 0.9, HRV
+  0.8, sleep 0.8, sleep from `InBed` only 0.6. When two source apps have a value for one date,
+  reads use `apple_health` first, then `health_connect`.
+- Data minimisation: only workouts, resting HR, HRV (SDNN) and sleep are read; items older than
+  `IMPORT_MAX_AGE_DAYS` (180) or more than a day in the future are skipped; source and device
+  names, metadata, routes and every other record type are never stored. The uploaded file is
+  written to a temporary file (mode 0600) only while it is parsed and deleted in `finally`.
+- Retention: wearable data is kept until the athlete deletes it (`DELETE
+  /imports/workouts/{id}` for a workout not linked to or added as an existing session; `DELETE
+  /recovery?source_app=` for imported recovery values) or deletes the account. No retention
+  job. `coach_qa_audit` rows go with the account.
+
 ## Account export and deletion (Phase 6)
-Binding defaults: docs/PROGRESS.md Phase 6 defaults 6 and 7. API: docs/API.md "Account". No
-schema change and no migration: every foreign key the deletion relies on already has the needed
-`ON DELETE` rule (0001-0010), and `access_log.viewer_user_id` is already nullable `SET NULL`.
+Binding defaults: docs/PROGRESS.md Phase 6 defaults 6 and 7. API: docs/API.md "Account". The
+deletion relies on the foreign keys' `ON DELETE` rules (0001-0011), and
+`access_log.viewer_user_id` is nullable `SET NULL`.
 
 ### Export (`app.services.account_export`)
 - Registry: `TABLE_EXPORTS` lists every exported table with the rule that selects the rows
@@ -344,7 +395,8 @@ schema change and no migration: every foreign key the deletion relies on already
   every row about the user is in the JSON and CSV exports.
 - Rows: the athlete's own rows of every table with `athlete_id` (sessions, parse_runs,
   corrections, load_estimates, vocabulary_entries, wellness_checkins, soreness_entries,
-  weekly_reports, tournaments, matches, equipment, equipment_events, planned_sessions);
+  weekly_reports, tournaments, matches, equipment, equipment_events, planned_sessions, and from
+  Phase 6 import_batches, wearable_workouts, recovery_metrics, coach_qa_audit);
   `activities` through their sessions; `grants` where the athlete is the owner or the user the
   grantee; `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
   is the minor or the user the guardian; `access_log` rows about the athlete (rows where the
@@ -366,10 +418,13 @@ One transaction, in this order, after password re-entry and the typed confirmati
    `status = proposed`) are deleted.
 3. Other owners' `access_log` rows with `viewer_user_id` = user: `viewer_user_id` set to null
    (`anonymise_access_log_viewer`); time, category, endpoint and owner kept.
+3a. `waitlist_signups` rows whose email equals the account's email (case-insensitive) are
+   deleted (decision 2026-10-11, the protective option).
 4. The `users` row is deleted. `ON DELETE CASCADE` removes the `athletes` row and, through it,
    every athlete-data row (sessions, activities, corrections, parse runs, load estimates,
    vocabulary, wellness, soreness, weekly reports, tournaments, matches, equipment and events,
-   planned sessions), grants they made, guardian invites, guardian links as the minor and
+   planned sessions, import batches, imported workouts, recovery metrics, the Ask Zamor audit),
+   grants they made, guardian invites, guardian links as the minor and
    access-log rows about them; and, through `users`, grants made to them (`grantee_user_id`),
    guardian links as the guardian and the group plans they authored. `ON DELETE SET NULL`
    clears the remaining references: answered proposals keep the athlete's row with
@@ -384,6 +439,6 @@ too). The coverage test (`tests/test_account.py`, and on the migrated Postgres s
 column referencing `users.id` or `athletes.id` (introspected) still holds the deleted ids, that
 every seeded row about the user is gone, that every other person's row is still there and that
 the athlete's text appears nowhere. The anonymised access-log rows are the only rows that record
-the deleted account's activity, and they reference neither id. `waitlist_signups` is not joined
-to accounts by email, so a waitlist row with the same email is not touched by account deletion
-(it is deleted on request, as before).
+the deleted account's activity, and they reference neither id. A `waitlist_signups` row with the
+account's email (any case) is deleted with the account (step 3a; covered by the same test);
+other waitlist rows are untouched.

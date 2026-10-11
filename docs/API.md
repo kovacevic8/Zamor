@@ -104,6 +104,16 @@ Two shapes, and only two:
 | `invalid_plan_state` | 409 | Accepting or declining a planned session that is not `proposed` | "This planned session has already been answered or withdrawn." |
 | `invalid_plan` | 422 | `POST /planning/plans` (own plan) whose title fails `app.safety.language.find_violations`; nothing is stored or logged. (A group proposal's title is a fixed list: anything else is a plain `422` validation error on `title`, which never echoes the value.) | "Please reword the title. Keep it to a short description of the session." |
 | `family_not_applicable` | 422 | `POST /sharing/grants` with role `family` by an athlete under 18 (minors use a verified guardian link and the `guardian` role) | "Under 18? Share with a parent or guardian once they are linked to your account." |
+| `invalid_import` | 422 | `POST /imports/apple-health`: malformed or unsafe XML, not an Apple Health export, no export.xml in the zip, malformed multipart or no `file` field; nothing is stored | "We couldn't read that file as an Apple Health export. Nothing was imported. Export it again from the Health app and upload the zip or export.xml." |
+| `import_too_large` | 413 | The upload, the zip's member count or its export.xml's uncompressed size is above the configured cap | "That file is too large to import (the limit is {n} MB). Nothing was imported." |
+| `unsupported_import_file` | 415 | Not multipart, or the file is not a `.zip` / `.xml` whose content matches | "Upload the Apple Health export as a .zip file or as export.xml." |
+| `rate_limited` | 429 | More than 5 file imports or 60 batch imports per hour by the same user | "Too many imports. Please try again later." |
+| `invalid_workout_state` | 409 | A reconciliation action not allowed in the workout's current status | "This workout has already been reviewed. Undo that first to change it." |
+| `session_already_linked` | 409 | Linking to a session already linked to (or created from) another workout | "That session is already linked to another imported workout." |
+| `invalid_workout` | 422 | Using a workout longer than 600 min as a session duration | "This workout is longer than a session can be (10 hours), so its duration can't be used for a session." |
+| `coach_qa_not_enabled` | 409 | `POST /coach-qa/ask` while Ask Zamor is off | "Ask Zamor is off. Turn it on in settings to ask questions about your logged training." |
+| `coach_qa_limit` | 429 | More than `COACH_QA_DAILY_LIMIT` (20) questions reached the model this UTC day | "You can ask Zamor {n} questions a day. Please try again tomorrow." |
+| `coach_qa_unavailable` | 503 | Model provider error or no provider configured | "Ask Zamor is temporarily unavailable. Please try again shortly." |
 
 `429` responses include a `Retry-After` header (seconds); for `regenerate_limit` it is the time
 until the next UTC midnight.
@@ -133,6 +143,9 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `WellnessIn`, `WellnessOut`, `WellnessBaseline`, `WellnessRangeResponse` | `schemas/wellness.py` | `/wellness` (Phase 3) |
 | `SorenessIn`, `SorenessOut`, `Guidance`, `SorenessRangeResponse` | `schemas/soreness.py` | `/soreness` (Phase 3) |
 | `WeeklyReportResponse`, `WeeklyReportParagraph` | `schemas/reports.py` | `/reports/weekly` (Phase 3) |
+| `ImportResult`, `ImportCounts`, `ImportBatchIn`, `BatchWorkoutIn`, `BatchRecoveryIn`, `WorkoutOut`, `WorkoutReviewItem`, `WorkoutListResponse`, `LinkSuggestionOut`, `SuggestedSession`, `LinkRequest`, `AddAsSessionRequest` | `schemas/imports.py` | `/imports` (Phase 6) |
+| `RecoveryResponse`, `RecoveryMetricOut`, `RecoveryPoint`, `AssociationsResponse` (+ engine `RecoverySummary`, `Association`) | `schemas/recovery.py` | `/recovery`, `/insights/associations` (Phase 6) |
+| `CoachQAOptIn`, `CoachQAStatus`, `CoachAskResponse`, `CitationOut` (+ `CoachQuestionIn`, `CoachAnswer` in `schemas/coach_qa.py`) | `schemas/coach_qa_api.py` | `/coach-qa` (Phase 6) |
 | `SessionExtras`, `MatchIn`, `MatchPatch`, `MatchOut` | `schemas/tennis.py` | `extras` on `POST /sessions` and `POST /sessions/parse`; `/sessions/{id}/matches`, `/matches` (Phase 4) |
 | `TournamentIn`, `TournamentPatch`, `TournamentOut`, `TournamentListResponse`, `TournamentDetail`, `TournamentSessionRef`, `TournamentBrief`, `BriefWindow`, `PreviousTournament`, `ResultCounts` | `schemas/tennis.py` | `/tournaments` (Phase 4) |
 | `EquipmentIn`, `EquipmentPatch`, `EquipmentDetails`, `EquipmentOut`, `EquipmentDetail`, `EquipmentListResponse`, `EquipmentEventIn`, `EquipmentEventOut` | `schemas/tennis.py` | `/equipment` (Phase 4) |
@@ -1157,7 +1170,8 @@ next `GET /load/weekly` / `GET /load/sessions/{id}` reflects it.
 The public landing page's early-access form (docs/DESIGN.md section 8). It exists before any
 account does, stores an email, a 13-or-older self-declaration, the time and an allowlisted entry-point tag
 (`source`) and nothing else, and is never
-joined to athlete data (docs/DATA_MODEL.md "Pre-launch: waitlist").
+joined to athlete data (docs/DATA_MODEL.md "Pre-launch: waitlist"); the only link is that
+deleting an account also deletes a waitlist row with the same email (`POST /account/delete`).
 
 ### `POST /waitlist` -> `202 WaitlistResponse`
 
@@ -2097,12 +2111,14 @@ filename="zamor-export-YYYY-MM-DD.<ext>"` (the date in the athlete's timezone) a
 
 - `profile`: `user_id`, `email` (the account's own), `is_active`, `account_created_at`,
   `athlete_id`, `display_name`, `date_of_birth`, `is_minor`, `primary_sport`, `handedness`,
-  `timezone`, `units`. Never the password hash or token version.
+  `timezone`, `units`, `ai_coach_opt_in`, `ai_coach_opt_in_at` (Phase 6 T4). Never the password
+  hash or token version.
 - `tables`: one key per exported table (`sessions`, `activities`, `corrections`, `parse_runs`,
   `load_estimates`, `vocabulary_entries`, `wellness_checkins`, `soreness_entries`,
   `weekly_reports`, `tournaments`, `matches`, `equipment`, `equipment_events`,
   `planned_sessions`, `grants`, `guardian_invites`, `guardian_links`, `access_log`,
-  `group_plans`), each a list of rows (oldest first) with every column of the table, raw data
+  `group_plans`, and from Phase 6 T4 `import_batches`, `wearable_workouts`,
+  `recovery_metrics`, `coach_qa_audit`), each a list of rows (oldest first) with every column of the table, raw data
   only (no computed weekly summaries; the stored per-session load estimates are included).
   Every column that references a person (`*_user_id`, `*athlete_id`) is replaced by
   `<name>_display_name` (for example `grantee_user_id` -> `grantee_display_name`,
@@ -2147,6 +2163,335 @@ Body `AccountDeleteRequest`: `{password, confirm}`; `confirm` must be exactly `"
   `pending_guardian` (as on link cancel); open proposals this user sent are deleted, answered
   ones stay with the athlete without a proposer; other owners' access-log rows where this user
   was the viewer stay with `viewer_display_name` null ("a deleted account").
+- A pre-launch waitlist row whose email equals the account's email (case-insensitive) is
+  deleted too (decision 2026-10-11, the protective option).
+
+## Imports (Phase 6)
+
+Wearable data arrives two ways (docs/ARCHITECTURE.md "Wearable integrations"): an Apple Health
+export file uploaded from the web app, and a normalized batch that a future native companion app
+(HealthKit / Health Connect on the phone) posts. Both store the same rows
+(docs/DATA_MODEL.md "Phase 6"), are idempotent, and keep only workouts, resting heart rate, HRV
+(SDNN) and sleep duration from the last 180 days. **An imported workout never counts toward any
+load until the athlete confirms it** ("Reconciliation" below). Every route is the caller's own
+(cookie auth, `401` first); no route takes a user or athlete id, and nothing here has a shared
+read path or a grant category.
+
+Response of both imports, `201 ImportResult`:
+
+```json
+{
+  "batch_id": "uuid",
+  "source_app": "apple_health",
+  "counts": {
+    "workouts_new": 4,
+    "workouts_existing": 0,
+    "recovery_days": 6,
+    "recovery_existing": 0,
+    "skipped": 2
+  }
+}
+```
+
+`recovery_days` / `recovery_existing` count metric-days (one metric on one date). `skipped`
+counts items of a kept type that were dropped: older than `IMPORT_MAX_AGE_DAYS` (180), more
+than a day in the future, unparseable dates or values, implausible values (resting HR outside
+20-200 bpm, HRV outside 1-500 ms, sleep outside 1-1440 min, heart rate outside 20-250, a
+workout longer than 24 h or ending before it starts) and duplicates inside one batch. The
+response never contains file content or the file name.
+
+### `POST /imports/apple-health` -> `201 ImportResult`
+`multipart/form-data` with one file field `file`: the zip from the Health app (Profile > Export
+All Health Data) or the `export.xml` inside it. The type is decided by the file's first bytes
+and must match its `.zip` / `.xml` extension.
+
+- Streaming and size: the body is streamed to a temporary file (deleted in `finally`, whatever
+  happens; never kept, never logged). Above `IMPORT_MAX_UPLOAD_BYTES` (default 512 MB; also
+  checked against a declared `Content-Length`) -> `413 import_too_large`.
+- Zip: only the member `apple_health_export/export.xml` (or a top-level `export.xml`) is read,
+  streamed from the archive (nothing is extracted, so traversal names are never opened); more
+  than `IMPORT_MAX_ZIP_MEMBERS` (200 000) members or more than
+  `IMPORT_MAX_UNCOMPRESSED_BYTES` (4 GB) read from the member -> `413 import_too_large`.
+- XML: parsed streaming with defusedxml (entity declarations and external references forbidden,
+  a DOCTYPE with a SYSTEM or PUBLIC id refused; Apple's internal DTD of ELEMENT / ATTLIST
+  declarations is accepted), each top-level element dropped after it is read. Malformed or
+  hostile XML, a root other than `<HealthData>` or no `export.xml` in the zip ->
+  `422 invalid_import` and **nothing is stored** (one transaction).
+- Kept: `<Workout>` (type, start, end, heart-rate average and maximum from
+  `<WorkoutStatistics>`, total distance and energy); `HKQuantityTypeIdentifierRestingHeartRate`
+  and `HKQuantityTypeIdentifierHeartRateVariabilitySDNN` (median of the day's records, by the
+  local date of the record start); `HKCategoryTypeIdentifierSleepAnalysis` (asleep stages merged
+  across devices, grouped into episodes, summed per wake-up date; `InBed` only for a night
+  without any asleep stage, at lower confidence). Dates are read with their own offsets; local
+  dates use the athlete's timezone. A workout's type is stored only when the engine knows it
+  (`other` otherwise). Source and device names, metadata, routes and every other record type
+  are ignored.
+- Wrong type (not multipart, not `.zip` / `.xml`, content not a zip or XML) ->
+  `415 unsupported_import_file`; no `file` field -> `422 invalid_import`.
+- Rate limit: 5 file imports per hour per user (`IMPORT_RATE_LIMIT_ATTEMPTS`,
+  `IMPORT_RATE_LIMIT_WINDOW_SECONDS`), any outcome -> `429 rate_limited` with `Retry-After`. In
+  memory, per process (replace with a shared store before running more than one instance).
+- Synchronous: the response arrives when the file is parsed and stored.
+
+### `POST /imports/batch` -> `201 ImportResult`
+The contract for a native companion app. Body `ImportBatchIn` (`backend/app/schemas/imports.py`,
+`extra="forbid"` everywhere; at most 2000 items in total):
+
+```json
+{
+  "source_app": "health_connect",
+  "workouts": [
+    {
+      "source_key": "0b7c1e1e-....",
+      "workout_type": "EXERCISE_TYPE_TENNIS",
+      "start_at": "2026-10-06T16:00:00+00:00",
+      "end_at": "2026-10-06T17:15:00+00:00",
+      "avg_hr": 140,
+      "max_hr": 181,
+      "distance_m": null,
+      "energy_kcal": 610
+    }
+  ],
+  "recovery": [
+    {"metric": "resting_hr", "date": "2026-10-09", "value": 51},
+    {"metric": "hrv_sdnn", "date": "2026-10-09", "value": 61.5},
+    {"metric": "sleep_min", "date": "2026-10-10", "value": 452}
+  ]
+}
+```
+
+- `source_app`: `apple_health` | `health_connect`. `source_key`: the source's record id,
+  `[A-Za-z0-9._:-]{1,64}`; unique per athlete and source app (a re-post adds nothing).
+  `workout_type`: a HealthKit (`HKWorkoutActivityType...`) or Health Connect
+  (`EXERCISE_TYPE_...`) name, `[A-Za-z0-9_ ]{1,64}`, stored engine-normalized or `other`.
+  `start_at` / `end_at`: timezone-aware, `end_at > start_at`, at most 24 h apart. `avg_hr` /
+  `max_hr` 20-250, `distance_m` 0-1 000 000, `energy_kcal` 0-50 000, all optional.
+- `recovery`: one value per metric and date (sleep dated by the wake-up date, minutes asleep);
+  `resting_hr` 20-200 bpm, `hrv_sdnn` 1-500 ms, `sleep_min` 1-1440. A date already stored for
+  that source app is unchanged.
+- Any validation error -> `422` (`{loc, msg, type}` only, nothing echoed, nothing stored).
+  Rate limit: 60 batches per hour per user (`BATCH_IMPORT_RATE_LIMIT_*`) -> `429 rate_limited`.
+
+## Reconciliation (Phase 6)
+
+`WorkoutOut` (`backend/app/schemas/imports.py`):
+
+```json
+{
+  "id": "uuid",
+  "source_app": "apple_health",
+  "workout_type": "tennis",
+  "family": "tennis",
+  "start_at": "2026-10-05T15:00:00Z",
+  "end_at": "2026-10-05T16:30:00Z",
+  "local_date": "2026-10-05",
+  "duration_min": 90.0,
+  "avg_hr": 142.0,
+  "max_hr": 178.0,
+  "distance_m": null,
+  "energy_kcal": 612.4,
+  "source": "wearable",
+  "confidence": 0.9,
+  "status": "unreviewed",
+  "linked_session_id": null,
+  "created_session_id": null,
+  "duration_replaced": false,
+  "created_at": "..."
+}
+```
+
+`status`: `unreviewed` | `linked` | `added` | `ignored`. `duration_min` is `end_at - start_at`.
+A workout or session of another athlete is `404 not_found` on every route. Every action returns
+`200 WorkoutOut` with the new state.
+
+### `GET /imports/workouts?status=unreviewed|linked|added|ignored|all&limit=50&offset=0` -> `200 WorkoutListResponse`
+`{items: [{workout: WorkoutOut, suggestion: LinkSuggestionOut | null}], total, limit, offset,
+engine_version}`, newest first (`start_at` desc). `status` defaults to `unreviewed`; `limit`
+1-200. `suggestion` (unreviewed workouts only) is the engine's `suggest_links` result
+(docs/LOAD_MODEL.md section 11.1), computed over all the athlete's unreviewed workouts and their
+logged sessions on the same local dates, so it is deterministic and one-to-one (a session is
+suggested to at most one workout; already linked sessions are never suggested):
+
+```json
+{
+  "session": {
+    "id": "uuid",
+    "session_date": "2026-10-05",
+    "sport": "tennis",
+    "activity_names": ["Side-to-side groundstroke drill"],
+    "duration_min": 90.0
+  },
+  "score": 0.6,
+  "reasons": ["same_local_date", "compatible_activity_family", "same_activity_family",
+              "duration_similar"],
+  "start_gap_min": null
+}
+```
+
+`activity_names` are knowledge-base names ("Unrecognised activity" for an unmapped activity),
+never the athlete's words. Sessions have no start time yet, so `start_gap_min` is null and the
+score is at most 0.6.
+
+### `POST /imports/workouts/{id}/link` -> `200 WorkoutOut`
+Body `{session_id, use_wearable_duration: false}`. Only an `unreviewed` workout
+(`409 invalid_workout_state` otherwise); the session must not be linked to or created from
+another workout (`409 session_already_linked`; also enforced by unique constraints).
+
+- `use_wearable_duration: false` (default): nothing about the session changes; its load is
+  unchanged.
+- `use_wearable_duration: true`: the session's `duration_min` becomes the workout's
+  (`duration_source` `wearable`: the session's `source`, and so its estimate's `source`, becomes
+  `wearable`), one session-level correction (`duration_min`, before -> after) is recorded and
+  the load is recomputed by the normal session pipeline. A workout longer than 600 min ->
+  `422 invalid_workout`.
+
+### `POST /imports/workouts/{id}/unlink` -> `200 WorkoutOut`
+Only a `linked` workout (`409` otherwise). Back to `unreviewed`. If the link had replaced the
+duration and the session still has the workout's duration, the previous duration and source are
+restored (with a correction row) and the load recomputed; a duration the athlete edited since is
+kept.
+
+### `POST /imports/workouts/{id}/add` -> `200 WorkoutOut`
+Body `{session_rpe (0-10, required), canonical_id?}`. Only an `unreviewed` workout (`409`).
+Creates a normal session from the engine's `wearable_session_inputs`: date = the workout's
+local date, duration from the device (`wearable`), the athlete's session RPE (`reported`),
+session `source` `wearable`, confidence 0.9, load = duration x RPE (recomputed by the session
+pipeline). One activity: `canonical_id` when given (a minutes-based knowledge-base activity
+whose family is compatible with the workout's, else `422 invalid_activity`), else the family's
+generic entry (`tennis_point_play`, `easy_run`, `easy_bike`, `general_mobility`, `jump_rope` for
+a jump-rope workout) or, for families without a minutes-based entry (strength, racket sports
+other than tennis, walking, interval, swimming, other), an unmapped activity with a fixed label
+("Imported strength workout"). The session's sport is the activity's sport, else the family's
+(tennis, running, strength, swimming) or `other`. Workout longer than 600 min ->
+`422 invalid_workout`. `created_session_id` is set.
+
+### `POST /imports/workouts/{id}/ignore` -> `200 WorkoutOut`
+`unreviewed` -> `ignored` (`409` otherwise). An ignored workout changes nothing.
+
+### `POST /imports/workouts/{id}/restore` -> `200 WorkoutOut`
+`ignored` -> `unreviewed`; also a `linked` / `added` workout whose session was deleted
+(the link became null). `409` otherwise.
+
+### `DELETE /imports/workouts/{id}` -> `204`
+Deletes the workout row. Refused (`409 invalid_workout_state`) while it is linked to or was added
+as an existing session (unlink first; an added session is the athlete's own and stays).
+
+## Recovery (Phase 6)
+
+### `GET /recovery` -> `200 RecoveryResponse`
+Owner-only; not a grant category and no shared read path.
+
+```json
+{
+  "today": "2026-10-11",
+  "metrics": [
+    {
+      "metric": "resting_hr",
+      "summary": {
+        "metric": "resting_hr", "unit": "bpm",
+        "latest_date": "2026-10-11", "latest_value": 60.0,
+        "baseline_start": "2026-09-13", "baseline_end": "2026-10-10",
+        "n": 14, "min_n": 7, "baseline_median": 51.5,
+        "usual_low": 50.25, "usual_high": 52.75,
+        "difference": 8.5, "difference_pct": 16.5,
+        "descriptor": "above_usual",
+        "sentence": "Your resting heart rate on 11 Oct 2026 was 60 bpm, above your usual range of 50 to 53 over the last 28 days.",
+        "source": "wearable", "confidence": 0.9,
+        "label": "Measured", "engine_version": "0.4.0"
+      },
+      "series": [{"date": "2026-09-27", "value": 50.0, "source_app": "apple_health"}]
+    }
+  ],
+  "engine_version": "0.4.0"
+}
+```
+
+`metrics` is always the three metrics in the order `resting_hr`, `hrv_sdnn`, `sleep_min`.
+`summary` is the engine's `RecoverySummary` (docs/LOAD_MODEL.md section 11.2: latest value vs
+the median and 25th-75th percentile of the 28 days before it, `not_enough_data` under 7 values,
+fixed descriptive sentences; no score, no verdict) over every stored value up to today.
+`series` holds the values of the 28 days ending today (athlete's timezone), oldest first. One
+value per date: when two source apps have one, `apple_health` is used, then `health_connect`.
+
+### `DELETE /recovery?source_app=apple_health|health_connect` -> `204`
+Deletes the caller's imported recovery values of that source app, or all of them when
+`source_app` is omitted. Another value of `source_app` -> `422`.
+
+## Insights (Phase 6)
+
+### `GET /insights/associations` -> `200 AssociationsResponse`
+`{items: [Association x 4], first_date, last_date, engine_version}`. Owner-only. `items` are the
+engine's fixed `CATALOGUE` in order (`weekly_load_vs_next_week_soreness`,
+`daily_load_vs_next_day_sleep`, `daily_load_vs_next_day_resting_hr`,
+`weekly_load_vs_weekly_fatigue`), each the engine's `Association` (docs/LOAD_MODEL.md section
+11.3): `n` always, `status` `shown` only at or above `min_n` (8 weeks / 20 days) and when
+neither series is constant, Spearman's `rho`, fixed "In your data, ... tended to ..." sentence
+with `n`, the fixed caveat, `source` and `confidence`. Series: the 52 complete weeks before the
+current week (`first_date` .. `last_date` = yesterday); weekly analyses use complete weeks on
+both sides; x = session-RPE totals of logged weeks / days (engine `window_load` /
+`daily_totals`), with `x_source` / `x_confidence` from the engine's window over the whole
+history; y = the week's mean overall soreness / fatigue check-in (`reported`), or the imported
+sleep / resting HR per date (`wearable`, confidence = the lowest of the values used).
+Deterministic.
+
+## Ask Zamor (Phase 6)
+
+Contract: docs/COACH_QA.md. Off by default; the athlete turns it on (the UI discloses that
+structured summaries of their logged data are sent to the model provider). Owner-only.
+
+`CoachQAStatus`: `{enabled, enabled_at, daily_limit, used_today, remaining_today,
+prompt_version}`. `used_today` counts the questions of the current UTC day that reached the
+model (a provider error counts; fixed redirects and empty packs do not).
+
+### `GET /coach-qa/status` -> `200 CoachQAStatus`
+
+### `PUT /coach-qa/opt-in` -> `200 CoachQAStatus`
+Body `{enabled: bool}`. Turning it on sets `enabled_at`; turning it off keeps it.
+
+### `POST /coach-qa/ask` -> `200 CoachAskResponse`
+Body `CoachQuestionIn` `{question}` (normalised; empty or over 300 characters -> `422`, the
+question is never echoed).
+
+```json
+{
+  "answer": {
+    "status": "answered",
+    "paragraphs": [{"text": "...", "citations": ["w2026-41.load", "s3"]}],
+    "redirect_kind": null,
+    "prompt_version": "1.0.0"
+  },
+  "citations": {
+    "w2026-41.load": {"kind": "week_summary", "label": "Weekly estimated load (session RPE x minutes, AU)",
+                      "date": null, "week_start": "2026-10-05", "ref": "2026-10-05"},
+    "s3": {"kind": "session", "label": "Tennis session", "date": "2026-10-08",
+           "week_start": null, "ref": "<session uuid>"}
+  },
+  "remaining_today": 19
+}
+```
+
+- `409 coach_qa_not_enabled` when Ask Zamor is off.
+- Questions about pain, injury, illness, medication, risk or forecasts, and distress signals get
+  `status: redirected` with the fixed text and `redirect_kind` (`crisis` | `health` |
+  `injury_prediction`) without a model call and without building the fact pack; they are
+  answered even past the daily limit and never counted.
+- Otherwise `429 coach_qa_limit` (with `Retry-After` to the next UTC day) after
+  `COACH_QA_DAILY_LIMIT` (20) questions that reached the model today; then the fact pack is
+  built from engine outputs only (`backend/app/services/coach_facts.py`: the last 12 weeks'
+  load, top regions, wellness and soreness summaries, sessions of the last 28 days, matches of
+  the last 12 weeks, recovery summaries, shown analyses, primary sport and playing hand; no
+  notes, original text, activity names in the athlete's words, opponent levels, tournament
+  names or the athlete's name) and `run_coach_qa` is called. `status` is `answered`,
+  `not_in_data` or `fallback` (any validation failure after one retry). Every returned paragraph
+  is checked once more with the shared safety checker; a finding serves the fallback.
+- `citations` resolves every cited fact id for the UI chips; `ref` is a session id for session
+  and match facts and the week start for week facts (link targets), null otherwise.
+- `503 coach_qa_unavailable` ("Ask Zamor is temporarily unavailable. Please try again
+  shortly.") on a provider error or without a configured provider key (redirects still work).
+  `LLM_PROVIDER=stub` answers deterministically in dev and e2e.
+- Stored: one `coach_qa_audit` row per question (status, redirect kind, prompt version, model,
+  counts, latency, attempts). Never the question, the answer, the facts or a model error;
+  logs carry ids, status and counts only.
 
 ## Unauthenticated endpoints
 

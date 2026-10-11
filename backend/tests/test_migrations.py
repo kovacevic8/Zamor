@@ -1415,7 +1415,8 @@ def test_migration_0010_creates_the_planning_tables_and_is_reversible(postgres_u
         assert _tables(postgres_url).isdisjoint(PLANNING_TABLES)
         command.upgrade(cfg, "0010")
         assert _tables(postgres_url) >= PLANNING_TABLES | PHASE5_TABLES
-        assert _schema_drift(postgres_url) == []
+        # The ORM models are the head schema: drift is compared at head below (0011 later added
+        # the Phase 6 tables and athlete columns).
         inspector = inspect(engine)
         fk_actions = {
             (table, fk["constrained_columns"][0]): (
@@ -1475,6 +1476,165 @@ def test_migration_0010_creates_the_planning_tables_and_is_reversible(postgres_u
         command.downgrade(cfg, "0009")
         assert _tables(postgres_url).isdisjoint(PLANNING_TABLES)
         assert _tables(postgres_url) >= PHASE5_TABLES
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0011: Phase 6 integrations (docs/DATA_MODEL.md "Phase 6") ----------------------------------
+
+PHASE6_TABLES = {"import_batches", "wearable_workouts", "recovery_metrics", "coach_qa_audit"}
+
+
+def _insert_phase6_rows(engine: Any, ids: dict[str, uuid.UUID], stamp: datetime) -> None:
+    """A session, an import batch, a workout linked to the session, a recovery value and an
+    audit row of `ids["athlete"]`."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO sessions (id, athlete_id, session_date, sport, original_text, "
+                "overall_confidence, source, created_at, updated_at) "
+                "VALUES (:id, :a, '2026-10-05', 'tennis', '', 0.9, 'wearable', :t, :t)"
+            ),
+            {"id": ids["session"], "a": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO import_batches (id, athlete_id, source_app, kind, counts, "
+                "created_at, updated_at) VALUES (:id, :a, 'apple_health', 'file', "
+                "CAST(:c AS jsonb), :t, :t)"
+            ),
+            {"id": ids["batch"], "a": ids["athlete"], "c": '{"workouts_new": 2}', "t": stamp},
+        )
+        for key, workout_id, linked in (("k1", ids["workout"], ids["session"]),
+                                        ("k2", ids["workout2"], None)):  # fmt: skip
+            conn.execute(
+                text(
+                    "INSERT INTO wearable_workouts (id, athlete_id, source_app, source_key, "
+                    "workout_type, family, start_at, end_at, local_date, duration_min, source, "
+                    "confidence, status, linked_session_id, import_batch_id, created_at, "
+                    "updated_at) VALUES (:id, :a, 'apple_health', :k, 'tennis', 'tennis', :t, "
+                    ":t, '2026-10-05', 60, 'wearable', 0.9, :s, :l, :b, :t, :t)"
+                ),
+                {
+                    "id": workout_id,
+                    "a": ids["athlete"],
+                    "k": key,
+                    "s": "linked" if linked else "unreviewed",
+                    "l": linked,
+                    "b": ids["batch"],
+                    "t": stamp,
+                },
+            )
+        conn.execute(
+            text(
+                "INSERT INTO recovery_metrics (id, athlete_id, metric, date, value, source_app, "
+                "source, confidence, import_batch_id, created_at, updated_at) VALUES (:id, :a, "
+                "'resting_hr', '2026-10-05', 52, 'apple_health', 'wearable', 0.9, :b, :t, :t)"
+            ),
+            {"id": ids["recovery"], "a": ids["athlete"], "b": ids["batch"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO coach_qa_audit (id, athlete_id, status, prompt_version, n_facts, "
+                "n_citations, latency_ms, attempts, created_at, updated_at) VALUES (:id, :a, "
+                "'answered', '1.0.0', 10, 1, 20, 1, :t, :t)"
+            ),
+            {"id": ids["audit"], "a": ids["athlete"], "t": stamp},
+        )
+
+
+def test_migration_0011_creates_the_phase6_tables_and_is_reversible(postgres_url: str) -> None:
+    """0010 -> 0011 adds the opt-in columns (existing athletes opted out) and the four Phase 6
+    tables exactly as the ORM declares them (no drift); one workout per session (unique link
+    columns); deleting the session unlinks the workout; deleting the batch keeps the data;
+    deleting the athlete removes every Phase 6 row; 0011 -> 0010 drops it all."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    names = ("user", "athlete", "session", "batch", "workout", "workout2", "recovery", "audit")
+    ids = {name: uuid.uuid4() for name in names}
+    stamp = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0010")
+        _insert_athlete(engine, ids, stamp, "mig11@example.com")
+        assert _tables(postgres_url).isdisjoint(PHASE6_TABLES)
+        command.upgrade(cfg, "0011")
+        assert _tables(postgres_url) >= PHASE6_TABLES | PLANNING_TABLES | PHASE5_TABLES
+        assert _schema_drift(postgres_url) == []
+        with engine.connect() as conn:
+            opt_in = conn.execute(
+                text("SELECT ai_coach_opt_in, ai_coach_opt_in_at FROM athletes WHERE id = :id"),
+                {"id": ids["athlete"]},
+            ).one()
+        assert tuple(opt_in) == (False, None)
+
+        inspector = inspect(engine)
+        fk_actions = {
+            (table, fk["constrained_columns"][0]): (
+                fk["referred_table"],
+                str(fk["options"].get("ondelete", "")).upper(),
+            )
+            for table in PHASE6_TABLES
+            for fk in inspector.get_foreign_keys(table)
+        }
+        assert fk_actions == {
+            ("import_batches", "athlete_id"): ("athletes", "CASCADE"),
+            ("wearable_workouts", "athlete_id"): ("athletes", "CASCADE"),
+            ("wearable_workouts", "linked_session_id"): ("sessions", "SET NULL"),
+            ("wearable_workouts", "created_session_id"): ("sessions", "SET NULL"),
+            ("wearable_workouts", "import_batch_id"): ("import_batches", "SET NULL"),
+            ("recovery_metrics", "athlete_id"): ("athletes", "CASCADE"),
+            ("recovery_metrics", "import_batch_id"): ("import_batches", "SET NULL"),
+            ("coach_qa_audit", "athlete_id"): ("athletes", "CASCADE"),
+        }
+        audit_columns = set(_columns(postgres_url, "coach_qa_audit"))
+        assert audit_columns == {
+            "id",
+            "athlete_id",
+            "status",
+            "redirect_kind",
+            "prompt_version",
+            "model",
+            "n_facts",
+            "n_citations",
+            "latency_ms",
+            "attempts",
+            "created_at",
+            "updated_at",
+        }  # fmt: skip  (no question or answer text)
+        assert "file_name" not in _columns(postgres_url, "import_batches")
+
+        _insert_phase6_rows(engine, ids, stamp)
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                text("UPDATE wearable_workouts SET linked_session_id = :s WHERE id = :id"),
+                {"s": ids["session"], "id": ids["workout2"]},
+            )
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                text("UPDATE wearable_workouts SET source_key = 'k1' WHERE id = :id"),
+                {"id": ids["workout2"]},
+            )
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM sessions WHERE id = :id"), {"id": ids["session"]})
+        assert _count(engine, "wearable_workouts", "WHERE linked_session_id IS NULL") == 2
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM import_batches WHERE id = :id"), {"id": ids["batch"]})
+        assert _count(engine, "wearable_workouts", "WHERE import_batch_id IS NULL") == 2
+        assert _count(engine, "recovery_metrics", "WHERE import_batch_id IS NULL") == 1
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM athletes WHERE id = :id"), {"id": ids["athlete"]})
+        for table in PHASE6_TABLES:
+            assert _count(engine, table) == 0, table
+
+        command.downgrade(cfg, "0010")
+        assert _tables(postgres_url).isdisjoint(PHASE6_TABLES)
+        assert {"ai_coach_opt_in", "ai_coach_opt_in_at"}.isdisjoint(
+            _columns(postgres_url, "athletes")
+        )
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
     finally:

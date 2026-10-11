@@ -19,6 +19,7 @@ from app.db.models import (
     AccessLogEntry,
     Activity,
     Athlete,
+    CoachQAAudit,
     Correction,
     Equipment,
     EquipmentEvent,
@@ -26,16 +27,19 @@ from app.db.models import (
     GroupPlan,
     GuardianInvite,
     GuardianLink,
+    ImportBatch,
     LoadEstimateRow,
     Match,
     ParseRun,
     PlannedSession,
+    RecoveryMetricRow,
     SorenessEntry,
     Tournament,
     TrainingSession,
     User,
     VocabularyEntry,
     WaitlistSignup,
+    WearableWorkout,
     WeeklyReport,
     WellnessCheckin,
 )
@@ -253,10 +257,63 @@ def seed_athlete_data(db: Session, world: World, person: Person, *, about_target
         plan=_plan(SESSION_DAY + timedelta(days=10)),
         status="proposed",
     )
-    db.add_all([event, own_plan])
+    batch = ImportBatch(
+        athlete_id=aid,
+        source_app="apple_health",
+        kind="file",
+        counts={"workouts_new": 1, "workouts_existing": 0, "recovery_days": 1,
+                "recovery_existing": 0, "skipped": 0},
+    )  # fmt: skip
+    db.add_all([event, own_plan, batch])
+    db.flush()
+    start = datetime(2026, 10, 5, 17, 0, tzinfo=UTC)
+    workout = WearableWorkout(
+        athlete_id=aid,
+        source_app="apple_health",
+        source_key=uuid.uuid4().hex,
+        workout_type="tennis",
+        family="tennis",
+        start_at=start,
+        end_at=start + timedelta(minutes=75),
+        local_date=SESSION_DAY,
+        duration_min=75.0,
+        avg_hr=141.0,
+        max_hr=176.0,
+        source="wearable",
+        confidence=0.9,
+        status="linked",
+        linked_session_id=session.id,
+        duration_replaced=True,
+        previous_duration_min=60.0,
+        previous_session_source="reported",
+        import_batch_id=batch.id,
+    )
+    recovery = RecoveryMetricRow(
+        athlete_id=aid,
+        metric="resting_hr",
+        date=SESSION_DAY,
+        value=52.0,
+        source_app="apple_health",
+        source="wearable",
+        confidence=0.9,
+        import_batch_id=batch.id,
+    )
+    audit = CoachQAAudit(
+        athlete_id=aid,
+        status="answered",
+        redirect_kind=None,
+        prompt_version="1.0.0",
+        model="fake",
+        n_facts=12,
+        n_citations=2,
+        latency_ms=40,
+        attempts=1,
+    )
+    db.add_all([workout, recovery, audit])
     db.flush()
     for row in (run, session, activity, correction, estimate, vocab, wellness, soreness, report,
-                tournament, match, equipment, event, own_plan):  # fmt: skip
+                tournament, match, equipment, event, own_plan, batch, workout, recovery,
+                audit):  # fmt: skip
         world.mark(row, about_target=about_target)
 
 
@@ -431,9 +488,14 @@ def seed_world(db: Session) -> World:
     world.declined_proposal_id = declined.id
 
     signup = WaitlistSignup(email=f"wait-{uuid.uuid4().hex[:6]}@example.com", age_confirmed=True)
-    db.add(signup)
+    # The target joined the waitlist before signing up (stored lowercased; the account email
+    # differs only in case here to prove the match is case-insensitive).
+    own_signup = WaitlistSignup(email=t.email.upper(), age_confirmed=True)
+    db.add_all([signup, own_signup])
     db.flush()
     world.mark(signup, about_target=False)
+    world.mark(own_signup, about_target=True)
+    world.deleted_not_exported.add(own_signup.id)
 
     db.commit()
     return world

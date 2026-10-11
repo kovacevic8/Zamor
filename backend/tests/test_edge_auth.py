@@ -535,6 +535,24 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # person's account.
     ("GET", "/api/v1/account/export"),
     ("POST", "/api/v1/account/delete"),
+    # Phase 6 T4: the caller's own imports, reconciliation, recovery, analyses and Ask Zamor
+    # (docs/API.md "Imports", "Reconciliation", "Recovery", "Insights", "Ask Zamor"). None takes
+    # a user or athlete id; none has a shared counterpart.
+    ("POST", "/api/v1/imports/apple-health"),
+    ("POST", "/api/v1/imports/batch"),
+    ("GET", "/api/v1/imports/workouts"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/link"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/unlink"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/add"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/ignore"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/restore"),
+    ("DELETE", "/api/v1/imports/workouts/{workout_id}"),
+    ("GET", "/api/v1/recovery"),
+    ("DELETE", "/api/v1/recovery"),
+    ("GET", "/api/v1/insights/associations"),
+    ("GET", "/api/v1/coach-qa/status"),
+    ("PUT", "/api/v1/coach-qa/opt-in"),
+    ("POST", "/api/v1/coach-qa/ask"),
 }
 
 SHARED_PREFIX = "/api/v1/shared/athletes"

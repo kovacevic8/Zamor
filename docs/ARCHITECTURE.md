@@ -19,6 +19,32 @@ frontend/ (Next.js PWA)  --HTTPS/JSON-->  backend/app (FastAPI)
 3. Load engine computes estimates from the saved structure + current KB version (Phase 2).
 4. Aggregations (daily, weekly, EWMA, monotony) are computed from stored estimates.
 
+## Wearable integrations (Phase 6)
+A web app cannot read HealthKit or Health Connect: both are on-device stores that only a native
+app may query. Phase 6 therefore has two entry points into the same storage
+(`backend/app/services/imports.py`, docs/API.md "Imports"):
+
+1. **Apple Health file import** (`POST /imports/apple-health`): the athlete exports from the
+   Health app and uploads the zip or `export.xml`. The request body is streamed to a temporary
+   file under a size cap (`app/core/uploads.py`), the zip member is streamed (never extracted),
+   the XML is parsed streaming with defusedxml (`app/services/apple_health.py`), only workouts,
+   resting HR, HRV (SDNN) and sleep from the last 180 days are kept, and the file is deleted in
+   `finally`. One transaction per import; re-imports are idempotent.
+2. **Batch endpoint** (`POST /imports/batch`): the normalized contract (`ImportBatchIn`) for a
+   future native companion app (for example a Capacitor shell) that reads HealthKit / Health
+   Connect on the phone and posts what it read. Health Connect has no usable file export, so its
+   data arrives only this way once the companion exists (pre-launch checklist: the app itself,
+   App Store / Play review of health-data use).
+
+Imported workouts never reach the load model on their own: the engine's matcher
+(`load_engine/reconcile.py`) only suggests a link; the athlete links (optionally using the
+device duration), adds the workout as a session (RPE required) or ignores it, and only those
+confirmations change a session, through the normal session pipeline. Recovery metrics and the
+response analyses are engine outputs (`load_engine/recovery.py`, `associations.py`) over stored
+rows. Ask Zamor (`app/services/coach_qa.py`) builds a fact pack from engine outputs only
+(`app/services/coach_facts.py`) and calls `app.parser.coach_qa.run_coach_qa`; only an audit row
+without text is stored. All of it is owner-only: none of these tables has a sharing category.
+
 ## Boundaries (enforced by review)
 - `load_engine/` imports only `schemas/` and `knowledge/models`. No DB, no HTTP, no LLM, no clock.
 - `parser/` never computes load and never writes to the DB; it returns data.
