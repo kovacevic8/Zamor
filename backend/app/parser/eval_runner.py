@@ -93,6 +93,9 @@ class CaseResult:
     """Paths the confirmed vocabulary changed after the model call (per-case JSON only)."""
     extras_errors: list[str] = dataclass_field(default_factory=list)
     """Parts of the model's `extras` that were dropped (per-case JSON only)."""
+    envelope_unwraps: int = 0
+    """Attempts whose `{"session": ...}` envelope was unwrapped
+    (`ParseOutcome.envelope_unwraps`)."""
 
 
 @dataclass(frozen=True)
@@ -356,6 +359,7 @@ def score_case(case: GoldCase, outcome: ParseOutcome | None, error: str | None) 
         errors=errors,
         vocabulary_enforced=list(outcome.vocabulary_enforced) if outcome else [],
         extras_errors=list(outcome.extras_errors) if outcome else [],
+        envelope_unwraps=outcome.envelope_unwraps if outcome else 0,
     )
 
 
@@ -396,6 +400,8 @@ def render_markdown(
         f"{sum(1 for r in results if r.status == 'failure')}, client errors: "
         f"{sum(1 for r in results if r.status == 'error')})",
         f"- total latency: {sum(r.latency_ms for r in results) / 1000:.1f} s",
+        f"- envelope unwraps (session wrapper repaired): "
+        f"{sum(r.envelope_unwraps for r in results)}",
         "",
         "| metric | correct | total | accuracy |",
         "|---|---|---|---|",

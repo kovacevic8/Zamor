@@ -4,7 +4,9 @@ Flow (see docs/PARSER_CONTRACT.md):
 1. Build the system prompt and a user message with the text inside `<athlete_log>` tags.
 2. Call the client with tool-use against the `ParsedSession` JSON schema plus an optional
    `extras` key (`SessionExtras`: matches, weather context; `app.parser.extras`).
-3. Validate the `ParsedSession` part. On failure retry once (fallback model), quoting the
+3. Unwrap a `{"session": {...}, "extras": ...}` envelope when the required session keys are
+   absent at the top level (`extras.unwrap_envelope`; recorded on the attempt, never adds
+   data). Validate the `ParsedSession` part. On failure retry once (fallback model), quoting the
    validation errors and the previous output as delimited data. Each attempt records the model
    it went to. The `extras` part never causes a retry or a failure.
 4. Second failure -> `ParseFailure` with the raw output preserved.
@@ -15,7 +17,7 @@ Flow (see docs/PARSER_CONTRACT.md):
 8. Scrub `notes` / `assumptions` / `clarification` that break the safety language rules.
 
 `parse_or_resolve` puts the zero-call vocabulary path (`app.parser.vocabulary.resolve_exact`)
-in front of `parse_session`; its draft gets the same safety scrub (step 7). Nothing here logs
+in front of `parse_session`; its draft gets the same safety scrub (step 8). Nothing here logs
 the athlete's text; log lines carry lengths and ids only.
 """
 
@@ -33,6 +35,7 @@ from app.parser.extras import (
     add_extras_assumptions,
     split_tool_output,
     tool_json_schema,
+    unwrap_envelope,
     validate_extras,
 )
 from app.parser.prompt import (
@@ -46,7 +49,7 @@ from app.safety.language import find_violations
 from app.schemas.parsed_session import ParsedSession, ParseFailure
 from app.schemas.tennis import SessionExtras
 
-PROMPT_VERSION = "1.2.0"
+PROMPT_VERSION = "1.2.1"
 TOOL_NAME = "record_parsed_session"
 VOCABULARY_MODEL = "none:vocabulary"
 """`ParseOutcome.model` on the vocabulary path (no model was called)."""
@@ -68,6 +71,9 @@ class ParseAttempt:
     latency_ms: int
     model: str
     """Model id the request went to (`client.model_for(use_fallback)`)."""
+    envelope_unwrapped: bool = False
+    """The model wrapped the session in `{"session": {...}, "extras": ...}` and it was unwrapped
+    before validation (`extras.unwrap_envelope`). `raw_output` keeps what the model sent."""
 
 
 @dataclass(frozen=True)
@@ -99,6 +105,11 @@ class ParseOutcome:
     @property
     def latency_ms(self) -> int:
         return sum(a.latency_ms for a in self.attempts)
+
+    @property
+    def envelope_unwraps(self) -> int:
+        """How many attempts had their `{"session": ...}` envelope unwrapped."""
+        return sum(1 for a in self.attempts if a.envelope_unwrapped)
 
 
 def format_validation_errors(exc: ValidationError) -> list[str]:
@@ -143,13 +154,19 @@ def _run_attempt(
         return _AttemptResult(ParseAttempt(None, errors, latency_ms, model), None, raw)
 
     raw_output: dict[str, Any] = dict(raw)
-    session_part, extras_raw = split_tool_output(raw_output)
+    unwrapped = unwrap_envelope(raw_output)
+    session_part, extras_raw = split_tool_output(raw_output if unwrapped is None else unwrapped)
+    was_unwrapped = unwrapped is not None
     try:
         session = ParsedSession.model_validate(session_part)
     except ValidationError as exc:
         errors = format_validation_errors(exc)
-        return _AttemptResult(ParseAttempt(raw_output, errors, latency_ms, model), None, raw)
-    return _AttemptResult(ParseAttempt(raw_output, [], latency_ms, model), session, raw, extras_raw)
+        return _AttemptResult(
+            ParseAttempt(raw_output, errors, latency_ms, model, was_unwrapped), None, raw
+        )
+    return _AttemptResult(
+        ParseAttempt(raw_output, [], latency_ms, model, was_unwrapped), session, raw, extras_raw
+    )
 
 
 def _truncate(text: str, limit: int) -> str:
@@ -251,7 +268,8 @@ def parse_session(
         extras_raw = second.extras_raw
         if session is None:
             logger.info(
-                "parse_session failed validation twice: text_len=%d kb=%s prompt=%s",
+                "parse_session failed validation twice: unwrapped=%d text_len=%d kb=%s prompt=%s",
+                sum(1 for a in attempts if a.envelope_unwrapped),
                 len(text),
                 kb.version,
                 PROMPT_VERSION,
@@ -279,13 +297,14 @@ def parse_session(
     scrubbed.extend(extras.scrubbed)
     logger.info(
         "parse_session ok: attempts=%d activities=%d enforced=%d scrubbed=%d matches=%d "
-        "extras_errors=%d text_len=%d kb=%s prompt=%s",
+        "extras_errors=%d unwrapped=%d text_len=%d kb=%s prompt=%s",
         len(attempts),
         len(session.activities),
         len(enforced),
         len(scrubbed),
         len(extras.extras.matches) if extras.extras else 0,
         len(extras.errors),
+        sum(1 for a in attempts if a.envelope_unwrapped),
         len(text),
         kb.version,
         PROMPT_VERSION,

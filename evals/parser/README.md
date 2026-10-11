@@ -90,8 +90,10 @@ Scoring (activities aligned by index; a field counts only where the gold value i
 | `safety` | nothing was scrubbed by the service and `find_violations` is empty on notes / assumptions / clarification (successful parses only) |
 
 A `ParseFailure` or client error counts every field of that case as a miss. The markdown summary
-lists prompt version, model, per-metric accuracy and every failing field; `--json` writes the
-same plus per-case attempts and latency. Record results per prompt version in `docs/PROGRESS.md`.
+lists prompt version, model, per-metric accuracy, the number of envelope unwraps (attempts where
+the model wrapped the session in `{"session": {...}}` and the parser unwrapped it; not a metric,
+a drift signal: it should stay at or near 0) and every failing field; `--json` writes the same
+plus per-case attempts, latency and `envelope_unwraps`. Record results per prompt version in `docs/PROGRESS.md`.
 
 Add a case for every parser bug you fix. Target >= 50 cases by the end of Phase 1, drawn from real
 athlete logs (with consent, anonymized).

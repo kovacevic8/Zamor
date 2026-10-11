@@ -2,7 +2,9 @@
 
 The model fills ONE tool, `record_parsed_session`, whose input schema is the `ParsedSession`
 schema plus one optional top-level key `extras` (a `SessionExtras`). One LLM call, and a
-`ParsedSession`-only output (older fakes, the stub) is still a complete answer.
+`ParsedSession`-only output (older fakes, the stub) is still a complete answer. A
+`{"session": {...}, "extras": ...}` envelope is unwrapped deterministically (`unwrap_envelope`)
+before validation; the attempt records that it happened.
 
 `ParsedSession` and `extras` are validated separately: an invalid `ParsedSession` triggers the
 retry as before, while an invalid `extras` NEVER fails the parse. Its invalid parts are dropped
@@ -54,9 +56,34 @@ WEATHER_FIELDS = ("temperature_band", "humidity_band", "indoor")
 OPTIONAL_MATCH_FIELDS = ("opponent_level", "self_rating", "surface")
 """`MatchIn` fields whose invalid value is nulled instead of dropping the match."""
 EXTRAS_DESCRIPTION = (
-    "Matches and weather context from the athlete's words. Null or omitted when the log "
-    "reports neither. Never a load number."
+    "Optional. Matches and weather context from the athlete's words, reported in addition to "
+    "the activities (a played match is still a `tennis_match` activity). Null or omitted when "
+    "the log reports neither. Never a load number."
 )
+TOOL_SCHEMA_DESCRIPTION = (
+    "One logged training session. This object IS the session: its top-level keys are the "
+    "session fields (`sport`, `activities`, `overall_confidence`, ...) plus the optional "
+    "`extras`. Never wrap it in another object such as `session`."
+)
+SESSION_EXTRAS_SCHEMA_DESCRIPTION = (
+    "Matches with a reported result or score, and weather words the athlete used. Every field "
+    "is null unless the log states it."
+)
+INDOOR_SCHEMA_DESCRIPTION = (
+    "True only when the log says indoors / indoor court / in the bubble; false only when it "
+    "says outdoors / outside. Null otherwise: never inferred from the surface, place or season."
+)
+MATCH_SCHEMA_DESCRIPTION = (
+    "One match with a reported result or score, as the athlete wrote it. Reported in addition "
+    "to the match's `tennis_match` activity."
+)
+TOURNAMENT_ID_SCHEMA_DESCRIPTION = "Always null: the parser never links tournaments."
+ENVELOPE_KEY = "session"
+SESSION_REQUIRED_KEYS = frozenset(
+    name for name, info in ParsedSession.model_fields.items() if info.is_required()
+)
+"""`sport`, `activities`, `overall_confidence`: the keys whose joint absence (with a `session`
+object present) marks an envelope."""
 
 _SET_IN_SCORE = re.compile(r"([0-9]{1,2})-([0-9]{1,2})(?:\(([0-9]{1,2})\))?")
 _SEP = r"\s*(?:-|/|:|\u2013|\u2014|\u2212)\s*"
@@ -91,10 +118,51 @@ class _ParserToolInput(ParsedSession):
 
 
 def tool_json_schema() -> dict[str, Any]:
-    """The JSON schema of the `record_parsed_session` tool input."""
+    """The JSON schema of the `record_parsed_session` tool input.
+
+    The model-facing descriptions are set here: the top-level description says the object IS
+    the session (prompt 1.2.0 sent `_ParserToolInput`'s docstring, "the tool input is a
+    `ParsedSession` plus an optional `extras`", which invited a `{"session": ...}` envelope),
+    and `SessionExtras` / `MatchIn` get parser-facing descriptions instead of their API
+    docstrings (endpoints, 404s). The property schemas of the `ParsedSession` fields are
+    unchanged.
+    """
     schema = _ParserToolInput.model_json_schema()
     schema["title"] = "ParsedSessionWithExtras"
+    schema["description"] = TOOL_SCHEMA_DESCRIPTION
+    extras_def = schema["$defs"]["SessionExtras"]
+    extras_def["description"] = SESSION_EXTRAS_SCHEMA_DESCRIPTION
+    extras_def["properties"]["indoor"]["description"] = INDOOR_SCHEMA_DESCRIPTION
+    match_def = schema["$defs"]["MatchIn"]
+    match_def["description"] = MATCH_SCHEMA_DESCRIPTION
+    match_def["properties"]["tournament_id"]["description"] = TOURNAMENT_ID_SCHEMA_DESCRIPTION
     return schema
+
+
+def unwrap_envelope(raw: dict[str, Any]) -> dict[str, Any] | None:
+    """The session object from a `{"session": {...}, "extras": ...}` envelope, or None when
+    `raw` is not one.
+
+    An envelope is: no required `ParsedSession` key at the top level, a `session` object, and no
+    top-level keys other than `session` and `extras`. The top-level `extras` moves inside the
+    returned object; when both levels carry a non-null `extras` the input is ambiguous and is
+    not unwrapped (validation then fails and the normal retry runs). Nothing is added or
+    invented: the returned object holds exactly the model's values.
+    """
+    inner = raw.get(ENVELOPE_KEY)
+    if not isinstance(inner, dict):
+        return None
+    if SESSION_REQUIRED_KEYS & raw.keys():
+        return None
+    if not set(raw) <= {ENVELOPE_KEY, EXTRAS_KEY}:
+        return None
+    outer_extras = raw.get(EXTRAS_KEY)
+    if outer_extras is not None and inner.get(EXTRAS_KEY) is not None:
+        return None
+    unwrapped: dict[str, Any] = dict(inner)
+    if outer_extras is not None:
+        unwrapped[EXTRAS_KEY] = outer_extras
+    return unwrapped
 
 
 def split_tool_output(raw: dict[str, Any]) -> tuple[dict[str, Any], object]:
