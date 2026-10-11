@@ -8,7 +8,12 @@ committed together with the read; a read that fails (e.g. a 422 on its range) co
 Free text never leaves through a grant in Phase 5 (it belongs to the `journal` category, which
 is not shareable yet): session payloads drop `notes`, `original_text`, the parse run and the
 correction history; wellness and soreness `note` are null; a match's `opponent_level` (which can
-name a third party, possibly a minor) is null. A `training` grant does not reveal matches.
+name a third party, possibly a minor) is null. A `training` grant does not reveal matches. The
+weekly load payload replaces each unmapped activity's athlete-written `name_raw` with the
+neutral `UNRECOGNISED_ACTIVITY` (a `load` grant must not carry the athlete's own words; the
+reason code and session reference stay). Shared session activities likewise carry no athlete or
+parser text: `name_raw` becomes the knowledge-base name of a mapped activity (else
+`UNRECOGNISED_ACTIVITY`) and `assumptions` is empty.
 """
 
 import uuid
@@ -25,7 +30,7 @@ from app.core.permissions import (
     owner_or_404,
 )
 from app.core.sharing import DataCategory
-from app.db.models import Athlete, Grant, Match, TrainingSession, User
+from app.db.models import Activity, Athlete, Grant, Match, TrainingSession, User
 from app.knowledge.models import KnowledgeBase
 from app.schemas.common import Source, Sport, Surface
 from app.schemas.load import WeeklySummary
@@ -53,6 +58,22 @@ ENDPOINT_WEEKLY = f"{PREFIX}/load/weekly"
 ENDPOINT_WELLNESS = f"{PREFIX}/wellness"
 ENDPOINT_SORENESS = f"{PREFIX}/soreness"
 ENDPOINT_MATCHES = f"{PREFIX}/matches"
+
+UNRECOGNISED_ACTIVITY = "Unrecognised activity"
+"""Replaces `unmapped[].name_raw` (the athlete's own words) in shared load payloads."""
+
+
+def without_unmapped_names(summary: WeeklySummary) -> WeeklySummary:
+    """`summary` with every `unmapped[].name_raw` replaced by `UNRECOGNISED_ACTIVITY`. The
+    numbers, reason codes and session references are unchanged."""
+    return summary.model_copy(
+        update={
+            "unmapped": [
+                item.model_copy(update={"name_raw": UNRECOGNISED_ACTIVITY})
+                for item in summary.unmapped
+            ]
+        }
+    )
 
 
 def _gate(
@@ -111,7 +132,23 @@ def shared_athletes(db: Session, viewer: User, now: datetime) -> SharedAthletesR
 # --- reads ----------------------------------------------------------------------------------
 
 
-def _shared_session(session: TrainingSession) -> SharedSessionOut:
+def shared_activity_name(canonical_id: str | None, kb: KnowledgeBase) -> str:
+    """What a grantee sees instead of the athlete's `name_raw`: the knowledge-base name when the
+    activity is mapped to a known entry, else `UNRECOGNISED_ACTIVITY`."""
+    definition = kb.activities.get(canonical_id) if canonical_id is not None else None
+    return definition.name if definition is not None else UNRECOGNISED_ACTIVITY
+
+
+def _shared_activity(activity: Activity, kb: KnowledgeBase) -> ActivityOut:
+    """The stored activity without athlete or parser text: `name_raw` replaced
+    (`shared_activity_name`), `assumptions` emptied."""
+    out = ActivityOut.model_validate(activity)
+    return out.model_copy(
+        update={"name_raw": shared_activity_name(out.canonical_id, kb), "assumptions": []}
+    )
+
+
+def _shared_session(session: TrainingSession, kb: KnowledgeBase) -> SharedSessionOut:
     activities = sorted(session.activities, key=lambda activity: activity.position)
     return SharedSessionOut(
         id=session.id,
@@ -128,7 +165,7 @@ def _shared_session(session: TrainingSession) -> SharedSessionOut:
         ),
         humidity_band=HumidityBand(session.humidity_band) if session.humidity_band else None,
         indoor=session.indoor,
-        activities=[ActivityOut.model_validate(activity) for activity in activities],
+        activities=[_shared_activity(activity, kb) for activity in activities],
         created_at=session.created_at,
         updated_at=session.updated_at,
     )
@@ -141,6 +178,7 @@ def sessions(
     *,
     limit: int,
     offset: int,
+    kb: KnowledgeBase,
     now: datetime,
 ) -> SharedSessionListResponse:
     owner = _gate(db, viewer, athlete_id, DataCategory.TRAINING, ENDPOINT_SESSIONS, now)
@@ -153,7 +191,7 @@ def sessions(
         .offset(offset)
     ).all()
     response = SharedSessionListResponse(
-        items=[_shared_session(row) for row in rows], total=total, limit=limit, offset=offset
+        items=[_shared_session(row, kb) for row in rows], total=total, limit=limit, offset=offset
     )
     db.commit()
     return response
@@ -169,6 +207,8 @@ def weekly_load(
 ) -> WeeklySummary:
     owner = _gate(db, viewer, athlete_id, DataCategory.LOAD, ENDPOINT_WEEKLY, now)
     summary = load_service.weekly(db, owner, start, kb)
+    if owner.user_id != viewer.id:
+        summary = without_unmapped_names(summary)
     db.commit()
     return summary
 

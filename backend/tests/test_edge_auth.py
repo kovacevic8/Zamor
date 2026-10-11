@@ -515,6 +515,20 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/shared/athletes/{athlete_id}/wellness"),
     ("GET", "/api/v1/shared/athletes/{athlete_id}/soreness"),
     ("GET", "/api/v1/shared/athletes/{athlete_id}/matches"),
+    # Phase 5 T3: planning and the coach digest (docs/API.md "Planning (Phase 5)", "Coach
+    # digest"). Coach-side routes act only through `authorize_proposal` / `authorize` (404 on
+    # denial, logged); athlete-side routes act on the caller's own planned sessions only. No
+    # route lists athletes; a coach names athletes only by the ids that granted them access.
+    ("POST", "/api/v1/planning/groups"),
+    ("GET", "/api/v1/planning/groups"),
+    ("POST", "/api/v1/planning/groups/{group_id}/withdraw"),
+    ("POST", "/api/v1/planning/plans"),
+    ("GET", "/api/v1/planning/plans"),
+    ("GET", "/api/v1/planning/proposals"),
+    ("POST", "/api/v1/planning/proposals/{plan_id}/accept"),
+    ("POST", "/api/v1/planning/proposals/{plan_id}/decline"),
+    ("GET", "/api/v1/planning/proposals/{plan_id}/comparison"),
+    ("GET", "/api/v1/coach/digest"),
 }
 
 SHARED_PREFIX = "/api/v1/shared/athletes"

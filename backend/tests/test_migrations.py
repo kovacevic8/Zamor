@@ -1211,6 +1211,7 @@ def test_migration_0008_makes_score_nullable_adds_retired_by_and_is_reversible(
 # --- 0009: Phase 5 sharing tables (docs/DATA_MODEL.md "Phase 5") -------------------------------
 
 PHASE5_TABLES = {"grants", "guardian_invites", "guardian_links", "access_log"}
+PLANNING_TABLES = {"group_plans", "planned_sessions"}
 
 
 def _insert_phase5_rows(
@@ -1290,7 +1291,12 @@ def test_migration_0009_creates_the_phase5_tables_and_is_reversible(postgres_url
         assert _tables(postgres_url).isdisjoint(PHASE5_TABLES)
         command.upgrade(cfg, "0009")
         assert _tables(postgres_url) >= PHASE5_TABLES
+        # The ORM models are the head schema: compare there (0010 later added the planning
+        # tables), and come back to 0009 for the rest of this test.
+        command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0009")
+        assert _tables(postgres_url).isdisjoint(PLANNING_TABLES)
         assert "ix_access_log_owner_athlete_id_created_at" in _index_names(
             postgres_url, "access_log"
         )
@@ -1333,6 +1339,142 @@ def test_migration_0009_creates_the_phase5_tables_and_is_reversible(postgres_url
 
         command.downgrade(cfg, "0008")
         assert _tables(postgres_url).isdisjoint(PHASE5_TABLES)
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0010: Phase 5 planning tables (docs/DATA_MODEL.md "Phase 5 planning") -----------------------
+
+
+def _insert_planning_rows(
+    engine: Any, ids: dict[str, uuid.UUID], coach: uuid.UUID, stamp: datetime
+) -> None:
+    """A coach account, a session of `ids["athlete"]`, a group plan and an accepted proposal."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (id, email, password_hash, is_active, token_version, "
+                "created_at, updated_at) VALUES (:id, 'coach10@example.com', '$argon2id$stub', "
+                "true, 0, :t, :t)"
+            ),
+            {"id": coach, "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO sessions (id, athlete_id, session_date, sport, original_text, "
+                "overall_confidence, source, created_at, updated_at) "
+                "VALUES (:id, :a, '2026-10-13', 'tennis', 'Planned session: Group', 0.8, "
+                "'reported', :t, :t)"
+            ),
+            {"id": ids["session"], "a": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO group_plans (id, coach_user_id, title, planned_date, plan, "
+                "created_at, updated_at) VALUES (:id, :c, 'Group', '2026-10-13', "
+                "CAST(:p AS jsonb), :t, :t)"
+            ),
+            {"id": ids["group"], "c": coach, "p": '{"sport": "tennis"}', "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO planned_sessions (id, athlete_id, created_by_user_id, group_id, "
+                "planned_date, title, plan, status, accepted_session_id, decided_at, "
+                "created_at, updated_at) VALUES (:id, :a, :c, :g, '2026-10-13', 'Group', "
+                "CAST(:p AS jsonb), 'accepted', :s, :t, :t, :t)"
+            ),
+            {
+                "id": ids["planned"],
+                "a": ids["athlete"],
+                "c": coach,
+                "g": ids["group"],
+                "s": ids["session"],
+                "p": '{"sport": "tennis"}',
+                "t": stamp,
+            },
+        )
+
+
+def test_migration_0010_creates_the_planning_tables_and_is_reversible(postgres_url: str) -> None:
+    """0009 -> 0010 creates `group_plans` and `planned_sessions` exactly as the ORM declares
+    them (no drift; JSONB plans; FK actions); deleting the logged session, the group or the
+    coach account keeps the athlete's planned session (references SET NULL); deleting the coach
+    removes the group; deleting the athlete removes their planned sessions; 0010 -> 0009 drops
+    both tables and leaves the Phase 5 sharing tables."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    ids = {name: uuid.uuid4() for name in ("user", "athlete", "session", "group", "planned")}
+    coach = uuid.uuid4()
+    stamp = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0009")
+        assert _tables(postgres_url).isdisjoint(PLANNING_TABLES)
+        command.upgrade(cfg, "0010")
+        assert _tables(postgres_url) >= PLANNING_TABLES | PHASE5_TABLES
+        assert _schema_drift(postgres_url) == []
+        inspector = inspect(engine)
+        fk_actions = {
+            (table, fk["constrained_columns"][0]): (
+                fk["referred_table"],
+                str(fk["options"].get("ondelete", "")).upper(),
+            )
+            for table in PLANNING_TABLES
+            for fk in inspector.get_foreign_keys(table)
+        }
+        assert fk_actions == {
+            ("group_plans", "coach_user_id"): ("users", "CASCADE"),
+            ("planned_sessions", "athlete_id"): ("athletes", "CASCADE"),
+            ("planned_sessions", "created_by_user_id"): ("users", "SET NULL"),
+            ("planned_sessions", "group_id"): ("group_plans", "SET NULL"),
+            ("planned_sessions", "accepted_session_id"): ("sessions", "SET NULL"),
+        }
+        assert {
+            "ix_planned_sessions_athlete_id_planned_date",
+            "ix_planned_sessions_created_by_user_id",
+            "ix_planned_sessions_group_id",
+        } <= _index_names(postgres_url, "planned_sessions")
+        columns = _columns(postgres_url, "planned_sessions")
+        for required in ("athlete_id", "planned_date", "title", "plan", "status", "created_at"):
+            assert columns[required]["nullable"] is False, required
+        with engine.connect() as conn:
+            types = dict(
+                conn.execute(
+                    text(
+                        "select table_name, data_type from information_schema.columns "
+                        "where column_name = 'plan' and table_name in "
+                        "('group_plans', 'planned_sessions')"
+                    )
+                ).all()
+            )
+        assert types == {"group_plans": "jsonb", "planned_sessions": "jsonb"}
+
+        _insert_athlete(engine, ids, stamp, "mig10@example.com")
+        _insert_planning_rows(engine, ids, coach, stamp)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM sessions WHERE id = :id"), {"id": ids["session"]})
+        assert _count(engine, "planned_sessions", "WHERE accepted_session_id IS NULL") == 1
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": coach})
+        assert _count(engine, "group_plans") == 0
+        assert (
+            _count(
+                engine,
+                "planned_sessions",
+                "WHERE group_id IS NULL AND created_by_user_id IS NULL AND status = 'accepted'",
+            )
+            == 1
+        )
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM athletes WHERE id = :id"), {"id": ids["athlete"]})
+        assert _count(engine, "planned_sessions") == 0
+
+        command.downgrade(cfg, "0009")
+        assert _tables(postgres_url).isdisjoint(PLANNING_TABLES)
+        assert _tables(postgres_url) >= PHASE5_TABLES
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
     finally:

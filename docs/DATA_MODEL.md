@@ -187,7 +187,7 @@ model unnoticed. `DEFAULT_SHARED_CATEGORIES` is empty: **nothing is shared by de
 default-visible set and never implied by another category's grant; Phase 5's `grants` must name
 each of them explicitly (`is_shared(category, grants)` is the one question every future read
 path asks; from Phase 5 the gate `app.core.permissions.authorize` enforces it). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
-`vocabulary_entries`, `equipment`, `equipment_events` -> `training`; `load_estimates` -> `load`;
+`vocabulary_entries`, `equipment`, `equipment_events`, `planned_sessions` -> `training`; `load_estimates` -> `load`;
 `wellness_checkins`, `weekly_reports` -> `wellness`; `soreness_entries` -> `soreness`;
 `matches`, `tournaments` -> `matches` (Phase 4 decision 6; session weather context lives on
 `sessions`, so it is `training`). A derived artefact takes the
@@ -199,7 +199,11 @@ references an athlete through `owner_athlete_id` / `minor_athlete_id` but is not
 grant can expose: it is listed in `ACCOUNT_METADATA_TABLES` (never in `CATEGORY_OF_TABLE`), so no
 `DataCategory`, and therefore no grant, includes it. The registry tests treat any table with a
 column ending in `athlete_id` (or a foreign key to athletes, sessions or activities) as
-athlete-referencing and require it in exactly one of the two registries. Grants may name only
+athlete-referencing and require it in exactly one of the two registries. Phase 5 T3:
+`group_plans` (a coach's own group proposal: title, date, plan; no athlete reference) is in a
+third registry, `GRANTEE_AUTHORED_TABLES`: rows a grantee authors about their own work, shown
+only to their author, never in `CATEGORY_OF_TABLE`, so no grant includes them. Each recipient's
+copy is a `planned_sessions` row, which is that athlete's `training` data. Grants may name only
 `GRANTABLE_CATEGORIES` (`training`, `load`, `wellness`, `soreness`, `matches`); `journal` and
 `cycle` are not grantable in Phase 5.
 
@@ -259,7 +263,7 @@ Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults). AP
 
 | Table | Key fields |
 |---|---|
-| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id (FK users CASCADE), role (String 16: `coach|s_and_c|physio|guardian`), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `active|pending_guardian|revoked`; `expired` is derived when `now > ends_at`), digest (Boolean, default false), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
+| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id (FK users CASCADE), role (String 16: `coach|s_and_c|physio|guardian`), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `active|pending_guardian|revoked`; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
 | `guardian_invites` | minor_athlete_id (FK athletes CASCADE), code_hash (String 64, **unique**: HMAC-SHA256 of the normalised code keyed with the server secret; the code itself is never stored or logged), expires_at (created + 7 days; set to now when a newer invite closes it), redeemed_by_user_id? (FK users SET NULL), redeemed_at?; index minor_athlete_id |
 | `guardian_links` | guardian_user_id (FK users CASCADE), minor_athlete_id (FK athletes CASCADE), status (String 24, stored `pending_acceptance|cooling_off|cancelled|ended`; `active` is derived when `now >= active_from`, and `ended` with reason `turned_18` is derived from the minor's date of birth and timezone), accepted_at?, active_from? (accepted_at + 48 h), ended_at?, ended_reason? (String 32: `cancelled_by_minor|cancelled_by_guardian|turned_18`); indexes guardian_user_id, minor_athlete_id |
 | `access_log` | owner_athlete_id (FK athletes CASCADE), viewer_user_id? (FK users SET NULL), grant_id? (FK grants SET NULL), category (String 16), endpoint (String 120, the route template), created_at (= the read time); index (owner_athlete_id, created_at) |
@@ -285,3 +289,31 @@ Notes:
 - No `source` / `confidence` columns: these rows are account metadata, not estimates.
 - Grants are never deleted through the API (revoked instead). All Phase 5 rows must be covered by
   Phase 6 export and deletion.
+
+### Phase 5 planning (T3)
+API: docs/API.md "Planning (Phase 5)", "Coach digest". Migration `0010_phase5_planning.py`
+(reversible; its downgrade drops both tables with every plan and proposal and the link from
+accepted proposals to their sessions; the sessions themselves stay).
+
+| Table | Key fields |
+|---|---|
+| `group_plans` | coach_user_id (FK users CASCADE), title (String 120), planned_date (Date), plan (JSON/JSONB `ParsedSession`, free-text fields cleared), withdrawn_at?; index coach_user_id |
+| `planned_sessions` | athlete_id (FK athletes CASCADE; the owner), created_by_user_id? (FK users SET NULL: the athlete for own plans, the coach for proposals), group_id? (FK group_plans SET NULL), planned_date (Date), title (String 120), plan (JSON/JSONB `ParsedSession`: `session_date` = planned_date; `notes`, `clarification` and activity `assumptions` cleared), status (String 16: `proposed|accepted|declined|withdrawn`), accepted_session_id? (FK sessions SET NULL), decided_at?; indexes (athlete_id, planned_date), created_by_user_id, group_id |
+
+Both carry `id`, `created_at`, `updated_at`. ORM models `GroupPlan`, `PlannedSession`; DTOs in
+`backend/app/schemas/planning.py`; service `backend/app/services/planning.py`.
+
+Notes:
+- `planned_sessions` uses the data-table convention `athlete_id` for the owner (not
+  `owner_athlete_id`, which marks sharing metadata), so the registry tests treat it as athlete
+  data (`training`).
+- No separate `source` / `confidence` columns: the plan JSON carries the `ParsedSession`'s
+  `overall_confidence` and each activity's `confidence` and `source`; the planned-vs-actual
+  output carries the engine's confidences and sources.
+- An accepted proposal is a normal `sessions` row owned by the athlete (source `reported`) with
+  its own `load_estimates` row; deleting that session nulls `accepted_session_id` (status stays
+  `accepted`, the comparison becomes a 404). If the coach's account goes, their group goes and
+  the athletes' planned sessions stay with `created_by_user_id` and `group_id` null (open ones
+  are then hidden from the athlete, as for any proposer without an effective grant).
+- Must be covered by Phase 6 export and deletion (the athlete's `planned_sessions`; the coach's
+  `group_plans`).

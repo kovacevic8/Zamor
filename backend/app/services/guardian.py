@@ -29,6 +29,7 @@ from app.core.permissions import (
     is_minor_at,
     link_is_active,
 )
+from app.core.rate_limit import SlidingWindowRateLimiter
 from app.core.sharing import DataCategory
 from app.db.models import Athlete, Grant, GuardianInvite, GuardianLink, User
 from app.schemas.sharing import (
@@ -45,6 +46,33 @@ from app.services.sharing import athlete_of_user, display_names, end_link, hash_
 logger = logging.getLogger(__name__)
 
 ADULT_GRANTEE_ROLE_VALUES = frozenset(role.value for role in ADULT_GRANTEE_ROLES)
+
+MAX_GUARDIANS = 2
+"""Most guardian links a minor can have that are pending acceptance, cooling off or active."""
+
+_LIVE_EFFECTIVE = frozenset(
+    {
+        GuardianLinkStatus.PENDING_ACCEPTANCE,
+        GuardianLinkStatus.COOLING_OFF,
+        GuardianLinkStatus.ACTIVE,
+    }
+)
+
+
+def check_redeem_rate(
+    limiter: SlidingWindowRateLimiter, user_id: uuid.UUID, client_ip: str | None
+) -> None:
+    """Count one redeem attempt per user, and per client IP when it is known, or raise
+    `429 rate_limited` before anything else (invite codes are not guessable, but there is no
+    reason to allow unlimited tries). Like the waitlist, every attempt counts, not only
+    failures; None means the IP is unknown and only the per-user bucket applies."""
+    keys = [f"user:{user_id}"] if client_ip is None else [f"user:{user_id}", f"ip:{client_ip}"]
+    waits = [wait for wait in (limiter.check(key) for key in keys) if wait is not None]
+    if waits:
+        logger.info("guardian invite redeem rate limited guardian_user_id=%s", user_id)
+        raise errors.guardian_redeem_rate_limited(max(waits))
+    for key in keys:
+        limiter.record_attempt(key)
 
 
 def _guardian_view(
@@ -99,7 +127,10 @@ def redeem(
 
     The redeemer's own age is checked first (18+, else 422), so the response never says whether
     a code exists before that. An unknown, used or expired code, or the minor's own account, is
-    a 404. A second live link between the same two accounts is a 409.
+    a 404. A second live link between the same two accounts is `409 guardian_link_exists`; a
+    minor who already has `MAX_GUARDIANS` links pending, cooling off or active is
+    `409 guardian_limit` (the code stays unused). The minor's row is locked (Postgres) while
+    the links are counted, so two concurrent redemptions cannot both pass the cap.
     """
     guardian_athlete = athlete_of_user(db, guardian.id)
     if guardian_athlete is None or is_minor_at(guardian_athlete, now):
@@ -110,26 +141,28 @@ def redeem(
     if invite is None or invite.redeemed_at is not None or now >= invite.expires_at:
         logger.info("guardian invite redeem refused guardian_user_id=%s", guardian.id)
         raise errors.not_found()
-    minor = db.get(Athlete, invite.minor_athlete_id)
+    minor = db.get(Athlete, invite.minor_athlete_id, with_for_update=True)
     if minor is None or minor.user_id == guardian.id or not is_minor_at(minor, now):
         raise errors.not_found()
-    existing = db.scalars(
-        select(GuardianLink).where(
-            GuardianLink.guardian_user_id == guardian.id,
-            GuardianLink.minor_athlete_id == minor.id,
-            GuardianLink.status.in_(LIVE_LINK_STATES),
-        )
-    ).all()
-    if any(
-        effective_link_status(link, minor, now)[0]
-        in {
-            GuardianLinkStatus.PENDING_ACCEPTANCE,
-            GuardianLinkStatus.COOLING_OFF,
-            GuardianLinkStatus.ACTIVE,
-        }
-        for link in existing
-    ):
+    live = [
+        link
+        for link in db.scalars(
+            select(GuardianLink).where(
+                GuardianLink.minor_athlete_id == minor.id,
+                GuardianLink.status.in_(LIVE_LINK_STATES),
+            )
+        ).all()
+        if effective_link_status(link, minor, now)[0] in _LIVE_EFFECTIVE
+    ]
+    if any(link.guardian_user_id == guardian.id for link in live):
         raise errors.guardian_link_exists()
+    if len(live) >= MAX_GUARDIANS:
+        logger.info(
+            "guardian invite redeem refused (limit) guardian_user_id=%s minor_athlete_id=%s",
+            guardian.id,
+            minor.id,
+        )
+        raise errors.guardian_limit(MAX_GUARDIANS)
     invite.redeemed_by_user_id = guardian.id
     invite.redeemed_at = now
     invite.updated_at = now

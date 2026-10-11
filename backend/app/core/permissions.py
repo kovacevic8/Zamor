@@ -19,6 +19,11 @@ where they are enforced. Default deny everywhere:
 - Every successful non-owner authorisation adds an `access_log` row to the caller's DB session;
   the shared-read service commits it together with the read, so no shared data is returned
   without its log row having been committed.
+- At the owner's 18th birthday a `guardian`-role grant made while they were a minor ENDS
+  (effective status `expired`, `grant_ended_reason` = `turned_18`): an adult's parent keeps no
+  silent access. Coach, S&C and physio grants keep working and are flagged `needs_review`.
+- `authorize_proposal` is the gate for writing a planning proposal into another athlete's
+  inbox (Phase 5 T3): the same rules with the `training` category, logged like a read.
 
 The status helpers are pure (no DB, no clock): the clock is always passed in.
 """
@@ -132,14 +137,15 @@ def effective_grant_status(
 ) -> GrantStatus:
     """The grant's status at `now` given the user ids holding an ACTIVE link to `owner`.
 
-    `revoked` > `expired` (`now > ends_at`) > stored `pending_guardian` > minor checks: while
-    the owner is a minor, an `active` coach/S&C/physio grant whose approver no longer holds an
-    active link, or a guardian-role grant whose grantee no longer does, reads as
-    `pending_guardian` (and denies). Any unknown stored value reads as `revoked` (fail closed).
+    `revoked` > `expired` (`now > ends_at`, or a `guardian`-role grant once the owner is 18) >
+    stored `pending_guardian` > minor checks: while the owner is a minor, an `active`
+    coach/S&C/physio grant whose approver no longer holds an active link, or a guardian-role
+    grant whose grantee no longer does, reads as `pending_guardian` (and denies). Any unknown
+    stored value reads as `revoked` (fail closed).
     """
     if grant.status == STORED_GRANT_REVOKED:
         return GrantStatus.REVOKED
-    if now > grant.ends_at:
+    if now > grant.ends_at or ended_at_18(grant, owner, now):
         return GrantStatus.EXPIRED
     if grant.status == STORED_GRANT_PENDING:
         return GrantStatus.PENDING_GUARDIAN
@@ -155,10 +161,39 @@ def effective_grant_status(
     return GrantStatus.ACTIVE
 
 
+def ended_at_18(grant: Grant, owner: Athlete, now: datetime) -> bool:
+    """True when `grant` is a `guardian`-role grant made while the owner was a minor and the
+    owner is 18 at `now` (local midnight of the 18th birthday in their timezone), whatever its
+    stored `ends_at`: an adult's parent keeps no silent access. A guardian-role grant made after
+    the 18th birthday (an explicit re-grant by the adult) is not affected. Pure."""
+    if grant.role != GrantRole.GUARDIAN.value:
+        return False
+    turned_18 = adult_from(owner)
+    return grant.created_at < turned_18 <= now
+
+
+def grant_ended_reason(grant: Grant, owner: Athlete, now: datetime) -> str | None:
+    """`turned_18` when the grant ended because the owner turned 18 before its own end date and
+    was not revoked first; None otherwise (live, revoked, or expired at its `ends_at`)."""
+    if grant.status == STORED_GRANT_REVOKED or not ended_at_18(grant, owner, now):
+        return None
+    return TURNED_18 if adult_from(owner) <= grant.ends_at else None
+
+
+def is_live(grant: Grant, owner: Athlete, now: datetime) -> bool:
+    """Not revoked, not past `ends_at` and not ended at 18 (it may still be pending)."""
+    return (
+        grant.status != STORED_GRANT_REVOKED
+        and now <= grant.ends_at
+        and not ended_at_18(grant, owner, now)
+    )
+
+
 def needs_review(grant: Grant, owner: Athlete, now: datetime) -> bool:
     """True for a live grant made while the owner was a minor, not reviewed since they turned
-    18 (decision 7: at 18 the athlete reviews every grant)."""
-    if grant.status == STORED_GRANT_REVOKED or now > grant.ends_at:
+    18 (decision 7: at 18 the athlete reviews every grant). Guardian-role grants have ended by
+    then, so they never need review."""
+    if not is_live(grant, owner, now):
         return False
     turned_18 = adult_from(owner)
     if now < turned_18 or grant.created_at >= turned_18:
@@ -205,6 +240,41 @@ def grant_status_now(db: Session, grant: Grant, owner: Athlete, now: datetime) -
     return effective_grant_status(grant, owner, now, active_guardian_ids(db, owner, now))
 
 
+def find_effective_grant(
+    db: Session,
+    viewer: User,
+    owner: Athlete,
+    category: DataCategory,
+    *,
+    now: datetime,
+) -> Grant | None:
+    """The grant from `owner` to `viewer` that allows `category` at `now`, or None.
+
+    Pure lookup: no log row, no exception. Never use it to return data; data reads go through
+    `authorize`. Used where the caller must decide something before a logged read (the coach
+    digest's `digest` option for minors) or where nothing of the owner's is returned to the
+    viewer (hiding a lapsed coach's pending proposals from the athlete's own list).
+    """
+    if owner.user_id == viewer.id or not viewer.is_active:
+        return None
+    candidates = db.scalars(
+        select(Grant)
+        .where(
+            Grant.owner_athlete_id == owner.id,
+            Grant.grantee_user_id == viewer.id,
+            Grant.status == STORED_GRANT_ACTIVE,
+        )
+        .order_by(Grant.created_at, Grant.id)
+    ).all()
+    if not candidates:
+        return None
+    guardians = active_guardian_ids(db, owner, now)
+    for grant in candidates:
+        if grant_allows(grant, owner, category, now, guardians):
+            return grant
+    return None
+
+
 def authorize(
     db: Session,
     viewer: User,
@@ -222,49 +292,59 @@ def authorize(
     """
     if owner.user_id == viewer.id:
         return None
-    if not viewer.is_active:
-        raise errors.not_found()
-    candidates = db.scalars(
-        select(Grant)
-        .where(
-            Grant.owner_athlete_id == owner.id,
-            Grant.grantee_user_id == viewer.id,
-            Grant.status == STORED_GRANT_ACTIVE,
+    grant = find_effective_grant(db, viewer, owner, category, now=now)
+    if grant is None:
+        logger.info(
+            "shared read denied owner_athlete_id=%s viewer_user_id=%s category=%s",
+            owner.id,
+            viewer.id,
+            category.value,
         )
-        .order_by(Grant.created_at, Grant.id)
-    ).all()
-    if candidates:
-        guardians = active_guardian_ids(db, owner, now)
-        for grant in candidates:
-            if grant_allows(grant, owner, category, now, guardians):
-                db.add(
-                    AccessLogEntry(
-                        owner_athlete_id=owner.id,
-                        viewer_user_id=viewer.id,
-                        grant_id=grant.id,
-                        category=category.value,
-                        endpoint=endpoint,
-                        created_at=now,
-                        updated_at=now,
-                    )
-                )
-                db.flush()
-                logger.info(
-                    "shared read allowed owner_athlete_id=%s viewer_user_id=%s grant_id=%s "
-                    "category=%s",
-                    owner.id,
-                    viewer.id,
-                    grant.id,
-                    category.value,
-                )
-                return grant
+        raise errors.not_found()
+    db.add(
+        AccessLogEntry(
+            owner_athlete_id=owner.id,
+            viewer_user_id=viewer.id,
+            grant_id=grant.id,
+            category=category.value,
+            endpoint=endpoint,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.flush()
     logger.info(
-        "shared read denied owner_athlete_id=%s viewer_user_id=%s category=%s",
+        "shared read allowed owner_athlete_id=%s viewer_user_id=%s grant_id=%s category=%s",
         owner.id,
         viewer.id,
+        grant.id,
         category.value,
     )
-    raise errors.not_found()
+    return grant
+
+
+ENDPOINT_PROPOSE = "planning.propose"
+"""`access_log.endpoint` of a planning proposal (`POST /planning/groups`)."""
+
+
+def authorize_proposal(db: Session, proposer: User, owner: Athlete, *, now: datetime) -> Grant:
+    """Allow `proposer` to put a planned session into `owner`'s proposals, or raise 404.
+
+    A proposal is a write into the athlete's own space, not a read, but it needs the same
+    permission as reading their training: an effective grant from `owner` to `proposer` naming
+    `training` (for a minor: approved by a guardian with an ACTIVE link). It is logged like a
+    read (`access_log` row, category `training`, endpoint `planning.propose`) so the athlete
+    sees it in "who viewed what". Proposing to oneself is a 404 (own plans have their own
+    endpoint). Nothing is committed here.
+    """
+    if owner.user_id == proposer.id:
+        raise errors.not_found()
+    grant = authorize(
+        db, proposer, owner, DataCategory.TRAINING, now=now, endpoint=ENDPOINT_PROPOSE
+    )
+    if grant is None:  # unreachable: the owner case is handled above
+        raise errors.not_found()
+    return grant
 
 
 def owner_or_404(db: Session, athlete_id: uuid.UUID) -> Athlete:

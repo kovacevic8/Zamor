@@ -281,15 +281,29 @@ def weekly(db: Session, athlete: Athlete, start: date, kb: KnowledgeBase) -> Wee
     return summary
 
 
-def explain(
+def _owned_session_estimate(
     db: Session, athlete: Athlete, session_id: uuid.UUID, kb: KnowledgeBase
-) -> SessionLoadExplanation:
-    """`GET /load/sessions/{id}`: the stored estimate plus one explanation row per activity."""
+) -> tuple[TrainingSession, LoadEstimate]:
     session = db.scalar(_owned_sessions_query(athlete).where(TrainingSession.id == session_id))
     if session is None:
         raise errors.not_found()
     row = ensure_estimate(db, session, kb)
-    estimate = row_to_estimate(row, session, kb)
+    return session, row_to_estimate(row, session, kb)
+
+
+def session_estimate(
+    db: Session, athlete: Athlete, session_id: uuid.UUID, kb: KnowledgeBase
+) -> LoadEstimate:
+    """The stored estimate of the athlete's session (computed and stored first when missing;
+    a stale row is returned as is with `stale` true), or 404."""
+    return _owned_session_estimate(db, athlete, session_id, kb)[1]
+
+
+def explain(
+    db: Session, athlete: Athlete, session_id: uuid.UUID, kb: KnowledgeBase
+) -> SessionLoadExplanation:
+    """`GET /load/sessions/{id}`: the stored estimate plus one explanation row per activity."""
+    session, estimate = _owned_session_estimate(db, athlete, session_id, kb)
     return SessionLoadExplanation(
         estimate=estimate,
         activities=explain_activities(to_parsed_session(session), estimate.regional, kb),

@@ -1,0 +1,185 @@
+"""Phase 5 planning DTOs: planned sessions, group-session proposals, planned vs actual and the
+coach exception digest (docs/API.md "Planning (Phase 5)", "Coach digest";
+docs/DATA_MODEL.md "Phase 5 planning").
+
+Rules these shapes encode:
+- A plan is a `ParsedSession` (structure only). Its free-text fields (`notes`,
+  `clarification`, activity `assumptions`) are cleared before it is stored, so planning is
+  never a free-text channel between accounts (decision 5: proposals, not messages). The only
+  words a coach writes are the title (1-120 characters) and the activity names.
+- An athlete never sees the other recipients of a group proposal. A coach sees a recipient's
+  status only while that athlete grants them `training` (`status` null otherwise).
+- Every number comes from the deterministic engine (`PlannedVsActual`, `DigestEntry`), labelled
+  "Estimated", with confidence and source.
+"""
+
+import datetime as dt
+from enum import StrEnum
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+from app.schemas.load import DigestEntry
+from app.schemas.parsed_session import ParsedSession
+from app.schemas.session import LogText, SessionDetail
+
+
+class PlanStatus(StrEnum):
+    PROPOSED = "proposed"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+    WITHDRAWN = "withdrawn"
+
+
+PlanTitle = Annotated[str, StringConstraints(min_length=1, max_length=120, strip_whitespace=True)]
+
+MAX_GROUP_ATHLETES = 50
+
+
+class PlanCreate(BaseModel):
+    """`POST /planning/plans`: the caller's own planned session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: PlanTitle
+    planned_date: dt.date
+    plan: ParsedSession = Field(
+        description="Structure only: notes, clarification and assumptions are not stored."
+    )
+
+
+class GroupPlanCreate(BaseModel):
+    """`POST /planning/groups`: one proposal per athlete. Each athlete must grant the caller
+    `training` (for a minor: guardian-approved), else the whole request is a 404."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: PlanTitle
+    planned_date: dt.date
+    plan: ParsedSession = Field(
+        description="Structure only: notes, clarification and assumptions are not stored."
+    )
+    athlete_ids: list[UUID] = Field(min_length=1, max_length=MAX_GROUP_ATHLETES)
+
+    @field_validator("athlete_ids")
+    @classmethod
+    def _unique(cls, value: list[UUID]) -> list[UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("each athlete may appear only once")
+        return value
+
+
+class PlanAcceptRequest(BaseModel):
+    """`POST /planning/proposals/{id}/accept`: log the planned session as the caller's own."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_date: dt.date | None = Field(default=None, description="Defaults to the planned date.")
+    adjustments: ParsedSession | None = Field(
+        default=None,
+        description=(
+            "The full edited session (the athlete's individual adjustments); the stored plan "
+            "when omitted. Its notes stay on the athlete's own session and are never shared."
+        ),
+    )
+    original_text: LogText | None = Field(
+        default=None, description='Defaults to "Planned session: <title>".'
+    )
+
+
+class PlannedSessionOut(BaseModel):
+    """A planned session as its athlete sees it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    title: str
+    planned_date: dt.date
+    plan: ParsedSession
+    status: PlanStatus
+    is_own: bool = Field(description="True for the athlete's own plan, false for a proposal.")
+    proposed_by_display_name: str | None = Field(
+        description="The proposing account's display name; null for the athlete's own plans."
+    )
+    accepted_session_id: UUID | None = Field(
+        description="The athlete's session created on acceptance (null if since deleted)."
+    )
+    decided_at: dt.datetime | None
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class PlannedSessionListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[PlannedSessionOut] = Field(description="By planned date, then creation.")
+
+
+class PlanAcceptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan: PlannedSessionOut
+    session: SessionDetail
+
+
+class GroupRecipientOut(BaseModel):
+    """One recipient of a group proposal as the coach sees it. `display_name`, `status` and
+    `decided_at` are null while the athlete does not grant the coach `training`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    planned_session_id: UUID
+    athlete_id: UUID
+    display_name: str | None
+    status: PlanStatus | None
+    decided_at: dt.datetime | None
+
+
+class GroupPlanOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    title: str
+    planned_date: dt.date
+    plan: ParsedSession
+    withdrawn_at: dt.datetime | None
+    recipients: list[GroupRecipientOut]
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class GroupPlanListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[GroupPlanOut] = Field(description="Newest planned date first.")
+
+
+class CoachDigestItem(BaseModel):
+    """One athlete of the coach exception digest: the engine's `DigestEntry` (fixed templates,
+    descriptive, relative to the athlete's own history; never risk) and the display name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    athlete_id: UUID
+    display_name: str
+    entry: DigestEntry
+
+
+class CoachDigestResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start: dt.date
+    end: dt.date
+    threshold_pct: float = Field(
+        description=(
+            'Presentation threshold for "worth reviewing" changes (LOAD_MODEL.md section 10.3); '
+            "never a risk threshold."
+        )
+    )
+    items: list[CoachDigestItem] = Field(
+        description=(
+            "Athletes with at least one observation, in the engine's order (by athlete id, "
+            "never by size of change)."
+        )
+    )

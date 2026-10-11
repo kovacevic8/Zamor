@@ -51,8 +51,9 @@ ADULT_GRANTEE_ROLES: frozenset[GrantRole] = frozenset(
 
 
 class GrantStatus(StrEnum):
-    """Effective status. `expired` is derived (`now > ends_at`); a minor's grant whose guardian
-    approval is no longer backed by an active guardian link reads as `pending_guardian`."""
+    """Effective status. `expired` is derived (`now > ends_at`, or a guardian-role grant once
+    the athlete is 18); a minor's grant whose guardian approval is no longer backed by an active
+    guardian link reads as `pending_guardian`."""
 
     ACTIVE = "active"
     PENDING_GUARDIAN = "pending_guardian"
@@ -169,6 +170,13 @@ class GrantOut(BaseModel):
     guardian_approved_at: dt.datetime | None
     revoked_at: dt.datetime | None
     revoked_by: Literal["athlete", "guardian"] | None
+    ended_reason: Literal["turned_18"] | None = Field(
+        default=None,
+        description=(
+            "`turned_18` when a guardian-role grant ended (status `expired`) because the athlete "
+            "turned 18; null otherwise."
+        ),
+    )
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -309,7 +317,8 @@ class SharedAthletesResponse(BaseModel):
 class SharedSessionOut(BaseModel):
     """A session as a `training` grantee sees it: the owner's `SessionDetail` without free text
     (`notes`, `original_text`), parse-run and correction history, and matches (`matches` is a
-    separate category)."""
+    separate category). Each activity's `name_raw` is the knowledge-base name of a mapped
+    activity, else "Unrecognised activity"; `assumptions` is always empty."""
 
     model_config = ConfigDict(extra="forbid")
 

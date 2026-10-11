@@ -33,7 +33,9 @@ from app.core.permissions import (
     active_guardian_ids,
     effective_grant_status,
     effective_link_status,
+    grant_ended_reason,
     is_adult_at,
+    is_live,
     is_minor_at,
     needs_review,
 )
@@ -107,6 +109,7 @@ def to_grant_out(
         guardian_approved_at=grant.guardian_approved_at,
         revoked_at=grant.revoked_at,
         revoked_by=revoked_by_label(grant, owner),
+        ended_reason="turned_18" if grant_ended_reason(grant, owner, now) else None,
         created_at=grant.created_at,
         updated_at=grant.updated_at,
     )
@@ -179,7 +182,7 @@ def create_grant(db: Session, owner: Athlete, payload: GrantCreate, now: datetim
             Grant.status != STORED_GRANT_REVOKED,
         )
     ).all()
-    if any(now <= grant.ends_at for grant in existing):
+    if any(is_live(grant, owner, now) for grant in existing):
         raise errors.grant_exists()
 
     needs_guardian = owner_minor and role in ADULT_GRANTEE_ROLES
@@ -218,13 +221,14 @@ def patch_grant(
 ) -> GrantOut:
     """Edit categories, end date, purpose or digest; any PATCH marks the grant reviewed.
 
-    A revoked or expired grant cannot be edited (409). While the owner is a minor, a change
+    A revoked or expired grant (including a guardian-role grant ended at 18) cannot be edited
+    (409). While the owner is a minor, a change
     that widens a coach / S&C / physio grant (a new category, digest on, a later end date)
     sends it back to `pending_guardian` and clears the approval. Once the owner is 18, their
     PATCH (their own review) activates a grant left `pending_guardian` from their minority.
     """
     grant = _owned_grant(db, owner, grant_id)
-    if grant.status == STORED_GRANT_REVOKED or now > grant.ends_at:
+    if not is_live(grant, owner, now):
         raise errors.invalid_grant_state()
     widened = False
     if payload.categories is not None:

@@ -69,6 +69,10 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("guardian_must_be_adult", errors.guardian_must_be_adult),
     ("guardian_link_exists", errors.guardian_link_exists),
     ("invalid_link_state", errors.invalid_link_state),
+    # Phase 5 T3 (docs/API.md "Guardian links", "Planning (Phase 5)").
+    ("rate_limited", lambda: errors.guardian_redeem_rate_limited(3600)),
+    ("guardian_limit", lambda: errors.guardian_limit(2)),
+    ("invalid_plan_state", errors.invalid_plan_state),
 ]
 
 
@@ -98,6 +102,8 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "grantee_not_eligible", "invalid_grant_period", "grant_exists", "invalid_grant_state",
         "guardian_not_applicable", "guardian_must_be_adult", "guardian_link_exists",
         "invalid_link_state",
+        # Phase 5 T3 (docs/API.md "Guardian links", "Planning (Phase 5)").
+        "guardian_limit", "invalid_plan_state",
     }  # fmt: skip
     constants = {
         value

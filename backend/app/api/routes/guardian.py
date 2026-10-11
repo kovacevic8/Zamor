@@ -10,7 +10,14 @@ import uuid
 
 from fastapi import APIRouter
 
-from app.api.deps import CurrentUser, DbDep, NowDep, SettingsDep
+from app.api.deps import (
+    ClientIpDep,
+    CurrentUser,
+    DbDep,
+    GuardianRedeemRateLimiterDep,
+    NowDep,
+    SettingsDep,
+)
 from app.api.errors import error_responses
 from app.schemas.sharing import (
     GuardianGrantView,
@@ -27,7 +34,7 @@ router = APIRouter(prefix="/api/v1/guardian", tags=["guardian"])
     "/redeem",
     status_code=201,
     response_model=GuardianMinorOut,
-    responses=error_responses(401, 404, 409, 422),
+    responses=error_responses(401, 404, 409, 422, 429),
 )
 def redeem_invite(
     payload: GuardianRedeemRequest,
@@ -35,8 +42,13 @@ def redeem_invite(
     db: DbDep,
     settings: SettingsDep,
     now: NowDep,
+    limiter: GuardianRedeemRateLimiterDep,
+    client_ip: ClientIpDep,
 ) -> GuardianMinorOut:
-    """Redeem a minor's invite code (adults only). The link waits for the minor to accept."""
+    """Redeem a minor's invite code (adults only). The link waits for the minor to accept.
+    Rate limited per user and per client IP (`429 rate_limited`); a minor has at most 2
+    guardians linked or waiting (`409 guardian_limit`)."""
+    guardian_service.check_redeem_rate(limiter, user.id, client_ip)
     return guardian_service.redeem(db, user, payload.code, settings, now)
 
 

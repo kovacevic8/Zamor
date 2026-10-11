@@ -70,6 +70,9 @@ CATEGORY_OF_TABLE: dict[str, DataCategory] = {
     "tournaments": DataCategory.MATCHES,
     "equipment": DataCategory.TRAINING,
     "equipment_events": DataCategory.TRAINING,
+    # Phase 5 T3: an athlete's planned sessions (own plans and coaches' proposals) are their
+    # training data; the coach sees a proposal's status only through a `training` grant.
+    "planned_sessions": DataCategory.TRAINING,
 }
 """Table name -> the category a grant must name before any row of it leaves its owner.
 `users`, `athletes` and `waitlist_signups` are not data categories: the profile is shown only
@@ -86,6 +89,13 @@ the owner's own sharing endpoints and the guardian's own guardian endpoints
 (docs/API.md "Sharing (Phase 5)"), and must be covered by Phase 6 export and deletion. The
 registry test treats every table with a column ending in `athlete_id` as athlete-referencing:
 it must be in `CATEGORY_OF_TABLE` or here, never in both."""
+
+GRANTEE_AUTHORED_TABLES: frozenset[str] = frozenset({"group_plans"})
+"""Phase 5 T3: rows a grantee (a coach) authors about their own work, holding no athlete data
+and no athlete reference: `group_plans` (the coach's title, date and plan). Each recipient's
+copy is a `planned_sessions` row, which is the athlete's `training` data. Shown only to the
+author (docs/API.md "Planning (Phase 5)"); no `DataCategory` maps to them, so no grant includes
+them. Covered by Phase 6 export and deletion of the author's account."""
 
 GRANTABLE_CATEGORIES: frozenset[DataCategory] = frozenset(
     {

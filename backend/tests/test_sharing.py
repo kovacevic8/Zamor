@@ -12,6 +12,7 @@ from app.core.sharing import (
     CATEGORY_OF_TABLE,
     DEFAULT_SHARED_CATEGORIES,
     GRANTABLE_CATEGORIES,
+    GRANTEE_AUTHORED_TABLES,
     SENSITIVE_CATEGORIES,
     DataCategory,
     is_shared,
@@ -92,10 +93,15 @@ def test_every_athlete_owned_table_maps_to_exactly_one_category() -> None:
     assert referencing - owned == ACCOUNT_METADATA_TABLES
     assert set(tables) >= ACCOUNT_METADATA_TABLES
     assert ACCOUNT_METADATA_TABLES.isdisjoint(CATEGORY_OF_TABLE)
-    # The non-category tables: identity, profile, the pre-launch waitlist and the metadata.
+    # The non-category tables: identity, profile, the pre-launch waitlist, the metadata and
+    # (Phase 5 T3) rows a grantee authors about their own work, with no athlete reference.
     assert set(tables) - owned == {"users", "athletes", "waitlist_signups"} | (
-        ACCOUNT_METADATA_TABLES
+        ACCOUNT_METADATA_TABLES | GRANTEE_AUTHORED_TABLES
     )
+    assert set(tables) >= GRANTEE_AUTHORED_TABLES
+    assert GRANTEE_AUTHORED_TABLES.isdisjoint(CATEGORY_OF_TABLE)
+    assert GRANTEE_AUTHORED_TABLES.isdisjoint(ACCOUNT_METADATA_TABLES)
+    assert GRANTEE_AUTHORED_TABLES.isdisjoint(referencing)
 
 
 def test_grantable_categories_exclude_journal_and_cycle() -> None:
@@ -143,3 +149,16 @@ def test_phase4_tables_are_in_the_expected_categories() -> None:
         assert not is_shared(CATEGORY_OF_TABLE[table], DEFAULT_SHARED_CATEGORIES)
     # A `training` grant alone never reveals matches or tournaments.
     assert not is_shared(CATEGORY_OF_TABLE["matches"], {DataCategory.TRAINING})
+
+
+def test_phase5_planning_tables_are_in_the_expected_registries() -> None:
+    """Phase 5 T3: an athlete's planned sessions (own plans and coach proposals) are their
+    `training` data; a coach's `group_plans` row holds only the coach's own title and plan (no
+    athlete reference) and is registered as grantee-authored, never shareable."""
+    assert CATEGORY_OF_TABLE["planned_sessions"] is DataCategory.TRAINING
+    assert not is_shared(CATEGORY_OF_TABLE["planned_sessions"], DEFAULT_SHARED_CATEGORIES)
+    assert not is_shared(CATEGORY_OF_TABLE["planned_sessions"], {DataCategory.LOAD})
+    assert frozenset({"group_plans"}) == GRANTEE_AUTHORED_TABLES
+    group_plans = Base.metadata.tables["group_plans"]
+    assert not any(column.name.endswith("athlete_id") for column in group_plans.columns)
+    assert {fk.column.table.name for fk in group_plans.foreign_keys} == {"users"}

@@ -107,6 +107,23 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-11 (Phase 5 T3 planning, backend-engineer, easy to reverse): the athlete's proposal
+  list is `GET /planning/proposals` (not ".../inbox": the AC5.6 route inventory forbids
+  messaging words and proposals are not messages). Plans are structure only (`notes`,
+  `clarification`, activity `assumptions` cleared on storage). Proposing needs an effective
+  `training` grant of any role (`authorize_proposal`, logged as `planning.propose`); all or
+  nothing per request. A coach sees a recipient's name/status only while granted `training`
+  (logged `planning.groups`); an open proposal whose proposer lost access is hidden from the
+  athlete and cannot be answered. Withdraw closes only open proposals. Own plans use the same
+  accept/decline/comparison routes. The digest is role-agnostic (`load` grant; minors also
+  `digest`). `planned_sessions.athlete_id` (data-table convention) instead of
+  `owner_athlete_id`; `group_plans` is a new `GRANTEE_AUTHORED_TABLES` registry (coach-authored,
+  no athlete data, never shareable). A guardian-role grant ends at 18 only if made while the
+  athlete was a minor (status `expired`, `ended_reason` `turned_18`; no longer blocks a new
+  grant to that person). Shared payloads carry no athlete or parser text: weekly
+  `unmapped[].name_raw` and session `activities[].name_raw` become the KB name (mapped) or
+  "Unrecognised activity", `assumptions` []. Redeem: 10 attempts/hour per user and per IP
+  (every attempt counts, before the age check); at most 2 guardians pending/cooling-off/active.
 - 2026-10-11 (Phase 5 T1 permission core, orchestrator, easy to reverse): grantable categories are
   training, load, wellness, soreness, matches (journal and cycle 422 until those features exist).
   Shared payloads carry no free text (session notes/original text/corrections/parse runs dropped;

@@ -653,6 +653,63 @@ class AccessLogEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     endpoint: Mapped[str] = mapped_column(String(120), nullable=False)
 
 
+class GroupPlan(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A group session a coach proposed to several athletes at once (docs/DATA_MODEL.md
+    "Phase 5 planning", docs/API.md "Planning (Phase 5)").
+
+    Coach-authored and coach-owned: `title` and `plan` (a `ParsedSession` JSON with its
+    free-text fields cleared) are the coach's own words, with no athlete data in it. Each
+    recipient gets their own `planned_sessions` row (`group_id`), which is that athlete's
+    `training` data. Shown only to its coach. `withdrawn_at` is set when the coach withdraws
+    it (open proposals become `withdrawn`). Registered in
+    `app.core.sharing.GRANTEE_AUTHORED_TABLES`, never shareable."""
+
+    __tablename__ = "group_plans"
+
+    coach_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    planned_date: Mapped[date] = mapped_column(Date, nullable=False)
+    plan: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class PlannedSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One planned session in one athlete's plan (docs/DATA_MODEL.md "Phase 5 planning").
+
+    Either the athlete's own plan (`created_by_user_id` = the athlete's user, `group_id`
+    null) or a coach's proposal (`created_by_user_id` = the coach, `group_id` set). `plan` is
+    a `ParsedSession` JSON (free-text fields cleared, `session_date` = `planned_date`); its
+    activities carry their own `confidence` and `source`, so the row has no separate columns
+    for them. `status`: `proposed` (open), `accepted` (logged as the athlete's own session,
+    `accepted_session_id`), `declined`, `withdrawn` (by the coach while open). `decided_at` is
+    when it left `proposed`. Category `training` (`app.core.sharing.CATEGORY_OF_TABLE`)."""
+
+    __tablename__ = "planned_sessions"
+    __table_args__ = (
+        Index("ix_planned_sessions_athlete_id_planned_date", "athlete_id", "planned_date"),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    group_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("group_plans.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    planned_date: Mapped[date] = mapped_column(Date, nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    plan: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    accepted_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
 def _refuse_access_log_change(*_args: Any) -> None:
     raise RuntimeError("access_log is append-only")
 

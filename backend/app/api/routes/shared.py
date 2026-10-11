@@ -47,12 +47,14 @@ def shared_sessions(
     athlete_id: uuid.UUID,
     user: CurrentUser,
     db: DbDep,
+    kb: KnowledgeBaseDep,
     now: NowDep,
     limit: Limit = 20,
     offset: Offset = 0,
 ) -> SharedSessionListResponse:
-    """`training`: sessions with activities, without notes or the athlete's original text."""
-    return shared_reads.sessions(db, user, athlete_id, limit=limit, offset=offset, now=now)
+    """`training`: sessions with activities, without notes, the athlete's original text or any
+    activity text (names are the knowledge-base names; assumptions are empty)."""
+    return shared_reads.sessions(db, user, athlete_id, limit=limit, offset=offset, kb=kb, now=now)
 
 
 @router.get(

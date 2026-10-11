@@ -35,6 +35,7 @@ from app.db.models import (
     GuardianLink,
     User,
 )
+from app.knowledge.models import KnowledgeBase
 from app.schemas.sharing import GuardianLinkStatus
 from tests.conftest import collect_keys, make_activity, make_client, make_create_payload
 
@@ -644,6 +645,48 @@ def test_shared_payloads_withhold_free_text_and_cross_category_data(world: World
         assert "date_of_birth" not in res.text
 
 
+def test_no_athlete_or_parser_text_leaves_through_any_shared_payload(
+    world: World, kb: KnowledgeBase
+) -> None:
+    """T3 addition ("no free text through a grant"): activity `name_raw` (the athlete's words)
+    and `assumptions` (parser text) never leave through a grant. A mapped activity shows its
+    knowledge-base name, an unmapped one "Unrecognised activity"; assumptions are empty. Checked
+    over every shared-read endpoint with every grantable category granted."""
+    owner = world.person("Owner")
+    seed_owner_data(owner)
+    payload = make_create_payload(
+        original_text="SENTINEL-ORIGINAL",
+        session_date=DAY.isoformat(),
+        duration_min=50,
+        session_rpe=5,
+        activities=[
+            make_activity(name_raw="SENTINEL-NAME mapped", assumptions=["SENTINEL-ASSUME"]),
+            make_activity(name_raw="SENTINEL-NAME unmapped", canonical_id=None),
+        ],
+    )
+    created = owner.client.post("/api/v1/sessions", json=payload)
+    assert created.status_code == 201
+    coach = world.person("Coach")
+    world.grant(owner, coach, "coach", [c.value for c in GRANTABLE_CATEGORIES])
+    texts = (*SENTINELS, "SENTINEL-NAME", "SENTINEL-ASSUME", "side to side hitting")
+    for category in ENDPOINTS:
+        res = shared_get(coach, owner.athlete_id, category)
+        assert res.status_code == 200, res.text
+        assert not any(t in res.text for t in texts), category
+    body = shared_get(coach, owner.athlete_id, DataCategory.TRAINING).json()
+    kb_name = kb.activities["tennis_side_to_side_drill"].name
+    names = sorted(a["name_raw"] for item in body["items"] for a in item["activities"])
+    assert names == sorted([kb_name, kb_name, "Unrecognised activity"])
+    assert all(a["assumptions"] == [] for item in body["items"] for a in item["activities"])
+    # The owner's own view is unchanged.
+    own = owner.client.get(f"/api/v1/sessions/{created.json()['id']}").json()
+    assert [a["name_raw"] for a in own["activities"]] == [
+        "SENTINEL-NAME mapped",
+        "SENTINEL-NAME unmapped",
+    ]
+    assert own["activities"][0]["assumptions"] == ["SENTINEL-ASSUME"]
+
+
 def test_shared_weekly_load_equals_the_owners_own(world: World) -> None:
     owner = world.person("Owner")
     seed_owner_data(owner)
@@ -975,7 +1018,7 @@ def test_at_18_guardian_links_end_and_grants_are_flagged_for_review(
     world.link(parent, teen)
     approved = world.grant(teen, coach, "coach", ["training"], approver=parent)
     pending = world.grant(teen, physio, "physio", ["soreness"], status="pending_guardian")
-    world.grant(teen, parent, "guardian", ["wellness"])
+    guardian_grant = world.grant(teen, parent, "guardian", ["wellness"])
 
     birthday_utc = datetime(2026, 10, 19, 11, 0, tzinfo=UTC)  # 00:00 NZDT on 20 October
     clock.now = birthday_utc - timedelta(seconds=1)
@@ -990,18 +1033,25 @@ def test_at_18_guardian_links_end_and_grants_are_flagged_for_review(
     assert parent.client.get(MINORS).json() == {"items": []}
     assert parent.client.post(f"/api/v1/guardian/grants/{approved}/revoke").status_code == 404
     grants = {g["id"]: g for g in teen.client.get(GRANTS).json()["items"]}
-    assert all(g["needs_review"] for g in grants.values())
-    assert teen.client.get(SUMMARY).json()["needs_review_count"] == 3
-    # The athlete's own grants keep working; pending ones stay pending until reviewed.
+    # T3 follow-up (b): the guardian-role grant ENDS at 18 (expired, reason turned_18; an
+    # adult's parent keeps no silent access); coach / S&C / physio grants are flagged.
+    ended = grants.pop(str(guardian_grant))
+    assert ended["status"] == "expired" and ended["ended_reason"] == "turned_18"
+    assert ended["needs_review"] is False
+    assert all(g["needs_review"] and g["ended_reason"] is None for g in grants.values())
+    assert teen.client.get(SUMMARY).json()["needs_review_count"] == 2
+    # The athlete's coach grants keep working; pending ones stay pending until reviewed.
     assert shared_get(coach, teen.athlete_id, DataCategory.TRAINING).status_code == 200
-    assert shared_get(parent, teen.athlete_id, DataCategory.WELLNESS).status_code == 200
+    assert shared_get(parent, teen.athlete_id, DataCategory.WELLNESS).json() == NOT_FOUND
     assert shared_get(physio, teen.athlete_id, DataCategory.SORENESS).status_code == 404
-    assert parent.client.get(SHARED).json()["items"][0]["is_minor"] is None  # no longer guardian
+    assert parent.client.get(SHARED).json() == {"items": []}
+    res = teen.client.patch(f"{GRANTS}/{guardian_grant}", json={})
+    assert res.status_code == 409 and res.json()["detail"]["code"] == "invalid_grant_state"
     # Reviewing (any PATCH) clears the flag and, now that they are an adult, activates it.
     res = teen.client.patch(f"{GRANTS}/{pending}", json={})
     assert res.json()["needs_review"] is False and res.json()["status"] == "active"
     assert shared_get(physio, teen.athlete_id, DataCategory.SORENESS).status_code == 200
-    assert teen.client.get(SUMMARY).json()["needs_review_count"] == 2
+    assert teen.client.get(SUMMARY).json()["needs_review_count"] == 1
     # New invites are no longer possible.
     assert teen.client.post(INVITES).json()["detail"]["code"] == "guardian_not_applicable"
 
