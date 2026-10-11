@@ -22,6 +22,7 @@ export const LOG_TEXT_ID = "log-text";
 export const DICTATION_PRIVACY_HINT = `Dictation uses your browser's speech recognition, so your browser may send audio to its speech provider to turn it into text. Only the text in this box is sent to ${APP_NAME}, and only when you tap Parse or answer a follow-up question.`;
 
 const DICTATION_HINT_ID = "log-dictation-hint";
+const PAUSED_NOTE_ID = "log-parse-paused-note";
 
 /** Appends a dictation transcript to what was in the box when the mic was started. */
 export function joinDictation(base: string, transcript: string): string {
@@ -37,6 +38,10 @@ type LogComposerProps = {
   sessionDate: string;
   onSessionDateChange: (date: string) => void;
   parsing: boolean;
+  /** The parse limit is reached: Parse (and "Same as last time") wait; the text stays editable. */
+  parsePaused?: boolean;
+  /** Shown under the disabled Parse button while `parsePaused`. */
+  pausedNote?: string;
   error?: ReactNode;
   onParse: () => void;
   /** The most recent saved phrases for the chip row (Phase 3); the row is hidden without `onSameAsLastTime`. */
@@ -55,6 +60,8 @@ export function LogComposer({
   sessionDate,
   onSessionDateChange,
   parsing,
+  parsePaused = false,
+  pausedNote,
   error,
   onParse,
   phrases = [],
@@ -62,7 +69,8 @@ export function LogComposer({
 }: LogComposerProps) {
   const dictationBase = useRef("");
   const dictationSupported = useDictationSupported();
-  const canParse = text.trim().length > 0 && !parsing;
+  const canParse = text.trim().length > 0 && !parsing && !parsePaused;
+  const showPausedNote = parsePaused && pausedNote !== undefined && pausedNote.length > 0;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,6 +83,7 @@ export function LogComposer({
         <ComposerChips
           phrases={phrases}
           disabled={parsing}
+          sendDisabled={parsePaused}
           onSameAsLastTime={onSameAsLastTime}
           onInsertPhrase={(phrase) => onTextChange(joinDictation(text, phrase))}
         />
@@ -118,9 +127,20 @@ export function LogComposer({
         </p>
       ) : null}
       {error}
-      <Button type="submit" fullWidth loading={parsing} disabled={!canParse}>
+      <Button
+        type="submit"
+        fullWidth
+        loading={parsing}
+        disabled={!canParse}
+        aria-describedby={showPausedNote ? PAUSED_NOTE_ID : undefined}
+      >
         Parse
       </Button>
+      {showPausedNote ? (
+        <p id={PAUSED_NOTE_ID} className="text-sm text-muted">
+          {pausedNote}
+        </p>
+      ) : null}
     </form>
   );
 }

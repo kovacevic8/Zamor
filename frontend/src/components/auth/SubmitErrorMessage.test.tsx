@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import { SubmitErrorMessage, retryHint } from "./SubmitErrorMessage";
 
 describe("retryHint", () => {
-  it("phrases the wait in seconds or minutes, or not at all", () => {
+  it("phrases the wait in seconds, minutes or hours, or not at all", () => {
     expect(retryHint(undefined)).toBeNull();
     expect(retryHint(0)).toBeNull();
     expect(retryHint(45)).toBe("You can try again in about 45 seconds.");
     expect(retryHint(600)).toBe("You can try again in about 10 minutes.");
+    expect(retryHint(89 * 60)).toBe("You can try again in about 89 minutes.");
+    expect(retryHint(90 * 60)).toBe("You can try again in about 2 hours.");
+    expect(retryHint(3 * 3600 + 600)).toBe("You can try again in about 3 hours.");
   });
 });
 

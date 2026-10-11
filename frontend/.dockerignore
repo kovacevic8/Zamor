@@ -1,0 +1,29 @@
+# Keep the build context small and free of secrets and local artefacts.
+node_modules
+.next
+out
+build
+coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets and local settings: never in an image.
+.env*
+
+# Tests run outside the image (vitest, Playwright); their artefacts never go in.
+e2e
+test-results
+playwright-report
+blob-report
+playwright/.cache
+*.db
+
+# Tooling and VCS
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+npm-debug.log*
+Dockerfile
+.dockerignore
