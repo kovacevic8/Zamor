@@ -310,6 +310,11 @@ The orchestrator updates this file at the end of every task and phase.
   review free-text `opponent_level` (third-party or minor names) and equipment notes for sharing;
   manually typed values are not run through the safety checker (athlete's own text, shown only to
   them today).
+- Phase 4: surface multipliers and side shares are unreviewed expert estimates; the "surface
+  adjustment" note shows at region-total and week level, not per load type or per session.
+- Phase 4: opponent level is kept only when it appears literally in the athlete's text (synonyms
+  and paraphrases are dropped; the athlete re-enters it on review). "stopped" counts as a
+  retirement word, so "stopped at 4-4 for rain" can accept a proposed "ret" score.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
