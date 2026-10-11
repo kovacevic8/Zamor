@@ -217,7 +217,7 @@ def test_a_withdrawn_proposal_leaves_the_minors_open_list_but_stays_in_the_guard
     assert listed["status"] == "withdrawn"
     (seen,) = guardian.client.get(f"{GUARDIAN_MINORS}/{teen.athlete_id}/proposals").json()["items"]
     assert seen["id"] == plan_id and seen["status"] == "withdrawn"
-    assert seen["title"] == "Tuesday group"
+    assert seen["title"] == "Technique session"
     assert row_counts(world)[0] == 0
 
 

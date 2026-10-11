@@ -66,10 +66,10 @@ describe("PlansScreen", () => {
     const { container } = renderPlans();
     const proposals = await screen.findByRole("list", { name: "Proposed to you" }, WAIT);
     const [serve] = within(proposals).getAllByTestId("plan-card");
-    expect(serve).toHaveTextContent("Serve block");
+    expect(serve).toHaveTextContent("Serve practice");
     expect(serve).toHaveTextContent("Mon, 12 Oct 2026 · Proposed by Coach Kim");
     expect(serve).toHaveTextContent("Tennis · 60 min · Session RPE 6 · Hard");
-    expect(within(serve!).getByRole("list", { name: "Activities in Serve block" })).toHaveTextContent("Groundstroke rally40 min · Moderate");
+    expect(within(serve!).getByRole("list", { name: "Activities in Serve practice" })).toHaveTextContent("Groundstroke rally40 min · Moderate");
     expect(serve).toHaveTextContent("Open");
 
     const own = await screen.findByRole("list", { name: "Your plans" }, WAIT);
@@ -90,7 +90,7 @@ describe("PlansScreen", () => {
     const user = userEvent.setup();
     renderPlans();
     const proposals = await screen.findByRole("list", { name: "Proposed to you" }, WAIT);
-    await user.click(within(proposals).getByRole("button", { name: "Accept as planned: Serve block" }));
+    await user.click(within(proposals).getByRole("button", { name: "Accept as planned: Serve practice" }));
     expect(acceptProposal).toHaveBeenCalledWith(PLANNING_IDS.kimProposal, {});
     const notice = await screen.findByTestId("logged-notice", {}, WAIT);
     expect(notice).toHaveTextContent("Logged. It's in your history with its estimated load.");
@@ -103,7 +103,7 @@ describe("PlansScreen", () => {
     const user = userEvent.setup();
     renderPlans();
     const proposals = await screen.findByRole("list", { name: "Proposed to you" }, WAIT);
-    await user.click(within(proposals).getByRole("button", { name: "Decline: Serve block" }));
+    await user.click(within(proposals).getByRole("button", { name: "Decline: Serve practice" }));
     expect(declineProposal).not.toHaveBeenCalled();
     const confirm = within(proposals).getByRole("group", { name: "Decline this proposal? It stays listed as declined." });
     await user.click(within(confirm).getByRole("button", { name: "Decline" }));
@@ -117,7 +117,7 @@ describe("PlansScreen", () => {
     const user = userEvent.setup();
     const { container } = renderPlans();
     const proposals = await screen.findByRole("list", { name: "Proposed to you" }, WAIT);
-    await user.click(within(proposals).getByRole("button", { name: "Accept: Serve block" }));
+    await user.click(within(proposals).getByRole("button", { name: "Accept: Serve practice" }));
     expect(screen.getByRole("heading", { level: 1, name: "Accept this plan" })).toBeInTheDocument();
     const duration = screen.getByLabelText(/Total duration/);
     expect(duration).toHaveValue(60);
@@ -145,7 +145,7 @@ describe("PlansScreen", () => {
     );
     renderPlans();
     const proposals = await screen.findByRole("list", { name: "Proposed to you" }, WAIT);
-    await user.click(within(proposals).getByRole("button", { name: "Accept as planned: Serve block" }));
+    await user.click(within(proposals).getByRole("button", { name: "Accept as planned: Serve practice" }));
     expect(await within(proposals).findByText("This planned session has already been answered or withdrawn.", {}, WAIT)).toBeInTheDocument();
   });
 

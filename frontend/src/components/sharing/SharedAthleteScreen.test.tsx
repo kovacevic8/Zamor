@@ -110,6 +110,10 @@ describe("Shared with you", () => {
     const entries = await screen.findByRole("list", { name: "Soreness and pain, last 14 days" });
     expect(within(entries).queryByRole("button")).toBeNull();
     expect(screen.getAllByTestId("guidance-message")[0]).toHaveTextContent(GUIDANCE_MESSAGE_FIXTURE);
+    // The grantee reads whose pain the guidance is about first; the guidance text itself is unchanged.
+    const guidance = screen.getByTestId("soreness-guidance");
+    expect(within(guidance).getByTestId("guidance-lead-in")).toHaveTextContent("They logged pain that has been severe or lasted several days.");
+    expect(guidance.firstElementChild).toBe(within(guidance).getByTestId("guidance-lead-in"));
     expect(getSharedSoreness).toHaveBeenCalledTimes(1);
 
     await user.click(within(tabs).getByRole("button", { name: "Matches" }));

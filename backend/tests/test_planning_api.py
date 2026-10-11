@@ -100,7 +100,7 @@ def plan_body(**overrides: Any) -> dict[str, Any]:
 
 def group_body(athletes: list[Person], **overrides: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
-        "title": "Tuesday group",
+        "title": "Technique session",
         "planned_date": PLANNED_DATE.isoformat(),
         "plan": plan_body(),
         "athlete_ids": [str(athlete.athlete_id) for athlete in athletes],
@@ -273,7 +273,7 @@ def test_proposal_to_grantees_logs_access_and_stores_structure_only(world: World
         (log,) = logs_for(world, athlete, permissions.ENDPOINT_PROPOSE)
         assert log.viewer_user_id == coach.user_id and log.category == "training"
         item = only_proposal(athlete)
-        assert item["title"] == "Tuesday group" and item["status"] == "proposed"
+        assert item["title"] == "Technique session" and item["status"] == "proposed"
         assert item["is_own"] is False and item["proposed_by_display_name"] == "Coach"
         assert not any(s in str(item) for s in PLAN_SENTINELS)
         # An athlete never learns who else received the proposal.
@@ -294,7 +294,7 @@ def test_minor_proposal_needs_the_guardian_approved_grant_and_disappears_when_bl
     grant_id = world.grant(teen, coach, "coach", ["training"], status="pending_guardian")
     assert propose(coach, [teen]).json() == NOT_FOUND
     assert teen.client.get(PROPOSALS).json() == {"items": []}
-    res = parent.client.post(f"/api/v1/guardian/grants/{grant_id}/approve")
+    res = world.approve(parent, grant_id)
     assert res.status_code == 200, res.text
     assert propose(coach, [teen]).status_code == 201
     proposal = only_proposal(teen)
@@ -332,7 +332,7 @@ def test_accept_with_adjustments_logs_the_athletes_own_session(world: World) -> 
     assert session["session_date"] == "2026-10-14"
     assert session["duration_min"] == 45 and session["session_rpe"] == 7
     assert session["source"] == "reported"
-    assert session["original_text"] == "Planned session: Tuesday group"
+    assert session["original_text"] == "Planned session: Technique session"
     assert session["notes"] == "my own note"
     # The estimate is computed as for any logged session: 45 min x RPE 7 = 315 AU.
     explain = athlete.client.get(f"/api/v1/load/sessions/{session['id']}").json()
@@ -594,10 +594,18 @@ def test_digest_inclusion_rules_text_and_logging(world: World) -> None:
     coach = world.person("Coach")
     parent = world.person("Parent")
 
-    adult = world.person("Adult")  # load grant, a big change vs the previous week: included
+    adult = world.person("Adult")  # load + digest, a big change vs the previous week: included
     _session(adult, WEEK - timedelta(days=6), 20, 3)
     seed_owner_data(adult)
-    world.grant(adult, coach, "coach", ["load"])
+    set_digest(world, world.grant(adult, coach, "coach", ["load"]))
+
+    # Deliberate rule change (2026-10-11 Phase 5 review, product decision), not a weakened
+    # test: the grant's `digest` option now applies to adults as well as minors, so an adult
+    # whose load grant has `digest` off is excluded (it was included before).
+    adult_no_digest = world.person("AdultNoDigest")
+    _session(adult_no_digest, WEEK - timedelta(days=6), 20, 3)
+    seed_owner_data(adult_no_digest)
+    world.grant(adult_no_digest, coach, "coach", ["load"])
 
     training_only = world.person("TrainingOnly")  # no load: excluded, not logged
     seed_owner_data(training_only)
@@ -606,7 +614,7 @@ def test_digest_inclusion_rules_text_and_logging(world: World) -> None:
     steady = world.person("Steady")  # load grant, 3 days logged, no baseline: no observation
     for offset in range(3):
         _session(steady, WEEK + timedelta(days=offset), 40)
-    world.grant(steady, coach, "physio", ["load"])
+    set_digest(world, world.grant(steady, coach, "physio", ["load"]))
 
     teen_no_digest = world.person("TeenNoDigest", MINOR_DOB)
     seed_owner_data(teen_no_digest)
@@ -650,6 +658,7 @@ def test_digest_inclusion_rules_text_and_logging(world: World) -> None:
         (steady, 1),
         (teen_digest, 1),
         (training_only, 0),
+        (adult_no_digest, 0),
         (teen_no_digest, 0),
         (teen_pending, 0),
     ):
@@ -886,6 +895,6 @@ def test_planning_logs_carry_ids_only(world: World, caplog: pytest.LogCaptureFix
         coach.client.get(DIGEST, params={"start": WEEK.isoformat()})
     text = caplog.text
     assert "group plan created" in text and "plan accepted" in text
-    for secret in ("Tuesday group", "Athlete", "Coach", athlete.email, coach.email,
+    for secret in ("Technique session", "Athlete", "Coach", athlete.email, coach.email,
                    "SENTINEL-ORIGINAL", *PLAN_SENTINELS):  # fmt: skip
         assert secret not in text, secret

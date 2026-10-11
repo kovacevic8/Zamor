@@ -93,6 +93,8 @@ Two shapes, and only two:
 | `invalid_grant_period` | 422 | `ends_at` not after now, or more than 365 days after the grant's `starts_at` (create and PATCH) | "The end date must be in the future and at most 365 days after sharing starts." |
 | `grant_exists` | 409 | `POST /sharing/grants` while a live (not revoked, not expired) grant to the same person exists | "You already share with this person. Edit that sharing instead." |
 | `invalid_grant_state` | 409 | PATCH of a revoked or expired grant (incl. a guardian-role grant ended at 18); guardian approval of a grant that is not `pending_guardian` | "This sharing can't be changed in its current state." |
+| `invalid_grant_state` | 409 | Guardian approval whose body (`categories`, `digest`, `ends_at`) no longer matches the grant (the minor changed it after the guardian looked); the grant stays pending | "This sharing has changed since you opened it. Please review it again." |
+| `invalid_grant_state` | 409 | Guardian approval of a grant whose grantee is the caller (`is_you: true`); the grant stays pending until another active guardian approves | "You can't approve sharing with yourself. Another guardian needs to approve it." |
 | `guardian_not_applicable` | 422 | An athlete aged 18+ creates a guardian invite or a `guardian` grant | "Guardian links are for athletes under 18." |
 | `guardian_must_be_adult` | 422 | `POST /guardian/redeem` by an account under 18 (checked before the code is looked up) | "Only an adult (18 or older) with their own account can be a guardian." |
 | `guardian_link_exists` | 409 | Redeeming a code while a live link between the same two accounts exists | "You are already linked to this athlete." |
@@ -100,7 +102,7 @@ Two shapes, and only two:
 | `rate_limited` | 429 | More than 10 `POST /guardian/redeem` attempts per hour by the same user, or (when known) from the same client IP | "Too many attempts. Please try again later." |
 | `guardian_limit` | 409 | `POST /guardian/redeem` for a minor who already has 2 guardian links pending acceptance, cooling off or active | "This athlete already has 2 guardians linked or waiting, which is the most an account can have. The athlete can remove one before another is added." |
 | `invalid_plan_state` | 409 | Accepting or declining a planned session that is not `proposed` | "This planned session has already been answered or withdrawn." |
-| `invalid_plan` | 422 | `POST /planning/groups` or `POST /planning/plans` whose title fails `app.safety.language.find_violations`; nothing is stored or logged | "Please reword the title. Keep it to a short description of the session." |
+| `invalid_plan` | 422 | `POST /planning/plans` (own plan) whose title fails `app.safety.language.find_violations`; nothing is stored or logged. (A group proposal's title is a fixed list: anything else is a plain `422` validation error on `title`, which never echoes the value.) | "Please reword the title. Keep it to a short description of the session." |
 | `family_not_applicable` | 422 | `POST /sharing/grants` with role `family` by an athlete under 18 (minors use a verified guardian link and the `guardian` role) | "Under 18? Share with a parent or guardian once they are linked to your account." |
 
 `429` responses include a `Retry-After` header (seconds); for `regenerate_limit` it is the time
@@ -1837,8 +1839,10 @@ with the minor's display name.
 The caller's links that are not cancelled or ended: `link_id`, `minor_athlete_id`,
 `minor_display_name`, `status`, `active_from`, `grants[]`. `grants` is filled only while the
 link is `active`: the minor's live `coach` / `s_and_c` / `physio` grants (`id`, `role`,
-`categories`, `grantee_display_name`, `status`, `digest`, `ends_at`; no purpose text). The
-minor's `guardian` grants to other guardians are not shown.
+`categories`, `grantee_display_name`, `status`, `digest`, `ends_at`, `is_you`; no purpose text).
+`is_you` is true when the grantee is the caller (e.g. a parent who is also the minor's coach):
+the caller can never approve that grant (another active guardian must; the UI says "You can't
+approve sharing with yourself"). The minor's `guardian` grants to other guardians are not shown.
 
 ### `GET /guardian/minors/{minor_id}/proposals` -> `200 GuardianProposalListResponse`
 Transparency for minors (safeguarding follow-up; SafeSport MAAPP: electronic communication with
@@ -1847,7 +1851,8 @@ person). A guardian holding an ACTIVE link to the minor reads **every** planning
 to that minor (`minor_id` is the minor's athlete id, `minor_athlete_id` in `GET /guardian/minors`;
 any status, any proposer, including proposers who have since lost access), newest
 planned date first: `items[]` of `GuardianProposalOut` = `id`, `proposed_by_display_name` (null
-if that account was deleted), `title`, `planned_date`, `plan` (the stored structure as sent),
+if that account was deleted), `title` (one of the fixed proposal titles, or "Planned session" for
+a stored title outside the list), `planned_date`, `plan` (the stored structure as sent),
 `status`, `created_at` (when it was sent). The minor's own plans, the session created on
 acceptance and any adjustments are never included. **No grant from the minor is needed**: this
 is the proposing account's message copied to the guardian, not the minor's data. For the same
@@ -1857,8 +1862,26 @@ link pending acceptance, cooling off, cancelled or ended, or an athlete now 18: 
 minor's proposal list tells them "Your guardian can see proposals sent to you." (frontend copy).
 
 ### `POST /guardian/grants/{id}/approve` -> `200 GuardianGrantView`
-Requires an active link to the grant's owner and a coach / S&C / physio grant whose effective
-status is `pending_guardian` (else `409 invalid_grant_state`); anything else is `404`.
+Body `GuardianApproveRequest` (required, content-bound approval): what the guardian saw in
+`GET /guardian/minors`:
+
+```json
+{"categories": ["training", "load"], "digest": false, "ends_at": "2027-01-09T12:00:00Z"}
+```
+
+`categories` (1+ `DataCategory` values, order and duplicates ignored), `digest` (bool),
+`ends_at` (timezone-aware datetime); missing fields or a naive datetime: `422` validation.
+Requires an active link to the grant's owner and a coach / S&C / physio grant (else `404`). The
+grant row is locked while it is checked. `409 invalid_grant_state`, with the grant left exactly
+as it was (still pending, no approver), when:
+- its effective status is not `pending_guardian` ("This sharing can't be changed in its current
+  state.");
+- its grantee is the caller (`is_you: true`): a guardian never approves sharing with themselves;
+  the minor may still create the grant, and another active guardian approves it ("You can't
+  approve sharing with yourself. Another guardian needs to approve it.");
+- its stored categories (as a set), `digest` or `ends_at` differ from the body: the minor
+  changed it after the guardian looked ("This sharing has changed since you opened it. Please
+  review it again."). The client re-reads `GET /guardian/minors` and asks again.
 
 ### `POST /guardian/grants/{id}/revoke` -> `200 GuardianGrantView`
 Revokes (or blocks, while pending) a linked minor's coach / S&C / physio grant. Same `404` rules.
@@ -1919,13 +1942,21 @@ are cleared before storage, every activity's `name_raw` is replaced by the knowl
 activity name when `canonical_id` is a known entry, else `"Activity"`, a `canonical_id` that is
 not a knowledge-base entry is stored null, `count_unit` is kept only when it is an allowed unit
 (see "Shared reads"), else `"count"` (Phase 5 T5; kind, quantities, intensity, RPE, side,
-confidence and source are kept), and `session_date` is set to `planned_date`. This applies to group proposals and own plans alike, so planning is not a
-free-text channel between accounts (decision 5, AC5.6; safeguarding follow-up). The only words a
-coach writes are the **title**: 1-60 characters after trimming (`422` validation otherwise), and
-it must pass `app.safety.language.find_violations` (`422 invalid_plan`, nothing stored or
-logged). A proposal to a minor, title included, is also visible to the minor's active guardians
-(`GET /guardian/minors/{minor_id}/proposals`). An athlete never sees the other recipients of a group
-proposal.
+confidence and source are kept), and `session_date` is set to `planned_date`. This applies to
+group proposals and own plans alike, so planning is not a free-text channel between accounts
+(decision 5, AC5.6; safeguarding follow-up). A coach writes **no words** into a proposal: its
+**title** is one of a fixed list (`ProposalTitle`, an `enum` in OpenAPI), exactly:
+"Match preparation", "Technique session", "Serve practice", "Footwork and movement", "Fitness
+session", "Strength session", "Recovery session", "Mixed session", "Practice match",
+"Tournament week". Anything else is a `422` validation error on `title` (nothing stored or
+logged; the response never echoes the submitted value). A stored proposal whose title is not on
+the list (rows created before it) is shown to its athlete and the athlete's guardians as
+"Planned session", so old rows cannot carry text either. Only the athlete's **own** plan has a
+free title: 1-60 characters after trimming (`422` validation otherwise) that must pass
+`app.safety.language.find_violations` (`422 invalid_plan`). A proposal to a minor, title
+included, is also visible to the minor's active guardians
+(`GET /guardian/minors/{minor_id}/proposals`). An athlete never sees the other recipients of a
+group proposal.
 
 All endpoints need the cookie (`401 not_authenticated` first). Permission rules, all through
 `app.core.permissions` (every denial is `404 not_found`, never `403`; logs carry ids only):
@@ -1944,26 +1975,29 @@ All endpoints need the cookie (`401 not_authenticated` first). Permission rules,
 - **Comparison** for the proposing coach: only their own proposal, through `load` (logged,
   endpoint `planning.comparison`).
 - **Lapsed proposer**: an open proposal whose proposer no longer holds an effective `training`
-  grant (revoked, expired, or blocked by a minor's guardian) is hidden from the athlete's lists
-  and is a 404 to accept or decline. Answered proposals stay visible to the athlete.
+  grant with role `coach` or `s_and_c` (revoked, expired, blocked by a minor's guardian, or
+  since re-granted only as `physio` / `family`) is hidden from the athlete's lists and is a 404
+  to accept or decline. Answered proposals stay visible to the athlete.
 
 Statuses (`PlanStatus`): `proposed` (open), `accepted`, `declined`, `withdrawn` (by the coach
 while open). Only `proposed` can be answered (`409 invalid_plan_state`: "This planned session
 has already been answered or withdrawn."); answering is atomic (a conditional update), so two
 concurrent answers cannot both succeed.
 
-`PlannedSessionOut` (athlete view): `id`, `title`, `planned_date`, `plan` (`ParsedSession`),
+`PlannedSessionOut` (athlete view): `id`, `title` (own plan: as written; proposal: a fixed
+title or "Planned session"), `planned_date`, `plan` (`ParsedSession`),
 `status`, `is_own` (own plan vs proposal), `proposed_by_display_name` (null for own plans),
 `accepted_session_id` (null until accepted, or if that session was deleted), `decided_at`,
 `created_at`, `updated_at`.
 
 ### `POST /planning/groups` -> `201 GroupPlanOut` (coach)
-Body `GroupPlanCreate`: `title`, `planned_date`, `plan` (`ParsedSession`), `athlete_ids` (1-50,
+Body `GroupPlanCreate`: `title` (one of the fixed proposal titles above), `planned_date`, `plan`
+(`ParsedSession`), `athlete_ids` (1-50,
 unique; `422` otherwise). Creates one `group_plans` row and one `proposed` planned session per
 athlete. `GroupPlanOut`: `id`, `title`, `planned_date`, `plan` (stored form), `withdrawn_at`,
 `recipients[]` (`planned_session_id`, `athlete_id`, `display_name`, `status`, `decided_at`;
-sorted by display name), `created_at`, `updated_at`. Errors: `422 invalid_plan` (title; checked
-first), `404` as above, `422` validation.
+sorted by display name), `created_at`, `updated_at`. Errors: `422` validation (a title outside
+the list, checked before any permission), `404` as above.
 
 ### `GET /planning/groups` -> `200 GroupPlanListResponse` (coach)
 The caller's groups, newest planned date first, with recipients as described above.
@@ -1990,7 +2024,9 @@ date. (Not called an "inbox": it is not a message channel.)
 ### `POST /planning/proposals/{id}/accept` -> `201 PlanAcceptResponse` (athlete)
 Body `PlanAcceptRequest` (all optional): `session_date` (default: the planned date),
 `adjustments` (a full `ParsedSession`: the athlete's edited version; default: the stored plan),
-`original_text` (1-4000 characters; default `"Planned session: <title>"`). Works for proposals and
+`original_text` (1-4000 characters; default `"Planned session: <title>"` with the title as the
+athlete sees it, or just `"Planned session"` when a proposal's title is redacted). Works for
+proposals and
 own plans. Creates a normal session owned by the caller through the same service as `POST
 /sessions` (source `reported`, load estimate computed and stored as usual; the adjustments'
 `notes` stay on the athlete's own session and, like all session notes, never leave through a
@@ -2018,9 +2054,10 @@ no athlete free text (the actual side carries numbers only); for the coach, ever
 The coach exception digest (decision 8; docs/LOAD_MODEL.md section 10.3) for the week
 `start..start+6` (`start` validated as for `GET /load/weekly`; `422` when missing). Included:
 every athlete with an effective grant to the caller naming `load` whose role is `coach`,
-`s_and_c` or `physio` (a `guardian` or `family` grant never includes the athlete); an athlete under 18
-only when that grant also has `digest: true` (which, like every minor's grant, a verified
-guardian approved). Each included athlete's week is read through `authorize` (`access_log` row,
+`s_and_c` or `physio` **and** that has `digest: true` (a `guardian` or `family` grant never
+includes the athlete). The `digest` option applies to every owner, adult or minor (2026-10-11
+review decision; before it, adults were included without it); for a minor the grant is, like
+every minor's grant, approved by a verified guardian. Each included athlete's week is read through `authorize` (`access_log` row,
 category `load`, endpoint `coach.digest`) and computed exactly as `GET /shared/.../load/weekly`;
 `digest_entries` keeps only athletes with at least one observation. Response: `start`, `end`,
 `threshold_pct` (30, a presentation threshold for "worth reviewing", never a risk threshold),
@@ -2055,7 +2092,9 @@ to the athlete who owns it, except through the Phase 5 shared reads above: a min
 reaches another adult only through a grant the minor made that a verified, actively linked
 guardian approved (coach / S&C / physio), or a `guardian` grant to an actively linked guardian.
 A guardian link alone exposes nothing. There is no messaging or other free-text channel between
-accounts (AC5.6, route inventory test).
+accounts (AC5.6, route inventory test): planning proposals carry structure only and a title from
+a fixed list (see "Planning (Phase 5)"), so the only adult-chosen words an athlete ever sees are
+display names, set at signup.
 
 ## Logging
 

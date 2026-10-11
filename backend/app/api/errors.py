@@ -261,6 +261,25 @@ def invalid_grant_state() -> ApiError:
     )
 
 
+def grant_changed() -> ApiError:
+    """`invalid_grant_state` when a guardian approves a grant that the minor changed after the
+    guardian looked at it (categories, digest or end date differ)."""
+    return ApiError(
+        409,
+        INVALID_GRANT_STATE,
+        "This sharing has changed since you opened it. Please review it again.",
+    )
+
+
+def self_approval() -> ApiError:
+    """`invalid_grant_state` when a guardian tries to approve a grant made to themselves."""
+    return ApiError(
+        409,
+        INVALID_GRANT_STATE,
+        "You can't approve sharing with yourself. Another guardian needs to approve it.",
+    )
+
+
 def guardian_not_applicable() -> ApiError:
     return ApiError(
         422,
@@ -328,7 +347,7 @@ def invalid_plan_state() -> ApiError:
 
 
 def invalid_plan() -> ApiError:
-    """A plan title the language checker rejects (docs/SAFETY_AND_LANGUAGE.md)."""
+    """An own plan's title the language checker rejects (docs/SAFETY_AND_LANGUAGE.md)."""
     return ApiError(
         422,
         INVALID_PLAN,

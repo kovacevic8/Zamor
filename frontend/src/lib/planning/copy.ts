@@ -5,7 +5,7 @@
  * A proposal is a planned session, never a message; a comparison describes a difference, never a
  * judgement ("missed", "failed", "exceeded" are not used); the overview describes, never warns.
  */
-import type { GroupRecipientOut, PlanStatus, PlannedSessionOut } from "@/lib/api/types";
+import type { GroupRecipientOut, PlanStatus, PlannedSessionOut, ProposalTitle } from "@/lib/api/types";
 import { PLAN_STATUS_LABELS } from "@/lib/labels";
 import { resolveLocale } from "@/lib/locale";
 
@@ -73,8 +73,32 @@ export const PLAN_FORM_HEADING = "Plan a session";
 export const GROUP_FORM_HEADING = "Propose a group session";
 export const PLAN_TITLE_LABEL = "Title";
 export const PLAN_TITLE_HINT = "Up to 60 characters, for example “Serve block”.";
-export const GROUP_TITLE_HINT =
-  "Up to 60 characters, for example “Tuesday serve block”. It is the only text sent with the plan.";
+export const PROPOSAL_TITLE_LABEL = "Title";
+export const GROUP_TITLE_HINT = "Pick the one that fits best. Proposals use these titles only, so no other text is sent with the plan.";
+export const PROPOSAL_TITLE_ERROR = "Choose a title.";
+
+/**
+ * The fixed proposal titles (`GroupPlanCreate.title`, OpenAPI enum `ProposalTitle`), in the
+ * API's order. `satisfies` makes a backend change (a title added or removed) a type error.
+ */
+const PROPOSAL_TITLE_KEYS = {
+  "Match preparation": true,
+  "Technique session": true,
+  "Serve practice": true,
+  "Footwork and movement": true,
+  "Fitness session": true,
+  "Strength session": true,
+  "Recovery session": true,
+  "Mixed session": true,
+  "Practice match": true,
+  "Tournament week": true,
+} as const satisfies Record<ProposalTitle, true>;
+
+export const PROPOSAL_TITLES: readonly ProposalTitle[] = Object.keys(PROPOSAL_TITLE_KEYS) as ProposalTitle[];
+
+export function isProposalTitle(value: string): value is ProposalTitle {
+  return Object.hasOwn(PROPOSAL_TITLE_KEYS, value);
+}
 export const PLAN_DATE_LABEL = "Planned date";
 export const PLAN_DESCRIBE_LABEL = "Describe the session";
 export const PLAN_DESCRIBE_HINT =
@@ -216,12 +240,12 @@ export function recipientStatusText(recipient: Pick<GroupRecipientOut, "status">
 
 export const DIGEST_TITLE = "Weekly overview";
 export const DIGEST_INTRO =
-  "Changes in estimated load for athletes who share Load with you, each compared with their own history. Athletes under 18 appear only if they turned the overview on and their guardian approved it.";
+  "Changes in estimated load for athletes who chose to be included in this overview and share Load with you, each compared with their own history. For athletes under 18, their guardian approved it too.";
 export const DIGEST_NOT_WARNINGS = "These are descriptions to review, not warnings.";
 export const DIGEST_ORDER_NOTE = "Listed in a fixed order, not ranked.";
 export const DIGEST_EMPTY_TITLE = "Nothing to list for this week.";
 export const DIGEST_EMPTY_DESCRIPTION =
-  "No athlete who shares Load with you had a change beyond the cut-off this week, or no one shares Load with you.";
+  "No included athlete had a change beyond the cut-off this week, or no athlete has chosen to be included.";
 export const DIGEST_FETCH_ERROR = "Couldn't fetch the weekly overview. Please try again.";
 export const DIGEST_LINK_LABEL = "Weekly overview";
 export const BACK_TO_COACH = "Back to Coach";

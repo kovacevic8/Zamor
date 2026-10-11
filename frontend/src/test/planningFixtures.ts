@@ -3,10 +3,10 @@
  * (Phase 5)", "Coach digest", guardian proposals), served by `fixtureEndpoints.ts`. "Today" is
  * 2026-10-10 as in the other fixtures.
  *
- * Athlete side: Coach Kim proposed "Serve block" for 2026-10-12 (open); the athlete planned
- * "Easy hit" for 2026-10-14 (own, open); Coach Kim's "Footwork session" of 2026-10-08 was
+ * Athlete side: Coach Kim proposed "Serve practice" for 2026-10-12 (open); the athlete planned
+ * "Easy hit" for 2026-10-14 (own, open); Coach Kim's "Footwork and movement" of 2026-10-08 was
  * accepted into session `PLANNING_IDS.acceptedSession`, whose comparison is `COMPARISON_FIXTURE`.
- * Coach side: one group ("Tuesday serve block") to Mia (accepted) and an athlete who no longer
+ * Coach side: one group ("Technique session") to Mia (accepted) and an athlete who no longer
  * shares training (null name and status). The weekly overview lists Mia with two observations.
  * Guardian side: Coach Kim proposed one session to Nora.
  */
@@ -73,7 +73,7 @@ export function seededProposals(): PlannedSessionOut[] {
   return [
     {
       id: PLANNING_IDS.kimProposal,
-      title: "Serve block",
+      title: "Serve practice",
       planned_date: "2026-10-12",
       plan: planFixture("2026-10-12"),
       status: "proposed",
@@ -91,7 +91,7 @@ export function seededOwnPlans(): PlannedSessionOut[] {
   return [
     {
       id: PLANNING_IDS.acceptedPlan,
-      title: "Footwork session",
+      title: "Footwork and movement",
       planned_date: "2026-10-08",
       plan: planFixture("2026-10-08", { duration_min: 45 }),
       status: "accepted",
@@ -155,7 +155,7 @@ export function seededGroups(): GroupPlanOut[] {
   return [
     {
       id: PLANNING_IDS.group,
-      title: "Tuesday serve block",
+      title: "Technique session",
       planned_date: "2026-10-06",
       plan: planFixture("2026-10-06"),
       withdrawn_at: null,
@@ -204,7 +204,7 @@ export function seededGuardianProposals(): GuardianProposalOut[] {
     {
       id: PLANNING_IDS.noraProposal,
       proposed_by_display_name: "Coach Kim",
-      title: "Junior squad hit",
+      title: "Match preparation",
       planned_date: "2026-10-13",
       plan: planFixture("2026-10-13"),
       status: "proposed",

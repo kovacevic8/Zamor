@@ -93,7 +93,7 @@ describe("SharingScreen (adult)", () => {
     expect(boxes.filter((box) => box.hasAttribute("data-category"))).toHaveLength(5);
     expect(boxes).toHaveLength(6);
     for (const box of boxes) expect(box).not.toBeChecked();
-    expect(within(form).getByRole("checkbox", { name: "Include in my coach's weekly overview" })).not.toBeChecked();
+    expect(within(form).getByRole("checkbox", { name: "Include me in their weekly overview" })).not.toBeChecked();
     const health = within(form).getByRole("group", { name: HEALTH_GROUP_HEADING });
     expect(within(health).getAllByRole("checkbox").map((box) => box.getAttribute("data-category"))).toEqual(["wellness", "soreness"]);
     expect(within(health).getByRole("checkbox", { name: /Wellness/ })).toHaveAccessibleDescription("Your daily check-in numbers. Never your notes.");
@@ -257,7 +257,14 @@ describe("SharingScreen (under 18)", () => {
 
     const section = screen.getByTestId("guardian-link-section");
     await user.click(await within(section).findByRole("button", { name: "Cancel link with Alex" }));
-    await user.click(within(within(section).getByRole("group", { name: /Cancel the link with Alex\?/ })).getByRole("button", { name: "Cancel link" }));
+    const question = within(section).getByRole("group", { name: /Cancel the link with Alex\?/ });
+    // The minor is told, before confirming, that guardian-approved sharing pauses.
+    expect(question).toHaveTextContent(
+      "Cancel the link with Alex? Anything you share with them stops too. Sharing they approved with a coach, S&C coach or physio pauses until a guardian approves it again.",
+    );
+    expect(question.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+    await user.click(within(question).getByRole("button", { name: "Cancel link" }));
     expect(await within(section).findByText("Cancelled by you")).toBeInTheDocument();
 
     await waitFor(() => expect(within(screen.getByRole("list", { name: "People you share with" })).getByText("Coach Kim").closest("li")!).toHaveAttribute("data-status", "pending_guardian"));

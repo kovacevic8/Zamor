@@ -66,6 +66,7 @@ import type {
   GrantListResponse,
   GrantOut,
   GrantPatch,
+  GuardianApproveRequest,
   GuardianGrantView,
   GuardianInviteCreated,
   GuardianLinkListResponse,
@@ -116,6 +117,7 @@ import type {
   WellnessUpsertRequest,
 } from "@/lib/phase3/types";
 import { addDays } from "@/lib/load/week";
+import { PROPOSAL_TITLES } from "@/lib/planning/copy";
 import {
   EMPTY_WEEKLY_LOAD_FIXTURE,
   FIXTURE_EMPTY_WEEK_START,
@@ -976,12 +978,62 @@ function updateGuardianGrant(id: string, change: (grant: GuardianGrantView) => G
   return Promise.reject(sharedNotFound());
 }
 
-/** `POST /guardian/grants/{id}/approve`: only a pending grant. */
-export const approveGuardianGrant = vi.fn((id: string): Promise<GuardianGrantView> =>
-  updateGuardianGrant(id, (grant) =>
-    grant.status === "pending_guardian" ? { ...grant, status: "active" } : conflict("invalid_grant_state", "This sharing can't be changed in its current state."),
-  ),
+/** Categories compared as sets (the API ignores order and duplicates). */
+function sameCategories(a: readonly string[], b: readonly string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((category) => right.has(category));
+}
+
+/**
+ * `POST /guardian/grants/{id}/approve` (content-bound): only a pending grant, never one to the
+ * caller (`is_you`), and only when the body still matches its categories, digest and end date.
+ * Every 409 leaves the grant as it was.
+ */
+export const approveGuardianGrant = vi.fn((id: string, body: GuardianApproveRequest): Promise<GuardianGrantView> =>
+  updateGuardianGrant(id, (grant) => {
+    if (grant.status !== "pending_guardian") return conflict("invalid_grant_state", "This sharing can't be changed in its current state.");
+    if (grant.is_you) return conflict("invalid_grant_state", "You can't approve sharing with yourself. Another guardian needs to approve it.");
+    const matches =
+      sameCategories(grant.categories, body.categories) && grant.digest === body.digest && Date.parse(grant.ends_at) === Date.parse(body.ends_at);
+    if (!matches) return conflict("invalid_grant_state", "This sharing has changed since you opened it. Please review it again.");
+    return { ...grant, status: "active" };
+  }),
 );
+
+/** Test helper: the minor edits a linked grant after the guardian fetched the list (stays pending). */
+export function changeFixtureGuardianGrant(id: string, change: Partial<Pick<GuardianGrantView, "categories" | "digest" | "ends_at">>): void {
+  guardianMinors = guardianMinors.map((minor) => ({
+    ...minor,
+    grants: minor.grants.map((grant) => (grant.id === id ? { ...grant, ...change, status: "pending_guardian" } : grant)),
+  }));
+}
+
+/** Test helper: Nora also asks to share with the caller as her coach (`is_you`); returns its id. */
+export function addFixtureIsYouGrant(): string {
+  const id = "5c1f0000-0000-4000-8000-000000000023";
+  guardianMinors = guardianMinors.map((minor) =>
+    minor.link_id === SHARING_IDS.noraLink
+      ? {
+          ...minor,
+          grants: [
+            ...minor.grants,
+            {
+              id,
+              role: "coach",
+              categories: ["training"],
+              grantee_display_name: "Alex",
+              status: "pending_guardian",
+              digest: false,
+              ends_at: "2027-01-09T23:59:00Z",
+              is_you: true,
+            },
+          ],
+        }
+      : minor,
+  );
+  return id;
+}
 
 /** `POST /guardian/grants/{id}/revoke`: revokes or declines; the grant leaves the guardian's list. */
 export const revokeGuardianGrant = vi.fn((id: string): Promise<GuardianGrantView> => updateGuardianGrant(id, (grant) => ({ ...grant, status: "revoked" })));
@@ -1175,7 +1227,8 @@ export const listGroupPlans = vi.fn((): Promise<GroupPlanListResponse> => settle
 
 /** `POST /planning/groups`: every athlete must share training with the caller as coach or S&C (else the one 404). */
 export const createGroupPlan = vi.fn((body: GroupPlanCreate): Promise<GroupPlanOut> => {
-  if (/risk/i.test(body.title)) return Promise.reject(invalid("invalid_plan", "That title can't be used."));
+  // A title outside the fixed list is a plain validation error that never echoes the value.
+  if (!(PROPOSAL_TITLES as readonly string[]).includes(body.title)) return Promise.reject(invalid("validation_error", "Please check the highlighted fields."));
   const recipients = body.athlete_ids.map((athleteId) => sharedAthletes.find((athlete) => athlete.athlete_id === athleteId));
   if (recipients.some((athlete) => !athlete || !["coach", "s_and_c"].includes(athlete.role) || !athlete.categories.includes("training"))) {
     return Promise.reject(planningNotFound());
@@ -1183,7 +1236,7 @@ export const createGroupPlan = vi.fn((body: GroupPlanCreate): Promise<GroupPlanO
   nextId += 1;
   const group: GroupPlanOut = {
     id: `6a000000-0000-4000-8000-${String(nextId).padStart(12, "0")}`,
-    title: body.title.trim(),
+    title: body.title,
     planned_date: body.planned_date,
     plan: { ...body.plan, notes: null, clarification: null, session_date: body.planned_date },
     withdrawn_at: null,
@@ -1214,10 +1267,19 @@ export const withdrawGroupPlan = vi.fn((id: string): Promise<GroupPlanOut> => {
   return settle(updated);
 });
 
+/**
+ * Athletes whose grant to the caller has the overview option on (`digest: true`). The digest
+ * includes an athlete only with Load AND this option, adult or minor: Mia (Load, opted in) is
+ * listed; Leo (Load only, option off) is not.
+ */
+const DIGEST_OPT_INS: ReadonlySet<string> = new Set([SHARING_IDS.mia]);
+
 export const getCoachDigest = vi.fn((start: string): Promise<CoachDigestResponse> => {
   const end = addDays(start, 6);
   if (start === FIXTURE_EMPTY_WEEK_START) return settle({ start, end, threshold_pct: 30, items: [] });
-  return settle(digestFixture(start, end));
+  const included = new Set(sharedAthletes.filter((a) => a.categories.includes("load") && DIGEST_OPT_INS.has(a.athlete_id)).map((a) => a.athlete_id));
+  const digest = digestFixture(start, end);
+  return settle({ ...digest, items: digest.items.filter((item) => included.has(item.athlete_id)) });
 });
 
 /** Only Nora (active link) has proposals to show; anyone else is the one 404. */

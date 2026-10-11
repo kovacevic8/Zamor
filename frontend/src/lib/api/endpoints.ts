@@ -40,6 +40,7 @@ import type {
   GrantListResponse,
   GrantOut,
   GrantPatch,
+  GuardianApproveRequest,
   GuardianGrantView,
   GuardianInviteCreated,
   GuardianLinkListResponse,
@@ -378,8 +379,12 @@ export function listGuardianMinors(): Promise<GuardianMinorsResponse> {
   return apiFetch<GuardianMinorsResponse>("/guardian/minors");
 }
 
-export function approveGuardianGrant(id: string): Promise<GuardianGrantView> {
-  return apiFetch<GuardianGrantView>(`/guardian/grants/${encodeURIComponent(id)}/approve`, { method: "POST" });
+/**
+ * Content-bound approval: the body repeats the grant view the guardian saw. `409
+ * invalid_grant_state` when it changed since (or is not pending, or `is_you`); nothing changes.
+ */
+export function approveGuardianGrant(id: string, body: GuardianApproveRequest): Promise<GuardianGrantView> {
+  return apiFetch<GuardianGrantView>(`/guardian/grants/${encodeURIComponent(id)}/approve`, { method: "POST", body });
 }
 
 /** Revokes (or, while pending, declines) a linked minor's coach / S&C / physio grant. */

@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { todayIso } from "@/components/auth/validation";
 import { SHARING_LINK_CLASS } from "@/components/sharing/SharingScreen";
 import { Button, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
+import { ApiError } from "@/lib/api/client";
 import { createGroupPlan } from "@/lib/api/endpoints";
 import type { SharedAthleteOut } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
@@ -22,7 +23,10 @@ import {
   NO_ELIGIBLE_ATHLETES,
   NO_GROUPS,
   PROPOSAL_SENT_NOTICE,
+  PROPOSAL_TITLES,
+  PROPOSAL_TITLE_ERROR,
   PROPOSE_NOT_FOUND,
+  isProposalTitle,
   proposeLabel,
 } from "@/lib/planning/copy";
 import { useGroupPlans } from "@/lib/planning/hooks";
@@ -102,7 +106,8 @@ function AthletePicker({
  * Coach (`/coach`, Phase 5): propose a planned group session to athletes who share Training
  * with the caller as coach or S&C coach (others are not offered), follow each athlete's answer,
  * withdraw, compare planned vs logged where the athlete shares Load, and open the weekly
- * overview. Proposals are planned sessions, never messages: the title is the only text sent.
+ * overview. Proposals are planned sessions, never messages: the title is picked from a fixed list,
+ * so a coach sends no words of their own.
  */
 export function CoachScreen() {
   const hydrated = useHydrated();
@@ -155,6 +160,7 @@ export function CoachScreen() {
             idPrefix="group-plan"
             heading={GROUP_FORM_HEADING}
             titleHint={GROUP_TITLE_HINT}
+            titleOptions={PROPOSAL_TITLES}
             today={today}
             submitLabel={proposeLabel(chosen.length)}
             extra={
@@ -170,7 +176,9 @@ export function CoachScreen() {
             describeError={(error) => (error.status === 404 ? PROPOSE_NOT_FOUND : null)}
             onCancel={() => setCreating(false)}
             onSubmit={async (input) => {
-              await createGroupPlan({ ...input, athlete_ids: chosen });
+              // The builder only offers the fixed titles; anything else never reaches the API.
+              if (!isProposalTitle(input.title)) throw new ApiError({ status: 0, code: "unknown", message: PROPOSAL_TITLE_ERROR });
+              await createGroupPlan({ ...input, title: input.title, athlete_ids: chosen });
               setCreating(false);
               setSelected([]);
               setNotice(PROPOSAL_SENT_NOTICE);

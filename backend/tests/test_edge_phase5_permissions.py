@@ -40,6 +40,7 @@ from app.db.models import (
 from tests.conftest import make_activity, make_create_payload, make_session
 from tests.test_permissions import (
     ADULT_DOB,
+    APPROVE_PLACEHOLDER,
     ENDPOINTS,
     MINOR_DOB,
     NOT_FOUND,
@@ -124,7 +125,7 @@ def every_coach_path(coach: Person, owner: Person, plan_id: str) -> dict[str, An
     out: dict[str, Any] = {cat.value: shared_get(coach, owner.athlete_id, cat) for cat in ENDPOINTS}
     out["comparison"] = coach.client.get(f"{PROPOSALS}/{plan_id}/comparison")
     out["digest"] = coach.client.get(DIGEST, params={"start": WEEK.isoformat()})
-    out["propose"] = propose(coach, [owner], title="Boundary group")
+    out["propose"] = propose(coach, [owner], title="Fitness session")
     out["groups"] = coach.client.get(GROUPS)
     out["shared_athletes"] = coach.client.get(SHARED)
     return out
@@ -177,7 +178,8 @@ def test_grant_end_boundary_applies_to_every_non_owner_path(
     owner = world.person("Owner")
     seed_owner_data(owner)
     coach = world.person("Coach")
-    world.grant(owner, coach, "coach", ALL, ends_at=END)
+    grant_id = world.grant(owner, coach, "coach", ALL, ends_at=END)
+    tamper_grant(world, grant_id, digest=True)  # the digest path needs the option, at any age
     plan_id = accepted_proposal(world, owner, coach)
     before = log_count(world)
 
@@ -360,7 +362,7 @@ class Scene:
         self.c = world.person("Coach")
         self.grant_ac = world.grant(self.a, self.c, "coach", ALL)
         self.p_accepted = accepted_proposal(world, self.a, self.c)
-        res = propose(self.c, [self.a], title="Second group")
+        res = propose(self.c, [self.a], title="Mixed session")
         assert res.status_code == 201
         self.group_c = res.json()["id"]
         self.p_open = only_proposal(self.a)["id"]
@@ -386,7 +388,7 @@ class Scene:
         )
         self.b = world.person("Bo")
         self.grant_bx = world.grant(self.b, self.x, "coach", ["training"])
-        res = propose(self.x, [self.b], title="X group")
+        res = propose(self.x, [self.b], title="Serve practice")
         assert res.status_code == 201
         self.group_x = res.json()["id"]
 
@@ -411,9 +413,19 @@ class Scene:
             ("POST", f"{LINKS}/{self.link_xm2}/cancel", None, {"m2"}),
             ("GET", f"{GUARDIAN}/minors/{m.athlete_id}/proposals", None, {"g"}),
             ("GET", f"{GUARDIAN}/minors/{a.athlete_id}/proposals", None, set()),
-            ("POST", f"{GUARDIAN}/grants/{self.grant_mc}/approve", None, {"g"}),
+            (
+                "POST",
+                f"{GUARDIAN}/grants/{self.grant_mc}/approve",
+                self.world.seen(self.grant_mc),
+                {"g"},
+            ),
             ("POST", f"{GUARDIAN}/grants/{self.grant_mc}/revoke", None, {"g"}),
-            ("POST", f"{GUARDIAN}/grants/{self.grant_m2}/approve", None, {"x"}),
+            (
+                "POST",
+                f"{GUARDIAN}/grants/{self.grant_m2}/approve",
+                self.world.seen(self.grant_m2),
+                {"x"},
+            ),
             ("POST", f"{GUARDIAN}/grants/{self.grant_ac}/revoke", None, set()),
             ("POST", f"{GUARDIAN}/grants/{self.grant_bx}/revoke", None, set()),
             ("POST", f"{GUARDIAN}/links/{self.link_gm}/cancel", None, {"g"}),
@@ -426,7 +438,7 @@ class Scene:
             # Ids of the wrong kind are unknown ids for everyone, owners included.
             ("GET", f"{SHARED}/{a.user_id}/sessions", None, set()),
             ("GET", f"{GUARDIAN}/minors/{m.user_id}/proposals", None, set()),
-            ("POST", f"{GUARDIAN}/grants/{self.link_gm}/approve", None, set()),
+            ("POST", f"{GUARDIAN}/grants/{self.link_gm}/approve", APPROVE_PLACEHOLDER, set()),
             ("POST", f"{LINKS}/{self.grant_mc}/accept", None, set()),
             ("POST", f"{GROUPS}/{self.p_open}/withdraw", None, set()),
             ("GET", f"{PROPOSALS}/{self.group_c}/comparison", None, set()),
@@ -458,7 +470,7 @@ ROUTE_TEMPLATES = [
     ("POST", f"{LINKS}/{{id}}/accept", None),
     ("POST", f"{LINKS}/{{id}}/cancel", None),
     ("GET", f"{GUARDIAN}/minors/{{id}}/proposals", None),
-    ("POST", f"{GUARDIAN}/grants/{{id}}/approve", None),
+    ("POST", f"{GUARDIAN}/grants/{{id}}/approve", APPROVE_PLACEHOLDER),
     ("POST", f"{GUARDIAN}/grants/{{id}}/revoke", None),
     ("POST", f"{GUARDIAN}/links/{{id}}/cancel", None),
     ("POST", f"{GROUPS}/{{id}}/withdraw", None),
@@ -558,7 +570,8 @@ def test_a_single_category_grant_opens_exactly_its_own_paths(world: World, grant
     coach = world.person("Coach")
     grant_id = world.grant(owner, coach, "coach", ["training", "load"])
     plan_id = accepted_proposal(world, owner, coach)
-    tamper_grant(world, grant_id, categories=[granted])
+    # The digest path also needs the grant's `digest` option (at any age).
+    tamper_grant(world, grant_id, categories=[granted], digest=True)
     with world.factory() as db:
         db.execute(delete(TABLES["access_log"]))
         db.commit()
@@ -825,6 +838,7 @@ def test_access_log_records_every_allowed_read_in_order_and_no_denial(
     stranger = world.person("Stranger")
     other = world.person("OtherAthlete")
     grant_id = world.grant(owner, coach, "coach", ALL)
+    tamper_grant(world, grant_id, digest=True)  # the digest path needs the option, at any age
     plan_id = accepted_proposal(world, owner, coach)  # 1 row: planning.propose at NOW
     expected: list[tuple[str, str, datetime]] = [("training", "planning.propose", NOW)]
 

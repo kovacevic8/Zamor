@@ -999,7 +999,10 @@ export interface paths {
         put?: never;
         /**
          * Approve Grant
-         * @description Approve a linked minor's pending grant to a coach, S&C coach or physio.
+         * @description Approve a linked minor's pending grant to a coach, S&C coach or physio, as seen: the body
+         *     repeats the grant view's `categories`, `digest` and `ends_at`. 409 `invalid_grant_state`
+         *     (nothing changes) when the grant is not pending, was changed since (any of the three
+         *     differs), or names the caller as grantee (`is_you`: another guardian must approve).
          */
         post: operations["approve_grant_api_v1_guardian_grants__grant_id__approve_post"];
         delete?: never;
@@ -1189,8 +1192,8 @@ export interface paths {
          * @description Propose a planned session to athletes who grant the caller `training` (for minors:
          *     guardian-approved). One proposal per athlete; any athlete without such a grant makes the
          *     whole request a 404 and nothing is created. Structure only: activity names become the
-         *     knowledge-base names; the title (at most 60 characters) must pass the language checker
-         *     (422 `invalid_plan`). A minor's active guardians can read every proposal sent to them.
+         *     knowledge-base names; the title is one of the fixed proposal titles (422 otherwise, the value
+         *     is never echoed). A minor's active guardians can read every proposal sent to them.
          */
         post: operations["create_group_api_v1_planning_groups_post"];
         delete?: never;
@@ -2184,8 +2187,12 @@ export interface components {
          *     `training` (for a minor: guardian-approved), else the whole request is a 404.
          */
         GroupPlanCreate: {
-            /** Title */
-            title: string;
+            /**
+             * Title
+             * @description One of the fixed proposal titles; anything else is a 422.
+             * @enum {string}
+             */
+            title: "Match preparation" | "Technique session" | "Serve practice" | "Footwork and movement" | "Fitness session" | "Strength session" | "Recovery session" | "Mixed session" | "Practice match" | "Tournament week";
             /**
              * Planned Date
              * Format: date
@@ -2257,6 +2264,26 @@ export interface components {
             decided_at: string | null;
         };
         /**
+         * GuardianApproveRequest
+         * @description `POST /guardian/grants/{id}/approve`: what the guardian saw when they decided. The grant
+         *     is approved only when its categories (as a set), `digest` and `ends_at` still match;
+         *     otherwise 409 `invalid_grant_state` and it stays pending (the minor changed it since).
+         */
+        GuardianApproveRequest: {
+            /**
+             * Categories
+             * @description The categories shown in the grant view (order does not matter).
+             */
+            categories: components["schemas"]["DataCategory"][];
+            /** Digest */
+            digest: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+        };
+        /**
          * GuardianGrantView
          * @description A minor's grant to a coach, S&C or physio as a verified guardian sees it: role,
          *     categories and the grantee's display name (no purpose text).
@@ -2280,6 +2307,11 @@ export interface components {
              * Format: date-time
              */
             ends_at: string;
+            /**
+             * Is You
+             * @description True when the grantee is the caller (e.g. a parent who is also the coach). The caller can never approve such a grant (409); another active guardian must.
+             */
+            is_you: boolean;
         };
         /**
          * GuardianInviteCreated
@@ -2386,7 +2418,10 @@ export interface components {
              * @description The proposing account's display name; null if that account was deleted.
              */
             proposed_by_display_name: string | null;
-            /** Title */
+            /**
+             * Title
+             * @description One of the fixed proposal titles, or "Planned session".
+             */
             title: string;
             /**
              * Planned Date
@@ -2858,7 +2893,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Title */
+            /**
+             * Title
+             * @description The athlete's own title for an own plan; for a proposal one of the fixed proposal titles, or "Planned session".
+             */
             title: string;
             /**
              * Planned Date
@@ -7094,7 +7132,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardianApproveRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7132,13 +7174,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

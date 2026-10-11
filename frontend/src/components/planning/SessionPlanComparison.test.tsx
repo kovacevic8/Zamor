@@ -52,7 +52,7 @@ describe("SessionDetailScreen: planned vs logged", () => {
     expect(listPlans).toHaveBeenCalledWith("2026-08-24", "2026-11-22");
     expect(getPlanComparison).toHaveBeenCalledWith(PLANNING_IDS.acceptedPlan);
     expect(within(card).getByRole("heading", { name: "Planned vs logged" })).toBeInTheDocument();
-    expect(card).toHaveTextContent("Footwork session");
+    expect(card).toHaveTextContent("Footwork and movement");
     const view = await within(card).findByTestId("planned-vs-actual", {}, WAIT);
     const stats = within(view).getAllByTestId("load-stat");
     expect(stats[0]).toHaveTextContent("Estimated planned session load");

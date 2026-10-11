@@ -226,7 +226,7 @@ def test_group_proposal_storage_restricts_units_and_unknown_ids(world: World) ->
         ]
     )
     body = {
-        "title": "Tuesday group",
+        "title": "Technique session",
         "planned_date": "2026-10-13",
         "plan": plan,
         "athlete_ids": [str(athlete.athlete_id)],
@@ -249,7 +249,7 @@ def test_coach_comparison_of_a_legacy_plan_carries_no_quoted_id(world: World) ->
     coach = world.person("Coach")
     world.grant(athlete, coach, "coach", ALL)
     body = {
-        "title": "Tuesday group",
+        "title": "Technique session",
         "planned_date": "2026-10-06",
         "plan": make_session([make_activity(duration_min=20)], duration_min=20, session_rpe=5),
         "athlete_ids": [str(athlete.athlete_id)],
@@ -311,7 +311,7 @@ def test_cancelled_link_clears_approvals_and_a_relinked_guardian_must_approve_ag
     statuses = {g["id"]: g["status"] for g in teen.client.get(GRANTS).json()["items"]}
     assert statuses[str(grant_id)] == "pending_guardian"
 
-    res = guardian.client.post(f"{GUARDIAN_GRANTS}/{grant_id}/approve")
+    res = world.approve(guardian, grant_id)
     assert res.status_code == 200, res.text
     assert shared_get(coach, teen.athlete_id, DataCategory.TRAINING).status_code == 200
 

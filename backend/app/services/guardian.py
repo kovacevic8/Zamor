@@ -35,6 +35,7 @@ from app.schemas.sharing import (
     ADULT_GRANTEE_ROLES,
     GrantRole,
     GrantStatus,
+    GuardianApproveRequest,
     GuardianGrantView,
     GuardianLinkStatus,
     GuardianMinorOut,
@@ -87,6 +88,7 @@ def _guardian_view(
     now: datetime,
     guardians: set[uuid.UUID],
     names: dict[uuid.UUID, str],
+    viewer_id: uuid.UUID,
 ) -> GuardianGrantView:
     return GuardianGrantView(
         id=grant.id,
@@ -96,10 +98,12 @@ def _guardian_view(
         status=effective_grant_status(grant, minor, now, guardians),
         digest=grant.digest,
         ends_at=grant.ends_at,
+        is_you=grant.grantee_user_id == viewer_id,
     )
 
 
 def _minor_out(db: Session, link: GuardianLink, minor: Athlete, now: datetime) -> GuardianMinorOut:
+    """`link` as its guardian (`link.guardian_user_id`) sees it."""
     status, _, _ = effective_link_status(link, minor, now)
     grants: list[GuardianGrantView] = []
     if status is GuardianLinkStatus.ACTIVE:
@@ -115,7 +119,9 @@ def _minor_out(db: Session, link: GuardianLink, minor: Athlete, now: datetime) -
         ).all()
         live = [row for row in rows if now <= row.ends_at]
         names = display_names(db, [row.grantee_user_id for row in live])
-        grants = [_guardian_view(row, minor, now, guardians, names) for row in live]
+        grants = [
+            _guardian_view(row, minor, now, guardians, names, link.guardian_user_id) for row in live
+        ]
     return GuardianMinorOut(
         link_id=link.id,
         minor_athlete_id=minor.id,
@@ -135,14 +141,19 @@ def redeem(
     a code exists before that. An unknown, used or expired code, or the minor's own account, is
     a 404. A second live link between the same two accounts is `409 guardian_link_exists`; a
     minor who already has `MAX_GUARDIANS` links pending, cooling off or active is
-    `409 guardian_limit` (the code stays unused). The minor's row is locked (Postgres) while
-    the links are counted, so two concurrent redemptions cannot both pass the cap.
+    `409 guardian_limit` (the code stays unused). The invite row is locked (Postgres) and
+    re-read before `redeemed_at` is checked, so a code redeemed concurrently is a 404 for the
+    second caller; the minor's row is locked while the links are counted, so two concurrent
+    redemptions of different codes cannot both pass the cap.
     """
     guardian_athlete = athlete_of_user(db, guardian.id)
     if guardian_athlete is None or is_minor_at(guardian_athlete, now):
         raise errors.guardian_must_be_adult()
     invite = db.scalar(
-        select(GuardianInvite).where(GuardianInvite.code_hash == hash_code(code, settings))
+        select(GuardianInvite)
+        .where(GuardianInvite.code_hash == hash_code(code, settings))
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if invite is None or invite.redeemed_at is not None or now >= invite.expires_at:
         logger.info("guardian invite redeem refused guardian_user_id=%s", guardian.id)
@@ -217,8 +228,10 @@ def list_minors(db: Session, guardian: User, now: datetime) -> GuardianMinorsRes
 def _grant_for_guardian(
     db: Session, guardian: User, grant_id: uuid.UUID, now: datetime
 ) -> tuple[Grant, Athlete]:
-    """A coach / S&C / physio grant of a minor the caller holds an ACTIVE link to, else 404."""
-    grant = db.get(Grant, grant_id)
+    """A coach / S&C / physio grant of a minor the caller holds an ACTIVE link to, else 404.
+    The grant row is locked (Postgres) and re-read, so a concurrent edit by the minor is either
+    seen here or waits for this transaction."""
+    grant = db.get(Grant, grant_id, with_for_update=True, populate_existing=True)
     if grant is None or grant.role not in ADULT_GRANTEE_ROLE_VALUES:
         raise errors.not_found()
     minor = db.get(Athlete, grant.owner_athlete_id)
@@ -227,15 +240,49 @@ def _grant_for_guardian(
     return grant, minor
 
 
+def _matches_snapshot(grant: Grant, seen: GuardianApproveRequest) -> bool:
+    """The grant still has the categories (as a set), digest and end date the guardian saw."""
+    return (
+        set(grant.categories) == {category.value for category in seen.categories}
+        and grant.digest == seen.digest
+        and grant.ends_at == seen.ends_at
+    )
+
+
 def approve_grant(
-    db: Session, guardian: User, grant_id: uuid.UUID, now: datetime
+    db: Session,
+    guardian: User,
+    grant_id: uuid.UUID,
+    seen: GuardianApproveRequest,
+    now: datetime,
 ) -> GuardianGrantView:
-    """Approve a minor's pending grant to a coach / S&C / physio. Only a grant whose effective
-    status is `pending_guardian` can be approved (409 otherwise)."""
+    """Approve a minor's pending grant to a coach / S&C / physio, exactly as the guardian saw it.
+
+    409 `invalid_grant_state` (the grant stays as it is) when its effective status is not
+    `pending_guardian`, when the grantee is the caller (another active guardian must approve a
+    grant to a guardian; creating it stays allowed), or when its categories, digest or end
+    date differ from `seen` (the minor changed it after the guardian looked). The grant row is
+    locked while this is checked and written.
+    """
     grant, minor = _grant_for_guardian(db, guardian, grant_id, now)
     guardians = active_guardian_ids(db, minor, now)
     if effective_grant_status(grant, minor, now, guardians) is not GrantStatus.PENDING_GUARDIAN:
+        db.rollback()
         raise errors.invalid_grant_state()
+    if grant.grantee_user_id == guardian.id:
+        db.rollback()
+        logger.info(
+            "grant approval refused (self) grant_id=%s guardian_user_id=%s", grant_id, guardian.id
+        )
+        raise errors.self_approval()
+    if not _matches_snapshot(grant, seen):
+        db.rollback()
+        logger.info(
+            "grant approval refused (changed) grant_id=%s guardian_user_id=%s",
+            grant_id,
+            guardian.id,
+        )
+        raise errors.grant_changed()
     grant.status = STORED_GRANT_ACTIVE
     grant.guardian_approved_by_user_id = guardian.id
     grant.guardian_approved_at = now
@@ -248,7 +295,7 @@ def approve_grant(
         minor.id,
     )
     names = display_names(db, [grant.grantee_user_id])
-    return _guardian_view(grant, minor, now, guardians, names)
+    return _guardian_view(grant, minor, now, guardians, names, guardian.id)
 
 
 def revoke_grant(
@@ -265,7 +312,8 @@ def revoke_grant(
         minor.id,
     )
     guardians = active_guardian_ids(db, minor, now)
-    return _guardian_view(grant, minor, now, guardians, display_names(db, [grant.grantee_user_id]))
+    names = display_names(db, [grant.grantee_user_id])
+    return _guardian_view(grant, minor, now, guardians, names, guardian.id)
 
 
 def cancel_link(db: Session, guardian: User, link_id: uuid.UUID, now: datetime) -> GuardianMinorOut:

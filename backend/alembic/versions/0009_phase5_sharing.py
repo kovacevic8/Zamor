@@ -7,8 +7,8 @@ Hand-written to match `Grant`, `GuardianInvite`, `GuardianLink` and `AccessLogEn
 the grantee, the creator and the guardian of a link, SET NULL for the approver, the revoker, the
 invite's redeemer and the access log's viewer (so the owner keeps the record); the access log's
 `grant_id` is SET NULL. `guardian_invites.code_hash` (HMAC-SHA256 of the code, never the code)
-is unique. The digital-age-of-consent values are a static module (`app/core/consent.py`), not a
-table.
+is unique. No table holds digital-age-of-consent values: `app/core/consent.py` is a static
+module staged for a later phase and not used by this migration or the API yet.
 
 Downgrade drops the four tables, and with them every grant, guardian link, open invite and the
 whole access log ("who viewed what"): sharing stops entirely and the audit history is lost, so

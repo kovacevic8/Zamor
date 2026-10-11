@@ -3,7 +3,9 @@ docs/research/phase5-privacy-safeguarding.md: SafeSport MAAPP "open and transpar
 parent", NSPCC CPSU "no private 1:1 messages from staff to a young person").
 
 1. Stored plans carry no sender words in activity names (KB name or "Activity").
-2. The plan title is at most 60 characters and passes the language checker (`invalid_plan`).
+2. A proposal title is one of the fixed `PROPOSAL_TITLES` (422 otherwise, never echoed); stored
+   free titles are shown as "Planned session". An own plan's title is at most 60 characters
+   and passes the language checker (`invalid_plan`).
 3. A minor's ACTIVE guardians read every proposal sent to that minor, without any grant from the
    minor and without an access-log row; everyone else gets the same 404.
 4. Grant role `family`: adult owners only, any adult grantee, no guardian link.
@@ -24,6 +26,7 @@ from app.api.deps import get_now
 from app.db.models import AccessLogEntry, Grant, GroupPlan, PlannedSession
 from app.knowledge.models import KnowledgeBase
 from app.schemas.parsed_session import ParsedSession
+from app.schemas.planning import PROPOSAL_TITLES
 from app.services.planning import plan_for_storage, stored_activity_name
 from tests.conftest import make_activity, make_session
 from tests.test_permissions import MINOR_DOB, NOT_FOUND, NOW, Clock, Person, World
@@ -85,7 +88,7 @@ def worded_plan() -> dict[str, Any]:
 
 def group_body(athletes: list[Person], **overrides: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
-        "title": "Tuesday group",
+        "title": "Technique session",
         "planned_date": PLANNED_DATE,
         "plan": worded_plan(),
         "athlete_ids": [str(athlete.athlete_id) for athlete in athletes],
@@ -176,17 +179,68 @@ def test_plan_for_storage_is_pure_and_uses_the_kb(kb: KnowledgeBase) -> None:
 # --- 2. title -----------------------------------------------------------------------------------
 
 
-def test_title_is_at_most_60_characters(world: World) -> None:
+def assert_title_rejected_without_echo(res: Any, title: str) -> None:
+    """A proposal title outside the fixed list: request validation 422 on `title`, never the
+    submitted value in the response."""
+    assert res.status_code == 422, res.text
+    (entry,) = res.json()["detail"]
+    assert entry["loc"] == ["body", "title"] and entry["type"] == "literal_error"
+    assert title not in res.text
+
+
+@pytest.mark.parametrize("title", sorted(PROPOSAL_TITLES))
+def test_every_fixed_proposal_title_is_accepted(world: World, title: str) -> None:
     athlete = world.person("Athlete")
     coach = world.person("Coach")
     world.grant(athlete, coach, "coach", ["training"])
-    assert propose(coach, [athlete], title="x" * 61).status_code == 422
+    assert propose(coach, [athlete], title=title).status_code == 201
+    assert only_title(athlete) == title
+
+
+def only_title(athlete: Person) -> str:
+    (item,) = athlete.client.get(PROPOSALS).json()["items"]
+    return str(item["title"])
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "text me 555-0101",
+        "Drills to prevent injury",
+        "You should come alone",
+        "technique session",  # exact strings only
+        " Technique session",
+        "Tuesday group",
+        "x" * 61,
+        "",
+    ],
+)
+def test_proposal_titles_outside_the_fixed_list_are_422_and_not_echoed(
+    world: World, title: str
+) -> None:
+    athlete = world.person("Athlete")
+    coach = world.person("Coach")
+    world.grant(athlete, coach, "coach", ["training"])
+    res = propose(coach, [athlete], title=title)
+    if title:
+        assert_title_rejected_without_echo(res, title)
+    else:
+        assert res.status_code == 422
+    assert counts(world) == (0, 0, 0)  # nothing stored, nothing logged
+
+
+def test_own_plan_title_is_at_most_60_characters(world: World) -> None:
+    athlete = world.person("Athlete")
     res = athlete.client.post(
         PLANS, json={"title": "y" * 61, "planned_date": PLANNED_DATE, "plan": worded_plan()}
     )
     assert res.status_code == 422
     assert counts(world) == (0, 0, 0)
-    assert propose(coach, [athlete], title=" " + "x" * 60 + " ").status_code == 201
+    res = athlete.client.post(
+        PLANS,
+        json={"title": " " + "y" * 60 + " ", "planned_date": PLANNED_DATE, "plan": worded_plan()},
+    )
+    assert res.status_code == 201
 
 
 @pytest.mark.parametrize(
@@ -198,14 +252,8 @@ def test_title_is_at_most_60_characters(world: World) -> None:
         "High risk session",
     ],
 )
-def test_title_must_pass_the_language_checker(world: World, title: str) -> None:
+def test_own_plan_title_must_pass_the_language_checker(world: World, title: str) -> None:
     athlete = world.person("Athlete")
-    coach = world.person("Coach")
-    world.grant(athlete, coach, "coach", ["training"])
-    res = propose(coach, [athlete], title=title)
-    assert res.status_code == 422
-    assert res.json()["detail"]["code"] == "invalid_plan"
-    assert counts(world) == (0, 0, 0)  # nothing stored, nothing logged
     res = athlete.client.post(
         PLANS, json={"title": title, "planned_date": PLANNED_DATE, "plan": worded_plan()}
     )
@@ -215,11 +263,46 @@ def test_title_must_pass_the_language_checker(world: World, title: str) -> None:
 
 
 def test_invalid_title_is_checked_before_authorisation(world: World) -> None:
-    """A coach without any grant gets `invalid_plan`, which reveals nothing about the athlete
-    (it depends only on the coach's own text)."""
+    """A coach without any grant gets the title 422, which reveals nothing about the athlete
+    (it depends only on the coach's own input)."""
     coach = world.person("Coach")
     res = propose(coach, [], athlete_ids=[str(uuid.uuid4())], title="You should come alone")
-    assert res.json()["detail"]["code"] == "invalid_plan"
+    assert_title_rejected_without_echo(res, "You should come alone")
+
+
+def test_a_stored_proposal_with_a_free_title_is_redacted_for_the_athlete_and_guardian(
+    world: World,
+) -> None:
+    """Rows stored before the fixed list keep their title in the database, but the recipient
+    and the recipient's guardians see "Planned session" (and so does the accepted session's
+    default text). The athlete's own plan keeps its own title."""
+    teen, parent, coach = minor_setup(world)
+    assert propose(coach, [teen]).status_code == 201
+    with world.factory() as db:
+        for row in db.scalars(select(PlannedSession)):
+            row.title = "text me 555-0101"
+        db.commit()
+    own = teen.client.post(
+        PLANS, json={"title": "My own hit", "planned_date": PLANNED_DATE, "plan": worded_plan()}
+    )
+    assert own.status_code == 201
+    (proposal,) = teen.client.get(PROPOSALS).json()["items"]
+    assert proposal["title"] == "Planned session"
+    listed = teen.client.get(f"{PLANS}?start=2026-10-01&end=2026-10-31").json()["items"]
+    assert sorted(item["title"] for item in listed) == ["My own hit", "Planned session"]
+    (seen,) = guardian_proposals(parent, teen).json()["items"]
+    assert seen["title"] == "Planned session"
+    res = teen.client.post(f"{PROPOSALS}/{proposal['id']}/accept", json={})
+    assert res.status_code == 201, res.text
+    assert res.json()["plan"]["title"] == "Planned session"
+    assert res.json()["session"]["original_text"] == "Planned session"
+    for text in (
+        teen.client.get(PROPOSALS).text,
+        teen.client.get(f"{PLANS}?start=2026-10-01&end=2026-10-31").text,
+        guardian_proposals(parent, teen).text,
+        res.text,
+    ):
+        assert "555-0101" not in text
 
 
 # --- 3. guardian transparency -------------------------------------------------------------------
@@ -240,9 +323,9 @@ def guardian_proposals(guardian: Person, minor: Person) -> Any:
 
 def test_guardian_sees_every_proposal_sent_to_their_minor(world: World) -> None:
     teen, parent, coach = minor_setup(world)
-    assert propose(coach, [teen], title="Tuesday group").status_code == 201
+    assert propose(coach, [teen], title="Technique session").status_code == 201
     assert propose(
-        coach, [teen], title="Thursday serve", planned_date="2026-10-15"
+        coach, [teen], title="Serve practice", planned_date="2026-10-15"
     ).status_code == (201)
     # The minor's own plan is not a proposal and is not shown.
     own = teen.client.post(
@@ -262,7 +345,7 @@ def test_guardian_sees_every_proposal_sent_to_their_minor(world: World) -> None:
     res = guardian_proposals(parent, teen)
     assert res.status_code == 200, res.text
     items = res.json()["items"]
-    assert [item["title"] for item in items] == ["Thursday serve", "Tuesday group"]
+    assert [item["title"] for item in items] == ["Serve practice", "Technique session"]
     assert {item["proposed_by_display_name"] for item in items} == {"Coach"}
     assert [item["planned_date"] for item in items] == ["2026-10-15", "2026-10-13"]
     assert {item["status"] for item in items} == {"accepted", "proposed"}
@@ -292,7 +375,7 @@ def test_guardian_still_sees_proposals_after_the_coach_loses_access(world: World
         db.commit()
     assert teen.client.get(PROPOSALS).json() == {"items": []}
     (item,) = guardian_proposals(parent, teen).json()["items"]
-    assert item["status"] == "proposed" and item["title"] == "Tuesday group"
+    assert item["status"] == "proposed" and item["title"] == "Technique session"
 
 
 def test_guardian_needs_no_grant_from_the_minor(world: World) -> None:
@@ -367,7 +450,24 @@ def test_guardian_proposals_route_is_documented(client: TestClient) -> None:
     props = set(spec["components"]["schemas"]["GuardianProposalOut"]["properties"])
     assert "accepted_session_id" not in props and "decided_at" not in props
     title = spec["components"]["schemas"]["GroupPlanCreate"]["properties"]["title"]
-    assert title["maxLength"] == 60
+    assert (
+        set(title["enum"])
+        == PROPOSAL_TITLES
+        == {
+            "Match preparation",
+            "Technique session",
+            "Serve practice",
+            "Footwork and movement",
+            "Fitness session",
+            "Strength session",
+            "Recovery session",
+            "Mixed session",
+            "Practice match",
+            "Tournament week",
+        }
+    )
+    own = spec["components"]["schemas"]["PlanCreate"]["properties"]["title"]
+    assert own["maxLength"] == 60
 
 
 # --- 4. family role -----------------------------------------------------------------------------
@@ -427,7 +527,7 @@ def test_family_grant_on_a_minor_fails_closed(world: World) -> None:
     world.link(parent, teen)
     grant_id = world.grant(teen, relative, "family", ["training"])
     assert relative.client.get(f"{SHARED}/{teen.athlete_id}/sessions").json() == NOT_FOUND
-    res = parent.client.post(f"{GUARDIAN}/grants/{grant_id}/approve")
+    res = world.approve(parent, grant_id)
     assert res.json() == NOT_FOUND
 
 
@@ -483,6 +583,31 @@ def test_physio_and_family_cannot_propose(world: World, role: str) -> None:
     assert counts(world) == (0, 0, 0)  # nothing stored, no access-log row
 
 
+@pytest.mark.parametrize("role", ["physio", "family"])
+def test_a_revoked_coachs_open_proposals_stay_hidden_after_a_non_proposer_grant(
+    world: World, role: str
+) -> None:
+    """A coach proposes, the athlete revokes them, then grants the same person `training`
+    again as a physio (or family): the old open proposal stays hidden and cannot be answered,
+    because only coach / S&C grants back a proposal."""
+    athlete = world.person("Athlete")
+    coach = world.person("Coach")
+    grant_id = world.grant(athlete, coach, "coach", ["training"])
+    assert propose(coach, [athlete]).status_code == 201
+    (proposal,) = athlete.client.get(PROPOSALS).json()["items"]
+    assert athlete.client.post(f"{GRANTS}/{grant_id}/revoke").status_code == 200
+    assert athlete.client.get(PROPOSALS).json() == {"items": []}
+
+    world.grant(athlete, coach, role, ["training", "load"])
+    assert coach.client.get(f"{SHARED}/{athlete.athlete_id}/sessions").status_code == 200
+    assert athlete.client.get(PROPOSALS).json() == {"items": []}
+    listed = athlete.client.get(f"{PLANS}?start=2026-10-01&end=2026-10-31").json()["items"]
+    assert listed == []
+    url = f"{PROPOSALS}/{proposal['id']}"
+    assert athlete.client.post(f"{url}/accept", json={}).json() == NOT_FOUND
+    assert athlete.client.post(f"{url}/decline").json() == NOT_FOUND
+
+
 def test_guardian_grantee_cannot_propose(world: World) -> None:
     teen = world.person("Teen", MINOR_DOB)
     parent = world.person("Parent")
@@ -508,13 +633,28 @@ def test_one_ineligible_role_fails_the_whole_group(world: World) -> None:
 
 
 @pytest.mark.parametrize(
-    ("role", "included"),
-    [("coach", True), ("s_and_c", True), ("physio", True), ("family", False)],
+    ("role", "digest", "included"),
+    [
+        ("coach", True, True),
+        ("s_and_c", True, True),
+        ("physio", True, True),
+        ("family", True, False),
+        # The `digest` option applies to adults too (2026-10-11 review decision): off means
+        # excluded for every role.
+        ("coach", False, False),
+        ("s_and_c", False, False),
+        ("physio", False, False),
+    ],
 )
-def test_digest_roles_for_adults(world: World, role: str, included: bool) -> None:
+def test_digest_roles_for_adults(world: World, role: str, digest: bool, included: bool) -> None:
     athlete = world.person("Athlete")
     grantee = world.person("Grantee")
-    world.grant(athlete, grantee, role, ["load"])
+    grant_id = world.grant(athlete, grantee, role, ["load"])
+    with world.factory() as db:
+        grant = db.get(Grant, grant_id)
+        assert grant is not None
+        grant.digest = digest
+        db.commit()
     res = grantee.client.get(DIGEST, params={"start": "2026-10-05"})
     assert res.status_code == 200, res.text
     assert digest_logs(world, athlete) == (1 if included else 0)

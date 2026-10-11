@@ -9,6 +9,8 @@ type GuidanceListProps = {
   names?: Readonly<Record<string, string>>;
   /** Only this region (the region detail); every region when omitted. */
   regionId?: string;
+  /** A sentence before the boxes, only when at least one is shown (the grantee's view says whose entries these are). */
+  leadIn?: string;
   className?: string;
 };
 
@@ -25,11 +27,16 @@ export function shownGuidanceRegions(guidanceByRegion: Readonly<Record<string, S
  * notice is gone (a reload, a back-filled entry, another device). The wording is the API's,
  * verbatim; this component adds only the region name and the reasons line.
  */
-export function GuidanceList({ guidanceByRegion, names = {}, regionId, className }: GuidanceListProps) {
+export function GuidanceList({ guidanceByRegion, names = {}, regionId, leadIn, className }: GuidanceListProps) {
   const regions = shownGuidanceRegions(guidanceByRegion).filter((id) => regionId === undefined || id === regionId);
   if (regions.length === 0 || !guidanceByRegion) return null;
   return (
     <div className={`flex flex-col gap-2 ${className ?? ""}`} data-testid="soreness-guidance">
+      {leadIn ? (
+        <p className="text-sm font-semibold" data-testid="guidance-lead-in">
+          {leadIn}
+        </p>
+      ) : null}
       {regions.map((id) => {
         const guidance = guidanceByRegion[id];
         if (!guidance) return null;

@@ -24,7 +24,7 @@ function allStrings(): string[] {
         }
       });
     }
-    if (value && typeof value === "object") return Object.values(value).filter((v): v is string => typeof v === "string");
+    if (value && typeof value === "object") return Object.values(value as object).filter((v): v is string => typeof v === "string");
     return [];
   });
 }
@@ -63,6 +63,30 @@ describe("planning copy", () => {
     expect(copy.validatePlanTitle("x".repeat(60))).toBeUndefined();
     expect(copy.validatePlanTitle("x".repeat(61))).toBe(copy.TITLE_REQUIRED_ERROR);
     expect(copy.titleCounter(12)).toBe("12/60");
+  });
+
+  it("offers exactly the API's fixed proposal titles, in its order", () => {
+    expect(copy.PROPOSAL_TITLES).toEqual([
+      "Match preparation",
+      "Technique session",
+      "Serve practice",
+      "Footwork and movement",
+      "Fitness session",
+      "Strength session",
+      "Recovery session",
+      "Mixed session",
+      "Practice match",
+      "Tournament week",
+    ]);
+    expect(copy.isProposalTitle("Serve practice")).toBe(true);
+    expect(copy.isProposalTitle("serve practice")).toBe(false);
+    expect(copy.isProposalTitle("Planned session")).toBe(false);
+    expect(copy.isProposalTitle("toString")).toBe(false);
+  });
+
+  it("says who the weekly overview lists: athletes who chose to be included and share Load", () => {
+    expect(copy.DIGEST_INTRO).toContain("chose to be included");
+    expect(copy.DIGEST_INTRO).toContain("share Load with you");
   });
 
   it("names statuses in words, own plans as plans and proposals as answers", () => {

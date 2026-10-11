@@ -201,8 +201,9 @@ export function CategoryToggles({
 }
 
 /**
- * "Include in my coach's weekly overview" (the grant's `digest` option): off unless switched on.
- * Under 18 the hint says the guardian approves it, like every other widening.
+ * "Include me in their weekly overview" (the grant's `digest` option): off unless switched on.
+ * It matters for every athlete: the overview lists only athletes whose grant has Load and this
+ * option. Under 18 the hint says the guardian approves it, like every other widening.
  */
 export function DigestToggle({
   checked,

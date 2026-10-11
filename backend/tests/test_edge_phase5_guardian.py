@@ -223,7 +223,8 @@ def test_18th_birthday_at_local_midnight_flips_every_guardian_rule_at_once(
     """One second before local midnight the athlete is a minor on every path; at midnight the
     link ends (`turned_18`, `ended_at` = that instant), the guardian-role grant ends, the
     guardian's proposals view closes, the coach grant keeps working and is flagged for review,
-    the digest includes the athlete without the `digest` option, invites stop, the athlete's
+    the digest still follows the grant's `digest` option (off: excluded; on: included), invites
+    stop, the athlete's
     own open invite is dead, and the athlete may now redeem another minor's code."""
     teen = world.person("Teen", LEAP_DOB, timezone=zone)
     seed_owner_data(teen)
@@ -233,7 +234,9 @@ def test_18th_birthday_at_local_midnight_flips_every_guardian_rule_at_once(
     outsider = world.person("Outsider")
     world.link(parent, teen)
     ends = midnight + timedelta(days=30)
-    world.grant(teen, coach, "coach", ["training", "load"], approver=parent, ends_at=ends)
+    coach_grant = world.grant(
+        teen, coach, "coach", ["training", "load"], approver=parent, ends_at=ends
+    )
     world.grant(teen, parent, "guardian", ["wellness"], ends_at=ends)
     assert propose(coach, [teen]).status_code == 201
 
@@ -265,8 +268,13 @@ def test_18th_birthday_at_local_midnight_flips_every_guardian_rule_at_once(
     assert grants["guardian"]["ended_reason"] == "turned_18"
     assert grants["coach"]["status"] == "active" and grants["coach"]["needs_review"] is True
     assert shared_get(coach, teen.athlete_id, DataCategory.TRAINING).status_code == 200
+    # Rule change (2026-10-11 review): the `digest` option applies to adults too, so turning 18
+    # does not add the athlete to the digest; only the option does.
     coach.client.get(DIGEST, params={"start": WEEK.isoformat()})
-    assert log_count(world, "coach.digest") == 1  # adults need no digest option
+    assert log_count(world, "coach.digest") == 0
+    set_digest(world, coach_grant)
+    coach.client.get(DIGEST, params={"start": WEEK.isoformat()})
+    assert log_count(world, "coach.digest") == 1
     res = teen.client.post(INVITES)
     assert res.status_code == 422 and res.json()["detail"]["code"] == "guardian_not_applicable"
     assert outsider.client.post(REDEEM, json={"code": own_code}).json() == NOT_FOUND
@@ -423,7 +431,7 @@ def test_guardian_cancelling_their_link_lapses_only_their_own_approvals(world: W
     (minor,) = g2.client.get(MINORS).json()["items"]
     views = {g["id"]: g["status"] for g in minor["grants"]}
     assert views == {str(grant1): "pending_guardian", str(grant2): "active"}
-    res = g2.client.post(f"{GUARDIAN_GRANTS}/{grant1}/approve")
+    res = world.approve(g2, grant1)
     assert res.status_code == 200 and res.json()["status"] == "active"
     assert stored_grant(world, grant1).guardian_approved_by_user_id == g2.user_id
     assert shared_get(coach1, teen.athlete_id, DataCategory.TRAINING).status_code == 200
@@ -452,7 +460,9 @@ def test_a_guardian_of_one_minor_cannot_touch_another_minors_grants_links_or_pro
     )
     for grant_id in (pending_b, active_b):
         for action in ("approve", "revoke"):
-            res = guardian_a.client.post(f"{GUARDIAN_GRANTS}/{grant_id}/{action}")
+            res = guardian_a.client.post(
+                f"{GUARDIAN_GRANTS}/{grant_id}/{action}", json=world.seen(grant_id)
+            )
             assert res.status_code == 404 and res.json() == NOT_FOUND, (grant_id, action)
     assert guardian_a.client.get(f"{MINORS}/{teen_b.athlete_id}/proposals").json() == NOT_FOUND
     assert guardian_a.client.post(f"/api/v1/guardian/links/{link_b}/cancel").json() == NOT_FOUND
@@ -480,7 +490,7 @@ def test_approve_and_revoke_need_an_active_link(world: World, link_state: str) -
         world.link(parent, teen, status=link_state)
     pending = world.grant(teen, coach, "coach", ["training"], status="pending_guardian")
     for action in ("approve", "revoke"):
-        res = parent.client.post(f"{GUARDIAN_GRANTS}/{pending}/{action}")
+        res = parent.client.post(f"{GUARDIAN_GRANTS}/{pending}/{action}", json=world.seen(pending))
         assert res.status_code == 404 and res.json() == NOT_FOUND, action
     after = stored_grant(world, pending)
     assert after.status == "pending_guardian" and after.guardian_approved_by_user_id is None
@@ -502,7 +512,112 @@ def test_a_revoked_or_expired_grant_cannot_be_approved(world: World, state: str)
         status="revoked" if state == "revoked" else "pending_guardian",
         ends_at=NOW - timedelta(seconds=1) if state == "expired" else None,
     )
-    res = parent.client.post(f"{GUARDIAN_GRANTS}/{grant_id}/approve")
+    res = world.approve(parent, grant_id)
     assert res.status_code == 409 and res.json()["detail"]["code"] == "invalid_grant_state"
     assert stored_grant(world, grant_id).guardian_approved_by_user_id is None
     assert shared_get(coach, teen.athlete_id, DataCategory.TRAINING).json() == NOT_FOUND
+
+
+# --- approval is bound to what the guardian saw; no self-approval ------------------------------
+
+
+def guardian_view(guardian: Person, grant_id: str) -> dict[str, object]:
+    (minor,) = guardian.client.get(MINORS).json()["items"]
+    (view,) = [g for g in minor["grants"] if g["id"] == grant_id]
+    return dict(view)
+
+
+def seen_body(view: dict[str, object]) -> dict[str, object]:
+    return {key: view[key] for key in ("categories", "digest", "ends_at")}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"categories": ["training", "wellness"]},
+        {"digest": True},
+        {"ends_at": (NOW + timedelta(days=120)).isoformat()},
+        {"ends_at": (NOW + timedelta(days=30)).isoformat()},  # narrowing changes it too
+        {"categories": ["load"]},
+    ],
+)
+def test_approval_of_a_grant_changed_after_the_guardian_looked_is_409_and_stays_pending(
+    world: World, change: dict[str, object]
+) -> None:
+    teen = world.person("Teen", MINOR_DOB)
+    parent = world.person("Parent")
+    coach = world.person("Coach")
+    world.link(parent, teen)
+    grant_id = teen.client.post(GRANTS, json=grant_body(coach)).json()["id"]
+    old = seen_body(guardian_view(parent, grant_id))
+
+    res = teen.client.patch(f"{GRANTS}/{grant_id}", json=change)
+    assert res.status_code == 200 and res.json()["status"] == "pending_guardian", res.text
+
+    res = parent.client.post(f"{GUARDIAN_GRANTS}/{grant_id}/approve", json=old)
+    assert res.status_code == 409 and res.json()["detail"]["code"] == "invalid_grant_state"
+    after = stored_grant(world, grant_id)
+    assert after.status == "pending_guardian" and after.guardian_approved_by_user_id is None
+    assert shared_get(coach, teen.athlete_id, DataCategory.TRAINING).json() == NOT_FOUND
+
+    # Looking again and approving what is now there works.
+    fresh = guardian_view(parent, grant_id)
+    assert fresh["status"] == "pending_guardian"
+    res = parent.client.post(f"{GUARDIAN_GRANTS}/{grant_id}/approve", json=seen_body(fresh))
+    assert res.status_code == 200 and res.json()["status"] == "active", res.text
+    assert stored_grant(world, grant_id).guardian_approved_by_user_id == parent.user_id
+
+
+def test_approval_snapshot_ignores_category_order_and_needs_every_field(world: World) -> None:
+    teen = world.person("Teen", MINOR_DOB)
+    parent = world.person("Parent")
+    coach = world.person("Coach")
+    world.link(parent, teen)
+    body = grant_body(coach, categories=["training", "load"])
+    grant_id = teen.client.post(GRANTS, json=body).json()["id"]
+    seen = seen_body(guardian_view(parent, grant_id))
+    url = f"{GUARDIAN_GRANTS}/{grant_id}/approve"
+    for missing in ("categories", "digest", "ends_at"):
+        partial = {k: v for k, v in seen.items() if k != missing}
+        assert parent.client.post(url, json=partial).status_code == 422, missing
+    assert parent.client.post(url).status_code == 422
+    naive = {**seen, "ends_at": str(seen["ends_at"]).replace("Z", "").split("+")[0]}
+    assert parent.client.post(url, json=naive).status_code == 422
+    assert stored_grant(world, grant_id).status == "pending_guardian"
+    reordered = {**seen, "categories": ["load", "training"]}
+    res = parent.client.post(url, json=reordered)
+    assert res.status_code == 200 and res.json()["status"] == "active"
+
+
+def test_a_guardian_cannot_approve_a_grant_to_themselves(world: World) -> None:
+    """A parent who is also the minor's coach: the minor may create the grant, but only another
+    active guardian can approve it. The parent's view flags it with `is_you`."""
+    teen = world.person("Teen", MINOR_DOB)
+    seed_owner_data(teen)
+    parent = world.person("ParentCoach")
+    world.link(parent, teen)
+    res = teen.client.post(GRANTS, json=grant_body(parent))
+    assert res.status_code == 201 and res.json()["status"] == "pending_guardian", res.text
+    grant_id = res.json()["id"]
+
+    view = guardian_view(parent, grant_id)
+    assert view["is_you"] is True and view["status"] == "pending_guardian"
+    res = parent.client.post(f"{GUARDIAN_GRANTS}/{grant_id}/approve", json=seen_body(view))
+    assert res.status_code == 409 and res.json()["detail"]["code"] == "invalid_grant_state"
+    after = stored_grant(world, grant_id)
+    assert after.status == "pending_guardian" and after.guardian_approved_by_user_id is None
+    assert shared_get(parent, teen.athlete_id, DataCategory.TRAINING).json() == NOT_FOUND
+
+    other = world.person("OtherParent")
+    world.link(other, teen)
+    view = guardian_view(other, grant_id)
+    assert view["is_you"] is False
+    res = other.client.post(f"{GUARDIAN_GRANTS}/{grant_id}/approve", json=seen_body(view))
+    assert res.status_code == 200 and res.json()["status"] == "active", res.text
+    assert res.json()["is_you"] is False
+    assert stored_grant(world, grant_id).guardian_approved_by_user_id == other.user_id
+    assert shared_get(parent, teen.athlete_id, DataCategory.TRAINING).status_code == 200
+    # Once approved by the other guardian, the parent's view still flags it as theirs.
+    (minor,) = parent.client.get(MINORS).json()["items"]
+    (own,) = minor["grants"]
+    assert own["is_you"] is True and own["status"] == "active"

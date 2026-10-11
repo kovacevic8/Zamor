@@ -52,7 +52,7 @@ describe("sharing endpoints", () => {
     ["acceptGuardianLink", () => acceptGuardianLink("l1"), "/api/v1/sharing/guardian-links/l1/accept", "POST"],
     ["cancelGuardianLink", () => cancelGuardianLink("l1"), "/api/v1/sharing/guardian-links/l1/cancel", "POST"],
     ["listGuardianMinors", () => listGuardianMinors(), "/api/v1/guardian/minors", undefined],
-    ["approveGuardianGrant", () => approveGuardianGrant("g1"), "/api/v1/guardian/grants/g1/approve", "POST"],
+    ["approveGuardianGrant", () => approveGuardianGrant("g1", { categories: ["load"], digest: false, ends_at: "2027-01-09T23:59:00Z" }), "/api/v1/guardian/grants/g1/approve", "POST"],
     ["revokeGuardianGrant", () => revokeGuardianGrant("g1"), "/api/v1/guardian/grants/g1/revoke", "POST"],
     ["cancelGuardianSideLink", () => cancelGuardianSideLink("l1"), "/api/v1/guardian/links/l1/cancel", "POST"],
     ["listSharedAthletes", () => listSharedAthletes(), "/api/v1/shared/athletes", undefined],
@@ -80,6 +80,12 @@ describe("sharing endpoints", () => {
     expect(lastCall()).toEqual({ url: "/api/v1/sharing/grants", method: "POST", body });
     await patchGrant("g1", {});
     expect(lastCall()).toEqual({ url: "/api/v1/sharing/grants/g1", method: "PATCH", body: {} });
+  });
+
+  it("approveGuardianGrant posts what the guardian saw (categories, digest, ends_at)", async () => {
+    const body = { categories: ["training" as const, "load" as const], digest: true, ends_at: "2027-01-09T23:59:00Z" };
+    await approveGuardianGrant("g1", body);
+    expect(lastCall()).toEqual({ url: "/api/v1/guardian/grants/g1/approve", method: "POST", body });
   });
 
   it("redeemGuardianCode posts the code as typed (the API ignores case, spaces and dashes)", async () => {

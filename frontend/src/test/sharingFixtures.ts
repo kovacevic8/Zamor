@@ -9,6 +9,8 @@
  * - The access log has three rows, one from an account that no longer exists.
  * - Guardian side: the caller is linked to Nora (active) who has one coach grant waiting for
  *   approval and one active physio grant, and to Theo (redeemed, waiting for him to accept).
+ *   `changeFixtureGuardianGrant` plays the minor editing a grant after the guardian fetched it;
+ *   `addFixtureIsYouGrant` adds a pending grant whose grantee is the guardian (`is_you`).
  * - Minor side (with `setFixtureMinor(true)`): one guardian link from Alex waiting for acceptance.
  * - Redeemable code: `FIXTURE_GUARDIAN_CODE` (any case, spaces or dashes); anything else is a 404.
  */
@@ -136,6 +138,7 @@ export function seededGuardianMinors(): GuardianMinorOut[] {
           status: "pending_guardian",
           digest: false,
           ends_at: "2027-01-09T23:59:00Z",
+          is_you: false,
         },
         {
           id: SHARING_IDS.noraPhysioGrant,
@@ -145,6 +148,7 @@ export function seededGuardianMinors(): GuardianMinorOut[] {
           status: "active",
           digest: false,
           ends_at: "2026-12-01T23:59:00Z",
+          is_you: false,
         },
       ],
     },

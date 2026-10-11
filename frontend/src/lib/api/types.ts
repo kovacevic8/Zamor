@@ -136,6 +136,7 @@ export type GuardianRedeemRequest = Schemas["GuardianRedeemRequest"];
 export type GuardianMinorOut = Schemas["GuardianMinorOut"];
 export type GuardianMinorsResponse = Schemas["GuardianMinorsResponse"];
 export type GuardianGrantView = Schemas["GuardianGrantView"];
+export type GuardianApproveRequest = Schemas["GuardianApproveRequest"];
 export type SharedAthleteOut = Schemas["SharedAthleteOut"];
 export type SharedAthletesResponse = Schemas["SharedAthletesResponse"];
 export type SharedSessionOut = Schemas["SharedSessionOut"];
@@ -154,6 +155,8 @@ export type PlannedSessionListResponse = Schemas["PlannedSessionListResponse"];
 export type PlanAcceptRequest = Schemas["PlanAcceptRequest"];
 export type PlanAcceptResponse = Schemas["PlanAcceptResponse"];
 export type GroupPlanCreate = Schemas["GroupPlanCreate"];
+/** The fixed proposal titles (OpenAPI enum `ProposalTitle`, inlined on `GroupPlanCreate.title`). */
+export type ProposalTitle = GroupPlanCreate["title"];
 export type GroupPlanOut = Schemas["GroupPlanOut"];
 export type GroupPlanListResponse = Schemas["GroupPlanListResponse"];
 export type GroupRecipientOut = Schemas["GroupRecipientOut"];

@@ -560,7 +560,7 @@ class Grant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     role: Mapped[str] = mapped_column(String(16), nullable=False)
-    """`coach`, `s_and_c`, `physio` or `guardian` (`app.schemas.sharing.GrantRole`)."""
+    """`coach`, `s_and_c`, `physio`, `guardian` or `family` (`app.schemas.sharing.GrantRole`)."""
     categories: Mapped[list[str]] = mapped_column(json_type(), nullable=False)
     purpose: Mapped[str] = mapped_column(String(120), nullable=False)
     starts_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)

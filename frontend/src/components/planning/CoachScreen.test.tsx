@@ -15,7 +15,7 @@ vi.mock("@/lib/api/endpoints", async () => ({
 }));
 
 import { createGroupPlan, getCoachDigest, getPlanComparison, withdrawGroupPlan } from "@/lib/api/endpoints";
-import { DIGEST_NOT_WARNINGS, PROPOSE_NOT_FOUND } from "@/lib/planning/copy";
+import { DIGEST_INTRO, DIGEST_NOT_WARNINGS, GROUP_TITLE_HINT, PROPOSAL_TITLES, PROPOSE_NOT_FOUND } from "@/lib/planning/copy";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
 import { FIXTURE_EMPTY_WEEK_START } from "@/test/loadFixtures";
 import { PLANNING_IDS, planFixture } from "@/test/planningFixtures";
@@ -63,7 +63,7 @@ describe("CoachScreen", () => {
     const { container } = render(<main><CoachScreen /></main>);
     const groups = await screen.findByRole("list", { name: "Your proposals" }, WAIT);
     const card = within(groups).getByTestId("group-card");
-    expect(card).toHaveTextContent("Tuesday serve block");
+    expect(card).toHaveTextContent("Technique session");
     const recipients = within(card).getAllByTestId("recipient");
     expect(recipients[0]).toHaveTextContent("MiaAccepted");
     expect(recipients[1]).toHaveTextContent("No longer shared");
@@ -95,7 +95,7 @@ describe("CoachScreen", () => {
     expect(await runAxe(container)).toHaveNoViolations();
 
     const builder = screen.getByTestId("plan-builder");
-    await user.type(within(builder).getByLabelText("Title"), "Tuesday serve block");
+    await user.click(within(builder).getByRole("radio", { name: "Serve practice" }));
     await user.type(within(builder).getByLabelText("Describe the session"), "serves 30 min then rally");
     await user.click(within(builder).getByRole("button", { name: "Build the plan" }));
     expect(within(picker).getByText("Choose at least one athlete.")).toBeInTheDocument();
@@ -105,17 +105,50 @@ describe("CoachScreen", () => {
     await user.click(within(builder).getByRole("button", { name: "Build the plan" }));
     await user.click(await screen.findByRole("button", { name: "Propose to 1 athlete" }, WAIT));
     await waitFor(() => expect(createGroupPlan).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(createGroupPlan).mock.calls[0]![0]).toMatchObject({ title: "Tuesday serve block", planned_date: "2026-10-10", athlete_ids: [SHARING_IDS.mia] });
+    expect(vi.mocked(createGroupPlan).mock.calls[0]![0]).toMatchObject({ title: "Serve practice", planned_date: "2026-10-10", athlete_ids: [SHARING_IDS.mia] });
     expect(await screen.findByTestId("proposal-notice", {}, WAIT)).toHaveTextContent("Proposed. Each athlete decides whether to accept.");
 
     const groups = await screen.findByRole("list", { name: "Your proposals" }, WAIT);
     const fresh = within(groups).getAllByTestId("group-card")[0]!;
     expect(within(fresh).getByTestId("recipient")).toHaveTextContent("MiaNot answered yet");
-    await user.click(within(fresh).getByRole("button", { name: "Withdraw: Tuesday serve block" }));
+    await user.click(within(fresh).getByRole("button", { name: "Withdraw: Serve practice" }));
     expect(withdrawGroupPlan).not.toHaveBeenCalled();
     await user.click(within(within(fresh).getByRole("group")).getByRole("button", { name: "Withdraw" }));
     expect(withdrawGroupPlan).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(within(within(screen.getByRole("list", { name: "Your proposals" })).getAllByTestId("group-card")[0]!).getByTestId("recipient")).toHaveTextContent("Withdrawn"));
+  });
+
+  it("picks the title from the fixed list only: a radio group, no free text, and a plain error when none is chosen", async () => {
+    const user = userEvent.setup();
+    parseSession.mockResolvedValue(parsed());
+    const { container } = render(<main><CoachScreen /></main>);
+    await user.click(await screen.findByRole("button", { name: "Propose a group session" }, WAIT));
+    const builder = await screen.findByTestId("plan-builder", {}, WAIT);
+    const group = within(builder).getByRole("group", { name: "Title" });
+    expect(group).toHaveAccessibleDescription(GROUP_TITLE_HINT);
+    expect(within(group).getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual([...PROPOSAL_TITLES]);
+    expect(within(group).getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
+    // The only text box is the description, which feeds the parser and is never stored.
+    expect(within(builder).getAllByRole("textbox").map((box) => box.id)).toEqual(["group-plan-text"]);
+    expect(within(builder).queryByTestId("title-counter")).toBeNull();
+
+    await user.click(within(builder).getByRole("checkbox", { name: "Mia" }));
+    await user.type(within(builder).getByLabelText("Describe the session"), "rally 60 min");
+    await user.click(within(builder).getByRole("button", { name: "Build the plan" }));
+    expect(within(group).getByText("Choose a title.")).toBeInTheDocument();
+    expect(within(group).getAllByRole("radio")[0]).toHaveFocus();
+    expect(parseSession).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(within(group).getByRole("radio", { name: "Footwork and movement" }));
+    expect(within(group).getByRole("radio", { name: "Footwork and movement" })).toBeChecked();
+    await user.click(within(builder).getByRole("button", { name: "Build the plan" }));
+    expect(await screen.findByRole("heading", { name: "Check the plan" }, WAIT)).toBeInTheDocument();
+    expect(screen.getByText(/^Footwork and movement · /)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Propose to 1 athlete" }));
+    await waitFor(() => expect(createGroupPlan).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createGroupPlan).mock.calls[0]![0].title).toBe("Footwork and movement");
   });
 
   it("explains a 404 on propose (an athlete stopped sharing) in plain words", async () => {
@@ -127,7 +160,7 @@ describe("CoachScreen", () => {
     const picker = await screen.findByTestId("athlete-picker", {}, WAIT);
     await user.click(within(picker).getByRole("checkbox", { name: "Mia" }));
     const builder = screen.getByTestId("plan-builder");
-    await user.type(within(builder).getByLabelText("Title"), "Block");
+    await user.click(within(builder).getByRole("radio", { name: "Mixed session" }));
     await user.type(within(builder).getByLabelText("Describe the session"), "rally");
     await user.click(within(builder).getByRole("button", { name: "Build the plan" }));
     await user.click(await screen.findByRole("button", { name: "Propose to 1 athlete" }, WAIT));
@@ -155,6 +188,13 @@ describe("DigestScreen", () => {
       "Estimated weekly total about 41% above their average of the last 4 weeks",
     );
     expect(screen.getByTestId("digest-not-warnings")).toHaveTextContent(DIGEST_NOT_WARNINGS);
+    // Only athletes who chose to be included and share Load: Mia opted in; Leo shares Load without it.
+    expect(screen.getByText(DIGEST_INTRO)).toBeInTheDocument();
+    expect(DIGEST_INTRO).toBe(
+      "Changes in estimated load for athletes who chose to be included in this overview and share Load with you, each compared with their own history. For athletes under 18, their guardian approved it too.",
+    );
+    expect(screen.getAllByTestId("digest-entry")).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/Leo/);
     expect(screen.getByText(/Lists changes larger than 30%/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();

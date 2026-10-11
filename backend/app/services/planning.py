@@ -14,16 +14,21 @@ Permission rules (all through `app.core.permissions`; every denial is a 404, nev
 - An open proposal whose proposer no longer holds an effective `training` grant is hidden from
   the athlete (lists, accept, decline): revoking a coach, or a guardian blocking one, also
   removes their pending proposals.
+- An open proposal is also hidden once the proposer's effective `training` grant has a role
+  outside `PROPOSER_ROLES` (a revoked coach later granted as a physio).
 - The digest includes an athlete only through an effective `load` grant with role coach,
-  s_and_c or physio; a minor only when that grant has the `digest` option on (it is
-  guardian-approved, like any minor's grant).
+  s_and_c or physio that has the `digest` option on, for adults and minors alike (a minor's
+  grant is guardian-approved, like any minor's grant).
 
 Plans are structure only: `notes`, `clarification` and activity `assumptions` are cleared before
 storage, every activity's `name_raw` becomes the knowledge-base activity name ("Activity"
 when unmapped), a `canonical_id` that is not a knowledge-base entry is stored null and
 `count_unit` is kept only when it is an allowed unit, else "count" (`app.core.redaction`), so
-planning is not a free-text channel (decision 5). The title (1-60
-characters) must pass `app.safety.language.find_violations` (422 `invalid_plan`).
+planning is not a free-text channel (decision 5). A proposal's title is one of the fixed
+`PROPOSAL_TITLES` (422 at request validation otherwise); a stored proposal whose title is not
+on the list (rows from before it) is shown to its recipient and guardians as "Planned
+session". Only an athlete's own plan has a free title (1-60 characters, must pass
+`app.safety.language.find_violations`: 422 `invalid_plan`).
 
 Transparency for minors (SafeSport MAAPP / NSPCC CPSU: communication with a minor is open and
 copies a parent): a minor's active guardian reads every proposal sent to that minor
@@ -46,12 +51,12 @@ from sqlalchemy.orm import Session
 from app.api import errors
 from app.core.permissions import (
     DIGEST_ROLES,
+    PROPOSER_ROLES,
     STORED_GRANT_ACTIVE,
     active_guardian_ids,
     authorize,
     authorize_proposal,
     find_effective_grant,
-    is_minor_at,
     owner_or_404,
 )
 from app.core.redaction import allowed_count_unit, known_canonical_id, unmapped_reason_text
@@ -67,6 +72,7 @@ from app.safety.language import find_violations
 from app.schemas.load import PlannedVsActual, WeeklySummary
 from app.schemas.parsed_session import ParsedSession
 from app.schemas.planning import (
+    REDACTED_PROPOSAL_TITLE,
     CoachDigestItem,
     CoachDigestResponse,
     GroupPlanCreate,
@@ -81,6 +87,7 @@ from app.schemas.planning import (
     PlannedSessionListResponse,
     PlannedSessionOut,
     PlanStatus,
+    proposal_title_for_display,
 )
 from app.schemas.session import SessionCreateRequest
 from app.services import load as load_service
@@ -151,8 +158,8 @@ def _plan_json(plan: ParsedSession, planned_date: date, kb: KnowledgeBase) -> di
 
 
 def check_title(title: str) -> None:
-    """422 `invalid_plan` when the title fails the language checker. The title is the only
-    words one account sends another through planning, and a minor's guardians see it too."""
+    """422 `invalid_plan` when an own plan's title fails the language checker (proposals use
+    the fixed `PROPOSAL_TITLES` instead)."""
     if find_violations(title):
         raise errors.invalid_plan()
 
@@ -163,8 +170,9 @@ def _is_own(row: PlannedSession, athlete: Athlete) -> bool:
 
 def _visible_to_owner(db: Session, row: PlannedSession, athlete: Athlete, now: datetime) -> bool:
     """Own plans and decided proposals are always visible to their athlete; an open proposal
-    only while its proposer holds an effective `training` grant from the athlete (pure lookup,
-    no log row: nothing of the athlete's is shown to anyone else here)."""
+    only while its proposer holds an effective `training` grant from the athlete whose role is
+    in `PROPOSER_ROLES` (pure lookup, no log row: nothing of the athlete's is shown to anyone
+    else here). A revoked coach later granted `training` as a physio stays hidden."""
     if _is_own(row, athlete) or row.status != PlanStatus.PROPOSED.value:
         return True
     if row.created_by_user_id is None:
@@ -173,7 +181,19 @@ def _visible_to_owner(db: Session, row: PlannedSession, athlete: Athlete, now: d
     if proposer is None:
         return False
     grant = find_effective_grant(db, proposer, athlete, DataCategory.TRAINING, now=now)
-    return grant is not None
+    return grant is not None and grant.role in PROPOSER_ROLES
+
+
+def _title_for_athlete(row: PlannedSession, athlete: Athlete) -> str:
+    """An own plan's title as written; a proposal's only when it is a fixed proposal title."""
+    return row.title if _is_own(row, athlete) else proposal_title_for_display(row.title)
+
+
+def _default_session_text(row: PlannedSession, athlete: Athlete) -> str:
+    title = _title_for_athlete(row, athlete)
+    if not _is_own(row, athlete) and title == REDACTED_PROPOSAL_TITLE:
+        return REDACTED_PROPOSAL_TITLE
+    return f"Planned session: {title}"
 
 
 def _to_out(
@@ -182,7 +202,7 @@ def _to_out(
     own = _is_own(row, athlete)
     return PlannedSessionOut(
         id=row.id,
-        title=row.title,
+        title=_title_for_athlete(row, athlete),
         planned_date=row.planned_date,
         plan=ParsedSession.model_validate(row.plan),
         status=PlanStatus(row.status),
@@ -305,7 +325,8 @@ def accept(
     """Log an open planned session as the athlete's own session.
 
     The session is `adjustments` (the athlete's full edited version) or the stored plan, dated
-    `session_date` or the planned date, with `original_text` or "Planned session: <title>". It
+    `session_date` or the planned date, with `original_text` or "Planned session: <title>"
+    (just "Planned session" for a redacted proposal title). It
     is created by `create_session` like any logged session (source `reported`, estimate
     computed as usual) in the same transaction that marks the plan `accepted` and links it.
     """
@@ -321,7 +342,7 @@ def accept(
     parsed = base.model_copy(update={"session_date": session_date, "clarification": None})
     request = SessionCreateRequest(
         session=parsed,
-        original_text=payload.original_text or f"Planned session: {row.title}",
+        original_text=payload.original_text or _default_session_text(row, athlete),
         parse_run_id=None,
         extras=None,
     )
@@ -415,8 +436,7 @@ def create_group(
 ) -> GroupPlanOut:
     """One `proposed` planned session per athlete, all or nothing: every athlete must pass
     `authorize_proposal` (logged, category `training`), else 404 and nothing is stored. The
-    title is checked first (422 `invalid_plan`, nothing stored or logged)."""
-    check_title(payload.title)
+    title is one of the fixed `PROPOSAL_TITLES` (checked at request validation)."""
     owners: list[Athlete] = []
     for athlete_id in payload.athlete_ids:
         owner = owner_or_404(db, athlete_id)
@@ -566,7 +586,7 @@ def guardian_proposals(
                 proposed_by_display_name=(
                     None if row.created_by_user_id is None else names.get(row.created_by_user_id)
                 ),
-                title=row.title,
+                title=proposal_title_for_display(row.title),
                 planned_date=row.planned_date,
                 plan=ParsedSession.model_validate(row.plan),
                 status=PlanStatus(row.status),
@@ -636,11 +656,11 @@ def coach_digest(
     """The coach exception digest for the week `start..start+6` (LOAD_MODEL.md 10.3).
 
     Included: every athlete with an effective `load` grant to the caller whose role is coach,
-    s_and_c or physio (`DIGEST_ROLES`; never guardian or family); a minor only when that grant
-    has `digest` on. Each included athlete's weekly summary is read
-    through `authorize` (logged, category `load`) exactly as `GET /shared/.../load/weekly`
-    computes it; `digest_entries` keeps only athletes with an observation. Text comes from the
-    engine's fixed templates; no athlete free text is involved.
+    s_and_c or physio (`DIGEST_ROLES`; never guardian or family) and has `digest` on, for
+    adults and minors alike (a minor's grant only once guardian-approved). Each included
+    athlete's weekly summary is read through `authorize` (logged, category `load`) exactly as
+    `GET /shared/.../load/weekly` computes it; `digest_entries` keeps only athletes with an
+    observation. Text comes from the engine's fixed templates; no athlete free text is involved.
     """
     owner_ids = list(
         dict.fromkeys(
@@ -658,11 +678,7 @@ def coach_digest(
         if owner is None:
             continue
         grant = find_effective_grant(db, viewer, owner, DataCategory.LOAD, now=now)
-        if (
-            grant is None
-            or grant.role not in DIGEST_ROLES
-            or (is_minor_at(owner, now) and not grant.digest)
-        ):
+        if grant is None or grant.role not in DIGEST_ROLES or not grant.digest:
             continue
         authorize(db, viewer, owner, DataCategory.LOAD, now=now, endpoint=ENDPOINT_DIGEST)
         weeks[str(owner.id)] = load_service.weekly(db, owner, start, kb)

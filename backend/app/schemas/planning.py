@@ -7,9 +7,11 @@ Rules these shapes encode:
   `clarification`, activity `assumptions`) are cleared before it is stored, and each
   activity's `name_raw` is replaced by the knowledge-base activity name (or "Activity" when
   unmapped), so planning is never a free-text channel between accounts (decision 5:
-  proposals, not messages; safeguarding follow-up). The only words a coach writes are the
-  title: 1-60 characters, checked by `app.safety.language.find_violations`, and for a minor
-  also shown to the minor's active guardians.
+  proposals, not messages; safeguarding follow-up). A proposal's title is one of the fixed
+  `PROPOSAL_TITLES` (never the coach's own words); a stored proposal with any other title is
+  shown to its recipient and their guardians as `REDACTED_PROPOSAL_TITLE`. Only an athlete's
+  own plan has a free title (1-60 characters, checked by
+  `app.safety.language.find_violations`).
 - An athlete never sees the other recipients of a group proposal. A coach sees a recipient's
   status only while that athlete grants them `training` (`status` null otherwise).
 - Every number comes from the deterministic engine (`PlannedVsActual`, `DigestEntry`), labelled
@@ -18,7 +20,7 @@ Rules these shapes encode:
 
 import datetime as dt
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -40,6 +42,32 @@ MAX_PLAN_TITLE = 60
 PlanTitle = Annotated[
     str, StringConstraints(min_length=1, max_length=MAX_PLAN_TITLE, strip_whitespace=True)
 ]
+
+ProposalTitle = Literal[
+    "Match preparation",
+    "Technique session",
+    "Serve practice",
+    "Footwork and movement",
+    "Fitness session",
+    "Strength session",
+    "Recovery session",
+    "Mixed session",
+    "Practice match",
+    "Tournament week",
+]
+"""The only titles a group proposal can carry (no free-text channel from adults to athletes)."""
+
+PROPOSAL_TITLES: frozenset[str] = frozenset(get_args(ProposalTitle))
+
+REDACTED_PROPOSAL_TITLE = "Planned session"
+"""Shown to a recipient or guardian instead of a stored proposal title outside `PROPOSAL_TITLES`
+(rows created before the fixed list)."""
+
+
+def proposal_title_for_display(title: str) -> str:
+    """`title` when it is a fixed proposal title, else `REDACTED_PROPOSAL_TITLE`."""
+    return title if title in PROPOSAL_TITLES else REDACTED_PROPOSAL_TITLE
+
 
 MAX_GROUP_ATHLETES = 50
 
@@ -65,7 +93,9 @@ class GroupPlanCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    title: PlanTitle
+    title: ProposalTitle = Field(
+        description="One of the fixed proposal titles; anything else is a 422."
+    )
     planned_date: dt.date
     plan: ParsedSession = Field(
         description=(
@@ -107,7 +137,12 @@ class PlannedSessionOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
-    title: str
+    title: str = Field(
+        description=(
+            "The athlete's own title for an own plan; for a proposal one of the fixed proposal "
+            'titles, or "Planned session".'
+        )
+    )
     planned_date: dt.date
     plan: ParsedSession
     status: PlanStatus
@@ -179,7 +214,7 @@ class GuardianProposalOut(BaseModel):
     proposed_by_display_name: str | None = Field(
         description="The proposing account's display name; null if that account was deleted."
     )
-    title: str
+    title: str = Field(description='One of the fixed proposal titles, or "Planned session".')
     planned_date: dt.date
     plan: ParsedSession = Field(description="The plan structure as sent (structure only).")
     status: PlanStatus

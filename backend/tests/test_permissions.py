@@ -54,6 +54,13 @@ ACCESS_LOG = "/api/v1/sharing/access-log"
 SUMMARY = "/api/v1/sharing/summary"
 REDEEM = "/api/v1/guardian/redeem"
 MINORS = "/api/v1/guardian/minors"
+GUARDIAN_GRANTS = "/api/v1/guardian/grants"
+APPROVE_PLACEHOLDER: dict[str, Any] = {
+    "categories": ["training"],
+    "digest": False,
+    "ends_at": "2026-11-10T12:00:00+00:00",
+}
+"""A well-formed approve body for ids that are not (visible) grants."""
 
 NOT_FOUND = {"detail": {"code": "not_found", "message": "Not found."}}
 
@@ -187,6 +194,29 @@ class World:
             db.add(grant)
             db.commit()
             return grant.id
+
+    def seen(self, grant_id: uuid.UUID | str) -> dict[str, Any]:
+        """The approve body (`GuardianApproveRequest`): the grant as the guardian's view shows it
+        right now. An unknown id gets a well-formed placeholder (the answer is a 404 anyway)."""
+        with self.factory() as db:
+            grant = db.get(Grant, uuid.UUID(str(grant_id)))
+            if grant is None:
+                return dict(APPROVE_PLACEHOLDER)
+            known = {category.value for category in DataCategory}
+            ends_at = grant.ends_at
+            if ends_at.tzinfo is None:
+                ends_at = ends_at.replace(tzinfo=UTC)
+            return {
+                "categories": [c for c in grant.categories if c in known] or ["training"],
+                "digest": grant.digest,
+                "ends_at": ends_at.isoformat(),
+            }
+
+    def approve(self, guardian: Person, grant_id: uuid.UUID | str) -> Any:
+        """`guardian` approves `grant_id` exactly as it is now (what their view showed)."""
+        return guardian.client.post(
+            f"{GUARDIAN_GRANTS}/{grant_id}/approve", json=self.seen(grant_id)
+        )
 
     def log_count(self, owner: Person | None = None) -> int:
         with self.factory() as db:
@@ -751,11 +781,11 @@ def test_minor_grant_is_pending_until_an_active_guardian_approves(
     assert teen.client.get(SUMMARY).json()["pending_guardian_count"] == 1
 
     # A guardian still in cooling-off cannot approve, and does not see the grant.
-    assert waiting.client.post(f"/api/v1/guardian/grants/{grant_id}/approve").status_code == 404
+    assert world.approve(waiting, grant_id).status_code == 404
     assert waiting.client.get(MINORS).json()["items"][0]["grants"] == []
     # Neither can the coach, the teen, or an unrelated adult.
     for person in (coach, teen, world.person("Random")):
-        assert person.client.post(f"/api/v1/guardian/grants/{grant_id}/approve").status_code == 404
+        assert world.approve(person, grant_id).status_code == 404
 
     minors = parent.client.get(MINORS).json()["items"]
     assert len(minors) == 1 and minors[0]["minor_display_name"] == "Teen"
@@ -769,12 +799,13 @@ def test_minor_grant_is_pending_until_an_active_guardian_approves(
         "status": "pending_guardian",
         "digest": True,
         "ends_at": view["ends_at"],
+        "is_you": False,
     }
     assert "Autumn block" not in parent.client.get(MINORS).text  # purpose not shown
 
-    res = parent.client.post(f"/api/v1/guardian/grants/{grant_id}/approve")
+    res = world.approve(parent, grant_id)
     assert res.status_code == 200 and res.json()["status"] == "active"
-    assert parent.client.post(f"/api/v1/guardian/grants/{grant_id}/approve").status_code == 409
+    assert world.approve(parent, grant_id).status_code == 409
     assert shared_get(coach, teen.athlete_id, DataCategory.TRAINING).status_code == 200
     assert shared_get(coach, teen.athlete_id, DataCategory.WELLNESS).status_code == 404
     assert world.log_count(teen) == 1
@@ -791,7 +822,7 @@ def test_minor_grant_is_pending_until_an_active_guardian_approves(
     res = teen.client.patch(f"{GRANTS}/{grant_id}", json={"categories": ["training", "wellness"]})
     assert res.json()["status"] == "pending_guardian"
     assert shared_get(coach, teen.athlete_id, DataCategory.TRAINING).status_code == 404
-    parent.client.post(f"/api/v1/guardian/grants/{grant_id}/approve")
+    world.approve(parent, grant_id)
     assert shared_get(coach, teen.athlete_id, DataCategory.WELLNESS).status_code == 200
     for widen in (
         {"ends_at": (NOW + timedelta(days=120)).isoformat()},
@@ -801,7 +832,7 @@ def test_minor_grant_is_pending_until_an_active_guardian_approves(
             teen.client.patch(f"{GRANTS}/{grant_id}", json={"digest": False})
         res = teen.client.patch(f"{GRANTS}/{grant_id}", json=widen)
         assert res.json()["status"] == "pending_guardian", widen
-        parent.client.post(f"/api/v1/guardian/grants/{grant_id}/approve")
+        world.approve(parent, grant_id)
 
     # The guardian revokes; the coach is denied on the next request.
     res = parent.client.post(f"/api/v1/guardian/grants/{grant_id}/revoke")
@@ -825,7 +856,7 @@ def test_approval_lapses_when_the_approving_guardians_link_is_cancelled(world: W
     # A second, active guardian can re-approve.
     other = world.person("OtherParent")
     world.link(other, teen)
-    assert other.client.post(f"/api/v1/guardian/grants/{grant_id}/approve").status_code == 200
+    assert world.approve(other, grant_id).status_code == 200
     assert shared_get(coach, teen.athlete_id, DataCategory.TRAINING).status_code == 200
 
 
@@ -848,7 +879,7 @@ def test_guardian_cannot_create_or_see_grants_beyond_coach_roles(world: World) -
     private = world.grant(teen, other_parent, "guardian", ["wellness"])
     assert parent.client.get(MINORS).json()["items"][0]["grants"] == []
     assert parent.client.post(f"/api/v1/guardian/grants/{private}/revoke").status_code == 404
-    assert parent.client.post(f"/api/v1/guardian/grants/{private}/approve").status_code == 404
+    assert world.approve(parent, private).status_code == 404
     # The guardian router has no route that creates a grant.
     spec = parent.client.get("/openapi.json").json()
     guardian_paths = {p for p in spec["paths"] if p.startswith("/api/v1/guardian")}
@@ -939,12 +970,12 @@ def test_guardian_link_flow_with_cooling_off(world: World, clock: Clock) -> None
     coach = world.person("Coach")
     grant_id = teen.client.post(GRANTS, json=_grant_body(coach)).json()["id"]
     clock.now = NOW + timedelta(hours=48) - timedelta(seconds=1)
-    assert parent.client.post(f"/api/v1/guardian/grants/{grant_id}/approve").status_code == 404
+    assert world.approve(parent, grant_id).status_code == 404
     assert parent.client.get(MINORS).json()["items"][0]["status"] == "cooling_off"
     clock.now = NOW + timedelta(hours=48)
     assert parent.client.get(MINORS).json()["items"][0]["status"] == "active"
     assert teen.client.get(LINKS).json()["items"][0]["status"] == "active"
-    assert parent.client.post(f"/api/v1/guardian/grants/{grant_id}/approve").status_code == 200
+    assert world.approve(parent, grant_id).status_code == 200
 
 
 @pytest.mark.parametrize("canceller", ["minor", "guardian"])
@@ -1179,7 +1210,7 @@ def test_logs_carry_ids_only(world: World, caplog: pytest.LogCaptureFixture) -> 
             assert link is not None
             link.active_from = NOW - timedelta(seconds=1)
             db.commit()
-        parent.client.post(f"/api/v1/guardian/grants/{grant['id']}/approve")
+        world.approve(parent, grant["id"])
         for category in ENDPOINTS:
             shared_get(coach, teen.athlete_id, category)
         teen.client.get(ACCESS_LOG)

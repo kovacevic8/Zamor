@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { todayIso } from "@/components/auth/validation";
 import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { Button, Card, ErrorMessage, Input, PageTitle, Spinner } from "@/components/ui";
@@ -19,10 +19,12 @@ import {
   COOLING_OFF_NOTE,
   DECLINE_LABEL,
   GUARDIAN_ACTION_ERROR,
+  GRANT_CHANGED_MESSAGE,
   GUARDIAN_DIGEST_NOTE,
   GUARDIAN_INTRO,
   GUARDIAN_LIMIT_MESSAGE,
   GUARDIAN_TITLE,
+  IS_YOU_NOTE,
   KEEP_LINK_LABEL,
   KEEP_SHARING_LABEL,
   LINKED_ATHLETES_HEADING,
@@ -39,6 +41,7 @@ import {
   REDEEM_NOT_FOUND,
   REVOKE_LABEL,
   SEE_SHARED_WITH_YOU,
+  TRAINING_PROPOSALS_NOTE,
   activeFromText,
   declineQuestion,
   redeemRateLimitedMessage,
@@ -53,15 +56,48 @@ import { useHydrated } from "@/lib/useHydrated";
 import { GuardianProposals } from "@/components/planning/GuardianProposals";
 import { CategoryChips, InlineConfirm, StatusPill } from "./SharingParts";
 
-function GrantRow({ grant, onChanged }: { grant: GuardianGrantView; onChanged: () => void }) {
+/** Approving Training for a coach or S&C coach also lets them propose planned sessions. */
+function allowsProposals(grant: GuardianGrantView): boolean {
+  return (grant.role === "coach" || grant.role === "s_and_c") && grant.categories.includes("training");
+}
+
+/**
+ * One of the minor's grants. Approval is content-bound: the request repeats the categories,
+ * overview option and end date shown here, so a grant the minor changed after this list was
+ * fetched is never approved as unseen (`409 invalid_grant_state`; the card reloads and says so).
+ * A grant to the guardian themselves (`is_you`) has no Approve button: another guardian approves it.
+ */
+function GrantRow({
+  grant,
+  onChanged,
+  onConflict,
+}: {
+  grant: GuardianGrantView;
+  onChanged: () => void;
+  onConflict: (message: string) => void;
+}) {
   const [confirming, setConfirming] = useState(false);
-  const approve = useMutation(approveGuardianGrant, GUARDIAN_ACTION_ERROR);
+  const conflict = useRef<string | null>(null);
+  const approve = useMutation(approveGuardianGrant, GUARDIAN_ACTION_ERROR, (status, code, error) => {
+    if (status !== 409 || code !== "invalid_grant_state") return null;
+    conflict.current = error.message || GRANT_CHANGED_MESSAGE;
+    return conflict.current;
+  });
   const revoke = useMutation(revokeGuardianGrant, GUARDIAN_ACTION_ERROR);
   const pending = grant.status === "pending_guardian";
+  const canApprove = pending && !grant.is_you;
   const line = guardianGrantLine(grant.grantee_display_name, grant.role);
 
   async function handleApprove() {
-    if (await approve.run(grant.id)) onChanged();
+    conflict.current = null;
+    const approved = await approve.run(grant.id, { categories: grant.categories, digest: grant.digest, ends_at: grant.ends_at });
+    if (approved) {
+      onChanged();
+    } else if (conflict.current) {
+      // Shown on the athlete's card (this row may move or go once the list is fetched again).
+      approve.clearError();
+      onConflict(conflict.current);
+    }
   }
 
   async function handleRevoke() {
@@ -77,6 +113,16 @@ function GrantRow({ grant, onChanged }: { grant: GuardianGrantView; onChanged: (
       <CategoryChips categories={grant.categories} label={`Shared with ${grant.grantee_display_name}`} />
       <p className="text-sm text-muted">{endsOnText(formatDate(toIsoDate(new Date(grant.ends_at))), false)}</p>
       {grant.digest ? <p className="text-sm">{GUARDIAN_DIGEST_NOTE}</p> : null}
+      {canApprove && allowsProposals(grant) ? (
+        <p className="text-sm" data-testid="training-proposals-note">
+          {TRAINING_PROPOSALS_NOTE}
+        </p>
+      ) : null}
+      {pending && grant.is_you ? (
+        <p className="rounded-card bg-surface-muted px-3 py-2 text-sm" data-testid="is-you-note">
+          {IS_YOU_NOTE}
+        </p>
+      ) : null}
       {confirming ? (
         <InlineConfirm
           question={pending ? declineQuestion(grant.grantee_display_name) : revokeQuestion(grant.grantee_display_name)}
@@ -88,7 +134,7 @@ function GrantRow({ grant, onChanged }: { grant: GuardianGrantView; onChanged: (
         />
       ) : (
         <div className="flex flex-wrap gap-2">
-          {pending ? (
+          {canApprove ? (
             <Button loading={approve.busy} onClick={() => void handleApprove()} aria-label={`${APPROVE_LABEL}: ${line}`}>
               {APPROVE_LABEL}
             </Button>
@@ -105,10 +151,22 @@ function GrantRow({ grant, onChanged }: { grant: GuardianGrantView; onChanged: (
 
 function MinorCard({ minor, hydrated, onChanged }: { minor: GuardianMinorOut; hydrated: boolean; onChanged: () => void }) {
   const [confirming, setConfirming] = useState(false);
+  const [changedNotice, setChangedNotice] = useState<string | null>(null);
   const cancel = useMutation(cancelGuardianSideLink, GUARDIAN_ACTION_ERROR);
   const pending = minor.grants.filter((grant) => grant.status === "pending_guardian");
   const active = minor.grants.filter((grant) => grant.status === "active");
   const headingId = `minor-${minor.link_id}`;
+
+  function handleGrantChanged() {
+    setChangedNotice(null);
+    onChanged();
+  }
+
+  /** `409 invalid_grant_state` on approve: say so and fetch the current sharing to review again. */
+  function handleConflict(message: string) {
+    setChangedNotice(message);
+    onChanged();
+  }
 
   async function handleCancel() {
     if (await cancel.run(minor.link_id)) {
@@ -135,11 +193,16 @@ function MinorCard({ minor, hydrated, onChanged }: { minor: GuardianMinorOut; hy
         <>
           <section aria-label={`${NEEDS_APPROVAL_HEADING}, ${minor.minor_display_name}`} className="flex flex-col gap-2">
             <h4 className="text-sm font-bold">{NEEDS_APPROVAL_HEADING}</h4>
+            {changedNotice ? (
+              <p role="alert" className="rounded-card border border-border bg-primary-soft px-3 py-2 text-sm" data-testid="grant-changed-notice">
+                {changedNotice}
+              </p>
+            ) : null}
             {pending.length === 0 ? <p className="text-sm text-muted">{NO_SHARING_TO_REVIEW}</p> : null}
             {pending.length > 0 ? (
               <ul className="flex flex-col gap-2">
                 {pending.map((grant) => (
-                  <GrantRow key={`${grant.id}:${grant.status}`} grant={grant} onChanged={onChanged} />
+                  <GrantRow key={`${grant.id}:${grant.status}`} grant={grant} onChanged={handleGrantChanged} onConflict={handleConflict} />
                 ))}
               </ul>
             ) : null}
@@ -149,7 +212,7 @@ function MinorCard({ minor, hydrated, onChanged }: { minor: GuardianMinorOut; hy
               <h4 className="text-sm font-bold">{ACTIVE_SHARING_HEADING}</h4>
               <ul className="flex flex-col gap-2">
                 {active.map((grant) => (
-                  <GrantRow key={`${grant.id}:${grant.status}`} grant={grant} onChanged={onChanged} />
+                  <GrantRow key={`${grant.id}:${grant.status}`} grant={grant} onChanged={handleGrantChanged} onConflict={handleConflict} />
                 ))}
               </ul>
             </section>

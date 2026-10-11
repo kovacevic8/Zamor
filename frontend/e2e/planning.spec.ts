@@ -13,7 +13,8 @@ import {
 /**
  * Phase 5 planning end to end on 375x812 against the real API (stub parser), with a coach and an
  * adult athlete (AC5.7, AC5.8, AC5.9 UI): the athlete shares Training and Load with the coach
- * (through the API); the coach proposes a group session built with the Decode review; the
+ * (through the API, with the weekly overview option on); the coach proposes a group session
+ * titled from the fixed list and built with the Decode review; the
  * athlete accepts it after adjusting the duration; the session detail shows planned vs logged
  * (Estimated, AU, confidence); the coach sees "Accepted" and the same comparison; the coach's
  * weekly overview renders with its "not warnings" line.
@@ -26,11 +27,11 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   await signUpViaApi(page, { display_name: "Ana", timezone: RUNNER_TIMEZONE });
   const endsAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
   const grant = await page.request.post("/api/v1/sharing/grants", {
-    data: { grantee_email: coachAccount.email, role: "coach", categories: ["training", "load"], purpose: "Autumn block", ends_at: endsAt },
+    data: { grantee_email: coachAccount.email, role: "coach", categories: ["training", "load"], purpose: "Autumn block", ends_at: endsAt, digest: true },
   });
   expect(grant.status(), await grant.text()).toBe(201);
 
-  // The coach builds the plan: title (with its counter), date, a description, then the review.
+  // The coach builds the plan: a title from the fixed list (no free text), date, a description, then the review.
   await coach.goto("/coach");
   await expect(coach.getByRole("heading", { level: 1, name: "Coach" })).toBeVisible();
   await coach.getByRole("button", { name: "Propose a group session" }).click();
@@ -38,10 +39,17 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   const picker = builder.getByTestId("athlete-picker");
   await expect(picker.getByRole("checkbox")).toHaveCount(1);
   await picker.getByRole("checkbox", { name: "Ana" }).check();
-  await builder.getByLabel("Title").fill("Tuesday rally block");
-  await expect(builder.getByTestId("title-counter")).toHaveText("19/60");
-  await builder.getByLabel("Planned date").fill(localIsoDate(0));
+  const titles = builder.getByRole("group", { name: "Title" });
+  await expect(titles.getByRole("radio")).toHaveCount(10);
+  await expect(builder.getByTestId("title-counter")).toHaveCount(0);
+  await expect(builder.getByRole("textbox", { name: "Title" })).toHaveCount(0);
+  // Nothing chosen yet: a plain error, nothing parsed.
   await builder.getByLabel("Describe the session").fill("rally 60 min");
+  await builder.getByRole("button", { name: "Build the plan" }).click();
+  await expect(titles).toContainText("Choose a title.");
+  await expect(coach.getByRole("heading", { level: 2, name: "Check the plan" })).toHaveCount(0);
+  await titles.getByRole("radio", { name: "Technique session" }).check();
+  await builder.getByLabel("Planned date").fill(localIsoDate(0));
   await expectFitsViewport(coach);
   await expectNoAlarmWording(coach);
   await expectNoSeriousAxeViolations(coach);
@@ -61,7 +69,7 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   await coach.getByRole("button", { name: "Propose to 1 athlete" }).click();
   await expect(coach.getByTestId("proposal-notice")).toHaveText("Proposed. Each athlete decides whether to accept.");
   const group = coach.getByRole("list", { name: "Your proposals" }).getByTestId("group-card").first();
-  await expect(group).toContainText("Tuesday rally block");
+  await expect(group).toContainText("Technique session");
   await expect(group.getByTestId("recipient")).toContainText("Not answered yet");
 
   // The athlete sees the proposal from Today's Plans link and accepts it after an adjustment.
@@ -70,7 +78,7 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   await page.getByTestId("plans-link").click();
   await expect(page.getByRole("heading", { level: 1, name: "Plans" })).toBeVisible();
   const proposal = page.getByRole("list", { name: "Proposed to you" }).getByTestId("plan-card");
-  await expect(proposal).toContainText("Tuesday rally block");
+  await expect(proposal).toContainText("Technique session");
   await expect(proposal).toContainText("Proposed by Coach Kim");
   await expect(proposal).toContainText("Tennis · 60 min · Session RPE 6");
   // A stored plan carries the knowledge-base name, never the coach's own words.
@@ -79,7 +87,7 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   await checkLoadScreen(page);
   await expectNoSeriousAxeViolations(page);
 
-  await proposal.getByRole("button", { name: "Accept: Tuesday rally block" }).click();
+  await proposal.getByRole("button", { name: "Accept: Technique session" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Accept this plan" })).toBeVisible();
   const duration = page.getByLabel("Total duration (min)");
   await expect(duration).toHaveValue("60");

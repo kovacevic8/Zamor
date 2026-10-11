@@ -276,6 +276,28 @@ class GuardianGrantView(BaseModel):
     status: GrantStatus
     digest: bool
     ends_at: dt.datetime
+    is_you: bool = Field(
+        description=(
+            "True when the grantee is the caller (e.g. a parent who is also the coach). The "
+            "caller can never approve such a grant (409); another active guardian must."
+        )
+    )
+
+
+class GuardianApproveRequest(BaseModel):
+    """`POST /guardian/grants/{id}/approve`: what the guardian saw when they decided. The grant
+    is approved only when its categories (as a set), `digest` and `ends_at` still match;
+    otherwise 409 `invalid_grant_state` and it stays pending (the minor changed it since)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    categories: list[DataCategory] = Field(
+        min_length=1,
+        max_length=len(DataCategory),
+        description="The categories shown in the grant view (order does not matter).",
+    )
+    digest: bool
+    ends_at: AwareDatetime
 
 
 class GuardianMinorOut(BaseModel):

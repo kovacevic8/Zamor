@@ -4,8 +4,8 @@ Every handler depends on the cookie first (`CurrentUser` / `CurrentAthlete`: 401
 else runs). Coach-side routes act through `app.core.permissions` (`authorize_proposal`,
 `authorize`): a missing, pending, revoked or expired grant, another category, or a minor's grant
 without an active guardian's approval is a 404 identical to an unknown id, never a 403. Athlete
--side routes act on the caller's own planned sessions only. Plans are structure only; there is
-no free-text field between accounts (AC5.6).
+-side routes act on the caller's own planned sessions only. Plans are structure only and a
+proposal's title comes from a fixed list; there is no free-text field between accounts (AC5.6).
 """
 
 import datetime as dt
@@ -49,8 +49,8 @@ def create_group(
     """Propose a planned session to athletes who grant the caller `training` (for minors:
     guardian-approved). One proposal per athlete; any athlete without such a grant makes the
     whole request a 404 and nothing is created. Structure only: activity names become the
-    knowledge-base names; the title (at most 60 characters) must pass the language checker
-    (422 `invalid_plan`). A minor's active guardians can read every proposal sent to them."""
+    knowledge-base names; the title is one of the fixed proposal titles (422 otherwise, the value
+    is never echoed). A minor's active guardians can read every proposal sent to them."""
     return planning_service.create_group(db, user, payload, kb, now)
 
 

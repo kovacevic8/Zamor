@@ -75,15 +75,20 @@ describe("grant form: family role and the weekly overview", () => {
     const user = userEvent.setup();
     const { container } = renderSharing();
     const form = await openForm(user);
-    const overview = within(form).getByRole("checkbox", { name: "Include in my coach's weekly overview" });
-    expect(overview).toHaveAccessibleDescription(/compared with your own past weeks/);
+    const overview = within(form).getByRole("checkbox", { name: "Include me in their weekly overview" });
+    // The option applies to adults too (the overview lists only athletes who turned it on).
+    expect(overview).toHaveAccessibleDescription(
+      "If on, they see a short weekly list of notable changes in your estimated load. It only applies when Load is on. Off by default.",
+    );
+    expect(overview).not.toBeChecked();
+    expect(within(form).getByLabelText("What it's for")).toHaveAccessibleDescription(/A short label just for you, for example “Autumn block”\. It isn't shown to them\./);
     expect(overview).not.toHaveAccessibleDescription(new RegExp(DIGEST_MINOR_NOTE));
     await user.click(within(form).getByRole("radio", { name: "Family member" }));
     expect(within(form).getByTestId("role-description")).toHaveTextContent("A parent or family member");
-    expect(within(form).queryByRole("checkbox", { name: "Include in my coach's weekly overview" })).toBeNull();
+    expect(within(form).queryByRole("checkbox", { name: "Include me in their weekly overview" })).toBeNull();
     for (const role of ["Coach", "S&C coach", "Physio"]) {
       await user.click(within(form).getByRole("radio", { name: role }));
-      expect(within(form).getByRole("checkbox", { name: "Include in my coach's weekly overview" })).toBeInTheDocument();
+      expect(within(form).getByRole("checkbox", { name: "Include me in their weekly overview" })).toBeInTheDocument();
     }
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
@@ -95,7 +100,7 @@ describe("grant form: family role and the weekly overview", () => {
     const form = await openForm(user);
     await user.type(within(form).getByLabelText("Their account email"), "jo@example.com");
     await user.click(within(form).getByRole("checkbox", { name: /^Load/ }));
-    await user.click(within(form).getByRole("checkbox", { name: "Include in my coach's weekly overview" }));
+    await user.click(within(form).getByRole("checkbox", { name: "Include me in their weekly overview" }));
     await user.type(within(form).getByLabelText("What it's for"), "Club");
     await user.click(within(form).getByRole("button", { name: "Share" }));
     await waitFor(() => expect(createGrant).toHaveBeenCalledTimes(1));
@@ -124,7 +129,7 @@ describe("grant form: family role and the weekly overview", () => {
     await screen.findByTestId("guardian-link-section", {}, WAIT);
     const form = await openForm(user);
     expect(within(form).queryByRole("radio", { name: "Family member" })).toBeNull();
-    expect(within(form).getByRole("checkbox", { name: "Include in my coach's weekly overview" })).toHaveAccessibleDescription(
+    expect(within(form).getByRole("checkbox", { name: "Include me in their weekly overview" })).toHaveAccessibleDescription(
       new RegExp(DIGEST_MINOR_NOTE),
     );
   });
@@ -172,7 +177,7 @@ describe("guardian: redeem limits and proposals sent to a linked minor", () => {
     const [nora, theo] = await screen.findAllByTestId("linked-minor");
     const section = await within(nora!).findByRole("region", { name: "Proposals sent to Nora" }, WAIT);
     const proposal = await within(section).findByTestId("guardian-proposal", {}, WAIT);
-    expect(proposal).toHaveTextContent("Junior squad hit");
+    expect(proposal).toHaveTextContent("Match preparation");
     expect(proposal).toHaveTextContent("Tue, 13 Oct 2026 · Proposed by Coach Kim");
     expect(proposal).toHaveTextContent("Open");
     expect(proposal).toHaveTextContent("Tennis · 60 min · Session RPE 6 · Hard");

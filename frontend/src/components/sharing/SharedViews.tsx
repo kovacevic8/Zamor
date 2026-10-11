@@ -21,6 +21,7 @@ import {
   SHARED_MATCHES_EMPTY,
   SHARED_NO_REGIONS,
   SHARED_SESSIONS_EMPTY,
+  SHARED_GUIDANCE_LEAD_IN,
   SHARED_SORENESS_LABEL,
   UNMATCHED_ACTIVITY,
   selfRatingText,
@@ -219,7 +220,7 @@ export function SharedSorenessView({ athleteId, today, onNotShared }: ViewProps)
     <SharedRead state={state} onNotShared={onNotShared}>
       {(data) => (
         <div className="flex flex-col gap-2">
-          <GuidanceList guidanceByRegion={data.guidance_by_region} names={regionNamesOf(data.items)} />
+          <GuidanceList guidanceByRegion={data.guidance_by_region} names={regionNamesOf(data.items)} leadIn={SHARED_GUIDANCE_LEAD_IN} />
           <SorenessList items={data.items} label={SHARED_SORENESS_LABEL} />
         </div>
       )}

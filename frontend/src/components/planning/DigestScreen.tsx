@@ -52,7 +52,8 @@ function DigestEntryCard({ item }: { item: CoachDigestItem }) {
 
 /**
  * Weekly overview (`/coach/digest?start=`, docs/LOAD_MODEL.md section 10.3): for each athlete who
- * shares Load with the caller (minors only with the overview option a guardian approved), the
+ * shares Load with the caller and turned the overview option on (adults and minors alike; for a
+ * minor a guardian approved it), the
  * engine's fixed-template observations, "Estimated" with confidence and source. Listed in the
  * API's fixed order, never ranked; descriptions to review, never warnings.
  */

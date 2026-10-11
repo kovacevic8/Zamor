@@ -170,7 +170,8 @@ def create_grant(db: Session, owner: Athlete, payload: GrantCreate, now: datetim
     older (one generic 422 otherwise). guardian: the owner must be a minor and the grantee must
     hold an ACTIVE guardian link to them. family: the owner must be an adult (an adult re-granting
     a parent needs no guardian link; a minor uses `guardian`). A minor's coach / S&C / physio
-    grant starts `pending_guardian`; everything else starts `active`. One live grant per grantee.
+    grant starts `pending_guardian`; everything else starts `active`. One live grant per grantee
+    (checked with the owner's row locked).
     """
     role = GrantRole(payload.role)
     owner_minor = is_minor_at(owner, now)
@@ -193,6 +194,9 @@ def create_grant(db: Session, owner: Athlete, payload: GrantCreate, now: datetim
         raise errors.grantee_not_eligible()
 
     _check_period(now, payload.ends_at, now)
+    # Lock the owner's row (Postgres) so two concurrent creates cannot both pass the
+    # one-live-grant-per-grantee check below.
+    db.get(Athlete, owner.id, with_for_update=True, populate_existing=True)
     existing = db.scalars(
         select(Grant).where(
             Grant.owner_athlete_id == owner.id,

@@ -47,7 +47,7 @@ export const CATEGORIES_LABEL = "What they can see";
 export const CATEGORIES_HINT = "Turn on each thing you want to share. Everything else stays private.";
 export const HEALTH_GROUP_HEADING = "Health-related, shared only if you turn each on";
 export const PURPOSE_LABEL = "What it's for";
-export const PURPOSE_HINT = "A short note for you and them, for example “Autumn block”.";
+export const PURPOSE_HINT = "A short label just for you, for example “Autumn block”. It isn't shown to them.";
 export const END_DATE_LABEL = "Ends on";
 export const END_DATE_HINT = "Up to 12 months from today. Sharing stops by itself on this date.";
 export const SUBMIT_GRANT_LABEL = "Share";
@@ -59,10 +59,11 @@ export const ROLE_DESCRIPTIONS: Partial<Record<GrantRole, string>> = {
 };
 
 // The coach's weekly overview (the digest option, docs/API.md "Coach digest"): offered for the
-// coach, S&C coach and physio roles only.
-export const DIGEST_LABEL = "Include in my coach's weekly overview";
+// coach, S&C coach and physio roles only. It applies to every athlete, adult or under 18: the
+// overview includes an athlete only when the grant has Load AND this option.
+export const DIGEST_LABEL = "Include me in their weekly overview";
 export const DIGEST_HINT =
-  "A short weekly list of changes in your estimated load compared with your own past weeks. It only applies when Load is on.";
+  "If on, they see a short weekly list of notable changes in your estimated load. It only applies when Load is on. Off by default.";
 export const DIGEST_MINOR_NOTE = "Turning this on needs your guardian's approval.";
 export const DIGEST_ON_NOTE = "Included in the weekly overview";
 
@@ -80,7 +81,7 @@ export const MINOR_GUARDIAN_ROLE_LINE =
 export const GRANTEE_NOT_ELIGIBLE_MESSAGE = `We couldn't share with that account. The person needs their own ${APP_NAME} account and must be 18 or older. ${NO_PRESSURE_LINE}`;
 export const EMAIL_ERROR = "Enter the email of their account.";
 export const CATEGORY_ERROR = "Turn on at least one thing to share.";
-export const PURPOSE_ERROR = "Add a short note (up to 120 characters).";
+export const PURPOSE_ERROR = "Add a short label (up to 120 characters).";
 export const END_DATE_ERROR = "Choose a date from tomorrow up to 12 months from today.";
 
 /** Plain descriptions of each shareable category: what the other person sees, and what they never see. */
@@ -191,8 +192,12 @@ export function activeFromText(formattedDateTime: string): string {
 
 export const COOLING_OFF_NOTE = "Either of you can cancel before then.";
 
+/** The minor's cancel confirmation: grants that guardian approved go back to waiting for approval. */
+export const GUARDIAN_CANCEL_PAUSES_NOTE =
+  "Sharing they approved with a coach, S&C coach or physio pauses until a guardian approves it again.";
+
 export function cancelLinkQuestion(name: string): string {
-  return `Cancel the link with ${name}? Anything you share with them stops too.`;
+  return `Cancel the link with ${name}? Anything you share with them stops too. ${GUARDIAN_CANCEL_PAUSES_NOTE}`;
 }
 
 export function linkEndedText(reason: string | null): string {
@@ -240,6 +245,13 @@ export const NEEDS_APPROVAL_HEADING = "Waiting for your approval";
 export const ACTIVE_SHARING_HEADING = "Active sharing";
 export const NO_SHARING_TO_REVIEW = "Nothing to approve right now.";
 export const GUARDIAN_DIGEST_NOTE = "Includes the coach's summary of changes";
+/** `is_you`: the guardian is also the grantee (for example a parent who coaches); never approvable by them. */
+export const IS_YOU_NOTE = "You can't approve sharing with yourself. Another guardian needs to approve it.";
+/** A pending coach or S&C grant with Training: approving it also allows planning proposals. */
+export const TRAINING_PROPOSALS_NOTE =
+  "Approving Training also lets them propose planned sessions. You can see every proposal under this athlete's plans.";
+/** `409 invalid_grant_state` when the minor changed the grant after the guardian opened it (the API's words). */
+export const GRANT_CHANGED_MESSAGE = "This sharing has changed since you opened it. Please review it again.";
 export const SEE_SHARED_WITH_YOU = "See what they share with you";
 
 export function waitingForAcceptText(name: string): string {
@@ -278,6 +290,9 @@ export function viewedLine(roleText: string, category: string): string {
 }
 
 // --- Shared athletes (/shared, /shared/[athleteId]) -------------------------------------------
+
+/** Before the API's professional-help guidance on a shared soreness view: whose pain it is about. */
+export const SHARED_GUIDANCE_LEAD_IN = "They logged pain that has been severe or lasted several days.";
 
 export const SHARED_TITLE = "Shared with you";
 export const SHARED_INTRO =
