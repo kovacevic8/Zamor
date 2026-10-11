@@ -126,6 +126,10 @@ def test_a_grounded_match_is_kept_next_to_a_dropped_one(
         ("6-4 6-4", "won 6-4", False),  # one occurrence grounds one set
         ("6-4 ret", "6-4 up and then we went home", False),  # ret needs a retirement word
         ("6-4", "won \u0666-\u0664", False),  # ASCII digits only
+        ("6-4 ret", "stopped for rain at 6-4", False),  # bare "stopped" is not a retirement
+        ("6-4 2-1", "stopped for rain at 6-4 2-1", True),  # an unfinished match still grounds
+        ("7-6(5)", "won the breaker 7-6 (7-5)", True),
+        ("7-6(5) 7-5", "won the breaker 7-6 (7-5)", False),  # no free 7-5 from the tiebreak
     ],
 )
 def test_score_grounding_edges(score: str, text: str, grounded: bool) -> None:

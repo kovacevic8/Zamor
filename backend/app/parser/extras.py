@@ -14,11 +14,13 @@ Deterministic guards on top of `MatchIn` validation:
 - blank optional strings (`opponent_level`, `surface`, `self_rating`) become null before
   validation; an invalid optional detail (or an unknown key) is nulled and the match kept;
 - grounding: the athlete's text is a pool of number pairs (`6-4`, `6/4`, `6:4`, `6 - 4`,
-  `6-love`), each occurrence usable once, either way round. Matches are grounded in order and
-  each set of a score consumes one occurrence; a match whose sets cannot all be consumed is an
-  invented score and is dropped (consuming nothing). `w/o` needs a walkover word ("walkover",
-  "w/o", "wo"); a score ending in `ret` (or exactly `ret`) needs a retirement word. ASCII digits
-  only;
+  `6-love`), each occurrence usable once, either way round, each with the tiebreak written right
+  after it (`7-6 (5)`, `7-6(5)`, `7-6 (7-5)`; the pair inside the brackets is not a pair of its
+  own). Matches are grounded in order and each set of a score consumes one occurrence; a match
+  whose sets cannot all be consumed is an invented score and is dropped (consuming nothing). A
+  set tiebreak (`7-6(5)`) needs that tiebreak after that set in the text; otherwise the
+  tiebreak is removed and the set kept. `w/o` needs a walkover word ("walkover", "w/o", "wo");
+  a score ending in `ret` (or exactly `ret`) needs a retirement word. ASCII digits only;
 - `opponent_level` is kept only when it appears in the athlete's text (case-insensitive,
   whitespace-normalised); otherwise it is nulled and the match kept;
 - `tournament_id` is never taken from the model (it cannot know the athlete's tournament ids);
@@ -56,18 +58,26 @@ EXTRAS_DESCRIPTION = (
     "reports neither. Never a load number."
 )
 
-_SET_IN_SCORE = re.compile(r"([0-9]{1,2})-([0-9]{1,2})(?:\([0-9]{1,2}\))?")
+_SET_IN_SCORE = re.compile(r"([0-9]{1,2})-([0-9]{1,2})(?:\(([0-9]{1,2})\))?")
+_SEP = r"\s*(?:-|/|:|\u2013|\u2014|\u2212)\s*"
 _PAIR_IN_TEXT = re.compile(
-    r"(?<!\d)([0-9]{1,2})\s*(?:-|/|:|\u2013|\u2014|\u2212)\s*([0-9]{1,2}|love)(?!\d)",
+    rf"(?<!\d)([0-9]{{1,2}}){_SEP}([0-9]{{1,2}}|love)(?!\d)"
+    rf"(?:\s*\(\s*([0-9]{{1,2}})(?:{_SEP}([0-9]{{1,2}}))?\s*\))?",
     re.IGNORECASE,
 )
+"""A set pair, optionally followed by its tiebreak: `(5)` or the tiebreak score `(7-5)`."""
 _WALKOVER_WORD = re.compile(r"\bwalk\s*-?\s*over\b|\bw\s*/\s*o\b|\bw\.o\.?|\bwo\b", re.IGNORECASE)
 _RETIREMENT_WORD = re.compile(
-    r"\bretir(?:e|ed|es|ing|ement)\b|\bret\b|\bpulled\s+out\b|\bstopped\b", re.IGNORECASE
+    r"\bretir(?:e|ed|es|ing|ement)\b|\bret\b|\bpulled\s+out\b"
+    r"|\bstopped\s+(?:injured|hurt|with\s+(?:an\s+)?injury)\b",
+    re.IGNORECASE,
 )
+"""Bare "stopped" is not a retirement word ("stopped for rain at 6-4" is not `6-4 ret`)."""
 _RETIRED_SUFFIX = "ret"
 
 Pair = tuple[int, int]
+SetKey = tuple[Pair, int | None]
+"""A set pair and its tiebreak (the lower tiebreak score, as in `7-6(5)`), or None."""
 
 
 class _ParserToolInput(ParsedSession):
@@ -99,52 +109,116 @@ def _pair(left: int, right: int) -> Pair:
     return (min(left, right), max(left, right))
 
 
-def _text_pairs(text: str) -> Counter[Pair]:
-    """Every number pair in `text`, counted per occurrence."""
-    pairs: Counter[Pair] = Counter()
+def _text_pairs(text: str) -> Counter[SetKey]:
+    """Every number pair in `text` with the tiebreak written right after it, counted per
+    occurrence. The pair inside a tiebreak bracket (`7-6 (7-5)`) is not a pair of its own."""
+    pairs: Counter[SetKey] = Counter()
     for match in _PAIR_IN_TEXT.finditer(text):
         right_raw = match.group(2).lower()
         right = 0 if right_raw == "love" else int(right_raw)
-        pairs[_pair(int(match.group(1)), right)] += 1
+        tiebreak: int | None = None
+        if match.group(3) is not None:
+            tiebreak = int(match.group(3))
+            if match.group(4) is not None:
+                tiebreak = min(tiebreak, int(match.group(4)))
+        pairs[(_pair(int(match.group(1)), right), tiebreak)] += 1
     return pairs
 
 
-def _score_pairs(score: str) -> Counter[Pair] | None:
-    """The sets of a normalised score as pairs; None when a set is not ASCII `n-n` (so it can
+@dataclass(frozen=True)
+class _ScoreSet:
+    left: int
+    right: int
+    tiebreak: int | None
+
+    @property
+    def pair(self) -> Pair:
+        return _pair(self.left, self.right)
+
+
+def _score_sets(score: str) -> list[_ScoreSet] | None:
+    """The sets of a normalised score; None when a set is not ASCII `n-n` / `n-n(n)` (so it can
     never be grounded)."""
     tokens = score.split(" ")
     if tokens and tokens[-1] == _RETIRED_SUFFIX:
         tokens = tokens[:-1]
-    needed: Counter[Pair] = Counter()
+    sets: list[_ScoreSet] = []
     for token in tokens:
         found = _SET_IN_SCORE.fullmatch(token)
         if found is None:
             return None
-        needed[_pair(int(found.group(1)), int(found.group(2)))] += 1
-    return needed
+        tiebreak = None if found.group(3) is None else int(found.group(3))
+        sets.append(_ScoreSet(int(found.group(1)), int(found.group(2)), tiebreak))
+    return sets
 
 
-def _consume_score(score: str, text: str, pool: Counter[Pair]) -> bool:
-    """Ground `score` against `text`, taking one occurrence from `pool` per set. On success the
-    occurrences are removed from `pool`; on failure `pool` is left unchanged."""
-    if score == WALKOVER_SCORE:
-        return bool(_WALKOVER_WORD.search(text))
-    if score.split(" ")[-1] == _RETIRED_SUFFIX and not _RETIREMENT_WORD.search(text):
+def _take(pool: Counter[SetKey], pair: Pair) -> bool:
+    """Take one occurrence of `pair` from `pool`, one without a tiebreak first."""
+    keys = sorted(
+        (key for key, count in pool.items() if key[0] == pair and count > 0),
+        key=lambda key: (key[1] is not None, key[1] or 0),
+    )
+    if not keys:
         return False
-    needed = _score_pairs(score)
-    if needed is None:
-        return False
-    if any(pool[pair] < count for pair, count in needed.items()):
-        return False
-    pool.subtract(needed)
+    pool[keys[0]] -= 1
     return True
+
+
+@dataclass(frozen=True)
+class _Grounded:
+    score: str
+    """The score as kept: ungrounded tiebreaks removed."""
+    tiebreaks_removed: list[int] = field(default_factory=list)
+    """1-based numbers of the sets whose tiebreak was not in the text."""
+
+
+def _consume_score(score: str, text: str, pool: Counter[SetKey]) -> _Grounded | None:
+    """Ground `score` against `text`, taking one occurrence from `pool` per set. On success the
+    occurrences are removed from `pool`; on failure (None) `pool` is left unchanged.
+
+    A set tiebreak is grounded only by the same tiebreak after that pair in the text; an
+    ungrounded tiebreak is removed (the set still consumes a plain occurrence of its pair)."""
+    if score == WALKOVER_SCORE:
+        return _Grounded(score) if _WALKOVER_WORD.search(text) else None
+    retired = score.split(" ")[-1] == _RETIRED_SUFFIX
+    if retired and not _RETIREMENT_WORD.search(text):
+        return None
+    sets = _score_sets(score)
+    if sets is None:
+        return None
+    work = Counter(pool)
+    tiebreak_ok = [False] * len(sets)
+    # Exact tiebreak matches first, so a set without one cannot take the occurrence it needs.
+    for i, item in enumerate(sets):
+        key = (item.pair, item.tiebreak)
+        if item.tiebreak is not None and work[key] > 0:
+            work[key] -= 1
+            tiebreak_ok[i] = True
+    for i, item in enumerate(sets):
+        if not tiebreak_ok[i] and not _take(work, item.pair):
+            return None
+    removed = [
+        i + 1 for i, item in enumerate(sets) if item.tiebreak is not None and not tiebreak_ok[i]
+    ]
+    tokens = [
+        f"{item.left}-{item.right}"
+        if item.tiebreak is None or (i + 1) in removed
+        else f"{item.left}-{item.right}({item.tiebreak})"
+        for i, item in enumerate(sets)
+    ]
+    if retired:
+        tokens.append(_RETIRED_SUFFIX)
+    pool.clear()
+    pool.update(+work)
+    return _Grounded(" ".join(tokens), removed)
 
 
 def score_is_grounded(score: str, text: str) -> bool:
     """True when every set of the normalised `score` appears in `text` (either way round, each
-    occurrence used once), a `w/o` score has a walkover word and a `ret` score a retirement
-    word."""
-    return _consume_score(score, text, _text_pairs(text))
+    occurrence used once) with its tiebreak, a `w/o` score has a walkover word and a `ret` score
+    a retirement word."""
+    grounded = _consume_score(score, text, _text_pairs(text))
+    return grounded is not None and not grounded.tiebreaks_removed
 
 
 def _normalise_words(value: str) -> str:
@@ -202,9 +276,12 @@ def _blank_optionals_to_none(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _validate_match(item: object, prefix: str, out: _MatchesResult) -> MatchIn | None:
-    """`MatchIn` for one raw match, or None when its score/result cannot be read. Invalid
-    optional details and unknown keys are nulled / removed (recorded in `out.errors`)."""
+def _validate_match(item: object, prefix: str, out: _MatchesResult) -> tuple[MatchIn | None, bool]:
+    """`(match, details_nulled)`: the `MatchIn` for one raw match, or None when its score/result
+    cannot be read. Invalid optional details and unknown keys are nulled / removed (recorded in
+    `out.errors`); `details_nulled` is True when an `OPTIONAL_MATCH_FIELDS` value was nulled (an
+    unknown key alone is not a lost detail). The caller sets `details_dropped` only for a match
+    it keeps."""
     if isinstance(item, dict):
         item = _blank_optionals_to_none(item)
         if item.get("tournament_id") is not None:
@@ -213,7 +290,7 @@ def _validate_match(item: object, prefix: str, out: _MatchesResult) -> MatchIn |
                 f"{prefix}.tournament_id: removed (the parser never links tournaments)"
             )
     try:
-        return MatchIn.model_validate(item)
+        return MatchIn.model_validate(item), False
     except ValidationError as exc:
         details = exc.errors(include_url=False, include_context=False, include_input=False)
         recoverable = isinstance(item, dict) and all(
@@ -226,19 +303,19 @@ def _validate_match(item: object, prefix: str, out: _MatchesResult) -> MatchIn |
         )
         out.errors.extend(_errors(exc, prefix))
         if not recoverable or not isinstance(item, dict):
-            return None
+            return None, False
         bad = {err["loc"][0] for err in details}
         cleaned = {
             key: (None if key in bad else value)
             for key, value in item.items()
             if key in MatchIn.model_fields
         }
-        out.details_dropped = True
+        details_nulled = any(key in OPTIONAL_MATCH_FIELDS for key in bad)
         try:
-            return MatchIn.model_validate(cleaned)
+            return MatchIn.model_validate(cleaned), details_nulled
         except ValidationError as again:  # e.g. the walkover check, which runs last
             out.errors.extend(_errors(again, prefix))
-            return None
+            return None, False
 
 
 def _validate_matches(raw_matches: object, text: str) -> _MatchesResult:
@@ -252,14 +329,24 @@ def _validate_matches(raw_matches: object, text: str) -> _MatchesResult:
     pool = _text_pairs(text)
     for i, item in enumerate(raw_matches):
         prefix = f"extras.matches.{i}"
-        match = _validate_match(item, prefix, out)
+        match, details_nulled = _validate_match(item, prefix, out)
         if match is None:
             out.dropped = True
             continue
-        if not _consume_score(match.score, text, pool):
+        grounded = _consume_score(match.score, text, pool)
+        if grounded is None:
             out.errors.append(f"{prefix}.score: not found in the athlete's text; dropped")
             out.dropped = True
             continue
+        for set_number in grounded.tiebreaks_removed:
+            out.errors.append(
+                f"{prefix}.score: tiebreak of set {set_number} not found in the athlete's text; "
+                "removed"
+            )
+        if grounded.score != match.score:
+            match = match.model_copy(update={"score": grounded.score})
+        if details_nulled:
+            out.details_dropped = True
         if match.opponent_level is not None and find_violations(match.opponent_level):
             match = match.model_copy(update={"opponent_level": None})
             out.scrubbed.append(f"extras.matches[{len(out.kept)}].opponent_level")

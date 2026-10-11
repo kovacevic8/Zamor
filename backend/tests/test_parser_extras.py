@@ -160,7 +160,12 @@ def test_score_is_grounded(score: str, text: str, grounded: bool) -> None:
         ("6-4 ret", "6-4 up then it ended", False),  # ret needs a retirement word
         ("ret", "we called it off", False),
         ("ret", "he pulled out after ten minutes", True),
-        ("6-2 ret", "6-2 when I stopped, wrist", True),
+        # bare "stopped" is not a retirement word (rain, light, time); an injury phrase is
+        ("6-2 ret", "6-2 when I stopped, wrist", False),
+        ("6-4 ret", "stopped for rain at 6-4", False),
+        ("6-2 ret", "6-2 when I stopped injured", True),
+        ("6-2 ret", "stopped hurt at 6-2", True),
+        ("6-2 ret", "stopped with an injury at 6-2", True),
         ("6-2 ret", "6-2 when the ret came", True),
         ("3-1 ret", "3-1 up, retirement", True),
         ("6-4", "won ٦-٤", False),  # Arabic-Indic digits are not ASCII pairs
@@ -279,6 +284,59 @@ def test_validate_extras_unknown_keys_and_non_objects() -> None:
     assert not_object.extras is None and not_object.match_dropped
 
 
+@pytest.mark.parametrize(
+    ("score", "text", "grounded"),
+    [
+        ("7-6(5)", "won 7-6 (5)", True),
+        ("7-6(5)", "won 7-6(5)", True),
+        ("7-6(5)", "won 7-6 (7-5)", True),  # tiebreak score form, lower number
+        ("6-7(5)", "lost 6-7 (5-7)", True),
+        ("7-6(10)", "won 7-6 (12-10)", True),
+        ("7-6(5)", "won 7-6", False),  # tiebreak not in the text
+        ("7-6(3)", "won 7-6 (5)", False),  # a different tiebreak
+        ("7-6(5)", "won 7-6, (5) games later", False),  # not right after the set
+        ("7-6", "won 7-6 (5)", True),  # leaving a written tiebreak out invents nothing
+        ("7-6(5) 7-5", "won 7-6 (7-5)", False),  # the tiebreak is not a free 7-5 set
+        ("7-6(5) 7-5", "won 7-6 (7-5) 7-5", True),
+        ("6-7(5) 7-6(5)", "6-7 7-6(5)", False),  # set 1's tiebreak is not set 2's
+    ],
+)
+def test_tiebreak_grounding(score: str, text: str, grounded: bool) -> None:
+    assert score_is_grounded(score, text) is grounded
+
+
+def test_an_ungrounded_tiebreak_is_removed_and_the_set_kept(kb: KnowledgeBase) -> None:
+    raw = {"matches": [_match(score="7-6(4) 6-3", opponent_level=None)]}
+    result = validate_extras(raw, "won 7-6 6-3")
+    assert result.extras is not None
+    assert [m.score for m in result.extras.matches] == ["7-6 6-3"]
+    assert not result.match_dropped and not result.details_dropped
+    assert result.errors == [
+        "extras.matches.0.score: tiebreak of set 1 not found in the athlete's text; removed"
+    ]
+    outcome = _parse("won 7-6 6-3", [_with_extras(raw)], kb)
+    assert isinstance(outcome.result, ParsedSession)
+    assert outcome.result.activities[0].assumptions == []  # nothing the athlete wrote was lost
+    assert outcome.extras is not None and outcome.extras.matches[0].score == "7-6 6-3"
+
+
+def test_a_tiebreak_set_keeps_the_ret_suffix_and_the_grounded_tiebreak() -> None:
+    raw = {"matches": [_match(score="6-7(3) 7-6(2) 1-0 ret", result="won", opponent_level=None)]}
+    result = validate_extras(raw, "6-7 (3), 7-6, 1-0 then he retired")
+    assert result.extras is not None
+    assert [m.score for m in result.extras.matches] == ["6-7(3) 7-6 1-0 ret"]
+    assert result.errors == [
+        "extras.matches.0.score: tiebreak of set 2 not found in the athlete's text; removed"
+    ]
+
+
+def test_two_walkovers_are_grounded_by_one_walkover_word() -> None:
+    # accepted (docs/PARSER_CONTRACT.md): word grounding is presence-only, not counted
+    raw = {"matches": [_match(score="w/o", result="walkover", opponent_level=None)] * 2}
+    result = validate_extras(raw, "got a walkover in round 2")
+    assert result.extras is not None and len(result.extras.matches) == 2
+
+
 def test_one_text_pair_grounds_one_set_across_matches() -> None:
     result = validate_extras({"matches": [_match(score="6-4 6-4", opponent_level=None)]}, "won 6-4")
     assert result.extras is None and result.match_dropped
@@ -363,6 +421,35 @@ def test_all_bad_optional_details_and_an_unknown_key_keep_the_match() -> None:
         "extras.matches.0.opponent_name",
     }
     assert not any("Sentinel" in e for e in result.errors)
+
+
+def test_a_bad_detail_on_an_ungrounded_score_gives_only_the_score_note(kb: KnowledgeBase) -> None:
+    raw = {"matches": [_match(score="6-4 6-4", surface="lava")]}
+    result = validate_extras(raw, "won 6-4")
+    assert result.extras is None and result.match_dropped and not result.details_dropped
+    outcome = _parse("won 6-4", [_with_extras(raw)], kb)
+    assert isinstance(outcome.result, ParsedSession)
+    assert outcome.result.activities[0].assumptions == [SCORE_ASSUMPTION]
+
+
+def test_an_unknown_key_alone_adds_no_details_note(kb: KnowledgeBase) -> None:
+    raw = {"matches": [_match(opponent_name="Sentinel")]}
+    result = validate_extras(raw, MATCH_TEXT)
+    assert result.extras is not None and len(result.extras.matches) == 1
+    assert not result.details_dropped and not result.match_dropped
+    assert [e.split(":")[0] for e in result.errors] == ["extras.matches.0.opponent_name"]
+    outcome = _parse(MATCH_TEXT, [_with_extras(raw)], kb)
+    assert isinstance(outcome.result, ParsedSession)
+    assert outcome.result.activities[0].assumptions == []
+
+
+def test_a_bad_detail_on_a_grounded_score_gives_the_details_note(kb: KnowledgeBase) -> None:
+    raw = {"matches": [_match(surface="lava")]}
+    result = validate_extras(raw, MATCH_TEXT)
+    assert result.extras is not None and result.details_dropped and not result.match_dropped
+    outcome = _parse(MATCH_TEXT, [_with_extras(raw)], kb)
+    assert isinstance(outcome.result, ParsedSession)
+    assert outcome.result.activities[0].assumptions == [DETAILS_ASSUMPTION]
 
 
 def test_a_bad_score_next_to_a_bad_detail_drops_the_match_with_the_score_note() -> None:

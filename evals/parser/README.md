@@ -36,6 +36,8 @@ Phase 4 conventions (`expected_extras`):
   appears in the `input`, once per set across the case's matches (`6-4 6-4` needs two `6-4`s;
   the tests run the parser's grounding check), so a gold score is never invented. A match
   reported without a score gets no entry (`two_matches_one_score`).
+  A match stopped for something other than a retirement ("stopped for rain at 6-4 2-1") is
+  `unfinished` with the score as far as it went and no ` ret` (`match_stopped_for_rain`).
 - Weather only from explicit words (`weather_hot_humid_outdoors`, `weather_degrees_indoors`); a
   stated temperature gets its band and an assumption in `expected`.
 - The gold round-trip test feeds `expected` + `extras: expected_extras` to the fake client and

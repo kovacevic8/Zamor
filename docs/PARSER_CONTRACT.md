@@ -159,7 +159,9 @@ fakes, the stub, a model that reports nothing) stays a complete, valid answer, a
     the only errors are in `opponent_level`, `self_rating` or `surface` (or are unknown keys),
     those fields are nulled / removed and the match is kept; any other error (score, result,
     the walkover pairing) drops the match. A `tournament_id` from the model is removed (the
-    match is kept);
+    match is kept). The details note (below) is added only when a nulled field is one of
+    `opponent_level`, `self_rating`, `surface` AND the match then passes grounding: an unknown
+    key alone adds no note, and a match dropped for its score gets only the score note;
   - grounding: the athlete's text is a pool of number pairs (`6-4`, `6/4`, `6:4`, `6 - 4`,
     en/em dash, `6-love`; ASCII digits `0-9` only), each occurrence usable once and either way
     round. Matches are grounded in order and each set of a score consumes one occurrence, so
@@ -167,7 +169,19 @@ fakes, the stub, a model that reports nothing) stays a complete, valid answer, a
     reported match never grounds a second, invented one. A match whose sets cannot all be
     consumed is dropped as invented and consumes nothing. `w/o` needs a walkover word
     (`walkover`, `w/o`, `wo`); a score ending in ` ret` or exactly `ret` needs a retirement word
-    (`retire`, `retired`, `retirement`, `ret`, `pulled out`, `stopped`);
+    (`retire`, `retired`, `retires`, `retiring`, `retirement`, `ret`, `pulled out`,
+    `stopped injured`, `stopped hurt`, `stopped with (an) injury`). Bare `stopped` is not a
+    retirement word: "stopped for rain at 6-4" does not ground `6-4 ret` (that match is
+    `unfinished`, score `6-4`). Word grounding is presence-only, not counted: one walkover word
+    grounds any number of `w/o` matches and one retirement word any number of ` ret` scores
+    (accepted: a second invented walkover adds no load and no score);
+  - tiebreaks: a set with a tiebreak in the proposed score (`7-6(5)`) needs that tiebreak right
+    after that set's pair in the text, as `7-6 (5)`, `7-6(5)` or the tiebreak score `7-6 (7-5)`
+    (the lower number is the tiebreak, so `(12-10)` is `10`). Otherwise the tiebreak is removed
+    and the set kept (`7-6`), with a line `extras.matches.0.score: tiebreak of set 1 not found in
+    the athlete's text; removed` in `extras_errors` and no assumption. The pair inside a
+    tiebreak bracket is not a set pair of its own: "7-6 (7-5)" grounds `7-6(5)` but never an
+    extra `7-5` set. A model score without a tiebreak is grounded by a set written with one;
   - `opponent_level` is kept only when it appears in the athlete's text (case-insensitive,
     whitespace-normalised, not inside a longer word or number); otherwise it is nulled, the
     match kept, and a line added to `extras_errors` (no assumption: nothing the athlete wrote
