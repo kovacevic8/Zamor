@@ -49,11 +49,14 @@ describe("SessionDetailScreen: planned vs logged", () => {
       </main>,
     );
     const card = await screen.findByTestId("pva-card", {}, WAIT);
-    expect(listPlans).toHaveBeenCalledWith("2026-08-24", "2026-11-22");
-    expect(getPlanComparison).toHaveBeenCalledWith(PLANNING_IDS.acceptedPlan);
     expect(within(card).getByRole("heading", { name: "Planned vs logged" })).toBeInTheDocument();
     expect(card).toHaveTextContent("Footwork and movement");
+    // The comparison request is made from a passive effect of the panel, which React may run in a
+    // later task than the commit that inserted the card (it yields under CPU load). The view only
+    // renders once that request has resolved, so the call assertions come after it, never racing it.
     const view = await within(card).findByTestId("planned-vs-actual", {}, WAIT);
+    expect(listPlans).toHaveBeenCalledWith("2026-08-24", "2026-11-22");
+    expect(getPlanComparison).toHaveBeenCalledWith(PLANNING_IDS.acceptedPlan);
     const stats = within(view).getAllByTestId("load-stat");
     expect(stats[0]).toHaveTextContent("Estimated planned session load");
     expect(stats[0]).toHaveTextContent("270 AU");
