@@ -9,7 +9,7 @@
  * unit tests mock the endpoints module with `src/test/fixtureEndpoints.ts`.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isApiError } from "@/lib/api/client";
+import { isApiError, type ApiError } from "@/lib/api/client";
 import {
   createSoreness,
   createVocabulary,
@@ -112,7 +112,7 @@ export type MutationState<Args extends unknown[], Result> = {
 export function useMutation<Args extends unknown[], Result>(
   fn: (...args: Args) => Promise<Result>,
   fallback: string,
-  describe?: (status: number, code: string) => string | null,
+  describe?: (status: number, code: string, error: ApiError) => string | null,
 ): MutationState<Args, Result> {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const [busy, setBusy] = useState(false);
@@ -140,7 +140,7 @@ export function useMutation<Args extends unknown[], Result>(
         if (redirectIfUnauthorized(cause)) return null;
         if (isApiError(cause)) {
           setStatus(cause.status);
-          setError(describeRef.current?.(cause.status, cause.code) ?? cause.message);
+          setError(describeRef.current?.(cause.status, cause.code, cause) ?? cause.message);
         } else {
           setStatus(0);
           setError(fallback);

@@ -407,7 +407,7 @@ def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     # fetch both first: `row_for` expires the session, which would drop an unflushed edit
     stored_rows = [row_for(db_session, created["id"]) for created in (monday, thursday)]
     for row in stored_rows:
-        assert row.engine_version == ENGINE_VERSION == "0.3.1"
+        assert row.engine_version == ENGINE_VERSION == "0.3.2"
         keys: set[str] = set()
         collect_keys(row.regional, keys)
         assert "by_day" not in keys
@@ -417,7 +417,7 @@ def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     stale = api_weekly(auth_client, MONDAY).json()
     assert stale["stale_estimates"] == 2
     assert [r["stale"] for r in stale["sessions"]] == [True, True]
-    assert stale["engine_version"] == "0.3.1"  # the current engine, not the rows'
+    assert stale["engine_version"] == "0.3.2"  # the current engine, not the rows'
 
     def without_stale_flags(body: dict[str, Any]) -> dict[str, Any]:
         return {

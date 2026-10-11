@@ -60,7 +60,9 @@ are documented in `docs/API.md`.
   from the activity and, on downgrade, deletes the session-level rows 0001 cannot hold),
   `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below),
   `0005_waitlist_signups.py` (pre-launch waitlist, below), `0006_phase3_tables.py` (Phase 3,
-  below) and `0007_phase4_tables.py` (Phase 4, below); the ORM
+  below), `0007_phase4_tables.py` (Phase 4, below) and
+  `0008_match_score_optional_retired_by.py` (Phase 5 T0, below) and `0009_phase5_sharing.py`
+  (Phase 5 T1, below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -184,20 +186,33 @@ model unnoticed. `DEFAULT_SHARED_CATEGORIES` is empty: **nothing is shared by de
 `SENSITIVE_CATEGORIES` (`wellness`, `soreness`, `journal`, `cycle`) are never in any
 default-visible set and never implied by another category's grant; Phase 5's `grants` must name
 each of them explicitly (`is_shared(category, grants)` is the one question every future read
-path asks). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
-`vocabulary_entries`, `equipment`, `equipment_events` -> `training`; `load_estimates` -> `load`;
+path asks; from Phase 5 the gate `app.core.permissions.authorize` enforces it). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
+`vocabulary_entries`, `equipment`, `equipment_events`, `planned_sessions` -> `training`; `load_estimates` -> `load`;
 `wellness_checkins`, `weekly_reports` -> `wellness`; `soreness_entries` -> `soreness`;
 `matches`, `tournaments` -> `matches` (Phase 4 decision 6; session weather context lives on
 `sessions`, so it is `training`). A derived artefact takes the
 most restrictive category among its inputs: the weekly narrative is built from load and wellness
 facts, so `weekly_reports` is `wellness` (Phase 5 may later split out a load-only narrative).
 
+Phase 5 sharing metadata (`grants`, `guardian_invites`, `guardian_links`, `access_log`)
+references an athlete through `owner_athlete_id` / `minor_athlete_id` but is not athlete data a
+grant can expose: it is listed in `ACCOUNT_METADATA_TABLES` (never in `CATEGORY_OF_TABLE`), so no
+`DataCategory`, and therefore no grant, includes it. The registry tests treat any table with a
+column ending in `athlete_id` (or a foreign key to athletes, sessions or activities) as
+athlete-referencing and require it in exactly one of the two registries. Phase 5 T3:
+`group_plans` (a coach's own group proposal: title, date, plan; no athlete reference) is in a
+third registry, `GRANTEE_AUTHORED_TABLES`: rows a grantee authors about their own work, shown
+only to their author, never in `CATEGORY_OF_TABLE`, so no grant includes them. Each recipient's
+copy is a `planned_sessions` row, which is that athlete's `training` data. Grants may name only
+`GRANTABLE_CATEGORIES` (`training`, `load`, `wellness`, `soreness`, `matches`); `journal` and
+`cycle` are not grantable in Phase 5.
+
 ## Phase 4
 | Table | Key fields |
 |---|---|
 | `sessions` (new columns) | temperature_band? (String 16: `cool|mild|warm|hot`), humidity_band? (String 16: `low|moderate|high`), indoor? (Boolean) |
 | `tournaments` | athlete_id, name (String 120), start_date, end_date (Date; `end_date >= start_date`, at most 31 days, validated by the DTO), surface? (String 32, `Surface`), location? (String 120); index athlete_id |
-| `matches` | athlete_id, session_id (FK sessions CASCADE), tournament_id? (FK tournaments SET NULL), position (Integer; order within the session; **unique (session_id, position)**), opponent_level? (String 40), score (String 60, stored normalised), result (String 16: `won|lost|retired|walkover|unfinished`), surface? (String 32; null = the session's), self_rating? (SmallInteger 1-10); indexes athlete_id, session_id, tournament_id |
+| `matches` | athlete_id, session_id (FK sessions CASCADE), tournament_id? (FK tournaments SET NULL), position (Integer; order within the session; **unique (session_id, position)**), opponent_level? (String 40), score? (String 60, stored normalised; null when no score was reported, since 0008), result (String 16: `won|lost|retired|walkover|unfinished`), retired_by? (String 16: `self|opponent`; since 0008; only with result `retired` or a score ending in `ret`, validated by the DTO), surface? (String 32; null = the session's), self_rating? (SmallInteger 1-10); indexes athlete_id, session_id, tournament_id |
 | `equipment` | athlete_id, kind (String 16: `racket|strings|shoes`), name (String 80), details? (JSON/JSONB: `EquipmentDetails`: model, string_type, tension + tension_unit `kg|lb`, size), active (Boolean); index athlete_id |
 | `equipment_events` | athlete_id, equipment_id (FK equipment CASCADE), kind (String 16: `restrung|replaced|started_using|retired`), date, note? (String 300, private); indexes athlete_id, (equipment_id, date) |
 
@@ -210,6 +225,12 @@ backfill) and creates the four tables; its downgrade drops them, and with them e
 tournament, equipment item and event and each session's weather context (the athlete's own
 record: take a copy first).
 
+Migration `0008_match_score_optional_retired_by.py` (Phase 5 T0, docs/PROGRESS.md "Decisions"
+2026-10-11 items 1 and 2) makes `matches.score` nullable and adds `matches.retired_by` (String
+16, nullable); no backfill. Its downgrade **deletes every match whose score is null** (0007
+cannot hold one and a score is never invented), drops `retired_by` (who retired is lost) and
+restores `score NOT NULL`; matches with a score are kept unchanged. Take a copy first.
+
 Notes:
 - No `source` / `confidence` columns: matches, tournaments, equipment and weather are the
   athlete's own report (a parser proposal in `ParseResponse.extras` is confirmed by the athlete
@@ -218,6 +239,9 @@ Notes:
   stored `load_estimates` and carry their confidence and source.
 - Weather context is never a load modifier (Phase 4 decision 3); `load_estimates` do not depend on
   it.
+- A match's `score` is null when the athlete reported a result without one (never invented);
+  `w/o` still pairs with `walkover`, and a walkover may have a null score. `retired_by` comes
+  only from the athlete's explicit words.
 - A match's `score` is normalised on write (`app.schemas.tennis.normalize_score`); its
   `opponent_level`, a tournament's `name`/`location`, an item's `name`/`details` and an event's
   `note` are the athlete's words: never logged.
@@ -233,8 +257,69 @@ Notes:
 - Every Phase 4 row is deleted with the athlete (`ON DELETE CASCADE`; test-guarded on Postgres)
   and must be covered by Phase 6 export and deletion. No retention window.
 
-## Phase 5+
-| Table | Purpose |
+## Phase 5
+Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults). API: docs/API.md
+"Sharing (Phase 5)", "Guardian links", "Shared reads", "Access log".
+
+| Table | Key fields |
 |---|---|
-| `grants` | owner athlete_id, grantee user_id, role, data_categories[] (values of `DataCategory`), granted_by (athlete or guardian), expires_at? |
-| `guardianships` | guardian user_id, minor athlete_id, verified_at |
+| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id (FK users CASCADE), role (String 16: `coach|s_and_c|physio|guardian|family`; `family` only when the owner is 18 or older, any adult grantee, no guardian link; no migration needed, the column is an unconstrained string), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `active|pending_guardian|revoked`; a row with any other stored status or an unknown role is inactive everywhere and listed to the owner as `revoked`, Phase 5 T5; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false; puts the owner in the grantee's coach digest, for adult and minor owners alike), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL; never the grantee: a guardian cannot approve a grant to themselves, and approval must match the grant's categories, digest and ends_at as the guardian saw them), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
+| `guardian_invites` | minor_athlete_id (FK athletes CASCADE), code_hash (String 64, **unique**: HMAC-SHA256 of the normalised code keyed with the server secret; the code itself is never stored or logged), expires_at (created + 7 days; set to now when a newer invite closes it), redeemed_by_user_id? (FK users SET NULL), redeemed_at?; index minor_athlete_id |
+| `guardian_links` | guardian_user_id (FK users CASCADE), minor_athlete_id (FK athletes CASCADE), status (String 24, stored `pending_acceptance|cooling_off|cancelled|ended`; `active` is derived when `now >= active_from`, and `ended` with reason `turned_18` is derived from the minor's date of birth and timezone), accepted_at?, active_from? (accepted_at + 48 h), ended_at?, ended_reason? (String 32: `cancelled_by_minor|cancelled_by_guardian|turned_18`); indexes guardian_user_id, minor_athlete_id |
+| `access_log` | owner_athlete_id (FK athletes CASCADE), viewer_user_id? (FK users SET NULL), grant_id? (FK grants SET NULL), category (String 16), endpoint (String 120, the route template), created_at (= the read time); index (owner_athlete_id, created_at) |
+
+All four carry `id`, `created_at`, `updated_at`. ORM models `Grant`, `GuardianInvite`,
+`GuardianLink`, `AccessLogEntry` in `backend/app/db/models.py`; DTOs in
+`backend/app/schemas/sharing.py`; the gate and the pure status helpers in
+`backend/app/core/permissions.py`. Migration `0009_phase5_sharing.py` creates them; its downgrade
+drops them, and with them every grant, link, open invite and the whole access history (take a
+copy first). The digital-age-of-consent values (GDPR Art. 8; default 16; counsel-pending,
+UNVERIFIED) are a static module, `backend/app/core/consent.py`, not a table.
+
+Notes:
+- Effective statuses are computed at request time from the stored row, the clock and the
+  owner's date of birth and timezone (`effective_grant_status`, `effective_link_status`,
+  `needs_review`); nothing is rewritten on read. A minor's coach / S&C / physio grant is
+  effective only while its approver holds an ACTIVE link; a minor's `guardian` grant only while
+  its grantee does.
+- `access_log` is append-only: written only by `authorize`, in the same transaction as the read;
+  no API route updates or deletes it and the ORM raises on update or delete. Its rows go with the
+  owner athlete (CASCADE); if the viewer's account or the grant row is removed, the reference
+  becomes null and the owner keeps the record.
+- No `source` / `confidence` columns: these rows are account metadata, not estimates.
+- Grants are never deleted through the API (revoked instead). All Phase 5 rows must be covered by
+  Phase 6 export and deletion.
+
+### Phase 5 planning (T3)
+API: docs/API.md "Planning (Phase 5)", "Coach digest". Migration `0010_phase5_planning.py`
+(reversible; its downgrade drops both tables with every plan and proposal and the link from
+accepted proposals to their sessions; the sessions themselves stay).
+
+| Table | Key fields |
+|---|---|
+| `group_plans` | coach_user_id (FK users CASCADE), title (String 120; the API accepts only the fixed proposal titles, `ProposalTitle`; older rows may hold other text, which is never shown to athletes or guardians), planned_date (Date), plan (JSON/JSONB `ParsedSession`, free-text fields cleared, activity names replaced as in `planned_sessions`), withdrawn_at?; index coach_user_id |
+| `planned_sessions` | athlete_id (FK athletes CASCADE; the owner), created_by_user_id? (FK users SET NULL: the athlete for own plans, the coach for proposals), group_id? (FK group_plans SET NULL), planned_date (Date), title (String 120; own plans: API max 60, language-checked; proposals: one of the fixed `ProposalTitle` values, and any other stored proposal title is shown to the athlete and guardians as "Planned session"), plan (JSON/JSONB `ParsedSession`: `session_date` = planned_date; `notes`, `clarification` and activity `assumptions` cleared; each activity's `name_raw` is the knowledge-base name when `canonical_id` is known, else `"Activity"`), status (String 16: `proposed|accepted|declined|withdrawn`), accepted_session_id? (FK sessions SET NULL), decided_at?; indexes (athlete_id, planned_date), created_by_user_id, group_id |
+
+Both carry `id`, `created_at`, `updated_at`. ORM models `GroupPlan`, `PlannedSession`; DTOs in
+`backend/app/schemas/planning.py`; service `backend/app/services/planning.py`.
+
+Notes:
+- `planned_sessions` uses the data-table convention `athlete_id` for the owner (not
+  `owner_athlete_id`, which marks sharing metadata), so the registry tests treat it as athlete
+  data (`training`).
+- No separate `source` / `confidence` columns: the plan JSON carries the `ParsedSession`'s
+  `overall_confidence` and each activity's `confidence` and `source`; the planned-vs-actual
+  output carries the engine's confidences and sources.
+- An accepted proposal is a normal `sessions` row owned by the athlete (source `reported`) with
+  its own `load_estimates` row; deleting that session nulls `accepted_session_id` (status stays
+  `accepted`, the comparison becomes a 404). If the coach's account goes, their group goes and
+  the athletes' planned sessions stay with `created_by_user_id` and `group_id` null (open ones
+  are then hidden from the athlete, as for any proposer without an effective grant).
+- Must be covered by Phase 6 export and deletion (the athlete's `planned_sessions`; the coach's
+  `group_plans`).
+- Transparency for minors: an active guardian of a minor reads every proposal row sent to that
+  minor (`GET /guardian/minors/{minor_id}/proposals`) without a grant. Those reads are not written to
+  `access_log`, which records reads of an athlete's data; a proposal row read this way exposes
+  only what the proposer sent (title, date, plan structure) and its status, never the minor's
+  session or adjustments. Rows stored before the safeguarding follow-up keep the activity names
+  they were stored with (no data migration).

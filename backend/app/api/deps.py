@@ -1,11 +1,12 @@
-"""FastAPI dependencies: settings, DB session, current user / athlete, the login and waitlist
-rate limiters, knowledge base and the LLM client used by the parser.
+"""FastAPI dependencies: settings, DB session, current user / athlete, the login, waitlist and
+guardian-redeem rate limiters, knowledge base and the LLM client used by the parser.
 
 Authorization is default-deny: every protected handler depends on `get_current_athlete`, and
 every query the services run is filtered by that athlete's id.
 """
 
 import ipaddress
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
@@ -16,6 +17,7 @@ from app.api import errors
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import SlidingWindowRateLimiter
 from app.core.security import decode_access_token
+from app.db.base import utcnow
 from app.db.models import Athlete, User
 from app.db.session import get_db
 from app.knowledge.loader import get_knowledge_base
@@ -58,6 +60,16 @@ def get_current_athlete(user: CurrentUser, db: DbDep) -> Athlete:
 CurrentAthlete = Annotated[Athlete, Depends(get_current_athlete)]
 
 
+def get_now() -> datetime:
+    """The request's clock (UTC, timezone-aware). Phase 5 sharing services take it as an
+    argument; tests override this dependency to inject a clock (cooling-off, expiry, the 18th
+    birthday)."""
+    return utcnow()
+
+
+NowDep = Annotated[datetime, Depends(get_now)]
+
+
 def get_login_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
     limiter: SlidingWindowRateLimiter = request.app.state.login_rate_limiter
     return limiter
@@ -72,6 +84,16 @@ def get_waitlist_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
 
 
 WaitlistRateLimiterDep = Annotated[SlidingWindowRateLimiter, Depends(get_waitlist_rate_limiter)]
+
+
+def get_guardian_redeem_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
+    limiter: SlidingWindowRateLimiter = request.app.state.guardian_redeem_rate_limiter
+    return limiter
+
+
+GuardianRedeemRateLimiterDep = Annotated[
+    SlidingWindowRateLimiter, Depends(get_guardian_redeem_rate_limiter)
+]
 
 
 def _normalise_ip(value: str) -> str | None:

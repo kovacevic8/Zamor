@@ -156,9 +156,10 @@ def test_surface_multiplier_table_matches_load_model_section_7_3() -> None:
     assert modified == {
         Surface.HARD: {},
         Surface.INDOOR_HARD: {},
-        Surface.CLAY: {"impact": 0.9, "deceleration": 1.1},
-        Surface.GRASS: {"impact": 0.9, "deceleration": 1.1},
-        Surface.CARPET: {"impact": 0.9},
+        # engine 0.3.2: deceleration neutral everywhere, carpet neutral (LOAD_MODEL 7.3)
+        Surface.CLAY: {"impact": 0.9},
+        Surface.GRASS: {"impact": 0.9},
+        Surface.CARPET: {},
         Surface.OTHER: {},
     }
     assert set(SURFACE_MULTIPLIER) == set(Surface)
@@ -173,9 +174,9 @@ def test_clay_vs_hard_vs_no_surface_for_a_tennis_drill(kb: KnowledgeBase) -> Non
     assert _value(none, "ankle_foot", "impact") == pytest.approx(7.2)
     assert _value(hard, "ankle_foot", "impact") == pytest.approx(7.2)
     assert _value(clay, "ankle_foot", "impact") == pytest.approx(6.48)
-    # quadriceps/deceleration weight 0.8: none/hard 9.6; clay 12 x 1.1 x 0.8 = 10.56
+    # quadriceps/deceleration weight 0.8: none/hard 9.6; clay 12 x 1.0 x 0.8 = 9.6 (engine 0.3.2)
     assert _value(none, "quadriceps", "deceleration") == pytest.approx(9.6)
-    assert _value(clay, "quadriceps", "deceleration") == pytest.approx(10.56)
+    assert _value(clay, "quadriceps", "deceleration") == pytest.approx(9.6)
     # other load types x1.0: ankle_foot/joint 12 x 0.6 = 7.2; calves/tendon 12 x 0.8 = 9.6;
     # whole_body/metabolic 12 x 0.8 = 9.6 on every surface
     for result in (none, hard, clay):
@@ -192,16 +193,19 @@ def test_clay_vs_hard_vs_no_surface_for_a_tennis_drill(kb: KnowledgeBase) -> Non
 
 def test_side_to_side_deceleration_on_grass_and_carpet(kb: KnowledgeBase) -> None:
     # side-to-side: scaled 13; quadriceps/deceleration weight 1.0
-    # grass 13 x 1.1 = 14.3; carpet 13 x 1.0 = 13.0; it has no impact weights at all
+    # engine 0.3.2: grass 13 x 1.0 = 13.0; carpet 13 x 1.0 = 13.0; it has no impact weights
     assert _value(_regional(kb, [SIDE_TO_SIDE], "grass"), "quadriceps", "deceleration") == (
-        pytest.approx(14.3)
+        pytest.approx(13.0)
     )
     assert _value(_regional(kb, [SIDE_TO_SIDE], "carpet"), "quadriceps", "deceleration") == (
         pytest.approx(13.0)
     )
-    # carpet impact 0.9 on footwork: 12 x 0.9 x 0.6 = 6.48
-    assert _value(_regional(kb, [FOOTWORK], "carpet"), "ankle_foot", "impact") == (
+    # grass impact 0.9 on footwork: 12 x 0.9 x 0.6 = 6.48; carpet impact 1.0: 12 x 0.6 = 7.2
+    assert _value(_regional(kb, [FOOTWORK], "grass"), "ankle_foot", "impact") == (
         pytest.approx(6.48)
+    )
+    assert _value(_regional(kb, [FOOTWORK], "carpet"), "ankle_foot", "impact") == (
+        pytest.approx(7.2)
     )
 
 
@@ -218,9 +222,11 @@ def test_surface_has_no_effect_on_a_strength_activity(kb: KnowledgeBase) -> None
 
 def test_mixed_session_only_the_tennis_entry_is_modified(kb: KnowledgeBase) -> None:
     clay = _regional(kb, [FOOTWORK, SQUAT], "clay")
-    # knee/deceleration only from footwork: 12 x 1.1 x 0.6 = 7.92
+    # ankle_foot/impact only from footwork: 12 x 0.9 x 0.6 = 6.48
+    # knee/deceleration only from footwork: 12 x 1.0 x 0.6 = 7.2 (deceleration 1.0, engine 0.3.2)
     # knee/joint only from squat: 9 x 0.6 = 5.4 (not modified)
-    assert _value(clay, "knee", "deceleration") == pytest.approx(7.92)
+    assert _value(clay, "ankle_foot", "impact") == pytest.approx(6.48)
+    assert _value(clay, "knee", "deceleration") == pytest.approx(7.2)
     assert _value(clay, "knee", "joint") == pytest.approx(5.4)
     assert [f.surface for f in clay.activity_factors] == [Surface.CLAY, None]
 
@@ -253,7 +259,7 @@ def test_explain_factors_carry_surface_and_multipliers(kb: KnowledgeBase) -> Non
     assert footwork.surface is Surface.CLAY
     # every load type in footwork's regions, keys sorted, 1.0 entries included
     assert footwork.surface_multipliers == {
-        "deceleration": 1.1,
+        "deceleration": 1.0,
         "impact": 0.9,
         "joint": 1.0,
         "metabolic": 1.0,
@@ -760,7 +766,7 @@ def test_invariants_hold_with_surfaces_splits_and_dropped_regions(kb: KnowledgeB
             assert 50.0 <= split.dominant_pct <= 100.0
     assert s.serves.total == 100
     assert sum(d.total for d in s.serves.by_day) == s.serves.total
-    assert s.engine_version == "0.3.1"
+    assert s.engine_version == "0.3.2"
 
 
 # === surface_adjusted (engine 0.3.1, LOAD_MODEL.md 6.9 and 7.4) ================================
@@ -771,16 +777,15 @@ def _adjusted(s: WeeklySummary) -> dict[str, bool]:
 
 
 def test_surface_adjusted_follows_the_load_type_multiplier_on_clay(kb: KnowledgeBase) -> None:
-    # Footwork on clay: impact x 0.9, deceleration x 1.1, everything else x 1.0.
-    # Regions with an impact or deceleration weight: quadriceps (decel 0.8), hip_adductors
-    # (decel 0.6), knee (decel 0.6), ankle_foot (impact 0.6) -> adjusted.
-    # hip_glutes, calves, achilles (muscular/tendon) and whole_body (metabolic/neuromuscular)
-    # only have multiplier-1.0 load types -> not adjusted.
+    # Footwork on clay (engine 0.3.2): impact x 0.9, everything else (deceleration included)
+    # x 1.0. Only ankle_foot (impact 0.6) is adjusted; quadriceps (decel 0.8), hip_adductors
+    # (decel 0.6) and knee (decel 0.6) no longer are. hip_glutes, calves, achilles
+    # (muscular/tendon) and whole_body (metabolic/neuromuscular) only have 1.0 load types.
     s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK], surface="clay")])
     assert _adjusted(s) == {
-        "quadriceps": True,
-        "hip_adductors": True,
-        "knee": True,
+        "quadriceps": False,
+        "hip_adductors": False,
+        "knee": False,
         "ankle_foot": True,
         "hip_glutes": False,
         "calves": False,
@@ -790,18 +795,19 @@ def test_surface_adjusted_follows_the_load_type_multiplier_on_clay(kb: Knowledge
     assert s.surface_adjusted is True
 
 
-def test_surface_adjusted_on_carpet_only_touches_impact(kb: KnowledgeBase) -> None:
-    # carpet: impact 0.9, deceleration 1.0 -> only ankle_foot (impact 0.6) is adjusted
-    s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK], surface="carpet")])
+def test_surface_adjusted_on_grass_only_touches_impact(kb: KnowledgeBase) -> None:
+    # grass (engine 0.3.2): impact 0.9, deceleration 1.0 -> only ankle_foot (impact 0.6)
+    s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK], surface="grass")])
     assert {r for r, adjusted in _adjusted(s).items() if adjusted} == {"ankle_foot"}
     assert s.surface_adjusted is True
 
 
-@pytest.mark.parametrize("surface", [None, "hard", "indoor_hard", "other"])
+@pytest.mark.parametrize("surface", [None, "hard", "indoor_hard", "carpet", "other"])
 def test_surface_adjusted_is_false_when_every_multiplier_is_one(
     kb: KnowledgeBase, surface: str | None
 ) -> None:
-    # no surface: the modifier does not apply; hard/indoor_hard/other: it applies at 1.0
+    # no surface: the modifier does not apply; hard/indoor_hard/carpet (engine 0.3.2)/other:
+    # it applies at 1.0
     s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK, SIDE_TO_SIDE], surface=surface)])
     assert s.regions and not any(_adjusted(s).values())
     assert s.surface_adjusted is False
@@ -814,19 +820,19 @@ def test_surface_adjusted_ignores_non_tennis_entries_on_clay(kb: KnowledgeBase) 
 
 
 def test_surface_adjusted_is_true_when_any_contribution_was_adjusted(kb: KnowledgeBase) -> None:
-    # quadriceps: squat (no surface, Tuesday) + footwork on clay (Monday) -> adjusted;
-    # the squat alone would not be (previous test)
+    # knee: squat (no surface, Tuesday; knee joint/tendon) + serves on clay (Monday; knee
+    # impact 0.4 x 0.9) -> adjusted; the squat alone would not be (previous test)
     s = _week(
         kb,
         [
-            _input(kb, 1, MONDAY, [FOOTWORK], surface="clay"),
+            _input(kb, 1, MONDAY, [SERVES_100], surface="clay"),
             _input(kb, 2, MONDAY + D(days=1), [SQUAT]),
         ],
     )
-    quad = next(r for r in s.regions if r.region_id == "quadriceps")
-    contributors = {c.canonical_id for c in quad.top_contributors}
-    assert contributors == {"back_squat", "tennis_footwork_drill"}
-    assert quad.surface_adjusted is True
+    knee = next(r for r in s.regions if r.region_id == "knee")
+    contributors = {c.canonical_id for c in knee.top_contributors}
+    assert contributors == {"back_squat", "tennis_serve_practice"}
+    assert knee.surface_adjusted is True
 
 
 def test_surface_adjusted_only_looks_at_the_week_not_history(kb: KnowledgeBase) -> None:

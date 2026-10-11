@@ -83,6 +83,7 @@ export type SessionExtras = Schemas["SessionExtras"];
 export type TemperatureBand = Schemas["TemperatureBand"];
 export type HumidityBand = Schemas["HumidityBand"];
 export type MatchResult = Schemas["MatchResult"];
+export type RetiredBy = Schemas["RetiredBy"];
 export type MatchIn = Schemas["MatchIn"];
 export type MatchPatch = Schemas["MatchPatch"];
 export type MatchOut = Schemas["MatchOut"];
@@ -116,3 +117,57 @@ export type SideSplit = Schemas["SideSplit"];
 
 /** `PATCH /auth/profile` body (Phase 4): only `handedness` (null clears). */
 export type ProfilePatch = Schemas["ProfilePatch"];
+
+// Sharing (Phase 5, docs/API.md "Sharing (Phase 5)", "Guardian links", "Shared reads",
+// "Access log"). Nothing is shared by default; every shared read is recorded for the owner.
+export type DataCategory = Schemas["DataCategory"];
+export type GrantRole = Schemas["GrantRole"];
+export type GrantStatus = Schemas["GrantStatus"];
+export type GrantCreate = Schemas["GrantCreate"];
+export type GrantPatch = Schemas["GrantPatch"];
+export type GrantOut = Schemas["GrantOut"];
+export type GrantListResponse = Schemas["GrantListResponse"];
+export type SharingSummary = Schemas["SharingSummary"];
+export type GuardianInviteCreated = Schemas["GuardianInviteCreated"];
+export type GuardianLinkStatus = Schemas["GuardianLinkStatus"];
+export type GuardianLinkOut = Schemas["GuardianLinkOut"];
+export type GuardianLinkListResponse = Schemas["GuardianLinkListResponse"];
+export type GuardianRedeemRequest = Schemas["GuardianRedeemRequest"];
+export type GuardianMinorOut = Schemas["GuardianMinorOut"];
+export type GuardianMinorsResponse = Schemas["GuardianMinorsResponse"];
+export type GuardianGrantView = Schemas["GuardianGrantView"];
+export type GuardianApproveRequest = Schemas["GuardianApproveRequest"];
+export type SharedAthleteOut = Schemas["SharedAthleteOut"];
+export type SharedAthletesResponse = Schemas["SharedAthletesResponse"];
+export type SharedSessionOut = Schemas["SharedSessionOut"];
+export type SharedSessionListResponse = Schemas["SharedSessionListResponse"];
+export type SharedMatchListResponse = Schemas["SharedMatchListResponse"];
+export type AccessLogItem = Schemas["AccessLogItem"];
+export type AccessLogResponse = Schemas["AccessLogResponse"];
+
+// Planning and coach digest (Phase 5, docs/API.md "Planning (Phase 5)", "Coach digest",
+// docs/LOAD_MODEL.md section 10). A plan is structure only (a `ParsedSession` without notes,
+// clarification or assumptions); a proposal is not a message.
+export type PlanStatus = Schemas["PlanStatus"];
+export type PlanCreate = Schemas["PlanCreate"];
+export type PlannedSessionOut = Schemas["PlannedSessionOut"];
+export type PlannedSessionListResponse = Schemas["PlannedSessionListResponse"];
+export type PlanAcceptRequest = Schemas["PlanAcceptRequest"];
+export type PlanAcceptResponse = Schemas["PlanAcceptResponse"];
+export type GroupPlanCreate = Schemas["GroupPlanCreate"];
+/** The fixed proposal titles (OpenAPI enum `ProposalTitle`, inlined on `GroupPlanCreate.title`). */
+export type ProposalTitle = GroupPlanCreate["title"];
+export type GroupPlanOut = Schemas["GroupPlanOut"];
+export type GroupPlanListResponse = Schemas["GroupPlanListResponse"];
+export type GroupRecipientOut = Schemas["GroupRecipientOut"];
+/** Planned vs logged, both engine estimates in AU labelled "Estimated" (LOAD_MODEL 10.2). */
+export type PlannedVsActual = Schemas["PlannedVsActual"];
+export type RegionPlannedVsActual = Schemas["RegionPlannedVsActual"];
+/** The coach exception digest (LOAD_MODEL 10.3): fixed-template, descriptive, never a ranking. */
+export type CoachDigestResponse = Schemas["CoachDigestResponse"];
+export type CoachDigestItem = Schemas["CoachDigestItem"];
+export type DigestEntry = Schemas["DigestEntry"];
+export type DigestObservation = Schemas["DigestObservation"];
+/** What a coach proposed to a minor, copied to the minor's active guardians (read-only). */
+export type GuardianProposalOut = Schemas["GuardianProposalOut"];
+export type GuardianProposalListResponse = Schemas["GuardianProposalListResponse"];

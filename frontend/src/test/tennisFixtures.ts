@@ -58,6 +58,7 @@ function match(id: string, sessionId: string, date: string, position: number, re
     position,
     score: "6-4 6-3",
     result: "won",
+    retired_by: null,
     opponent_level: null,
     surface: null,
     self_rating: null,

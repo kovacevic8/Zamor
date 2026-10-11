@@ -43,15 +43,17 @@ DEFAULTED_INTENSITY_PENALTY = 0.8
 SURFACE_MULTIPLIER: dict[Surface, dict[str, float]] = {
     Surface.HARD: {},
     Surface.INDOOR_HARD: {},
-    Surface.CLAY: {"impact": 0.9, "deceleration": 1.1},
-    Surface.GRASS: {"impact": 0.9, "deceleration": 1.1},
-    Surface.CARPET: {"impact": 0.9},
+    Surface.CLAY: {"impact": 0.9},
+    Surface.GRASS: {"impact": 0.9},
+    Surface.CARPET: {},
     Surface.OTHER: {},
 }
 """Per-surface, per-load-type multipliers for tennis KB entries (docs/LOAD_MODEL.md section 7.3).
 
-Any load type not listed is 1.0; `hard` is the baseline. Expert estimates, not yet reviewed by a
-sport scientist. Engine constants, not KB data."""
+Any load type not listed is 1.0; `hard` is the baseline. Engine 0.3.2 (literature review,
+docs/research/phase4-tennis-loading.md): only clay and grass impact (0.9, weak evidence) remain;
+deceleration is neutral everywhere (studies conflict) and carpet is neutral (no player-level
+evidence). Not yet reviewed by a sport scientist. Engine constants, not KB data."""
 
 SERVE_PRACTICE_ID = "tennis_serve_practice"
 MATCH_ID = "tennis_match"

@@ -33,7 +33,7 @@ from app.load_engine.aggregate import (
 )
 from app.load_engine.explain import FORMULA_TEXT, explain_activities
 from app.load_engine.regional import compute_regional_exposure
-from app.load_engine.session_rpe import session_rpe_load
+from app.load_engine.session_rpe import session_rpe_confidence, session_rpe_load
 from app.load_engine.side import side_split_for_session
 from app.schemas.common import Handedness, Source, Sport, Surface
 from app.schemas.load import (
@@ -107,6 +107,7 @@ def compute_estimate(
         kb_version=kb.version,
         engine_version=ENGINE_VERSION,
         session_rpe_load=srpe,
+        session_rpe_confidence=session_rpe_confidence(parsed),
         regional=regional,
         confidence=session_estimate_confidence(regional),
         source=estimate_source(
@@ -170,15 +171,25 @@ def ensure_estimate(db: Session, session: TrainingSession, kb: KnowledgeBase) ->
     return row
 
 
-def row_to_estimate(row: LoadEstimateRow, session_date: date, kb: KnowledgeBase) -> LoadEstimate:
+def row_to_estimate(
+    row: LoadEstimateRow, session: TrainingSession, kb: KnowledgeBase
+) -> LoadEstimate:
     """A stored row as the API's `LoadEstimate`, with `stale` judged against the current
-    knowledge base and engine versions."""
+    knowledge base and engine versions.
+
+    `session_rpe_confidence` is not a column: it is the pure engine function
+    `session_rpe_confidence` of the stored session (its parse `overall_confidence` when duration
+    and session RPE are both present, else null; LOAD_MODEL.md section 6.3), computed at read so
+    every stored estimate exposes it. The row is rewritten on every session write, so the
+    session and the row describe the same inputs.
+    """
     return LoadEstimate(
         session_id=row.session_id,
-        session_date=session_date,
+        session_date=session.session_date,
         kb_version=row.kb_version,
         engine_version=row.engine_version,
         session_rpe_load=row.session_rpe_load,
+        session_rpe_confidence=session_rpe_confidence(to_parsed_session(session)),
         regional=RegionalLoadResult.model_validate(row.regional),
         confidence=row.confidence,
         source=Source(row.source),
@@ -190,7 +201,7 @@ def row_to_estimate(row: LoadEstimateRow, session_date: date, kb: KnowledgeBase)
 def _to_input(
     session: TrainingSession, row: LoadEstimateRow, kb: KnowledgeBase
 ) -> SessionLoadInput:
-    estimate = row_to_estimate(row, session.session_date, kb)
+    estimate = row_to_estimate(row, session, kb)
     return SessionLoadInput(
         session_id=session.id,
         session_date=session.session_date,
@@ -270,15 +281,29 @@ def weekly(db: Session, athlete: Athlete, start: date, kb: KnowledgeBase) -> Wee
     return summary
 
 
-def explain(
+def _owned_session_estimate(
     db: Session, athlete: Athlete, session_id: uuid.UUID, kb: KnowledgeBase
-) -> SessionLoadExplanation:
-    """`GET /load/sessions/{id}`: the stored estimate plus one explanation row per activity."""
+) -> tuple[TrainingSession, LoadEstimate]:
     session = db.scalar(_owned_sessions_query(athlete).where(TrainingSession.id == session_id))
     if session is None:
         raise errors.not_found()
     row = ensure_estimate(db, session, kb)
-    estimate = row_to_estimate(row, session.session_date, kb)
+    return session, row_to_estimate(row, session, kb)
+
+
+def session_estimate(
+    db: Session, athlete: Athlete, session_id: uuid.UUID, kb: KnowledgeBase
+) -> LoadEstimate:
+    """The stored estimate of the athlete's session (computed and stored first when missing;
+    a stale row is returned as is with `stale` true), or 404."""
+    return _owned_session_estimate(db, athlete, session_id, kb)[1]
+
+
+def explain(
+    db: Session, athlete: Athlete, session_id: uuid.UUID, kb: KnowledgeBase
+) -> SessionLoadExplanation:
+    """`GET /load/sessions/{id}`: the stored estimate plus one explanation row per activity."""
+    session, estimate = _owned_session_estimate(db, athlete, session_id, kb)
     return SessionLoadExplanation(
         estimate=estimate,
         activities=explain_activities(to_parsed_session(session), estimate.regional, kb),

@@ -155,11 +155,11 @@ def _estimate_row(db: Session, session_id: str) -> LoadEstimateRow:
 # === engine 0.3.0 through the API ============================================================
 
 
-def test_surface_patch_recomputes_and_changes_only_tennis_impact_and_deceleration(
+def test_surface_patch_recomputes_and_changes_only_tennis_impact(
     auth_client: TestClient,
 ) -> None:
-    """Section 7: hard -> clay rescales the tennis contributions of impact (x0.9) and
-    deceleration (x1.1) only; the strength contribution, every other load type, the
+    """Section 7: hard -> clay rescales the tennis contributions of impact (x0.9) only (engine
+    0.3.2: deceleration is x1.0); the strength contribution, every other load type, the
     session-RPE load, the confidence, the source and the serve count stay as they were."""
     created = _session(
         auth_client, MONDAY, activities=[FOOTWORK, SERVES_100, SQUAT], surface="hard",
@@ -174,9 +174,12 @@ def test_surface_patch_recomputes_and_changes_only_tennis_impact_and_deceleratio
 
     assert after["stale"] is False
     assert after["session_rpe_load"] == before["session_rpe_load"] == 360
-    assert (after["confidence"], after["source"]) == (before["confidence"], before["source"])
+    # the confidence is unchanged up to float noise: it is a value-weighted mean of the same
+    # exposure confidences, and the surface changes the weights (section 7.4)
+    assert after["confidence"] == pytest.approx(before["confidence"], abs=1e-12)
+    assert after["source"] == before["source"]
     assert after["regional"]["serve_count"] == before["regional"]["serve_count"] == 100
-    multiplier = {"impact": 0.9, "deceleration": 1.1}
+    multiplier = {"impact": 0.9}
     changed: set[tuple[str, str]] = set()
     pairs = zip(before["regional"]["exposures"], after["regional"]["exposures"], strict=True)
     for old, new in pairs:
@@ -191,7 +194,7 @@ def test_surface_patch_recomputes_and_changes_only_tennis_impact_and_deceleratio
     assert {region for region, _ in changed} <= {
         "ankle_foot", "calves", "hip_adductors", "hip_glutes", "knee", "quadriceps",
     }  # fmt: skip
-    assert {load_type for _, load_type in changed} == {"impact", "deceleration"}
+    assert {load_type for _, load_type in changed} == {"impact"}
     for region in UPPER:
         assert (
             after["regional"]["region_totals"][region]
@@ -270,7 +273,7 @@ def test_rows_from_kb_0_1_0_or_engine_0_2_4_are_stale_until_recomputed(
     shoulder = _regions(body)["shoulder"]["side_split"]
     assert shoulder is not None and shoulder["dominant_pct"] == pytest.approx(90.0)
     stored = _estimate_row(db_session, created["id"])
-    assert (stored.kb_version, stored.engine_version) == ("0.2.0", "0.3.1")
+    assert (stored.kb_version, stored.engine_version) == ("0.3.0", "0.3.2")
 
 
 def test_handedness_changes_never_mark_an_estimate_stale(

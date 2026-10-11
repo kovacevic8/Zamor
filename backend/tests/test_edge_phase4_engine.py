@@ -33,14 +33,15 @@ MONDAY = dt.date(2026, 10, 5)
 D = dt.timedelta
 UPPER = ("elbow", "forearm_wrist", "shoulder")
 
-# Section 7.3, written out by hand (not read from the engine constant).
+# Section 7.3, written out by hand (not read from the engine constant). Engine 0.3.2: clay and
+# grass deceleration 1.1 -> 1.0, carpet impact 0.9 -> 1.0 (literature review).
 TABLE: dict[str, tuple[float, float]] = {
     # surface: (impact, deceleration)
     "hard": (1.0, 1.0),
     "indoor_hard": (1.0, 1.0),
-    "clay": (0.9, 1.1),
-    "grass": (0.9, 1.1),
-    "carpet": (0.9, 1.0),
+    "clay": (0.9, 1.0),
+    "grass": (0.9, 1.0),
+    "carpet": (1.0, 1.0),
     "other": (1.0, 1.0),
 }
 
@@ -249,12 +250,12 @@ def test_regional_output_is_identical_across_fresh_kb_loads(kb: KnowledgeBase) -
     """Same input + same KB + same engine = byte-identical JSON (AC4.1), also when the KB is
     loaded again from disk."""
     fresh = load_knowledge_base()
-    assert fresh.version == kb.version == "0.2.0"
+    assert fresh.version == kb.version == "0.3.0"
     for surface in [None, *TABLE]:
         a = _regional(kb, [FOOTWORK, SERVES_100, RALLY, SQUAT], surface)
         b = _regional(fresh, [FOOTWORK, SERVES_100, RALLY, SQUAT], surface)
         assert a.model_dump_json() == b.model_dump_json()
-        assert a.kb_version == "0.2.0"
+        assert a.kb_version == "0.3.0"
 
 
 # === section 6.1: rows from KB 0.1.0 / engine 0.2.4 are stale ================================
@@ -267,13 +268,15 @@ def test_regional_output_is_identical_across_fresh_kb_loads(kb: KnowledgeBase) -
         ("0.2.0", "0.2.4", True),  # engine 0.2.4 -> 0.3.0
         ("0.1.0", "0.2.4", True),
         ("0.2.0", "0.3.0", True),  # engine 0.3.0 -> 0.3.1 (surface_adjusted, output shape)
-        ("0.2.0", "0.3.1", False),
+        ("0.2.0", "0.3.1", True),  # engine 0.3.1 -> 0.3.2 (baseline rule, new fields)
+        ("0.2.0", "0.3.2", True),  # KB 0.2.0 -> 0.3.0 (dominant_side_share values)
+        ("0.3.0", "0.3.2", False),
     ],
 )
 def test_rows_from_before_kb_0_2_0_or_engine_0_3_0_are_stale(
     kb: KnowledgeBase, kb_version: str, engine_version: str, stale: bool
 ) -> None:
-    assert (kb.version, ENGINE_VERSION) == ("0.2.0", "0.3.1")
+    assert (kb.version, ENGINE_VERSION) == ("0.3.0", "0.3.2")
     assert is_stale(kb_version, engine_version, kb.version, ENGINE_VERSION) is stale
 
 

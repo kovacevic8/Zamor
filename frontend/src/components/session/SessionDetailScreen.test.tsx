@@ -68,7 +68,10 @@ describe("SessionDetailScreen (Phase 2)", () => {
     const stat = within(card).getByTestId("load-stat");
     expect(within(stat).getByText("Estimated session load")).toBeInTheDocument();
     expect(within(stat).getByTestId("load-stat-value")).toHaveTextContent("630 AU");
-    expect(within(stat).getByText("Medium confidence")).toBeInTheDocument();
+    // The session load's own confidence (engine 0.3.2: the parse's 0.85), not the regional 0.66.
+    expect(within(stat).getByText("High confidence")).toBeInTheDocument();
+    expect(within(stat).getByText("Confidence 85% (High)")).toBeInTheDocument();
+    expect(within(stat).queryByText("Medium confidence")).not.toBeInTheDocument();
     expect(within(stat).getByText("Reported by you")).toBeInTheDocument();
     expect(within(card).getByText("Knowledge base version 0.1.0 · Engine version 0.2.4")).toBeInTheDocument();
 
@@ -113,12 +116,24 @@ describe("SessionDetailScreen (Phase 2)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("says 'Confidence not available' for the session load when it has no confidence, even with a regional one", async () => {
+    getSessionLoad.mockResolvedValue({
+      ...SESSION_LOAD_EXPLANATION_FIXTURE,
+      estimate: { ...SESSION_LOAD_EXPLANATION_FIXTURE.estimate, session_rpe_confidence: null, confidence: 0.66 },
+    });
+    await renderDetail();
+    const stat = within(screen.getByRole("region", { name: SESSION_LOAD_HEADING })).getByTestId("load-stat");
+    expect(within(stat).getByText("Confidence not available")).toBeInTheDocument();
+    expect(within(stat).queryByText("Medium confidence")).not.toBeInTheDocument();
+  });
+
   it("says when there is no session load and no region estimate, and flags a stale estimate", async () => {
     getSessionLoad.mockResolvedValue({
       ...SESSION_LOAD_EXPLANATION_FIXTURE,
       estimate: {
         ...SESSION_LOAD_EXPLANATION_FIXTURE.estimate,
         session_rpe_load: null,
+        session_rpe_confidence: null,
         confidence: null,
         stale: true,
         regional: { ...SESSION_LOAD_EXPLANATION_FIXTURE.estimate.regional, exposures: [] },

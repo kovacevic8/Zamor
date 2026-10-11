@@ -1,13 +1,15 @@
 "use client";
 
 import { Button, ChoiceGroup, Input, RatingGroup, Select } from "@/components/ui";
-import type { MatchResult, Surface } from "@/lib/api/types";
-import { MATCH_RESULT_OPTIONS, SURFACE_OPTIONS } from "@/lib/labels";
+import type { MatchResult, RetiredBy, Surface } from "@/lib/api/types";
+import { MATCH_RESULT_OPTIONS, RETIRED_BY_OPTIONS, SURFACE_OPTIONS } from "@/lib/labels";
 import {
+  CLEAR_RETIRED_BY_LABEL,
   MATCH_SURFACE_LABEL,
   OPPONENT_LEVEL_HINT,
   OPPONENT_LEVEL_LABEL,
   RESULT_LABEL,
+  RETIRED_BY_LABEL,
   SCORE_HINT,
   SCORE_LABEL,
   SELF_RATING_HINT,
@@ -16,6 +18,7 @@ import {
 import {
   OPPONENT_LEVEL_MAX_LENGTH,
   SCORE_MAX_LENGTH,
+  retiredByApplies,
   sessionSurfaceOptionLabel,
   type MatchForm,
   type MatchFormErrors,
@@ -32,9 +35,10 @@ type MatchFieldsProps = {
 };
 
 /**
- * One match: score (with the API's format hint), result chips, opponent level, the athlete's
- * own 1-10 rating and the surface (default: the session's). Every field is labelled; errors are
- * tied to their field.
+ * One match: score (optional, with the API's format hint), result chips, "who retired" chips
+ * (only for a retirement: result Retired or a score ending in "ret"), opponent level, the
+ * athlete's own 1-10 rating and the surface (default: the session's). Every field is labelled;
+ * errors are tied to their field.
  */
 export function MatchFields({ idPrefix, form, errors, onChange, sessionSurface, disabled = false }: MatchFieldsProps) {
   const id = (field: string) => `${idPrefix}-${field}`;
@@ -46,6 +50,7 @@ export function MatchFields({ idPrefix, form, errors, onChange, sessionSurface, 
         name="score"
         label={SCORE_LABEL}
         hint={SCORE_HINT}
+        optional
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
@@ -71,6 +76,28 @@ export function MatchFields({ idPrefix, form, errors, onChange, sessionSurface, 
           </p>
         ) : null}
       </div>
+      {retiredByApplies(form) ? (
+        <div className="flex flex-col gap-1">
+          <ChoiceGroup<RetiredBy>
+            idPrefix={id("retired_by")}
+            label={`${RETIRED_BY_LABEL} (optional)`}
+            options={RETIRED_BY_OPTIONS}
+            value={form.retired_by}
+            disabled={disabled}
+            onChange={(retired_by) => onChange({ retired_by })}
+          />
+          {form.retired_by !== null ? (
+            <Button
+              variant="ghost"
+              className="self-start px-2 text-sm"
+              disabled={disabled}
+              onClick={() => onChange({ retired_by: null })}
+            >
+              {CLEAR_RETIRED_BY_LABEL}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <Input
         id={id("opponent_level")}
         name="opponent_level"

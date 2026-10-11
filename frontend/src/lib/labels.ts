@@ -5,11 +5,16 @@
  */
 import type {
   ActivityKind,
+  DataCategory,
+  GrantRole,
+  GuardianLinkStatus,
+  PlanStatus,
   EquipmentEventKind,
   EquipmentKind,
   Handedness,
   HumidityBand,
   MatchResult,
+  RetiredBy,
   TemperatureBand,
   TensionUnit,
   Intensity,
@@ -148,6 +153,18 @@ export const MATCH_RESULT_LABELS: Record<MatchResult, string> = {
   unfinished: "Unfinished",
 };
 
+/** Who retired (Phase 5 T0): chips on the match form, shown only for a retirement. */
+export const RETIRED_BY_LABELS: Record<RetiredBy, string> = {
+  self: "I retired",
+  opponent: "Opponent retired",
+};
+
+/** The same, inside the one-line match summary ("Retired · 6-4 2-1 ret · opponent retired"). */
+export const RETIRED_BY_SUMMARY_LABELS: Record<RetiredBy, string> = {
+  self: "you retired",
+  opponent: "opponent retired",
+};
+
 /** The athlete's own weather words; context only, never a load modifier (Phase 4 decision 3). */
 export const TEMPERATURE_BAND_LABELS: Record<TemperatureBand, string> = {
   cool: "Cool",
@@ -217,9 +234,54 @@ export function humanize(id: string): string {
 }
 
 export const MATCH_RESULT_OPTIONS = optionsFrom(MATCH_RESULT_LABELS);
+export const RETIRED_BY_OPTIONS = optionsFrom(RETIRED_BY_LABELS);
 export const TEMPERATURE_BAND_OPTIONS = optionsFrom(TEMPERATURE_BAND_LABELS);
 export const HUMIDITY_BAND_OPTIONS = optionsFrom(HUMIDITY_BAND_LABELS);
 export const EQUIPMENT_KIND_OPTIONS = optionsFrom(EQUIPMENT_KIND_LABELS);
 export const EQUIPMENT_EVENT_KIND_OPTIONS = optionsFrom(EQUIPMENT_EVENT_KIND_LABELS);
 export const TENSION_UNIT_OPTIONS = optionsFrom(TENSION_UNIT_LABELS);
 export const HANDEDNESS_OPTIONS = optionsFrom(HANDEDNESS_LABELS);
+
+// --- Sharing (Phase 5) -----------------------------------------------------------------------
+
+/** Who a grant is for. Roles are distinct: a physio grant gives a coach nothing. */
+export const GRANT_ROLE_LABELS: Record<GrantRole, string> = {
+  coach: "Coach",
+  s_and_c: "S&C coach",
+  physio: "Physio",
+  guardian: "Guardian",
+  family: "Family member",
+};
+
+/**
+ * Data categories, named one by one. `journal` and `cycle` are not shareable in Phase 5 (the
+ * API answers 422); they have labels only so an access-log row or a newer backend never shows a
+ * raw id.
+ */
+export const DATA_CATEGORY_LABELS: Record<DataCategory, string> = {
+  training: "Training",
+  load: "Load",
+  wellness: "Wellness",
+  soreness: "Soreness and pain",
+  journal: "Journal",
+  matches: "Matches",
+  cycle: "Cycle",
+};
+
+export const GUARDIAN_LINK_STATUS_LABELS: Record<GuardianLinkStatus, string> = {
+  pending_acceptance: "Waiting for acceptance",
+  cooling_off: "Waiting period",
+  active: "Linked",
+  cancelled: "Cancelled",
+  ended: "Ended",
+};
+
+// --- Planning (Phase 5) ----------------------------------------------------------------------
+
+/** A planned session's status in words (`PlanStatus`); the screens add a shape so colour is never the only signal. */
+export const PLAN_STATUS_LABELS: Record<PlanStatus, string> = {
+  proposed: "Open",
+  accepted: "Accepted",
+  declined: "Declined",
+  withdrawn: "Withdrawn",
+};

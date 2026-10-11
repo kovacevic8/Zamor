@@ -9,13 +9,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.errors import request_validation_error_handler
 from app.api.routes import (
     auth,
+    coach,
     equipment,
+    guardian,
     health,
     kb,
     load,
     matches,
+    planning,
     reports,
     sessions,
+    shared,
+    sharing,
     soreness,
     tournaments,
     vocabulary,
@@ -77,6 +82,11 @@ def create_app() -> FastAPI:
         max_attempts=settings.waitlist_rate_limit_attempts,
         window_seconds=settings.waitlist_rate_limit_window_seconds,
     )
+    # Guardian invite-code redemptions, per user and per client IP (in memory, per process).
+    app.state.guardian_redeem_rate_limiter = SlidingWindowRateLimiter(
+        max_attempts=settings.guardian_redeem_rate_limit_attempts,
+        window_seconds=settings.guardian_redeem_rate_limit_window_seconds,
+    )
     # Weekly narrative regenerations per athlete per UTC day (in memory, per process).
     app.state.report_regenerate_quota = DailyQuota(REGENERATE_PER_DAY)
     # Automatic narrative rewrites of an already stored week, per athlete per UTC day.
@@ -96,6 +106,11 @@ def create_app() -> FastAPI:
     app.include_router(matches.router)
     app.include_router(tournaments.router)
     app.include_router(equipment.router)
+    app.include_router(sharing.router)
+    app.include_router(guardian.router)
+    app.include_router(shared.router)
+    app.include_router(planning.router)
+    app.include_router(coach.router)
     return app
 
 

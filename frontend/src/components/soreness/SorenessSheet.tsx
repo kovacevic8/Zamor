@@ -11,6 +11,7 @@ import {
   SORENESS_KIND_LABELS,
 } from "@/lib/phase3/copy";
 import type { SorenessCreateRequest, SorenessKind } from "@/lib/phase3/types";
+import { PRIVATE_UNLESS_SHARED } from "@/lib/sharing/copy";
 
 type SorenessSheetProps = {
   regionId: string;
@@ -65,7 +66,7 @@ export function SorenessSheet({ regionId, regionName, defaultDate, maxDate, savi
     <Sheet open title={SORENESS_SHEET_TITLE} onClose={onClose}>
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
         <p className="text-sm text-muted">
-          For your <span className="font-semibold text-foreground">{regionName.toLowerCase()}</span>. Only you can see this.
+          For your <span className="font-semibold text-foreground">{regionName.toLowerCase()}</span>. {PRIVATE_UNLESS_SHARED}
         </p>
         <ChoiceGroup idPrefix="soreness-kind" label={SORENESS_KIND_LABEL} hint={SORENESS_KIND_HINT} options={KIND_OPTIONS} value={kind} disabled={saving} onChange={setKind} />
         <RatingGroup

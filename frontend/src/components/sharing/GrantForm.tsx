@@ -1,0 +1,172 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { Button, ChoiceGroup, ErrorMessage, Input } from "@/components/ui";
+import { createGrant } from "@/lib/api/endpoints";
+import type { GrantOut, GrantRole } from "@/lib/api/types";
+import { useMutation } from "@/lib/phase3/hooks";
+import {
+  CANCEL_LABEL,
+  CATEGORIES_HINT,
+  CATEGORIES_LABEL,
+  FAMILY_NOT_APPLICABLE_MESSAGE,
+  ROLE_DESCRIPTIONS,
+  END_DATE_HINT,
+  END_DATE_LABEL,
+  GRANTEE_EMAIL_HINT,
+  GRANTEE_EMAIL_LABEL,
+  GRANT_FORM_HEADING,
+  GRANT_SAVE_ERROR,
+  GRANTEE_NOT_ELIGIBLE_MESSAGE,
+  MINOR_APPROVAL_LINE,
+  MINOR_GUARDIAN_ROLE_LINE,
+  NO_PRESSURE_LINE,
+  PURPOSE_HINT,
+  PURPOSE_LABEL,
+  ROLE_LABEL,
+  SUBMIT_GRANT_LABEL,
+  roleLabel,
+} from "@/lib/sharing/copy";
+import {
+  PURPOSE_MAX_LENGTH,
+  emptyGrantForm,
+  endDateBounds,
+  offersDigest,
+  roleOptions,
+  toGrantCreate,
+  validateGrantForm,
+  type GrantForm as GrantFormState,
+  type GrantFormErrors,
+} from "@/lib/sharing/grantForm";
+import { CategoryToggles, DigestToggle } from "./SharingParts";
+
+type GrantFormProps = {
+  today: string;
+  isMinor: boolean;
+  onCreated: (grant: GrantOut) => void;
+  onCancel: () => void;
+};
+
+/**
+ * "Share with someone": the grantee's account email, the role, each category as its own
+ * opt-in (all off), a purpose and an end date (default 3 months, at most 12). The no-pressure
+ * line is always shown; under 18 the form says a guardian approves a coach, S&C or physio
+ * grant before it starts. API errors are shown as the API words them (one generic message for
+ * any account that can't receive a grant, so nobody learns who has an account).
+ */
+export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProps) {
+  const [form, setForm] = useState<GrantFormState>(() => emptyGrantForm(today));
+  const [errors, setErrors] = useState<GrantFormErrors>({});
+  // The guardian-role variant of `grantee_not_eligible` explains the link, so it stays as the API words it.
+  const save = useMutation(createGrant, GRANT_SAVE_ERROR, (_status, code) => {
+    if (code === "grantee_not_eligible" && form.role !== "guardian") return GRANTEE_NOT_ELIGIBLE_MESSAGE;
+    if (code === "family_not_applicable") return FAMILY_NOT_APPLICABLE_MESSAGE;
+    return null;
+  });
+  const roleDescription = ROLE_DESCRIPTIONS[form.role];
+  const bounds = endDateBounds(today);
+  const roles = roleOptions(isMinor).map((role) => ({ value: role, label: roleLabel(role) }));
+
+  function update<K extends keyof GrantFormState>(key: K, value: GrantFormState[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+    save.clearError();
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const found = validateGrantForm(form, today);
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      const first = (["email", "categories", "purpose", "endDate"] as const).find((key) => found[key]);
+      if (first === "categories") document.querySelector<HTMLInputElement>("[data-category]")?.focus();
+      else if (first) document.getElementById(`grant-${first}`)?.focus();
+      return;
+    }
+    const created = await save.run(toGrantCreate(form, new Date()));
+    if (created) onCreated(created);
+  }
+
+  return (
+    <form
+      onSubmit={(event) => void handleSubmit(event)}
+      noValidate
+      aria-labelledby="grant-form-heading"
+      className="flex flex-col gap-4 rounded-card bg-surface p-4 shadow-card"
+      data-testid="grant-form"
+    >
+      <h2 id="grant-form-heading" className="text-lg font-bold">
+        {GRANT_FORM_HEADING}
+      </h2>
+      <p className="text-sm font-semibold" data-testid="no-pressure-line">
+        {NO_PRESSURE_LINE}
+      </p>
+      <Input
+        id="grant-email"
+        type="email"
+        autoComplete="off"
+        inputMode="email"
+        label={GRANTEE_EMAIL_LABEL}
+        hint={GRANTEE_EMAIL_HINT}
+        value={form.email}
+        error={errors.email}
+        onChange={(event) => update("email", event.target.value)}
+      />
+      <ChoiceGroup<GrantRole>
+        idPrefix="grant-role"
+        label={ROLE_LABEL}
+        options={roles}
+        value={form.role}
+        onChange={(role) => update("role", role)}
+      />
+      {roleDescription ? (
+        <p className="-mt-2 text-sm text-muted" data-testid="role-description">
+          {roleDescription}
+        </p>
+      ) : null}
+      {isMinor ? (
+        <p className="rounded-card bg-primary-soft px-3 py-2 text-sm" data-testid="minor-approval-line">
+          {form.role === "guardian" ? MINOR_GUARDIAN_ROLE_LINE : MINOR_APPROVAL_LINE}
+        </p>
+      ) : null}
+      <CategoryToggles
+        legend={CATEGORIES_LABEL}
+        hint={CATEGORIES_HINT}
+        value={form.categories}
+        error={errors.categories}
+        onChange={(categories) => update("categories", categories)}
+      />
+      {offersDigest(form.role) ? (
+        <DigestToggle checked={form.digest} isMinor={isMinor} onChange={(digest) => update("digest", digest)} />
+      ) : null}
+      <Input
+        id="grant-purpose"
+        label={PURPOSE_LABEL}
+        hint={PURPOSE_HINT}
+        maxLength={PURPOSE_MAX_LENGTH}
+        value={form.purpose}
+        error={errors.purpose}
+        onChange={(event) => update("purpose", event.target.value)}
+      />
+      <Input
+        id="grant-endDate"
+        type="date"
+        label={END_DATE_LABEL}
+        hint={END_DATE_HINT}
+        min={bounds.min}
+        max={bounds.max}
+        value={form.endDate}
+        error={errors.endDate}
+        onChange={(event) => update("endDate", event.target.value)}
+      />
+      {save.error ? <ErrorMessage>{save.error}</ErrorMessage> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" loading={save.busy}>
+          {SUBMIT_GRANT_LABEL}
+        </Button>
+        <Button variant="secondary" disabled={save.busy} onClick={onCancel}>
+          {CANCEL_LABEL}
+        </Button>
+      </div>
+    </form>
+  );
+}

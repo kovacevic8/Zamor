@@ -54,6 +54,14 @@ class MatchResult(StrEnum):
     UNFINISHED = "unfinished"
 
 
+class RetiredBy(StrEnum):
+    """Who stopped a match by retiring (Phase 5 T0 decision 2): only from the athlete's own
+    explicit words, never inferred."""
+
+    SELF = "self"
+    OPPONENT = "opponent"
+
+
 class EquipmentKind(StrEnum):
     RACKET = "racket"
     STRINGS = "strings"
@@ -90,6 +98,7 @@ single spaces, optionally followed by ` ret` (stopped by a retirement); or exact
 `w/o`. ASCII digits only (`[0-9]`, not `\\d`, which would accept e.g. Arabic-Indic digits)."""
 
 WALKOVER_SCORE = "w/o"
+RETIRED_SCORE_SUFFIX = "ret"
 _DASHES = {0x2013: "-", 0x2014: "-", 0x2212: "-"}
 """En dash, em dash and minus sign, as typed by phones, become `-`."""
 
@@ -123,11 +132,24 @@ SelfRating = Annotated[int, Field(ge=1, le=10)]
 """How the athlete rates their own play, 1-10. A self-report, not an assessment."""
 
 
-def _check_walkover(score: str | None, result: MatchResult | None) -> None:
-    if score is None or result is None:
+def _check_walkover(score: str | None, result: MatchResult) -> None:
+    """A `w/o` score needs result `walkover`; a walkover has score `w/o` or no score (null)."""
+    if score is None:
         return
     if (score == WALKOVER_SCORE) != (result is MatchResult.WALKOVER):
         raise ValueError("score 'w/o' and result 'walkover' go together")
+
+
+def score_ends_in_retirement(score: str | None) -> bool:
+    """True for a normalised score that is exactly `ret` or ends in ` ret`."""
+    return score is not None and score.split(" ")[-1] == RETIRED_SCORE_SUFFIX
+
+
+def _check_retired_by(score: str | None, result: MatchResult, retired_by: RetiredBy | None) -> None:
+    if retired_by is None:
+        return
+    if result is not MatchResult.RETIRED and not score_ends_in_retirement(score):
+        raise ValueError("retired_by needs result 'retired' or a score ending in 'ret'")
 
 
 class MatchIn(BaseModel):
@@ -135,12 +157,19 @@ class MatchIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    score: str = Field(
+    score: str | None = Field(
+        default=None,
         max_length=200,
         description="1-5 sets like '6-4 3-6 7-6(5)', optionally ending in 'ret', or 'ret' / "
-        "'w/o'. Stored normalised (lowercase, single spaces, tiebreak without a space).",
+        "'w/o'. Stored normalised (lowercase, single spaces, tiebreak without a space). Null "
+        "when the athlete reported a result without a score.",
     )
     result: MatchResult
+    retired_by: RetiredBy | None = Field(
+        default=None,
+        description="Who retired ('self' or 'opponent'), only when the athlete said so. Allowed "
+        "only with result 'retired' or a score ending in 'ret'.",
+    )
     opponent_level: OpponentLevel | None = None
     surface: Surface | None = Field(
         default=None, description="Null: the session's surface applies."
@@ -152,23 +181,26 @@ class MatchIn(BaseModel):
 
     @field_validator("score")
     @classmethod
-    def _score(cls, value: str) -> str:
-        return _validated_score(value)
+    def _score(cls, value: str | None) -> str | None:
+        return None if value is None else _validated_score(value)
 
     @model_validator(mode="after")
-    def _walkover(self) -> Self:
+    def _pairings(self) -> Self:
         _check_walkover(self.score, self.result)
+        _check_retired_by(self.score, self.result, self.retired_by)
         return self
 
 
 class MatchPatch(BaseModel):
     """Partial update of a match: only keys present are applied; an explicit null clears a
-    nullable field (`score` and `result` cannot be null). At least one key."""
+    nullable field (`result` cannot be null). At least one key. The merged match is re-checked
+    against the `MatchIn` rules by the service."""
 
     model_config = ConfigDict(extra="forbid")
 
     score: str | None = Field(default=None, max_length=200)
     result: MatchResult | None = None
+    retired_by: RetiredBy | None = None
     opponent_level: OpponentLevel | None = None
     surface: Surface | None = None
     self_rating: SelfRating | None = None
@@ -183,9 +215,8 @@ class MatchPatch(BaseModel):
     def _shape(self) -> Self:
         if not self.model_fields_set:
             raise ValueError("at least one field must be provided")
-        for required in ("score", "result"):
-            if required in self.model_fields_set and getattr(self, required) is None:
-                raise ValueError(f"{required} cannot be null")
+        if "result" in self.model_fields_set and self.result is None:
+            raise ValueError("result cannot be null")
         return self
 
 
@@ -196,8 +227,9 @@ class MatchOut(BaseModel):
     session_id: UUID
     session_date: dt.date
     position: Annotated[int, Field(ge=0)] = Field(description="Order within the session.")
-    score: str
+    score: str | None = Field(description="Null when no score was reported.")
     result: MatchResult
+    retired_by: RetiredBy | None
     opponent_level: str | None
     surface: Surface | None
     self_rating: int | None

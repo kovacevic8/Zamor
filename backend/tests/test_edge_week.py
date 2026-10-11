@@ -683,9 +683,10 @@ def test_previous_week_without_sessions_gives_null_change_but_a_four_week_averag
     assert body["change_vs_4_week_average_pct"] == pytest.approx((1260 - 500) / 500 * 100)
 
     # A previous-week session without a session-RPE load makes that week logged at 0 AU:
-    # the previous-week descriptor is null (0 baseline) and the week enters the 4-week mean
-    # as 0 (6.7: logged weeks are averaged, unlogged ones excluded): mean(0, 500) = 250.
+    # the previous-week descriptor is null (0 baseline). Engine 0.3.2 (LOAD_MODEL 6.7): a
+    # logged week with a session-RPE total of 0 is missing data, not rest, so it is excluded
+    # from the 4-week mean too: mean(500) = 500, (1260 - 500) / 500 x 100 = 152.
     create_on(auth_client, MONDAY - D(days=2), duration_min=60)
     body = week(auth_client, MONDAY)
     assert body["change_vs_previous_week_pct"] is None
-    assert body["change_vs_4_week_average_pct"] == pytest.approx((1260 - 250) / 250 * 100)
+    assert body["change_vs_4_week_average_pct"] == pytest.approx((1260 - 500) / 500 * 100)

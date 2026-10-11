@@ -18,6 +18,7 @@ import type {
   Sport,
   Surface,
 } from "@/lib/api/types";
+import { formatCount } from "@/lib/format";
 
 export type ActivityForm = {
   name_raw: string;
@@ -366,7 +367,7 @@ export function summarizeActivityForm(form: ActivityForm, intensityLabel?: strin
   const count = parseNumberInput(form.count);
   if (count.kind === "number") {
     const unit = form.count_unit.trim();
-    parts.push(unit.length > 0 ? `${String(count.value)} ${unit}` : String(count.value));
+    parts.push(formatCount(count.value, unit));
   }
   if (intensityLabel) parts.push(intensityLabel);
   return parts.join(" \u00b7 ");

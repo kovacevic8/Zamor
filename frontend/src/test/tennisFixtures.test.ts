@@ -20,10 +20,12 @@ describe("Phase 4 fixtures", () => {
     expect(WEEKLY_LOAD_FIXTURE.regions.filter((region) => region.side_split).map((region) => region.region_id)).toEqual(["shoulder"]);
   });
 
-  it("matches have valid scores, w/o only with walkover", () => {
+  it("matches have valid scores (or none), w/o only with walkover", () => {
     for (const match of SEPTEMBER_DETAIL.matches) {
-      expect(isValidScore(match.score), match.score).toBe(true);
-      expect(match.score === "w/o").toBe(match.result === "walkover");
+      if (match.score !== null) {
+        expect(isValidScore(match.score), match.score).toBe(true);
+        expect(match.score === "w/o").toBe(match.result === "walkover");
+      }
     }
     const counts = SEPTEMBER_DETAIL.matches.reduce<Record<string, number>>((acc, match) => ({ ...acc, [match.result]: (acc[match.result] ?? 0) + 1 }), {});
     expect(OCTOBER_BRIEF.previous_tournament?.result_summary).toMatchObject(counts);

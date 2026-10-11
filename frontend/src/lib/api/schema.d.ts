@@ -736,10 +736,659 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sharing/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Grants
+         * @description Every grant the caller made, newest first, with its effective status and
+         *     `needs_review`.
+         */
+        get: operations["list_grants_api_v1_sharing_grants_get"];
+        put?: never;
+        /**
+         * Create Grant
+         * @description Share named categories with one account in one role until `ends_at` (at most 365
+         *     days). Under 18: a coach / S&C / physio grant waits for a verified guardian's approval.
+         */
+        post: operations["create_grant_api_v1_sharing_grants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/grants/{grant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Grant
+         * @description Edit categories, end date, purpose or digest; any PATCH marks the grant reviewed.
+         */
+        patch: operations["patch_grant_api_v1_sharing_grants__grant_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/sharing/grants/{grant_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Grant
+         * @description Stop sharing now. Idempotent.
+         */
+        post: operations["revoke_grant_api_v1_sharing_grants__grant_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sharing Summary
+         * @description The "Shared with N people" indicator.
+         */
+        get: operations["sharing_summary_api_v1_sharing_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/access-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Access Log
+         * @description Who viewed what, newest first. Read-only: the log has no update or delete path.
+         */
+        get: operations["access_log_api_v1_sharing_access_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/guardian-invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Guardian Invite
+         * @description Under 18 only: a one-time code (shown once, valid 7 days) for a guardian to redeem.
+         */
+        post: operations["create_guardian_invite_api_v1_sharing_guardian_invites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/guardian-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Guardian Links
+         * @description The caller's guardian links with their effective status.
+         */
+        get: operations["list_guardian_links_api_v1_sharing_guardian_links_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/guardian-links/{link_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Guardian Link
+         * @description Accept a redeemed link; it becomes active after a 48-hour cooling-off period.
+         */
+        post: operations["accept_guardian_link_api_v1_sharing_guardian_links__link_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/guardian-links/{link_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Guardian Link
+         * @description Cancel a pending, cooling-off or active link.
+         */
+        post: operations["cancel_guardian_link_api_v1_sharing_guardian_links__link_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guardian/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redeem Invite
+         * @description Redeem a minor's invite code (adults only). The link waits for the minor to accept.
+         *     Rate limited per user and per client IP (`429 rate_limited`); a minor has at most 2
+         *     guardians linked or waiting (`409 guardian_limit`).
+         */
+        post: operations["redeem_invite_api_v1_guardian_redeem_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guardian/minors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Minors
+         * @description Linked minors; while a link is active, the minor's coach / S&C / physio grants
+         *     (pending ones need approval).
+         */
+        get: operations["list_minors_api_v1_guardian_minors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guardian/minors/{minor_id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Minor Proposals
+         * @description Every planning proposal sent to a minor the caller holds an ACTIVE guardian link to:
+         *     proposer's display name, title, planned date, status and plan structure. Needs no grant
+         *     from the minor (the proposer's message is copied to the guardian; none of the minor's own
+         *     data is returned). Anyone else, or a link still cooling off, gets a 404.
+         */
+        get: operations["list_minor_proposals_api_v1_guardian_minors__minor_id__proposals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guardian/grants/{grant_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Grant
+         * @description Approve a linked minor's pending grant to a coach, S&C coach or physio, as seen: the body
+         *     repeats the grant view's `categories`, `digest` and `ends_at`. 409 `invalid_grant_state`
+         *     (nothing changes) when the grant is not pending, was changed since (any of the three
+         *     differs), or names the caller as grantee (`is_you`: another guardian must approve).
+         */
+        post: operations["approve_grant_api_v1_guardian_grants__grant_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guardian/grants/{grant_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Grant
+         * @description Revoke or block a linked minor's grant to a coach, S&C coach or physio.
+         */
+        post: operations["revoke_grant_api_v1_guardian_grants__grant_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guardian/links/{link_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Link
+         * @description End the caller's link to a minor.
+         */
+        post: operations["cancel_link_api_v1_guardian_links__link_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/athletes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Athletes
+         * @description Only athletes who currently grant the caller something, with what they granted.
+         */
+        get: operations["shared_athletes_api_v1_shared_athletes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/athletes/{athlete_id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Sessions
+         * @description `training`: sessions with activities, without notes, the athlete's original text or any
+         *     activity text (names are the knowledge-base names; assumptions are empty).
+         */
+        get: operations["shared_sessions_api_v1_shared_athletes__athlete_id__sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/athletes/{athlete_id}/load/weekly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Weekly Load
+         * @description `load`: the athlete's weekly summary, identical to their own `GET /load/weekly`.
+         */
+        get: operations["shared_weekly_load_api_v1_shared_athletes__athlete_id__load_weekly_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/athletes/{athlete_id}/wellness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Wellness
+         * @description `wellness`: check-ins in `start..end` (at most 90 days); notes are withheld.
+         */
+        get: operations["shared_wellness_api_v1_shared_athletes__athlete_id__wellness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/athletes/{athlete_id}/soreness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Soreness
+         * @description `soreness`: soreness and pain entries in `start..end` (at most 90 days); notes are
+         *     withheld.
+         */
+        get: operations["shared_soreness_api_v1_shared_athletes__athlete_id__soreness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/athletes/{athlete_id}/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Matches
+         * @description `matches`: the athlete's matches, newest first; opponent level is withheld.
+         */
+        get: operations["shared_matches_api_v1_shared_athletes__athlete_id__matches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planning/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Groups
+         * @description The caller's group proposals. A recipient's name and status are shown only while that
+         *     athlete grants the caller `training` (each view is logged for the athlete).
+         */
+        get: operations["list_groups_api_v1_planning_groups_get"];
+        put?: never;
+        /**
+         * Create Group
+         * @description Propose a planned session to athletes who grant the caller `training` (for minors:
+         *     guardian-approved). One proposal per athlete; any athlete without such a grant makes the
+         *     whole request a 404 and nothing is created. Structure only: activity names become the
+         *     knowledge-base names; the title is one of the fixed proposal titles (422 otherwise, the value
+         *     is never echoed). A minor's active guardians can read every proposal sent to them.
+         */
+        post: operations["create_group_api_v1_planning_groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planning/groups/{group_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw Group
+         * @description Withdraw the caller's group: open proposals become `withdrawn`. Idempotent.
+         */
+        post: operations["withdraw_group_api_v1_planning_groups__group_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planning/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Plans
+         * @description The caller's planned sessions dated `start..end` (at most 92 days): own plans and
+         *     proposals, any status.
+         */
+        get: operations["list_plans_api_v1_planning_plans_get"];
+        put?: never;
+        /**
+         * Create Plan
+         * @description Add a planned session to the caller's own plan (structure only, as for proposals; the
+         *     title must pass the language checker: 422 `invalid_plan`).
+         */
+        post: operations["create_plan_api_v1_planning_plans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planning/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Proposals
+         * @description Open proposals to the caller from accounts that still have access.
+         */
+        get: operations["list_proposals_api_v1_planning_proposals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planning/proposals/{plan_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Plan
+         * @description Log an open planned session (own plan or proposal) as the caller's own session, as
+         *     planned or with adjustments. The estimate is computed as for any logged session.
+         */
+        post: operations["accept_plan_api_v1_planning_proposals__plan_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planning/proposals/{plan_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Plan
+         * @description Decline an open planned session (own plan or proposal).
+         */
+        post: operations["decline_plan_api_v1_planning_proposals__plan_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planning/proposals/{plan_id}/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plan Comparison
+         * @description Planned vs actual of an accepted planned session: for its athlete, and for the coach who
+         *     proposed it through a `load` grant (logged). Estimates, not a judgement of compliance.
+         */
+        get: operations["plan_comparison_api_v1_planning_proposals__plan_id__comparison_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/coach/digest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Coach Digest
+         * @description Descriptive observations about each sharing athlete's week relative to their own
+         *     history (fixed templates; never risk, never a ranking).
+         */
+        get: operations["coach_digest_api_v1_coach_digest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessLogItem */
+        AccessLogItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Viewer Display Name
+             * @description Null if that account no longer exists.
+             */
+            viewer_display_name: string | null;
+            role: components["schemas"]["GrantRole"] | null;
+            category: components["schemas"]["DataCategory"];
+            /**
+             * Viewed At
+             * Format: date-time
+             */
+            viewed_at: string;
+        };
+        /** AccessLogResponse */
+        AccessLogResponse: {
+            /**
+             * Items
+             * @description Newest first.
+             */
+            items: components["schemas"]["AccessLogItem"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
         /**
          * ActivityExplanation
          * @description One row of "How was this calculated?" for one activity of a session.
@@ -1022,6 +1671,44 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * CoachDigestItem
+         * @description One athlete of the coach exception digest: the engine's `DigestEntry` (fixed templates,
+         *     descriptive, relative to the athlete's own history; never risk) and the display name.
+         */
+        CoachDigestItem: {
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            /** Display Name */
+            display_name: string;
+            entry: components["schemas"]["DigestEntry"];
+        };
+        /** CoachDigestResponse */
+        CoachDigestResponse: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Threshold Pct
+             * @description Presentation threshold for "worth reviewing" changes (LOAD_MODEL.md section 10.3); never a risk threshold.
+             */
+            threshold_pct: number;
+            /**
+             * Items
+             * @description Athletes with at least one observation, in the engine's order (by athlete id, never by size of change).
+             */
+            items: components["schemas"]["CoachDigestItem"][];
+        };
         /** Contribution */
         Contribution: {
             /** Activity Index */
@@ -1103,6 +1790,85 @@ export interface components {
             sessions: number;
             /** Logged */
             logged: boolean;
+        };
+        /**
+         * DataCategory
+         * @description The categories a sharing grant is scoped to (docs/DATA_MODEL.md).
+         * @enum {string}
+         */
+        DataCategory: "training" | "load" | "wellness" | "soreness" | "journal" | "matches" | "cycle";
+        /**
+         * DigestEntry
+         * @description One athlete's observations for one week of the coach exception digest.
+         */
+        DigestEntry: {
+            /** Athlete Ref */
+            athlete_ref: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Observations */
+            observations: components["schemas"]["DigestObservation"][];
+            /** Threshold Pct */
+            threshold_pct: number;
+            /** Confidence */
+            confidence: number | null;
+            source: components["schemas"]["Source"] | null;
+            /** Kb Version */
+            kb_version: string;
+            /** Engine Version */
+            engine_version: string;
+            /**
+             * Unit
+             * @default AU
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Estimated
+             */
+            label: string;
+        };
+        /**
+         * DigestObservation
+         * @description One descriptive observation about an athlete's week, relative to their own history.
+         *
+         *     Never a risk indicator: the threshold that selects it is a "worth reviewing" presentation
+         *     descriptor (LOAD_MODEL.md section 10.3).
+         */
+        DigestObservation: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "total_above_4_week_average" | "total_below_4_week_average" | "region_above_previous_week" | "region_below_previous_week" | "few_days_logged" | "stale_estimates";
+            /**
+             * Region Id
+             * @description Set for the region codes only.
+             */
+            region_id?: string | null;
+            /**
+             * Pct
+             * @description The unrounded change (%) behind the observation; null for count codes.
+             */
+            pct?: number | null;
+            /**
+             * Count
+             * @description days_logged (few_days_logged) or stale estimates (stale_estimates).
+             */
+            count?: number | null;
+            /**
+             * Text
+             * @description Descriptive sentence from a fixed template.
+             */
+            text: string;
         };
         /** EquipmentDetail */
         EquipmentDetail: {
@@ -1289,6 +2055,395 @@ export interface components {
             detail: components["schemas"]["ErrorDetail"];
         };
         /**
+         * GrantCreate
+         * @description `POST /sharing/grants`. The owner is always the caller; there is no owner field.
+         */
+        GrantCreate: {
+            /**
+             * Grantee Email
+             * Format: email
+             * @description The grantee's account email. Never returned or logged.
+             */
+            grantee_email: string;
+            role: components["schemas"]["GrantRole"];
+            /**
+             * Categories
+             * @description Each category named explicitly; health-adjacent ones are separate opt-ins.
+             */
+            categories: components["schemas"]["DataCategory"][];
+            /** Purpose */
+            purpose: string;
+            /**
+             * Ends At
+             * Format: date-time
+             * @description After now and at most 365 days after the grant starts (now).
+             */
+            ends_at: string;
+            /**
+             * Digest
+             * @description Include this athlete in the grantee's exception digest.
+             * @default false
+             */
+            digest: boolean;
+        };
+        /** GrantListResponse */
+        GrantListResponse: {
+            /**
+             * Items
+             * @description Newest first.
+             */
+            items: components["schemas"]["GrantOut"][];
+        };
+        /**
+         * GrantOut
+         * @description One of the owner's grants (owner view).
+         */
+        GrantOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description Null only for a stored row whose role is not a known value; such a row is inactive everywhere and listed with status `revoked` (Phase 5 T5 decision 4). */
+            role: components["schemas"]["GrantRole"] | null;
+            /** Categories */
+            categories: components["schemas"]["DataCategory"][];
+            /** Purpose */
+            purpose: string;
+            /** Grantee Display Name */
+            grantee_display_name: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            status: components["schemas"]["GrantStatus"];
+            /** Digest */
+            digest: boolean;
+            /**
+             * Needs Review
+             * @description True when the grant was made while the athlete was under 18 and they have not reviewed it since turning 18.
+             */
+            needs_review: boolean;
+            /** Guardian Approved At */
+            guardian_approved_at: string | null;
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Revoked By */
+            revoked_by: ("athlete" | "guardian") | null;
+            /**
+             * Ended Reason
+             * @description `turned_18` when a guardian-role grant ended (status `expired`) because the athlete turned 18; null otherwise.
+             */
+            ended_reason?: "turned_18" | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * GrantPatch
+         * @description `PATCH /sharing/grants/{id}`. Every field optional; none may be null. Any PATCH (even
+         *     `{}`) records that the owner reviewed the grant.
+         */
+        GrantPatch: {
+            /** Categories */
+            categories?: components["schemas"]["DataCategory"][] | null;
+            /** Ends At */
+            ends_at?: string | null;
+            /** Purpose */
+            purpose?: string | null;
+            /** Digest */
+            digest?: boolean | null;
+        };
+        /**
+         * GrantRole
+         * @description The grantee's role. Roles are distinct: a physio grant implies no coach visibility.
+         * @enum {string}
+         */
+        GrantRole: "coach" | "s_and_c" | "physio" | "guardian" | "family";
+        /**
+         * GrantStatus
+         * @description Effective status. `expired` is derived (`now > ends_at`, or a guardian-role grant once
+         *     the athlete is 18); a minor's grant whose guardian approval is no longer backed by an active
+         *     guardian link reads as `pending_guardian`.
+         * @enum {string}
+         */
+        GrantStatus: "active" | "pending_guardian" | "revoked" | "expired";
+        /**
+         * GroupPlanCreate
+         * @description `POST /planning/groups`: one proposal per athlete. Each athlete must grant the caller
+         *     `training` (for a minor: guardian-approved), else the whole request is a 404.
+         */
+        GroupPlanCreate: {
+            /**
+             * Title
+             * @description One of the fixed proposal titles; anything else is a 422.
+             * @enum {string}
+             */
+            title: "Match preparation" | "Technique session" | "Serve practice" | "Footwork and movement" | "Fitness session" | "Strength session" | "Recovery session" | "Mixed session" | "Practice match" | "Tournament week";
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            /** @description Structure only: notes, clarification and assumptions are not stored, and each activity name is replaced by the knowledge-base name ("Activity" when unmapped). */
+            plan: components["schemas"]["ParsedSession"];
+            /** Athlete Ids */
+            athlete_ids: string[];
+        };
+        /** GroupPlanListResponse */
+        GroupPlanListResponse: {
+            /**
+             * Items
+             * @description Newest planned date first.
+             */
+            items: components["schemas"]["GroupPlanOut"][];
+        };
+        /** GroupPlanOut */
+        GroupPlanOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            plan: components["schemas"]["ParsedSession"];
+            /** Withdrawn At */
+            withdrawn_at: string | null;
+            /** Recipients */
+            recipients: components["schemas"]["GroupRecipientOut"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * GroupRecipientOut
+         * @description One recipient of a group proposal as the coach sees it. `display_name`, `status` and
+         *     `decided_at` are null while the athlete does not grant the coach `training`.
+         */
+        GroupRecipientOut: {
+            /**
+             * Planned Session Id
+             * Format: uuid
+             */
+            planned_session_id: string;
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            /** Display Name */
+            display_name: string | null;
+            status: components["schemas"]["PlanStatus"] | null;
+            /** Decided At */
+            decided_at: string | null;
+        };
+        /**
+         * GuardianApproveRequest
+         * @description `POST /guardian/grants/{id}/approve`: what the guardian saw when they decided. The grant
+         *     is approved only when its categories (as a set), `digest` and `ends_at` still match;
+         *     otherwise 409 `invalid_grant_state` and it stays pending (the minor changed it since).
+         */
+        GuardianApproveRequest: {
+            /**
+             * Categories
+             * @description The categories shown in the grant view (order does not matter).
+             */
+            categories: components["schemas"]["DataCategory"][];
+            /** Digest */
+            digest: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+        };
+        /**
+         * GuardianGrantView
+         * @description A minor's grant to a coach, S&C or physio as a verified guardian sees it: role,
+         *     categories and the grantee's display name (no purpose text).
+         */
+        GuardianGrantView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            role: components["schemas"]["GrantRole"];
+            /** Categories */
+            categories: components["schemas"]["DataCategory"][];
+            /** Grantee Display Name */
+            grantee_display_name: string;
+            status: components["schemas"]["GrantStatus"];
+            /** Digest */
+            digest: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Is You
+             * @description True when the grantee is the caller (e.g. a parent who is also the coach). The caller can never approve such a grant (409); another active guardian must.
+             */
+            is_you: boolean;
+        };
+        /**
+         * GuardianInviteCreated
+         * @description `POST /sharing/guardian-invites`: the code is shown once and never stored.
+         */
+        GuardianInviteCreated: {
+            /** Code */
+            code: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** GuardianLinkListResponse */
+        GuardianLinkListResponse: {
+            /** Items */
+            items: components["schemas"]["GuardianLinkOut"][];
+        };
+        /**
+         * GuardianLinkOut
+         * @description A guardian link as the minor sees it.
+         */
+        GuardianLinkOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Guardian Display Name */
+            guardian_display_name: string;
+            status: components["schemas"]["GuardianLinkStatus"];
+            /** Accepted At */
+            accepted_at: string | null;
+            /** Active From */
+            active_from: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Ended Reason */
+            ended_reason: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * GuardianLinkStatus
+         * @description Effective status. `active` is derived (`now >= active_from` after acceptance); `ended`
+         *     with reason `turned_18` is derived from the minor's date of birth and timezone.
+         * @enum {string}
+         */
+        GuardianLinkStatus: "pending_acceptance" | "cooling_off" | "active" | "cancelled" | "ended";
+        /**
+         * GuardianMinorOut
+         * @description One link as the guardian sees it. `grants` is filled only while the link is active.
+         */
+        GuardianMinorOut: {
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+            /**
+             * Minor Athlete Id
+             * Format: uuid
+             */
+            minor_athlete_id: string;
+            /** Minor Display Name */
+            minor_display_name: string;
+            status: components["schemas"]["GuardianLinkStatus"];
+            /** Active From */
+            active_from: string | null;
+            /** Grants */
+            grants: components["schemas"]["GuardianGrantView"][];
+        };
+        /** GuardianMinorsResponse */
+        GuardianMinorsResponse: {
+            /** Items */
+            items: components["schemas"]["GuardianMinorOut"][];
+        };
+        /** GuardianProposalListResponse */
+        GuardianProposalListResponse: {
+            /**
+             * Items
+             * @description Every proposal sent to the minor, any status, newest planned date first.
+             */
+            items: components["schemas"]["GuardianProposalOut"][];
+        };
+        /**
+         * GuardianProposalOut
+         * @description A proposal sent to a minor, as the minor's active guardian sees it (the "copy the
+         *     guardian" transparency rule). Only what the proposing account sent, plus its status: never
+         *     the minor's own data (no accepted session, no adjustments).
+         */
+        GuardianProposalOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Proposed By Display Name
+             * @description The proposing account's display name; null if that account was deleted.
+             */
+            proposed_by_display_name: string | null;
+            /**
+             * Title
+             * @description One of the fixed proposal titles, or "Planned session".
+             */
+            title: string;
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            /** @description The plan structure as sent (structure only). */
+            plan: components["schemas"]["ParsedSession"];
+            status: components["schemas"]["PlanStatus"];
+            /**
+             * Created At
+             * Format: date-time
+             * @description When the proposal was sent.
+             */
+            created_at: string;
+        };
+        /** GuardianRedeemRequest */
+        GuardianRedeemRequest: {
+            /** Code */
+            code: string;
+        };
+        /**
          * Guidance
          * @description Whether the "consider a qualified professional" message applies to a region, and why.
          *     `message` is one fixed backend sentence the UI renders verbatim; it never names a cause.
@@ -1409,6 +2564,11 @@ export interface components {
             engine_version: string;
             /** Session Rpe Load */
             session_rpe_load: number | null;
+            /**
+             * Session Rpe Confidence
+             * @description Confidence of `session_rpe_load` (engine 0.3.2, LOAD_MODEL.md section 6.3): the session's parse `overall_confidence` when duration and session RPE are both present (both athlete-reported), else null.
+             */
+            session_rpe_confidence?: number | null;
             regional: components["schemas"]["RegionalLoadResult"];
             /** Confidence */
             confidence: number | null;
@@ -1454,10 +2614,12 @@ export interface components {
         MatchIn: {
             /**
              * Score
-             * @description 1-5 sets like '6-4 3-6 7-6(5)', optionally ending in 'ret', or 'ret' / 'w/o'. Stored normalised (lowercase, single spaces, tiebreak without a space).
+             * @description 1-5 sets like '6-4 3-6 7-6(5)', optionally ending in 'ret', or 'ret' / 'w/o'. Stored normalised (lowercase, single spaces, tiebreak without a space). Null when the athlete reported a result without a score.
              */
-            score: string;
+            score?: string | null;
             result: components["schemas"]["MatchResult"];
+            /** @description Who retired ('self' or 'opponent'), only when the athlete said so. Allowed only with result 'retired' or a score ending in 'ret'. */
+            retired_by?: components["schemas"]["RetiredBy"] | null;
             /** Opponent Level */
             opponent_level?: string | null;
             /** @description Null: the session's surface applies. */
@@ -1492,9 +2654,13 @@ export interface components {
              * @description Order within the session.
              */
             position: number;
-            /** Score */
-            score: string;
+            /**
+             * Score
+             * @description Null when no score was reported.
+             */
+            score: string | null;
             result: components["schemas"]["MatchResult"];
+            retired_by: components["schemas"]["RetiredBy"] | null;
             /** Opponent Level */
             opponent_level: string | null;
             surface: components["schemas"]["Surface"] | null;
@@ -1516,12 +2682,14 @@ export interface components {
         /**
          * MatchPatch
          * @description Partial update of a match: only keys present are applied; an explicit null clears a
-         *     nullable field (`score` and `result` cannot be null). At least one key.
+         *     nullable field (`result` cannot be null). At least one key. The merged match is re-checked
+         *     against the `MatchIn` rules by the service.
          */
         MatchPatch: {
             /** Score */
             score?: string | null;
             result?: components["schemas"]["MatchResult"] | null;
+            retired_by?: components["schemas"]["RetiredBy"] | null;
             /** Opponent Level */
             opponent_level?: string | null;
             surface?: components["schemas"]["Surface"] | null;
@@ -1664,6 +2832,172 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /**
+         * PlanAcceptRequest
+         * @description `POST /planning/proposals/{id}/accept`: log the planned session as the caller's own.
+         */
+        PlanAcceptRequest: {
+            /**
+             * Session Date
+             * @description Defaults to the planned date.
+             */
+            session_date?: string | null;
+            /** @description The full edited session (the athlete's individual adjustments); the stored plan when omitted. Its notes stay on the athlete's own session and are never shared. */
+            adjustments?: components["schemas"]["ParsedSession"] | null;
+            /**
+             * Original Text
+             * @description Defaults to "Planned session: <title>".
+             */
+            original_text?: string | null;
+        };
+        /** PlanAcceptResponse */
+        PlanAcceptResponse: {
+            plan: components["schemas"]["PlannedSessionOut"];
+            session: components["schemas"]["SessionDetail"];
+        };
+        /**
+         * PlanCreate
+         * @description `POST /planning/plans`: the caller's own planned session.
+         */
+        PlanCreate: {
+            /** Title */
+            title: string;
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            /** @description Structure only: notes, clarification and assumptions are not stored, and each activity name is replaced by the knowledge-base name ("Activity" when unmapped). */
+            plan: components["schemas"]["ParsedSession"];
+        };
+        /**
+         * PlanStatus
+         * @enum {string}
+         */
+        PlanStatus: "proposed" | "accepted" | "declined" | "withdrawn";
+        /** PlannedSessionListResponse */
+        PlannedSessionListResponse: {
+            /**
+             * Items
+             * @description By planned date, then creation.
+             */
+            items: components["schemas"]["PlannedSessionOut"][];
+        };
+        /**
+         * PlannedSessionOut
+         * @description A planned session as its athlete sees it.
+         */
+        PlannedSessionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Title
+             * @description The athlete's own title for an own plan; for a proposal one of the fixed proposal titles, or "Planned session".
+             */
+            title: string;
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            plan: components["schemas"]["ParsedSession"];
+            status: components["schemas"]["PlanStatus"];
+            /**
+             * Is Own
+             * @description True for the athlete's own plan, false for a proposal.
+             */
+            is_own: boolean;
+            /**
+             * Proposed By Display Name
+             * @description The proposing account's display name; null for the athlete's own plans.
+             */
+            proposed_by_display_name: string | null;
+            /**
+             * Accepted Session Id
+             * @description The athlete's session created on acceptance (null if since deleted).
+             */
+            accepted_session_id: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * PlannedVsActual
+         * @description A planned session's estimate next to the logged session's estimate (engine section 10.2).
+         *
+         *     Both sides come from the same deterministic engine; the comparison is a relative descriptor
+         *     in AU, never a judgement of compliance and never a risk indicator.
+         */
+        PlannedVsActual: {
+            /**
+             * Planned Session Rpe Load
+             * @description Planned duration x planned session RPE (AU); null when either is missing.
+             */
+            planned_session_rpe_load: number | null;
+            /** Actual Session Rpe Load */
+            actual_session_rpe_load: number | null;
+            /**
+             * Session Rpe Load Difference
+             * @description actual - planned (AU); null when either load is null.
+             */
+            session_rpe_load_difference: number | null;
+            /**
+             * Session Rpe Load Change Pct
+             * @description `change_pct(actual, planned)`; null when either is null or planned is 0.
+             */
+            session_rpe_load_change_pct: number | null;
+            /** Planned Session Rpe Confidence */
+            planned_session_rpe_confidence: number | null;
+            /** Actual Session Rpe Confidence */
+            actual_session_rpe_confidence: number | null;
+            /**
+             * Planned Confidence
+             * @description Confidence of the planned regional estimate (section 6.3 value-weighted mean); it qualifies the interpretation of the plan, not whether the plan will be followed.
+             */
+            planned_confidence: number | null;
+            /** Actual Confidence */
+            actual_confidence: number | null;
+            planned_source: components["schemas"]["Source"];
+            actual_source: components["schemas"]["Source"];
+            /**
+             * Regions
+             * @description Every region in either estimate, sorted by max(planned, actual) desc, then region_id.
+             */
+            regions: components["schemas"]["RegionPlannedVsActual"][];
+            /** @description The planned session's full regional estimate (factors, unmapped). */
+            planned_regional: components["schemas"]["RegionalLoadResult"];
+            /**
+             * Actual Stale
+             * @description True when the logged estimate was computed with another kb_version or engine_version than the planned one; the caller should recompute it first.
+             */
+            actual_stale: boolean;
+            /** Kb Version */
+            kb_version: string;
+            /** Engine Version */
+            engine_version: string;
+            /**
+             * Unit
+             * @default AU
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Estimated
+             */
+            label: string;
+        };
         /** PreviousTournament */
         PreviousTournament: {
             /**
@@ -1744,6 +3078,46 @@ export interface components {
             /** Contributions */
             contributions: components["schemas"]["Contribution"][];
         };
+        /**
+         * RegionPlannedVsActual
+         * @description One body region of a planned-vs-actual comparison (LOAD_MODEL.md section 10.2).
+         */
+        RegionPlannedVsActual: {
+            /** Region Id */
+            region_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Planned
+             * @description Estimated exposure of the planned session (AU).
+             */
+            planned: number;
+            /**
+             * Actual
+             * @description Estimated exposure of the logged session (AU).
+             */
+            actual: number;
+            /**
+             * Difference
+             * @description actual - planned (AU); a region absent on a side is 0.
+             */
+            difference: number;
+            /**
+             * Change Pct
+             * @description `change_pct(actual, planned)` of section 6.7: `(actual - planned) / planned x 100`, null when the planned exposure is 0 (region not in the plan).
+             */
+            change_pct: number | null;
+            /**
+             * Planned Confidence
+             * @description Value-weighted mean confidence; null when planned is 0.
+             */
+            planned_confidence: number | null;
+            /**
+             * Actual Confidence
+             * @description Value-weighted mean confidence; null when actual is 0.
+             */
+            actual_confidence: number | null;
+        };
         /** RegionSummary */
         RegionSummary: {
             /** Region Id */
@@ -1770,6 +3144,13 @@ export interface components {
             /** By Load Type */
             by_load_type: {
                 [key: string]: number;
+            };
+            /**
+             * By Load Type Change Vs Previous Week Pct
+             * @description Per load type, this week's `by_load_type` value vs the region's total of that load type over the previous week, start-7..start-1 (engine 0.3.2, LOAD_MODEL.md section 6.9): the week-level formula and null rules applied per load type. Keys: every load type present in the region this week or last week, sorted. Null when the previous week has no logged day (then every value is null) or the load type's previous total is 0 (new this week); -100 for a load type that dropped to zero. A descriptor, not a ratio labelled as risk.
+             */
+            by_load_type_change_vs_previous_week_pct?: {
+                [key: string]: number | null;
             };
             /**
              * Top Contributors
@@ -1852,6 +3233,13 @@ export interface components {
             /** Unfinished */
             unfinished: number;
         };
+        /**
+         * RetiredBy
+         * @description Who stopped a match by retiring (Phase 5 T0 decision 2): only from the athlete's own
+         *     explicit words, never inferred.
+         * @enum {string}
+         */
+        RetiredBy: "self" | "opponent";
         /** ServeDay */
         ServeDay: {
             /**
@@ -2061,6 +3449,134 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * SharedAthleteOut
+         * @description An athlete who granted the caller something active.
+         */
+        SharedAthleteOut: {
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Grant Id
+             * Format: uuid
+             */
+            grant_id: string;
+            role: components["schemas"]["GrantRole"];
+            /** Categories */
+            categories: components["schemas"]["DataCategory"][];
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Is Minor
+             * @description Set only for the athlete's verified guardian; null for everyone else.
+             */
+            is_minor: boolean | null;
+        };
+        /** SharedAthletesResponse */
+        SharedAthletesResponse: {
+            /** Items */
+            items: components["schemas"]["SharedAthleteOut"][];
+        };
+        /**
+         * SharedMatchListResponse
+         * @description Matches as a `matches` grantee sees them (`opponent_level` is always null).
+         */
+        SharedMatchListResponse: {
+            /**
+             * Items
+             * @description Newest session first, then position.
+             */
+            items: components["schemas"]["MatchOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** SharedSessionListResponse */
+        SharedSessionListResponse: {
+            /**
+             * Items
+             * @description Newest `session_date` first.
+             */
+            items: components["schemas"]["SharedSessionOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * SharedSessionOut
+         * @description A session as a `training` grantee sees it: the owner's `SessionDetail` without free text
+         *     (`notes`, `original_text`), parse-run and correction history, and matches (`matches` is a
+         *     separate category). Each activity's `name_raw` is the knowledge-base name of a mapped
+         *     activity, else "Unrecognised activity"; `assumptions` is always empty.
+         */
+        SharedSessionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Session Date
+             * Format: date
+             */
+            session_date: string;
+            sport: components["schemas"]["Sport"];
+            /** Duration Min */
+            duration_min: number | null;
+            /** Session Rpe */
+            session_rpe: number | null;
+            surface: components["schemas"]["Surface"] | null;
+            /** Activity Count */
+            activity_count: number;
+            /** Overall Confidence */
+            overall_confidence: number;
+            source: components["schemas"]["Source"];
+            temperature_band: components["schemas"]["TemperatureBand"] | null;
+            humidity_band: components["schemas"]["HumidityBand"] | null;
+            /** Indoor */
+            indoor: boolean | null;
+            /** Activities */
+            activities: components["schemas"]["ActivityOut"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * SharingSummary
+         * @description `GET /sharing/summary`: the "Shared with N people" indicator.
+         */
+        SharingSummary: {
+            /**
+             * Shared With Count
+             * @description People with at least one active grant.
+             */
+            shared_with_count: number;
+            /** Pending Guardian Count */
+            pending_guardian_count: number;
+            /** Needs Review Count */
+            needs_review_count: number;
         };
         /**
          * Side
@@ -4998,6 +6514,1512 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_grants_api_v1_sharing_grants_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_grant_api_v1_sharing_grants_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    patch_grant_api_v1_sharing_grants__grant_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revoke_grant_api_v1_sharing_grants__grant_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sharing_summary_api_v1_sharing_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    access_log_api_v1_sharing_access_log_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessLogResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_guardian_invite_api_v1_sharing_guardian_invites_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianInviteCreated"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_guardian_links_api_v1_sharing_guardian_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianLinkListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    accept_guardian_link_api_v1_sharing_guardian_links__link_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianLinkOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_guardian_link_api_v1_sharing_guardian_links__link_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianLinkOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    redeem_invite_api_v1_guardian_redeem_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardianRedeemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianMinorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_minors_api_v1_guardian_minors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianMinorsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_minor_proposals_api_v1_guardian_minors__minor_id__proposals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                minor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianProposalListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_grant_api_v1_guardian_grants__grant_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardianApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianGrantView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revoke_grant_api_v1_guardian_grants__grant_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianGrantView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_link_api_v1_guardian_links__link_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianMinorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shared_athletes_api_v1_shared_athletes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedAthletesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shared_sessions_api_v1_shared_athletes__athlete_id__sessions_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                athlete_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedSessionListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shared_weekly_load_api_v1_shared_athletes__athlete_id__load_weekly_get: {
+        parameters: {
+            query: {
+                /** @description First day of the 7-day window (YYYY-MM-DD); the week is start..start+6. Accepted range 0001-01-29 .. 9999-12-25; any other value is a 422. */
+                start: string;
+            };
+            header?: never;
+            path: {
+                athlete_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklySummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shared_wellness_api_v1_shared_athletes__athlete_id__wellness_get: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM-DD, inclusive. */
+                start: string;
+                /** @description YYYY-MM-DD, inclusive. */
+                end: string;
+            };
+            header?: never;
+            path: {
+                athlete_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WellnessRangeResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shared_soreness_api_v1_shared_athletes__athlete_id__soreness_get: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM-DD, inclusive. */
+                start: string;
+                /** @description YYYY-MM-DD, inclusive. */
+                end: string;
+            };
+            header?: never;
+            path: {
+                athlete_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SorenessRangeResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shared_matches_api_v1_shared_athletes__athlete_id__matches_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                athlete_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedMatchListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_groups_api_v1_planning_groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupPlanListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_group_api_v1_planning_groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupPlanCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupPlanOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdraw_group_api_v1_planning_groups__group_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupPlanOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_plans_api_v1_planning_plans_get: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM-DD, inclusive. */
+                start: string;
+                /** @description YYYY-MM-DD, inclusive. */
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedSessionListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_plan_api_v1_planning_plans_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedSessionOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_proposals_api_v1_planning_proposals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedSessionListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    accept_plan_api_v1_planning_proposals__plan_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAcceptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanAcceptResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decline_plan_api_v1_planning_proposals__plan_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedSessionOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_comparison_api_v1_planning_proposals__plan_id__comparison_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedVsActual"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    coach_digest_api_v1_coach_digest_get: {
+        parameters: {
+            query: {
+                /** @description First day of the 7-day window (YYYY-MM-DD); the week is start..start+6. Accepted range 0001-01-29 .. 9999-12-25; any other value is a 422. */
+                start: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoachDigestResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

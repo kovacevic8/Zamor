@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WEEKLY_LOAD_FIXTURE, regionsVsFixturePreviousWeek } from "@/test/loadFixtures";
+import { WEEKLY_LOAD_FIXTURE, regionsVsFixturePreviousWeek, regionsWithLoadTypeDeltas } from "@/test/loadFixtures";
 import {
   biggestChanges,
   emptyRegion,
@@ -58,9 +58,17 @@ describe("rankRegions", () => {
     expect(byId.get("chest")).toMatchObject({ deltaPct: null, hadPrevious: true });
   });
 
-  it("has no deltas under a load-type filter (the engine's deltas are for the totals)", () => {
-    const filtered = rankRegions(WITH_DELTAS, { loadType: "muscular", hadPrevious: true });
-    expect(filtered.every((row) => row.deltaPct === null && !row.hadPrevious)).toBe(true);
+  it("under a load-type filter, carries that load type's change (engine 0.3.2), never the total's", () => {
+    // No per-type changes from the API (or none for this type): null, and nothing to explain.
+    const withoutTypeDeltas = rankRegions(WITH_DELTAS, { loadType: "muscular", hadPrevious: true });
+    expect(withoutTypeDeltas.every((row) => row.deltaPct === null && !row.hadPrevious && row.loadType === "muscular")).toBe(true);
+
+    const byId = new Map(rankRegions(regionsWithLoadTypeDeltas(), { loadType: "deceleration", hadPrevious: true }).map((row) => [row.id, row]));
+    expect(byId.get("quadriceps")).toMatchObject({ value: 146, deltaPct: 40, hadPrevious: false });
+    expect(byId.get("hip_glutes")?.deltaPct).toBeNull();
+    expect(byId.get("knee")).toMatchObject({ value: 0, deltaPct: -100 });
+    expect(byId.get("shoulder")?.deltaPct).toBeNull(); // no deceleration either week
+    expect(rankRegions(regionsWithLoadTypeDeltas())[0]?.loadType).toBeNull();
   });
 
   it("takes hadPrevious from the screen, else from whether any region has a delta", () => {

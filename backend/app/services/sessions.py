@@ -7,6 +7,7 @@ indistinguishable from a missing one (404, never 403). No load numbers are compu
 
 import logging
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -143,8 +144,13 @@ def create_session(
     athlete: Athlete,
     payload: SessionCreateRequest,
     now: datetime | None = None,
+    before_commit: Callable[[TrainingSession], None] | None = None,
 ) -> TrainingSession:
-    """Persist a confirmed draft. `clarification` is ignored; `source` is always `reported`."""
+    """Persist a confirmed draft. `clarification` is ignored; `source` is always `reported`.
+
+    `before_commit`, when given, is called with the flushed session (its id assigned) inside the
+    same transaction, so a caller can write a row that references it atomically (accepting a
+    planned session links it here)."""
     if payload.parse_run_id is not None:
         run = db.scalar(
             select(ParseRun.id).where(
@@ -188,6 +194,9 @@ def create_session(
         for position, match in enumerate(extras.matches):
             session.matches.append(match_service.match_row(athlete, match, position))
     db.add(session)
+    if before_commit is not None:
+        db.flush()
+        before_commit(session)
     db.commit()
     logger.info(
         "session created athlete_id=%s session_id=%s activities=%d matches=%d parse_run_id=%s",

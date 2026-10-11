@@ -1,5 +1,20 @@
 # Knowledge base changelog
 
+## 0.3.0 — dominant_side_share literature review (Phase 5)
+**Literature-informed, still expert estimates; not yet reviewed by a sport scientist.** No study
+measures the dominant-side fraction of upper-limb load; values stay `evidence.type: expert_estimate`.
+Indirect support cited in the notes: dominant-arm muscle and bone asymmetry in tennis players
+(Sanchis-Moysi et al. 2010, Scand J Med Sci Sports; Sanchis-Moysi et al. 2012, PLoS One;
+Kontulainen et al. 2002, J Bone Miner Res); two-handed backhands involve the non-dominant arm
+(Genevois et al. 2015, J Sports Sci Med).
+- `dominant_side_share` changes: `tennis_volley_drill` 0.85 -> 0.9 (volleys are almost always
+  one-handed); `tennis_side_to_side_drill` 0.7 -> 0.75 (aligned with `tennis_groundstroke_rally`).
+- Evidence notes extended with the indirect-evidence sentence (values unchanged):
+  `tennis_serve_practice`, `tennis_groundstroke_rally`, `tennis_return_drill`.
+- Open question: a per-athlete backhand type (one- vs two-handed) would change the share for
+  groundstroke-heavy entries (a one-handed backhand sits nearer 0.9); the KB uses a single
+  population value for now.
+
 ## 0.2.0 — tennis review and dominant_side_share (Phase 4)
 **Expert estimates, not yet reviewed by a sport scientist.** No literature cited; every new value is
 `evidence.type: expert_estimate`.

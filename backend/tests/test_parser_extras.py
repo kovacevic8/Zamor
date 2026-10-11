@@ -677,7 +677,7 @@ def test_stub_client_proposes_no_extras(kb: KnowledgeBase) -> None:
 
 
 def test_prompt_version_is_bumped_for_extras() -> None:
-    assert PROMPT_VERSION == "1.2.1"
+    assert PROMPT_VERSION == "1.2.2"  # 1.2.2: scoreless results and `retired_by`
 
 
 def test_system_prompt_carries_the_extras_rules(kb: KnowledgeBase) -> None:

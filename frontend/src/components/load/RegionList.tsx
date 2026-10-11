@@ -36,15 +36,20 @@ export function sortedRegions(regions: RegionSummary[]): RegionSummary[] {
  * ("down from last week, no logged load this week"), never "recovered" or "rested".
  */
 export const DROPPED_TO_ZERO = "down from last week, no logged load this week";
+/** The same under a load-type filter (engine 0.3.2): the region may still have other load types. */
+export const DROPPED_TO_ZERO_LOAD_TYPE = "down from last week, none of this load type this week";
 
-/** A region with no load this week that had some last week (totals only, not under a load-type filter). */
+/** A region (or, under a filter, one of its load types) with nothing this week and some last week. */
 export function droppedToZero(row: Pick<RegionValue, "value" | "deltaPct">): boolean {
   return row.value === 0 && row.deltaPct !== null && row.deltaPct < 0;
 }
 
-/** The delta line of one row: a neutral "+40% vs last week", or why there is none. */
+/**
+ * The delta line of one row: a neutral "+40% vs last week", or why there is none. Under a
+ * load-type filter the change is that load type's; a null change there is simply left out.
+ */
 export function describeRowDelta(row: RegionValue): string | null {
-  if (droppedToZero(row)) return DROPPED_TO_ZERO;
+  if (droppedToZero(row)) return row.loadType ? DROPPED_TO_ZERO_LOAD_TYPE : DROPPED_TO_ZERO;
   const text = formatDeltaVsLastWeek(row.deltaPct);
   if (text) return text;
   if (row.hadPrevious && row.value > 0) return NO_PREVIOUS_ESTIMATE;

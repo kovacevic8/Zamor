@@ -66,7 +66,7 @@ export const LANDING_COPY = {
       {
         number: "02",
         title: "Your data is yours",
-        body: "Private by default. Nobody else sees your training, and we never sell data.",
+        body: "Private by default. You decide who sees what. We never sell data.",
       },
       {
         number: "03",

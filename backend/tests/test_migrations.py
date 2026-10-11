@@ -1059,7 +1059,12 @@ def test_migration_0007_creates_the_phase4_tables_and_is_reversible(postgres_url
                 )
             ).scalar_one()
             assert jsonb == "jsonb"
-        assert _schema_drift(postgres_url) == []  # 0007 matches the ORM models
+        # The ORM models are the head schema: compare there (0008 later changed `matches`), and
+        # come back to 0007 for the rest of this test.
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0007")
+        assert set(_columns(postgres_url, "matches")) == PHASE4_COLUMNS["matches"]
 
         _insert_athlete(engine, ids, stamp, "mig7@example.com")
         _insert_phase4_rows(engine, ids, stamp)
@@ -1105,6 +1110,373 @@ def test_migration_0007_creates_the_phase4_tables_and_is_reversible(postgres_url
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM athletes WHERE id = :id"), {"id": ids["athlete"]})
         assert _phase4_counts(engine) == dict.fromkeys(sorted(PHASE4_TABLES), 0)
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0008: matches.score nullable, matches.retired_by (docs/PROGRESS.md 2026-10-11) -------------
+
+
+def _insert_match(
+    engine: Any,
+    ids: dict[str, uuid.UUID],
+    stamp: datetime,
+    *,
+    position: int,
+    score: str | None,
+    result: str,
+    retired_by: str | None = None,
+) -> uuid.UUID:
+    match_id = uuid.uuid4()
+    columns = "id, athlete_id, session_id, position, score, result, created_at, updated_at"
+    values = ":id, :a, :s, :p, :score, :result, :t, :t"
+    params: dict[str, Any] = {
+        "id": match_id,
+        "a": ids["athlete"],
+        "s": ids["session"],
+        "p": position,
+        "score": score,
+        "result": result,
+        "t": stamp,
+    }
+    if retired_by is not None:
+        columns += ", retired_by"
+        values += ", :retired_by"
+        params["retired_by"] = retired_by
+    with engine.begin() as conn:
+        conn.execute(text(f"INSERT INTO matches ({columns}) VALUES ({values})"), params)
+    return match_id
+
+
+def test_migration_0008_makes_score_nullable_adds_retired_by_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0007 -> 0008 keeps every match, makes `score` nullable and adds a nullable `retired_by`
+    (String 16); 0008 -> 0007 deletes only the matches without a score (0007 cannot hold them
+    and a score is never invented), drops `retired_by` and restores `score NOT NULL`."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")  # clean slate even after a previously failed run
+    names = ("user", "athlete", "session", "tournament", "match", "equipment", "event")
+    ids = {name: uuid.uuid4() for name in names}
+    stamp = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0007")
+        _insert_athlete(engine, ids, stamp, "mig8@example.com")
+        _insert_phase4_rows(engine, ids, stamp)  # one match with score '6-4 6-3'
+        with pytest.raises(IntegrityError):
+            _insert_match(engine, ids, stamp, position=1, score=None, result="lost")
+
+        # To head (0008 plus later revisions that do not touch `matches`), so the drift check
+        # compares against today's models, as the earlier revisions' tests do.
+        command.upgrade(cfg, "head")
+        columns = _columns(postgres_url, "matches")
+        assert columns["score"]["nullable"] is True
+        assert columns["score"]["type"].length == 60
+        assert columns["retired_by"]["nullable"] is True
+        assert isinstance(columns["retired_by"]["type"], String)
+        assert columns["retired_by"]["type"].length == 16
+        assert set(columns) == PHASE4_COLUMNS["matches"] | {"retired_by"}
+        assert _schema_drift(postgres_url) == []  # 0008 (at head) matches the ORM models
+        assert _count(engine, "matches", "WHERE score = '6-4 6-3' AND retired_by IS NULL") == 1
+
+        _insert_match(engine, ids, stamp, position=1, score=None, result="lost")
+        _insert_match(
+            engine, ids, stamp, position=2, score="6-4 2-1 ret", result="won", retired_by="opponent"
+        )
+        _insert_match(engine, ids, stamp, position=3, score=None, result="walkover")
+        assert _count(engine, "matches") == 4
+
+        # Downgrade deletes the two score-less matches only, then drops `retired_by`.
+        command.downgrade(cfg, "0007")
+        columns = _columns(postgres_url, "matches")
+        assert "retired_by" not in columns
+        assert columns["score"]["nullable"] is False
+        assert set(columns) == PHASE4_COLUMNS["matches"]
+        with engine.connect() as conn:
+            kept = conn.execute(text("SELECT score FROM matches ORDER BY position")).scalars()
+            assert list(kept) == ["6-4 6-3", "6-4 2-1 ret"]
+        assert _count(engine, "sessions") == 1
+        assert _count(engine, "tournaments") == 1
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        assert _count(engine, "matches", "WHERE retired_by IS NULL") == 2
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0009: Phase 5 sharing tables (docs/DATA_MODEL.md "Phase 5") -------------------------------
+
+PHASE5_TABLES = {"grants", "guardian_invites", "guardian_links", "access_log"}
+PLANNING_TABLES = {"group_plans", "planned_sessions"}
+
+
+def _insert_phase5_rows(
+    engine: Any, ids: dict[str, uuid.UUID], other_user: uuid.UUID, stamp: datetime
+) -> None:
+    """A grant from `ids["athlete"]` to `other_user`, an invite, a link and an access-log row."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (id, email, password_hash, is_active, token_version, "
+                "created_at, updated_at) VALUES (:id, 'coach9@example.com', '$argon2id$stub', "
+                "true, 0, :t, :t)"
+            ),
+            {"id": other_user, "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO grants (id, owner_athlete_id, grantee_user_id, role, categories, "
+                "purpose, starts_at, ends_at, status, digest, created_by_user_id, "
+                "guardian_approved_by_user_id, revoked_by_user_id, created_at, updated_at) "
+                "VALUES (:id, :a, :g, 'coach', CAST(:c AS jsonb), 'Block', :t, :t, 'active', "
+                "false, :u, :g, :g, :t, :t)"
+            ),
+            {
+                "id": ids["grant"],
+                "a": ids["athlete"],
+                "g": other_user,
+                "u": ids["user"],
+                "c": '["training"]',
+                "t": stamp,
+            },
+        )
+        conn.execute(
+            text(
+                "INSERT INTO guardian_invites (id, minor_athlete_id, code_hash, expires_at, "
+                "redeemed_by_user_id, created_at, updated_at) "
+                "VALUES (:id, :a, :h, :t, :g, :t, :t)"
+            ),
+            {"id": ids["invite"], "a": ids["athlete"], "h": "a" * 64, "g": other_user, "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO guardian_links (id, guardian_user_id, minor_athlete_id, status, "
+                "created_at, updated_at) VALUES (:id, :g, :a, 'pending_acceptance', :t, :t)"
+            ),
+            {"id": ids["link"], "g": other_user, "a": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO access_log (id, owner_athlete_id, viewer_user_id, grant_id, "
+                "category, endpoint, created_at, updated_at) "
+                "VALUES (:id, :a, :g, :gr, 'training', '/x', :t, :t)"
+            ),
+            {
+                "id": ids["log"],
+                "a": ids["athlete"],
+                "g": other_user,
+                "gr": ids["grant"],
+                "t": stamp,
+            },
+        )
+
+
+def test_migration_0009_creates_the_phase5_tables_and_is_reversible(postgres_url: str) -> None:
+    """0008 -> 0009 creates the four sharing tables exactly as the ORM declares them (no drift);
+    `code_hash` is unique and `categories` is JSONB; deleting the viewer keeps the owner's
+    access-log row (viewer and approver SET NULL) while deleting the grantee removes the grant;
+    deleting the owner athlete removes every Phase 5 row; 0009 -> 0008 drops the tables."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    ids = {name: uuid.uuid4() for name in ("user", "athlete", "grant", "invite", "link", "log")}
+    other_user = uuid.uuid4()
+    stamp = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0008")
+        assert _tables(postgres_url).isdisjoint(PHASE5_TABLES)
+        command.upgrade(cfg, "0009")
+        assert _tables(postgres_url) >= PHASE5_TABLES
+        # The ORM models are the head schema: compare there (0010 later added the planning
+        # tables), and come back to 0009 for the rest of this test.
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0009")
+        assert _tables(postgres_url).isdisjoint(PLANNING_TABLES)
+        assert "ix_access_log_owner_athlete_id_created_at" in _index_names(
+            postgres_url, "access_log"
+        )
+        assert _columns(postgres_url, "access_log")["viewer_user_id"]["nullable"] is True
+        with engine.connect() as conn:
+            jsonb = conn.execute(
+                text(
+                    "select data_type from information_schema.columns "
+                    "where table_name = 'grants' and column_name = 'categories'"
+                )
+            ).scalar_one()
+            assert jsonb == "jsonb"
+
+        _insert_athlete(engine, ids, stamp, "mig9@example.com")
+        _insert_phase5_rows(engine, ids, other_user, stamp)
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO guardian_invites (id, minor_athlete_id, code_hash, expires_at, "
+                    "created_at, updated_at) VALUES (:id, :a, :h, :t, :t, :t)"
+                ),
+                {"id": uuid.uuid4(), "a": ids["athlete"], "h": "a" * 64, "t": stamp},
+            )
+
+        # The grantee/viewer account goes: grant and link go with it, the log row stays.
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": other_user})
+        assert _count(engine, "grants") == 0
+        assert _count(engine, "guardian_links") == 0
+        assert _count(engine, "guardian_invites", "WHERE redeemed_by_user_id IS NULL") == 1
+        assert (
+            _count(engine, "access_log", "WHERE viewer_user_id IS NULL AND grant_id IS NULL") == 1
+        )
+
+        # The owner goes: every Phase 5 row referencing them goes too.
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM athletes WHERE id = :id"), {"id": ids["athlete"]})
+        for table in PHASE5_TABLES:
+            assert _count(engine, table) == 0, table
+
+        command.downgrade(cfg, "0008")
+        assert _tables(postgres_url).isdisjoint(PHASE5_TABLES)
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0010: Phase 5 planning tables (docs/DATA_MODEL.md "Phase 5 planning") -----------------------
+
+
+def _insert_planning_rows(
+    engine: Any, ids: dict[str, uuid.UUID], coach: uuid.UUID, stamp: datetime
+) -> None:
+    """A coach account, a session of `ids["athlete"]`, a group plan and an accepted proposal."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (id, email, password_hash, is_active, token_version, "
+                "created_at, updated_at) VALUES (:id, 'coach10@example.com', '$argon2id$stub', "
+                "true, 0, :t, :t)"
+            ),
+            {"id": coach, "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO sessions (id, athlete_id, session_date, sport, original_text, "
+                "overall_confidence, source, created_at, updated_at) "
+                "VALUES (:id, :a, '2026-10-13', 'tennis', 'Planned session: Group', 0.8, "
+                "'reported', :t, :t)"
+            ),
+            {"id": ids["session"], "a": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO group_plans (id, coach_user_id, title, planned_date, plan, "
+                "created_at, updated_at) VALUES (:id, :c, 'Group', '2026-10-13', "
+                "CAST(:p AS jsonb), :t, :t)"
+            ),
+            {"id": ids["group"], "c": coach, "p": '{"sport": "tennis"}', "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO planned_sessions (id, athlete_id, created_by_user_id, group_id, "
+                "planned_date, title, plan, status, accepted_session_id, decided_at, "
+                "created_at, updated_at) VALUES (:id, :a, :c, :g, '2026-10-13', 'Group', "
+                "CAST(:p AS jsonb), 'accepted', :s, :t, :t, :t)"
+            ),
+            {
+                "id": ids["planned"],
+                "a": ids["athlete"],
+                "c": coach,
+                "g": ids["group"],
+                "s": ids["session"],
+                "p": '{"sport": "tennis"}',
+                "t": stamp,
+            },
+        )
+
+
+def test_migration_0010_creates_the_planning_tables_and_is_reversible(postgres_url: str) -> None:
+    """0009 -> 0010 creates `group_plans` and `planned_sessions` exactly as the ORM declares
+    them (no drift; JSONB plans; FK actions); deleting the logged session, the group or the
+    coach account keeps the athlete's planned session (references SET NULL); deleting the coach
+    removes the group; deleting the athlete removes their planned sessions; 0010 -> 0009 drops
+    both tables and leaves the Phase 5 sharing tables."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    ids = {name: uuid.uuid4() for name in ("user", "athlete", "session", "group", "planned")}
+    coach = uuid.uuid4()
+    stamp = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0009")
+        assert _tables(postgres_url).isdisjoint(PLANNING_TABLES)
+        command.upgrade(cfg, "0010")
+        assert _tables(postgres_url) >= PLANNING_TABLES | PHASE5_TABLES
+        assert _schema_drift(postgres_url) == []
+        inspector = inspect(engine)
+        fk_actions = {
+            (table, fk["constrained_columns"][0]): (
+                fk["referred_table"],
+                str(fk["options"].get("ondelete", "")).upper(),
+            )
+            for table in PLANNING_TABLES
+            for fk in inspector.get_foreign_keys(table)
+        }
+        assert fk_actions == {
+            ("group_plans", "coach_user_id"): ("users", "CASCADE"),
+            ("planned_sessions", "athlete_id"): ("athletes", "CASCADE"),
+            ("planned_sessions", "created_by_user_id"): ("users", "SET NULL"),
+            ("planned_sessions", "group_id"): ("group_plans", "SET NULL"),
+            ("planned_sessions", "accepted_session_id"): ("sessions", "SET NULL"),
+        }
+        assert {
+            "ix_planned_sessions_athlete_id_planned_date",
+            "ix_planned_sessions_created_by_user_id",
+            "ix_planned_sessions_group_id",
+        } <= _index_names(postgres_url, "planned_sessions")
+        columns = _columns(postgres_url, "planned_sessions")
+        for required in ("athlete_id", "planned_date", "title", "plan", "status", "created_at"):
+            assert columns[required]["nullable"] is False, required
+        with engine.connect() as conn:
+            types = dict(
+                conn.execute(
+                    text(
+                        "select table_name, data_type from information_schema.columns "
+                        "where column_name = 'plan' and table_name in "
+                        "('group_plans', 'planned_sessions')"
+                    )
+                ).all()
+            )
+        assert types == {"group_plans": "jsonb", "planned_sessions": "jsonb"}
+
+        _insert_athlete(engine, ids, stamp, "mig10@example.com")
+        _insert_planning_rows(engine, ids, coach, stamp)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM sessions WHERE id = :id"), {"id": ids["session"]})
+        assert _count(engine, "planned_sessions", "WHERE accepted_session_id IS NULL") == 1
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": coach})
+        assert _count(engine, "group_plans") == 0
+        assert (
+            _count(
+                engine,
+                "planned_sessions",
+                "WHERE group_id IS NULL AND created_by_user_id IS NULL AND status = 'accepted'",
+            )
+            == 1
+        )
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM athletes WHERE id = :id"), {"id": ids["athlete"]})
+        assert _count(engine, "planned_sessions") == 0
+
+        command.downgrade(cfg, "0009")
+        assert _tables(postgres_url).isdisjoint(PLANNING_TABLES)
+        assert _tables(postgres_url) >= PHASE5_TABLES
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

@@ -60,6 +60,15 @@ describe("GuidanceList", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("puts a lead-in before the boxes only when one is shown, leaving the message verbatim", () => {
+    const lead = "They logged pain that has been severe or lasted several days.";
+    const { container, rerender } = render(<GuidanceList guidanceByRegion={byRegion} leadIn={lead} />);
+    expect(screen.getByTestId("guidance-lead-in")).toHaveTextContent(lead);
+    for (const message of screen.getAllByTestId("guidance-message")) expect(message).toHaveTextContent(GUIDANCE_MESSAGE_FIXTURE);
+    rerender(<GuidanceList guidanceByRegion={byRegion} regionId="quadriceps" leadIn={lead} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("lists the shown regions and maps entries to their names", () => {
     expect(shownGuidanceRegions(byRegion)).toEqual(["knee", "shoulder"]);
     expect(shownGuidanceRegions(undefined)).toEqual([]);

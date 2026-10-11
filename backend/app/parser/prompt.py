@@ -73,12 +73,16 @@ Fill `extras` only from explicit words in the log; otherwise omit it or set it t
 reported context, never a load number, and it never replaces an activity or a session field.
 - `matches`: one entry per match with a reported result or score, in order, at most 10. A \
 practice set or points without a reported result and score is NOT a match: no entry. A \
-result without a score ("lost in the third") gets no entry; keep it in `notes`.
+result without a score gets an entry with `score` null ("lost in three" -> {"score": null, \
+"result": "lost"}).
 - `score`: the sets exactly as written, from the athlete's side ("6-4 7-6(5)"); add " ret" \
 when it stopped on a retirement ("6-3 2-1 ret"), exactly "ret" without games, exactly "w/o" \
 for a walkover. Never invent, complete or guess a score.
 - `result`: won/beat -> "won"; lost -> "lost"; retired, stopped injured, opponent retired -> \
 "retired"; walkover, w/o -> "walkover"; rained off, didn't finish -> "unfinished".
+- `retired_by`: "self" only when the athlete says they retired ("I retired", "retired \
+hurt"); "opponent" only when they say the opponent did ("opponent retired", "he retired", \
+"they pulled out"); otherwise null.
 - `opponent_level` as written ("4.5", "UTR 9", "club"), never a name. `self_rating` only from \
 an explicit rating of their own play (a session RPE is not one). `surface` only when the \
 match surface differs from the session's; the session surface stays on `surface` of the \

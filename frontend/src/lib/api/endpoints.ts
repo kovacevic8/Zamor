@@ -35,6 +35,33 @@ import type {
   SessionPatch,
   SignupRequest,
   WeeklySummary,
+  AccessLogResponse,
+  GrantCreate,
+  GrantListResponse,
+  GrantOut,
+  GrantPatch,
+  GuardianApproveRequest,
+  GuardianGrantView,
+  GuardianInviteCreated,
+  GuardianLinkListResponse,
+  GuardianLinkOut,
+  GuardianMinorOut,
+  GuardianMinorsResponse,
+  SharedAthletesResponse,
+  SharedMatchListResponse,
+  SharedSessionListResponse,
+  SharingSummary,
+  CoachDigestResponse,
+  GroupPlanCreate,
+  GroupPlanListResponse,
+  GroupPlanOut,
+  GuardianProposalListResponse,
+  PlanAcceptRequest,
+  PlanAcceptResponse,
+  PlanCreate,
+  PlannedSessionListResponse,
+  PlannedSessionOut,
+  PlannedVsActual,
 } from "./types";
 import type {
   SorenessCreateRequest,
@@ -284,4 +311,187 @@ export function deleteEquipmentEvent(id: string): Promise<void> {
  */
 export function updateProfile(body: ProfilePatch): Promise<AuthResponse> {
   return apiFetch<AuthResponse>("/auth/profile", { method: "PATCH", body });
+}
+
+// --- Sharing (Phase 5) -----------------------------------------------------------------------
+// docs/API.md "Sharing (Phase 5)", "Guardian links", "Shared reads", "Access log". Every denial
+// of a shared read is the same 404 `not_found` (no grant, pending, revoked, expired, another
+// category); every allowed read is recorded in the owner's access log.
+
+/** Every grant the caller made (any status), newest first. */
+export function listGrants(): Promise<GrantListResponse> {
+  return apiFetch<GrantListResponse>("/sharing/grants");
+}
+
+/** Shares named categories with one account in one role until `ends_at` (a minor's coach grant waits for a guardian). */
+export function createGrant(body: GrantCreate): Promise<GrantOut> {
+  return apiFetch<GrantOut>("/sharing/grants", { method: "POST", body });
+}
+
+/** Categories, end date, purpose or digest; any PATCH (even `{}`) records the 18th-birthday review. */
+export function patchGrant(id: string, body: GrantPatch): Promise<GrantOut> {
+  return apiFetch<GrantOut>(`/sharing/grants/${encodeURIComponent(id)}`, { method: "PATCH", body });
+}
+
+/** Stops sharing; the grantee is denied on the next request. Idempotent. */
+export function revokeGrant(id: string): Promise<GrantOut> {
+  return apiFetch<GrantOut>(`/sharing/grants/${encodeURIComponent(id)}/revoke`, { method: "POST" });
+}
+
+/** "Shared with N people" and the pending / needs-review counts. */
+export function getSharingSummary(): Promise<SharingSummary> {
+  return apiFetch<SharingSummary>("/sharing/summary");
+}
+
+/** "Who viewed what": the caller's own access log, newest first. */
+export function getAccessLog(limit: number = 50, offset: number = 0): Promise<AccessLogResponse> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  return apiFetch<AccessLogResponse>(`/sharing/access-log?${query.toString()}`);
+}
+
+/** Minor only: a one-time guardian code (shown once, valid 7 days). */
+export function createGuardianInvite(): Promise<GuardianInviteCreated> {
+  return apiFetch<GuardianInviteCreated>("/sharing/guardian-invites", { method: "POST" });
+}
+
+/** Minor only: the caller's guardian links, newest first. */
+export function listGuardianLinks(): Promise<GuardianLinkListResponse> {
+  return apiFetch<GuardianLinkListResponse>("/sharing/guardian-links");
+}
+
+/** Minor: accept a redeemed link; it becomes active after the 48-hour cooling-off. */
+export function acceptGuardianLink(id: string): Promise<GuardianLinkOut> {
+  return apiFetch<GuardianLinkOut>(`/sharing/guardian-links/${encodeURIComponent(id)}/accept`, { method: "POST" });
+}
+
+/** Minor: cancel a pending, cooling-off or active link (also stops sharing with that guardian). */
+export function cancelGuardianLink(id: string): Promise<GuardianLinkOut> {
+  return apiFetch<GuardianLinkOut>(`/sharing/guardian-links/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+}
+
+/** Adult: redeem a minor's code (case, spaces and dashes ignored); 404 for an unknown, used or expired code. */
+export function redeemGuardianCode(code: string): Promise<GuardianMinorOut> {
+  return apiFetch<GuardianMinorOut>("/guardian/redeem", { method: "POST", body: { code } });
+}
+
+/** The caller's live guardian links, with the minor's coach / S&C / physio grants while active. */
+export function listGuardianMinors(): Promise<GuardianMinorsResponse> {
+  return apiFetch<GuardianMinorsResponse>("/guardian/minors");
+}
+
+/**
+ * Content-bound approval: the body repeats the grant view the guardian saw. `409
+ * invalid_grant_state` when it changed since (or is not pending, or `is_you`); nothing changes.
+ */
+export function approveGuardianGrant(id: string, body: GuardianApproveRequest): Promise<GuardianGrantView> {
+  return apiFetch<GuardianGrantView>(`/guardian/grants/${encodeURIComponent(id)}/approve`, { method: "POST", body });
+}
+
+/** Revokes (or, while pending, declines) a linked minor's coach / S&C / physio grant. */
+export function revokeGuardianGrant(id: string): Promise<GuardianGrantView> {
+  return apiFetch<GuardianGrantView>(`/guardian/grants/${encodeURIComponent(id)}/revoke`, { method: "POST" });
+}
+
+/**
+ * Every planning proposal sent to a minor the caller is actively linked to as guardian
+ * (read-only transparency; no grant needed, 404 for anyone else or a link that is not active).
+ */
+export function listGuardianProposals(minorAthleteId: string): Promise<GuardianProposalListResponse> {
+  return apiFetch<GuardianProposalListResponse>(`/guardian/minors/${encodeURIComponent(minorAthleteId)}/proposals`);
+}
+
+/** The guardian ends their own link. */
+export function cancelGuardianSideLink(id: string): Promise<GuardianMinorOut> {
+  return apiFetch<GuardianMinorOut>(`/guardian/links/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+}
+
+/** Athletes who currently share something with the caller (not logged: no athlete data). */
+export function listSharedAthletes(): Promise<SharedAthletesResponse> {
+  return apiFetch<SharedAthletesResponse>("/shared/athletes");
+}
+
+/** `training`: sessions without notes, original text or corrections. */
+export function getSharedSessions(athleteId: string, limit: number = DEFAULT_PAGE_SIZE, offset: number = 0): Promise<SharedSessionListResponse> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  return apiFetch<SharedSessionListResponse>(`/shared/athletes/${encodeURIComponent(athleteId)}/sessions?${query.toString()}`);
+}
+
+/** `load`: the same `WeeklySummary` as the owner's `GET /load/weekly`. */
+export function getSharedWeeklyLoad(athleteId: string, start: string): Promise<WeeklySummary> {
+  const query = new URLSearchParams({ start });
+  return apiFetch<WeeklySummary>(`/shared/athletes/${encodeURIComponent(athleteId)}/load/weekly?${query.toString()}`);
+}
+
+/** `wellness`: check-ins with every note null. */
+export function getSharedWellness(athleteId: string, start: string, end: string): Promise<WellnessRangeResponse> {
+  const query = new URLSearchParams({ start, end });
+  return apiFetch<WellnessRangeResponse>(`/shared/athletes/${encodeURIComponent(athleteId)}/wellness?${query.toString()}`);
+}
+
+/** `soreness`: entries with every note null, plus the guidance per region. */
+export function getSharedSoreness(athleteId: string, start: string, end: string): Promise<SorenessRangeResponse> {
+  const query = new URLSearchParams({ start, end });
+  return apiFetch<SorenessRangeResponse>(`/shared/athletes/${encodeURIComponent(athleteId)}/soreness?${query.toString()}`);
+}
+
+/** `matches`: newest session first, opponent level null. */
+export function getSharedMatches(athleteId: string, limit: number = DEFAULT_PAGE_SIZE, offset: number = 0): Promise<SharedMatchListResponse> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  return apiFetch<SharedMatchListResponse>(`/shared/athletes/${encodeURIComponent(athleteId)}/matches?${query.toString()}`);
+}
+
+// --- Planning and coach digest (Phase 5) -----------------------------------------------------
+// docs/API.md "Planning (Phase 5)" and "Coach digest". Proposals are planned sessions, not
+// messages: the only words a coach writes are the title (1-60 characters, safety-checked:
+// 422 `invalid_plan`). Every permission denial is the same 404.
+
+/** Coach: one planned session proposed to each named athlete (all or nothing). */
+export function createGroupPlan(body: GroupPlanCreate): Promise<GroupPlanOut> {
+  return apiFetch<GroupPlanOut>("/planning/groups", { method: "POST", body });
+}
+
+/** Coach: the caller's groups, newest planned date first; a recipient who stopped sharing training has null name and status. */
+export function listGroupPlans(): Promise<GroupPlanListResponse> {
+  return apiFetch<GroupPlanListResponse>("/planning/groups");
+}
+
+/** Coach: every still-open proposal of the group becomes withdrawn (idempotent). */
+export function withdrawGroupPlan(id: string): Promise<GroupPlanOut> {
+  return apiFetch<GroupPlanOut>(`/planning/groups/${encodeURIComponent(id)}/withdraw`, { method: "POST" });
+}
+
+/** Athlete: a plan of their own (`is_own: true`). */
+export function createOwnPlan(body: PlanCreate): Promise<PlannedSessionOut> {
+  return apiFetch<PlannedSessionOut>("/planning/plans", { method: "POST", body });
+}
+
+/** Athlete: own plans and proposals dated `start..end` (inclusive, at most 92 days), any status. */
+export function listPlans(start: string, end: string): Promise<PlannedSessionListResponse> {
+  const query = new URLSearchParams({ start, end });
+  return apiFetch<PlannedSessionListResponse>(`/planning/plans?${query.toString()}`);
+}
+
+/** Athlete: open proposals from accounts that still have access, by planned date. */
+export function listProposals(): Promise<PlannedSessionListResponse> {
+  return apiFetch<PlannedSessionListResponse>("/planning/proposals");
+}
+
+/** Athlete: logs the plan (as planned, or the athlete's `adjustments`) as their own session. */
+export function acceptProposal(id: string, body: PlanAcceptRequest = {}): Promise<PlanAcceptResponse> {
+  return apiFetch<PlanAcceptResponse>(`/planning/proposals/${encodeURIComponent(id)}/accept`, { method: "POST", body });
+}
+
+export function declineProposal(id: string): Promise<PlannedSessionOut> {
+  return apiFetch<PlannedSessionOut>(`/planning/proposals/${encodeURIComponent(id)}/decline`, { method: "POST" });
+}
+
+/** Planned vs logged for an accepted plan (the athlete, or the proposing coach through a `load` grant). */
+export function getPlanComparison(id: string): Promise<PlannedVsActual> {
+  return apiFetch<PlannedVsActual>(`/planning/proposals/${encodeURIComponent(id)}/comparison`);
+}
+
+/** Coach: the exception digest for the week starting `start`. */
+export function getCoachDigest(start: string): Promise<CoachDigestResponse> {
+  const query = new URLSearchParams({ start });
+  return apiFetch<CoachDigestResponse>(`/coach/digest?${query.toString()}`);
 }

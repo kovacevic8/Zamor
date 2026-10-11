@@ -252,7 +252,7 @@ def _load_inputs(
     inputs: list[SessionLoadInput] = []
     for session in sessions:
         row = load_service.ensure_estimate(db, session, kb)
-        estimate = load_service.row_to_estimate(row, session.session_date, kb)
+        estimate = load_service.row_to_estimate(row, session, kb)
         inputs.append(
             SessionLoadInput(
                 session_id=session.id,

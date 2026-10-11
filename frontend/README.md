@@ -58,7 +58,19 @@ save notice from `guidance_today`),
 exact phrase then parses on the `vocabulary` path, its quantity answer stays on that path,
 "Same as last time" replays on the `repeat` path) and `e2e/narrative.spec.ts` (the stub
 narrative with its label and a citation chip to the session; `page.route` mocks a `fallback`
-report and a 429 `regenerate_limit`). Axe (serious/critical = 0, `expectNoSeriousAxeViolations`)
+report and a 429 `regenerate_limit`), `e2e/sharing.spec.ts` (Phase 5: an adult shares load with a
+second account in the coach role; the coach sees the athlete and the load view under the
+"views are recorded" banner; the athlete sees the view in "Who viewed what"; "Stop sharing" gives
+the coach the not-found state) and `e2e/guardian.spec.ts` (a 15-year-old makes a guardian code,
+an adult redeems it on `/guardian`, the minor accepts and both see "Active from ..."; the minor's
+coach grant reads "Waiting for guardian approval" and the coach sees nothing),
+`e2e/planning.spec.ts` (Phase 5 T4b: an adult shares training and load with a coach through the
+API; the coach builds a group proposal on `/coach` with the Decode review; the athlete accepts it
+from Plans after changing the duration; the session detail shows planned vs logged; the coach
+sees "Accepted", the same comparison and the weekly overview) and
+`e2e/guardian-proposals.spec.ts` (the guardian page before a link is active shows no proposals
+and the API answers 404; a minor's Plans screen says "Your guardian can see proposals sent to
+you."). The sharing and planning specs open extra accounts with `browser.newContext()`. Axe (serious/critical = 0, `expectNoSeriousAxeViolations`)
 runs on Today, Body in log mode, You and Trends with the narrative. Phase 3 signups pass
 `timezone: RUNNER_TIMEZONE` to `signUpViaApi` so the browser's "today" (check-in and soreness
 dates) is never in the athlete's future. History and the auth screens are checked for horizontal overflow at 375px and for
@@ -108,7 +120,9 @@ is set (null until launch).
 
 Phase 4 (tennis depth, T5a on fixtures; `src/components/tennis/`, `src/lib/tennis/`):
 Decode session gains a Matches card (tennis sessions, or when the parser proposed matches;
-score with the API's format hint, result chips, opponent level, the athlete's 1-10 rating,
+score with the API's format hint (optional since Phase 5 T0: empty is sent as `null` and shown
+as "no score"), result chips, "Who retired" chips (I retired / Opponent retired, only when the
+result is Retired or the score ends in "ret"), opponent level, the athlete's 1-10 rating,
 surface defaulting to the session's) and a folded "Conditions" section (temperature band,
 humidity band, indoor/outdoor), sent as `SessionCreateRequest.extras` only when something was
 said. The session detail edits matches through `/sessions/{id}/matches` and `/matches/{id}`
@@ -574,6 +588,40 @@ scan now also covers `components/soreness`, `components/you`, `lib/phase3` and t
 check-in, log mode with the guidance, the profile and the narrative (ok and fallback, the latter
 with only the exact `SAFE_FALLBACK` string exempted), with `lose weight` and `calorie` added to
 the pattern. The Body picker's "Remember this" is covered in `BodyScreen.test.tsx`.
+
+## Screen specs (Phase 5, sharing; docs/DESIGN.md section 12)
+
+Routes (all behind the auth proxy): `/you/sharing` (`SharingScreen`: grants with edit, review and
+stop; "Share with someone"; for a minor the guardian link), `/you/sharing/history`
+(`AccessHistoryScreen`), `/guardian` (`GuardianScreen`), `/shared` (`SharedAthletesScreen`) and
+`/shared/[athleteId]` (`SharedAthleteScreen`, one granted category at a time, read-only). Copy
+lives in `src/lib/sharing/copy.ts`, form rules in `src/lib/sharing/grantForm.ts`, hooks in
+`src/lib/sharing/hooks.ts` (a shared read's 404 becomes `{ notShared: true }`).
+`SharingSummaryProvider` (in the app layout) loads `GET /sharing/summary` and re-reads it on
+navigation; `SharedWithIndicator` shows "Shared with N people" in the header and on You when N > 0.
+Unit tests: `src/components/sharing/*.test.tsx`, `src/lib/sharing/*.test.ts`,
+`src/lib/api/sharingEndpoints.test.ts`; the fixture API (`src/test/fixtureEndpoints.ts` with
+`src/test/sharingFixtures.ts`, `setFixtureMinor`) is stateful for all of them. The banned-wording
+pattern adds "must share", "required to share", "have/need to share", and the copy scan covers
+`components/sharing`, `lib/sharing` and the new routes.
+
+## Screen specs (Phase 5 T4b, planning; docs/DESIGN.md section 13)
+
+Routes (behind the auth proxy): `/plans` (`PlansScreen`: proposals to the athlete with Accept
+(review first), Accept as planned and Decline; own plans and answered proposals; "Plan a
+session"; linked from Today by `PlansLink`), `/coach` (`CoachScreen`: group proposals with
+per-athlete answers, withdraw, planned vs logged where the athlete shares Load) and
+`/coach/digest?start=` (`DigestScreen`, the weekly overview). Session detail adds
+`SessionPlanComparison` (planned vs logged for a session accepted from a plan; found through
+`GET /planning/plans` within 45 days of the session date). `/guardian` adds
+`GuardianProposals` per actively linked minor. Plans are built and adjusted with the Decode
+review in its `variant` mode (`SessionReview`: `plan` hides date and notes, `accept` keeps them;
+both hide clarification, "Remember this", matches and conditions). Copy:
+`src/lib/planning/copy.ts`; summaries: `src/lib/planning/summary.ts`; hooks:
+`src/lib/planning/hooks.ts`. Unit tests: `src/components/planning/*.test.tsx`,
+`src/lib/planning/copy.test.ts`, `src/components/sharing/SharingPhase5b.test.tsx` (family role,
+weekly overview option, redeem 429/limit, ended at 18, guardian proposals); fixtures in
+`src/test/planningFixtures.ts`, served statefully by `src/test/fixtureEndpoints.ts`.
 
 ## UX rules
 Mobile-first (375px), tap targets ≥ 44px, no medical language, never color-only meaning,

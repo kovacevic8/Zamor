@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MatchOut } from "@/lib/api/types";
-import { RESULT_REQUIRED_ERROR, SCORE_ERROR, SCORE_REQUIRED_ERROR, WALKOVER_ERROR } from "./copy";
+import { RESULT_REQUIRED_ERROR, SCORE_ERROR, WALKOVER_ERROR } from "./copy";
 import {
   emptyMatchForm,
   formToMatchIn,
@@ -8,6 +8,8 @@ import {
   matchDiff,
   matchToForm,
   normalizeScore,
+  retiredByApplies,
+  scoreEndsInRetirement,
   sessionSurfaceOptionLabel,
   summarizeMatch,
   validateMatchForm,
@@ -40,8 +42,15 @@ describe("isValidScore", () => {
 });
 
 describe("validateMatchForm", () => {
-  it("requires a score and a result", () => {
-    expect(validateMatchForm(emptyMatchForm())).toEqual({ score: SCORE_REQUIRED_ERROR, result: RESULT_REQUIRED_ERROR });
+  it("requires a result; the score is optional", () => {
+    expect(validateMatchForm(emptyMatchForm())).toEqual({ result: RESULT_REQUIRED_ERROR });
+    expect(validateMatchForm({ ...emptyMatchForm(), result: "lost" })).toEqual({});
+    expect(validateMatchForm({ ...emptyMatchForm(), score: "   ", result: "won" })).toEqual({});
+  });
+
+  it("allows a walkover without a score, but w/o still needs Walkover", () => {
+    expect(validateMatchForm({ ...emptyMatchForm(), result: "walkover" })).toEqual({});
+    expect(validateMatchForm({ ...emptyMatchForm(), score: "w/o", result: "lost" }).score).toBe(WALKOVER_ERROR);
   });
 
   it("explains the format for a malformed score", () => {
@@ -67,6 +76,7 @@ describe("formToMatchIn / matchDiff / summarizeMatch", () => {
     position: 0,
     score: "6-4 7-6(5)",
     result: "won",
+    retired_by: null,
     opponent_level: "4.5",
     surface: null,
     self_rating: 7,
@@ -79,11 +89,46 @@ describe("formToMatchIn / matchDiff / summarizeMatch", () => {
     expect(formToMatchIn({ ...emptyMatchForm(), score: "6-4, 6-3", result: "won", opponent_level: "  club " })).toEqual({
       score: "6-4 6-3",
       result: "won",
+      retired_by: null,
       opponent_level: "club",
       surface: null,
       self_rating: null,
       tournament_id: null,
     });
+  });
+
+  it("sends null for an empty score (a result without a score is never given an invented one)", () => {
+    expect(formToMatchIn({ ...emptyMatchForm(), score: "  ", result: "lost" }).score).toBeNull();
+    expect(matchToForm({ ...stored, score: null, result: "lost" }).score).toBe("");
+  });
+
+  it("sends retired_by only for a retirement (result Retired or a score ending in ret)", () => {
+    const base = { ...emptyMatchForm(), retired_by: "opponent" as const };
+    expect(formToMatchIn({ ...base, result: "retired" }).retired_by).toBe("opponent");
+    expect(formToMatchIn({ ...base, score: "6-4 2-1 RET", result: "won" }).retired_by).toBe("opponent");
+    expect(formToMatchIn({ ...base, score: "ret", result: "lost" }).retired_by).toBe("opponent");
+    // Hidden chips: the kept value is dropped, never sent.
+    expect(formToMatchIn({ ...base, score: "6-4 6-2", result: "won" }).retired_by).toBeNull();
+    expect(formToMatchIn({ ...base, result: "lost" }).retired_by).toBeNull();
+  });
+
+  it("knows when the who-retired chips apply", () => {
+    expect(scoreEndsInRetirement("6-4 2-1 ret")).toBe(true);
+    expect(scoreEndsInRetirement("ret")).toBe(true);
+    expect(scoreEndsInRetirement("6-4 6-2")).toBe(false);
+    expect(scoreEndsInRetirement(null)).toBe(false);
+    expect(retiredByApplies({ score: "", result: "retired" })).toBe(true);
+    expect(retiredByApplies({ score: "6-4 1-0 Ret ", result: "lost" })).toBe(true);
+    expect(retiredByApplies({ score: "6-4", result: "won" })).toBe(false);
+    expect(retiredByApplies({ score: "", result: "" })).toBe(false);
+  });
+
+  it("diffs the score and who retired, clearing them with explicit nulls", () => {
+    const retired: MatchOut = { ...stored, score: "6-4 2-1 ret", result: "won", retired_by: "opponent" };
+    expect(matchDiff(retired, matchToForm(retired))).toEqual({});
+    expect(matchDiff(retired, { ...matchToForm(retired), score: "" })).toEqual({ score: null, retired_by: null });
+    expect(matchDiff(retired, { ...matchToForm(retired), retired_by: "self" })).toEqual({ retired_by: "self" });
+    expect(matchDiff({ ...stored, score: null }, matchToForm(stored))).toEqual({ score: "6-4 7-6(5)" });
   });
 
   it("diffs only the changed fields, with explicit nulls for cleared ones", () => {
@@ -100,6 +145,13 @@ describe("formToMatchIn / matchDiff / summarizeMatch", () => {
     expect(summarizeMatch(stored, "clay")).toBe("Won · 6-4 7-6(5) · vs 4.5 · Clay · Your rating 7/10");
     expect(summarizeMatch({ ...stored, surface: "grass", opponent_level: null, self_rating: null }, "clay")).toBe("Won · 6-4 7-6(5) · Grass");
     expect(summarizeMatch({ ...stored, score: "w/o", result: "walkover", opponent_level: null, self_rating: null }, null)).toBe("Walkover · w/o");
+    expect(summarizeMatch({ ...stored, score: null, result: "lost", self_rating: null }, null)).toBe("Lost · no score · vs 4.5");
+    expect(summarizeMatch({ ...stored, score: "6-4 2-1 ret", result: "won", retired_by: "opponent", opponent_level: null, self_rating: null }, null)).toBe(
+      "Won · 6-4 2-1 ret · opponent retired",
+    );
+    expect(summarizeMatch({ ...stored, score: null, result: "retired", retired_by: "self", opponent_level: null, self_rating: null }, null)).toBe(
+      "Retired · no score · you retired",
+    );
     expect(sessionSurfaceOptionLabel("clay")).toBe("Same as the session (Clay)");
     expect(sessionSurfaceOptionLabel(null)).toBe("Same as the session");
   });

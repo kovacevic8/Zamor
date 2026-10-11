@@ -5,7 +5,8 @@ import type { SorenessEntry } from "@/lib/phase3/types";
 
 type SorenessListProps = {
   items: SorenessEntry[];
-  onDelete: (entry: SorenessEntry) => void;
+  /** Omitted for a read-only list (entries shared with a coach or physio): no delete buttons. */
+  onDelete?: (entry: SorenessEntry) => void;
   deleting?: boolean;
   /** Accessible name of the list. */
   label: string;
@@ -41,15 +42,17 @@ export function SorenessList({ items, onDelete, deleting = false, label }: Soren
               {entry.note ? <> · {entry.note}</> : null}
             </span>
           </span>
-          <Button
-            variant="ghost"
-            className="shrink-0 px-2 text-sm"
-            aria-label={deleteEntryLabel(entry)}
-            disabled={deleting}
-            onClick={() => onDelete(entry)}
-          >
-            {DELETE_ENTRY_LABEL}
-          </Button>
+          {onDelete ? (
+            <Button
+              variant="ghost"
+              className="shrink-0 px-2 text-sm"
+              aria-label={deleteEntryLabel(entry)}
+              disabled={deleting}
+              onClick={() => onDelete(entry)}
+            >
+              {DELETE_ENTRY_LABEL}
+            </Button>
+          ) : null}
         </li>
       ))}
     </ul>

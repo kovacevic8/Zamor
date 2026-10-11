@@ -18,7 +18,17 @@
   `deleteTournament`, `listEquipment`, `createEquipment`, `getEquipment`, `patchEquipment`,
   `deleteEquipment`, `createEquipmentEvent(equipmentId, body)`, `deleteEquipmentEvent` and
   `updateProfile({handedness})`; `createSession` takes the confirmed `extras` (matches, weather)
-  and `patchSession` the weather fields. Their types are aliases in `types.ts`. Screens and the hooks in `src/lib/load/hooks.ts`
+  and `patchSession` the weather fields. Their types are aliases in `types.ts`. Phase 5:
+  `listGrants`, `createGrant`, `patchGrant`, `revokeGrant`, `getSharingSummary`,
+  `getAccessLog(limit, offset)`, `createGuardianInvite`, `listGuardianLinks`,
+  `acceptGuardianLink`, `cancelGuardianLink` (minor side), `redeemGuardianCode`,
+  `listGuardianMinors`, `approveGuardianGrant`, `revokeGuardianGrant`, `cancelGuardianSideLink`
+  (guardian side), `listSharedAthletes` and the shared reads `getSharedSessions`,
+  `getSharedWeeklyLoad`, `getSharedWellness`, `getSharedSoreness`, `getSharedMatches` (every
+  denial is the same 404). Phase 5 planning: `createGroupPlan`, `listGroupPlans`,
+  `withdrawGroupPlan` (coach), `createOwnPlan`, `listPlans(start, end)`, `listProposals`,
+  `acceptProposal(id, {adjustments?, session_date?})`, `declineProposal`, `getPlanComparison`,
+  `getCoachDigest(start)` and `listGuardianProposals(minorAthleteId)`. Screens and the hooks in `src/lib/load/hooks.ts`
   import these, never `apiFetch` directly; unit tests mock this module with
   `src/test/fixtureEndpoints.ts`. `POST /load/preview` is deliberately not wrapped (a
   stateless tool for tests; the UI shows stored estimates only).

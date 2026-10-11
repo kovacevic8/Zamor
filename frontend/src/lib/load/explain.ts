@@ -33,7 +33,7 @@ export type ExplainActivity = {
   factorLines: string[];
   /**
    * Engine 0.3.0 factors that are unreviewed expert estimates, each line carrying that flag:
-   * the surface factor ("Clay: impact x0.9, deceleration x1.1, expert estimate, not yet
+   * the surface factor ("Clay: impact x0.9, expert estimate, not yet
    * reviewed") and the dominant-side share. Empty when neither applied.
    */
   estimateNotes: string[];

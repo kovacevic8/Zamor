@@ -21,12 +21,64 @@
  * `FIXTURE_SURFACE_WEEK_START` is surface-adjusted, and with no dominant hand set the weekly
  * regions and the session explanation carry no split.
  *
+ * Phase 5: grants, the sharing summary (people with an active grant), the access log, both sides
+ * of the guardian link and the shared reads are stateful too (`sharingFixtures.ts`);
+ * `setFixtureMinor(true)` makes the athlete 15. A shared read for an athlete or category that is
+ * not shared is the API's single 404.
+ *
+ * Phase 5 planning (`planningFixtures.ts`): open proposals, own plans, accept / decline,
+ * the comparison of the accepted plan, the coach's groups (create, withdraw), the weekly
+ * overview (empty for `FIXTURE_EMPTY_WEEK_START`) and the guardian's copy of Nora's proposals are
+ * stateful too. Proposing to an athlete who does not share training as coach is the API's 404.
+ *
  * Only the functions the load, Today, Body, Trends, /you, tournament and session-detail screens
  * call are provided; a test that needs `getSession`, `patchSession`, ... adds its own mocks on top.
  */
 import { vi } from "vitest";
+import type {
+  CoachDigestResponse,
+  GroupPlanCreate,
+  GroupPlanListResponse,
+  GroupPlanOut,
+  GuardianProposalListResponse,
+  PlanAcceptRequest,
+  PlanAcceptResponse,
+  PlanCreate,
+  PlannedSessionListResponse,
+  PlannedSessionOut,
+  PlannedVsActual,
+} from "@/lib/api/types";
+import {
+  COMPARISON_FIXTURE,
+  PLANNING_IDS,
+  digestFixture,
+  seededGroups,
+  seededGuardianProposals,
+  seededOwnPlans,
+  seededProposals,
+} from "./planningFixtures";
 import { ApiError } from "@/lib/api/client";
 import type {
+  AccessLogItem,
+  AccessLogResponse,
+  DataCategory,
+  GrantCreate,
+  GrantListResponse,
+  GrantOut,
+  GrantPatch,
+  GuardianApproveRequest,
+  GuardianGrantView,
+  GuardianInviteCreated,
+  GuardianLinkListResponse,
+  GuardianLinkOut,
+  GuardianMinorOut,
+  GuardianMinorsResponse,
+  SharedAthleteOut,
+  SharedAthletesResponse,
+  SharedMatchListResponse,
+  SharedSessionListResponse,
+  SharedSessionOut,
+  SharingSummary,
   ActivityPatch,
   AthleteOut,
   AuthResponse,
@@ -49,7 +101,7 @@ import type {
   TournamentPatch,
   WeeklySummary,
 } from "@/lib/api/types";
-import { MAX_MATCHES_PER_SESSION, isValidScore, normalizeScore } from "@/lib/tennis/matchForm";
+import { MAX_MATCHES_PER_SESSION, WALKOVER_SCORE, isValidScore, normalizeScore, scoreEndsInRetirement } from "@/lib/tennis/matchForm";
 import { USAGE_RESET_EVENTS } from "@/lib/tennis/equipment";
 import type {
   SorenessCreateRequest,
@@ -65,6 +117,7 @@ import type {
   WellnessUpsertRequest,
 } from "@/lib/phase3/types";
 import { addDays } from "@/lib/load/week";
+import { PROPOSAL_TITLES } from "@/lib/planning/copy";
 import {
   EMPTY_WEEKLY_LOAD_FIXTURE,
   FIXTURE_EMPTY_WEEK_START,
@@ -73,10 +126,24 @@ import {
   RECOMPUTE_FIXTURE,
   SESSION_LOAD_EXPLANATION_FIXTURE,
   STALE_WEEKLY_LOAD_FIXTURE,
+  SESSION_DETAIL_FIXTURE,
   WEEKLY_LOAD_FIXTURE,
   redateWeek,
 } from "./loadFixtures";
 import {
+  ELIGIBLE_GRANTEES,
+  FIXTURE_GUARDIAN_CODE,
+  FIXTURE_INVITE_CODE,
+  REDEEMED_MINOR,
+  SHARING_IDS,
+  seededAccessLog,
+  seededGrants,
+  seededGuardianLinks,
+  seededGuardianMinors,
+  seededSharedAthletes,
+} from "./sharingFixtures";
+import {
+  SEPTEMBER_MATCHES,
   ATHLETE_FIXTURE,
   OCTOBER_DETAIL,
   OCTOBER_OPEN,
@@ -149,6 +216,10 @@ function withRegionDeltas(week: WeeklySummary, start: string): WeeklySummary {
     regions: week.regions.map((region) => ({
       ...region,
       change_vs_previous_week_pct: previousEmpty || region.total <= 0 ? null : 0,
+      // Engine 0.3.2: per load type, the same numbers last week -> 0 (all null without a logged previous week).
+      by_load_type_change_vs_previous_week_pct: Object.fromEntries(
+        Object.entries(region.by_load_type).map(([type, value]) => [type, previousEmpty || value <= 0 ? null : 0]),
+      ),
     })),
   };
 }
@@ -170,10 +241,13 @@ export const FIXTURE_DROPPED_WEEK_START = "2026-09-14";
 
 /**
  * The week starting here was played on clay (engine 0.3.1, docs/LOAD_MODEL.md section 7.4):
- * the lower-body regions the surface multipliers reach, and the week, are `surface_adjusted`.
+ * the regions the surface multipliers reach, and the week, are `surface_adjusted`. From engine
+ * 0.3.2 clay changes impact only, so those are the regions with impact exposure (knee, calves).
  */
 export const FIXTURE_SURFACE_WEEK_START = "2026-09-07";
-export const FIXTURE_SURFACE_REGIONS: ReadonlySet<string> = new Set(["quadriceps", "hip_glutes", "hip_adductors", "knee", "ankle_foot"]);
+export const FIXTURE_SURFACE_REGIONS: ReadonlySet<string> = new Set(
+  WEEKLY_LOAD_FIXTURE.regions.filter((item) => (item.by_load_type.impact ?? 0) > 0).map((item) => item.region_id),
+);
 
 function withSurfaceAdjusted(week: WeeklySummary): WeeklySummary {
   return {
@@ -419,6 +493,54 @@ export function setFixtureHandedness(handedness: AthleteOut["handedness"]): void
   athlete = { ...athlete, handedness };
 }
 
+function seededKimGrant(): GrantOut {
+  const kim = seededGrants().find((grant) => grant.id === SHARING_IDS.kimGrant);
+  if (!kim) throw new Error("fixture: Coach Kim's grant is missing");
+  return kim;
+}
+
+/**
+ * Minor with an ACTIVE guardian link to Alex, a coach grant to Coach Kim that Alex approved
+ * (active) and a guardian grant to Alex (active). Call after `setFixtureMinor(true)`.
+ */
+export function seedFixtureApprovedByGuardian(): void {
+  const [alex] = seededGuardianLinks();
+  if (!alex) throw new Error("fixture: Alex's link is missing");
+  guardianLinks = [
+    {
+      ...alex,
+      status: "active",
+      accepted_at: "2026-10-01T08:00:00Z",
+      active_from: "2026-10-03T08:00:00Z",
+    },
+  ];
+  const kim = seededKimGrant();
+  grants = [
+    {
+      ...kim,
+      id: "5c1f0000-0000-4000-8000-000000000031",
+      role: "guardian",
+      categories: ["wellness"],
+      purpose: "Family",
+      grantee_display_name: "Alex",
+    },
+    { ...kim, guardian_approved_at: "2026-10-04T09:00:00Z" },
+  ];
+}
+
+/** Adds a grant row whose stored role the API does not recognise (`role: null`, listed as `revoked`). */
+export function addFixtureUnknownRoleGrant(): string {
+  const kim = seededKimGrant();
+  const id = "5c1f0000-0000-4000-8000-000000000041";
+  grants = [...grants, { ...kim, id, role: null, status: "revoked", categories: ["training"], purpose: "Old sharing", grantee_display_name: "Jo" }];
+  return id;
+}
+
+/** Makes the fixture athlete 15 (born 1 Mar 2011) or the adult default again. */
+export function setFixtureMinor(minor: boolean): void {
+  athlete = minor ? { ...athlete, date_of_birth: "2011-03-01", is_minor: true } : { ...athlete, date_of_birth: ATHLETE_FIXTURE.date_of_birth, is_minor: false };
+}
+
 /** `GET /auth/me` */
 export const me = vi.fn(() => settle(authResponse(athlete)));
 
@@ -436,10 +558,22 @@ function invalid(code: string, message: string): ApiError {
   return new ApiError({ status: 422, code, message });
 }
 
-/** `POST /sessions/{id}/matches`: validates the score like the API and appends. */
+/**
+ * The backend's `MatchIn` pairing rules (Phase 5 T0): `w/o` goes with `walkover` (a walkover may
+ * have no score); `retired_by` only with result `retired` or a score ending in `ret`.
+ */
+function matchRuleError(score: string | null, result: MatchOut["result"], retiredBy: MatchOut["retired_by"]): string | null {
+  if (score !== null && (score === WALKOVER_SCORE) !== (result === "walkover")) return "score 'w/o' and result 'walkover' go together";
+  if (retiredBy !== null && result !== "retired" && !scoreEndsInRetirement(score)) return "retired_by needs result 'retired' or a score ending in 'ret'";
+  return null;
+}
+
+/** `POST /sessions/{id}/matches`: validates the score and pairings like the API and appends. */
 export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<MatchOut> => {
-  const score = normalizeScore(body.score);
-  if (!isValidScore(score)) return Promise.reject(invalid("validation_error", "score must be 1-5 sets like '6-4 7-6(5)'"));
+  const score = body.score === null || body.score === undefined ? null : normalizeScore(body.score);
+  if (score !== null && !isValidScore(score)) return Promise.reject(invalid("validation_error", "score must be 1-5 sets like '6-4 7-6(5)'"));
+  const ruleError = matchRuleError(score, body.result, body.retired_by ?? null);
+  if (ruleError) return Promise.reject(invalid("validation_error", ruleError));
   const existing = matches.filter((item) => item.session_id === sessionId);
   if (existing.length >= MAX_MATCHES_PER_SESSION) {
     return Promise.reject(invalid("too_many_matches", "A session can hold at most 10 matches."));
@@ -452,6 +586,7 @@ export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<Mat
     position: existing.reduce((max, item) => Math.max(max, item.position + 1), 0),
     score,
     result: body.result,
+    retired_by: body.retired_by ?? null,
     opponent_level: body.opponent_level ?? null,
     surface: body.surface ?? null,
     self_rating: body.self_rating ?? null,
@@ -467,7 +602,10 @@ export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<Mat
 export const patchMatch = vi.fn((id: string, body: MatchPatch): Promise<MatchOut> => {
   const stored = matches.find((item) => item.id === id);
   if (!stored) return Promise.reject(notFound("Match"));
-  const next: MatchOut = { ...stored, ...body, score: body.score ? normalizeScore(body.score) : stored.score, result: body.result ?? stored.result, updated_at: new Date().toISOString() };
+  const score = "score" in body ? (body.score ? normalizeScore(body.score) : null) : stored.score;
+  const next: MatchOut = { ...stored, ...body, score, result: body.result ?? stored.result, retired_by: "retired_by" in body ? (body.retired_by ?? null) : stored.retired_by, updated_at: new Date().toISOString() };
+  const ruleError = matchRuleError(next.score, next.result, next.retired_by);
+  if (ruleError) return Promise.reject(invalid("invalid_match", ruleError));
   matches = matches.map((item) => (item.id === id ? next : item));
   return settle(next);
 });
@@ -660,10 +798,499 @@ export const deleteEquipmentEvent = vi.fn((id: string): Promise<void> => {
   return settle(undefined);
 });
 
+
+// --- Sharing (Phase 5) -----------------------------------------------------------------------
+
+let grants: GrantOut[] = [];
+let sharedAthletes: SharedAthleteOut[] = [];
+let accessLog: AccessLogItem[] = [];
+let guardianMinors: GuardianMinorOut[] = [];
+let guardianLinks: GuardianLinkOut[] = [];
+
+/** The API's single denial for sharing: the same 404 for every reason. */
+function sharedNotFound(): ApiError {
+  return new ApiError({ status: 404, code: "not_found", message: "Not found." });
+}
+
+function conflict(code: string, message: string): ApiError {
+  return new ApiError({ status: 409, code, message });
+}
+
+const NOW_STAMP = "2026-10-10T12:00:00Z";
+
+/** `GET /sharing/grants`: newest first. */
+export const listGrants = vi.fn((): Promise<GrantListResponse> => settle({ items: [...grants] }));
+
+/** `POST /sharing/grants`: known emails only; one live grant per grantee; a minor's coach grant waits for a guardian. */
+export const createGrant = vi.fn((body: GrantCreate): Promise<GrantOut> => {
+  const name = ELIGIBLE_GRANTEES[body.grantee_email.trim().toLowerCase()];
+  if (body.role === "guardian" && !athlete.is_minor) return Promise.reject(invalid("guardian_not_applicable", "Guardian links are for athletes under 18."));
+  if (!name) {
+    return Promise.reject(
+      invalid("grantee_not_eligible", "We couldn't share with that account. The person needs their own AthleteOS account and must be 18 or older. Sharing is always your choice; a coach can never require it."),
+    );
+  }
+  if (grants.some((grant) => grant.grantee_display_name === name && (grant.status === "active" || grant.status === "pending_guardian"))) {
+    return Promise.reject(conflict("grant_exists", "You already share with this person. Edit that sharing instead."));
+  }
+  nextId += 1;
+  const grant: GrantOut = {
+    id: `5c1f0000-0000-4000-8000-${String(nextId).padStart(12, "0")}`,
+    role: body.role,
+    categories: [...body.categories],
+    purpose: body.purpose,
+    grantee_display_name: name,
+    starts_at: NOW_STAMP,
+    ends_at: body.ends_at,
+    status: athlete.is_minor && body.role !== "guardian" ? "pending_guardian" : "active",
+    digest: body.digest ?? false,
+    needs_review: false,
+    guardian_approved_at: null,
+    revoked_at: null,
+    revoked_by: null,
+    created_at: NOW_STAMP,
+    updated_at: NOW_STAMP,
+  };
+  grants = [grant, ...grants];
+  return settle(grant);
+});
+
+/** `PATCH /sharing/grants/{id}`: a minor's widening sends a coach grant back to pending; any PATCH clears needs_review. */
+export const patchGrant = vi.fn((id: string, body: GrantPatch): Promise<GrantOut> => {
+  const current = grants.find((grant) => grant.id === id);
+  if (!current) return Promise.reject(sharedNotFound());
+  if (current.status === "revoked" || current.status === "expired") return Promise.reject(conflict("invalid_grant_state", "This sharing can't be changed in its current state."));
+  const categories = body.categories ?? current.categories;
+  const endsAt = body.ends_at ?? current.ends_at;
+  const widens = categories.some((c) => !current.categories.includes(c)) || endsAt > current.ends_at || (body.digest === true && !current.digest);
+  const updated: GrantOut = {
+    ...current,
+    categories: [...categories],
+    ends_at: endsAt,
+    purpose: body.purpose ?? current.purpose,
+    digest: body.digest ?? current.digest,
+    needs_review: false,
+    status: athlete.is_minor && current.role !== "guardian" && widens ? "pending_guardian" : current.status,
+    updated_at: new Date().toISOString(),
+  };
+  grants = grants.map((grant) => (grant.id === id ? updated : grant));
+  return settle(updated);
+});
+
+/** `POST /sharing/grants/{id}/revoke`: idempotent (an unknown-role row, listed as revoked, is still revocable). */
+export const revokeGrant = vi.fn((id: string): Promise<GrantOut> => {
+  const current = grants.find((grant) => grant.id === id);
+  if (!current) return Promise.reject(sharedNotFound());
+  const updated: GrantOut =
+    current.revoked_at !== null ? current : { ...current, status: "revoked", revoked_at: NOW_STAMP, revoked_by: "athlete", updated_at: new Date().toISOString() };
+  grants = grants.map((grant) => (grant.id === id ? updated : grant));
+  return settle(updated);
+});
+
+/** `GET /sharing/summary`: people with at least one active grant. */
+export const getSharingSummary = vi.fn((): Promise<SharingSummary> =>
+  settle({
+    shared_with_count: new Set(grants.filter((grant) => grant.status === "active").map((grant) => grant.grantee_display_name)).size,
+    pending_guardian_count: grants.filter((grant) => grant.status === "pending_guardian").length,
+    needs_review_count: grants.filter((grant) => grant.needs_review && (grant.status === "active" || grant.status === "pending_guardian")).length,
+  }),
+);
+
+/** `GET /sharing/access-log` */
+export const getAccessLog = vi.fn((limit: number = 50, offset: number = 0): Promise<AccessLogResponse> =>
+  settle({ items: accessLog.slice(offset, offset + limit), total: accessLog.length, limit, offset }),
+);
+
+/** Test helper: replaces the access log (e.g. 60 rows for paging). */
+export function setFixtureAccessLog(items: AccessLogItem[]): void {
+  accessLog = items;
+}
+
+/** `POST /sharing/guardian-invites` (minor only). */
+export const createGuardianInvite = vi.fn((): Promise<GuardianInviteCreated> => {
+  if (!athlete.is_minor) return Promise.reject(invalid("guardian_not_applicable", "Guardian links are for athletes under 18."));
+  return settle({ code: FIXTURE_INVITE_CODE, expires_at: "2026-10-17T12:00:00Z" });
+});
+
+/** `GET /sharing/guardian-links` (minor). */
+export const listGuardianLinks = vi.fn((): Promise<GuardianLinkListResponse> => settle({ items: [...guardianLinks] }));
+
+/** `POST /sharing/guardian-links/{id}/accept`: pending_acceptance -> cooling_off for 48 hours. */
+export const acceptGuardianLink = vi.fn((id: string): Promise<GuardianLinkOut> => {
+  const current = guardianLinks.find((link) => link.id === id);
+  if (!current) return Promise.reject(sharedNotFound());
+  if (current.status !== "pending_acceptance") return Promise.reject(conflict("invalid_link_state", "This link can't be changed in its current state."));
+  const updated: GuardianLinkOut = { ...current, status: "cooling_off", accepted_at: NOW_STAMP, active_from: "2026-10-12T12:00:00Z" };
+  guardianLinks = guardianLinks.map((link) => (link.id === id ? updated : link));
+  return settle(updated);
+});
+
+/** `POST /sharing/guardian-links/{id}/cancel` */
+export const cancelGuardianLink = vi.fn((id: string): Promise<GuardianLinkOut> => {
+  const current = guardianLinks.find((link) => link.id === id);
+  if (!current) return Promise.reject(sharedNotFound());
+  if (current.status === "cancelled" || current.status === "ended") return Promise.reject(conflict("invalid_link_state", "This link can't be changed in its current state."));
+  const updated: GuardianLinkOut = { ...current, status: "cancelled", ended_at: NOW_STAMP, ended_reason: "cancelled_by_minor" };
+  guardianLinks = guardianLinks.map((link) => (link.id === id ? updated : link));
+  // docs/API.md "Guardian links": the minor's guardian grants to that guardian are revoked and every
+  // non-revoked grant that guardian approved returns to `pending_guardian` (approval cleared).
+  // The fixture has one guardian per minor, so "that guardian approved" is "has an approval".
+  grants = grants.map((grant) => {
+    if (grant.status === "revoked" || grant.status === "expired") return grant;
+    if (grant.role === "guardian" && grant.grantee_display_name === current.guardian_display_name) {
+      return { ...grant, status: "revoked", revoked_at: NOW_STAMP, revoked_by: "athlete", updated_at: NOW_STAMP };
+    }
+    if (grant.guardian_approved_at !== null) return { ...grant, status: "pending_guardian", guardian_approved_at: null, updated_at: NOW_STAMP };
+    return grant;
+  });
+  return settle(updated);
+});
+
+function normalizeCode(code: string): string {
+  return code.replace(/[\s-]/g, "").toUpperCase();
+}
+
+/** `POST /guardian/redeem`: adults only; `FIXTURE_GUARDIAN_CODE` works once, anything else is a 404. */
+export const redeemGuardianCode = vi.fn((code: string): Promise<GuardianMinorOut> => {
+  if (athlete.is_minor) return Promise.reject(invalid("guardian_must_be_adult", "Only an adult (18 or older) with their own account can be a guardian."));
+  if (normalizeCode(code) !== normalizeCode(FIXTURE_GUARDIAN_CODE)) return Promise.reject(sharedNotFound());
+  if (guardianMinors.some((minor) => minor.link_id === REDEEMED_MINOR.link_id)) return Promise.reject(conflict("guardian_link_exists", "You are already linked to this athlete."));
+  guardianMinors = [...guardianMinors, { ...REDEEMED_MINOR }];
+  return settle({ ...REDEEMED_MINOR });
+});
+
+/** `GET /guardian/minors`: live links; grants only while active. */
+export const listGuardianMinors = vi.fn((): Promise<GuardianMinorsResponse> =>
+  settle({ items: guardianMinors.map((minor) => ({ ...minor, grants: minor.status === "active" ? minor.grants : [] })) }),
+);
+
+function updateGuardianGrant(id: string, change: (grant: GuardianGrantView) => GuardianGrantView | Error): Promise<GuardianGrantView> {
+  for (const minor of guardianMinors) {
+    const grant = minor.grants.find((item) => item.id === id);
+    if (!grant || minor.status !== "active") continue;
+    const updated = change(grant);
+    if (updated instanceof Error) return Promise.reject(updated);
+    guardianMinors = guardianMinors.map((item) =>
+      item.link_id === minor.link_id ? { ...item, grants: item.grants.map((g) => (g.id === id ? updated : g)).filter((g) => g.status !== "revoked") } : item,
+    );
+    return settle(updated);
+  }
+  return Promise.reject(sharedNotFound());
+}
+
+/** Categories compared as sets (the API ignores order and duplicates). */
+function sameCategories(a: readonly string[], b: readonly string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((category) => right.has(category));
+}
+
+/**
+ * `POST /guardian/grants/{id}/approve` (content-bound): only a pending grant, never one to the
+ * caller (`is_you`), and only when the body still matches its categories, digest and end date.
+ * Every 409 leaves the grant as it was.
+ */
+export const approveGuardianGrant = vi.fn((id: string, body: GuardianApproveRequest): Promise<GuardianGrantView> =>
+  updateGuardianGrant(id, (grant) => {
+    if (grant.status !== "pending_guardian") return conflict("invalid_grant_state", "This sharing can't be changed in its current state.");
+    if (grant.is_you) return conflict("invalid_grant_state", "You can't approve sharing with yourself. Another guardian needs to approve it.");
+    const matches =
+      sameCategories(grant.categories, body.categories) && grant.digest === body.digest && Date.parse(grant.ends_at) === Date.parse(body.ends_at);
+    if (!matches) return conflict("invalid_grant_state", "This sharing has changed since you opened it. Please review it again.");
+    return { ...grant, status: "active" };
+  }),
+);
+
+/** Test helper: the minor edits a linked grant after the guardian fetched the list (stays pending). */
+export function changeFixtureGuardianGrant(id: string, change: Partial<Pick<GuardianGrantView, "categories" | "digest" | "ends_at">>): void {
+  guardianMinors = guardianMinors.map((minor) => ({
+    ...minor,
+    grants: minor.grants.map((grant) => (grant.id === id ? { ...grant, ...change, status: "pending_guardian" } : grant)),
+  }));
+}
+
+/** Test helper: Nora also asks to share with the caller as her coach (`is_you`); returns its id. */
+export function addFixtureIsYouGrant(): string {
+  const id = "5c1f0000-0000-4000-8000-000000000023";
+  guardianMinors = guardianMinors.map((minor) =>
+    minor.link_id === SHARING_IDS.noraLink
+      ? {
+          ...minor,
+          grants: [
+            ...minor.grants,
+            {
+              id,
+              role: "coach",
+              categories: ["training"],
+              grantee_display_name: "Alex",
+              status: "pending_guardian",
+              digest: false,
+              ends_at: "2027-01-09T23:59:00Z",
+              is_you: true,
+            },
+          ],
+        }
+      : minor,
+  );
+  return id;
+}
+
+/** `POST /guardian/grants/{id}/revoke`: revokes or declines; the grant leaves the guardian's list. */
+export const revokeGuardianGrant = vi.fn((id: string): Promise<GuardianGrantView> => updateGuardianGrant(id, (grant) => ({ ...grant, status: "revoked" })));
+
+/** `POST /guardian/links/{id}/cancel`: the link leaves the list. */
+export const cancelGuardianSideLink = vi.fn((id: string): Promise<GuardianMinorOut> => {
+  const current = guardianMinors.find((minor) => minor.link_id === id);
+  if (!current) return Promise.reject(sharedNotFound());
+  guardianMinors = guardianMinors.filter((minor) => minor.link_id !== id);
+  return settle({ ...current, status: "cancelled", grants: [] });
+});
+
+/** `GET /shared/athletes` */
+export const listSharedAthletes = vi.fn((): Promise<SharedAthletesResponse> => settle({ items: [...sharedAthletes] }));
+
+/** Test helper: stops one athlete's sharing (the next shared read is a 404). */
+export function revokeFixtureSharedAthlete(athleteId: string): void {
+  sharedAthletes = sharedAthletes.filter((item) => item.athlete_id !== athleteId);
+}
+
+function sharedGate(athleteId: string, category: DataCategory): Promise<void> {
+  const athleteRow = sharedAthletes.find((item) => item.athlete_id === athleteId);
+  return athleteRow && athleteRow.categories.includes(category) ? Promise.resolve() : Promise.reject(sharedNotFound());
+}
+
+/**
+ * The fixture session as a grantee gets it (docs/API.md "Shared reads"): no notes, original text,
+ * parse run or corrections; `name_raw` is the knowledge-base name or "Unrecognised activity",
+ * `assumptions` are `[]`; plus one activity whose unknown id came back null and whose
+ * non-allowlisted unit came back as `"count"`.
+ */
+function sharedSession(): SharedSessionOut {
+  const { id, session_date, sport, duration_min, session_rpe, surface, overall_confidence, source, created_at, updated_at } = SESSION_DETAIL_FIXTURE;
+  const activities: SharedSessionOut["activities"] = [
+    ...SESSION_DETAIL_FIXTURE.activities.map((activity) => ({
+      ...activity,
+      name_raw: activity.canonical_id ? humanizeId(activity.canonical_id) : "Unrecognised activity",
+      assumptions: [],
+    })),
+    {
+      ...SESSION_DETAIL_FIXTURE.activities[0]!,
+      id: "a0000000-0000-4000-8000-000000000004",
+      position: 3,
+      name_raw: "Unrecognised activity",
+      canonical_id: null,
+      kind: "sport_drill",
+      duration_min: null,
+      intensity: null,
+      count: 40,
+      count_unit: "count",
+      confidence: 0.5,
+      assumptions: [],
+    },
+  ];
+  const activity_count = activities.length;
+  return {
+    id,
+    session_date,
+    sport,
+    duration_min,
+    session_rpe,
+    surface,
+    activity_count,
+    overall_confidence,
+    source,
+    temperature_band: null,
+    humidity_band: null,
+    indoor: null,
+    activities,
+    created_at,
+    updated_at,
+  };
+}
+
+function humanizeId(id: string): string {
+  const words = id.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export const getSharedSessions = vi.fn(
+  async (athleteId: string, limit: number = 20, offset: number = 0): Promise<SharedSessionListResponse> => {
+    await sharedGate(athleteId, "training");
+    return settle({ items: [sharedSession()], total: 1, limit, offset });
+  },
+);
+
+export const getSharedWeeklyLoad = vi.fn(async (athleteId: string, start: string): Promise<WeeklySummary> => {
+  await sharedGate(athleteId, "load");
+  return settle(withRegionDeltas(redateWeek(WEEKLY_LOAD_FIXTURE, start), start));
+});
+
+export const getSharedWellness = vi.fn(async (athleteId: string, start: string, end: string): Promise<WellnessRangeResponse> => {
+  await sharedGate(athleteId, "wellness");
+  const items = [...wellness.values()].filter((entry) => entry.date >= start && entry.date <= end).map((entry) => ({ ...entry, note: null }));
+  return settle({ items, baselines: baselinesAsOf(wellnessEntries(), end), start, end });
+});
+
+export const getSharedSoreness = vi.fn(async (athleteId: string, start: string, end: string): Promise<SorenessRangeResponse> => {
+  await sharedGate(athleteId, "soreness");
+  const items = soreness.filter((entry) => entry.date >= start && entry.date <= end).map((entry) => ({ ...entry, note: null }));
+  return settle({ items, start, end, guidance_by_region: guidanceByRegion(soreness, start, end) });
+});
+
+export const getSharedMatches = vi.fn(
+  async (athleteId: string, limit: number = 20, offset: number = 0): Promise<SharedMatchListResponse> => {
+    await sharedGate(athleteId, "matches");
+    const items = SEPTEMBER_MATCHES.map((item) => ({ ...item, opponent_level: null }));
+    return settle({ items, total: items.length, limit, offset });
+  },
+);
+
 // --- Reset -----------------------------------------------------------------------------------
 
 /** Forgets picker choices, reseeds the Phase 3 stores and clears call history (tests call this between cases). */
+// --- Planning (Phase 5) ----------------------------------------------------------------------
+
+let plannedSessions: PlannedSessionOut[] = [];
+let groupPlans: GroupPlanOut[] = [];
+
+function planningNotFound(): ApiError {
+  return new ApiError({ status: 404, code: "not_found", message: "Not found." });
+}
+
+/** `GET /planning/proposals`: open proposals from other accounts, by planned date. */
+export const listProposals = vi.fn((): Promise<PlannedSessionListResponse> =>
+  settle({ items: plannedSessions.filter((plan) => !plan.is_own && plan.status === "proposed").sort((a, b) => a.planned_date.localeCompare(b.planned_date)) }),
+);
+
+/** `GET /planning/plans`: everything dated in range, by planned date. */
+export const listPlans = vi.fn((start: string, end: string): Promise<PlannedSessionListResponse> =>
+  settle({
+    items: plannedSessions
+      .filter((plan) => plan.planned_date >= start && plan.planned_date <= end)
+      .sort((a, b) => a.planned_date.localeCompare(b.planned_date)),
+  }),
+);
+
+export const createOwnPlan = vi.fn((body: PlanCreate): Promise<PlannedSessionOut> => {
+  if (body.title.trim().length === 0 || [...body.title.trim()].length > 60) return Promise.reject(invalid("validation_error", "Title too long."));
+  if (/risk/i.test(body.title)) return Promise.reject(invalid("invalid_plan", "That title can't be used."));
+  nextId += 1;
+  const plan: PlannedSessionOut = {
+    id: `91a00000-0000-4000-8000-${String(nextId).padStart(12, "0")}`,
+    title: body.title.trim(),
+    planned_date: body.planned_date,
+    plan: { ...body.plan, notes: null, clarification: null, session_date: body.planned_date, activities: body.plan.activities.map((a) => ({ ...a, assumptions: [] })) },
+    status: "proposed",
+    is_own: true,
+    proposed_by_display_name: null,
+    accepted_session_id: null,
+    decided_at: null,
+    created_at: NOW_STAMP,
+    updated_at: NOW_STAMP,
+  };
+  plannedSessions = [...plannedSessions, plan];
+  return settle(plan);
+});
+
+function answer(id: string, status: "accepted" | "declined", sessionId: string | null = null): PlannedSessionOut | ApiError {
+  const current = plannedSessions.find((plan) => plan.id === id);
+  if (!current) return planningNotFound();
+  if (current.status !== "proposed") return conflict("invalid_plan_state", "This planned session has already been answered or withdrawn.");
+  const updated: PlannedSessionOut = { ...current, status, accepted_session_id: sessionId, decided_at: NOW_STAMP, updated_at: NOW_STAMP };
+  plannedSessions = plannedSessions.map((plan) => (plan.id === id ? updated : plan));
+  return updated;
+}
+
+/** `POST /planning/proposals/{id}/accept`: a session in the athlete's own log. */
+export const acceptProposal = vi.fn((id: string, body: PlanAcceptRequest = {}): Promise<PlanAcceptResponse> => {
+  nextId += 1;
+  const sessionId = `5e550000-0000-4000-8000-${String(nextId).padStart(12, "0")}`;
+  const result = answer(id, "accepted", sessionId);
+  if (result instanceof ApiError) return Promise.reject(result);
+  const session = body.adjustments ?? result.plan;
+  return settle({ plan: result, session: { id: sessionId, session_date: body.session_date ?? session.session_date } as SessionDetail });
+});
+
+export const declineProposal = vi.fn((id: string): Promise<PlannedSessionOut> => {
+  const result = answer(id, "declined");
+  return result instanceof ApiError ? Promise.reject(result) : settle(result);
+});
+
+/** The comparison exists for accepted plans only (and for the coach's accepted copy to Mia). */
+export const getPlanComparison = vi.fn((id: string): Promise<PlannedVsActual> => {
+  const plan = plannedSessions.find((item) => item.id === id);
+  if ((plan && plan.status === "accepted") || id === PLANNING_IDS.miaCopy) return settle(COMPARISON_FIXTURE);
+  return Promise.reject(planningNotFound());
+});
+
+export const listGroupPlans = vi.fn((): Promise<GroupPlanListResponse> => settle({ items: [...groupPlans] }));
+
+/** `POST /planning/groups`: every athlete must share training with the caller as coach or S&C (else the one 404). */
+export const createGroupPlan = vi.fn((body: GroupPlanCreate): Promise<GroupPlanOut> => {
+  // A title outside the fixed list is a plain validation error that never echoes the value.
+  if (!(PROPOSAL_TITLES as readonly string[]).includes(body.title)) return Promise.reject(invalid("validation_error", "Please check the highlighted fields."));
+  const recipients = body.athlete_ids.map((athleteId) => sharedAthletes.find((athlete) => athlete.athlete_id === athleteId));
+  if (recipients.some((athlete) => !athlete || !["coach", "s_and_c"].includes(athlete.role) || !athlete.categories.includes("training"))) {
+    return Promise.reject(planningNotFound());
+  }
+  nextId += 1;
+  const group: GroupPlanOut = {
+    id: `6a000000-0000-4000-8000-${String(nextId).padStart(12, "0")}`,
+    title: body.title,
+    planned_date: body.planned_date,
+    plan: { ...body.plan, notes: null, clarification: null, session_date: body.planned_date },
+    withdrawn_at: null,
+    recipients: recipients.map((athlete, index) => ({
+      planned_session_id: `91a00000-0000-4000-8000-${String(nextId * 100 + index).padStart(12, "0")}`,
+      athlete_id: athlete?.athlete_id ?? "",
+      display_name: athlete?.display_name ?? null,
+      status: "proposed",
+      decided_at: null,
+    })),
+    created_at: NOW_STAMP,
+    updated_at: NOW_STAMP,
+  };
+  groupPlans = [group, ...groupPlans];
+  return settle(group);
+});
+
+export const withdrawGroupPlan = vi.fn((id: string): Promise<GroupPlanOut> => {
+  const current = groupPlans.find((group) => group.id === id);
+  if (!current) return Promise.reject(planningNotFound());
+  const updated: GroupPlanOut = {
+    ...current,
+    withdrawn_at: current.withdrawn_at ?? NOW_STAMP,
+    updated_at: NOW_STAMP,
+    recipients: current.recipients.map((r) => (r.status === "proposed" ? { ...r, status: "withdrawn", decided_at: NOW_STAMP } : r)),
+  };
+  groupPlans = groupPlans.map((group) => (group.id === id ? updated : group));
+  return settle(updated);
+});
+
+/**
+ * Athletes whose grant to the caller has the overview option on (`digest: true`). The digest
+ * includes an athlete only with Load AND this option, adult or minor: Mia (Load, opted in) is
+ * listed; Leo (Load only, option off) is not.
+ */
+const DIGEST_OPT_INS: ReadonlySet<string> = new Set([SHARING_IDS.mia]);
+
+export const getCoachDigest = vi.fn((start: string): Promise<CoachDigestResponse> => {
+  const end = addDays(start, 6);
+  if (start === FIXTURE_EMPTY_WEEK_START) return settle({ start, end, threshold_pct: 30, items: [] });
+  const included = new Set(sharedAthletes.filter((a) => a.categories.includes("load") && DIGEST_OPT_INS.has(a.athlete_id)).map((a) => a.athlete_id));
+  const digest = digestFixture(start, end);
+  return settle({ ...digest, items: digest.items.filter((item) => included.has(item.athlete_id)) });
+});
+
+/** Only Nora (active link) has proposals to show; anyone else is the one 404. */
+export const listGuardianProposals = vi.fn((minorId: string): Promise<GuardianProposalListResponse> => {
+  if (minorId !== SHARING_IDS.nora) return Promise.reject(planningNotFound());
+  return settle({ items: seededGuardianProposals() });
+});
+
 export function resetFixtureState(): void {
+  plannedSessions = [...seededProposals(), ...seededOwnPlans()];
+  groupPlans = seededGroups();
   mappedActivities.clear();
   vocabulary = [...VOCABULARY_FIXTURE.items];
   wellness = new Map(seededWellness().map((entry) => [entry.date, entry]));
@@ -674,6 +1301,11 @@ export function resetFixtureState(): void {
   matches = [];
   tournaments = [OCTOBER_OPEN, SEPTEMBER_OPEN];
   equipment = seededEquipment();
+  grants = seededGrants();
+  sharedAthletes = seededSharedAthletes();
+  accessLog = seededAccessLog();
+  guardianMinors = seededGuardianMinors();
+  guardianLinks = seededGuardianLinks();
   for (const fn of [
     logout,
     getWeeklyLoad,
@@ -710,6 +1342,38 @@ export function resetFixtureState(): void {
     deleteEquipment,
     createEquipmentEvent,
     deleteEquipmentEvent,
+    listGrants,
+    createGrant,
+    patchGrant,
+    revokeGrant,
+    getSharingSummary,
+    getAccessLog,
+    createGuardianInvite,
+    listGuardianLinks,
+    acceptGuardianLink,
+    cancelGuardianLink,
+    redeemGuardianCode,
+    listGuardianMinors,
+    approveGuardianGrant,
+    revokeGuardianGrant,
+    cancelGuardianSideLink,
+    listSharedAthletes,
+    getSharedSessions,
+    getSharedWeeklyLoad,
+    getSharedWellness,
+    getSharedSoreness,
+    getSharedMatches,
+    listProposals,
+    listPlans,
+    createOwnPlan,
+    acceptProposal,
+    declineProposal,
+    getPlanComparison,
+    listGroupPlans,
+    createGroupPlan,
+    withdrawGroupPlan,
+    getCoachDigest,
+    listGuardianProposals,
   ]) {
     fn.mockClear();
   }

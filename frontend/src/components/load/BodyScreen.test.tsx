@@ -107,6 +107,20 @@ describe("BodyScreen", () => {
     const rows = within(screen.getByRole("list", { name: "Regions by estimated exposure" })).getAllByRole("button");
     expect(rows[0]).toHaveTextContent("Trunk and obliques");
     expect(rows[0]).toHaveTextContent("Estimated 190 AU");
+    // The previous week (the empty fixture week) has no logged day: no per-type change is shown.
+    expect(rows[0]).not.toHaveTextContent(/last week/);
+  });
+
+  it("shows the filtered load type's change vs last week when the previous week was logged", async () => {
+    const user = userEvent.setup();
+    await renderBody("start=2026-10-12");
+    await user.click(screen.getByRole("tab", { name: "Detailed" }));
+    await user.click(within(screen.getByRole("group", { name: LOAD_TYPE_FILTER_LABEL })).getByRole("button", { name: "Rotational" }));
+    const rows = within(screen.getByRole("list", { name: "Regions by estimated exposure" })).getAllByRole("button");
+    expect(rows[0]).toHaveTextContent("Trunk and obliques");
+    expect(rows[0]).toHaveTextContent("about the same as last week");
+    // A region without rotational load either week says nothing about last week.
+    expect(within(screen.getByRole("list", { name: "Regions by estimated exposure" })).getByRole("button", { name: /^Quadriceps/ })).not.toHaveTextContent(/last week/);
   });
 
   it("opens the region detail from the map and goes back, keeping the URL in step", async () => {

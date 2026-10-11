@@ -44,8 +44,15 @@ describe("YouScreen", () => {
     expect(screen.getByRole("heading", { level: 1, name: YOU_TITLE })).toBeInTheDocument();
     expect(screen.getByText(PRIVACY_NOTE)).toBeInTheDocument();
     expect(PRIVACY_NOTE).toBe(
-      "Your check-ins and soreness or pain entries are private to you and not shared with anyone. Your weekly check-in averages (never your notes) help write “Your week in words”.",
+      "Your check-ins and soreness or pain entries are private unless you share them. You control who sees what on Sharing. Your weekly check-in averages (never your notes) help write “Your week in words”.",
     );
+
+    // Phase 5: the sharing indicator and links.
+    expect(await screen.findByTestId("shared-with-indicator")).toHaveTextContent("Shared with 1 person");
+    const sharing = screen.getByRole("navigation", { name: "Sharing" });
+    expect(within(sharing).getByRole("link", { name: /Sharing and who can see what/ })).toHaveAttribute("href", "/you/sharing");
+    expect(within(sharing).getByRole("link", { name: /Who viewed what/ })).toHaveAttribute("href", "/you/sharing/history");
+    expect(within(sharing).getByRole("link", { name: /Athletes who share with you/ })).toHaveAttribute("href", "/shared");
 
     const phrases = within(screen.getByRole("list", { name: SAVED_PHRASES_LABEL })).getAllByRole("listitem");
     expect(phrases).toHaveLength(3);

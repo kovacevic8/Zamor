@@ -24,7 +24,7 @@ async function logOnMap(page: Page, regionId: string, kind: "Soreness" | "Pain",
   await page.locator(`[role='button'][data-region-id='${regionId}']`).click();
   const sheet = page.getByRole("dialog", { name: "Log soreness or pain" });
   await expect(sheet).toBeVisible();
-  await expect(sheet).toContainText("Only you can see this.");
+  await expect(sheet).toContainText("Private unless you share it. You control who sees what on Sharing.");
   await sheet.getByRole("radiogroup", { name: "What is it?" }).getByRole("radio", { name: kind, exact: true }).click();
   await sheet.getByRole("radiogroup", { name: "How much?" }).getByRole("radio", { name: String(severity), exact: true }).click();
   if (date) await sheet.getByLabel("Date").fill(date);
@@ -99,7 +99,7 @@ test("pain 8 shows the API guidance verbatim; soreness 9 shows none; entries lis
   await expect(page.getByRole("heading", { level: 1, name: "You" })).toBeVisible();
   await expect(
     page.getByText(
-      "Your check-ins and soreness or pain entries are private to you and not shared with anyone. Your weekly check-in averages (never your notes) help write “Your week in words”.",
+      "Your check-ins and soreness or pain entries are private unless you share them. You control who sees what on Sharing. Your weekly check-in averages (never your notes) help write “Your week in words”.",
     ),
   ).toBeVisible();
   // The shoulder guidance is on /you too, verbatim.

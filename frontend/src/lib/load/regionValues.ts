@@ -19,13 +19,19 @@ export type RegionValue = {
   /** Relative to the largest of the 16 regions in the same period and filter. */
   level: LoadLevel;
   /**
-   * Change vs last week in percent (engine 0.2.4, `RegionSummary.change_vs_previous_week_pct`);
-   * null without a baseline (see `hadPrevious`). Only the unfiltered totals have one: under a
-   * load-type filter it is null.
+   * Change vs last week in percent: the total's (engine 0.2.4,
+   * `RegionSummary.change_vs_previous_week_pct`), or under a load-type filter that load type's
+   * (engine 0.3.2, `RegionSummary.by_load_type_change_vs_previous_week_pct[loadType]`). Null
+   * without a baseline (see `hadPrevious`).
    */
   deltaPct: number | null;
-  /** False when there was no previous week to compare with (or a filter is active), so no row can show a delta. */
+  /**
+   * False when there was no previous week to compare with, so no row can show a delta. Always
+   * false under a load-type filter: a null per-type change is hidden, never explained.
+   */
   hadPrevious: boolean;
+  /** The load-type filter this row was ranked under, or null for the totals. */
+  loadType: string | null;
   /**
    * Change vs the athlete's average of the last 4 weeks in percent (engine 0.2.4,
    * `RegionSummary.change_vs_4_week_average_pct`); null without a baseline. Null under a
@@ -95,8 +101,8 @@ export function regionValueOf(region: RegionSummary | undefined, loadType: strin
 
 /**
  * All 16 mapped regions, largest first (ties by id), with levels relative to the largest and the
- * engine's deltas against the previous week and the last 4 weeks (totals only; a load-type
- * filter has no deltas). The whole-body stat is left out.
+ * engine's deltas against the previous week (per load type under a filter, engine 0.3.2) and the
+ * last 4 weeks (totals only). The whole-body stat is left out.
  */
 export function rankRegions(regions: RegionSummary[], options: RankOptions = {}): RegionValue[] {
   const loadType = options.loadType ?? null;
@@ -119,8 +125,11 @@ export function rankRegions(regions: RegionSummary[], options: RankOptions = {})
       region: row.region,
       value: row.value,
       level: loadLevel(row.value, max),
-      deltaPct: loadType ? null : row.region.change_vs_previous_week_pct,
+      deltaPct: loadType
+        ? (row.region.by_load_type_change_vs_previous_week_pct?.[loadType] ?? null)
+        : row.region.change_vs_previous_week_pct,
       hadPrevious,
+      loadType,
       fourWeekPct: loadType ? null : row.region.change_vs_4_week_average_pct,
     }))
     .sort((a, b) => b.value - a.value || a.id.localeCompare(b.id));

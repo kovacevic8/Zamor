@@ -7,8 +7,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SCORE_ERROR, SCORE_REQUIRED_ERROR, WALKOVER_ERROR } from "./copy";
-import { emptyMatchForm, isValidScore, normalizeScore, validateMatchForm, WALKOVER_SCORE } from "./matchForm";
+import { SCORE_ERROR, WALKOVER_ERROR } from "./copy";
+import { emptyMatchForm, formToMatchIn, isValidScore, normalizeScore, validateMatchForm, WALKOVER_SCORE } from "./matchForm";
 
 type ScoreCase = { input: string; normalized: string | null };
 
@@ -33,9 +33,15 @@ describe("shared score cases (backend/tests/fixtures/score_cases.json)", () => {
 
     // The form agrees: a valid score raises no score error with a matching result, an invalid one does.
     const result = item.normalized === WALKOVER_SCORE ? "walkover" : "won";
-    const errors = validateMatchForm({ ...emptyMatchForm(), score: item.input, result });
-    if (item.normalized === null) {
-      expect([SCORE_ERROR, SCORE_REQUIRED_ERROR]).toContain(errors.score);
+    const form = { ...emptyMatchForm(), score: item.input, result } as const;
+    const errors = validateMatchForm(form);
+    if (item.normalized === null && normalizeScore(item.input).length === 0) {
+      // An empty score string is invalid for the API, but the form never sends one: an empty
+      // score field means "no score" and is sent as null (Phase 5 T0 decision 1).
+      expect(errors.score).toBeUndefined();
+      expect(formToMatchIn(form).score).toBeNull();
+    } else if (item.normalized === null) {
+      expect(errors.score).toBe(SCORE_ERROR);
     } else {
       expect(errors.score).toBeUndefined();
       expect(errors.score).not.toBe(WALKOVER_ERROR);
