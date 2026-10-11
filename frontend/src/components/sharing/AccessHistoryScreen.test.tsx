@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runAxe } from "@/test/axe";
+import { BANNED_WORDING } from "@/test/wording";
 import { navigationMock, resetNavigation, setPathname } from "@/test/navigation";
 
 vi.mock("next/navigation", () => navigationMock);
@@ -35,13 +36,20 @@ describe("AccessHistoryScreen", () => {
     expect(rows[2]).toHaveTextContent("Physio · Soreness and pain");
     expect(screen.getByRole("link", { name: /Back to Sharing/ })).toHaveAttribute("href", "/you/sharing");
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
   });
 
   it("has a plain empty state", async () => {
     setFixtureAccessLog([]);
-    render(<AccessHistoryScreen />);
+    const { container } = render(
+      <main>
+        <AccessHistoryScreen />
+      </main>,
+    );
     expect(await screen.findByText(HISTORY_EMPTY_TITLE)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 
   it("pages with Show more", async () => {

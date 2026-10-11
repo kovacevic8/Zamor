@@ -8,7 +8,7 @@ import { SorenessList } from "@/components/soreness/SorenessList";
 import { Button, Card, ConfidenceBadge, ErrorMessage, SourceBadge, Spinner } from "@/components/ui";
 import { WellnessTable } from "@/components/you/WellnessTable";
 import type { ActivityOut, MatchOut, SharedSessionOut, WeeklySummary } from "@/lib/api/types";
-import { formatDate, formatDuration } from "@/lib/format";
+import { formatCount, formatDate, formatDuration } from "@/lib/format";
 import { SPORT_LABELS, SURFACE_LABELS, humanize, labelFor } from "@/lib/labels";
 import type { AsyncState } from "@/lib/load/hooks";
 import { formatDeltaVsLastWeek } from "@/lib/load/format";
@@ -77,7 +77,7 @@ function activityLine(activity: ActivityOut): string {
   if (activity.duration_min !== null && activity.duration_min !== undefined) parts.push(formatDuration(activity.duration_min));
   if (activity.sets !== null && activity.sets !== undefined) parts.push(`${String(activity.sets)} x ${String(activity.reps ?? "?")}`);
   if (activity.load_kg !== null && activity.load_kg !== undefined) parts.push(`${String(activity.load_kg)} kg`);
-  if (activity.count !== null && activity.count !== undefined) parts.push(`${String(activity.count)} ${activity.count_unit ?? ""}`.trim());
+  if (activity.count !== null && activity.count !== undefined) parts.push(formatCount(activity.count, activity.count_unit));
   if (activity.rpe !== null && activity.rpe !== undefined) parts.push(`RPE ${String(activity.rpe)}`);
   return parts.join(" · ");
 }

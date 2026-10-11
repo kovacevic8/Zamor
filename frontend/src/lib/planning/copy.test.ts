@@ -93,4 +93,13 @@ describe("plan summary", () => {
     ]);
     expect(planSessionLine({ sport: "tennis", duration_min: null, session_rpe: null, surface: null })).toBe("Tennis");
   });
+
+  it("shows a stored plan's generic unit as (count) and keeps allowlisted units", () => {
+    const [first] = planFixture("2026-10-12").activities;
+    const activities = [
+      { ...first!, name_raw: "Activity", canonical_id: null, duration_min: null, intensity: null, count: 40, count_unit: "count" },
+      { ...first!, duration_min: null, intensity: null, count: 30, count_unit: "serves" },
+    ];
+    expect(planActivityLines(activities).map((line) => line.detail)).toEqual(["40 (count)", "30 serves"]);
+  });
 });

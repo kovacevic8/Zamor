@@ -1,5 +1,5 @@
 import type { ParsedActivity } from "@/lib/api/types";
-import { formatDuration } from "@/lib/format";
+import { formatCount, formatDuration } from "@/lib/format";
 import {
   ACTIVITY_KIND_LABELS,
   INTENSITY_LABELS,
@@ -31,7 +31,7 @@ export function activitySummaryRows(activity: ParsedActivity): Row[] {
     rows.push({ label: "Weight lifted", value: `${String(activity.load_kg)} kg` });
   }
   if (activity.count !== null && activity.count !== undefined) {
-    rows.push({ label: "Count", value: `${String(activity.count)} ${activity.count_unit ?? ""}`.trim() });
+    rows.push({ label: "Count", value: formatCount(activity.count, activity.count_unit) });
   }
   if (activity.side) {
     rows.push({ label: "Side", value: labelFor(SIDE_LABELS, activity.side) });

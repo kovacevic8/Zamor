@@ -10,7 +10,7 @@ vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { AthleteProvider } from "@/components/layout/AthleteProvider";
 import { createGrant, getSharingSummary, patchGrant, revokeGrant } from "@/lib/api/endpoints";
-import { resetFixtureState, setFixtureMinor } from "@/test/fixtureEndpoints";
+import { addFixtureUnknownRoleGrant, resetFixtureState, seedFixtureApprovedByGuardian, setFixtureMinor } from "@/test/fixtureEndpoints";
 import {
   ACCEPT_LINK_LABEL,
   ADD_GUARDIAN_LABEL,
@@ -21,6 +21,8 @@ import {
   NO_PRESSURE_LINE,
   SHARE_WITH_SOMEONE_LABEL,
   STOP_SHARING_LABEL,
+  UNKNOWN_ROLE_LABEL,
+  UNKNOWN_ROLE_NOTE,
 } from "@/lib/sharing/copy";
 import { FIXTURE_INVITE_CODE } from "@/test/sharingFixtures";
 import { SharingScreen } from "./SharingScreen";
@@ -158,6 +160,30 @@ describe("SharingScreen (adult)", () => {
     expect(screen.queryByTestId("sharing-count")).toBeNull();
     expect(within(screen.getByRole("list", { name: "Ended sharing" })).getAllByTestId("grant-card")).toHaveLength(2);
   });
+
+  it("shows a grant with an unknown stored role as Unknown role, offering only Stop sharing", async () => {
+    const id = addFixtureUnknownRoleGrant();
+    const user = userEvent.setup();
+    const { container } = renderSharing();
+    const past = await screen.findByRole("list", { name: "Ended sharing" });
+    const jo = within(past).getByText("Jo").closest("li")!;
+    expect(jo).toHaveTextContent(UNKNOWN_ROLE_LABEL);
+    expect(jo).not.toHaveTextContent("As your");
+    expect(jo).toHaveTextContent("Revoked");
+    expect(jo).toHaveTextContent(UNKNOWN_ROLE_NOTE);
+    expect(within(jo).queryByRole("button", { name: /Edit/ })).toBeNull();
+    expect(within(jo).queryByRole("button", { name: /Keep as is/ })).toBeNull();
+    expect(within(jo).getAllByRole("button")).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(within(jo).getByRole("button", { name: "Stop sharing with Jo" }));
+    await user.click(within(within(jo).getByRole("group", { name: /Stop sharing with Jo\?/ })).getByRole("button", { name: STOP_SHARING_LABEL }));
+    expect(revokeGrant).toHaveBeenCalledWith(id);
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Ended sharing" })).getByText("Jo").closest("li")!).toHaveTextContent("Ended"));
+    const after = within(screen.getByRole("list", { name: "Ended sharing" })).getByText("Jo").closest("li")!;
+    expect(within(after).queryByRole("button")).toBeNull();
+  });
 });
 
 describe("SharingScreen (under 18)", () => {
@@ -220,5 +246,27 @@ describe("SharingScreen (under 18)", () => {
     await user.click(within(confirm).getByRole("button", { name: "Cancel link" }));
     expect(await within(section).findByText("Cancelled by you")).toBeInTheDocument();
     expect(within(section).getByText("No guardian linked yet.")).toBeInTheDocument();
+  });
+  it("after the guardian link is cancelled, a grant that guardian approved waits for approval again", async () => {
+    seedFixtureApprovedByGuardian();
+    const user = userEvent.setup();
+    const { container } = renderSharing();
+    const live = await screen.findByRole("list", { name: "People you share with" });
+    const kimBefore = within(live).getByText("Coach Kim").closest("li")!;
+    expect(kimBefore).toHaveAttribute("data-status", "active");
+
+    const section = screen.getByTestId("guardian-link-section");
+    await user.click(await within(section).findByRole("button", { name: "Cancel link with Alex" }));
+    await user.click(within(within(section).getByRole("group", { name: /Cancel the link with Alex\?/ })).getByRole("button", { name: "Cancel link" }));
+    expect(await within(section).findByText("Cancelled by you")).toBeInTheDocument();
+
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "People you share with" })).getByText("Coach Kim").closest("li")!).toHaveAttribute("data-status", "pending_guardian"));
+    const kim = within(screen.getByRole("list", { name: "People you share with" })).getByText("Coach Kim").closest("li")!;
+    expect(kim).toHaveTextContent("Waiting for guardian approval");
+    expect(kim).toHaveTextContent("Nothing is shared until your guardian approves it.");
+    const past = screen.getByRole("list", { name: "Ended sharing" });
+    expect(within(past).getByText("Alex").closest("li")!).toHaveTextContent("Revoked");
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 });

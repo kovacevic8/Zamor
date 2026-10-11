@@ -62,6 +62,7 @@ test("adult shares load with a coach; the coach's view is recorded; revoking end
   await expect(row).toContainText("As their coach");
   // The category chip says "Load", so these screens get the load-screen wording rules.
   await checkLoadScreen(coach);
+  await expectNoSeriousAxeViolations(coach);
   await row.getByRole("link").click();
   await expect(coach).toHaveURL(new RegExp(`/shared/${athleteId}$`));
   await expect(coach.getByTestId("shared-banner")).toHaveText("Ana shared this with you. Views are recorded and visible to them.");
@@ -92,7 +93,10 @@ test("adult shares load with a coach; the coach's view is recorded; revoking end
   await expect(coach.getByTestId("shared-not-found")).toBeVisible();
   await expect(coach.getByText("Estimated weekly total")).toHaveCount(0);
   await checkScreen(coach);
+  await expectNoSeriousAxeViolations(coach);
   await coach.goto("/shared");
   await expect(coach.getByText("No one is sharing with you right now.")).toBeVisible();
+  await checkScreen(coach);
+  await expectNoSeriousAxeViolations(coach);
   await coachContext.close();
 });

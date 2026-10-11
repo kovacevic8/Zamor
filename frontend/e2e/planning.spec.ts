@@ -3,6 +3,7 @@ import {
   RUNNER_TIMEZONE,
   checkLoadScreen,
   expectFitsViewport,
+  expectNoAlarmWording,
   expectNoSeriousAxeViolations,
   localIsoDate,
   signUpViaApi,
@@ -42,6 +43,7 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   await builder.getByLabel("Planned date").fill(localIsoDate(0));
   await builder.getByLabel("Describe the session").fill("rally 60 min");
   await expectFitsViewport(coach);
+  await expectNoAlarmWording(coach);
   await expectNoSeriousAxeViolations(coach);
   await builder.getByRole("button", { name: "Build the plan" }).click();
 
@@ -55,6 +57,7 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   await kbPicker.getByRole("button", { name: /Groundstroke rally/ }).first().click();
   await expect(kbPicker).toHaveCount(0);
   await checkLoadScreen(coach);
+  await expectNoSeriousAxeViolations(coach);
   await coach.getByRole("button", { name: "Propose to 1 athlete" }).click();
   await expect(coach.getByTestId("proposal-notice")).toHaveText("Proposed. Each athlete decides whether to accept.");
   const group = coach.getByRole("list", { name: "Your proposals" }).getByTestId("group-card").first();
@@ -82,6 +85,7 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   await expect(duration).toHaveValue("60");
   await duration.fill("70");
   await checkLoadScreen(page);
+  await expectNoSeriousAxeViolations(page);
   await page.getByRole("button", { name: "Accept and log" }).click();
 
   // The new session is the athlete's own, with planned vs logged.

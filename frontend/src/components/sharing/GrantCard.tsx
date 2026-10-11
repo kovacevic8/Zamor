@@ -23,6 +23,7 @@ import {
   PURPOSE_LABEL,
   SAVE_GRANT_LABEL,
   STOP_SHARING_LABEL,
+  UNKNOWN_ROLE_NOTE,
   endsOnText,
   grantDisplayStatus,
   grantRoleLine,
@@ -58,7 +59,10 @@ function toneOf(grant: GrantOut): StatusTone {
 
 /** One grant: who, as what, which categories, why, until when and its status in words; edit, review and stop. */
 export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) {
-  const live = grant.status === "active" || grant.status === "pending_guardian";
+  const live = grant.role !== null && (grant.status === "active" || grant.status === "pending_guardian");
+  // A row with an unknown stored role allows nothing; the API still accepts a revoke, so offer only that.
+  const unknownRole = grant.role === null;
+  const canOnlyStop = unknownRole && grant.revoked_at === null;
   const [mode, setMode] = useState<"view" | "edit" | "confirm-stop">("view");
   const [form, setForm] = useState<GrantEditForm>(() => grantToEditForm(grant));
   const [errors, setErrors] = useState<GrantFormErrors>({});
@@ -66,7 +70,7 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
   const revoke = useMutation(revokeGrant, GRANT_REVOKE_ERROR);
   const headingId = `grant-${grant.id}-name`;
   const bounds = editEndDateBounds(grant, today);
-  const widens = isMinor && grant.role !== "guardian" && editWidens(grant, form);
+  const widens = isMinor && grant.role !== null && grant.role !== "guardian" && editWidens(grant, form);
 
   function startEdit() {
     setForm(grantToEditForm(grant));
@@ -119,11 +123,12 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
         <span className="text-muted">{PURPOSE_LABEL}: </span>
         {grant.purpose}
       </p>
-      <p className="text-sm text-muted">
+      {canOnlyStop ? null : <p className="text-sm text-muted">
         {endsOnText(formatDate(toIsoDate(new Date(grant.revoked_at ?? grant.ends_at))), ended)}
-      </p>
+      </p>}
       {live && grant.digest && offersDigest(grant.role) ? <p className="text-sm">{DIGEST_ON_NOTE}</p> : null}
 
+      {unknownRole ? <p className="text-sm">{UNKNOWN_ROLE_NOTE}</p> : null}
       {live && status === "pending_guardian" ? <p className="text-sm">{PENDING_NOTE}</p> : null}
       {live && status === "needs_review" ? <p className="text-sm">{NEEDS_REVIEW_NOTE}</p> : null}
 
@@ -177,6 +182,13 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
       {revoke.error ? <ErrorMessage>{revoke.error}</ErrorMessage> : null}
       {mode === "view" && save.error ? <ErrorMessage>{save.error}</ErrorMessage> : null}
 
+      {canOnlyStop && mode === "view" ? (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" onClick={() => setMode("confirm-stop")} aria-label={`${STOP_SHARING_LABEL} with ${grant.grantee_display_name}`}>
+            {STOP_SHARING_LABEL}
+          </Button>
+        </div>
+      ) : null}
       {live && mode === "view" ? (
         <div className="flex flex-wrap gap-2">
           {status === "needs_review" ? (

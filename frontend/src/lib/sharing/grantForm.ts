@@ -55,8 +55,8 @@ export function roleOptions(isMinor: boolean): GrantRole[] {
 /** Roles whose grant can include the coach's weekly overview (the digest reads coach, S&C and physio grants only). */
 export const DIGEST_ROLES: readonly GrantRole[] = ["coach", "s_and_c", "physio"];
 
-export function offersDigest(role: GrantRole): boolean {
-  return DIGEST_ROLES.includes(role);
+export function offersDigest(role: GrantRole | null): boolean {
+  return role !== null && DIGEST_ROLES.includes(role);
 }
 
 export function emptyGrantForm(today: string): GrantForm {

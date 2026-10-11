@@ -44,14 +44,21 @@ describe("Shared with you", () => {
     expect(within(mia!).getByRole("list", { name: "What Mia shares" })).toHaveTextContent("TrainingLoadMatchesWellnessSoreness and pain");
     expect(within(mia!).getByRole("link")).toHaveAttribute("href", `/shared/${SHARING_IDS.mia}`);
     expect(leo).toHaveTextContent("Load");
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
   });
 
   it("has a plain empty state", async () => {
     revokeFixtureSharedAthlete(SHARING_IDS.mia);
     revokeFixtureSharedAthlete(SHARING_IDS.leo);
-    render(<SharedAthletesScreen />);
+    const { container } = render(
+      <main>
+        <SharedAthletesScreen />
+      </main>,
+    );
     expect(await screen.findByText(SHARED_EMPTY_TITLE)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 
   it("shows one category at a time, read-only, with the banner and no free text", async () => {
@@ -71,6 +78,9 @@ describe("Shared with you", () => {
     expect(sessions[0]).toHaveTextContent("Tennis side to side drill · 20 min");
     expect(sessions[0]).toHaveTextContent("Session RPE 7");
     expect(sessions[0]).toHaveTextContent(/confidence/i);
+    // An unknown id reads as unmatched; a unit outside the allowlist arrives as "count".
+    expect(sessions[0]).toHaveTextContent("40 (count)");
+    expect(sessions[0]).not.toHaveTextContent(/40 count/);
     expect(document.body.textContent).not.toContain(SESSION_DETAIL_FIXTURE.activities[0]!.name_raw);
     expect(document.body.textContent).not.toContain(SESSION_DETAIL_FIXTURE.activities[0]!.assumptions?.[0] ?? "Took");
     expect(document.body.textContent).not.toContain(SESSION_DETAIL_FIXTURE.original_text);

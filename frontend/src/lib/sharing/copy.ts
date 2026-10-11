@@ -103,8 +103,12 @@ export function categoryLabel(category: DataCategory): string {
   return DATA_CATEGORY_LABELS[category] ?? category;
 }
 
+/** A stored role the app does not recognise (API returns `role: null`); such a grant allows nothing. */
+export const UNKNOWN_ROLE_LABEL = "Unknown role";
+export const UNKNOWN_ROLE_NOTE = "This sharing is not in use and allows nothing. You can stop it to tidy it up.";
+
 export function roleLabel(role: GrantRole | null | undefined): string {
-  return role ? (GRANT_ROLE_LABELS[role] ?? role) : "Role not known";
+  return role ? (GRANT_ROLE_LABELS[role] ?? role) : UNKNOWN_ROLE_LABEL;
 }
 
 // Grant card
@@ -151,8 +155,8 @@ export function endsOnText(formattedDate: string, ended: boolean): string {
   return ended ? `Ended ${formattedDate}` : `Until ${formattedDate}`;
 }
 
-export function grantRoleLine(role: GrantRole): string {
-  return `As your ${roleLabel(role).toLowerCase()}`;
+export function grantRoleLine(role: GrantRole | null): string {
+  return role ? `As your ${roleLabel(role).toLowerCase()}` : UNKNOWN_ROLE_LABEL;
 }
 
 // --- Guardian link, minor side ----------------------------------------------------------------

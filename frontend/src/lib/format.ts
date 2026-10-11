@@ -56,6 +56,18 @@ export function formatDuration(minutes: number | null | undefined): string {
   return `${String(rounded)} min`;
 }
 
+/**
+ * A count with its unit: `40 serves`. The API replaces a unit it does not allow in a shared or
+ * planned payload with the generic `"count"`; that reads as `40 (count)`, not `40 count`.
+ * No unit: just the number.
+ */
+export function formatCount(count: number, unit: string | null | undefined): string {
+  const trimmed = (unit ?? "").trim();
+  if (trimmed.length === 0) return String(count);
+  if (trimmed.toLowerCase() === "count") return `${String(count)} (count)`;
+  return `${String(count)} ${trimmed}`;
+}
+
 export function formatActivityCount(count: number): string {
   return count === 1 ? "1 activity" : `${String(count)} activities`;
 }

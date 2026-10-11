@@ -491,6 +491,49 @@ export function setFixtureHandedness(handedness: AthleteOut["handedness"]): void
   athlete = { ...athlete, handedness };
 }
 
+function seededKimGrant(): GrantOut {
+  const kim = seededGrants().find((grant) => grant.id === SHARING_IDS.kimGrant);
+  if (!kim) throw new Error("fixture: Coach Kim's grant is missing");
+  return kim;
+}
+
+/**
+ * Minor with an ACTIVE guardian link to Alex, a coach grant to Coach Kim that Alex approved
+ * (active) and a guardian grant to Alex (active). Call after `setFixtureMinor(true)`.
+ */
+export function seedFixtureApprovedByGuardian(): void {
+  const [alex] = seededGuardianLinks();
+  if (!alex) throw new Error("fixture: Alex's link is missing");
+  guardianLinks = [
+    {
+      ...alex,
+      status: "active",
+      accepted_at: "2026-10-01T08:00:00Z",
+      active_from: "2026-10-03T08:00:00Z",
+    },
+  ];
+  const kim = seededKimGrant();
+  grants = [
+    {
+      ...kim,
+      id: "5c1f0000-0000-4000-8000-000000000031",
+      role: "guardian",
+      categories: ["wellness"],
+      purpose: "Family",
+      grantee_display_name: "Alex",
+    },
+    { ...kim, guardian_approved_at: "2026-10-04T09:00:00Z" },
+  ];
+}
+
+/** Adds a grant row whose stored role the API does not recognise (`role: null`, listed as `revoked`). */
+export function addFixtureUnknownRoleGrant(): string {
+  const kim = seededKimGrant();
+  const id = "5c1f0000-0000-4000-8000-000000000041";
+  grants = [...grants, { ...kim, id, role: null, status: "revoked", categories: ["training"], purpose: "Old sharing", grantee_display_name: "Jo" }];
+  return id;
+}
+
 /** Makes the fixture athlete 15 (born 1 Mar 2011) or the adult default again. */
 export function setFixtureMinor(minor: boolean): void {
   athlete = minor ? { ...athlete, date_of_birth: "2011-03-01", is_minor: true } : { ...athlete, date_of_birth: ATHLETE_FIXTURE.date_of_birth, is_minor: false };
@@ -832,12 +875,12 @@ export const patchGrant = vi.fn((id: string, body: GrantPatch): Promise<GrantOut
   return settle(updated);
 });
 
-/** `POST /sharing/grants/{id}/revoke`: idempotent. */
+/** `POST /sharing/grants/{id}/revoke`: idempotent (an unknown-role row, listed as revoked, is still revocable). */
 export const revokeGrant = vi.fn((id: string): Promise<GrantOut> => {
   const current = grants.find((grant) => grant.id === id);
   if (!current) return Promise.reject(sharedNotFound());
   const updated: GrantOut =
-    current.status === "revoked" ? current : { ...current, status: "revoked", revoked_at: NOW_STAMP, revoked_by: "athlete", updated_at: new Date().toISOString() };
+    current.revoked_at !== null ? current : { ...current, status: "revoked", revoked_at: NOW_STAMP, revoked_by: "athlete", updated_at: new Date().toISOString() };
   grants = grants.map((grant) => (grant.id === id ? updated : grant));
   return settle(updated);
 });
@@ -887,6 +930,17 @@ export const cancelGuardianLink = vi.fn((id: string): Promise<GuardianLinkOut> =
   if (current.status === "cancelled" || current.status === "ended") return Promise.reject(conflict("invalid_link_state", "This link can't be changed in its current state."));
   const updated: GuardianLinkOut = { ...current, status: "cancelled", ended_at: NOW_STAMP, ended_reason: "cancelled_by_minor" };
   guardianLinks = guardianLinks.map((link) => (link.id === id ? updated : link));
+  // docs/API.md "Guardian links": the minor's guardian grants to that guardian are revoked and every
+  // non-revoked grant that guardian approved returns to `pending_guardian` (approval cleared).
+  // The fixture has one guardian per minor, so "that guardian approved" is "has an approval".
+  grants = grants.map((grant) => {
+    if (grant.status === "revoked" || grant.status === "expired") return grant;
+    if (grant.role === "guardian" && grant.grantee_display_name === current.guardian_display_name) {
+      return { ...grant, status: "revoked", revoked_at: NOW_STAMP, revoked_by: "athlete", updated_at: NOW_STAMP };
+    }
+    if (grant.guardian_approved_at !== null) return { ...grant, status: "pending_guardian", guardian_approved_at: null, updated_at: NOW_STAMP };
+    return grant;
+  });
   return settle(updated);
 });
 
@@ -953,9 +1007,36 @@ function sharedGate(athleteId: string, category: DataCategory): Promise<void> {
   return athleteRow && athleteRow.categories.includes(category) ? Promise.resolve() : Promise.reject(sharedNotFound());
 }
 
-/** The fixture session without notes, original text, parse run or corrections. */
+/**
+ * The fixture session as a grantee gets it (docs/API.md "Shared reads"): no notes, original text,
+ * parse run or corrections; `name_raw` is the knowledge-base name or "Unrecognised activity",
+ * `assumptions` are `[]`; plus one activity whose unknown id came back null and whose
+ * non-allowlisted unit came back as `"count"`.
+ */
 function sharedSession(): SharedSessionOut {
-  const { id, session_date, sport, duration_min, session_rpe, surface, activity_count, overall_confidence, source, activities, created_at, updated_at } = SESSION_DETAIL_FIXTURE;
+  const { id, session_date, sport, duration_min, session_rpe, surface, overall_confidence, source, created_at, updated_at } = SESSION_DETAIL_FIXTURE;
+  const activities: SharedSessionOut["activities"] = [
+    ...SESSION_DETAIL_FIXTURE.activities.map((activity) => ({
+      ...activity,
+      name_raw: activity.canonical_id ? humanizeId(activity.canonical_id) : "Unrecognised activity",
+      assumptions: [],
+    })),
+    {
+      ...SESSION_DETAIL_FIXTURE.activities[0]!,
+      id: "a0000000-0000-4000-8000-000000000004",
+      position: 3,
+      name_raw: "Unrecognised activity",
+      canonical_id: null,
+      kind: "sport_drill",
+      duration_min: null,
+      intensity: null,
+      count: 40,
+      count_unit: "count",
+      confidence: 0.5,
+      assumptions: [],
+    },
+  ];
+  const activity_count = activities.length;
   return {
     id,
     session_date,
@@ -973,6 +1054,11 @@ function sharedSession(): SharedSessionOut {
     created_at,
     updated_at,
   };
+}
+
+function humanizeId(id: string): string {
+  const words = id.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export const getSharedSessions = vi.fn(

@@ -91,6 +91,7 @@ describe("CoachScreen", () => {
     const picker = await screen.findByTestId("athlete-picker", {}, WAIT);
     // Mia shares training as coach; Leo shares load only, so he is not offered.
     expect(within(picker).getAllByRole("checkbox").map((box) => box.closest("label")?.textContent)).toEqual(["Mia"]);
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
 
     const builder = screen.getByTestId("plan-builder");
@@ -161,7 +162,9 @@ describe("DigestScreen", () => {
 
   it("has a calm empty state", async () => {
     setSearch(`start=${FIXTURE_EMPTY_WEEK_START}`);
-    render(<main><DigestScreen /></main>);
+    const { container } = render(<main><DigestScreen /></main>);
     expect(await screen.findByText("Nothing to list for this week.", {}, WAIT)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 });

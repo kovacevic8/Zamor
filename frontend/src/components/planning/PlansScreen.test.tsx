@@ -124,6 +124,7 @@ describe("PlansScreen", () => {
     // A plan carries no parse-only parts.
     expect(screen.queryByText("Add to my body load")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Conditions" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
 
     await user.clear(duration);
@@ -164,6 +165,7 @@ describe("PlansScreen", () => {
     await user.clear(date);
     await user.type(date, "2026-10-16");
     await user.type(within(builder).getByLabelText("Describe the session"), "40 min rally, 20 min serves");
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
     await user.click(within(builder).getByRole("button", { name: "Build the plan" }));
     expect(parseSession).toHaveBeenCalledWith({ text: "40 min rally, 20 min serves", session_date: "2026-10-16" });
@@ -171,6 +173,8 @@ describe("PlansScreen", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Check the plan" }, WAIT)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Notes/)).toBeNull();
     expect(screen.queryByLabelText("Date")).toBeNull();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
     // The title is checked by the API too: its refusal is shown in plain words.
     vi.mocked(createOwnPlan).mockRejectedValueOnce(new ApiError({ status: 422, code: "invalid_plan", message: "Plan title not allowed." }));
     await user.click(screen.getByRole("button", { name: "Save plan" }));

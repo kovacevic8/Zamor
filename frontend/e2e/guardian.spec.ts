@@ -76,6 +76,7 @@ test("minor links a guardian with a code; a coach grant waits for approval and t
   await coach.goto(`/shared/${minorId}`);
   await expect(coach.getByTestId("shared-not-found")).toBeVisible();
   await checkScreen(coach);
+  await expectNoSeriousAxeViolations(coach);
 
   await guardianContext.close();
   await coachContext.close();

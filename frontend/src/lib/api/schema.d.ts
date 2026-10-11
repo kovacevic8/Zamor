@@ -2101,7 +2101,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            role: components["schemas"]["GrantRole"];
+            /** @description Null only for a stored row whose role is not a known value; such a row is inactive everywhere and listed with status `revoked` (Phase 5 T5 decision 4). */
+            role: components["schemas"]["GrantRole"] | null;
             /** Categories */
             categories: components["schemas"]["DataCategory"][];
             /** Purpose */
