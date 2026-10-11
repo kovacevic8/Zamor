@@ -98,7 +98,6 @@ class BatchWorkoutIn(BaseModel):
     avg_hr: HeartRate | None = None
     max_hr: HeartRate | None = None
     distance_m: Annotated[float, Field(ge=0, le=1_000_000, allow_inf_nan=False)] | None = None
-    energy_kcal: Annotated[float, Field(ge=0, le=50_000, allow_inf_nan=False)] | None = None
 
     @model_validator(mode="after")
     def _interval(self) -> Self:
@@ -161,7 +160,6 @@ class WorkoutOut(BaseModel):
     avg_hr: float | None
     max_hr: float | None
     distance_m: float | None
-    energy_kcal: float | None
     source: Source
     confidence: float
     status: WorkoutStatus

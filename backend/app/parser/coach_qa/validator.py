@@ -4,12 +4,14 @@
 accepted only when all of these hold:
 
 1. Strict shape (`CoachDraft`): a JSON object, `status` one of `answered` / `not_in_data` /
-   `health_question`, no extra keys; `answered` has 1-4 paragraphs, each with non-blank text of
-   at most 400 characters and 1-8 citations; the other statuses have no paragraphs.
+   `health_question` / `distress`, no extra keys; `answered` has 1-4 paragraphs, each with
+   non-blank text of at most 400 characters and 1-8 citations; the other statuses have no
+   paragraphs.
 2. Every citation is the id of a fact in the pack.
 3. Every number in a paragraph is grounded in the facts that paragraph cites
    (`app.parser.coach_qa.numbers`).
-4. Every paragraph passes `app.safety.language.find_violations` and the Q&A rules below.
+4. Every paragraph passes `app.safety.language.find_violations` and the Q&A rules below
+   (injury mention, causal, verdict, judgement, advice, safety verdict, medical, link).
 
 Error strings name paragraph indexes and the offending number or rule; they may quote model
 text (a number or a flagged phrase), so they are for the retry prompt and evals only, never for
@@ -33,18 +35,46 @@ from app.schemas.coach_qa import (
 
 __all__ = ["CoachDraft", "DraftParagraph", "DraftStatus", "qa_rule_violations", "validate_draft"]
 
-DraftStatus = Literal["answered", "not_in_data", "health_question"]
+DraftStatus = Literal["answered", "not_in_data", "health_question", "distress"]
 
 # Q&A-specific rules on top of the shared checker (docs/COACH_QA.md "Q&A language rules"):
-# Ask Zamor answers from logged data only, so any mention of injuries, advice phrasing, safety
-# verdicts, links or markup is rejected.
+# Ask Zamor answers from logged data only, so any mention of injuries, causal links, readiness
+# or recovery verdicts, judgement, advice phrasing, safety verdicts, links or markup is rejected.
+# The engine's own fixed wording ("tended to be followed by", "above your usual range", "not
+# enough values yet for a usual range") stays allowed so the model can quote cited facts.
 _QA_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("qa_injury_mention", re.compile(r"\binjur\w*", re.IGNORECASE)),
+    (
+        "qa_causal",
+        re.compile(
+            r"\b(?:caus(?:e|es|ed|ing)|because|due to|led to|leads? to|leading to|"
+            r"result(?:s|ed|ing)? in|as a result of|means your body|your body is)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "qa_verdict",
+        re.compile(
+            r"\b(?:recovered|ready (?:to|for)|fresh(?:er|ness)?|well[- ]rested|"
+            r"under (?:\w+ )?stress|overtrain\w*)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "qa_judgement",
+        re.compile(
+            r"\b(?:great|good week|bad|too much|too little|well done|impressive|worrying|"
+            r"not enough(?! (?:values|data|entries|check-ins|days|weeks|nights)\b))\b",
+            re.IGNORECASE,
+        ),
+    ),
     (
         "qa_advice",
         re.compile(
             r"\b(?:i (?:would )?(?:recommend|suggest|advise)|recommend\w*|you (?:need|have|ought)"
-            r" to|you must|make sure|be careful|consider|you could|you might want|try to)\b",
+            r" to|you must|you should|make sure|be careful|consider\w*|you could|you might want|"
+            r"try to|take (?:a|some) (?:break|rest|day off|days off)|(?<!the )rest is|"
+            r"(?:a )?good idea)\b",
             re.IGNORECASE,
         ),
     ),

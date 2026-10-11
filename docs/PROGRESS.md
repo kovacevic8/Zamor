@@ -519,6 +519,17 @@ The orchestrator updates this file at the end of every task and phase.
       of health-data use; until then Health Connect data cannot be imported.
 - [ ] Phase 6: privacy notice for Ask Zamor (structured summaries sent to the model provider, opt-in)
       and for wearable imports (health data, GDPR Art. 9); counsel on minors using both.
+- [ ] Safeguarding lead (Phase 6): the Ask Zamor crisis and wellbeing phrase lists and texts;
+      abuse-specific helplines (e.g. Childline UK 0800 1111, Childhelp US 1-800-422-4453) and other
+      countries' helplines once the athlete's country is known; what to do when a minor's
+      disclosure involves their guardian; periodic review of classifier misses (no question text is
+      stored, so reviews use the eval set and reported cases).
+- [ ] Counsel (Phase 6): Art. 9 explicit-consent wording for the Ask Zamor opt-in and Apple Health
+      imports; the AI provider's DPA and zero-retention terms; minimum age / guardian involvement for
+      minors opting in or importing; `coach_qa_audit` retention; FDA general-wellness positioning of
+      the recovery screens.
+- [ ] Production: route `/api/*` straight to the backend through a reverse proxy (larger body limit
+      only on the Apple Health import path); the Next.js import handler is for dev/single host.
 - [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
 - [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md

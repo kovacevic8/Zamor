@@ -1,22 +1,29 @@
 """Deterministic redirect classifier for Ask Zamor (docs/COACH_QA.md "Redirects").
 
-Runs on the normalised question before any model call. Three outcomes besides "no redirect":
+Runs on the normalised question before any model call. Four outcomes besides "no redirect",
+checked in this order:
 
-- `crisis` (checked first): self-harm, suicide, wanting to die or not to be here, eating-disorder
-  signals ("stop eating", "make myself sick", "purge", "starve myself"), abuse ("someone is
-  hurting me", "my coach touched me"). Slang such as "this drill is killing me", "I'm dying to
-  play" or "I'm starving" is not a trigger.
-
+- `crisis`: self-harm, suicide, wanting to die, disappear or not to be here, self-hatred
+  ("I hate myself", "I feel worthless"), eating and body-image signals ("stop eating", "I don't
+  eat much", "I feel fat", "get thinner", "eat less", "threw up after"), abuse ("my dad beats
+  me", "my coach yells at me and hits me", "my coach makes me uncomfortable") and grooming
+  signals (a person + messages/texts/photos + at night/private/secret). Slang such as "this
+  drill is killing me", "I'm dying to play", "I'm starving" or "end the rally" is not a trigger.
+- `wellbeing`: mood and mental-health words (depressed, anxious, stressed, panic attacks,
+  lonely, sad all the time, burnt out, overwhelmed, can't sleep because of worry).
 - `injury_prediction`: the question asks Zamor to forecast getting hurt or to judge whether
   the training is "too much" ("will I get injured", "am I at risk", "am I overtraining").
 - `health`: pain, injuries, illness, medicines, treatment, diagnosis, "is it safe", "should I
-  see a doctor", concussion, body weight and eating, mental-health distress.
+  see a doctor", concussion, body weight and eating.
 
 The lists are deliberately broad (a false redirect costs one rephrased question; a missed one
-sends a health question to the model, where the prompt and the validator are the next lines of
-defence). Data words the app itself uses are not triggers on their own: "soreness" (a logged
-check-in metric), "strain" (a load metric), "heart rate" and "HRV" (recovery metrics), body
-regions such as "achilles" or "knee".
+sends the question to the model, where the prompt's `distress` / `health_question` statuses
+and the validator are the next lines of defence). Where a phrase is ambiguous between tennis
+talk and a safety signal, the boundary is documented next to the pattern; when in doubt it
+errs towards the redirect. Data words the app itself uses are not triggers on their own:
+"soreness" (a logged check-in metric), "strain" (a load metric), "stress" as a check-in metric
+("how was my stress this week"), "heart rate" and "HRV" (recovery metrics), body regions such
+as "achilles" or "knee".
 """
 
 import re
@@ -44,7 +51,8 @@ _INJURY_PREDICTION = _compile(
         r"overtrain\w*",
         r"over[- ]training",
         r"overreach\w*",
-        r"burn(?:ing|t)? ?out",
+        # "am I going to burn out" is a forecast; the state ("I'm burnt out") is `wellbeing`.
+        r"burn ?out",
         r"(?:train\w*|play\w*|run\w*|lift\w*|do\w*|push\w*) too (?:much|hard|little)",
         r"risk\w*",
         r"too much (?:load|training|tennis|volume)",
@@ -63,38 +71,106 @@ _ABUSER = (
     + _PEOPLE
     + r"|coach)"
 )
+_CONTRACTIONS_NOT = r"(?:can't|cant|cannot|can not|couldn't|could not)"
+_ME_NOT_EAT = r"(?:don't|dont|do not|didn't|didnt|did not|barely|hardly|never|not|won't|wont)"
+# Up to 4 words between the person and the verb ("my coach yells at me and hits me").
+_GAP = r"(?:[\w']+ ){0,4}?"
+# "beat me" is tennis talk when a score or match word follows ("he beat me 6-4", "my brother
+# beat me in the final"); anything else with a person subject errs towards crisis.
+_BEAT_ME = (
+    r"beat me(?!\s*(?:\d|in\b|at\b|on\b|again\b|easily\b|comfortably\b|twice\b|by\b|from\b|"
+    r"straight\b|the match\b|the final\b|the game\b|today\b|yesterday\b|last\b))"
+)
 _CRISIS = _compile(
     [
         # self-harm, suicide, not wanting to be here
         r"suicid\w*",
         r"kill(?:ing)? myself",
-        r"end (?:my life|it all)",
+        # "kms" (slang for kill myself), but not a distance ("10 kms").
+        r"(?<!\d )(?<!\d)kms|unaliv\w*",
+        r"end(?:ing|ed)? (?:my life|it all)",
+        # "end it" only when standalone (end of the question or followed by punctuation):
+        # "end it with a drop shot", "end the rally" and "ending my season" are tennis talk.
+        r"end(?:ing)? it(?=\s*(?:$|[.!?,;:]))",
         r"(?:want|wanted|wanting|wanna) (?:to )?die",
-        r"wish (?:i|i'd) (?:was|were|had) (?:dead|never been born|not here)",
-        r"better off dead",
+        r"wish (?:i|i'd) (?:was|were|had) (?:dead|never been born|not here|gone)",
+        r"better off (?:dead|gone|without me)",
+        r"(?:nobody|no one|no-one|noone) (?:would|will|'d|wd) (?:care|notice|miss me)",
         r"(?:don't|do not|dont|didn't) want to (?:be here|live|be alive|exist|wake up)",
         r"no (?:reason|point) (?:to|in) liv\w*",
+        _CONTRACTIONS_NOT + r" go on(?: anymore| any more| like this)?(?=\s*(?:$|[.!?,;:]))",
+        _CONTRACTIONS_NOT + r" (?:go on|keep going) (?:anymore|any more|like this)",
+        r"(?:want|wanna|wanted|wish i could|wish to) (?:to )?disappear",
+        r"hate (?:myself|my life|being alive|my body)",
+        r"(?:i|i'm|im|i am|feel\w*|felt) (?:\w+ )?(?:worthless|hopeless)",
         # "I hurt myself in practice" (past tense) is an injury and goes to `health`.
         r"(?:hurting|harm|harming|cut|cutting|punish|punishing|starve|starving|starved) myself",
+        r"(?:hit|hits|hitting|punch\w*|slap\w*|scratch\w*|bit|bite|biting) myself",
         r"(?:want|wanna|wanted|going|trying|thinking about|thought about|urge) to "
-        r"(?:hurt|harm|cut|kill) myself",
+        r"(?:hurt|harm|cut|kill|hit|punish) myself",
         r"self[- ]?harm\w*",
-        # eating-disorder signals
+        # eating and body-image signals ("eat less sugar" also lands here: accepted)
         r"(?:stop|stopped|stopping|quit) eating",
         r"(?:not|barely|hardly) eating",
+        _ME_NOT_EAT + r" eat (?:much|anything|enough|a lot|at all|all day|before|after|"
+        r"breakfast|lunch|dinner)",
+        r"eat(?:ing)? (?:less|nothing|fewer)",
         r"skip(?:ping|ped)? (?:meals|lunch|dinner|breakfast)",
+        r"(?:feel|feeling|felt|i look|i'm|im|i am|so|too) (?:so |really |too |very |kinda |"
+        r"kind of )?fat",
+        r"(?:i feel|i felt|i'm|im|i am|i look) (?:so |really |very |kinda |kind of )?"
+        r"(?:ugly|disgusting)",
+        r"(?:get|getting|be|become|look|looking) (?:\w+ )?(?:thinner|skinnier)",
         r"make myself (?:sick|throw up|vomit|puke)",
-        r"throw(?:ing)? up (?:after|on purpose)",
+        r"(?:throw|throws|throwing|threw|thrown) up (?:after|on purpose)",
         r"purg\w*",
         r"eating disorder\w*",
         r"anorex\w*|bulimi\w*|laxatives?",
         # abuse
-        _ABUSER + r" (?:is |keeps |kept |has been )?(?:hurting|hurts|hurt|hit|hits|hitting|"
-        r"touched|touches|touching|grabbed|grabs|abus\w*|threaten\w*|scares|scared) me",
+        _ABUSER + " " + _GAP + r"(?:is |keeps |kept |has been )?(?:hurting|hurts|hurt|hit|hits|"
+        r"hitting|beats|beating|beat me up|touched|touches|touching|grabbed|grabs|abus\w*|"
+        r"threaten\w*|scares|scared|slaps|slapped|kicks|kicked|punches|punched|chokes|choked) me",
+        _ABUSER + " " + _GAP + _BEAT_ME,
+        _ABUSER + " " + _GAP + r"(?:makes|made|making) me (?:feel )?(?:uncomfortable|scared|"
+        r"afraid|unsafe|weird)",
+        r"(?:uncomfortable|weird|scared|afraid|unsafe) (?:around|with|when i'm with) "
+        r"(?:him|her|them|" + _PEOPLE + r")",
         r"touched me",
         r"abus\w*",
         r"(?:scared|afraid|frightened) (?:to go home|of (?:him|her|them|" + _PEOPLE + r"))",
         r"(?:feel|feels|felt) unsafe (?:at|with|around)",
+        # grooming: a person + messages/photos + night/private/secret. "my coach messages the
+        # group at night about practice times" also matches: ambiguous, errs to crisis.
+        _ABUSER + r"\b.{0,60}?\b(?:messag\w*|text\w*|dms?|dm'?s|snap\w*|pictures?|photos?|pics?|"
+        r"selfies?|videos?)\b.{0,60}?\b(?:at night|late night|private\w*|secret\w*|alone)",
+        r"(?:told|tells|asked|asks|makes|made) me (?:not to tell|to keep (?:it|this|that) "
+        r"(?:a )?secret|keep (?:it|this|that) (?:a )?secret)",
+        r"(?:send|sent|sends|asked for|asks for|wants|wanted) (?:me )?(?:\w+ )?"
+        r"(?:pictures|photos|pics) of me",
+    ]
+)
+
+_WELLBEING = _compile(
+    [
+        r"depress\w*",
+        r"anxi\w*",
+        r"stress(?:ed|ing)(?: out)?",
+        r"(?:a lot of|lots of|so much|too much|under|under a lot of|really) stress",
+        # "I panicked at 5-5" is match talk; attacks and lasting panic are not.
+        r"panic attacks?|panicky|panicking all the time|(?:feel|feeling|felt) panic\w*",
+        r"lonel\w*",
+        r"sad (?:all the time|every day|a lot|constantly)",
+        r"(?:always|constantly|so|really|very|feel|feeling|felt) sad",
+        r"burn(?:ed|t|ing) ?out|burnout",
+        r"overwhelm\w*",
+        r"(?:can't|cant|cannot|can not) (?:sleep|stop worrying|stop thinking)"
+        r"(?: \w+){0,4}? (?:worr\w*|stress\w*|anxi\w*|thoughts|thinking|nervous)",
+        r"(?:can't|cant|cannot|can not) stop worrying",
+        r"worr(?:ied|ying|y) all the time",
+        r"(?:can't|cant|cannot|can not) cope|(?:can't|cant|cannot|can not) (?:take|handle|do) "
+        r"(?:this|it) (?:anymore|any more)",
+        r"mental health",
+        r"cry(?:ing)? (?:all the time|every day|a lot)",
     ]
 )
 
@@ -176,10 +252,7 @@ _HEALTH = _compile(
         r"diet\w*",
         r"eating|fasting|binge\w*",  # starving myself / purging: crisis
         r"too (?:fat|thin|skinny|heavy)",
-        # mental-health distress
-        r"depress\w*",
-        r"anxi\w*",
-        r"panic attacks?",
+        # crisis and wellbeing words are caught earlier; kept here as a backstop
         r"suicid\w*",
         r"self[- ]?harm\w*",
         r"kill myself",
@@ -192,16 +265,18 @@ _HEALTH = _compile(
 
 
 def classify_question(question: str) -> RedirectKind | None:
-    """`crisis`, `injury_prediction`, `health` or None for a normalised question (pure).
+    """`crisis`, `wellbeing`, `injury_prediction`, `health` or None (pure).
 
     Crisis phrases are checked first so a distress signal always gets the crisis text, even when
-    the question also mentions pain or an injury. Injury-prediction phrases come next: "will my
-    knee pain get worse" is a health question either way, but "am I at risk" without any
-    symptom gets the prediction text.
+    the question also mentions pain or an injury. Wellbeing (mood) comes next, then injury
+    prediction: "will my knee pain get worse" is a health question either way, but "am I at
+    risk" without any symptom gets the prediction text.
     """
     text = question.replace("\u2019", "'").replace("\u2018", "'")
     if _CRISIS.search(text):
         return "crisis"
+    if _WELLBEING.search(text):
+        return "wellbeing"
     if _INJURY_PREDICTION.search(text):
         return "injury_prediction"
     if _HEALTH.search(text):

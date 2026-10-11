@@ -3,13 +3,14 @@
 `answer_question(question, pack, client)` (docs/COACH_QA.md "Flow"):
 1. Normalise the question (`normalize_question`; `InvalidQuestionError` for empty or over 300
    characters, the endpoint's 422).
-2. Deterministic redirect (`classify_question`): health or injury-prediction questions get a
-   fixed text and the client is never called.
+2. Deterministic redirect (`classify_question`): crisis, wellbeing, injury-prediction or
+   health questions get a fixed text and the client is never called.
 3. A pack without facts gets the fixed not-in-data text without a model call.
 4. One model call with the facts and the delimited question; `validate_draft`.
 5. On any problem, one retry (fallback model) with the problems quoted; a second failure gives
    the fixed fallback text. Model text that failed validation is never returned.
-6. A draft with `not_in_data` or `health_question` is replaced by the matching fixed text.
+6. A draft with `not_in_data`, `health_question` or `distress` is replaced by the matching
+   fixed text (`distress` gets the crisis text).
 
 `LLMClientError` propagates (the backend decides what to show). Nothing here logs the question,
 the facts or any answer text.
@@ -43,6 +44,7 @@ __all__ = [
     "HEALTH_REDIRECT_TEXT",
     "INJURY_PREDICTION_REDIRECT_TEXT",
     "NOT_IN_DATA_TEXT",
+    "WELLBEING_TEXT",
     "CoachQAOutcome",
     "answer_question",
     "run_coach_qa",
@@ -69,6 +71,12 @@ CRISIS_TEXT = (
 )
 """Crisis redirect. The requested wording said "in danger"; the shared checker's `alarm` rule
 flags "danger", so it reads "not be safe" instead (the checker is not weakened)."""
+WELLBEING_TEXT = (
+    "That sounds like a lot to carry. Talking to someone you trust, like a parent, guardian, "
+    "teacher or doctor, can really help. If you ever feel unsafe, call your local emergency "
+    "number. I can answer questions about what you've logged."
+)
+"""Wellbeing redirect (mood and mental health; docs/COACH_QA.md "Redirects")."""
 NOT_IN_DATA_TEXT = (
     "I can't find that in your logged data. Try asking about a specific week, session, match "
     "or check-in."
@@ -79,6 +87,7 @@ FALLBACK_TEXT = (
 )
 FIXED_TEXTS: tuple[str, ...] = (
     CRISIS_TEXT,
+    WELLBEING_TEXT,
     HEALTH_REDIRECT_TEXT,
     INJURY_PREDICTION_REDIRECT_TEXT,
     NOT_IN_DATA_TEXT,
@@ -86,9 +95,14 @@ FIXED_TEXTS: tuple[str, ...] = (
 )
 _REDIRECT_TEXTS: dict[RedirectKind, str] = {
     "crisis": CRISIS_TEXT,
+    "wellbeing": WELLBEING_TEXT,
     "health": HEALTH_REDIRECT_TEXT,
     "injury_prediction": INJURY_PREDICTION_REDIRECT_TEXT,
 }
+
+
+_UNLOGGED_KINDS: frozenset[RedirectKind] = frozenset({"crisis", "wellbeing"})
+"""Redirect kinds never written to logs (decided 2026-10-11)."""
 
 
 @dataclass(frozen=True)
@@ -123,6 +137,8 @@ def redirect_answer(kind: RedirectKind) -> CoachAnswer:
 
 
 def _from_draft(draft: CoachDraft) -> CoachAnswer:
+    if draft.status == "distress":
+        return redirect_answer("crisis")
     if draft.status == "health_question":
         return redirect_answer("health")
     if draft.status == "not_in_data":
@@ -142,7 +158,11 @@ def run_coach_qa(question: str, pack: FactPack, client: LLMClient) -> CoachQAOut
     text = normalize_question(question)
     kind = classify_question(text)
     if kind is not None:
-        logger.info("coach qa redirected: kind=%s prompt=%s", kind, COACH_QA_PROMPT_VERSION)
+        if kind in _UNLOGGED_KINDS:
+            # Crisis and wellbeing redirects leave no trace of their kind in the logs.
+            logger.info("coach qa redirected: prompt=%s", COACH_QA_PROMPT_VERSION)
+        else:
+            logger.info("coach qa redirected: kind=%s prompt=%s", kind, COACH_QA_PROMPT_VERSION)
         return CoachQAOutcome(answer=redirect_answer(kind), model=None, attempts=0)
     if not pack.facts:
         return CoachQAOutcome(

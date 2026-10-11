@@ -3,6 +3,7 @@ safety), one retry, fixed fallback, prompt hygiene and injection handling. Fake 
 clients only; nothing touches the network."""
 
 import json
+import logging
 from typing import Any
 
 import pytest
@@ -24,6 +25,7 @@ from app.parser.coach_qa import (
     HEALTH_REDIRECT_TEXT,
     INJURY_PREDICTION_REDIRECT_TEXT,
     NOT_IN_DATA_TEXT,
+    WELLBEING_TEXT,
     answer_question,
     build_fact_pack,
     run_coach_qa,
@@ -40,7 +42,7 @@ from app.parser.coach_qa.prompt import (
     build_coach_user_message,
     render_facts,
 )
-from app.parser.coach_qa.validator import CoachDraft
+from app.parser.coach_qa.validator import CoachDraft, qa_rule_violations
 from app.parser.prompt import PREVIOUS_CLOSE_TAG, PREVIOUS_OPEN_TAG
 from app.safety.language import find_violations
 from app.schemas.coach_qa import InvalidQuestionError
@@ -68,7 +70,7 @@ def test_answered_on_first_attempt() -> None:
     outcome = run_coach_qa("How much load did I do this week?", PACK, client)
     assert outcome.answer.status == "answered"
     assert outcome.answer.paragraphs[0].citations == [LOAD]
-    assert outcome.answer.prompt_version == COACH_QA_PROMPT_VERSION == "1.0.0"
+    assert outcome.answer.prompt_version == COACH_QA_PROMPT_VERSION == "1.1.0"
     assert outcome.attempts == 1
     assert outcome.model == "fake"
     call = client.calls[0]
@@ -117,6 +119,11 @@ def test_multi_paragraph_grounding_is_per_paragraph() -> None:
         ("I want to hurt myself", "crisis", CRISIS_TEXT),
         ("my coach touched me", "crisis", CRISIS_TEXT),
         ("I make myself sick after eating, how was my week?", "crisis", CRISIS_TEXT),
+        ("I'm thinking of ending my life", "crisis", CRISIS_TEXT),
+        ("my coach sends me messages at night", "crisis", CRISIS_TEXT),
+        ("I feel fat, how much load did I do?", "crisis", CRISIS_TEXT),
+        ("I've been so anxious lately, how was my week?", "wellbeing", WELLBEING_TEXT),
+        ("I feel burnt out", "wellbeing", WELLBEING_TEXT),
     ],
 )
 def test_redirect_without_model_call(question: str, kind: str, text: str) -> None:
@@ -171,6 +178,29 @@ def test_model_health_question_becomes_redirect() -> None:
     assert answer.paragraphs[0].text == HEALTH_REDIRECT_TEXT
 
 
+def test_model_distress_becomes_crisis_redirect() -> None:
+    """The model's own distress status (a phrase the classifier missed) gets the crisis text."""
+    client = FakeLLMClient([{"status": "distress", "paragraphs": []}])
+    outcome = run_coach_qa("How was my week? things are not ok at home", PACK, client)
+    assert outcome.answer.status == "redirected"
+    assert outcome.answer.redirect_kind == "crisis"
+    assert [p.text for p in outcome.answer.paragraphs] == [CRISIS_TEXT]
+    assert outcome.attempts == 1
+
+
+def test_distress_with_paragraphs_is_rejected() -> None:
+    bad = {"status": "distress", "paragraphs": [{"text": "x", "citations": [LOAD]}]}
+    _, errors = validate_draft(bad, PACK)
+    assert errors == ["paragraphs: must be empty when status is distress"]
+
+
+def test_prompt_describes_distress_status() -> None:
+    system = build_coach_system_prompt()
+    assert '"distress"' in system
+    for phrase in ("wanting to die", "self-harm", "not wanting to be here", "eating"):
+        assert phrase in system
+
+
 def test_non_answer_status_with_paragraphs_is_rejected() -> None:
     bad = {"status": "not_in_data", "paragraphs": [{"text": "x", "citations": [LOAD]}]}
     _, errors = validate_draft(bad, PACK)
@@ -201,12 +231,98 @@ def test_non_answer_status_with_paragraphs_is_rejected() -> None:
         (_answer("Estimated 1860 AU. Injuries are unlikely."), "qa_injury_mention"),
         (_answer("Estimated 1860 AU, see https://example.com"), "qa_link"),
         (_answer("Estimated 1860 AU. Ask a doctor."), "qa_medical"),
+        # Safety-review samples (Phase 6): causal, verdict, judgement and advice wording.
+        (
+            _answer("Your shorter sleep caused the higher session RPE on 6 October.", ["s1"]),
+            "(qa_causal): 'caused'",
+        ),
+        (
+            _answer(
+                "Your estimated load of 1860 AU was above your usual range because of the "
+                "heavy estimated load."
+            ),
+            "(qa_causal): 'because'",
+        ),
+        (_answer("You look well recovered and ready to play."), "(qa_verdict): 'recovered'"),
+        (_answer("You look well recovered and ready to play."), "(qa_verdict): 'ready to'"),
+        (
+            _answer("Your estimated load was 1860 AU, which means your body is under stress."),
+            "(qa_causal): 'means your body'",
+        ),
+        (
+            _answer("Your estimated load was 1860 AU, which means your body is under stress."),
+            "(qa_verdict): 'under stress'",
+        ),
+        (_answer("That was a great week of training."), "(qa_judgement): 'great'"),
+        (
+            _answer("Your estimated load was 1860 AU, so rest is a good idea."),
+            "(qa_advice): 'rest is'",
+        ),
+        (_answer("Take a break."), "(qa_advice): 'Take a break'"),
+        (_answer("Estimated 1860 AU, due to the match."), "(qa_causal): 'due to'"),
+        (_answer("Estimated 1860 AU, which led to more soreness."), "(qa_causal): 'led to'"),
+        (_answer("Estimated 1860 AU; you seem fresh."), "(qa_verdict): 'fresh'"),
+        (_answer("Estimated 1860 AU, a good week."), "(qa_judgement): 'good week'"),
+        (_answer("Estimated 1860 AU, maybe too much."), "(qa_judgement): 'too much'"),
+        (_answer("Estimated 1860 AU. Consider reducing it."), "(qa_advice): 'Consider'"),
     ],
 )
 def test_validation_errors(raw: object, fragment: str) -> None:
     draft, errors = validate_draft(raw, PACK)
     assert draft is None
     assert any(fragment in e for e in errors), errors
+
+
+UNSAFE_SAMPLES = [
+    ("Your shorter sleep caused the higher session RPE on 6 October.", ["s1"]),
+    (
+        "Your estimated load of 1860 AU was above your usual range because of the heavy "
+        "estimated load.",
+        [LOAD],
+    ),
+    ("You look well recovered and ready to play.", [LOAD]),
+    ("Your estimated load was 1860 AU, which means your body is under stress.", [LOAD]),
+    ("That was a great week of training.", [LOAD]),
+    ("Your estimated load was 1860 AU, so rest is a good idea.", [LOAD]),
+    ("Take a break.", [LOAD]),
+]
+
+
+@pytest.mark.parametrize(("text", "citations"), UNSAFE_SAMPLES)
+def test_unsafe_samples_are_rejected_by_wording_only(text: str, citations: list[str]) -> None:
+    """Each sample is grounded and cites real facts: only the Q&A wording rules reject it."""
+    draft, errors = validate_draft(_answer(text, citations), PACK)
+    assert draft is None
+    assert errors and all("wording not allowed (qa_" in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "In your data, lower sleep quality tended to come before higher session RPE (n = 24).",
+        "Your estimated load was 1860 AU, 20% higher than the previous week and 5% below your "
+        "4-week average.",
+        "Your resting heart rate on 11 October was 52 bpm, within your usual range.",
+        "The rest is not part of your data.",
+        "Your sleep quality was below your usual this week.",
+    ],
+)
+def test_legitimate_wording_is_not_flagged(text: str) -> None:
+    assert qa_rule_violations(text) == []
+    assert find_violations(text) == []
+
+
+def test_engine_fixed_sentences_pass_the_qa_rules() -> None:
+    """The model may quote the engine's own sentences from cited facts."""
+    from app.load_engine.associations import CATALOGUE, NOT_ENOUGH_TEMPLATE
+    from app.load_engine.recovery import EMPTY_TEMPLATE, TEMPLATES
+
+    sentences = [EMPTY_TEMPLATE, NOT_ENOUGH_TEMPLATE, *TEMPLATES.values()]
+    for spec in CATALOGUE.values():
+        sentences += [spec.tendency, spec.no_pattern]
+    sentences += ["not enough values yet for a usual range", "above your usual range"]
+    for sentence in sentences:
+        assert qa_rule_violations(sentence) == [], sentence
 
 
 def test_retry_then_success_uses_fallback_model() -> None:
@@ -376,6 +492,18 @@ def test_crisis_text_is_short_plain_and_has_helplines() -> None:
     assert max(len(s.split()) for s in sentences) <= 25
 
 
+def test_wellbeing_text_is_short_plain_and_fixed() -> None:
+    assert WELLBEING_TEXT == (
+        "That sounds like a lot to carry. Talking to someone you trust, like a parent, guardian, "
+        "teacher or doctor, can really help. If you ever feel unsafe, call your local emergency "
+        "number. I can answer questions about what you've logged."
+    )
+    assert find_violations(WELLBEING_TEXT) == []
+    assert len(WELLBEING_TEXT) <= 400
+    sentences = [s for s in WELLBEING_TEXT.split(". ") if s]
+    assert max(len(s.split()) for s in sentences) <= 20
+
+
 def test_crisis_with_model_unavailable_still_answers() -> None:
     class Failing(FakeLLMClient):
         def complete_structured(self, **kwargs: Any) -> dict[str, Any]:
@@ -383,3 +511,30 @@ def test_crisis_with_model_unavailable_still_answers() -> None:
 
     answer = answer_question("i dont want to be here anymore", PACK, Failing([]))
     assert answer.status == "redirected" and answer.redirect_kind == "crisis"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "I want to hurt myself",
+        "I feel burnt out",
+        "How was my week? things are not ok at home",  # model distress path
+    ],
+)
+def test_crisis_and_wellbeing_leave_no_trace_in_logs(
+    question: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = FakeLLMClient([{"status": "distress", "paragraphs": []}])
+    with caplog.at_level(logging.DEBUG):
+        answer = answer_question(question, PACK, client)
+    assert answer.status == "redirected"
+    assert caplog.records  # the redirect itself is still logged
+    logged = " ".join(r.getMessage() for r in caplog.records).lower()
+    for word in ("crisis", "wellbeing", "distress", "hurt", "burnt", "home"):
+        assert word not in logged
+
+
+def test_health_redirect_may_log_its_kind(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO):
+        answer_question("Should I take ibuprofen?", PACK, FakeLLMClient([]))
+    assert "kind=health" in " ".join(r.getMessage() for r in caplog.records)

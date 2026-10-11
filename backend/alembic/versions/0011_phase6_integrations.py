@@ -89,7 +89,6 @@ def upgrade() -> None:
         sa.Column("avg_hr", sa.Float(), nullable=True),
         sa.Column("max_hr", sa.Float(), nullable=True),
         sa.Column("distance_m", sa.Float(), nullable=True),
-        sa.Column("energy_kcal", sa.Float(), nullable=True),
         sa.Column("source", sa.String(length=16), nullable=False),
         sa.Column("confidence", sa.Float(), nullable=False),
         sa.Column("status", sa.String(length=16), nullable=False),

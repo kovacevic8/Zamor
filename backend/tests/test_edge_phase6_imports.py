@@ -459,14 +459,11 @@ def test_workout_values_in_unexpected_units_or_out_of_range_are_dropped_not_the_
     )  # fmt: skip
     assert _ok(upload(ana, export_xml(body)))["workouts_new"] == 3
     first, second, third = _stored_workouts(session_factory)
-    assert (first.avg_hr, first.max_hr, first.distance_m, first.energy_kcal) == (
-        None, None, None, None,
-    )  # fmt: skip
-    assert (second.avg_hr, second.max_hr, second.distance_m, second.energy_kcal) == (
-        None, None, None, None,
-    )  # fmt: skip
+    assert (first.avg_hr, first.max_hr, first.distance_m) == (None, None, None)
+    assert (second.avg_hr, second.max_hr, second.distance_m) == (None, None, None)
     assert third.distance_m == 4828.0  # 3 mi
-    assert third.energy_kcal == 1000.0  # 4184 kJ
+    # Energy (calories) is never read or stored (data minimisation): there is no column.
+    assert not hasattr(third, "energy_kcal")
 
 
 def test_workout_exactly_24_hours_is_kept_and_a_second_longer_is_skipped(world: World) -> None:
@@ -713,7 +710,7 @@ def test_batch_of_exactly_2000_items_is_accepted(
         ("max_hr", -1),
         ("distance_m", -0.1),
         ("distance_m", 1_000_000.1),
-        ("energy_kcal", 50_000.5),
+        ("energy_kcal", 300),  # energy is not part of the contract: an unknown field
         ("avg_hr", "fast"),
         ("start_at", "2026-10-09"),  # a date, not a datetime
         ("start_at", "yesterday"),

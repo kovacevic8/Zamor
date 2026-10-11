@@ -102,6 +102,17 @@ def test_strength_bands(rho: float, strength: str) -> None:
     assert strength_of(rho) == strength
 
 
+def test_strength_words_do_not_overstate_small_samples() -> None:
+    # Safety review 2026-10-11: with n = 8 weeks the top band must not read as "clear".
+    assert STRENGTH_WORDS == {
+        "no_clear_pattern": "no clear pattern",
+        "weak": "a weak tendency",
+        "moderate": "a moderate tendency",
+        "clear": "a stronger tendency",
+    }
+    assert all("clear tendency" not in word for word in STRENGTH_WORDS.values())
+
+
 # --- pairing ---------------------------------------------------------------------------------
 
 
@@ -129,7 +140,7 @@ def test_weekly_soreness_pairs_with_the_following_week() -> None:
     assert (a.first, a.last) == (MONDAY, MONDAY + D(weeks=7))
     assert a.sentence == (
         "In your data, weeks with higher estimated load tended to be followed by weeks with "
-        "higher soreness ratings (a clear tendency, 8 weeks)."
+        "higher soreness ratings (a stronger tendency, 8 weeks)."
     )
     assert a.caveat == CAVEAT
     assert a.label == "Association" and a.engine_version == ENGINE_VERSION
@@ -202,7 +213,7 @@ def test_resting_hr_clear_negative() -> None:
     assert (a.n, a.status, a.rho, a.strength, a.direction) == (20, "shown", -1.0, "clear", "lower")
     assert a.sentence == (
         "In your data, days with higher estimated load tended to be followed by days with a "
-        "lower resting heart rate (a clear tendency, 20 days)."
+        "lower resting heart rate (a stronger tendency, 20 days)."
     )
 
 

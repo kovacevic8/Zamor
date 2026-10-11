@@ -155,7 +155,6 @@ class NormalizedWorkout:
     avg_hr: float | None
     max_hr: float | None
     distance_m: float | None
-    energy_kcal: float | None
 
 
 @dataclass(frozen=True)
@@ -248,7 +247,6 @@ def _store_once(
                 avg_hr=item.avg_hr,
                 max_hr=item.max_hr,
                 distance_m=item.distance_m,
-                energy_kcal=item.energy_kcal,
                 source=WEARABLE,
                 confidence=WEARABLE_SESSION_CONFIDENCE,
                 status=WorkoutStatus.UNREVIEWED.value,
@@ -377,7 +375,6 @@ def import_apple_health_file(
             avg_hr=w.avg_hr,
             max_hr=w.max_hr,
             distance_m=w.distance_m,
-            energy_kcal=w.energy_kcal,
         )
         for w in parsed.workouts
     ]
@@ -406,6 +403,10 @@ async def import_apple_health_upload(
     """`POST /imports/apple-health`: rate limit, stream the upload to a temporary file under
     the size cap, parse and store it, and delete the file whatever happens."""
     check_import_rate(limiter, athlete.user_id)
+    # Release the pooled connection before the (possibly long) upload: the auth dependency's
+    # reads opened a transaction, and holding it while a slow client streams hundreds of MB
+    # would pin a connection per upload. The session reconnects for the store step.
+    db.commit()
     path = new_temp_path(settings.import_tmp_dir)
     try:
         extension = await receive_file(request, path, settings.import_max_upload_bytes)
@@ -438,16 +439,18 @@ def import_batch(
         if not not_before <= item.start_at <= not_after:
             skipped += 1
             continue
+        source_key = item.source_key
+        if payload.source_app is SourceApp.APPLE_HEALTH:
+            source_key = apple_health.canonical_uuid_key(source_key)
         workouts.append(
             NormalizedWorkout(
-                source_key=item.source_key,
+                source_key=source_key,
                 workout_type=known_workout_type(item.workout_type),
                 start=item.start_at,
                 end=item.end_at,
                 avg_hr=item.avg_hr,
                 max_hr=item.max_hr,
                 distance_m=item.distance_m,
-                energy_kcal=item.energy_kcal,
             )
         )
     recovery: list[NormalizedRecovery] = []

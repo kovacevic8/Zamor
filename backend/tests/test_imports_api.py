@@ -78,7 +78,8 @@ def test_fixture_xml_import_keeps_only_the_listed_types(
         assert tennis.start_at == dt.datetime(2026, 10, 5, 15, 0, tzinfo=dt.UTC)
         assert tennis.local_date == dt.date(2026, 10, 5)
         assert tennis.duration_min == 90.0
-        assert (tennis.avg_hr, tennis.max_hr, tennis.energy_kcal) == (142.0, 178.0, 612.4)
+        assert (tennis.avg_hr, tennis.max_hr) == (142.0, 178.0)
+        assert not hasattr(tennis, "energy_kcal")  # energy is never stored
         assert tennis.source == "wearable" and tennis.confidence == 0.9
         assert tennis.status == "unreviewed" and tennis.linked_session_id is None
         assert len(tennis.source_key) == 64  # content hash: no UUID in this workout
@@ -86,7 +87,6 @@ def test_fixture_xml_import_keeps_only_the_listed_types(
         assert running.source_key == "6b1a2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
         assert running.distance_m == 7200.0
         assert workouts["traditional_strength_training"].family == "strength"
-        assert workouts["traditional_strength_training"].energy_kcal == 250.0
         assert workouts["other"].family == "other"  # free text in the type is never stored
 
         values = {

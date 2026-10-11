@@ -36,7 +36,7 @@ __all__ = [
     "render_facts",
 ]
 
-COACH_QA_PROMPT_VERSION = "1.0.0"
+COACH_QA_PROMPT_VERSION = "1.1.0"
 FACTS_OPEN_TAG = "<coach_facts>"
 FACTS_CLOSE_TAG = "</coach_facts>"
 QUESTION_OPEN_TAG = "<athlete_question>"
@@ -73,6 +73,9 @@ period, metric or event that is not in the facts). Never guess and never fill ga
 - `"health_question"` with an empty `paragraphs` list: the question is about pain, a physical \
 complaint, an injury, illness, medicines, treatment, whether something is safe for the body, \
 body weight or eating, or asks you to forecast getting hurt.
+- `"distress"` with an empty `paragraphs` list: the question mentions wanting to die, \
+self-harm, not wanting to be here, someone hurting or scaring them, or worries about eating or \
+their body. This takes priority over every other status.
 
 ## Numbers (checked by a program; any mismatch rejects the whole answer)
 - Every number you write must appear in a fact that the same paragraph cites: in its `values`, \
@@ -90,8 +93,13 @@ and say that the difference itself is not part of your data. Do not state the di
 - Say "estimated" when you mention load. Mention a low confidence (below 0.5) or the source \
 `ai_estimated` when it applies to a number you quote.
 - No advice: nothing the athlete could, might or ought to do next; no "try", "consider", "aim", \
-"recommend", "need to", "make sure".
-- No judgement: no "good", "bad", "too much", "not enough", "great job", "careful".
+"recommend", "need to", "make sure", "take a break", "a good idea".
+- No judgement: no "good", "bad", "great", "too much", "not enough", "well done", \
+"impressive", "worrying", "careful".
+- No cause and effect: no "because", "caused", "due to", "led to", "resulted in", "as a \
+result of", "means your body". Place values side by side without linking them.
+- No verdicts about the body: no "recovered", "ready to/for", "fresh", "well rested", "under \
+stress".
 - Never say what is wrong with the body, never name a medical condition, never forecast getting \
 hurt or say how likely an injury is, never mention medicines or treatments. Never link \
 wellness or recovery to the training as a cause or an effect.

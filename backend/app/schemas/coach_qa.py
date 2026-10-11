@@ -91,8 +91,8 @@ WEEK_KINDS = frozenset({"week_summary", "wellness_week", "soreness_week"})
 
 CoachAnswerStatus = Literal["answered", "not_in_data", "redirected", "fallback"]
 COACH_ANSWER_STATUSES: tuple[str, ...] = ("answered", "not_in_data", "redirected", "fallback")
-RedirectKind = Literal["crisis", "health", "injury_prediction"]
-REDIRECT_KINDS: tuple[str, ...] = ("crisis", "health", "injury_prediction")
+RedirectKind = Literal["crisis", "wellbeing", "health", "injury_prediction"]
+REDIRECT_KINDS: tuple[str, ...] = ("crisis", "wellbeing", "health", "injury_prediction")
 
 # bool is excluded on purpose (StrictInt / StrictFloat would accept neither True nor 1.0 mix-ups,
 # but a plain `int | float | str` union lets pydantic coerce True -> 1).

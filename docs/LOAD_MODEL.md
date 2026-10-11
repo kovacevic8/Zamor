@@ -799,7 +799,10 @@ which weeks and days count, e.g. logged weeks only, as in section 6.7.)
 - **Status**: `not_enough_data` when `n < min_n` (no rho exposed); `constant_series` when rho is
   undefined; else `shown`.
 - **Strength** from `|rho|`: < 0.1 "no clear pattern", < 0.3 "a weak tendency", < 0.5 "a moderate
-  tendency", >= 0.5 "a clear tendency". **Direction**: rho > 0 "higher", < 0 "lower" (sleep: "more" /
+  tendency", >= 0.5 "a stronger tendency" (strength key `clear`). The top band says "stronger",
+  not "clear", because samples are small (8 weeks / 20 days) and a high |rho| there can still be
+  noise (safety review 2026-10-11). Thresholds and wording are expert defaults, **pending
+  sport-scientist review**. **Direction**: rho > 0 "higher", < 0 "lower" (sleep: "more" /
   "less"); none for "no clear pattern".
 - **Source and confidence** (CLAUDE.md rule 3; orchestrator decision 2026-10-11). The caller may
   pass `x_source` / `y_source` (default `reported`) and `x_confidence` / `y_confidence`.

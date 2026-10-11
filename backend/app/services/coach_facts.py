@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.db.models import Athlete, Match, SorenessEntry, TrainingSession
 from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
-from app.load_engine.associations import Association
+from app.load_engine.associations import STRENGTH_WORDS, Association
 from app.load_engine.recovery import RecoveryMetric, RecoverySummary
 from app.parser.coach_qa.facts import (
     analysis_fact_id,
@@ -90,12 +90,6 @@ ANALYSIS_LABELS: dict[str, str] = {
         "Daily estimated load and the next day's resting heart rate"
     ),
     "weekly_load_vs_weekly_fatigue": "Weekly estimated load and fatigue ratings in the same week",
-}
-STRENGTH_WORDS: dict[str, str] = {
-    "no_clear_pattern": "no clear pattern",
-    "weak": "a weak tendency",
-    "moderate": "a moderate tendency",
-    "clear": "a clear tendency",
 }
 
 

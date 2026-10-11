@@ -48,7 +48,7 @@ STRENGTH_WORDS: Mapping[Strength, str] = {
     "no_clear_pattern": "no clear pattern",
     "weak": "a weak tendency",
     "moderate": "a moderate tendency",
-    "clear": "a clear tendency",
+    "clear": "a stronger tendency",
 }
 
 CAVEAT = "This describes your past data only. It does not show that one causes the other."

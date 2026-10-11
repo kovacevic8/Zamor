@@ -11,9 +11,11 @@
   validated there (citations, number grounding, safety rules) with a fixed fallback; this
   service checks every returned paragraph with the shared safety checker once more and falls
   back on any finding. A provider error is `503 coach_qa_unavailable`.
-- Only a `coach_qa_audit` row is stored: status, redirect kind, prompt version, model, counts,
-  latency and attempts. Never the question, the answer, the facts or a model error; logs carry
-  ids, status and counts only.
+- Only a `coach_qa_audit` row is stored: status, redirect kind (health or injury prediction
+  only: crisis and wellbeing redirects are stored as `redirected` with no kind), prompt version,
+  model, counts, latency and attempts. If anything fails after the daily-limit reservation, the
+  reserved row is marked `unavailable` and the answer is `503 coach_qa_unavailable`. Never the
+  question, the answer, the facts or a model error; logs carry ids, status and counts only.
 """
 
 import datetime as dt
@@ -46,6 +48,15 @@ logger = logging.getLogger(__name__)
 STATUS_UNAVAILABLE = "unavailable"
 STATUS_PENDING = "pending"
 """A reserved question whose outcome is not written yet (counts toward the limit)."""
+AUDITED_REDIRECT_KINDS = frozenset({"health", "injury_prediction"})
+"""Redirect kinds the audit row may record. Any other kind (crisis, wellbeing, and any kind
+added later) is stored as NULL: the audit never records that an athlete triggered a crisis or
+wellbeing redirect (docs/DATA_MODEL.md "coach_qa_audit")."""
+
+
+def audited_redirect_kind(kind: str | None) -> str | None:
+    """The redirect kind as stored and logged: only health / injury prediction, else None."""
+    return kind if kind in AUDITED_REDIRECT_KINDS else None
 
 
 def _day_start(now: dt.datetime) -> dt.datetime:
@@ -180,6 +191,7 @@ def _audit(
     if row is None:
         row = CoachQAAudit(athlete_id=athlete.id, created_at=now)
         db.add(row)
+    redirect_kind = audited_redirect_kind(redirect_kind)
     row.status = status_value
     row.redirect_kind = redirect_kind
     row.prompt_version = COACH_QA_PROMPT_VERSION
@@ -219,10 +231,55 @@ def ask(
     reserved: CoachQAAudit | None = None
     if redirect is None:
         reserved = _reserve(db, athlete, now, daily_limit)
-        pack = coach_facts.build_pack(db, athlete, kb, now)
-    else:
-        pack = _empty_pack(athlete, kb, now)
+    try:
+        return _answer(db, athlete, question, client, kb, now, daily_limit, reserved)
+    except errors.ApiError:
+        raise
+    except Exception as exc:
+        # Anything failing after the reservation (building the fact pack, the safety check,
+        # writing the outcome) must not leave a `pending` row behind: mark it unavailable and
+        # answer 503 like a provider error. Only the exception type is logged (its message
+        # could carry data).
+        if reserved is None:
+            raise
+        _release_failed(db, reserved, now)
+        logger.error(
+            "coach qa failed after reservation audit_id=%s error=%s",
+            reserved.id,
+            type(exc).__name__,
+        )
+        raise errors.coach_qa_unavailable() from exc
 
+
+def _release_failed(db: Session, reserved: CoachQAAudit, now: dt.datetime) -> None:
+    """Mark a reserved row `unavailable` after an unexpected error (best effort). It keeps its
+    one attempt, so it counts toward the daily limit like a provider error."""
+    try:
+        db.rollback()
+        reserved.status = STATUS_UNAVAILABLE
+        reserved.redirect_kind = None
+        reserved.updated_at = now
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.error("coach qa could not mark the reserved audit row error=%s", type(exc).__name__)
+
+
+def _answer(
+    db: Session,
+    athlete: Athlete,
+    question: str,
+    client: LLMClient,
+    kb: KnowledgeBase,
+    now: dt.datetime,
+    daily_limit: int,
+    reserved: CoachQAAudit | None,
+) -> CoachAskResponse:
+    pack = (
+        coach_facts.build_pack(db, athlete, kb, now)
+        if reserved is not None
+        else _empty_pack(athlete, kb, now)
+    )
     started = time.perf_counter()
     try:
         outcome = run_coach_qa(question, pack, client)

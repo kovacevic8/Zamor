@@ -19,8 +19,9 @@ What is kept (everything else is ignored without being looked at further):
 
 - `<Workout>`: `workoutActivityType` (normalized by the engine; unknown types become `other`,
   so no free text is ever stored), `startDate`, `endDate`, `duration` (only in the content
-  hash), heart-rate average and maximum from `<WorkoutStatistics>`, total distance and energy
-  (attributes or statistics). `sourceName`, device and metadata are not read.
+  hash), heart-rate average and maximum from `<WorkoutStatistics>`, total distance (attribute or
+  statistics). Energy (calories) is never read (data minimisation); `sourceName`, device and
+  metadata are not read either.
 - `HKQuantityTypeIdentifierRestingHeartRate` (count/min) and
   `HKQuantityTypeIdentifierHeartRateVariabilitySDNN` (ms): one value per local date, the median
   of that day's records.
@@ -37,10 +38,12 @@ outside `[not_before, not_after]` are skipped and counted (data minimisation).
 
 import datetime as dt
 import hashlib
+import lzma
 import math
 import re
 import statistics
 import zipfile
+import zlib
 from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -95,7 +98,6 @@ RESTING_HR = "HKQuantityTypeIdentifierRestingHeartRate"
 HRV_SDNN = "HKQuantityTypeIdentifierHeartRateVariabilitySDNN"
 SLEEP = "HKCategoryTypeIdentifierSleepAnalysis"
 HEART_RATE = "HKQuantityTypeIdentifierHeartRate"
-ACTIVE_ENERGY = "HKQuantityTypeIdentifierActiveEnergyBurned"
 DISTANCE_PREFIX = "HKQuantityTypeIdentifierDistance"
 
 SLEEP_ASLEEP_VALUES = frozenset(
@@ -118,7 +120,6 @@ MAX_SLEEP_MIN = 24 * 60
 SLEEP_EPISODE_GAP = dt.timedelta(hours=2)
 """Sleep records further apart than this belong to different episodes (nights, naps)."""
 MAX_DISTANCE_M = 1_000_000.0
-MAX_ENERGY_KCAL = 50_000.0
 
 _UUID = re.compile(r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$")
 _READ_CHUNK = 64 * 1024
@@ -131,7 +132,6 @@ DISTANCE_TO_M: dict[str, float] = {
     "yd": 0.9144,
     "ft": 0.3048,
 }
-ENERGY_TO_KCAL: dict[str, float] = {"kcal": 1.0, "Cal": 1.0, "cal": 0.001, "kJ": 1 / 4.184}
 
 
 class InvalidExportError(Exception):
@@ -153,7 +153,6 @@ class ParsedWorkout:
     avg_hr: float | None = None
     max_hr: float | None = None
     distance_m: float | None = None
-    energy_kcal: float | None = None
 
 
 @dataclass(frozen=True)
@@ -246,7 +245,17 @@ def open_export(path: Path, kind: str, *, max_uncompressed: int, max_members: in
         try:
             with archive.open(info) as member:
                 yield _CappedReader(member, max_uncompressed)
-        except (zipfile.BadZipFile, EOFError, NotImplementedError, RuntimeError) as exc:
+        except (
+            zipfile.BadZipFile,
+            EOFError,
+            NotImplementedError,
+            RuntimeError,
+            zlib.error,
+            lzma.LZMAError,
+            OSError,
+        ) as exc:
+            # A corrupted member fails while it is being decompressed: zlib.error (deflate),
+            # LZMAError, OSError (bzip2, truncated data), BadZipFile (CRC mismatch).
             raise InvalidExportError("unreadable archive member") from exc
 
 
@@ -298,6 +307,13 @@ def content_key(workout_type: str, start: str, end: str, duration: str) -> str:
     return digest.hexdigest()
 
 
+def canonical_uuid_key(key: str) -> str:
+    """A UUID-shaped source key in lowercase (the file import stores UUIDs lowercased), so the
+    same workout sent by a companion app in uppercase dedupes with a file import; any other
+    key unchanged."""
+    return key.lower() if _UUID.match(key) else key
+
+
 def _workout_uuid(elem: Element) -> str | None:
     candidates = [elem.get("uuid"), elem.get("UUID")]
     for child in elem:
@@ -322,9 +338,6 @@ def _workout(elem: Element) -> ParsedWorkout | None:
     distance = _converted(
         _number(elem.get("totalDistance")), elem.get("totalDistanceUnit"), DISTANCE_TO_M
     )
-    energy = _converted(
-        _number(elem.get("totalEnergyBurned")), elem.get("totalEnergyBurnedUnit"), ENERGY_TO_KCAL
-    )
     for child in elem:
         if child.tag != "WorkoutStatistics":
             continue
@@ -333,14 +346,10 @@ def _workout(elem: Element) -> ParsedWorkout | None:
         if stat_type == HEART_RATE and unit == "count/min":
             avg_hr = _in_range(_number(child.get("average")), HR_RANGE)
             max_hr = _in_range(_number(child.get("maximum")), HR_RANGE)
-        elif stat_type == ACTIVE_ENERGY and energy is None:
-            energy = _converted(_number(child.get("sum")), unit, ENERGY_TO_KCAL)
         elif stat_type.startswith(DISTANCE_PREFIX) and distance is None:
             distance = _converted(_number(child.get("sum")), unit, DISTANCE_TO_M)
     if distance is not None and distance > MAX_DISTANCE_M:
         distance = None
-    if energy is not None and energy > MAX_ENERGY_KCAL:
-        energy = None
     key = _workout_uuid(elem) or content_key(
         workout_type,
         start.isoformat(),
@@ -355,7 +364,6 @@ def _workout(elem: Element) -> ParsedWorkout | None:
         avg_hr=avg_hr,
         max_hr=max_hr,
         distance_m=None if distance is None else round(distance, 1),
-        energy_kcal=None if energy is None else round(energy, 1),
     )
 
 

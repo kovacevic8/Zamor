@@ -29,7 +29,20 @@ app may query. Phase 6 therefore has two entry points into the same storage
    file under a size cap (`app/core/uploads.py`), the zip member is streamed (never extracted),
    the XML is parsed streaming with defusedxml (`app/services/apple_health.py`), only workouts,
    resting HR, HRV (SDNN) and sleep from the last 180 days are kept, and the file is deleted in
-   `finally`. One transaction per import; re-imports are idempotent.
+   `finally`. One transaction per import; re-imports are idempotent. The request's database
+   transaction is committed before the body is streamed, so a slow upload does not hold a
+   pooled connection.
+
+   **Upload path and proxies.** The backend enforces its own cap on every upload
+   (`IMPORT_MAX_UPLOAD_BYTES`, checked against a declared `Content-Length` and against the
+   bytes actually streamed; `413 import_too_large`), so it never relies on a proxy for that.
+   The Next.js app keeps its default (small) body limit for every route; a dedicated streaming
+   route handler for `POST /api/v1/imports/apple-health` forwards the body unbuffered. That
+   handler exists for development and single-host deployments only. **Production
+   requirement:** a reverse proxy routes `/api/*` straight to the backend (bypassing Next.js)
+   and raises the request body limit (to `IMPORT_MAX_UPLOAD_BYTES` plus multipart overhead)
+   **only** on `/api/v1/imports/apple-health`, keeping a small limit everywhere else, with
+   request buffering off on that path so the body streams to the backend.
 2. **Batch endpoint** (`POST /imports/batch`): the normalized contract (`ImportBatchIn`) for a
    future native companion app (for example a Capacitor shell) that reads HealthKit / Health
    Connect on the phone and posts what it read. Health Connect has no usable file export, so its

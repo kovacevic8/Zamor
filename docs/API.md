@@ -2207,7 +2207,10 @@ and must match its `.zip` / `.xml` extension.
 
 - Streaming and size: the body is streamed to a temporary file (deleted in `finally`, whatever
   happens; never kept, never logged). Above `IMPORT_MAX_UPLOAD_BYTES` (default 512 MB; also
-  checked against a declared `Content-Length`) -> `413 import_too_large`.
+  checked against a declared `Content-Length`) -> `413 import_too_large`. The backend enforces
+  this itself (declared length and streamed bytes), whatever proxy sits in front. The request's
+  database transaction is committed before the body is streamed, so a slow upload holds no
+  pooled connection.
 - Zip: exactly one member is read, streamed from the archive (nothing is extracted, so
   traversal names are never opened). Localised exports name the file and folder differently,
   so the member is the single `.xml` file at the archive root or directly inside one top
@@ -2221,9 +2224,12 @@ and must match its `.zip` / `.xml` extension.
   a DOCTYPE with a SYSTEM or PUBLIC id refused; Apple's internal DTD of ELEMENT / ATTLIST
   declarations is accepted), each top-level element dropped after it is read. Malformed or
   hostile XML, a root other than `<HealthData>` or no single export member in the zip ->
-  `422 invalid_import` and **nothing is stored** (one transaction).
+  `422 invalid_import` and **nothing is stored** (one transaction). So does a corrupted or
+  truncated zip (a member that fails to decompress: deflate, LZMA or bzip2 errors, CRC
+  mismatch).
 - Kept: `<Workout>` (type, start, end, heart-rate average and maximum from
-  `<WorkoutStatistics>`, total distance and energy); `HKQuantityTypeIdentifierRestingHeartRate`
+  `<WorkoutStatistics>`, total distance; energy / calories are never read: data minimisation);
+  `HKQuantityTypeIdentifierRestingHeartRate`
   and `HKQuantityTypeIdentifierHeartRateVariabilitySDNN` (median of the day's records, by the
   local date of the record start); `HKCategoryTypeIdentifierSleepAnalysis` (asleep stages merged
   across devices, grouped into episodes, summed per wake-up date; `InBed` only for a night
@@ -2253,8 +2259,7 @@ The contract for a native companion app. Body `ImportBatchIn` (`backend/app/sche
       "end_at": "2026-10-06T17:15:00+00:00",
       "avg_hr": 140,
       "max_hr": 181,
-      "distance_m": null,
-      "energy_kcal": 610
+      "distance_m": null
     }
   ],
   "recovery": [
@@ -2266,11 +2271,15 @@ The contract for a native companion app. Body `ImportBatchIn` (`backend/app/sche
 ```
 
 - `source_app`: `apple_health` | `health_connect`. `source_key`: the source's record id,
-  `[A-Za-z0-9._:-]{1,64}`; unique per athlete and source app (a re-post adds nothing).
+  `[A-Za-z0-9._:-]{1,64}`; unique per athlete and source app (a re-post adds nothing). For
+  `apple_health`, a UUID-shaped key is stored lowercase, as the file import stores it, so the
+  same workout from a companion app and from a file export is one workout (other keys keep
+  their case).
   `workout_type`: a HealthKit (`HKWorkoutActivityType...`) or Health Connect
   (`EXERCISE_TYPE_...`) name, `[A-Za-z0-9_ ]{1,64}`, stored engine-normalized or `other`.
   `start_at` / `end_at`: timezone-aware, `end_at > start_at`, at most 24 h apart. `avg_hr` /
-  `max_hr` 20-250, `distance_m` 0-1 000 000, `energy_kcal` 0-50 000, all optional.
+  `max_hr` 20-250, `distance_m` 0-1 000 000, all optional. There is no energy / calorie field
+  (data minimisation): sending `energy_kcal` is an unknown field -> `422`.
 - `recovery`: one value per metric and date (sleep dated by the wake-up date, minutes asleep);
   `resting_hr` 20-200 bpm, `hrv_sdnn` 1-500 ms, `sleep_min` 1-1440. A date already stored for
   that source app is unchanged.
@@ -2294,7 +2303,6 @@ The contract for a native companion app. Body `ImportBatchIn` (`backend/app/sche
   "avg_hr": 142.0,
   "max_hr": 178.0,
   "distance_m": null,
-  "energy_kcal": 612.4,
   "source": "wearable",
   "confidence": 0.9,
   "status": "unreviewed",
@@ -2479,8 +2487,9 @@ question is never echoed).
 
 - `409 coach_qa_not_enabled` when Ask Zamor is off.
 - Questions about pain, injury, illness, medication, risk or forecasts, and distress signals get
-  `status: redirected` with the fixed text and `redirect_kind` (`crisis` | `health` |
-  `injury_prediction`) without a model call and without building the fact pack; they are
+  `status: redirected` with the fixed text and `redirect_kind` (see `RedirectKind` in
+  `backend/app/schemas/coach_qa.py`: `crisis` | `wellbeing` | `health` | `injury_prediction`, plus any kind
+  the classifier adds) without a model call and without building the fact pack; they are
   answered even past the daily limit and never counted.
 - Otherwise `429 coach_qa_limit` (with `Retry-After` to the next UTC day) after
   `COACH_QA_DAILY_LIMIT` (20) questions that reached the model today; then the fact pack is
@@ -2494,10 +2503,14 @@ question is never echoed).
 - `citations` resolves every cited fact id for the UI chips; `ref` is a session id for session
   and match facts and the week start for week facts (link targets), null otherwise.
 - `503 coach_qa_unavailable` ("Ask Zamor is temporarily unavailable. Please try again
-  shortly.") on a provider error or without a configured provider key (redirects still work).
+  shortly.") on a provider error, without a configured provider key (redirects still work), or
+  on any other failure after the daily-limit reservation (building the fact pack, writing the
+  outcome): the reserved row is then marked `unavailable` and counts like a provider error.
   `LLM_PROVIDER=stub` answers deterministically in dev and e2e.
 - Stored: one `coach_qa_audit` row per question (status, redirect kind, prompt version, model,
-  counts, latency, attempts). For a question that may reach the model, the daily count and a
+  counts, latency, attempts). The redirect kind is stored only for `health` and
+  `injury_prediction`; a `crisis` or `wellbeing` redirect (and any other kind) is stored as
+  `redirected` with no kind, so the audit never records that an athlete triggered one. For a question that may reach the model, the daily count and a
   `pending` reservation row are written first under a lock on the athlete row (so concurrent
   asks cannot pass the limit); the outcome then fills in that row. Never the question, the answer, the facts or a model error;
   logs carry ids, status and counts only.

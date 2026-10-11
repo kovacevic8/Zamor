@@ -161,6 +161,28 @@ def test_answer_shape_rules() -> None:
         )
 
 
+@pytest.mark.parametrize("kind", ["crisis", "wellbeing", "health", "injury_prediction"])
+def test_every_redirect_kind_validates(kind: str) -> None:
+    answer = CoachAnswer.model_validate(
+        {
+            "status": "redirected",
+            "redirect_kind": kind,
+            "paragraphs": [{"text": "fixed"}],
+            "prompt_version": "1.1.0",
+        }
+    )
+    assert answer.redirect_kind == kind
+    with pytest.raises(ValidationError):
+        CoachAnswer.model_validate(
+            {
+                "status": "redirected",
+                "redirect_kind": "mood",
+                "paragraphs": [{"text": "fixed"}],
+                "prompt_version": "1.1.0",
+            }
+        )
+
+
 def test_normalize_question_strips_control_and_collapses_space() -> None:
     assert normalize_question("  How\x00 was\u200b my\tweek?\n ") == "How was my week?"
     assert normalize_question("\uff48\uff4f\uff57") == "how"  # NFKC

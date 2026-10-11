@@ -34,6 +34,8 @@ def _values(text: str) -> list[float | str | None]:
         ("zero", [0.0]),
         ("twice", [2.0]),
         ("it doubled", [2.0]),
+        ("it tripled, then halved: a quarter, thrice", [None, None, None, None]),
+        ("a quarter final and a quarter-final", []),
         ("7.5 and .5", [7.5, 0.5]),
         ("90min, 4x5", [90.0, 4.0, 5.0]),
         ("the 3rd", [3.0]),
@@ -147,3 +149,89 @@ def test_grounding_only_uses_cited_facts() -> None:
     assert [t.text for t in ungrounded_numbers("1,200 AU", [_fact()])] == ["1,200"]
     assert ungrounded_numbers("1,200 AU", [_fact(), WEEK]) == []
     assert [t.text for t in ungrounded_numbers("1,200 AU", [])] == ["1,200"]
+
+
+# --- typed date grounding (Phase 6 review) -------------------------------------------------
+
+SEPT = _fact(id="s2", date=dt.date(2026, 9, 20), values={"session_rpe": 7, "load_au": 630})
+WEEK_COUNT = _fact(
+    id="w2026-41.load",
+    kind="week_summary",
+    date=None,
+    week_start=dt.date(2026, 10, 5),
+    label="Weekly estimated load",
+    values={"total_load_au": 1860, "sessions": 4, "change_vs_previous_week_pct": 20.0},
+)
+
+
+def test_date_roles_are_typed() -> None:
+    by_text = {t.text: t for t in extract_numbers("On 2026-10-06, week 41, 5 October 2026")}
+    assert by_text["10"].date_roles == {"month"}
+    assert by_text["06"].date_roles == {"day"}
+    assert by_text["41"].date_roles == {"week"}
+    assert by_text["5"].date_roles == {"day"}
+    assert by_text["2026"].date_roles == {"year"}
+
+
+@pytest.mark.parametrize(
+    ("text", "facts", "bad"),
+    [
+        # After "week" only the ISO week number: 11 is week_end's day, not week 41.
+        ("That week 11 sessions were logged.", [WEEK_COUNT], ["11"]),
+        ("In week 41 you logged 4 sessions.", [WEEK_COUNT], []),
+        # "may" as a verb is not a month: 9 is the fact's month, not a day next to a month.
+        ("An RPE of 9 may be what you logged.", [SEPT], ["9"]),
+        ("On 20 September 2026 your RPE was 7.", [SEPT], []),
+        ("On 9 September.", [SEPT], ["9"]),  # 9 is the month, not a day
+        ("In May you logged 7.", [SEPT], []),
+        # A year followed by a unit is not a year.
+        ("Your load was 2026 AU.", [WEEK_COUNT], ["2026"]),
+        ("2026 minutes on court", [WEEK_COUNT], ["2026"]),
+        ("In 2026 you logged 4 sessions.", [WEEK_COUNT], []),
+        ("The week of 5 October through 11 October.", [WEEK_COUNT], []),
+        ("On 2026-10-11.", [WEEK_COUNT], []),
+        ("On 2026-11-10.", [WEEK_COUNT], ["11", "10"]),  # month and day swapped
+    ],
+)
+def test_typed_date_grounding(text: str, facts: list[Fact], bad: list[str]) -> None:
+    assert [t.text for t in ungrounded_numbers(text, facts)] == bad
+
+
+# --- sign-aware percents --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "bad"),
+    [
+        ("Your load rose 20%.", []),
+        ("Your load was 20% higher than the previous week.", []),
+        ("An increase of 20 percent.", []),
+        ("Up 20% on the previous week.", []),
+        ("Your load dropped 20%.", ["20"]),
+        ("Your load was 20% lower.", ["20"]),
+        ("A decrease of 20%.", ["20"]),
+        ("A change of 20%.", []),  # no direction word: absolute value
+    ],
+)
+def test_percent_direction_must_match_sign(text: str, bad: list[str]) -> None:
+    assert [t.text for t in ungrounded_numbers(text, [WEEK_COUNT])] == bad
+
+
+def test_negative_percent_needs_a_drop_word() -> None:
+    assert ungrounded_numbers("15% below the previous week", [WEEK]) == []
+    assert ungrounded_numbers("down 15%", [WEEK]) == []
+    assert [t.text for t in ungrounded_numbers("15% more than before", [WEEK])] == ["15"]
+    assert [t.text for t in ungrounded_numbers("it went up 15%", [WEEK])] == ["15"]
+    assert ungrounded_numbers("a 15% change", [WEEK]) == []
+
+
+def test_percent_written_in_a_string_matches_either_direction() -> None:
+    fact = _fact(values={"note": "within 10% of your usual"})
+    assert ungrounded_numbers("10% higher", [fact]) == []
+    assert ungrounded_numbers("10% lower", [fact]) == []
+
+
+@pytest.mark.parametrize("word", ["halved", "quarter", "thrice", "triple", "tripled"])
+def test_ratio_words_always_fail(word: str) -> None:
+    fact = _fact(values={"a": 2, "b": 3, "c": 0.5, "d": 0.25})
+    assert [t.text for t in ungrounded_numbers(f"Your load {word}.", [fact])] == [word]

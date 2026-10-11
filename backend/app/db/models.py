@@ -780,7 +780,6 @@ class WearableWorkout(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     avg_hr: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_hr: Mapped[float | None] = mapped_column(Float, nullable=True)
     distance_m: Mapped[float | None] = mapped_column(Float, nullable=True)
-    energy_kcal: Mapped[float | None] = mapped_column(Float, nullable=True)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     """Always `wearable`."""
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
@@ -837,7 +836,9 @@ class CoachQAAudit(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """One Ask Zamor question (docs/COACH_QA.md "Privacy"). Metadata only: never the question,
     the answer, the facts or a model error. `status` is the `CoachAnswer` status or
     `unavailable` (provider error); the daily limit counts this athlete's rows of the UTC day
-    that were not redirected. Owner-only."""
+    that were not redirected. `redirect_kind` is only `health` or `injury_prediction`: crisis
+    and wellbeing redirects are stored without a kind (`coach_qa.audited_redirect_kind`).
+    Owner-only."""
 
     __tablename__ = "coach_qa_audit"
     __table_args__ = (Index("ix_coach_qa_audit_athlete_id_created_at", "athlete_id", "created_at"),)
