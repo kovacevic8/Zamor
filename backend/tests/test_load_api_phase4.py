@@ -165,7 +165,7 @@ def test_explain_carries_side_split(auth_client: TestClient) -> None:
     assert split["elbow"]["dominant_pct"] == pytest.approx(90.0)
     assert split["forearm_wrist"]["confidence"] == pytest.approx(0.6)
     assert body["estimate"]["regional"]["serve_count"] == 100
-    assert body["engine_version"] == "0.3.0"
+    assert body["engine_version"] == "0.3.1"
     assert "surface_multiplier" in body["formula"]
 
 

@@ -60,7 +60,7 @@ engine never touches a database or a clock. All outputs are relative descriptors
 produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.3.0"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.3.1"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
 formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
@@ -89,6 +89,12 @@ exposure values (section 7.2). Sessions without a surface, with surface `hard`, 
 `other`, and non-tennis activities recompute to the same exposure numbers (only the new fields
 appear). Session-RPE load (section 1) never changes. The KB 0.2.0 release (curator review and
 `dominant_side_share` values) makes rows stale through `kb_version` as well.
+
+**Engine 0.3.1 (Phase 4 review fixes).** An output-shape change only: `RegionSummary.surface_adjusted`
+and `WeeklySummary.surface_adjusted` (sections 6.9 and 7.4) and the pure `window_load` helper of
+section 6.13 (new function, no stored field). No formula, factor or aggregation rule changed, and
+the per-session rows never hold the new fields, so a stale 0.3.0 row recomputes to identical
+numbers.
 
 ### 6.2 Per-activity factors
 `RegionalLoadResult.activity_factors` records, for every mapped activity (in activity order), the
@@ -185,10 +191,21 @@ For every region with a positive exposure in the week, summed from the sessions'
     gives a region baseline even though the week-level `previous` is 0 (null delta).
   Like the week-level descriptors these are "vs your 4-week average" comparisons, never a
   ratio labelled as risk.
+- `surface_adjusted` (engine 0.3.1) = true when at least one of the week's contributions to the
+  region came from an activity whose stored surface multiplier (section 7.4,
+  `ActivityFactors.surface_multipliers`, matched to the contribution by `activity_index`) **for
+  that exposure's load type** is not 1.0. Per load type, not "any multiplier of the activity":
+  footwork on clay adjusts the quadriceps (deceleration) and ankle_foot (impact) but not the
+  calves (muscular, tendon), whose numbers are the same as on a hard court. False when the
+  modifier did not apply (no surface, non-tennis entry, a row without factors), on `hard`,
+  `indoor_hard` and `other` (every multiplier 1.0), and for a zero-total region. History never
+  sets it. `WeeklySummary.surface_adjusted` = any region's `surface_adjusted`. It lets the week
+  views show "includes a surface adjustment (expert estimate, not yet reviewed)" next to a region,
+  not only in the explain sheet; it is a disclosure flag, never a risk signal.
 - **Regions that dropped to zero (engine 0.3.0).** A region with a positive total over the
   previous week (`start-7 .. start-1`) and no exposure in the current week is listed too, with
   `total = 0.0`, `by_load_type = {}`, `top_contributors = []`, `sessions = 0`, `by_day` = seven
-  entries of `0.0`, `confidence = null` and `side_split = null` (section 8). Its deltas follow
+  entries of `0.0`, `confidence = null`, `side_split = null` (section 8) and `surface_adjusted = false`. Its deltas follow
   the rules above unchanged: `change_vs_previous_week_pct = -100.0` (the previous week is logged
   and its region total is positive by construction), and `change_vs_4_week_average_pct = -100.0`
   as well (the previous week is one of the logged baseline weeks, so the mean is positive). Only
@@ -240,6 +257,24 @@ load still contributes its exposure. The series is summed from the same exposure
 are in `total`. The UI builds the week heatmap from one summary and the 28-day region chart from
 four consecutive weekly summaries. Like every other output it is a relative descriptor of
 exposure in AU, not a risk indicator.
+
+### 6.13 Window load (engine 0.3.1)
+`window_load(inputs, first, last) -> WindowLoad` (`load_engine/aggregate.py`, schema in
+`schemas/load.py`) sums session-RPE load over any inclusive date window `first .. last`, for
+callers such as the pre-tournament brief's 7- and 28-day windows that are not calendar weeks:
+- the sessions dated in the window are selected; sessions outside it are **filtered**, not
+  rejected (unlike `weekly_summary`, section 6.10), because the caller passes everything it
+  loaded and the window selects;
+- `total_session_rpe_load` = `sum(daily_series(window sessions, first, last))` (section 6.4
+  rules: a missing load counts 0 AU);
+- `sessions` = sessions in the window; `sessions_with_load` = those with a session-RPE load;
+- `confidence` = section 6.3's value-weighted mean over **all** the window's exposures
+  (`sum(value x confidence) / sum(value)`), null when nothing in the window was mapped;
+- `source` = the least certain session source (section 6.3 order), null for an empty window;
+- `start`, `end`, `unit: "AU"`, `label: "Estimated"`.
+`ValueError` when `last < first` or a session id appears twice. Inputs are sorted by
+`(session_date, session_id)`, so the result does not depend on input order. A relative descriptor,
+never a risk indicator; it adds no new formula (sections 1, 6.3 and 6.4 applied to a window).
 
 ## 7. Surface modifier (Phase 4, engine 0.3.0)
 
@@ -320,6 +355,10 @@ Rationale per value:
   session load = duration_min x session_rpe`.
 - Contributions carry the surface-adjusted values, so every section 6.9 / 6.12 identity
   (`sum(by_load_type) = sum(contributors) = sum(by_day) = total`) still holds.
+- Weekly visibility (engine 0.3.1): `RegionSummary.surface_adjusted` and
+  `WeeklySummary.surface_adjusted` (section 6.9) mark the regions, and the week, whose estimated
+  exposure includes a multiplier other than 1.0, so the week and region views can disclose the
+  adjustment and its "expert estimate, not yet reviewed" status outside the explain sheet.
 
 ### 7.5 Edge cases (tests in 0.3.0)
 No surface; surface on a non-tennis entry; tennis entry with no impact or deceleration weights
@@ -336,7 +375,9 @@ estimated exposure falls; it is **never** labelled as risk, imbalance or a probl
 ### 8.1 Inputs
 - `ActivityDefinition.dominant_side_share` `s` in [0.5, 1.0] (0.5 = symmetric, 1.0 = dominant side
   only), optional. The loader only allows it on entries whose `regions` contain at least one of
-  `UPPER_LIMB_REGIONS = {shoulder, elbow, forearm_wrist}` (`app/knowledge/models.py`).
+  `UPPER_LIMB_REGIONS = {shoulder, elbow, forearm_wrist}` (`app/knowledge/models.py`) and,
+  from engine 0.3.1, only on entries with `sport: tennis` (section 8.2 ignores it elsewhere, so a
+  share on another entry would be silently unused; `app/knowledge/loader.py` rejects it).
 - `athletes.handedness` (`left` | `right` | null), passed to the aggregation as an input
   argument. It is **not** stored in the per-session estimate: the split numbers do not depend on
   it (it only names the dominant side and switches the split on), so changing handedness never

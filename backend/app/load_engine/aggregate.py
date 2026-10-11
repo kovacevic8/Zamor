@@ -31,6 +31,7 @@ from app.schemas.load import (
     WeeklyServes,
     WeeklySessionRef,
     WeeklySummary,
+    WindowLoad,
 )
 
 WEEK_DAYS = 7
@@ -132,6 +133,44 @@ def daily_series(
         if first <= session.session_date <= last:
             load[session.session_date] += _load_of(session)
     return [load[day] for day in _days(first, last)]
+
+
+def window_load(inputs: Sequence[SessionLoadInput], first: dt.date, last: dt.date) -> WindowLoad:
+    """Session-RPE load and its confidence and source over first..last inclusive
+    (docs/LOAD_MODEL.md section 6.13).
+
+    Unlike `weekly_summary`, sessions outside the window are **filtered**, not rejected: the
+    caller passes everything it loaded and the window selects. `total_session_rpe_load` is the
+    sum of `daily_series` over the window (a missing load counts 0 AU); `confidence` is the
+    value-weighted mean of the window's exposure confidences (section 6.3 over the window's
+    exposures, null when nothing was mapped); `source` is the least certain session source, null
+    for an empty window. Raises ValueError when `last < first` or a session id repeats.
+    """
+    if last < first:
+        raise ValueError("window_load needs first <= last")
+    ids = [session.session_id for session in inputs]
+    if len(set(ids)) != len(ids):
+        raise ValueError("the same session_id appears more than once in the inputs")
+    inside = sorted(
+        (session for session in inputs if first <= session.session_date <= last),
+        key=_session_key,
+    )
+    exposures = [exposure for session in inside for exposure in session.regional.exposures]
+    mass = sum(exposure.value for exposure in exposures)
+    confidence = (
+        sum(exposure.value * exposure.confidence for exposure in exposures) / mass
+        if mass > 0
+        else None
+    )
+    return WindowLoad(
+        start=first,
+        end=last,
+        total_session_rpe_load=float(sum(daily_series(inside, first, last))),
+        sessions=len(inside),
+        sessions_with_load=sum(1 for session in inside if session.session_rpe_load is not None),
+        confidence=None if confidence is None else min(confidence, 1.0),
+        source=_weekly_source(inside),
+    )
 
 
 def _week_total_if_logged(
@@ -289,7 +328,9 @@ def _regions(
     are -100 % (section 6.9, "Regions that dropped to zero"); zero-total entries sort last.
 
     `side_split` (engine 0.3.0, section 8) is filled for the upper-limb regions when
-    `handedness` is given, from the week's contributions only.
+    `handedness` is given, from the week's contributions only. `surface_adjusted` (engine
+    0.3.1, section 6.9) is true when a contribution's activity has a stored surface multiplier
+    other than 1.0 for that exposure's load type.
     """
     end = start + dt.timedelta(days=WEEK_DAYS - 1)
     value: dict[str, float] = defaultdict(float)
@@ -300,12 +341,19 @@ def _regions(
     contrib_value: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     contrib_sessions: dict[str, dict[str, set[UUID]]] = defaultdict(lambda: defaultdict(set))
     side_parts: dict[str, list[SidePart]] = defaultdict(list)
+    surface_adjusted: set[str] = set()
 
     for session in week:
         for region, parts in session_side_parts(session.regional).items():
             side_parts[region].extend(parts)
+        multipliers = _surface_multipliers(session.regional)
         for exposure in session.regional.exposures:
             region = exposure.region_id
+            if any(
+                multipliers.get(c.activity_index, {}).get(exposure.load_type, 1.0) != 1.0
+                for c in exposure.contributions
+            ):
+                surface_adjusted.add(region)
             value[region] += exposure.value
             weighted_conf[region] += exposure.value * exposure.confidence
             by_type[region][exposure.load_type] += exposure.value
@@ -357,6 +405,7 @@ def _regions(
                     if region in UPPER_LIMB_REGIONS
                     else None
                 ),
+                surface_adjusted=region in surface_adjusted,
             )
         )
     listed = {summary.region_id for summary in summaries}
@@ -377,10 +426,21 @@ def _regions(
                 sessions=0,
                 by_day=[RegionDay(date=day, total=0.0) for day in _days(start, end)],
                 side_split=None,
+                surface_adjusted=False,
             )
         )
     summaries.sort(key=lambda summary: (-summary.total, summary.region_id))
     return summaries
+
+
+def _surface_multipliers(regional: RegionalLoadResult) -> dict[int, dict[str, float]]:
+    """activity_index -> the stored surface multipliers (section 7.4) of the activities the
+    modifier applied to; activities without factors or without multipliers are absent."""
+    return {
+        factor.activity_index: factor.surface_multipliers
+        for factor in regional.activity_factors
+        if factor.surface_multipliers is not None
+    }
 
 
 def _activity_name(kb: KnowledgeBase, canonical_id: str) -> str:
@@ -534,4 +594,5 @@ def weekly_summary(
         confidence=_weekly_confidence(regions),
         source=_weekly_source(week),
         serves=_serves(week, past, start),
+        surface_adjusted=any(region.surface_adjusted for region in regions),
     )

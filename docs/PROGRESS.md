@@ -107,6 +107,11 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 4 review round 1, orchestrator, easy to reverse): engine 0.3.1 adds
+  `surface_adjusted` on regions and the week; a region is flagged only when a contribution's
+  multiplier for its own load type differs from 1.0 (so clay flags lower-limb impact/deceleration
+  regions, not the shoulder). `window_load` moves the tournament-window sum into the engine.
+  `dominant_side_share` is allowed on tennis entries only.
 - 2026-10-10 (Phase 4 T5a, orchestrator, easy to reverse): brief line "Last 28 days on clay: 180
   min"; Conditions folded away on Decode unless the parser heard weather; History gets Sessions /
   Tournaments tabs; no tournament picker on matches (the tournament screen groups by date);

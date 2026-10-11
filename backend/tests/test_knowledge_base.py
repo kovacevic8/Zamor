@@ -151,3 +151,36 @@ def test_dominant_side_share_accepts_any_single_upper_limb_region(
 def test_upper_limb_regions_exist_in_kb(kb: KnowledgeBase) -> None:
     assert {"shoulder", "elbow", "forearm_wrist"} == UPPER_LIMB_REGIONS
     assert kb.body_regions.keys() >= UPPER_LIMB_REGIONS
+
+
+@pytest.mark.parametrize(
+    ("file", "activity_id", "sport"),
+    [("strength.yaml", "overhead_press", "strength"), ("mobility.yaml", None, None)],
+)
+def test_dominant_side_share_on_a_non_tennis_entry_is_rejected(
+    tmp_path: Path, file: str, activity_id: str | None, sport: str | None
+) -> None:
+    # docs/LOAD_MODEL.md 8.2: the engine only reads shares on tennis entries, so a share on any
+    # other entry would be silently ignored. overhead_press loads the shoulder and elbow, so
+    # only the sport rule fires; for mobility, pick the first entry with an upper-limb region.
+    kb_dir = _copy_kb(tmp_path)
+    path = kb_dir / "activities" / file
+    data = yaml.safe_load(path.read_text())
+    if activity_id is None:
+        entry = next(a for a in data["activities"] if UPPER_LIMB_REGIONS & a["regions"].keys())
+    else:
+        entry = next(a for a in data["activities"] if a["id"] == activity_id)
+    entry["dominant_side_share"] = 0.7
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(
+        KnowledgeBaseError,
+        match=f"{entry['id']}: dominant_side_share is set on a '{sport or entry['sport']}' entry; "
+        "only tennis entries may carry it",
+    ):
+        load_knowledge_base(kb_dir)
+
+
+def test_shipped_dominant_side_shares_are_only_on_tennis_entries(kb: KnowledgeBase) -> None:
+    for activity in kb.activities.values():
+        if activity.dominant_side_share is not None:
+            assert activity.sport == "tennis", activity.id

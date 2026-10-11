@@ -14,6 +14,7 @@ from app.knowledge.models import (
     NamedEntry,
     normalize_alias,
 )
+from app.schemas.common import Sport
 
 DEFAULT_KB_DIR = Path(__file__).resolve().parents[2] / "knowledge_base"
 
@@ -71,6 +72,12 @@ def load_knowledge_base(kb_dir: Path = DEFAULT_KB_DIR) -> KnowledgeBase:
                 errors.append(
                     f"{where}: dominant_side_share is set but the entry loads none of "
                     f"{', '.join(sorted(UPPER_LIMB_REGIONS))}"
+                )
+            if act.dominant_side_share is not None and act.sport is not Sport.TENNIS:
+                # docs/LOAD_MODEL.md section 8.2: the engine ignores shares on non-tennis entries
+                errors.append(
+                    f"{where}: dominant_side_share is set on a '{act.sport.value}' entry; "
+                    "only tennis entries may carry it"
                 )
             for alias in [act.id.replace("_", " "), act.name, *act.aliases]:
                 key = normalize_alias(alias)

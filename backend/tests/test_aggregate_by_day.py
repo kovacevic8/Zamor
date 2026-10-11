@@ -35,11 +35,12 @@ WEEK_DATES = [MONDAY + D(days=i) for i in range(7)]
 FOOTWORK = make_activity(name_raw="footwork", canonical_id="tennis_footwork_drill")
 
 
-def test_engine_version_is_0_3_0_and_older_rows_are_stale() -> None:
+def test_engine_version_is_0_3_1_and_older_rows_are_stale() -> None:
     """Each output-shape or formula change bumps the engine (by_day in 0.2.3, the per-region
-    deltas in 0.2.4, surface/side split/serves in 0.3.0); rows stored by any earlier engine are
-    stale."""
-    assert ENGINE_VERSION == "0.3.0"
+    deltas in 0.2.4, surface/side split/serves in 0.3.0, surface_adjusted in 0.3.1); rows stored
+    by any earlier engine are stale."""
+    assert ENGINE_VERSION == "0.3.1"
+    assert is_stale("0.1.0", "0.3.0", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.2.4", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.2.2", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.2.3", "0.1.0", ENGINE_VERSION) is True
@@ -53,7 +54,7 @@ def test_by_day_is_aligned_with_days_and_sums_to_the_region_total(kb: KnowledgeB
     ]
     s = _summary(kb, week)
     _assert_invariants(s)
-    assert s.engine_version == "0.3.0"
+    assert s.engine_version == "0.3.1"
 
     quad = _region(s, "quadriceps")
     assert [d.date for d in quad.by_day] == WEEK_DATES == [d.date for d in s.days]

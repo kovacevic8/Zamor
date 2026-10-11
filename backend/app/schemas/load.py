@@ -317,6 +317,15 @@ class RegionSummary(BaseModel):
             "contribution has a dominant_side_share."
         ),
     )
+    surface_adjusted: bool = Field(
+        default=False,
+        description=(
+            "True when at least one of this week's contributions to the region came from an "
+            "activity whose surface multiplier for that contribution's load type is not 1.0 "
+            "(engine 0.3.1, LOAD_MODEL.md sections 6.9 and 7.4); false for a region that "
+            "dropped to zero. The multipliers are expert estimates, not yet reviewed."
+        ),
+    )
 
     @model_validator(mode="after")
     def _by_day_covers_the_week(self) -> "RegionSummary":
@@ -429,6 +438,46 @@ class WeeklySummary(BaseModel):
     serves: WeeklyServes = Field(
         description="Reported serve totals (engine 0.3.0); a count, not AU, never risk."
     )
+    surface_adjusted: bool = Field(
+        default=False,
+        description=(
+            "True when any region's `surface_adjusted` is true (engine 0.3.1, LOAD_MODEL.md "
+            "section 7.4): some estimated exposure this week includes a surface multiplier."
+        ),
+    )
+
+
+class WindowLoad(BaseModel):
+    """Session-RPE load summed over an arbitrary date window (engine 0.3.1, docs/LOAD_MODEL.md
+    section 6.13). A relative descriptor in AU, never a risk indicator."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: dt.date
+    end: dt.date
+    total_session_rpe_load: float = Field(
+        ge=0.0, description="Sum of the window's session-RPE loads; a missing load counts 0 AU."
+    )
+    sessions: int = Field(ge=0, description="Sessions dated in start..end.")
+    sessions_with_load: int = Field(
+        ge=0, description="Sessions in the window with a session-RPE load (duration and RPE)."
+    )
+    confidence: float | None = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Value-weighted mean of the window's exposure confidences; null when nothing in the "
+            "window was mapped."
+        ),
+    )
+    source: Source | None = Field(
+        description=(
+            "The least certain source among the window's sessions, ordered "
+            "reported < wearable < video < ai_estimated; null for an empty window."
+        )
+    )
+    unit: str = "AU"
+    label: str = "Estimated"
 
 
 class LoadEstimate(BaseModel):

@@ -959,7 +959,7 @@ def test_weekly_regions_carry_by_day_aligned_with_days(
     auth_client: TestClient, two_session_week: list[dict[str, Any]]
 ) -> None:
     body = weekly(auth_client, MONDAY).json()
-    assert body["engine_version"] == ENGINE_VERSION == "0.3.0"
+    assert body["engine_version"] == ENGINE_VERSION == "0.3.1"
     quad = next(r for r in body["regions"] if r["region_id"] == "quadriceps")
     assert [d["date"] for d in quad["by_day"]] == [d["date"] for d in body["days"]]
     assert all(set(d) == {"date", "total"} for d in quad["by_day"])
@@ -988,7 +988,7 @@ def test_row_stored_by_engine_0_2_2_is_stale_and_recomputes_to_the_same_numbers(
     db_session.commit()
 
     body = weekly(auth_client, MONDAY).json()
-    assert body["stale_estimates"] == 1 and body["engine_version"] == "0.3.0"
+    assert body["stale_estimates"] == 1 and body["engine_version"] == "0.3.1"
     quad = next(r for r in body["regions"] if r["region_id"] == "quadriceps")
     assert quad["by_day"][0]["total"] == pytest.approx(15.21)
     assert explain(auth_client, monday_id).json()["estimate"]["stale"] is True
@@ -997,10 +997,10 @@ def test_row_stored_by_engine_0_2_2_is_stale_and_recomputes_to_the_same_numbers(
         "recomputed": 1,
         "skipped": 1,
         "kb_version": kb.version,
-        "engine_version": "0.3.0",
+        "engine_version": "0.3.1",
     }
     row = row_for(db_session, monday_id)
-    assert row.engine_version == "0.3.0"
+    assert row.engine_version == "0.3.1"
     assert (row.session_rpe_load, row.regional, row.confidence, row.source) == before
     after = weekly(auth_client, MONDAY).json()
     assert after["stale_estimates"] == 0

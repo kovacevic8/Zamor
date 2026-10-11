@@ -760,4 +760,93 @@ def test_invariants_hold_with_surfaces_splits_and_dropped_regions(kb: KnowledgeB
             assert 50.0 <= split.dominant_pct <= 100.0
     assert s.serves.total == 100
     assert sum(d.total for d in s.serves.by_day) == s.serves.total
-    assert s.engine_version == "0.3.0"
+    assert s.engine_version == "0.3.1"
+
+
+# === surface_adjusted (engine 0.3.1, LOAD_MODEL.md 6.9 and 7.4) ================================
+
+
+def _adjusted(s: WeeklySummary) -> dict[str, bool]:
+    return {r.region_id: r.surface_adjusted for r in s.regions}
+
+
+def test_surface_adjusted_follows_the_load_type_multiplier_on_clay(kb: KnowledgeBase) -> None:
+    # Footwork on clay: impact x 0.9, deceleration x 1.1, everything else x 1.0.
+    # Regions with an impact or deceleration weight: quadriceps (decel 0.8), hip_adductors
+    # (decel 0.6), knee (decel 0.6), ankle_foot (impact 0.6) -> adjusted.
+    # hip_glutes, calves, achilles (muscular/tendon) and whole_body (metabolic/neuromuscular)
+    # only have multiplier-1.0 load types -> not adjusted.
+    s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK], surface="clay")])
+    assert _adjusted(s) == {
+        "quadriceps": True,
+        "hip_adductors": True,
+        "knee": True,
+        "ankle_foot": True,
+        "hip_glutes": False,
+        "calves": False,
+        "achilles": False,
+        "whole_body": False,
+    }
+    assert s.surface_adjusted is True
+
+
+def test_surface_adjusted_on_carpet_only_touches_impact(kb: KnowledgeBase) -> None:
+    # carpet: impact 0.9, deceleration 1.0 -> only ankle_foot (impact 0.6) is adjusted
+    s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK], surface="carpet")])
+    assert {r for r, adjusted in _adjusted(s).items() if adjusted} == {"ankle_foot"}
+    assert s.surface_adjusted is True
+
+
+@pytest.mark.parametrize("surface", [None, "hard", "indoor_hard", "other"])
+def test_surface_adjusted_is_false_when_every_multiplier_is_one(
+    kb: KnowledgeBase, surface: str | None
+) -> None:
+    # no surface: the modifier does not apply; hard/indoor_hard/other: it applies at 1.0
+    s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK, SIDE_TO_SIDE], surface=surface)])
+    assert s.regions and not any(_adjusted(s).values())
+    assert s.surface_adjusted is False
+
+
+def test_surface_adjusted_ignores_non_tennis_entries_on_clay(kb: KnowledgeBase) -> None:
+    # back squat in a clay session: the modifier does not apply to a strength entry
+    s = _week(kb, [_input(kb, 1, MONDAY, [SQUAT], surface="clay")])
+    assert not any(_adjusted(s).values()) and s.surface_adjusted is False
+
+
+def test_surface_adjusted_is_true_when_any_contribution_was_adjusted(kb: KnowledgeBase) -> None:
+    # quadriceps: squat (no surface, Tuesday) + footwork on clay (Monday) -> adjusted;
+    # the squat alone would not be (previous test)
+    s = _week(
+        kb,
+        [
+            _input(kb, 1, MONDAY, [FOOTWORK], surface="clay"),
+            _input(kb, 2, MONDAY + D(days=1), [SQUAT]),
+        ],
+    )
+    quad = next(r for r in s.regions if r.region_id == "quadriceps")
+    contributors = {c.canonical_id for c in quad.top_contributors}
+    assert contributors == {"back_squat", "tennis_footwork_drill"}
+    assert quad.surface_adjusted is True
+
+
+def test_surface_adjusted_only_looks_at_the_week_not_history(kb: KnowledgeBase) -> None:
+    # clay footwork last week, hard footwork this week: nothing this week is adjusted, and a
+    # region that dropped to zero is never adjusted
+    history = [_input(kb, 9, MONDAY - D(days=7), [FOOTWORK, SERVES_100], surface="clay")]
+    s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK], surface="hard")], history)
+    assert any(r.total == 0.0 for r in s.regions)  # serve regions dropped to zero
+    assert not any(_adjusted(s).values()) and s.surface_adjusted is False
+
+
+def test_surface_adjusted_is_false_for_rows_without_factors(kb: KnowledgeBase) -> None:
+    # a pre-0.3.0 row has no activity_factors: nothing says a multiplier applied
+    legacy = _input(kb, 1, MONDAY, [FOOTWORK], surface="clay")
+    legacy = legacy.model_copy(
+        update={"regional": legacy.regional.model_copy(update={"activity_factors": []})}
+    )
+    s = _week(kb, [legacy])
+    assert not any(_adjusted(s).values()) and s.surface_adjusted is False
+
+
+def test_empty_week_is_not_surface_adjusted(kb: KnowledgeBase) -> None:
+    assert _week(kb, []).surface_adjusted is False
