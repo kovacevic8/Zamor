@@ -13,6 +13,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 4 — Tennis depth | 🟡 built, review-approved, live eval PASS, merged to main (2026-10-10); complete after the sport-scientist review | phase-4 -> main | 2154 backend + 7 Postgres tests, 613 frontend unit, 36 Playwright; engine 0.3.1; KB 0.2.0; parse prompt 1.2.1; migration 0007 |
 | 5 — Coach, guardian, planning | ✅ built, review-approved, merged to main (2026-10-11); counsel and safeguarding-lead reviews pending (pre-launch checklist) | phase-5 -> main | 2735 backend + 11 Postgres tests, 734 frontend unit, 41 Playwright; engine 0.3.2; KB 0.3.0; parse prompt 1.2.2; migrations 0008-0010 |
 | 6 — Integrations & twin | ✅ built, review-approved, live eval PASS, merged to main (2026-10-11); counsel, safeguarding-lead and sport-scientist reviews pending (pre-launch checklist); native companion app not built | phase-6 -> main | 3757 backend + 18 Postgres tests, 872 frontend unit, 47 Playwright; engine 0.4.0; coach Q&A prompt 1.1.1; migration 0011 |
+| L — Launch readiness | 🔨 in progress (2026-10-11, delegated "continue") | launch-readiness | engineering items from the pre-launch checklist; plan below |
 
 ## Decisions
 - 2026-10-11 (Phase 6 build, orchestrator under delegated authority; expert defaults flagged for
@@ -625,6 +626,44 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Launch readiness — plan (2026-10-11)
+
+Branch `launch-readiness`. All roadmap phases are merged; this pass builds the engineering items
+from the pre-launch checklist and known limitations that need no human sign-off. Not in scope:
+anything awaiting counsel, the safeguarding lead or the sport scientist; real email delivery
+(needs a provider decision and account); the native companion app (needs developer accounts and
+devices).
+
+### Acceptance criteria
+- LR1 Shared rate limiting: every limiter (login, delete-account password, waitlist, export, file
+  and batch import, Ask Zamor) uses one database-backed store that holds across processes and
+  restarts; new limits on signup (per IP and per email) and on parse and narrative calls (per
+  athlete per hour and per day, the LLM-cost surface); 429 with Retry-After everywhere; old counter
+  rows pruned (tests incl. Postgres, two app instances sharing a database).
+- LR2 Scheduled retention: one daily job entry point runs the parse-run scrub (30 days), a new
+  30-day window for parse runs never attached to a session, pruning of rate-limit rows, and
+  stale-upload temp-file cleanup; idempotent; a production compose service runs it daily (tests).
+- LR3 Production deployment: backend and frontend Dockerfiles (non-root, no secrets baked in),
+  `docker-compose.prod.yml` with a reverse proxy that appends X-Forwarded-For, routes `/api/*`
+  straight to the backend with the larger body limit only on the Apple Health import path, serves
+  the frontend otherwise, and sets `TRUSTED_PROXY_IPS`; migrations run before the API starts; the
+  app refuses unsafe production settings; `docs/DEPLOYMENT.md` (images build, config validates,
+  a smoke test passes locally).
+- LR4 Narrative tool description: the narrative call sends its own tool description, with a
+  narrative prompt-version bump and unchanged safety tests.
+- LR5 code-reviewer APPROVE; safety-reviewer APPROVE on the rate-limit copy, retention and deployment
+  privacy settings.
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| R1 | Shared rate limiter (migration 0012), new signup/parse/narrative limits | backend-engineer | - | R2 |
+| R2 | Narrative tool description + prompt bump | parser-engineer | - | R1 |
+| R3 | Daily jobs entry point + retention windows | backend-engineer | R1 | R4 |
+| R4 | Frontend Dockerfile (standalone output), 429 copy for signup/parse limits | frontend-engineer | R1 | R3 |
+| R5 | Backend Dockerfile, prod compose, reverse proxy, DEPLOYMENT.md, smoke test | backend-engineer | R3, R4 | - |
+| R6 | Reviews, evidence, merge | orchestrator, reviewers | all | - |
 
 ## Phase 6 — plan (2026-10-11)
 
