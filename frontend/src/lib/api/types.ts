@@ -175,3 +175,41 @@ export type DigestObservation = Schemas["DigestObservation"];
 /** What a coach proposed to a minor, copied to the minor's active guardians (read-only). */
 export type GuardianProposalOut = Schemas["GuardianProposalOut"];
 export type GuardianProposalListResponse = Schemas["GuardianProposalListResponse"];
+
+// Wearable imports and reconciliation (Phase 6, docs/API.md "Imports", "Reconciliation"). An
+// imported workout never counts toward load until the athlete links it or adds it as a session.
+export type SourceApp = Schemas["SourceApp"];
+export type ImportResult = Schemas["ImportResult"];
+export type ImportCounts = Schemas["ImportCounts"];
+export type WorkoutStatus = Schemas["WorkoutStatus"];
+export type WorkoutOut = Schemas["WorkoutOut"];
+export type WorkoutReviewItem = Schemas["WorkoutReviewItem"];
+export type WorkoutListResponse = Schemas["WorkoutListResponse"];
+export type LinkSuggestionOut = Schemas["LinkSuggestionOut"];
+export type SuggestedSession = Schemas["SuggestedSession"];
+export type LinkRequest = Schemas["LinkRequest"];
+export type AddAsSessionRequest = Schemas["AddAsSessionRequest"];
+/** `GET /imports/workouts?status=`: one status or `all`. */
+export type WorkoutStatusFilter = WorkoutStatus | "all";
+
+// Recovery (Phase 6, docs/LOAD_MODEL.md section 11.2): descriptive only, label "Measured".
+export type RecoveryResponse = Schemas["RecoveryResponse"];
+export type RecoveryMetricOut = Schemas["RecoveryMetricOut"];
+export type RecoverySummary = Schemas["RecoverySummary"];
+export type RecoveryPoint = Schemas["RecoveryPoint"];
+export type RecoveryMetric = RecoveryMetricOut["metric"];
+
+// Response analyses (Phase 6, docs/LOAD_MODEL.md section 11.3): associations only, with n.
+export type Association = Schemas["Association"];
+export type AssociationsResponse = Schemas["AssociationsResponse"];
+export type AnalysisId = Association["analysis_id"];
+
+// Ask Zamor (Phase 6, docs/COACH_QA.md): opt-in Q&A over the athlete's own logged data.
+export type CoachQAStatus = Schemas["CoachQAStatus"];
+export type CoachQAOptIn = Schemas["CoachQAOptIn"];
+export type CoachQuestionIn = Schemas["CoachQuestionIn"];
+export type CoachAskResponse = Schemas["CoachAskResponse"];
+export type CoachAnswer = Schemas["CoachAnswer"];
+export type AnswerParagraph = Schemas["AnswerParagraph"];
+export type CitationOut = Schemas["CitationOut"];
+export type RedirectKind = NonNullable<CoachAnswer["redirect_kind"]>;

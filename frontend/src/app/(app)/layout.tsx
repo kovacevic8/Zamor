@@ -6,7 +6,7 @@ import { SharingSummaryProvider } from "@/components/sharing/SharingSummaryProvi
 
 /**
  * Shell for the signed-in screens (/today, /body, /trends, /history, /sessions/[id], /you,
- * /guardian, /shared, /plans, /coach): header, content with 16px gutters and safe-area padding, the floating bottom navigation. Auth
+ * /guardian, /shared, /plans, /coach, /recovery, /insights, /ask): header, content with 16px gutters and safe-area padding, the floating bottom navigation. Auth
  * screens use (auth)/layout.tsx.
  */
 export default function AppLayout({ children }: { children: ReactNode }) {

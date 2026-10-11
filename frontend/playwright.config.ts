@@ -8,13 +8,22 @@ import { defineConfig } from "@playwright/test";
  * which proxies `/api/*` to the backend so the auth cookie is first-party.
  * `reuseExistingServer` lets a developer keep `make dev`-style servers running locally.
  */
+/**
+ * Ports are overridable (`E2E_API_PORT`, `E2E_WEB_PORT`) so a run can live next to another
+ * backend or dev server on the defaults; `next dev` then proxies `/api/*` to `API_URL`.
+ */
+const API_PORT = process.env.E2E_API_PORT ?? "8000";
+const WEB_PORT = process.env.E2E_WEB_PORT ?? "3000";
+/** One SQLite file per backend port, so two runs never share (or delete) each other's database. */
+const E2E_DB = API_PORT === "8000" ? "e2e.db" : `e2e-${API_PORT}.db`;
+
 const BACKEND_COMMAND = [
   "cd ../backend",
-  "rm -f e2e.db",
+  `rm -f ${E2E_DB}`,
   // LOGIN_RATE_LIMIT_ATTEMPTS: parallel specs share one login bucket per IP.
   // TRUSTED_PROXY_IPS: local convenience only. Next.js passes X-Forwarded-For through unchanged,
   // so the header is spoofable here; never set this in production without an appending proxy.
-  "DATABASE_URL=sqlite+pysqlite:///./e2e.db DB_AUTO_CREATE=true LLM_PROVIDER=stub COOKIE_SECURE=false LOGIN_RATE_LIMIT_ATTEMPTS=1000 TRUSTED_PROXY_IPS=127.0.0.1,::1 JWT_SECRET=e2e-only-throwaway-secret-not-for-production-0000 uv run uvicorn app.main:app --port 8000",
+  `DATABASE_URL=sqlite+pysqlite:///./${E2E_DB} DB_AUTO_CREATE=true LLM_PROVIDER=stub COOKIE_SECURE=false LOGIN_RATE_LIMIT_ATTEMPTS=1000 TRUSTED_PROXY_IPS=127.0.0.1,::1 JWT_SECRET=e2e-only-throwaway-secret-not-for-production-0000 uv run uvicorn app.main:app --port ${API_PORT}`,
 ].join(" && ");
 
 export default defineConfig({
@@ -26,7 +35,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL: `http://localhost:${WEB_PORT}`,
     trace: "retain-on-failure",
     // The UI formats dates and numbers for the device locale; pin it so the specs can assert on text.
     locale: "en-GB",
@@ -46,13 +55,13 @@ export default defineConfig({
   webServer: [
     {
       command: BACKEND_COMMAND,
-      url: "http://localhost:8000/health",
+      url: `http://localhost:${API_PORT}/health`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
     {
-      command: "npm run dev",
-      url: "http://localhost:3000/login",
+      command: `API_URL=http://localhost:${API_PORT} npx next dev --port ${WEB_PORT}`,
+      url: `http://localhost:${WEB_PORT}/login`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },

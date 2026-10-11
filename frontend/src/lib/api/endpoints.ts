@@ -4,8 +4,19 @@
  * `POST /api/v1/load/preview` is deliberately absent: it is a stateless tool for tests, and the
  * UI only ever shows stored estimates.
  */
-import { apiFetch, apiFetchFile, type ApiFile } from "./client";
+import { apiFetch, apiFetchFile, apiUpload, type ApiFile, type ApiUploadOptions } from "./client";
 import type {
+  AddAsSessionRequest,
+  AssociationsResponse,
+  CoachAskResponse,
+  CoachQAStatus,
+  ImportResult,
+  LinkRequest,
+  RecoveryResponse,
+  SourceApp,
+  WorkoutListResponse,
+  WorkoutOut,
+  WorkoutStatusFilter,
   AccountDeleteRequest,
   ExportFormat,
   ActivityPatch,
@@ -516,4 +527,93 @@ export function exportAccount(format: ExportFormat): Promise<ApiFile> {
  */
 export function deleteAccount(body: AccountDeleteRequest): Promise<void> {
   return apiFetch<void>("/account/delete", { method: "POST", body });
+}
+
+// --- Imports and reconciliation (Phase 6) -----------------------------------------------------
+// docs/API.md "Imports (Phase 6)" and "Reconciliation (Phase 6)". An imported workout never counts
+// toward any load until the athlete links it to a session or adds it as one.
+
+/**
+ * `POST /imports/apple-health` (multipart, field `file`): the Health app's zip or its export.xml.
+ * Synchronous: resolves when the file is parsed and stored. 413 `import_too_large`, 415
+ * `unsupported_import_file`, 422 `invalid_import`, 429 `rate_limited` (5 an hour).
+ */
+export function importAppleHealth(file: File, options: ApiUploadOptions = {}): Promise<ImportResult> {
+  const body = new FormData();
+  body.append("file", file, file.name);
+  return apiUpload<ImportResult>("/imports/apple-health", body, options);
+}
+
+export const WORKOUTS_PAGE_SIZE = 50;
+
+/** Newest first; unreviewed workouts carry the engine's suggested session (or null). */
+export function listWorkouts(
+  status: WorkoutStatusFilter = "unreviewed",
+  limit: number = WORKOUTS_PAGE_SIZE,
+  offset: number = 0,
+): Promise<WorkoutListResponse> {
+  const query = new URLSearchParams({ status, limit: String(limit), offset: String(offset) });
+  return apiFetch<WorkoutListResponse>(`/imports/workouts?${query.toString()}`);
+}
+
+/** Confirms the workout is this logged session; the session changes only with `use_wearable_duration`. */
+export function linkWorkout(id: string, body: LinkRequest): Promise<WorkoutOut> {
+  return apiFetch<WorkoutOut>(`/imports/workouts/${encodeURIComponent(id)}/link`, { method: "POST", body });
+}
+
+export function unlinkWorkout(id: string): Promise<WorkoutOut> {
+  return apiFetch<WorkoutOut>(`/imports/workouts/${encodeURIComponent(id)}/unlink`, { method: "POST" });
+}
+
+/** Logs the workout as a new session: the device's duration and the athlete's session RPE (required). */
+export function addWorkoutAsSession(id: string, body: AddAsSessionRequest): Promise<WorkoutOut> {
+  return apiFetch<WorkoutOut>(`/imports/workouts/${encodeURIComponent(id)}/add`, { method: "POST", body });
+}
+
+export function ignoreWorkout(id: string): Promise<WorkoutOut> {
+  return apiFetch<WorkoutOut>(`/imports/workouts/${encodeURIComponent(id)}/ignore`, { method: "POST" });
+}
+
+/** Ignored -> unreviewed; also a linked / added workout whose session was deleted. */
+export function restoreWorkout(id: string): Promise<WorkoutOut> {
+  return apiFetch<WorkoutOut>(`/imports/workouts/${encodeURIComponent(id)}/restore`, { method: "POST" });
+}
+
+/** 409 `invalid_workout_state` while it is linked to or was added as an existing session. */
+export function deleteWorkout(id: string): Promise<void> {
+  return apiFetch<void>(`/imports/workouts/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// --- Recovery and response analyses (Phase 6) -------------------------------------------------
+
+/** Resting heart rate, HRV and sleep against the athlete's own 28-day range (descriptive only). */
+export function getRecovery(): Promise<RecoveryResponse> {
+  return apiFetch<RecoveryResponse>("/recovery");
+}
+
+/** Deletes the caller's imported recovery values of one source app (all of them when omitted). */
+export function deleteRecovery(sourceApp?: SourceApp): Promise<void> {
+  const query = sourceApp ? `?${new URLSearchParams({ source_app: sourceApp }).toString()}` : "";
+  return apiFetch<void>(`/recovery${query}`, { method: "DELETE" });
+}
+
+/** The four catalogue associations, in the engine's order, each with n. */
+export function getAssociations(): Promise<AssociationsResponse> {
+  return apiFetch<AssociationsResponse>("/insights/associations");
+}
+
+// --- Ask Zamor (Phase 6) ----------------------------------------------------------------------
+// docs/API.md "Ask Zamor (Phase 6)", docs/COACH_QA.md. Off by default; questions are never stored.
+
+export function getCoachQAStatus(): Promise<CoachQAStatus> {
+  return apiFetch<CoachQAStatus>("/coach-qa/status");
+}
+
+export function setCoachQAOptIn(enabled: boolean): Promise<CoachQAStatus> {
+  return apiFetch<CoachQAStatus>("/coach-qa/opt-in", { method: "PUT", body: { enabled } });
+}
+
+/** 409 `coach_qa_not_enabled`, 429 `coach_qa_limit`, 503 `coach_qa_unavailable`; 422 for empty / over 300 characters. */
+export function askCoach(question: string): Promise<CoachAskResponse> {
+  return apiFetch<CoachAskResponse>("/coach-qa/ask", { method: "POST", body: { question } });
 }

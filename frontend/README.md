@@ -35,7 +35,8 @@ End-to-end tests: `npm run test:e2e` (or `make e2e`) starts **both** servers its
 (`playwright.config.ts` `webServer`): the backend exactly as above, after `rm -f e2e.db` so
 every run begins with an empty database, and `npm run dev`. If a server is already listening on
 its port it is reused (`reuseExistingServer`, off in CI), so you can keep your own dev servers
-running. Specs: `e2e/smoke.spec.ts` (shell, floating nav with the + button, 44px targets, Trends/Body
+running. To run next to other servers, set `E2E_API_PORT` / `E2E_WEB_PORT` (defaults 8000 / 3000;
+a non-default backend port uses its own `e2e-<port>.db`). Specs: `e2e/smoke.spec.ts` (shell, floating nav with the + button, 44px targets, Trends/Body
 default week, the Simple / Detailed memory, the `/week` -> `/trends` redirect),
 `e2e/auth.spec.ts` (gating, wrong password, log out), `e2e/log-flow.spec.ts` (AC1.10: log ->
 review -> correct -> save -> history -> correct again -> corrections list; clarification
@@ -622,6 +623,35 @@ both hide clarification, "Remember this", matches and conditions). Copy:
 `src/lib/planning/copy.test.ts`, `src/components/sharing/SharingPhase5b.test.tsx` (family role,
 weekly overview option, redeem 429/limit, ended at 18, guardian proposals); fixtures in
 `src/test/planningFixtures.ts`, served statefully by `src/test/fixtureEndpoints.ts`.
+
+## Screen specs (Phase 6, wearables, recovery, patterns, Ask Zamor; docs/PROGRESS.md "Phase 6 — plan")
+
+Routes (behind the auth proxy): `/you/connections` (`ConnectDataScreen`: Apple Health how-to,
+the two privacy lines, file picker, XHR upload with progress and cancel (`apiUpload` in
+`src/lib/api/client.ts`), result counts in plain words, 413/415/422/429 errors, the Health
+Connect note, deleting imported heart rate and sleep values), `/you/connections/workouts`
+(`WorkoutsReviewScreen` + `WorkoutCard`: tabs To review / Linked / Added / Ignored; Link to the
+engine's suggested session with "Use the watch's duration" off by default, Add as session with a
+required 0-10 RPE, Ignore, Unlink, Move back to review, Delete), `/recovery` (`RecoveryScreen`:
+three neutral cards with the engine's sentence verbatim, usual range or "Not enough data yet",
+Measured + source app + confidence, an `aria-hidden` sparkline with a text list of values),
+`/insights` (`InsightsScreen`: the four associations with sentence, n, caveat, source and
+confidence, or "Not enough data yet (n of min_n ...)") and `/ask` (`AskScreen`: opt-in with the
+disclosure and the under-18 line, `role="switch"`; question box with a 300-character counter and
+autocomplete off; answers with source chips linking to `/sessions/<ref>` or
+`/trends?start=<week>`; redirects and fallbacks verbatim, the crisis text in a calm prominent
+card without chips; 409/429/503; questions live only in component state). Entry points: Today
+(`WorkoutsToReviewLink` while workouts wait, `AskZamorLink`), Trends (`MoreFromYourData`), You
+("Connected data"). Copy: `src/lib/{integrations,recovery,insights,ask}/copy.ts`; hooks:
+`src/lib/integrations/hooks.ts`. `next.config.ts` raises `proxyClientMaxBodySize` (520 MB) and
+`proxyTimeout` (5 min) so real exports pass the `/api` rewrite. Unit tests:
+`src/components/{integrations,recovery,insights,ask}/*.test.tsx`,
+`src/lib/integrations/copy.test.ts`, `src/lib/api/phase6Endpoints.test.ts`,
+`src/test/phase6Fixtures.test.ts` (fixture texts equal the backend's fixed texts); stateful
+fixtures in `src/test/phase6Endpoints.ts` (re-exported by `fixtureEndpoints.ts`). The wording
+guards exempt exactly one more API string, the health redirect (`HEALTH_REDIRECT_TEXT`,
+`withoutApprovedApiText`). E2E: `e2e/phase6.spec.ts` (imports `e2e/fixtures/apple_health/export.xml`,
+a copy of the backend fixture).
 
 ## UX rules
 Mobile-first (375px), tap targets ≥ 44px, no medical language, never color-only meaning,

@@ -70,3 +70,18 @@ export const SAFE_FALLBACK =
 export function withoutSafeFallback(text: string): string {
   return text.split(SAFE_FALLBACK).join(" ");
 }
+
+/**
+ * Ask Zamor's fixed health redirect (`HEALTH_REDIRECT_TEXT` in
+ * `backend/app/parser/coach_qa/service.py`, docs/COACH_QA.md "Fixed texts"): safety-approved API
+ * text whose "pain, injury or health questions" would trip the "injur" rule. Exempted exactly
+ * like `SAFE_FALLBACK` (only this verbatim string); `phase6Fixtures.test.ts` reads the Python
+ * source so a backend edit fails there. The UI never hardcodes it.
+ */
+export const HEALTH_REDIRECT_TEXT =
+  "I can't help with pain, injury or health questions. A doctor, physio or other qualified professional is the right person to ask. I can answer questions about what you've logged.";
+
+/** `text` without the two exempt API strings (`SAFE_FALLBACK`, `HEALTH_REDIRECT_TEXT`); nothing else changes. */
+export function withoutApprovedApiText(text: string): string {
+  return withoutSafeFallback(text).split(HEALTH_REDIRECT_TEXT).join(" ");
+}

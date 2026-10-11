@@ -19,6 +19,7 @@ import { BiggestChanges } from "./BiggestChanges";
 import { ExplainPanel } from "./ExplainPanel";
 import { Heatmap, type HeatmapColumn, type HeatmapRow } from "./Heatmap";
 import { NarrativeCard } from "./NarrativeCard";
+import { MoreFromYourData } from "@/components/insights/MoreFromYourData";
 import { OverallLoadCard } from "./OverallLoadCard";
 import { StaleNotice } from "./StaleNotice";
 import { WeekSelector } from "./WeekSelector";
@@ -203,6 +204,8 @@ export function TrendsScreen() {
               <WeekSummary week={data} onExplain={setExplainStat} showTotal={false} />
             </>
           ) : null}
+
+          <MoreFromYourData />
 
           <p className="text-xs text-muted">
             Knowledge base version {data.kb_version} · Engine version {data.engine_version}

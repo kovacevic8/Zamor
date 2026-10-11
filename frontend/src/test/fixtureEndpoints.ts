@@ -38,10 +38,14 @@
  * marks the account deleted (`isFixtureAccountDeleted()`), after which every account call is a
  * 401 `not_authenticated`.
  *
+ * Phase 6 imports, reconciliation, recovery, analyses and Ask Zamor: `phase6Endpoints.ts`
+ * (re-exported here, reset with everything else).
+ *
  * Only the functions the load, Today, Body, Trends, /you, tournament and session-detail screens
  * call are provided; a test that needs `getSession`, `patchSession`, ... adds its own mocks on top.
  */
 import { vi } from "vitest";
+import { resetPhase6FixtureState } from "./phase6Endpoints";
 import type {
   CoachDigestResponse,
   GroupPlanCreate,
@@ -1348,7 +1352,10 @@ export const listGuardianProposals = vi.fn((minorId: string): Promise<GuardianPr
   return settle({ items: seededGuardianProposals() });
 });
 
+export * from "./phase6Endpoints";
+
 export function resetFixtureState(): void {
+  resetPhase6FixtureState();
   plannedSessions = [...seededProposals(), ...seededOwnPlans()];
   groupPlans = seededGroups();
   mappedActivities.clear();
