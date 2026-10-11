@@ -7,6 +7,7 @@ import pytest
 
 from app.parser.client import (
     MAX_OUTPUT_TOKENS,
+    NARRATIVE_TOOL_NAME,
     TOOL_DESCRIPTION,
     AnthropicClient,
     FakeLLMClient,
@@ -246,3 +247,31 @@ def test_anthropic_client_model_for_without_fallback_keeps_primary() -> None:
     assert client.fallback_model is None
     assert client.model_for(False) == "model-a"
     assert client.model_for(True) == "model-a"
+
+
+# --- Stub narrator ---------------------------------------------------------------------------
+
+
+def test_stub_narrative_branch_returns_a_valid_draft_and_parse_calls_are_unchanged() -> None:
+    from app.parser.narrative import NarrativeDraft
+
+    ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]
+    user = (
+        '{"total_session_rpe_load": 1860.0, "sessions": ['
+        f'{{"session_id": "{ids[0]}"}}, {{"session_id": "{ids[1]}"}}, '
+        f'{{"session_id": "{ids[0].upper()}"}}]}}'
+    )
+    out = StubLLMClient().complete_structured(
+        system="", user=user, tool_name=NARRATIVE_TOOL_NAME, json_schema={}
+    )
+    draft = NarrativeDraft.model_validate(out)
+    assert len(draft.paragraphs) == 1
+    assert [str(i) for i in draft.paragraphs[0].session_ids] == ids  # deduped, case-insensitive
+    assert draft.paragraphs[0].text == (
+        "This week you logged 2 sessions, an estimated total of 1860 AU. "
+        "(Written by the stub narrator.)"
+    )
+    # The parse branch is untouched by the narrative branch.
+    assert ParsedSession.model_validate(_stub_output("45 min rallying")).activities[0].name_raw == (
+        "45 min rallying"
+    )

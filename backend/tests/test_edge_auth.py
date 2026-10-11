@@ -449,6 +449,24 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # Unauthenticated by design; it stores an email and an age self-declaration only, has no
     # foreign keys and is never joined to users or athletes.
     ("POST", "/api/v1/waitlist"),
+    # Phase 3 T1: personal vocabulary, daily wellness check-ins and soreness/pain entries
+    # (docs/API.md "Vocabulary", "Wellness", "Soreness and pain"). All nine require auth and
+    # read or write the calling athlete's own rows only (another athlete's row is a 404).
+    # Wellness and soreness are `SENSITIVE_CATEGORIES` in `app/core/sharing.py`: no route
+    # exposes them to anyone but the owner, and Phase 5 must require an explicit grant.
+    ("GET", "/api/v1/vocabulary"),
+    ("POST", "/api/v1/vocabulary"),
+    ("DELETE", "/api/v1/vocabulary/{entry_id}"),
+    ("PUT", "/api/v1/wellness/{date}"),
+    ("GET", "/api/v1/wellness"),
+    ("DELETE", "/api/v1/wellness/{date}"),
+    ("POST", "/api/v1/soreness"),
+    ("GET", "/api/v1/soreness"),
+    ("DELETE", "/api/v1/soreness/{entry_id}"),
+    # Phase 3 T4: the weekly narrative (docs/API.md "Weekly report (Phase 3)"). Both require
+    # auth and cite only the calling athlete's own sessions of that week.
+    ("GET", "/api/v1/reports/weekly"),
+    ("POST", "/api/v1/reports/weekly/regenerate"),
 }
 
 

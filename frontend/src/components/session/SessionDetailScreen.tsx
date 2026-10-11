@@ -16,8 +16,9 @@ import { isApiError } from "@/lib/api/client";
 import { deleteSession, getSession, patchActivity, patchSession } from "@/lib/api/endpoints";
 import type { SessionDetail } from "@/lib/api/types";
 import { formatActivityCount, formatDate, formatDuration } from "@/lib/format";
-import { SPORT_LABELS, SURFACE_LABELS, labelFor } from "@/lib/labels";
-import { useSessionLoad } from "@/lib/load/hooks";
+import { SPORT_LABELS, SURFACE_LABELS, humanize, labelFor } from "@/lib/labels";
+import { useKbActivities, useSessionLoad } from "@/lib/load/hooks";
+import { describePhrasesNotSaved, rememberPhrases, useRememberPhrase, type PhraseNotSaved } from "@/lib/phase3/hooks";
 import {
   activityDiff,
   activityToForm,
@@ -37,6 +38,8 @@ import { ActivityCard } from "./ActivityCard";
 import { ActivityFields } from "./ActivityFields";
 import { ActivitySummary } from "./ActivitySummary";
 import { CorrectionsList } from "./CorrectionsList";
+import { KbChips, kbEntry } from "./KbChips";
+import { RememberPhraseToggle } from "./RememberPhraseToggle";
 import { SessionFields } from "./SessionFields";
 import { SessionLoadCard } from "./SessionLoadCard";
 
@@ -55,6 +58,22 @@ function savedNotice(subject: "Changes" | "Session", added: number): string {
     : `${subject} saved. ${String(added)} corrections recorded.`;
 }
 
+function genericPhrasesNotSaved(phrases: readonly string[]): string {
+  const quoted = phrases.map((phrase) => `“${phrase}”`).join(", ");
+  return phrases.length === 1
+    ? `The phrase ${quoted} couldn't be saved for next time.`
+    : `The phrases ${quoted} couldn't be saved for next time.`;
+}
+
+/**
+ * Appended to the saved notice when a "Remember this" phrase could not be saved (non-blocking):
+ * the generic sentence, or the API's own message for a reserved phrase (`reserved_phrase`).
+ */
+export function phrasesNotSavedSuffix(failures: readonly PhraseNotSaved[]): string {
+  if (failures.length === 0) return "";
+  return ` ${describePhrasesNotSaved(failures, genericPhrasesNotSaved)}`;
+}
+
 /**
  * A saved session: header, the estimated load card, the session fields with "Edit session"
  * (`PATCH /sessions/{id}`), original text, activities with per-card edit, corrections, delete.
@@ -66,7 +85,12 @@ export function SessionDetailScreen({ id }: { id: string }) {
   const estimate = useSessionLoad(id);
   const reloadEstimate = estimate.reload;
   const [editing, setEditing] = useState<Record<number, ActivityForm>>({});
+  /** "Remember this" per edited activity (on unless switched off); applies when the match changed. */
+  const [remember, setRemember] = useState<Record<number, boolean>>({});
   const [errors, setErrors] = useState<Record<number, ActivityFormErrors>>({});
+  // One `GET /kb/activities` for the screen: the chips of every card and the picker read from it.
+  const kb = useKbActivities();
+  const { rememberPhrase } = useRememberPhrase();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -168,11 +192,38 @@ export function SessionDetailScreen({ id }: { id: string }) {
       }
       return next;
     });
+    setRemember((current) => {
+      const next = { ...current };
+      delete next[position];
+      return next;
+    });
     setErrors((current) => {
       const next = { ...current };
       delete next[position];
       return next;
     });
+  }
+
+  /** "Help us understand this drill" on a card: opens the edit form (if needed) with the pick applied. */
+  function pickMatch(position: number, canonicalId: string) {
+    setNotice(null);
+    setSaveError(null);
+    setEditing((current) => {
+      const stored = session.activities[position];
+      const form = current[position] ?? (stored ? activityToForm(stored) : null);
+      if (!form) return current;
+      return { ...current, [position]: { ...form, canonical_id: canonicalId } };
+    });
+  }
+
+  /** Whether the edited match differs from the stored one, so "Remember this" applies. */
+  function matchChanged(position: number, form: ActivityForm): boolean {
+    const stored = session.activities[position];
+    return form.canonical_id !== null && form.canonical_id !== (stored?.canonical_id ?? null) && form.name_raw.trim().length > 0;
+  }
+
+  function activityName(canonicalId: string): string {
+    return kbEntry(kb.data, canonicalId)?.name ?? humanize(canonicalId);
   }
 
   async function handleSaveChanges() {
@@ -216,12 +267,20 @@ export function SessionDetailScreen({ id }: { id: string }) {
       setSaving(false);
       return;
     }
+    // "Remember this": after the corrections are saved; a failure never undoes them.
+    const toRemember = editingPositions.flatMap((position) => {
+      const form = editing[position];
+      if (!form || remember[position] === false || !matchChanged(position, form)) return [];
+      return [{ phrase: form.name_raw.trim(), canonicalId: form.canonical_id ?? "" }];
+    });
+    const failed = toRemember.length > 0 ? await rememberPhrases(rememberPhrase, toRemember) : [];
     const before = session.corrections.length;
     const refreshed = await load();
     reloadEstimate();
     setSaving(false);
     setEditing({});
-    if (refreshed) setNotice(savedNotice("Changes", refreshed.corrections.length - before));
+    setRemember({});
+    if (refreshed) setNotice(savedNotice("Changes", refreshed.corrections.length - before) + phrasesNotSavedSuffix(failed));
   }
 
   function toggleSessionEdit() {
@@ -379,6 +438,26 @@ export function SessionDetailScreen({ id }: { id: string }) {
                 confidence={activity.confidence}
                 source={activity.source}
                 assumptions={activity.assumptions ?? []}
+                chips={
+                  <div className="flex flex-col gap-2">
+                    <KbChips
+                      canonicalId={form ? form.canonical_id : (activity.canonical_id ?? null)}
+                      nameRaw={form ? form.name_raw : activity.name_raw}
+                      kb={kb}
+                      onPick={(choice) => pickMatch(activity.position, choice.id)}
+                    />
+                    {form && form.canonical_id && matchChanged(activity.position, form) ? (
+                      <RememberPhraseToggle
+                        id={`detail-activity-${String(activity.position)}-remember`}
+                        phrase={form.name_raw.trim()}
+                        activityName={activityName(form.canonical_id)}
+                        checked={remember[activity.position] ?? true}
+                        disabled={saving}
+                        onChange={(checked) => setRemember((current) => ({ ...current, [activity.position]: checked }))}
+                      />
+                    ) : null}
+                  </div>
+                }
                 actions={
                   <Button
                     variant={form ? "ghost" : "secondary"}

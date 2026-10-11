@@ -1,8 +1,9 @@
-# HTTP API (Phases 1-2)
+# HTTP API (Phases 1-3)
 
 The contract between `backend/app/api` (backend-engineer) and `frontend/` (frontend-engineer).
-Request/response models live in `backend/app/schemas/auth.py`, `backend/app/schemas/session.py`
-and (load, Phase 2) `backend/app/schemas/load.py`; FastAPI publishes them at `/openapi.json`,
+Request/response models live in `backend/app/schemas/auth.py`, `backend/app/schemas/session.py`,
+(load, Phase 2) `backend/app/schemas/load.py` and (Phase 3) `backend/app/schemas/vocabulary.py`,
+`wellness.py`, `soreness.py`, `reports.py`; FastAPI publishes them at `/openapi.json`,
 which the frontend uses to generate its types.
 If this document and the code disagree, fix the code or update this document in the same change.
 
@@ -77,8 +78,16 @@ Two shapes, and only two:
 | `invalid_activity` | 422 | The merged activity after a PATCH fails `ParsedActivity` validation | The Pydantic error summary, e.g. "sets and reps must be provided together" |
 | `wrong_password` | 400 | `current_password` on change-password does not match | "Current password is incorrect." |
 | `age_confirmation_required` | 422 | `POST /waitlist` with `age_confirmed` not `true`; nothing is stored | "You need to be 13 or older to join the waitlist." |
+| `unknown_activity` | 422 | `POST /vocabulary` with a `canonical_id` the knowledge base does not have | "That activity isn't in the knowledge base. Pick one from the list." |
+| `unknown_region` | 422 | `POST /soreness` with a `region_id` that is not a knowledge-base body region | "That body region isn't one Zamor knows. Pick one from the body map." |
+| `invalid_phrase` | 422 | A vocabulary phrase that is empty once normalised (the DTO rejects it first as a validation error; the service refuses it too) | "The phrase needs at least one letter or number." |
+| `reserved_phrase` | 422 | `POST /vocabulary` with a phrase the parser treats as a repeat phrase ("the usual", "same as last time"); nothing is stored | "That phrase is used for repeating a session, so it can't be saved." |
+| `date_in_future` | 422 | `PUT /wellness/{date}` or `POST /soreness` dated after today in the athlete's timezone | "That date hasn't happened yet." |
+| `invalid_range` | 422 | `GET /wellness` / `GET /soreness` with `start > end` or `end - start > 90` days | "The range must run from start to end and cover at most 90 days." |
+| `regenerate_limit` | 429 | A 4th `POST /reports/weekly/regenerate` by the same athlete in one UTC day | "You can refresh this summary 3 times a day. Please try again tomorrow." |
 
-`429` responses include a `Retry-After` header (seconds).
+`429` responses include a `Retry-After` header (seconds); for `regenerate_limit` it is the time
+until the next UTC midnight.
 
 A `422` entry's `msg` may quote a fragment of the offending **non-secret** input (Pydantic's UUID
 and email parsing messages do, e.g. for a malformed `parse_run_id`). Submitted passwords are never
@@ -101,6 +110,10 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `RecomputeResponse` | `schemas/load.py` | `POST /load/recompute` |
 | `KBActivitiesResponse`, `KBActivityOut`, `KBMovementPattern`, `KBRegionWeight` | `schemas/load.py` | `GET /kb/activities` |
 | `WaitlistRequest`, `WaitlistResponse` | `schemas/waitlist.py` | `POST /waitlist` (pre-launch, unauthenticated) |
+| `VocabularyEntryIn`, `VocabularyEntryOut`, `VocabularyListResponse` | `schemas/vocabulary.py` | `/vocabulary` (Phase 3) |
+| `WellnessIn`, `WellnessOut`, `WellnessBaseline`, `WellnessRangeResponse` | `schemas/wellness.py` | `/wellness` (Phase 3) |
+| `SorenessIn`, `SorenessOut`, `Guidance`, `SorenessRangeResponse` | `schemas/soreness.py` | `/soreness` (Phase 3) |
+| `WeeklyReportResponse`, `WeeklyReportParagraph` | `schemas/reports.py` | `/reports/weekly` (Phase 3) |
 
 `UserOut` never contains `password_hash` or `token_version` (test-guarded).
 
@@ -207,21 +220,58 @@ Body: `ParseRequest`:
 ```
 
 - `text` 1..4000 chars, whitespace-stripped.
-- The LLM is called through `app.parser.service.parse_session(text, athlete_context, client, kb)`
-  with `AthleteContext(primary_sport, handedness, today, timezone, vocabulary=[])` built from the
-  athlete row. The client is chosen by `LLM_PROVIDER`: `anthropic` (needs `ANTHROPIC_API_KEY`)
-  or `stub` (deterministic, no network; used for local dev and Playwright).
+- `AthleteContext(primary_sport, handedness, today, timezone, vocabulary, recent_activities)` is
+  built from the athlete row (today in the athlete's timezone), the athlete's confirmed
+  vocabulary (entries whose id the current knowledge base still has) and, only when the text
+  refers to an earlier workout (`vocabulary.wants_history`), the recent matching activities
+  (below). The client is chosen by `LLM_PROVIDER`: `anthropic` (needs `ANTHROPIC_API_KEY`) or
+  `stub` (deterministic, no network; used for local dev and Playwright).
+- **Three paths (Phase 3), reported in `ParseResponse.path`**, tried in this order:
+  1. `repeat`: the text is a repeat phrase (`vocabulary.detect_repeat`: "same as last time",
+     "same as yesterday", "the usual", "repeat my last session", optionally with one sport word).
+     The backend replays a saved session of the calling athlete as the draft, **without calling
+     the model**:
+     - `last_session`: the most recent session dated on or before today (of the named sport, if
+       any); `yesterday`: the most recent session dated exactly yesterday (of the named sport, if
+       any); `usual`: the most recent session of the named sport, else of the athlete's primary
+       sport. "Most recent" = latest `session_date`, then the later-created session.
+     - The draft copies `sport`, `duration_min`, `surface` and every activity (name, id, kind,
+       quantities, intensity, side, confidence, source); an id the current knowledge base no
+       longer has becomes null. Not copied: `notes`, `session_rpe` and activity `rpe` (how this
+       session felt is new information). Each activity's `assumptions` is exactly
+       `["Copied from your session on <YYYY-MM-DD>"]`; no `clarification`; `session_date` follows
+       the usual precedence below.
+     - Nothing to replay (no matching session) -> the `llm` path.
+  2. `vocabulary`: the whole normalised text is one confirmed phrase (optionally followed by the
+     answer to the quantity question it asked, `<phrase>\nClarification - <question>
+     <answer>`): the draft maps it to the saved id **without calling the model**
+     (`parser.service.parse_or_resolve`; docs/PARSER_CONTRACT.md "Vocabulary").
+  3. `llm`: `parse_session` (one call, two on a validation retry). Confirmed phrases found in the
+     text are a hard constraint in the prompt and enforced after validation (the saved mapping
+     wins: "Mapped by your saved phrase '<phrase>'").
+- **Recent matching activities** (AC3.2): the calling athlete's activities dated `today - 60 ..
+  today` whose `canonical_id` is named by the text (a confirmed phrase found in it, or a 1-3
+  word window that is a knowledge-base id, name or alias) or whose normalised `name_raw` (3+
+  characters) equals a 1-3 word window of the text; newest first, at most 10. They go to the
+  model as facts, so "same squats as last week but 5 kg heavier" becomes the earlier 5x5 at
+  120 kg with `load_kg` 125 and an assumption naming the date used.
 - `LLM_PROVIDER=anthropic` without a key, or a provider failure before any output ->
-  `503 parser_unavailable`; no `parse_runs` row is written in that case.
+  `503 parser_unavailable`; no `parse_runs` row is written in that case. (The dependency
+  resolves the client before the handler runs, so this holds for the `repeat` and `vocabulary`
+  paths too.)
 - Every completed parse (success **or** failure) writes one `parse_runs` row with `input_text`,
   `model`, `prompt_version`, `kb_version`, `raw_output` (last attempt), `status`, `errors`,
-  `latency_ms` (total), `attempts`.
+  `latency_ms` (total), `attempts`. On the `vocabulary` / `repeat` paths: `model`
+  `none:vocabulary` / `none:repeat`, `attempts` 0, `latency_ms` 0, `raw_output` and `errors`
+  null, `status` success.
 - `draft.session_date` is filled in this order: `request.session_date`, else the parser's value,
   else today in the athlete's timezone. It is never null in a successful response.
 - `draft.clarification` (at most one question with 2..4 options) is for the review screen; it is
   never stored.
 
-Response (`ParseResponse`). Exactly one of `draft` / `failure` is set, matching `status`:
+Response (`ParseResponse`). Exactly one of `draft` / `failure` is set, matching `status`.
+`path` is always present (`llm` | `vocabulary` | `repeat`); `attempts` is 1 or 2 on `llm` and 0
+on the other two (which are always `success`):
 
 ```json
 {
@@ -270,8 +320,9 @@ Response (`ParseResponse`). Exactly one of `draft` / `failure` is set, matching 
   },
   "failure": null,
   "attempts": 1,
-  "prompt_version": "1.0.0",
-  "kb_version": "0.1.0"
+  "prompt_version": "1.1.1",
+  "kb_version": "0.1.0",
+  "path": "llm"
 }
 ```
 
@@ -284,8 +335,9 @@ Failure example (`status: "failure"`, `attempts: 2`):
   "draft": null,
   "failure": {"raw_text": "{\"sport\": \"tennis\", \"activities\": []", "errors": ["activities: List should have at least 1 item"]},
   "attempts": 2,
-  "prompt_version": "1.0.0",
-  "kb_version": "0.1.0"
+  "prompt_version": "1.1.1",
+  "kb_version": "0.1.0",
+  "path": "llm"
 }
 ```
 
@@ -638,6 +690,8 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
       "name": "Quadriceps",
       "total": 41.34,
       "confidence": 0.6,
+      "change_vs_previous_week_pct": null,
+      "change_vs_4_week_average_pct": null,
       "by_load_type": {"deceleration": 23.14, "muscular": 18.2},
       "top_contributors": [
         {"canonical_id": "tennis_side_to_side_drill", "name": "Side-to-side groundstroke drill", "value": 30.42, "pct": 73.58, "sessions": 2},
@@ -671,7 +725,7 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
   ],
   "stale_estimates": 0,
   "kb_version": "0.1.0",
-  "engine_version": "0.2.3",
+  "engine_version": "0.2.4",
   "unit": "AU",
   "label": "Estimated",
   "confidence": 0.6,
@@ -706,6 +760,15 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   `days[]`; `0.0` on a day without sessions or without exposure in that region, so
   `sum(by_day[].total) = total`. Stale rows contribute as stored. The UI builds the week
   heatmap from one summary and the 28-day region chart from four consecutive weeks.
+  `change_vs_previous_week_pct` / `change_vs_4_week_average_pct` (engine 0.2.4,
+  docs/LOAD_MODEL.md section 6.9): the week-level descriptors applied to this region's weekly
+  totals, `(total - previous) / previous x 100`. `previous` is the region's total over
+  `start-7..start-1`, resp. the mean of its totals over the 4 weeks before `start` that have at
+  least one logged day (a logged week without this region counts 0; weeks without any session
+  are excluded, as for the week-level field). Null when no baseline week is logged or the
+  baseline is 0 (for example a region first loaded this week). Descriptors only, never a ratio
+  labelled as risk. One summary now carries "vs last week" and "vs your 4-week average" per
+  region; the UI needs no second weekly fetch for deltas.
 - `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
   `session_rpe_load`, `confidence`, `source` (the stored estimate's), `stale`, `unmapped` = that
   session's unmapped count), ordered by date then id, so the UI can link days, regions and
@@ -730,7 +793,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
     "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
     "session_date": "2026-10-05",
     "kb_version": "0.1.0",
-    "engine_version": "0.2.3",
+    "engine_version": "0.2.4",
     "session_rpe_load": 630.0,
     "regional": {
       "kb_version": "0.1.0",
@@ -783,7 +846,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   ],
   "formula": "exposure = base_units x intensity_multiplier x unit_scale x weight; session load = duration_min x session_rpe",
   "kb_version": "0.1.0",
-  "engine_version": "0.2.3"
+  "engine_version": "0.2.4"
 }
 ```
 
@@ -811,7 +874,7 @@ creates the missing ones; `force=true` recomputes every session. Idempotent: a s
 without changes recomputes 0. No body.
 
 ```json
-{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.3"}
+{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.4"}
 ```
 
 `recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left
@@ -912,6 +975,318 @@ is no shared "unknown" bucket. `WAITLIST_RATE_LIMIT_ATTEMPTS` (default 5) reques
 No cookie is read or set. Logging: row ids only; the email and the source are never logged
 (test-guarded), and the SQLAlchemy engine hides bound parameters (see "Logging" below).
 
+## Vocabulary (Phase 3)
+
+The athlete's personal vocabulary: a confirmed phrase -> knowledge-base activity mapping
+(docs/ROADMAP.md Phase 3, AC3.1). Phase 3 T4 wires it into `POST /sessions/parse`: a log whose
+normalised text equals a confirmed phrase resolves without an LLM call, and phrases found inside
+longer text are enforced after validation. This section covers storage only. All three routes
+require auth (`401 not_authenticated`), act on the calling athlete's rows only and answer `404`
+(never `403`) for another athlete's entry. Data category: `training` (`app/core/sharing.py`).
+
+Rules:
+- The phrase is normalised exactly like a knowledge-base alias
+  (`app.knowledge.models.normalize_alias`: lowercase, letters and digits only, single spaces):
+  `"X-Drill!"`, `"x   drill"` and `"x_drill"` are one entry, stored as `"x drill"`. The original
+  wording is not kept and never logged.
+- `phrase` is 1..120 characters after trimming and must contain at least one letter or digit
+  (`"!!!"` is a `422` validation error).
+- `canonical_id` must be a knowledge-base activity id (`GET /kb/activities`); anything else is
+  `422 unknown_activity`. A phrase that equals an existing knowledge-base alias is allowed (it
+  simply confirms it).
+- A phrase that the parser recognises as a repeat phrase (`app.parser.vocabulary.detect_repeat`:
+  "the usual", "same as last time", "the usual tennis session") is `422 reserved_phrase` and
+  nothing is stored: the repeat path is tried before the vocabulary path, so such an entry could
+  never be used. A phrase that merely contains such a word ("my usual drill warmup") is allowed.
+- One row per athlete and normalised phrase (unique); confirming it again replaces the mapping
+  and refreshes `confirmed_at`.
+
+### `GET /vocabulary` -> `200 VocabularyListResponse`
+
+```json
+{
+  "kb_version": "0.1.0",
+  "items": [
+    {
+      "id": "2a7c1d3e-5f6b-4a8c-9d0e-1f2a3b4c5d6e",
+      "phrase_normalized": "x drill",
+      "canonical_id": "tennis_side_to_side_drill",
+      "activity_name": "Side-to-side groundstroke drill",
+      "confirmed_at": "2026-10-10T08:00:00Z"
+    }
+  ]
+}
+```
+
+Sorted by `phrase_normalized`. `activity_name` is the knowledge-base display name of
+`canonical_id` (the id itself if a later knowledge base dropped the activity, so the athlete can
+still see and delete the entry).
+
+### `POST /vocabulary` -> `201 VocabularyEntryOut` (created) or `200` (updated)
+
+Body: `VocabularyEntryIn` (`extra="forbid"`): `{"phrase": "X-Drill!", "canonical_id":
+"tennis_side_to_side_drill"}`. Upsert on the normalised phrase: `201` with the new entry, or
+`200` with the existing entry (same `id`) when the athlete already had that phrase and its
+mapping was replaced. `422` for an unknown activity (`unknown_activity`), a repeat phrase
+(`reserved_phrase`), a phrase with no
+letters or digits, a malformed `canonical_id`, a phrase over 120 characters or unknown keys.
+
+### `DELETE /vocabulary/{id}` -> `204`
+
+Forgets the phrase. Unknown or not owned -> `404 not_found`.
+
+## Wellness (Phase 3)
+
+Daily check-ins: four self-ratings on a 1-7 scale (`sleep_quality`, `fatigue`, `stress`,
+`soreness`) and an optional private note (<= 500 characters), one per athlete and day. The
+response compares each rating with the athlete's own recent history ("vs your usual"); it is a
+description relative to that history, never a score against a norm and never a health assessment.
+
+**Privacy.** Wellness data is private: it belongs to the `wellness` category in
+`backend/app/core/sharing.py`, which is one of the `SENSITIVE_CATEGORIES` and is never in any
+default-visible set. It is never shared with anyone (coach, guardian or otherwise) without an
+explicit per-category grant, which arrives in Phase 5 (docs/SAFETY_AND_LANGUAGE.md "Privacy";
+AC3.3). Minors' check-ins are subject to the same rule. All three routes require auth, act on the
+calling athlete's rows only, and never reveal another athlete's rows. Rows are deleted per entry
+on request (below) and with the account in Phase 6; there is no retention window.
+
+**Baselines ("vs your usual").** For a check-in dated `date` and each metric:
+- the window is the 28 days before `date` (`date - 28 .. date - 1`), excluding `date` itself and
+  anything older;
+- `mean_28d` is the mean of the metric over the check-ins logged in that window (rounded to 2
+  decimals in the response), or `null` when fewer than 3 days were logged;
+- `vs_usual` is `"about your usual"` when the day's value is within +-0.5 of the (unrounded)
+  mean, else `"above your usual"` / `"below your usual"`, or `null` when there is no mean.
+Pure functions in `backend/app/services/wellness.py` (`baseline_window`, `baseline`,
+`describe_vs_usual`); only the athlete's own check-ins feed them.
+
+### `PUT /wellness/{date}` -> `200 WellnessOut`
+
+Body: `WellnessIn` (`extra="forbid"`):
+
+```json
+{"sleep_quality": 5, "fatigue": 3, "stress": 2, "soreness": 4, "note": "slept badly"}
+```
+
+Creates or replaces the check-in for `date` (ISO date in the path; one row per athlete and
+day). `date` after today in the athlete's timezone -> `422 date_in_future`. Each rating must be
+an integer 1..7 and `note` at most 500 characters (blank stores `null`); violations are `422`
+validation errors and nothing is stored. Response:
+
+```json
+{
+  "date": "2026-10-10",
+  "sleep_quality": 5, "fatigue": 3, "stress": 2, "soreness": 4,
+  "note": "slept badly",
+  "vs_usual": {"sleep_quality": "above your usual", "fatigue": "about your usual", "stress": null, "soreness": "below your usual"},
+  "baselines": [
+    {"metric": "sleep_quality", "mean_28d": 4.0, "days_logged": 3},
+    {"metric": "fatigue", "mean_28d": 3.25, "days_logged": 4},
+    {"metric": "stress", "mean_28d": null, "days_logged": 2},
+    {"metric": "soreness", "mean_28d": 4.67, "days_logged": 3}
+  ]
+}
+```
+
+`baselines` always lists the four metrics in that order; `vs_usual` has the same four keys.
+
+### `GET /wellness?start=YYYY-MM-DD&end=YYYY-MM-DD` -> `200 WellnessRangeResponse`
+
+Both parameters are required and inclusive. `start > end` or `end - start > 90` days ->
+`422 invalid_range`. Returns `{items, baselines, start, end}`: `items` are the check-ins in the
+range, oldest first, each a `WellnessOut` with its own `vs_usual` / `baselines` (computed from
+the 28 days before that item's date); `baselines` are the four means as of `end` (the 28 days
+before `end`, excluding it).
+
+### `DELETE /wellness/{date}` -> `204`
+
+Deletes the check-in for `date`. None -> `404 not_found` (nothing else is deleted). It also
+deletes every stored weekly narrative (`weekly_reports` row) of the calling athlete written from
+it: those whose week `week_start..week_start+6` contains `date`, and those whose 28-day
+`vs_usual` baseline (`week_start-28..week_start-1`) includes it (reports are keyed by the
+caller's `start`, so that is every row with `date - 6 <= week_start <= date + 28`), so no AI text
+written from the deleted check-in outlives it; the next `GET /reports/weekly` for such a week
+writes a new one from the remaining data (a first narrative: not counted against the
+automatic-rewrite budget, but counted against the 30/day total of narrative model calls; see
+"Weekly report" "Caching").
+
+## Soreness and pain (Phase 3)
+
+Per-region entries from the body map: one entry is one knowledge-base body region
+(`region_id`, the ids of `backend/knowledge_base/body_regions.yaml`) on one day with a
+`severity` 0..10, a `kind` (`soreness` or `pain`) and an optional private note (<= 500
+characters). Several entries per region and day are allowed. Every response carries
+server-computed `guidance` (AC3.4).
+
+**Privacy.** Same rule as wellness: the `soreness` category is one of the
+`SENSITIVE_CATEGORIES` in `backend/app/core/sharing.py`, private by default, never shared
+without an explicit per-category grant (Phase 5), never visible to another athlete, deleted per
+entry on request and with the account in Phase 6, no retention window.
+
+**The guidance rule** (`app.services.soreness.evaluate_guidance`; docs/SAFETY_AND_LANGUAGE.md
+"Always"). For one region as of a reference date, looking at the 7 days ending on that date
+(inclusive) and at `kind = "pain"` entries only (soreness entries never count):
+- `severe`: any pain entry in the window with `severity >= 7`;
+- `persistent`: pain entries on 3 or more consecutive dates within the window (two entries on
+  one day are one date; a day with only a soreness entry does not bridge a gap).
+
+`guidance` is `{"show": bool, "reasons": ["severe" | "persistent", ...], "message": string |
+null}`; `show` is true when either reason holds and `message` is then exactly this backend
+constant (`GUIDANCE_MESSAGE`), which the UI renders verbatim:
+
+> This pain has been severe or has lasted several days. It may be worth talking to a qualified
+> professional, such as a physio or doctor. Zamor can't tell you what is causing it.
+
+It names no condition and no cause; it passes `app.safety.language.find_violations`
+(test-guarded). Nothing else in these responses is server-authored text.
+
+### `POST /soreness` -> `201 SorenessCreateResponse`
+
+Body: `SorenessIn` (`extra="forbid"`):
+
+```json
+{"date": "2026-10-10", "region_id": "knee", "severity": 7, "kind": "pain", "note": "after the match"}
+```
+
+`region_id` not a knowledge-base body region -> `422 unknown_region`; `date` after today in the
+athlete's timezone -> `422 date_in_future`; `severity` outside 0..10, a `kind` other than the two
+values, a note over 500 characters or unknown keys -> `422` validation error. Nothing is stored
+on any error. Response (`SorenessCreateResponse`: `SorenessOut` plus one field): the entry plus
+the region's guidance **as of the entry's date** in `guidance` (the 7 days ending on it, so a
+back-filled entry is judged on its own window), and the region's guidance **as of today** in the
+athlete's timezone in `guidance_today` (the 7 days ending today). They are equal for an entry
+dated today; for a back-filled entry `guidance_today` shows at once whether the guidance applies
+now (e.g. pain on D-2 and D, then back-filling D-1: `guidance` is no guidance, as of D-1 there
+are only two pain days; `guidance_today` is `persistent`, D-2..D). `GET /soreness` items carry
+`guidance` only (`guidance_by_region` gives the as-of-`end` view):
+
+```json
+{
+  "id": "6d1e2f3a-4b5c-4d6e-8f90-a1b2c3d4e5f6",
+  "date": "2026-10-10",
+  "region_id": "knee",
+  "region_name": "Knee (incl. patellar tendon)",
+  "severity": 7,
+  "kind": "pain",
+  "note": "after the match",
+  "guidance": {"show": true, "reasons": ["severe"], "message": "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."},
+  "guidance_today": {"show": true, "reasons": ["severe"], "message": "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."}
+}
+```
+
+### `GET /soreness?start=YYYY-MM-DD&end=YYYY-MM-DD` -> `200 SorenessRangeResponse`
+
+Both parameters required and inclusive; `start > end` or more than 90 days -> `422
+invalid_range`. Returns `{items, start, end, guidance_by_region}`: `items` are the entries in the
+range, oldest first (then creation order), each with its own as-of-date guidance;
+`guidance_by_region` maps every region that has an entry in the range or in the 7 days ending on
+`end` to its guidance **as of `end`** (a short range still looks back 7 days from `end`).
+
+### `DELETE /soreness/{id}` -> `204`
+
+Deletes one entry; unknown or not owned -> `404 not_found`. Deleting a pain day can break a
+run, so the next range read may no longer show the guidance.
+
+## Weekly report (Phase 3)
+
+An AI-written summary of one week, generated from structured facts and cited back to the
+athlete's own sessions (AC3.5). Both endpoints require auth (401 before anything else, including
+`start` validation) and only ever read the calling athlete's rows. `start` follows exactly the
+`GET /load/weekly` rules (first day of the 7-day window; out-of-range or malformed -> `422`).
+The UI shows the paragraphs under the label **"Written by AI from your logged sessions and check-ins"**
+(`label` in the response) with one citation chip per session id linking to `/sessions/{id}`; the
+week's numbers come from `GET /load/weekly`, never from the text.
+
+**Facts** (`app.parser.narrative.NarrativeFacts`, built server-side, never the athlete's identity
+or free text): from `GET /load/weekly`'s computation: `week_start`, `week_end`,
+`total_session_rpe_load`, `days_logged`, `completeness`, both week-level change descriptors, the
+week's sessions (`session_id`, `session_date`, `sport`, `session_rpe_load`, `confidence`,
+`unmapped`), the top 5 regions (`region_id`, `name`, `total`, `change_vs_previous_week_pct`),
+`sport_mix`, `stale_estimates`, `unmapped_count`, `kb_version`, `engine_version`; plus wellness:
+`days_logged` (check-ins in the week), `means` (week mean per metric) and `vs_usual` (per metric,
+the week mean against the mean of the 28 days before `start` as the check-in descriptor: "about
+your usual" within +-0.5, else "above your usual" / "below your usual" (same rule as "Wellness");
+null under 3 logged baseline days; `vs_usual` null when no metric has a baseline); `wellness` is null without a check-in that week.
+
+**Caching.** `inputs_hash` = sha256 of the facts JSON. `GET` returns the stored narrative when the
+row's hash and narrative prompt version match the current ones (no model call); otherwise it
+writes a new one and upserts the single `weekly_reports` row for that athlete and week. Any
+change to a session, its estimate, a check-in, the KB or engine version therefore regenerates on
+the next view, within a budget: rewriting a week that already has a stored row counts against
+**10 automatic rewrites per athlete per UTC day** (the first narrative of a week is free). Once
+the budget is spent, `GET` makes no model call and returns the stored narrative unchanged with
+`stale: true` (still checked by the citation and safety guard below against the current week,
+so a paragraph citing a session no longer in the week becomes the fallback); an unreadable
+stored row is `unavailable` instead. `stale` is `false` everywhere else. A manual regeneration
+(own quota) or the next UTC day clears it; the week's numbers on `GET /load/weekly` are always
+current. A provider failure (`unavailable`) or any other narrator error (`500`) gives the
+reserved use back. Same in-memory, per-process limitation as the regenerate counter.
+
+**Total cap.** Every narrative model call (first narrative of a week, automatic rewrite and
+manual regeneration together) also counts against **30 narrative model calls per athlete per
+UTC day**, so varying `start` or deleting and re-adding a check-in cannot buy unlimited "first"
+narratives. A use is reserved before the call and given back on a provider failure or any other
+narrator error. Once spent, there is no model call: a week with a stored row returns it with
+`stale: true` (guarded as above; as-is with `stale: false` when its inputs are unchanged), a
+week without one is `unavailable`. A regeneration refused by this cap does not count against
+the 3/day manual quota. Same in-memory, per-process limitation.
+
+A stored row served with `stale: true` may have been written under an older narrative prompt
+version (its `prompt_version` says which); it still passes the citation and safety guard.
+
+**Citation rule.** Every paragraph cites at least one session id of that week. The narrative
+writer retries once on an invalid citation, then falls back; before returning (fresh or cached)
+the service checks again that every cited id is one of this athlete's sessions of the week and
+that every paragraph passes the safety checker, and otherwise returns the fallback.
+
+### `GET /reports/weekly?start=YYYY-MM-DD` -> `200 WeeklyReportResponse`
+
+```json
+{
+  "week_start": "2026-09-28",
+  "status": "ok",
+  "paragraphs": [
+    {"text": "This week you logged 2 sessions, an estimated total of 720 AU.",
+     "session_ids": ["3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19", "8d1f0a2b-1c3d-4e5f-8a9b-0c1d2e3f4a5b"]}
+  ],
+  "model": "claude-...",
+  "prompt_version": "1.1.0",
+  "generated_at": "2026-10-01T12:00:00Z",
+  "errors": [],
+  "label": "Written by AI from your logged sessions and check-ins",
+  "stale": false
+}
+```
+
+- `status: "ok"`: the paragraphs passed validation, citation and safety checks.
+- `status: "fallback"`: exactly one paragraph, the `SAFE_FALLBACK` text, citing every session of
+  the week; show the week's numbers under it. `errors` says why, as `<location>: <kind>` with
+  kind `validation`, `citation` or `safety:<rule>` (never quoting model text).
+- `status: "unavailable"`: `paragraphs: []`, `model` and `generated_at` null. Returned for a week
+  without sessions (no model call, nothing stored), when no narrator is configured
+  (`LLM_PROVIDER=anthropic` without a key) or when the provider fails. Reports never answer 503;
+  the UI simply hides the card or shows the numbers.
+- `errors` is empty when the first attempt was accepted (a successful retry lists the first
+  attempt's problems).
+- `stale: true` only when the inputs changed (or the narrative prompt version did) but the
+  automatic-rewrite budget or the 30/day total cap is spent (see "Caching"); the UI may say the summary is from earlier data and offer a regeneration.
+- `label` is the copy to show with the paragraphs: "Written by AI from your logged sessions and
+  check-ins".
+
+### `POST /reports/weekly/regenerate?start=YYYY-MM-DD` -> `200 WeeklyReportResponse`
+
+Writes a new narrative even when the inputs are unchanged and stores it (same response and
+statuses as `GET`). At most **3 per athlete per UTC day**; the 4th is `429 regenerate_limit` with
+`Retry-After` until the next UTC midnight. Only a regeneration where the narrator returned (status
+`ok` or `fallback`) counts; an empty week, a missing narrator or a provider failure returns
+`unavailable` without counting, and any other exception from the narrator (`500`) gives the
+reserved use back too. A regeneration also counts against the 30/day total cap (see
+"Caching"); once that is spent it makes no model call and returns the stored narrative
+(`stale: true` when its inputs changed) or `unavailable`, without counting against the 3/day
+quota. Limitation: the counter
+is in memory per process (like the login limiter), so a restart resets it and several instances
+each count separately.
+
 ## Unauthenticated endpoints
 
 - `GET /health` -> `{"status": "ok", "kb_version": "0.1.0"}`
@@ -925,15 +1300,18 @@ No cookie is read or set. Logging: row ids only; the email and the source are ne
 
 `athletes.is_minor` is computed once at signup from `date_of_birth` and stored. In Phase 1 there is
 no sharing surface at all: every session/activity/correction row is visible only to the athlete
-who owns it, whether or not they are a minor. Guardian controls arrive in Phase 5; until then no
-feature may expose a minor's data to any other user.
+who owns it, whether or not they are a minor. The same holds for the Phase 3 vocabulary, wellness
+and soreness/pain rows (test-guarded for a minor's check-ins and entries). Guardian controls
+arrive in Phase 5; until then no feature may expose a minor's data to any other user, and
+wellness and soreness will then need their own explicit grant (`app/core/sharing.py`).
 
 ## Logging
 
 Application logs contain ids (user id, athlete id, session id, parse_run id), status codes,
 latencies, error codes and, for load estimates, counts and versions (`kb_version`,
-`engine_version`) only. They never contain athlete text, `original_text`, `raw_output`,
-emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
+`engine_version`) only, and for the Phase 3 tables entry ids, dates and counts. They never
+contain athlete text, `original_text`, `raw_output`, vocabulary phrases, check-in ratings or
+notes, soreness regions, severities or notes, weekly narrative text or facts, emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
 include request bodies in their messages. SQLAlchemy engines are created with
 `hide_parameters=True`, so a failing statement's exception (which the ASGI server logs with its
 traceback) names the SQL but never its bound values (test-guarded).

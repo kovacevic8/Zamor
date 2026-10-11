@@ -206,6 +206,25 @@ class RegionSummary(BaseModel):
     name: str
     total: float = Field(ge=0.0)
     confidence: float | None = Field(ge=0.0, le=1.0)
+    change_vs_previous_week_pct: float | None = Field(
+        description=(
+            "This region's `total` vs its total over the previous week, start-7..start-1 "
+            "(engine 0.2.4): `(total - previous) / previous x 100`, the week-level formula and "
+            "null rules applied to the region's weekly totals. Null when the previous week has "
+            "no logged day (no session at all) or the region's total there is 0, including a "
+            "region absent from that week. A descriptor, not a ratio labelled as risk."
+        )
+    )
+    change_vs_4_week_average_pct: float | None = Field(
+        description=(
+            "This region's `total` vs the mean of its totals over the 4 weeks before `start` "
+            "that have at least one logged day (engine 0.2.4), the week-level formula and null "
+            "rules applied to the region's weekly totals. A logged week in which the region has "
+            "no exposure counts as 0; weeks without any session are excluded. Null when no "
+            "baseline week is logged or the mean is 0. A descriptor, not a ratio labelled as "
+            "risk."
+        )
+    )
     by_load_type: dict[str, float]
     top_contributors: list[Contributor] = Field(
         description="All contributors, sorted by value desc then canonical_id; the UI truncates."

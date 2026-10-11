@@ -1,4 +1,6 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
+import { BANNED_WORDING, withoutSafeFallback } from "../src/test/wording";
 
 /** Unique per run so tests never collide on the "email already exists" rule. */
 export function uniqueEmail(prefix = "e2e"): string {
@@ -13,7 +15,7 @@ export const E2E_PASSWORD = "correct horse battery";
  */
 export async function signUpViaApi(
   page: Page,
-  overrides: Partial<{ email: string; display_name: string; date_of_birth: string }> = {},
+  overrides: Partial<{ email: string; display_name: string; date_of_birth: string; timezone: string }> = {},
 ): Promise<{ email: string; password: string; display_name: string }> {
   const email = overrides.email ?? uniqueEmail();
   const display_name = overrides.display_name ?? "Ana";
@@ -25,7 +27,7 @@ export async function signUpViaApi(
       date_of_birth: overrides.date_of_birth ?? "1995-05-05",
       primary_sport: "tennis",
       handedness: "right",
-      timezone: "UTC",
+      timezone: overrides.timezone ?? "UTC",
       units: "metric",
     },
   });
@@ -66,6 +68,7 @@ export async function expectSafeCopy(page: Page): Promise<void> {
   expect(text).not.toMatch(/load/i);
   expect(text).not.toMatch(/risk/i);
   expect(text).not.toMatch(/injur/i);
+  expect(text).not.toMatch(BANNED_WORDING);
 }
 
 /** The three checks every screen must pass. */
@@ -77,11 +80,25 @@ export async function checkScreen(page: Page): Promise<void> {
 /**
  * Load screens (Today, Decode session, Trends, Body, session detail) show estimates ("AU",
  * "load") by design, so they get the wording rules of docs/SAFETY_AND_LANGUAGE.md instead of
- * the no-load rule: never risk, injury, danger, diagnosis or alarm framing.
+ * the no-load rule: the same `BANNED_WORDING` as the unit copy scan (`src/test/wording.ts`:
+ * risk, injury, danger, diagnosis, alarm framing, weight-loss and calorie wording). The one exemption is
+ * the backend's exact SAFE_FALLBACK string (its safety-approved "pain or injury questions"
+ * pointer to a professional; docs/PROGRESS.md Decisions 2026-10-10): it is removed verbatim
+ * before matching, and any other occurrence of the words still fails.
  */
 export async function expectNoAlarmWording(page: Page): Promise<void> {
-  const text = await page.locator("body").innerText();
-  expect(text).not.toMatch(/risk|injur|danger|diagnos|red[\s-]?zone/i);
+  const text = withoutSafeFallback(await page.locator("body").innerText());
+  expect(text).not.toMatch(BANNED_WORDING);
+}
+
+/** The athlete's timezone for signups whose dates must match the browser's "today" (the runner's own zone). */
+export const RUNNER_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Serious or critical axe violations on the current page (the accessibility bar in a real browser). */
+export async function expectNoSeriousAxeViolations(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page }).analyze();
+  const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 
 /** The checks every Phase 2 (load) screen must pass. */

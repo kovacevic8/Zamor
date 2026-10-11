@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { dayMonthShort, dayShort, mondayOf } from "@/lib/load/week";
 import { navigationMock, resetNavigation, router, setPathname, setSearch } from "@/test/navigation";
 import { runAxe } from "@/test/axe";
@@ -14,6 +14,7 @@ import { getWeeklyLoad } from "@/lib/api/endpoints";
 import { EXPLAIN_TITLE } from "./ExplainPanel";
 import { HEATMAP_LEGEND } from "./Heatmap";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
+import { NARRATIVE_HEADING } from "./NarrativeCard";
 import { STALE_MESSAGE } from "./StaleNotice";
 import { HEATMAP_HEADING, TrendsScreen } from "./TrendsScreen";
 import { WEEK_SESSIONS_HEADING } from "./WeekSessionsList";
@@ -52,8 +53,9 @@ describe("TrendsScreen", () => {
     expect(screen.getByRole("heading", { name: BIGGEST_CHANGES_HEADING })).toBeInTheDocument();
     // The week before the fixture week is empty, so no region has an estimate in both weeks.
     expect(screen.getByText(NO_CHANGES_MESSAGE)).toBeInTheDocument();
-    expect(screen.getByText("Knowledge base version 0.1.0 · Engine version 0.2.3")).toBeInTheDocument();
+    expect(screen.getByText("Knowledge base version 0.1.0 · Engine version 0.2.4")).toBeInTheDocument();
     // Detailed-only content is not there yet.
+    expect(screen.queryByRole("heading", { name: NARRATIVE_HEADING })).not.toBeInTheDocument();
     expect(screen.queryAllByTestId("day-value")).toHaveLength(0);
     expect(screen.queryByText("Estimated monotony")).not.toBeInTheDocument();
     expect(screen.queryByText(STALE_MESSAGE)).not.toBeInTheDocument();
@@ -78,6 +80,12 @@ describe("TrendsScreen", () => {
     await screen.findByText("Estimated weekly total");
 
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
+    // "Your week in words" (Phase 3) sits above the day strip, with chips linking to the cited sessions.
+    const narrative = screen.getByRole("region", { name: NARRATIVE_HEADING });
+    await within(narrative).findByTestId("narrative-paragraphs");
+    expect(within(narrative).getAllByTestId("citation-chip")[0]).toHaveAttribute("href", "/sessions/0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a01");
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(headings.indexOf(NARRATIVE_HEADING)).toBeLessThan(headings.indexOf("Day by day"));
     expect(screen.getAllByTestId("day-value").map((el) => el.textContent)).toEqual(["360", "–", "630", "–", "–", "375", "–"]);
     expect(screen.getAllByText("Estimated weekly total")).toHaveLength(1);
     expect(screen.getByText("About 40% above your previous week.")).toBeInTheDocument();
@@ -136,8 +144,8 @@ describe("TrendsScreen", () => {
     expect(indicator).toHaveTextContent("Confidence and source for this week:");
     expect(within(indicator).getByText("Medium confidence")).toBeInTheDocument();
     expect(within(indicator).getByText("Reported by you")).toBeInTheDocument();
-    // Only the shown week and the week before were requested.
-    expect(weekly).toHaveBeenCalledTimes(2);
+    // Only the shown week was requested (the deltas come from the engine).
+    expect(weekly).toHaveBeenCalledTimes(1);
   });
 
   it("4 weeks: columns are the four weeks ending with the shown one; a failed week shows as not available", async () => {
@@ -148,8 +156,19 @@ describe("TrendsScreen", () => {
 
     const period = screen.getByRole("tablist", { name: "Period" });
     expect(within(period).getByRole("tab", { name: "Week" })).toHaveAttribute("aria-selected", "true");
-    // The next request (the week two back, asked for first) fails; the other three weeks render.
-    weekly.mockRejectedValueOnce(new TypeError("offline"));
+    // The week three back fails once; the other three weeks render.
+    const fixture = weekly.getMockImplementation()!;
+    let failed = false;
+    weekly.mockImplementation((start: string) => {
+      if (start === "2026-09-21" && !failed) {
+        failed = true;
+        return Promise.reject(new TypeError("offline"));
+      }
+      return fixture(start);
+    });
+    onTestFinished(() => {
+      weekly.mockImplementation(fixture);
+    });
     await user.click(within(period).getByRole("tab", { name: "4 weeks" }));
 
     const table = await screen.findByRole("table", { name: "Estimated exposure by region over the four weeks ending with this one, in AU" });
@@ -168,6 +187,7 @@ describe("TrendsScreen", () => {
     const indicator = screen.getByTestId("heatmap-confidence");
     expect(within(indicator).getByText("Medium confidence")).toBeInTheDocument();
     expect(within(indicator).getByText("Reported by you")).toBeInTheDocument();
+    expect(weekly).toHaveBeenCalledWith("2026-09-28");
     expect(weekly).toHaveBeenCalledWith("2026-09-14");
     expect(weekly).toHaveBeenCalledWith("2026-09-21");
 
@@ -193,7 +213,7 @@ describe("TrendsScreen", () => {
     const dialog = screen.getByRole("dialog", { name: EXPLAIN_TITLE });
     expect(within(dialog).getByText("Weekly total")).toBeInTheDocument();
     expect(within(dialog).getByText(/Session load = duration \(minutes\) x session RPE/)).toBeInTheDocument();
-    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Knowledge base version 0.1.0 · Engine version 0.2.3");
+    expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Knowledge base version 0.1.0 · Engine version 0.2.4");
     expect(within(dialog).getByText("3 of 7 days logged. Days with nothing logged count as 0.")).toBeInTheDocument();
     expect(
       within(dialog).getByText(

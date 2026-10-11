@@ -8,7 +8,7 @@ vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { getSessionLoad, getWeeklyLoad, recomputeLoad } from "@/lib/api/endpoints";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
-import { useKbActivities, useLoadRequest, usePreviousWeek, useRecompute, useRegionHistory, useSessionLoad, useWeeklyLoad } from "./hooks";
+import { useKbActivities, useLoadRequest, useRecompute, useRegionHistory, useSessionLoad, useWeeklyLoad } from "./hooks";
 
 /** A promise the test settles by hand. */
 function deferred<T>() {
@@ -58,35 +58,24 @@ describe("load hooks", () => {
     expect(weekly).toHaveBeenCalledWith("2026-10-12");
   });
 
-  it("usePreviousWeek fetches the week before the shown one, and nothing until it is known", async () => {
-    const { result, rerender } = renderHook(({ start }: { start: string | null }) => usePreviousWeek(start), {
-      initialProps: { start: null as string | null },
-    });
-    expect(result.current.loading).toBe(false);
-    expect(weekly).not.toHaveBeenCalled();
-
-    rerender({ start: "2026-10-05" });
-    await waitFor(() => expect(result.current.data?.start).toBe("2026-09-28"));
-    expect(weekly).toHaveBeenCalledWith("2026-09-28");
-  });
-
-  it("useRegionHistory fetches only the two older weeks, reuses the known ones, and retries failures", async () => {
+  it("useRegionHistory fetches only the three older weeks, reuses the shown one, and retries failures", async () => {
     const { result, rerender } = renderHook(
       ({ start }: { start: string | null }) => {
         const current = useWeeklyLoad("2026-10-05");
-        const previous = usePreviousWeek("2026-10-05");
-        return useRegionHistory(start, { current, previous });
+        return useRegionHistory(start, { current });
       },
       { initialProps: { start: null as string | null } },
     );
-    // Nothing is asked for the history until a start is given; the screen's own two requests run.
-    await waitFor(() => expect(weekly).toHaveBeenCalledTimes(2));
+    // Nothing is asked for the history until a start is given; only the screen's own week is fetched
+    // (the "vs last week" deltas come from the engine, so there is no previous-week request).
+    await waitFor(() => expect(weekly).toHaveBeenCalledTimes(1));
     expect(result.current.weeks).toEqual([]);
     expect(result.current.loading).toBe(false);
 
     rerender({ start: "2026-10-05" });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(weekly).toHaveBeenCalledTimes(4);
+    expect(weekly).toHaveBeenCalledWith("2026-09-28");
     expect(weekly).toHaveBeenCalledWith("2026-09-14");
     expect(weekly).toHaveBeenCalledWith("2026-09-21");
     expect(result.current.weeks.map((week) => week.start)).toEqual(["2026-09-14", "2026-09-21", "2026-09-28", "2026-10-05"]);
@@ -97,8 +86,7 @@ describe("load hooks", () => {
     weekly.mockRejectedValueOnce(new TypeError("offline"));
     const failing = renderHook(() => {
       const current = useWeeklyLoad("2026-10-12");
-      const previous = usePreviousWeek("2026-10-12");
-      return useRegionHistory("2026-10-12", { current, previous });
+      return useRegionHistory("2026-10-12", { current });
     });
     await waitFor(() => expect(failing.result.current.loading).toBe(false));
     expect(failing.result.current.failed).toBe(1);

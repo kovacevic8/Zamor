@@ -10,8 +10,11 @@ import { ActivityPicker, PICKER_TITLE } from "./ActivityPicker";
 
 type UnmappedListProps = {
   items: UnmappedActivityRef[];
-  /** Called with the athlete's choice (id and display name); the parent saves it and refreshes the week. */
-  onPick: (item: UnmappedActivityRef, choice: KBActivityOut) => void;
+  /**
+   * Called with the athlete's choice (id and display name) and whether to remember the phrase;
+   * the parent saves both and refreshes the week.
+   */
+  onPick: (item: UnmappedActivityRef, choice: KBActivityOut, remember: boolean) => void;
   /** Disables the actions while a choice is being saved. */
   busy?: boolean;
 };
@@ -21,7 +24,8 @@ export const ALL_MATCHED_MESSAGE = "Every activity this week was matched to the 
 /**
  * Activities the engine could not match (AC2.6). Each one says why (switched on the stable
  * `reason_code`) and offers "Help us understand this drill", which opens the knowledge-base
- * picker; the choice is saved as a `canonical_id` correction and the week is re-fetched.
+ * picker; the choice is saved as a `canonical_id` correction and the week is re-fetched. The
+ * picker offers "Remember this" (on by default), so the same words match straight away next time.
  */
 export function UnmappedList({ items, onPick, busy = false }: UnmappedListProps) {
   const [picking, setPicking] = useState<UnmappedActivityRef | null>(null);
@@ -68,11 +72,12 @@ export function UnmappedList({ items, onPick, busy = false }: UnmappedListProps)
         <ActivityPicker
           open
           nameRaw={picking.name_raw}
+          offerRemember
           onClose={() => setPicking(null)}
-          onPick={(choice) => {
+          onPick={(choice, remember) => {
             const item = picking;
             setPicking(null);
-            onPick(item, choice);
+            onPick(item, choice, remember);
           }}
         />
       ) : null}

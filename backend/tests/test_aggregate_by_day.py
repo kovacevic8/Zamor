@@ -35,10 +35,12 @@ WEEK_DATES = [MONDAY + D(days=i) for i in range(7)]
 FOOTWORK = make_activity(name_raw="footwork", canonical_id="tennis_footwork_drill")
 
 
-def test_engine_version_is_0_2_3_and_0_2_2_rows_are_stale() -> None:
-    """The by_day output-shape change bumps the engine; stored 0.2.2 rows are stale."""
-    assert ENGINE_VERSION == "0.2.3"
+def test_engine_version_is_0_2_4_and_older_rows_are_stale() -> None:
+    """Each output-shape change bumps the engine (by_day in 0.2.3, the per-region deltas in
+    0.2.4); rows stored by any earlier engine are stale."""
+    assert ENGINE_VERSION == "0.2.4"
     assert is_stale("0.1.0", "0.2.2", "0.1.0", ENGINE_VERSION) is True
+    assert is_stale("0.1.0", "0.2.3", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", ENGINE_VERSION, "0.1.0", ENGINE_VERSION) is False
 
 
@@ -49,7 +51,7 @@ def test_by_day_is_aligned_with_days_and_sums_to_the_region_total(kb: KnowledgeB
     ]
     s = _summary(kb, week)
     _assert_invariants(s)
-    assert s.engine_version == "0.2.3"
+    assert s.engine_version == "0.2.4"
 
     quad = _region(s, "quadriceps")
     assert [d.date for d in quad.by_day] == WEEK_DATES == [d.date for d in s.days]
@@ -205,6 +207,8 @@ def _summary_kwargs(by_day: list[RegionDay]) -> dict[str, object]:
         "name": "Quadriceps",
         "total": 1.0,
         "confidence": 0.5,
+        "change_vs_previous_week_pct": None,
+        "change_vs_4_week_average_pct": None,
         "by_load_type": {"muscular": 1.0},
         "top_contributors": [],
         "sessions": 1,

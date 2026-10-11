@@ -1,0 +1,101 @@
+"""AC3.3: wellness and soreness data are private by default and excluded from any future
+sharing unless explicitly granted (docs/SAFETY_AND_LANGUAGE.md "Privacy", docs/DATA_MODEL.md
+"Data categories", `app/core/sharing.py`).
+
+The registry is pure, so these tests need no fixtures beyond `Base.metadata`.
+"""
+
+import pytest
+
+from app.core.sharing import (
+    CATEGORY_OF_TABLE,
+    DEFAULT_SHARED_CATEGORIES,
+    SENSITIVE_CATEGORIES,
+    DataCategory,
+    is_shared,
+)
+from app.db import models as _models  # noqa: F401  (registers every table on Base.metadata)
+from app.db.base import Base
+
+DOCUMENTED_CATEGORIES = {"training", "load", "wellness", "soreness", "journal", "matches", "cycle"}
+
+
+def test_registry_lists_exactly_the_documented_categories() -> None:
+    assert {category.value for category in DataCategory} == DOCUMENTED_CATEGORIES
+    assert all(isinstance(category, str) for category in DataCategory)
+
+
+def test_default_grant_set_is_empty() -> None:
+    """Nothing is shared by default, not even training data."""
+    assert frozenset() == DEFAULT_SHARED_CATEGORIES
+    assert isinstance(DEFAULT_SHARED_CATEGORIES, frozenset)
+    for category in DataCategory:
+        assert not is_shared(category, DEFAULT_SHARED_CATEGORIES)
+
+
+def test_sensitive_categories_include_wellness_and_soreness_and_are_never_default_visible() -> None:
+    assert {DataCategory.WELLNESS, DataCategory.SORENESS} <= SENSITIVE_CATEGORIES
+    assert {
+        DataCategory.WELLNESS,
+        DataCategory.SORENESS,
+        DataCategory.JOURNAL,
+        DataCategory.CYCLE,
+    } == SENSITIVE_CATEGORIES
+    assert SENSITIVE_CATEGORIES.isdisjoint(DEFAULT_SHARED_CATEGORIES)
+    assert isinstance(SENSITIVE_CATEGORIES, frozenset)
+
+
+@pytest.mark.parametrize("category", list(DataCategory))
+def test_is_shared_is_false_without_a_grant_and_true_only_with_one(
+    category: DataCategory,
+) -> None:
+    assert is_shared(category, []) is False
+    assert is_shared(category, DEFAULT_SHARED_CATEGORIES) is False
+    assert is_shared(category, [category]) is True
+    assert is_shared(category, {category, DataCategory.TRAINING}) is True
+    others = [other for other in DataCategory if other is not category]
+    assert is_shared(category, others) is False  # no category implies another
+
+
+def test_a_training_grant_never_reveals_a_sensitive_category() -> None:
+    """A coach with a `training` (or `load`) grant sees no wellness, soreness, journal or
+    cycle data: each sensitive category needs its own grant."""
+    coach_grants = {DataCategory.TRAINING, DataCategory.LOAD}
+    for category in SENSITIVE_CATEGORIES:
+        assert is_shared(category, coach_grants) is False
+    assert is_shared(DataCategory.TRAINING, coach_grants) is True
+    assert is_shared(DataCategory.WELLNESS, coach_grants | {DataCategory.WELLNESS}) is True
+    assert is_shared(DataCategory.SORENESS, coach_grants | {DataCategory.WELLNESS}) is False
+
+
+def test_every_athlete_owned_table_maps_to_exactly_one_category() -> None:
+    """A table that stores athlete data (it has an `athlete_id`, or a `session_id` through
+    which it is owned) must be in `CATEGORY_OF_TABLE`, so a future table cannot fall outside
+    the sharing model unnoticed; and the registry must not name tables that do not exist."""
+    tables = {table.name: table for table in Base.metadata.sorted_tables}
+    owned = {
+        name for name, table in tables.items() if "athlete_id" in table.c or "session_id" in table.c
+    }
+    assert owned == set(CATEGORY_OF_TABLE)
+    assert set(CATEGORY_OF_TABLE) <= set(tables)
+    assert all(isinstance(category, DataCategory) for category in CATEGORY_OF_TABLE.values())
+    # The non-category tables: identity, profile and the pre-launch waitlist.
+    assert set(tables) - owned == {"users", "athletes", "waitlist_signups"}
+
+
+def test_phase3_tables_are_in_the_expected_categories() -> None:
+    assert CATEGORY_OF_TABLE["wellness_checkins"] is DataCategory.WELLNESS
+    assert CATEGORY_OF_TABLE["soreness_entries"] is DataCategory.SORENESS
+    assert CATEGORY_OF_TABLE["vocabulary_entries"] is DataCategory.TRAINING
+    # The narrative is built partly from wellness facts: it takes the most restrictive
+    # category of its inputs, so a `load` grant alone never reveals wellness-derived text.
+    assert CATEGORY_OF_TABLE["weekly_reports"] is DataCategory.WELLNESS
+    assert CATEGORY_OF_TABLE["weekly_reports"] in SENSITIVE_CATEGORIES
+    assert not is_shared(CATEGORY_OF_TABLE["weekly_reports"], {DataCategory.LOAD})
+    for table in ("sessions", "activities", "corrections", "parse_runs"):
+        assert CATEGORY_OF_TABLE[table] is DataCategory.TRAINING
+    assert CATEGORY_OF_TABLE["load_estimates"] is DataCategory.LOAD
+    # Both Phase 3 self-report tables are sensitive and therefore never in the default set.
+    for table in ("wellness_checkins", "soreness_entries"):
+        assert CATEGORY_OF_TABLE[table] in SENSITIVE_CATEGORIES
+        assert not is_shared(CATEGORY_OF_TABLE[table], DEFAULT_SHARED_CATEGORIES)

@@ -13,7 +13,6 @@ import {
   exampleWeek,
   formatExampleAu,
   formatExampleDelta,
-  previousWeek,
 } from "@/lib/demo";
 import { ESTIMATED_LABEL } from "@/lib/load/format";
 import { rankRegions, type RegionValue } from "@/lib/load/regionValues";
@@ -21,7 +20,7 @@ import { useHydrated } from "@/lib/useHydrated";
 import { VISUAL_COPY } from "./copy";
 import { PhoneFrame, ScreenHeader } from "./PhoneFrame";
 
-const RANKED = rankRegions(exampleWeek.regions, { previous: previousWeek.regions });
+const RANKED = rankRegions(exampleWeek.regions);
 
 function rowFor(regionId: string): RegionValue {
   const row = RANKED.find((candidate) => candidate.id === regionId);

@@ -7,9 +7,9 @@ The orchestrator updates this file at the end of every task and phase.
 |---|---|---|---|
 | 0 — Starter | ✅ complete | main | Schemas, KB v0.1.0, load engine core, safety checker, gold set (12), 83 tests passing |
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
-| 2 — Load intelligence | ✅ built and review-approved (2026-10-09); merge on product-owner call | phase-2 | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
+| 2 — Load intelligence | ✅ complete; merged to main 2026-10-10 (with 2b) | phase-2 -> main | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
-| 3 — Memory & self-report | ⏳ not started | | |
+| 3 — Memory & self-report | ✅ built, review-approved, live eval PASS (2026-10-10); merge on product-owner call | phase-3 | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
 | 4 — Tennis depth | ⏳ not started | | |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
@@ -107,6 +107,47 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 3 review round 2, orchestrator, easy to reverse): a per-athlete cap of 30
+  narrative model calls a day across first narratives, automatic rewrites and regenerations; when
+  spent, a cached row is served (stale only if its inputs changed) and a regenerate refused by the
+  cap returns that row with 200, not 429. Deleting a check-in removes narrative rows of weeks
+  starting 6 days before to 28 days after it (its week and every baseline it fed). Stale note:
+  "This summary was written before your latest changes. The numbers above are up to date."
+- 2026-10-10 (Phase 3 review round 1, orchestrator, easy to reverse): parse prompt 1.1.0 -> 1.1.1
+  (athlete text flattened in the system prompt); narrative prompt 1.0.0 -> 1.1.0 (vs-usual
+  descriptors only). Narrative label "Written by AI from your logged sessions and check-ins".
+  Automatic narrative rewrites of an already cached week: 10 per athlete per day, then the cached
+  row is served with `stale: true` (still citation- and safety-guarded); the first narrative of a
+  week is free. Deleting a check-in deletes the narrative rows of weeks containing that date.
+  `POST /soreness` adds `guidance_today` (as of today) for back-filled entries. The widened safety
+  checker may scrub a parser note that repeats the athlete's own condition word (accepted: notes
+  are optional and the athlete's original text is kept). Standalone "strain"/"sprain" are not
+  flagged ("strain" is a load metric).
+- 2026-10-10 (Phase 3 T4, easy to reverse): a repeat replay copies sport, duration, surface,
+  activities and quantities, not notes or RPEs (how the session felt is new information). The
+  narrative cache key includes the narrative prompt version. Report `errors` are coarse kinds,
+  never model text. The regeneration counter is in-memory per process (limitation, like login).
+- 2026-10-10 (Phase 3 T5a, orchestrator, easy to reverse): `SAFE_FALLBACK` stays as written (its
+  "pain or injury questions" pointer to a professional is the safety-approved text); the
+  frontend wording guards exempt that exact API-authored string instead. One baseline wording
+  everywhere: "your average of the last 4 weeks" (Phase 2 safety-approved). The Body picker also
+  offers "Remember this". Phrase chips show the normalised phrase. Soreness list and markers use
+  the last 14 days ending today regardless of the shown week.
+- 2026-10-10 (Phase 3 T3, easy to reverse): parse prompt 1.0.1 -> 1.1.0 (vocabulary hard
+  constraint, recent-activities facts and modifier rules); narrative prompt 1.0.0. "same as last
+  week" without a single session to replay goes to the LLM with history, not to repeat replay.
+  A narrative that fails the safety checker falls back immediately (no retry). An exact phrase
+  for a strength activity without a dose takes the LLM path (schema requires a dose).
+- 2026-10-10 (Phase 3 go, product owner): `phase-2` (with 2b) merged into `main`. Four new tables in
+  migration 0006 incl. a `weekly_reports` cache; no templates table (repeat phrases replay the most
+  recent saved session). Vocabulary: an exact confirmed phrase or a repeat phrase skips the LLM;
+  any other text makes one LLM call with confirmed phrases enforced afterwards. Pain guidance
+  triggers on `kind = pain` only (severity >= 7 or 3+ consecutive days, same region) with the
+  message in the plan. Narrative generated on first view, cached by inputs hash, auto-regenerated
+  on input change, manually at most 3 times a day. Wellness and soreness rows: per-entry delete,
+  deleted with the account in Phase 6, no retention window. Phase 2 leftovers (0-load weeks in the
+  4-week baseline, session-RPE load confidence, weekly source weighting) stay open; T2 does not
+  change the 4-week baseline rule. All "Decisions proposed for Phase 3" confirmed as written.
 - 2026-10-09 (Phase 2 go, product owner): `corrections` gains `session_id` (not null) and
   `activity_id` becomes nullable so session-level corrections share the table (migration 0002
   backfills); "help us understand this drill" is a KB picker backed by `GET /api/v1/kb/activities`
@@ -188,6 +229,35 @@ The orchestrator updates this file at the end of every task and phase.
   copy-reviewed before it is added.
 - Phase 2: session-level `notes` corrections store the note text in `corrections.before/after`
   (deleted with the session); Phase 6 export and deletion must cover it.
+- Phase 3: `POST /sessions/parse` still returns 503 when `LLM_PROVIDER=anthropic` has no key, even
+  for text that would take the vocabulary or repeat path (the client dependency resolves first).
+- Phase 3: a week still in progress regenerates its narrative on the next view after every change
+  (one model call per changed view).
+- Phase 3 verification (2026-10-10): under heavy machine load (load average ~20 from unrelated
+  processes) two vitest files and four Playwright specs timed out; all passed on re-run, and
+  `e2e/body-a11y.spec.ts` (failed once on a `toHaveURL` wait) passed 12/12 with `--repeat-each=3`.
+  Treat its URL wait as a flakiness risk under load.
+- Phase 3: the weekly narrative sends the week's wellness averages and their difference from the
+  athlete's usual (no notes, no identity) to the configured model provider. Before launch the
+  privacy notice must disclose this and counsel must review the provider's data-processing and
+  retention terms, particularly for minors.
+- Phase 3: a deleted check-in can live on in that week's stored narrative text until the week is
+  next viewed; Phase 6 export and deletion must cover `weekly_reports.content`.
+- Phase 3: wellness and soreness rows (and their notes) have no retention window; Phase 6 export and
+  deletion must include them.
+- Phase 3: the privacy copy ("Only you can see this", "Nobody else can see them") holds only while
+  no sharing exists; Phase 5 must update it together with the grant UI.
+- Phase 3: the safety checker is a narrow backstop; the narrative relies mainly on its prompt.
+  Review a sample of real narrative outputs periodically.
+- Phase 3: both narrative quotas (automatic rewrites and manual regenerations) are in memory per
+  process; with several workers or after a restart they allow more model calls (and more provider
+  processing of wellness averages) than the stated daily limits. Replace with a shared store with
+  the login limiter.
+- Phase 3: deleting a check-in removes that week's stored narratives; deleting a soreness entry or a
+  session does not (soreness is not in the narrative facts; session changes trigger a rewrite or
+  the guarded stale path). If soreness ever enters the facts, add the same deletion cascade.
+- Phase 3: a stale narrative may describe an edited (not deleted) check-in with the old
+  descriptors until the automatic budget resets (next UTC day); the stale note is shown.
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
@@ -201,6 +271,14 @@ The orchestrator updates this file at the end of every task and phase.
   baselines exist.
 
 ## Open questions for the product owner
+- Phase 3 (T5b): with a load-type filter on Body, region rows show no "vs last week" delta (the
+  engine returns deltas for region totals only). Add per-load-type deltas to the engine?
+- Phase 3 (T5b): a region loaded last week but not this week is absent from `regions[]`, so its
+  drop is not shown (the client used to show -100%). Should the engine list such regions with
+  `total: 0` and their deltas?
+- Phase 3: allow a strength activity without a dose while a clarification targets it (schema
+  change to `ParsedSession`/`ParsedActivity`, proposed by parser-engineer), so an exact saved
+  phrase like "heavy squats" could skip the LLM? Decide after the prompt 1.1.0 live eval.
 - (2026-10-10, code-reviewer) Per-region "vs last week" is computed in the frontend
   (`changePct` in `frontend/src/lib/load/format.ts`, the LOAD_MODEL 6.7 rule) from a second
   `GET /load/weekly`. Proposed follow-up: `RegionSummary.change_vs_previous_week_pct` computed by
@@ -219,6 +297,9 @@ The orchestrator updates this file at the end of every task and phase.
       not the scheduler).
 - [ ] Put an appending reverse proxy in front of Next.js and set `TRUSTED_PROXY_IPS` to the peer
       the backend sees, so the per-IP login limit is effective (see Decisions, 2026-09-28).
+- [ ] Disclose in the privacy notice that weekly check-in averages are sent to the model provider
+      (name the provider processing explicitly, not only "help write")
+      for "Your week in words"; counsel to review the provider's data terms (minors).
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
       (GDPR/UK GDPR, FERPA/NCAA, HIPAA applicability, FDA general-wellness positioning).
 - [ ] Sport-scientist review of the tennis knowledge-base entries before any load feature reaches
@@ -312,6 +393,134 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 3 — plan (2026-10-10)
+
+Branch `phase-3`, created from `phase-2` at the Zamor/2b commit (`acc72b0`; `make check` green:
+backend 1019, frontend 344, e2e 26, test-db 5). `docs/DESIGN.md` governs every screen; the parser
+contract and load model govern the backend. Next migration: 0006. Engine: 0.2.3 -> 0.2.4 (per-region
+baselines). Parse prompt 1.0.1 -> 1.1.0; new narrative prompt 1.0.0.
+
+Goal (docs/ROADMAP.md Phase 3): personal vocabulary (confirmed phrase -> activity; exact matches
+skip the LLM); "same as usual"/templates; retrieval of the previous matching workout ("same squats
+as last week but 5 kg heavier"); daily wellness check-in (sleep quality, fatigue, stress,
+soreness; 1-7); soreness/pain body-map log with persistent-pain guidance copy; rolling personal
+baselines and "this week vs your 4-week average" comparisons; weekly narrative report (LLM-written
+from structured facts, passes the safety checker, cites sessions).
+
+### Acceptance criteria, expanded
+- **AC3.1** Confirmed vocabulary resolves without an LLM call (test counts fake-client calls).
+  (a) A log whose normalised text equals a confirmed phrase, or a repeat phrase ("same as last
+  time", "same as yesterday", "same as usual", "repeat my last session"), yields a draft with zero
+  LLM calls. (b) For any other text, every confirmed phrase found in it is passed to the model as a
+  hard constraint and enforced deterministically after validation (the saved mapping wins over the
+  model; an assumption says so); one LLM call. (c) Vocabulary is created from the Decode/detail
+  picker ("Remember this") and listed/deleted on the profile screen.
+- **AC3.2** "same as last week + 5 kg" produces the correct updated activity from history (test).
+  Retrieval is deterministic backend code (the athlete's matching activities in the last 60 days,
+  by confirmed phrase, canonical id or normalised name; max 10); the candidates go to the model as
+  "recent matching activities" facts; the fake-client test proves the prompt carried the retrieved
+  activity (back squat 5x5 120 kg) and the result is 125 kg with an assumption naming the date used.
+- **AC3.3** Wellness and soreness data are private by default and excluded from any future sharing
+  unless explicitly granted (test). A `DataCategory` registry (`backend/app/core/sharing.py`:
+  training, load, wellness, soreness, journal, matches, cycle) with an EMPTY default grant set,
+  consulted by Phase 5; wellness and soreness endpoints are athlete-scoped (401/404 tests); a test
+  asserts the defaults are empty and the two categories are never in any default-visible set.
+- **AC3.4** Pain entries rated >= 7/10, or logged on 3+ consecutive days for the same region, show
+  the "consider a qualified professional" message; no diagnostic text (tests + safety review).
+  Computed server-side (`guidance: {show, reasons: [severe|persistent], message}`); the message is
+  one backend constant (safety-checker test) that the UI renders verbatim.
+- **AC3.5** Weekly narrative: every claim references session ids; output failing the safety
+  checker is replaced by `SAFE_FALLBACK` (tests). Structured output `{paragraphs: [{text,
+  session_ids[]}]}`; every paragraph must cite >= 1 session id of that week (wellness observations
+  attach to the nearest session's paragraph); invalid citations -> one retry with the errors ->
+  fallback; any checker violation -> `SAFE_FALLBACK` with the week's numbers still shown.
+
+### Fixed interfaces (contracts written before code)
+- **Tables (migration 0006):** `vocabulary_entries` (athlete_id, phrase_normalized, canonical_id,
+  confirmed_at; unique athlete+phrase), `wellness_checkins` (athlete_id, date, sleep_quality,
+  fatigue, stress, soreness 1-7, note? <= 500; unique athlete+date), `soreness_entries`
+  (athlete_id, date, region_id (KB region), severity 0-10, kind soreness|pain, note? <= 500),
+  `weekly_reports` (athlete_id, week_start, inputs_hash, content JSON, model, prompt_version,
+  status ok|fallback, created_at; unique athlete+week_start). No templates table: "same as usual"
+  replays the athlete's most recent saved session (optionally filtered by a sport word).
+- **Endpoints (all cookie-auth, 401/404 never 403):** `GET/POST/DELETE /api/v1/vocabulary`
+  (POST `{phrase, canonical_id}` upserts); `PUT /api/v1/wellness/{date}` (upsert, returns the
+  entry plus `baseline` = 28-day means per metric and `vs_usual` descriptors), `GET
+  /api/v1/wellness?start=&end=` (<= 90 days), `DELETE /api/v1/wellness/{date}`; `POST
+  /api/v1/soreness` (returns the entry plus `guidance`), `GET /api/v1/soreness?start=&end=`
+  (entries plus per-region `guidance`), `DELETE /api/v1/soreness/{id}`; `GET
+  /api/v1/reports/weekly?start=` (cached narrative; generates on first view; `status`
+  ok|fallback|unavailable), `POST /api/v1/reports/weekly/regenerate?start=` (max 3 per athlete
+  per day). `POST /sessions/parse` gains the vocabulary/repeat paths and `ParseResponse.path`
+  (`llm` | `vocabulary` | `repeat`); the parse run records model `none:vocabulary` / `none:repeat`.
+- **Parser:** `AthleteContext.recent_activities: list[RecentActivity]` (canonical_id, name_raw,
+  session_date, sets, reps, load_kg, duration_min, count, count_unit, intensity, rpe), filled by
+  the backend only when the text contains a reference phrase; `vocabulary.resolve_exact(text,
+  vocabulary, kb) -> ParsedSession | None`; `vocabulary.detect_repeat(text) -> RepeatIntent |
+  None`; `vocabulary.enforce(session, matches, kb) -> tuple[ParsedSession, list[str]]`; `narrative.write_narrative(facts,
+  client) -> NarrativeReport` with `NARRATIVE_PROMPT_VERSION`. `ParsedSession` unchanged.
+- **Engine 0.2.4:** `RegionSummary.change_vs_previous_week_pct` and `change_vs_4_week_average_pct`
+  (same null rules as the week-level fields; LOAD_MODEL 6.9), so the UI drops its second weekly
+  fetch for deltas and can show "vs your 4-week average" (docs/DESIGN.md 1.3).
+- **Wellness baselines:** pure functions (`backend/app/services/wellness.py`): 28-day mean per
+  metric over logged days (null under 3 logged days), `vs_usual` = today minus mean, descriptors
+  "about your usual" within 0.5, else "above/below your usual".
+- **Guidance copy (backend constant, safety-reviewed):** "This pain has been severe or has lasted
+  several days. It may be worth talking to a qualified professional, such as a physio or doctor.
+  Zamor can't tell you what is causing it."
+
+### Tasks
+| # | Task | Owner | Files in scope | ACs | Depends on | Parallel with |
+|---|---|---|---|---|---|---|
+| T1 | Data + endpoints: migration 0006 (four tables), `core/sharing.py` registry, vocabulary / wellness / soreness services and routes, wellness baselines, pain guidance, docs API/DATA_MODEL | backend-engineer | `backend/app/db/models.py`, `backend/alembic/versions/0006_*.py`, `backend/app/core/sharing.py`, `backend/app/services/{vocabulary,wellness,soreness}.py`, `backend/app/api/routes/{vocabulary,wellness,soreness}.py`, `backend/app/schemas/{vocabulary,wellness,soreness}.py`, `backend/app/main.py`, `backend/tests/test_{vocabulary,wellness,soreness,sharing}.py`, `test_migrations.py`, `docs/API.md`, `docs/DATA_MODEL.md` | AC3.3, AC3.4 | — | T2, T3, T5a |
+| T2 | Engine 0.2.4: per-region previous-week and 4-week-average deltas; (if the owner says yes) exclude 0-load weeks from the 4-week baseline | load-engine-engineer | `backend/app/load_engine/**`, `backend/app/schemas/load.py`, `backend/tests/test_aggregate*.py`, `docs/LOAD_MODEL.md` | baselines | — | T1, T3, T5a |
+| T3 | Parser: vocabulary module (normalise, exact whole-text match, repeat detection, enforcement), recent-activities context + prompt rules for modifiers, narrative writer with citation validation and safety fallback, stub provider narrative, gold cases (vocabulary, modifiers), prompt 1.1.0, PARSER_CONTRACT | parser-engineer | `backend/app/parser/**`, `backend/tests/test_parser_*.py`, `evals/parser/**`, `docs/PARSER_CONTRACT.md` | AC3.1, AC3.2, AC3.5 (parser side) | — | T1, T2, T5a |
+| T4 | Wiring: parse service (vocabulary load, exact/repeat paths without the LLM, history retrieval, enforcement, `path` field, parse-run model names), repeat-session replay, narrative service + report endpoints with caching/regeneration limit, wellness facts into the narrative, docs | backend-engineer | `backend/app/services/{parse,history,reports}.py`, `backend/app/api/routes/{sessions,reports}.py`, `backend/app/schemas/session.py` (`ParseResponse.path`), `backend/tests/test_parse_api.py`, `test_reports_api.py`, `test_history.py`, `docs/API.md` | AC3.1, AC3.2, AC3.5 (API side) | T1, T3 | T5a |
+| T5a | Frontend on fixtures (DESIGN tokens): Today check-in card ("How are you feeling?", four 1-7 metrics, note, "vs your usual"), soreness/pain log mode on the Body map (region -> sheet: kind, severity, note; guidance rendered verbatim), profile screen `/you` (vocabulary list/delete, wellness and soreness history), Decode "Remember this phrase" toggle and "Same as last time" chip, Trends "Your week in words" card with citation chips, "vs your 4-week average" descriptors | frontend-engineer | `frontend/**` | AC3.1(c), AC3.4 (UI), AC3.5 (UI) | plan | T1, T2, T3 |
+| T5b | Wire to the API (`gen:api`), Playwright: check-in save and "vs your usual"; pain >= 7 -> guidance; "Remember this" then the same phrase parses via the vocabulary path (stub backend); "Same as last time" replays; narrative card (stub narrative) and fallback state | frontend-engineer | `frontend/**` | AC3.1-3.5 (UI) | T4, T5a | T6a |
+| T6a / T6b | Edge-case tests backend / frontend (privacy matrix for the new tables, guidance boundaries, citation validation, cache invalidation, vocabulary normalisation) | test-engineer | tests only | all | T4 / T5b | |
+| T7 | code-reviewer (full diff) + safety-reviewer (pain copy, narrative prompt and outputs, wellness framing, privacy of the new tables, minors) until APPROVE | reviewers | read-only | all | T6 | |
+| T8 | Acceptance evidence, decisions, limitations; final commit; no merge until told | orchestrator | `docs/PROGRESS.md` | all | T7 | |
+
+### Decisions proposed for Phase 3 (confirmed or amended on "go")
+- Repeat phrases replay the most recent saved session as the draft (no templates table).
+- Pain guidance triggers on `kind = pain` only (severity >= 7, or entries on 3+ consecutive days
+  for the same region); soreness entries never trigger it. Message as above.
+- The narrative is generated on first view of a week with the parser model, cached by inputs
+  hash, regenerated automatically when the inputs change, manually at most 3 times a day.
+- Wellness and soreness rows are deleted per entry on request and with the account in Phase 6;
+  no retention window (they are the athlete's own private record).
+- Vocabulary phrases are normalised like KB aliases; a phrase must map to a KB activity (the
+  picker only offers those); a phrase that equals a KB alias is allowed (it just confirms it).
+- The narrative paragraphs render with citation chips that link to the sessions; the label says
+  "Written by AI from your logged sessions and check-ins"; the fallback shows `SAFE_FALLBACK` in
+  place of the paragraphs, with the week's numbers still shown.
+
+### Phase 3 — acceptance evidence (2026-10-10)
+Commands: `make check`, `make test-db`, `make e2e`. Counts: backend 1555 passed + 6 Postgres-marked
+(`make test-db`, migrations 0001-0006 with drift checks), frontend 467 unit tests, 32 Playwright
+tests at 375x812.
+
+| AC | How it is met |
+|---|---|
+| AC3.1 | `tests/test_parse_api.py` AC3.1 tests (exact phrase and phrase + clarification answer: `fake_llm` call count 0, `path == "vocabulary"`, parse run `none:vocabulary`; phrase inside longer text: one call, mapping enforced); `tests/test_parser_vocabulary.py` (`parse_or_resolve` with `fake.calls == []`); `tests/test_edge_phase3_parse.py` (normalisation, overlap, per-athlete isolation, deleted phrase, KB-removed id); repeat replay with zero calls; e2e `vocabulary.spec.ts`. |
+| AC3.2 | `tests/test_parse_api.py::test_ac3_2_same_squats_as_last_week_plus_5_kg_uses_history` (prompt carries the dated back squat 5x5 at 120 kg; response 125 kg with the dated assumption); `tests/test_parser_service.py` AC3.2 test; `tests/test_history.py`; `tests/test_edge_phase3_parse.py` (60-day window, newest first, other athletes never included); gold case `history_modifier_plus_5kg`. |
+| AC3.3 | `tests/test_sharing.py` (empty default grants, wellness/soreness/journal/cycle sensitive, every athlete-owned table mapped, `weekly_reports` = wellness); `tests/test_edge_phase3_privacy.py` (401/404 for every Phase 3 endpoint, no self-report data in any Phase 1-2 response, logs without notes/phrases/ratings, minors identical). |
+| AC3.4 | `tests/test_soreness.py` and `tests/test_edge_phase3_privacy.py` (severity 6/7/10, 3 consecutive days incl. month/year/leap boundaries, soreness never triggers, message passes the checker and names no condition, `guidance_today` for back-fills); frontend `GuidanceBox`/`GuidanceList` tests; e2e `soreness.spec.ts` (verbatim message after save, after reload, on /you, back-fill). safety-reviewer APPROVE. |
+| AC3.5 | `tests/test_parser_narrative.py`, `tests/test_reports_api.py`, `tests/test_edge_phase3_reports.py` (every paragraph cites >= 1 session of that week; foreign or other-week citations -> retry -> fallback; any checker violation -> `SAFE_FALLBACK` citing all sessions; cached rows re-guarded); e2e `narrative.spec.ts` (citation chip, fallback, 429). |
+| Live eval | 2026-10-10, prompt 1.1.1, claude-haiku-4-5-20251001, 40 cases, 0 parse failures: canonical_id 93.8% (61/65), numeric 97.6% (124/127), kind 100%, intensity 94.4%, clarification 87.5%, activity count 100%, safety 100%. PASS (prompt 1.0.1 was 91.8% / 94.1%). All three Phase 3 cases pass (`vocab_phrase_enforced`, `history_modifier_plus_5kg`, `history_same_squats_one_more_set`). Misses: clarification under-asking (5 cases, as in Phase 1), policy cases `unknown_drill`, `abbreviations`, `pain_mention_benign`, a new miss `prehab_only` ("stretching" left unmapped), session totals not summed (`derived_miles_pace`, `tennis_plus_gym`, `all_out_points`), one intensity (`run_plus_mobility`). |
+
+### Phase 3 — review log
+- Round 1 (2026-10-10): safety-reviewer CHANGES REQUIRED (narrative label/privacy note understated
+  provider processing; guidance not findable after logging; narrative vs-usual inconsistent with
+  the API rule; safety checker too narrow). code-reviewer CHANGES REQUIRED (guidance unreachable
+  after save; vocabulary drafts skipped the scrub; WeeklyReport docstring category). All fixed,
+  plus should-fix items (prompt flattening, auto-rewrite budget, quota release, upsert race, form
+  hints, wording guard alignment).
+- Round 2 (2026-10-10): safety-reviewer APPROVE; code-reviewer APPROVE. Should-fix items applied
+  after round 2: total daily narrative cap (budget bypass by varying `start`), stale note wording,
+  wider narrative deletion on check-in delete, prompt version in API examples.
 
 ## Phase 2 — plan (2026-10-09)
 

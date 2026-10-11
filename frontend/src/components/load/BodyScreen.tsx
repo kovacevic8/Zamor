@@ -2,17 +2,32 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { todayIso } from "@/components/auth/validation";
+import { GuidanceList, regionNamesOf, shownGuidanceRegions } from "@/components/soreness/GuidanceList";
+import { SorenessList } from "@/components/soreness/SorenessList";
+import { SorenessLogControl } from "@/components/soreness/SorenessLogControl";
+import { SorenessSheet } from "@/components/soreness/SorenessSheet";
 import { Button, ErrorMessage, PageTitle, Spinner, ViewToggle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { patchActivity } from "@/lib/api/endpoints";
 import { explainRegion } from "@/lib/load/explain";
-import { usePreviousWeek, useRecompute, useRegionHistory, useWeeklyLoad } from "@/lib/load/hooks";
-import { emptyRegion, pickHighlights, rankRegions } from "@/lib/load/regionValues";
-import { WHOLE_BODY_ID, isBodyRegionId } from "@/lib/load/regions";
+import { useRecompute, useRegionHistory, useWeeklyLoad } from "@/lib/load/hooks";
+import { emptyRegion, hasPreviousWeek, pickHighlights, rankRegions } from "@/lib/load/regionValues";
+import { BODY_REGION_NAMES, WHOLE_BODY_ID, isBodyRegionId, regionName } from "@/lib/load/regions";
 import { useViewMode } from "@/lib/load/useViewMode";
 import { useWeekStart } from "@/lib/load/useWeekStart";
 import { regionHref, weekAsideLabel } from "@/lib/load/weekLabel";
 import type { KBActivityOut, RegionSummary, UnmappedActivityRef } from "@/lib/api/types";
+import {
+  lastDaysRange,
+  useDeleteSoreness,
+  useLogSoreness,
+  useRememberPhrase,
+  useSoreness,
+  type RememberOutcome,
+} from "@/lib/phase3/hooks";
+import type { SorenessCreateRequest, SorenessCreateResponse, SorenessEntry } from "@/lib/phase3/types";
+import { useHydrated } from "@/lib/useHydrated";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { BodyMap } from "./BodyMap";
 import { ExplainPanel } from "./ExplainPanel";
@@ -27,8 +42,26 @@ import { WeekSelector } from "./WeekSelector";
 export { emptyRegion };
 
 export const PICK_SAVE_ERROR = "Couldn't save that match. Please try again.";
+
+/**
+ * The notice after a picker choice; says whether the phrase was remembered too (`remembered`:
+ * null when "Remember this" was off). A reserved phrase shows the API's own message.
+ */
+export function describePickNotice(nameRaw: string, activityName: string, remembered: RememberOutcome | null): string {
+  const base = `Matched "${nameRaw}" to ${activityName}. The estimates for that session are being refreshed.`;
+  if (remembered === null) return base;
+  if (remembered.ok) return `${base} Saved to your phrases, so next time it's matched straight away.`;
+  return `${base} ${remembered.message ?? "The phrase couldn't be saved for next time."}`;
+}
 export const BODY_TITLE = "Body load";
 export const ALL_REGIONS_HEADING = "All 16 regions";
+export const SORENESS_HEADING = "Soreness and pain";
+export const SORENESS_RECENT_LABEL = "Soreness and pain, last 14 days";
+/**
+ * The marker's accessible text on regions with active guidance (text, not colour only). Neutral
+ * on purpose: it points to the note in "Soreness and pain" below, with no alarm framing.
+ */
+export const GUIDANCE_MARKER = "see note below";
 
 const PANEL_ID = "body-panel";
 
@@ -51,17 +84,31 @@ export function BodyScreen() {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const week = useWeeklyLoad(start);
   const { data, loading, error, reload } = week;
-  const previous = usePreviousWeek(start);
   const [mode, setMode] = useViewMode("body");
   const [selectedRegion, setSelectedRegion] = useState<string | null>(regionParam);
   // The two older weeks are only requested while a region detail is open.
-  const history = useRegionHistory(selectedRegion && start ? start : null, { current: week, previous });
+  const history = useRegionHistory(selectedRegion && start ? start : null, { current: week });
   const [loadType, setLoadType] = useState<string | null>(null);
   const [explaining, setExplaining] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const { rememberPhrase } = useRememberPhrase();
   const [pickNotice, setPickNotice] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   const { recomputing, error: recomputeError, recompute } = useRecompute(reload);
+
+  // Soreness and pain (Phase 3): the last 14 days ending today, in the device timezone.
+  const hydrated = useHydrated();
+  const today = hydrated ? todayIso() : null;
+  const sorenessState = useSoreness(today ? lastDaysRange(today) : null);
+  const { logSoreness, saving: loggingSoreness, error: logError, clearError: clearLogError } = useLogSoreness();
+  const { deleteSoreness, deleting: deletingSoreness, error: deleteError } = useDeleteSoreness();
+  const [logMode, setLogMode] = useState(false);
+  const [logRegion, setLogRegion] = useState<string | null>(null);
+  const [lastLogged, setLastLogged] = useState<SorenessCreateResponse | null>(null);
+  const guidanceByRegion = sorenessState.data?.guidance_by_region ?? null;
+  const guidanceNames = regionNamesOf(sorenessState.data?.items ?? []);
+  const markers: Record<string, string> = {};
+  for (const regionId of shownGuidanceRegions(guidanceByRegion)) markers[regionId] = GUIDANCE_MARKER;
 
   // The URL is the source of truth for the open region (deep links, back button); the local
   // state only lets the detail open before the navigation lands.
@@ -70,9 +117,9 @@ export function BodyScreen() {
     setSelectedRegion(regionParam);
   }, [regionParam]);
 
-  const previousRegions = previous.data?.regions ?? null;
-  const ranked = data ? rankRegions(data.regions, { previous: previousRegions, start: data.start }) : [];
-  const rankedFiltered = data && loadType ? rankRegions(data.regions, { previous: previousRegions, loadType, start: data.start }) : ranked;
+  const hadPrevious = data ? hasPreviousWeek(data) : false;
+  const ranked = data ? rankRegions(data.regions, { hadPrevious, start: data.start }) : [];
+  const rankedFiltered = data && loadType ? rankRegions(data.regions, { hadPrevious, loadType, start: data.start }) : ranked;
 
   const regionById = (regionId: string | null): RegionSummary | null => {
     if (!data || !regionId) return null;
@@ -91,6 +138,37 @@ export function BodyScreen() {
     router.push(hrefFor(regionId));
   }
 
+  /** In log mode a tap on a region opens the soreness sheet instead of the region detail. */
+  function handleMapSelect(regionId: string) {
+    if (logMode) {
+      clearLogError();
+      setLogRegion(regionId);
+      return;
+    }
+    openRegion(regionId);
+  }
+
+  function toggleLogMode() {
+    setLogMode((current) => !current);
+    setLogRegion(null);
+  }
+
+  async function handleLogSoreness(body: SorenessCreateRequest) {
+    const entry = await logSoreness(body);
+    if (!entry) return;
+    setLastLogged(entry);
+    setLogRegion(null);
+    setLogMode(false);
+    sorenessState.reload();
+  }
+
+  async function handleDeleteSoreness(entry: SorenessEntry) {
+    const result = await deleteSoreness(entry.id);
+    if (result === null) return;
+    if (lastLogged?.id === entry.id) setLastLogged(null);
+    sorenessState.reload();
+  }
+
   function closeRegion() {
     setSelectedRegion(null);
     router.push(start ? `/body?start=${start}` : "/body");
@@ -99,9 +177,10 @@ export function BodyScreen() {
   /**
    * "Help us understand this drill": saves the choice as a `canonical_id` correction through
    * `PATCH /sessions/{id}/activities/{position}`. The backend recomputes the estimate
-   * synchronously, so the week is simply re-fetched afterwards.
+   * synchronously, so the week is simply re-fetched afterwards. With "Remember this" on, the
+   * phrase is then saved as the athlete's vocabulary (`POST /vocabulary`).
    */
-  async function handlePick(item: UnmappedActivityRef, choice: KBActivityOut) {
+  async function handlePick(item: UnmappedActivityRef, choice: KBActivityOut, remember: boolean) {
     setSaving(true);
     setPickError(null);
     setPickNotice(null);
@@ -113,8 +192,10 @@ export function BodyScreen() {
       setSaving(false);
       return;
     }
+    // "Remember this": after the match is saved; a failure never undoes it.
+    const remembered = remember ? await rememberPhrase(item.name_raw.trim(), choice.id) : null;
     setSaving(false);
-    setPickNotice(`Matched "${item.name_raw}" to ${choice.name}. The estimates for that session are being refreshed.`);
+    setPickNotice(describePickNotice(item.name_raw, choice.name, remembered));
     reload();
   }
 
@@ -138,6 +219,7 @@ export function BodyScreen() {
           onBack={closeRegion}
           onExplain={() => setExplaining(selected.region_id)}
         />
+        <GuidanceList guidanceByRegion={guidanceByRegion} names={guidanceNames} regionId={selected.region_id} />
         <p className="text-xs text-muted">
           Knowledge base version {data.kb_version} · Engine version {data.engine_version}
         </p>
@@ -185,11 +267,27 @@ export function BodyScreen() {
             <BodyMap
               regions={data.regions}
               selectedRegion={selectedRegion}
-              onSelect={openRegion}
+              onSelect={handleMapSelect}
               onExplainWholeBody={() => setExplaining(WHOLE_BODY_ID)}
               loadType={loadType}
+              markers={markers}
             />
           </section>
+
+          <SorenessLogControl logMode={logMode} onToggleLogMode={toggleLogMode} lastLogged={lastLogged} disabled={today === null} />
+          {logRegion && today ? (
+            <SorenessSheet
+              key={logRegion}
+              regionId={logRegion}
+              regionName={regionName(logRegion, isBodyRegionId(logRegion) ? BODY_REGION_NAMES[logRegion] : null)}
+              defaultDate={today}
+              maxDate={today}
+              saving={loggingSoreness}
+              error={logError}
+              onClose={() => setLogRegion(null)}
+              onSubmit={(body) => void handleLogSoreness(body)}
+            />
+          ) : null}
 
           {mode === "simple" ? (
             <RegionStatCards highlights={pickHighlights(rankedFiltered)} hrefFor={hrefFor} />
@@ -199,8 +297,8 @@ export function BodyScreen() {
                 {ALL_REGIONS_HEADING}
               </h2>
               <RegionList
+                hadPrevious={hadPrevious}
                 regions={data.regions}
-                previousRegions={previousRegions}
                 loadType={loadType}
                 selectedRegion={selectedRegion}
                 onSelect={openRegion}
@@ -214,7 +312,38 @@ export function BodyScreen() {
             </p>
           ) : null}
           {pickError ? <ErrorMessage>{pickError}</ErrorMessage> : null}
-          <UnmappedList items={data.unmapped} onPick={(item, choice) => void handlePick(item, choice)} busy={saving} />
+          <UnmappedList items={data.unmapped} onPick={(item, choice, remember) => void handlePick(item, choice, remember)} busy={saving} />
+
+          <section aria-labelledby="soreness-heading" className="flex flex-col gap-2">
+            <h2 id="soreness-heading" className="text-base font-semibold">
+              {SORENESS_HEADING}
+            </h2>
+            {sorenessState.loading ? (
+              <div className="flex justify-center py-2">
+                <Spinner label="Fetching your entries" />
+              </div>
+            ) : null}
+            {sorenessState.error ? (
+              <div className="flex flex-col gap-2">
+                <ErrorMessage>{sorenessState.error}</ErrorMessage>
+                <div>
+                  <Button variant="secondary" onClick={sorenessState.reload}>
+                    Try again
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {deleteError ? <ErrorMessage>{deleteError}</ErrorMessage> : null}
+            <GuidanceList guidanceByRegion={guidanceByRegion} names={guidanceNames} />
+            {sorenessState.data ? (
+              <SorenessList
+                items={sorenessState.data.items}
+                label={SORENESS_RECENT_LABEL}
+                deleting={deletingSoreness}
+                onDelete={(entry) => void handleDeleteSoreness(entry)}
+              />
+            ) : null}
+          </section>
 
           <p className="text-xs text-muted">
             Knowledge base version {data.kb_version} · Engine version {data.engine_version}

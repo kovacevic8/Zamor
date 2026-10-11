@@ -84,7 +84,7 @@ describe("example week dataset", () => {
     expect(formatExampleDelta(shoulder)).toBe("+40% vs last week");
     expect(formatExampleAu(exampleRegion(EXAMPLE_FEATURED_REGION).total)).toBe("1,240 AU");
     // The shared ranking helper agrees with the dataset.
-    const ranked = rankRegions(exampleWeek.regions, { previous: previousWeek.regions });
+    const ranked = rankRegions(exampleWeek.regions);
     expect(ranked[0]?.id).toBe("shoulder");
     expect(ranked[0]?.level).toBe("very_high");
     expect(Math.round(ranked[0]?.deltaPct ?? NaN)).toBe(38);

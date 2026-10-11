@@ -345,6 +345,188 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vocabulary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Vocabulary
+         * @description The athlete's confirmed phrases, sorted by normalised phrase, with the activity names.
+         */
+        get: operations["list_vocabulary_api_v1_vocabulary_get"];
+        put?: never;
+        /**
+         * Upsert Vocabulary
+         * @description Confirm a phrase -> activity mapping. 201 when created, 200 when the athlete already had
+         *     the (normalised) phrase and its mapping was replaced.
+         */
+        post: operations["upsert_vocabulary_api_v1_vocabulary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vocabulary/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Vocabulary
+         * @description Forget one phrase. Unknown or not owned -> 404.
+         */
+        delete: operations["delete_vocabulary_api_v1_vocabulary__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wellness/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upsert Wellness
+         * @description Create or replace the check-in for `date` (one per day; not after today in the
+         *     athlete's timezone). Returns it with "vs your usual" descriptors and the 28-day means.
+         */
+        put: operations["upsert_wellness_api_v1_wellness__date__put"];
+        post?: never;
+        /**
+         * Delete Wellness
+         * @description Delete the check-in for `date`. None -> 404.
+         */
+        delete: operations["delete_wellness_api_v1_wellness__date__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wellness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Wellness
+         * @description Check-ins in `start..end` (at most 90 days), oldest first, plus the baselines as of
+         *     `end`.
+         */
+        get: operations["list_wellness_api_v1_wellness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/soreness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Soreness
+         * @description Entries in `start..end` (at most 90 days), oldest first, each with its guidance, plus
+         *     `guidance_by_region` as of `end`.
+         */
+        get: operations["list_soreness_api_v1_soreness_get"];
+        put?: never;
+        /**
+         * Create Soreness
+         * @description Log soreness or pain for one body region on one day (not after today in the athlete's
+         *     timezone). Returns the entry with the region's guidance as of that day (`guidance`) and as
+         *     of today (`guidance_today`).
+         */
+        post: operations["create_soreness_api_v1_soreness_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/soreness/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Soreness
+         * @description Delete one entry. Unknown or not owned -> 404.
+         */
+        delete: operations["delete_soreness_api_v1_soreness__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/weekly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Weekly Report
+         * @description The week's narrative: cached while its facts are unchanged, written on first view and
+         *     whenever they change (rewrites of a stored week: at most 10 per athlete per UTC day, then
+         *     the stored narrative with `stale: true`). `unavailable` for an empty week or without a
+         *     narrator.
+         */
+        get: operations["get_weekly_report_api_v1_reports_weekly_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/weekly/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerate Weekly Report
+         * @description Write a new narrative for the week, at most 3 times per athlete per UTC day
+         *     (`429 regenerate_limit`).
+         */
+        post: operations["regenerate_weekly_report_api_v1_reports_weekly_regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -672,6 +854,25 @@ export interface components {
         ErrorResponse: {
             detail: components["schemas"]["ErrorDetail"];
         };
+        /**
+         * Guidance
+         * @description Whether the "consider a qualified professional" message applies to a region, and why.
+         *     `message` is one fixed backend sentence the UI renders verbatim; it never names a cause.
+         */
+        Guidance: {
+            /** Show */
+            show: boolean;
+            /**
+             * Reasons
+             * @description Why it applies, in `severe`, `persistent` order; empty when `show` is false.
+             */
+            reasons: ("severe" | "persistent")[];
+            /**
+             * Message
+             * @description The fixed message when `show` is true, else null.
+             */
+            message: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -844,12 +1045,22 @@ export interface components {
             status: "success" | "failure";
             draft?: components["schemas"]["ParsedSession"] | null;
             failure?: components["schemas"]["ParseFailure"] | null;
-            /** Attempts */
+            /**
+             * Attempts
+             * @description Model calls made: 1 or 2 on the `llm` path, 0 on `vocabulary` / `repeat`.
+             */
             attempts: number;
             /** Prompt Version */
             prompt_version: string;
             /** Kb Version */
             kb_version: string;
+            /**
+             * Path
+             * @description `llm`, `vocabulary` (exact confirmed phrase, no model call) or `repeat` (replayed saved session, no model call).
+             * @default llm
+             * @enum {string}
+             */
+            path: "llm" | "vocabulary" | "repeat";
         };
         /**
          * ParsedActivity
@@ -980,6 +1191,16 @@ export interface components {
             total: number;
             /** Confidence */
             confidence: number | null;
+            /**
+             * Change Vs Previous Week Pct
+             * @description This region's `total` vs its total over the previous week, start-7..start-1 (engine 0.2.4): `(total - previous) / previous x 100`, the week-level formula and null rules applied to the region's weekly totals. Null when the previous week has no logged day (no session at all) or the region's total there is 0, including a region absent from that week. A descriptor, not a ratio labelled as risk.
+             */
+            change_vs_previous_week_pct: number | null;
+            /**
+             * Change Vs 4 Week Average Pct
+             * @description This region's `total` vs the mean of its totals over the 4 weeks before `start` that have at least one logged day (engine 0.2.4), the week-level formula and null rules applied to the region's weekly totals. A logged week in which the region has no exposure counts as 0; weeks without any session are excluded. Null when no baseline week is logged or the mean is 0. A descriptor, not a ratio labelled as risk.
+             */
+            change_vs_4_week_average_pct: number | null;
             /** By Load Type */
             by_load_type: {
                 [key: string]: number;
@@ -1206,6 +1427,124 @@ export interface components {
             units: components["schemas"]["Units"];
         };
         /**
+         * SorenessCreateResponse
+         * @description `POST /soreness`: the stored entry plus the region's guidance as of today.
+         */
+        SorenessCreateResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Region Id */
+            region_id: string;
+            /**
+             * Region Name
+             * @description The knowledge-base display name of `region_id`.
+             */
+            region_name: string;
+            /** Severity */
+            severity: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "soreness" | "pain";
+            /** Note */
+            note: string | null;
+            /** @description For this entry's region as of this entry's date (the 7 days ending on it). */
+            guidance: components["schemas"]["Guidance"];
+            /** @description For this entry's region as of today in the athlete's timezone (the 7 days ending today). Equals `guidance` for an entry dated today; for a back-filled entry it shows at once whether the region's guidance applies now. */
+            guidance_today: components["schemas"]["Guidance"];
+        };
+        /** SorenessIn */
+        SorenessIn: {
+            /**
+             * Date
+             * Format: date
+             * @description Not after today in the athlete's timezone.
+             */
+            date: string;
+            /**
+             * Region Id
+             * @description A knowledge-base body region id (the body map's regions); unknown ids are a 422.
+             */
+            region_id: string;
+            /** Severity */
+            severity: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "soreness" | "pain";
+            /**
+             * Note
+             * @description Optional private note (<= 500 characters). Blank stores null.
+             */
+            note?: string | null;
+        };
+        /** SorenessOut */
+        SorenessOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Region Id */
+            region_id: string;
+            /**
+             * Region Name
+             * @description The knowledge-base display name of `region_id`.
+             */
+            region_name: string;
+            /** Severity */
+            severity: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "soreness" | "pain";
+            /** Note */
+            note: string | null;
+            /** @description For this entry's region as of this entry's date (the 7 days ending on it). */
+            guidance: components["schemas"]["Guidance"];
+        };
+        /** SorenessRangeResponse */
+        SorenessRangeResponse: {
+            /**
+             * Items
+             * @description Entries in `start..end`, oldest first.
+             */
+            items: components["schemas"]["SorenessOut"][];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Guidance By Region
+             * @description Per region with an entry in the range or in the 7 days ending on `end`, the guidance as of `end`.
+             */
+            guidance_by_region: {
+                [key: string]: components["schemas"]["Guidance"];
+            };
+        };
+        /**
          * Source
          * @description Where a value came from. Shown to users next to every estimate.
          * @enum {string}
@@ -1310,6 +1649,55 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VocabularyEntryIn */
+        VocabularyEntryIn: {
+            /**
+             * Phrase
+             * @description The words the athlete uses for this activity. Normalised before storage (lowercase, letters and digits only, single spaces), so 'X-Drill!' and 'x drill' are the same entry. Must contain at least one letter or digit.
+             */
+            phrase: string;
+            /**
+             * Canonical Id
+             * @description A knowledge-base activity id (`GET /kb/activities`); unknown ids are a 422.
+             */
+            canonical_id: string;
+        };
+        /** VocabularyEntryOut */
+        VocabularyEntryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Phrase Normalized
+             * @description The stored, normalised phrase.
+             */
+            phrase_normalized: string;
+            /** Canonical Id */
+            canonical_id: string;
+            /**
+             * Activity Name
+             * @description The knowledge-base display name of `canonical_id` (the id itself if the knowledge base no longer has it).
+             */
+            activity_name: string;
+            /**
+             * Confirmed At
+             * Format: date-time
+             * @description When the athlete last confirmed this mapping (refreshed on every upsert).
+             */
+            confirmed_at: string;
+        };
+        /** VocabularyListResponse */
+        VocabularyListResponse: {
+            /**
+             * Items
+             * @description Sorted by `phrase_normalized`.
+             */
+            items: components["schemas"]["VocabularyEntryOut"][];
+            /** Kb Version */
+            kb_version: string;
+        };
         /** WaitlistRequest */
         WaitlistRequest: {
             /**
@@ -1340,6 +1728,68 @@ export interface components {
              * @constant
              */
             status: "accepted";
+        };
+        /** WeeklyReportParagraph */
+        WeeklyReportParagraph: {
+            /** Text */
+            text: string;
+            /**
+             * Session Ids
+             * @description The athlete's sessions of this week the paragraph describes.
+             */
+            session_ids: string[];
+        };
+        /**
+         * WeeklyReportResponse
+         * @description `GET /reports/weekly` and `POST /reports/weekly/regenerate`.
+         *
+         *     `status`: `ok` (the narrative passed validation, citation and safety checks), `fallback`
+         *     (one `SAFE_FALLBACK` paragraph citing every session of the week; show the week's numbers
+         *     under it) or `unavailable` (no paragraphs: an empty week, or no narrator configured or
+         *     reachable).
+         */
+        WeeklyReportResponse: {
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "fallback" | "unavailable";
+            /** Paragraphs */
+            paragraphs: components["schemas"]["WeeklyReportParagraph"][];
+            /**
+             * Model
+             * @description Model that wrote the paragraphs; null when `status` is `unavailable`.
+             */
+            model: string | null;
+            /** Prompt Version */
+            prompt_version: string;
+            /**
+             * Generated At
+             * @description When the stored narrative was written; null when `unavailable`.
+             */
+            generated_at: string | null;
+            /**
+             * Errors
+             * @description Why model attempts were rejected, as `<location>: <kind>` (`validation`, `citation` or `safety:<rule>`). Never quotes model text. Empty when the first attempt was accepted.
+             */
+            errors: string[];
+            /**
+             * Label
+             * @description Copy shown with the narrative.
+             * @default Written by AI from your logged sessions and check-ins
+             */
+            label: string;
+            /**
+             * Stale
+             * @description True when the week's inputs changed since this narrative was written but the daily budget of automatic rewrites is spent: the stored narrative is shown as-is until the next UTC day or a manual regeneration. The numbers on `GET /load/weekly` are always current.
+             * @default false
+             */
+            stale: boolean;
         };
         /**
          * WeeklySessionRef
@@ -1443,6 +1893,100 @@ export interface components {
             confidence: number | null;
             /** @description The least certain source among the week's sessions, ordered reported < wearable < video < ai_estimated; null for a week without sessions. */
             source: components["schemas"]["Source"] | null;
+        };
+        /**
+         * WellnessBaseline
+         * @description The athlete's own 28-day mean for one metric: the days before the reference date,
+         *     excluding it, at most 28 days back.
+         */
+        WellnessBaseline: {
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "sleep_quality" | "fatigue" | "stress" | "soreness";
+            /**
+             * Mean 28D
+             * @description Mean over the logged days in the window, rounded to 2 decimals; null when fewer than 3 days were logged.
+             */
+            mean_28d: number | null;
+            /**
+             * Days Logged
+             * @description Logged days in the 28-day window.
+             */
+            days_logged: number;
+        };
+        /** WellnessIn */
+        WellnessIn: {
+            /** Sleep Quality */
+            sleep_quality: number;
+            /** Fatigue */
+            fatigue: number;
+            /** Stress */
+            stress: number;
+            /**
+             * Soreness
+             * @description Overall soreness, 1-7. Per-region entries go to `POST /soreness`.
+             */
+            soreness: number;
+            /**
+             * Note
+             * @description Optional private note (<= 500 characters). Blank stores null.
+             */
+            note?: string | null;
+        };
+        /** WellnessOut */
+        WellnessOut: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Sleep Quality */
+            sleep_quality: number;
+            /** Fatigue */
+            fatigue: number;
+            /** Stress */
+            stress: number;
+            /** Soreness */
+            soreness: number;
+            /** Note */
+            note: string | null;
+            /**
+             * Vs Usual
+             * @description Per metric, this day against the athlete's 28-day mean before it; null when fewer than 3 earlier days were logged in that window.
+             */
+            vs_usual: {
+                [key: string]: ("about your usual" | "above your usual" | "below your usual") | null;
+            };
+            /**
+             * Baselines
+             * @description The 28-day means this day was compared with, one per metric.
+             */
+            baselines: components["schemas"]["WellnessBaseline"][];
+        };
+        /** WellnessRangeResponse */
+        WellnessRangeResponse: {
+            /**
+             * Items
+             * @description Check-ins in `start..end`, oldest first.
+             */
+            items: components["schemas"]["WellnessOut"][];
+            /**
+             * Baselines
+             * @description The 28-day means as of `end` (the 28 days before `end`, excluding it).
+             */
+            baselines: components["schemas"]["WellnessBaseline"][];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
         };
     };
     responses: never;
@@ -2268,6 +2812,490 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_vocabulary_api_v1_vocabulary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VocabularyListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    upsert_vocabulary_api_v1_vocabulary_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VocabularyEntryIn"];
+            };
+        };
+        responses: {
+            /** @description An entry for the same normalised phrase existed and was updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VocabularyEntryOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VocabularyEntryOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_vocabulary_api_v1_vocabulary__entry_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upsert_wellness_api_v1_wellness__date__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WellnessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WellnessOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_wellness_api_v1_wellness__date__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_wellness_api_v1_wellness_get: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM-DD, inclusive. */
+                start: string;
+                /** @description YYYY-MM-DD, inclusive. */
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WellnessRangeResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_soreness_api_v1_soreness_get: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM-DD, inclusive. */
+                start: string;
+                /** @description YYYY-MM-DD, inclusive. */
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SorenessRangeResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_soreness_api_v1_soreness_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SorenessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SorenessCreateResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_soreness_api_v1_soreness__entry_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_weekly_report_api_v1_reports_weekly_get: {
+        parameters: {
+            query: {
+                /** @description First day of the 7-day window (YYYY-MM-DD); the week is start..start+6. Accepted range 0001-01-29 .. 9999-12-25; any other value is a 422. */
+                start: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklyReportResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_weekly_report_api_v1_reports_weekly_regenerate_post: {
+        parameters: {
+            query: {
+                /** @description First day of the 7-day window (YYYY-MM-DD); the week is start..start+6. Accepted range 0001-01-29 .. 9999-12-25; any other value is a 422. */
+                start: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklyReportResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Too Many Requests */

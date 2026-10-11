@@ -1,11 +1,13 @@
 """Phase 1 tables, the Phase 2 `corrections.session_id` change, the Phase 2 `load_estimates`
-table and the pre-launch `waitlist_signups` table (docs/DATA_MODEL.md).
+table, the pre-launch `waitlist_signups` table and the Phase 3 `vocabulary_entries`,
+`wellness_checkins`, `soreness_entries` and `weekly_reports` tables (docs/DATA_MODEL.md).
 
 Enum-valued columns store the lowercase `StrEnum` values from `app.schemas.common` as plain
 strings; validation happens at the DTO layer. `activities` mirrors `ParsedActivity` exactly:
 if that schema changes, this module, the migration and `docs/DATA_MODEL.md` change together.
 """
 
+import datetime as dt
 import uuid
 from datetime import date, datetime
 from typing import Any
@@ -16,7 +18,9 @@ from sqlalchemy import (
     Date,
     Float,
     ForeignKey,
+    Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -290,3 +294,114 @@ class WaitlistSignup(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     source: Mapped[str | None] = mapped_column(String(64), nullable=True)
     """Which entry point showed the form, one of `WAITLIST_SOURCES`
     (`app.schemas.waitlist`), never free text; null when not given."""
+
+
+class VocabularyEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One confirmed phrase -> knowledge-base activity mapping of one athlete
+    (docs/DATA_MODEL.md "Phase 3", docs/API.md "Vocabulary").
+
+    `phrase_normalized` is the phrase after `app.knowledge.models.normalize_alias` (lowercase,
+    alphanumerics only, single spaces), so "X-Drill!" and "x drill" are one row; the unique
+    constraint on (`athlete_id`, `phrase_normalized`) is what makes `POST /vocabulary` an
+    upsert. `canonical_id` is validated against the knowledge base on write. `confirmed_at`
+    is refreshed every time the athlete re-confirms the phrase. Data category: `training`
+    (`app.core.sharing.CATEGORY_OF_TABLE`).
+    """
+
+    __tablename__ = "vocabulary_entries"
+    __table_args__ = (
+        UniqueConstraint(
+            "athlete_id",
+            "phrase_normalized",
+            name="uq_vocabulary_entries_athlete_id_phrase_normalized",
+        ),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    phrase_normalized: Mapped[str] = mapped_column(String(120), nullable=False)
+    canonical_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    confirmed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+
+class WellnessCheckin(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One daily wellness check-in (docs/DATA_MODEL.md "Phase 3", docs/API.md "Wellness"):
+    four 1-7 self-ratings and an optional private note, one row per athlete and day
+    (unique on `athlete_id`, `date`; `PUT /wellness/{date}` upserts). Data category:
+    `wellness`, private by default and never shared without an explicit per-category grant
+    (docs/SAFETY_AND_LANGUAGE.md "Privacy"; `app.core.sharing`). Deleted per entry on
+    request, never by a retention job.
+    """
+
+    __tablename__ = "wellness_checkins"
+    __table_args__ = (
+        UniqueConstraint("athlete_id", "date", name="uq_wellness_checkins_athlete_id_date"),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    sleep_quality: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    fatigue: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    stress: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    soreness: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    """Overall soreness, 1-7; per-region entries live in `soreness_entries`."""
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    """Private free text; never logged, never shared without a `wellness` grant."""
+
+
+class SorenessEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One soreness or pain entry for one body region on one day (docs/DATA_MODEL.md
+    "Phase 3", docs/API.md "Soreness and pain"). `region_id` is a knowledge-base body region
+    (validated on write), `severity` is 0-10, `kind` is `soreness` or `pain`; only `pain`
+    rows feed the guidance rule (`app.services.soreness.evaluate_guidance`). Several rows per
+    region and day are allowed. The composite index serves the per-region 7-day window the
+    guidance rule reads. Data category: `soreness`, private by default (`app.core.sharing`);
+    deleted per entry on request, never by a retention job.
+    """
+
+    __tablename__ = "soreness_entries"
+    __table_args__ = (
+        Index("ix_soreness_entries_athlete_id_region_id_date", "athlete_id", "region_id", "date"),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
+    )
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    region_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    severity: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    """Private free text; never logged, never shared without a `soreness` grant."""
+
+
+class WeeklyReport(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """The cached weekly narrative of one athlete and week (docs/DATA_MODEL.md "Phase 3";
+    service and endpoints in `app.services.reports`, Phase 3 T4). One row per athlete and
+    `week_start` (unique); `inputs_hash` fingerprints the structured facts the narrative was
+    written from so a changed input regenerates it; `content` is the `NarrativeReport` JSON;
+    `status` is `ok` (passed the safety checker) or `fallback` (replaced by `SAFE_FALLBACK`).
+    Derived data: dropped by the migration downgrade, regenerated on the next view. Data
+    category: `wellness` (derived from load and wellness, so the most restrictive of its
+    inputs; `app.core.sharing.CATEGORY_OF_TABLE`).
+    """
+
+    __tablename__ = "weekly_reports"
+    __table_args__ = (
+        UniqueConstraint(
+            "athlete_id", "week_start", name="uq_weekly_reports_athlete_id_week_start"
+        ),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    week_start: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    inputs_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    content: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)

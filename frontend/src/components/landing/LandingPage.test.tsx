@@ -11,10 +11,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WAITLIST_COPY } from "@/lib/waitlist";
 import { runAxe } from "@/test/axe";
+import { BANNED_WORDING } from "@/test/wording";
 import { LANDING_COPY, PRIVACY_CONTACT_EMAIL, VISUAL_COPY } from "./copy";
 import { LandingPage } from "./LandingPage";
 
-const BANNED_WORDING = /risk|injur|danger|diagnos|red[\s-]?zone|overtrain|tendinitis|tendinopathy|prevent(?!Default)/i;
 /** Later-phase features the landing page must not promise (docs/DESIGN.md section 1.5, 1.6). */
 const OUT_OF_SCOPE_CLAIMS = /\bcoach\b|\bshare\b|\bsharing\b|\bexport\b|remembers|\btip\b|wearable|\bvideo\b/i;
 

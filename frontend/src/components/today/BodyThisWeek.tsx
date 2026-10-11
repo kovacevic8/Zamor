@@ -10,8 +10,8 @@ import { RegionStatCards } from "@/components/load/RegionStatCards";
 import { StaleNotice } from "@/components/load/StaleNotice";
 import { Button, ErrorMessage, Spinner } from "@/components/ui";
 import { explainRegion, explainWeekStat } from "@/lib/load/explain";
-import { usePreviousWeek, useRecompute, useWeeklyLoad } from "@/lib/load/hooks";
-import { pickHighlights, rankRegions, wholeBodyOf } from "@/lib/load/regionValues";
+import { useRecompute, useWeeklyLoad } from "@/lib/load/hooks";
+import { pickHighlights, hasPreviousWeek, rankRegions, wholeBodyOf } from "@/lib/load/regionValues";
 import { WHOLE_BODY_ID } from "@/lib/load/regions";
 import type { ViewMode } from "@/lib/load/useViewMode";
 import { regionHref } from "@/lib/load/weekLabel";
@@ -34,12 +34,11 @@ export const ALL_REGIONS_HEADING = "All 16 regions";
 export function BodyThisWeek({ start, mode, panelId }: BodyThisWeekProps) {
   const router = useRouter();
   const { data, loading, error, reload } = useWeeklyLoad(start);
-  const previous = usePreviousWeek(start);
   const [explaining, setExplaining] = useState<"total" | "whole_body" | null>(null);
   const { recomputing, error: recomputeError, recompute } = useRecompute(reload);
 
-  const previousRegions = previous.data?.regions ?? null;
-  const ranked = data ? rankRegions(data.regions, { previous: previousRegions, start: data.start }) : [];
+  const hadPrevious = data ? hasPreviousWeek(data) : false;
+  const ranked = data ? rankRegions(data.regions, { hadPrevious, start: data.start }) : [];
   const hrefFor = (regionId: string) => regionHref(start, regionId);
 
   const explainContent = (() => {
@@ -101,8 +100,8 @@ export function BodyThisWeek({ start, mode, panelId }: BodyThisWeekProps) {
                 {ALL_REGIONS_HEADING}
               </h2>
               <RegionList
+                hadPrevious={hadPrevious}
                 regions={data.regions}
-                previousRegions={previousRegions}
                 selectedRegion={null}
                 onSelect={(regionId) => router.push(hrefFor(regionId))}
               />

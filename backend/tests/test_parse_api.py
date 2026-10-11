@@ -176,7 +176,9 @@ def test_response_shape_and_versions(
     body = parse(auth_client, fake_llm, TEXT, [make_session()]).json()
     assert set(body) == {
         "parse_run_id", "status", "draft", "failure", "attempts", "prompt_version", "kb_version",
+        "path",
     }  # fmt: skip
+    assert body["path"] == "llm"
     assert set(body["draft"]) == set(ParsedSession.model_fields)
     assert body["prompt_version"] == PROMPT_VERSION
     assert body["kb_version"] == kb.version
@@ -586,3 +588,231 @@ def test_openapi_documents_the_parse_endpoint(client: TestClient) -> None:
     assert "422" in responses
     schemas = spec["components"]["schemas"]
     assert {"ParseRequest", "ParseResponse", "ParsedSession", "ParseFailure"} <= set(schemas)
+
+
+# --- Phase 3 T4: vocabulary, repeat replay and history (AC3.1, AC3.2) --------------------------
+
+VOCAB = "/api/v1/vocabulary"
+PHRASE = "spanish drill"
+PHRASE_ID = "tennis_side_to_side_drill"
+
+
+def _save_phrase(client: TestClient, phrase: str = PHRASE, canonical_id: str = PHRASE_ID) -> None:
+    res = client.post(VOCAB, json={"phrase": phrase, "canonical_id": canonical_id})
+    assert res.status_code in (200, 201), res.text
+
+
+def _save(
+    client: TestClient, session_date: str, activities: list[dict[str, Any]], **kw: Any
+) -> str:
+    payload = make_create_payload(activities, session_date=session_date, **kw)
+    res = client.post(SESSIONS, json=payload)
+    assert res.status_code == 201, res.text
+    return str(res.json()["id"])
+
+
+SQUAT = make_activity(
+    name_raw="back squat",
+    canonical_id="back_squat",
+    kind="strength",
+    duration_min=None,
+    intensity=None,
+    sets=5,
+    reps=5,
+    load_kg=120,
+    confidence=0.9,
+)
+
+
+def test_ac3_1_exact_confirmed_phrase_makes_no_llm_call(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session, fixed_now: datetime
+) -> None:
+    _save_phrase(auth_client)
+    res = parse(auth_client, fake_llm, "Spanish drill!", [])  # any model call would raise
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert fake_llm.client.calls == []
+    assert body["path"] == "vocabulary" and body["status"] == "success"
+    assert body["attempts"] == 0
+    item = body["draft"]["activities"][0]
+    assert item["canonical_id"] == PHRASE_ID and item["confidence"] == 0.9
+    assert body["draft"]["clarification"]["question"] == "How long was it?"
+    assert body["draft"]["session_date"] == TODAY_UTC
+    [run] = parse_runs_of(db_session, auth_client)
+    assert run.model == "none:vocabulary"
+    assert (run.attempts, run.raw_output, run.errors, run.latency_ms) == (0, None, None, 0)
+    assert run.status == "success" and run.input_text == "Spanish drill!"
+    assert str(run.id) == body["parse_run_id"]
+
+
+def test_ac3_1_phrase_with_clarification_answer_makes_no_llm_call(
+    auth_client: TestClient, fake_llm: FakeLLMProvider
+) -> None:
+    _save_phrase(auth_client)
+    text = f"{PHRASE}\nClarification - How long was it? 30 min"
+    body = parse(auth_client, fake_llm, text, []).json()
+    assert fake_llm.client.calls == []
+    assert body["path"] == "vocabulary"
+    assert body["draft"]["activities"][0]["duration_min"] == 30
+    assert body["draft"]["clarification"] is None
+
+
+def test_ac3_1_phrase_inside_longer_text_is_one_call_and_enforced(
+    auth_client: TestClient, fake_llm: FakeLLMProvider
+) -> None:
+    _save_phrase(auth_client)
+    model_says = make_session(
+        [
+            make_activity(
+                name_raw="spanish drill", canonical_id=None, duration_min=45, confidence=0.4
+            )
+        ]
+    )
+    body = parse(auth_client, fake_llm, "45 min spanish drill on clay", [model_says]).json()
+    assert len(fake_llm.client.calls) == 1
+    assert "spanish drill" in fake_llm.client.calls[0]["system"]
+    assert body["path"] == "llm" and body["attempts"] == 1
+    item = body["draft"]["activities"][0]
+    assert item["canonical_id"] == PHRASE_ID
+    assert item["confidence"] >= 0.9
+    assert "Mapped by your saved phrase 'spanish drill'" in item["assumptions"]
+
+
+def test_vocabulary_is_per_athlete(
+    fastapi_app: FastAPI, auth_client: TestClient, fake_llm: FakeLLMProvider
+) -> None:
+    _save_phrase(auth_client)
+    with make_client(fastapi_app) as other:
+        assert signup(other, email="bo@example.com", display_name="Bo").status_code == 201
+        body = parse(other, fake_llm, PHRASE, [make_session()]).json()
+    assert body["path"] == "llm" and len(fake_llm.client.calls) == 1
+
+
+def test_repeat_same_as_last_time_replays_without_llm(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session, fixed_now: datetime
+) -> None:
+    _save(auth_client, "2026-09-20", [make_activity(duration_min=40)], surface="hard")
+    _save(
+        auth_client,
+        "2026-09-25",
+        [make_activity(duration_min=30), make_activity(**SQUAT)],
+        duration_min=60,
+        session_rpe=7,
+        surface="clay",
+        notes="felt fine",
+    )
+    res = parse(auth_client, fake_llm, "Same as last time", [])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert fake_llm.client.calls == []
+    assert body["path"] == "repeat" and body["attempts"] == 0
+    draft = body["draft"]
+    assert draft["session_date"] == TODAY_UTC
+    assert draft["sport"] == "tennis" and draft["surface"] == "clay"
+    assert draft["duration_min"] == 60
+    assert draft["notes"] is None and draft["session_rpe"] is None
+    assert draft["clarification"] is None
+    first, second = draft["activities"]
+    assert (first["canonical_id"], first["duration_min"]) == (PHRASE_ID, 30)
+    assert (second["sets"], second["reps"], second["load_kg"]) == (5, 5, 120)
+    for item in draft["activities"]:
+        assert item["assumptions"] == ["Copied from your session on 2026-09-25"]
+    [run] = parse_runs_of(db_session, auth_client)
+    assert run.model == "none:repeat"
+    assert (run.attempts, run.raw_output, run.errors, run.latency_ms) == (0, None, None, 0)
+
+
+def test_repeat_uses_the_request_date(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, fixed_now: datetime
+) -> None:
+    _save(auth_client, "2026-09-25", [make_activity()])
+    body = parse(auth_client, fake_llm, "the usual", [], session_date="2026-09-27").json()
+    assert body["path"] == "repeat"
+    assert body["draft"]["session_date"] == "2026-09-27"
+
+
+def test_same_as_yesterday_without_a_session_yesterday_takes_the_llm_path(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session, fixed_now: datetime
+) -> None:
+    _save(auth_client, "2026-09-25", [make_activity()])
+    body = parse(auth_client, fake_llm, "same as yesterday", [make_session()]).json()
+    assert len(fake_llm.client.calls) == 1
+    assert body["path"] == "llm" and body["attempts"] == 1
+    [run] = parse_runs_of(db_session, auth_client)
+    assert run.model == "fake"
+
+
+def test_repeat_with_no_history_takes_the_llm_path(
+    auth_client: TestClient, fake_llm: FakeLLMProvider
+) -> None:
+    body = parse(auth_client, fake_llm, "same as last time", [make_session()]).json()
+    assert body["path"] == "llm" and len(fake_llm.client.calls) == 1
+
+
+def test_repeat_never_replays_another_athletes_session(
+    fastapi_app: FastAPI, auth_client: TestClient, fake_llm: FakeLLMProvider, fixed_now: datetime
+) -> None:
+    _save(auth_client, "2026-09-25", [make_activity()])
+    with make_client(fastapi_app) as other:
+        assert signup(other, email="bo@example.com", display_name="Bo").status_code == 201
+        body = parse(other, fake_llm, "same as last time", [make_session()]).json()
+    assert body["path"] == "llm" and len(fake_llm.client.calls) == 1
+
+
+def test_ac3_2_same_squats_as_last_week_plus_5_kg_uses_history(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, fixed_now: datetime
+) -> None:
+    _save(auth_client, "2026-09-21", [make_activity(**SQUAT)], sport="strength")
+    model_says = make_session(
+        [
+            make_activity(
+                name_raw="same squats as last week but 5 kg heavier",
+                canonical_id="back_squat",
+                kind="strength",
+                duration_min=None,
+                intensity=None,
+                sets=5,
+                reps=5,
+                load_kg=125,
+                assumptions=["Based on your back squat on 2026-09-21: 5x5 at 120 kg, +5 kg"],
+            )
+        ],
+        sport="strength",
+    )
+    text = "same squats as last week but 5 kg heavier"
+    body = parse(auth_client, fake_llm, text, [model_says]).json()
+    assert len(fake_llm.client.calls) == 1
+    system = fake_llm.client.calls[0]["system"]
+    assert "facts from the athlete's history" in system
+    assert "- 2026-09-21: 'back squat' [back_squat]: 5x5, at 120 kg" in system
+    assert body["path"] == "llm"
+    item = body["draft"]["activities"][0]
+    assert (item["canonical_id"], item["sets"], item["reps"], item["load_kg"]) == (
+        "back_squat", 5, 5, 125,
+    )  # fmt: skip
+    assert any("2026-09-21" in a for a in item["assumptions"])
+
+
+def test_history_is_not_sent_without_a_reference_phrase(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, fixed_now: datetime
+) -> None:
+    _save(auth_client, "2026-09-21", [make_activity(**SQUAT)], sport="strength")
+    parse(auth_client, fake_llm, "squats 5x5 at 100 kg", [make_session()])
+    system = fake_llm.client.calls[0]["system"]
+    assert "facts from the athlete's history" not in system and "2026-09-21" not in system
+
+
+def test_history_never_includes_another_athletes_sessions(
+    fastapi_app: FastAPI, auth_client: TestClient, fake_llm: FakeLLMProvider, fixed_now: datetime
+) -> None:
+    _save(auth_client, "2026-09-21", [make_activity(**SQUAT)], sport="strength")
+    with make_client(fastapi_app) as other:
+        assert signup(other, email="bo@example.com", display_name="Bo").status_code == 201
+        parse(other, fake_llm, "same squats as last week but 5 kg heavier", [make_session()])
+    assert "back squat" not in fake_llm.client.calls[0]["system"]
+
+
+def test_parse_response_path_is_required_in_openapi(client: TestClient) -> None:
+    schema = client.get("/openapi.json").json()["components"]["schemas"]["ParseResponse"]
+    assert "path" in schema["required"]
+    assert schema["properties"]["path"]["enum"] == ["llm", "vocabulary", "repeat"]

@@ -958,7 +958,7 @@ def test_weekly_regions_carry_by_day_aligned_with_days(
     auth_client: TestClient, two_session_week: list[dict[str, Any]]
 ) -> None:
     body = weekly(auth_client, MONDAY).json()
-    assert body["engine_version"] == ENGINE_VERSION == "0.2.3"
+    assert body["engine_version"] == ENGINE_VERSION == "0.2.4"
     quad = next(r for r in body["regions"] if r["region_id"] == "quadriceps")
     assert [d["date"] for d in quad["by_day"]] == [d["date"] for d in body["days"]]
     assert all(set(d) == {"date", "total"} for d in quad["by_day"])
@@ -977,7 +977,7 @@ def test_row_stored_by_engine_0_2_2_is_stale_and_recomputes_to_the_same_numbers(
     kb: KnowledgeBase,
     two_session_week: list[dict[str, Any]],
 ) -> None:
-    """0.2.3 is an output-shape bump: a 0.2.2 row is stale, feeds `by_day` as stored, and
+    """0.2.4 is an output-shape bump: a 0.2.2 row is stale, feeds `by_day` as stored, and
     recomputing it changes only its version (no formula or factor changed)."""
     monday_id = two_session_week[0]["id"]
     row = row_for(db_session, monday_id)
@@ -986,7 +986,7 @@ def test_row_stored_by_engine_0_2_2_is_stale_and_recomputes_to_the_same_numbers(
     db_session.commit()
 
     body = weekly(auth_client, MONDAY).json()
-    assert body["stale_estimates"] == 1 and body["engine_version"] == "0.2.3"
+    assert body["stale_estimates"] == 1 and body["engine_version"] == "0.2.4"
     quad = next(r for r in body["regions"] if r["region_id"] == "quadriceps")
     assert quad["by_day"][0]["total"] == pytest.approx(15.21)
     assert explain(auth_client, monday_id).json()["estimate"]["stale"] is True
@@ -995,10 +995,10 @@ def test_row_stored_by_engine_0_2_2_is_stale_and_recomputes_to_the_same_numbers(
         "recomputed": 1,
         "skipped": 1,
         "kb_version": kb.version,
-        "engine_version": "0.2.3",
+        "engine_version": "0.2.4",
     }
     row = row_for(db_session, monday_id)
-    assert row.engine_version == "0.2.3"
+    assert row.engine_version == "0.2.4"
     assert (row.session_rpe_load, row.regional, row.confidence, row.source) == before
     after = weekly(auth_client, MONDAY).json()
     assert after["stale_estimates"] == 0

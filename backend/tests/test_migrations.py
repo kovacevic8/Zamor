@@ -711,3 +711,196 @@ def test_migration_0005_creates_waitlist_signups_and_is_reversible(postgres_url:
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")
+
+
+# --- 0006: Phase 3 tables (docs/DATA_MODEL.md "Phase 3") ------------------------------------------
+
+PHASE3_TABLES = {"vocabulary_entries", "wellness_checkins", "soreness_entries", "weekly_reports"}
+PHASE3_COLUMNS: dict[str, set[str]] = {
+    "vocabulary_entries": {
+        "id", "athlete_id", "phrase_normalized", "canonical_id", "confirmed_at",
+        "created_at", "updated_at",
+    },
+    "wellness_checkins": {
+        "id", "athlete_id", "date", "sleep_quality", "fatigue", "stress", "soreness", "note",
+        "created_at", "updated_at",
+    },
+    "soreness_entries": {
+        "id", "athlete_id", "date", "region_id", "severity", "kind", "note",
+        "created_at", "updated_at",
+    },
+    "weekly_reports": {
+        "id", "athlete_id", "week_start", "inputs_hash", "content", "model", "prompt_version",
+        "status", "created_at", "updated_at",
+    },
+}  # fmt: skip
+
+
+def _insert_athlete(engine: Any, ids: dict[str, uuid.UUID], stamp: datetime, email: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (id, email, password_hash, is_active, token_version, "
+                "created_at, updated_at) "
+                "VALUES (:id, :email, '$argon2id$stub', true, 0, :t, :t)"
+            ),
+            {"id": ids["user"], "email": email, "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO athletes (id, user_id, display_name, date_of_birth, is_minor, "
+                "primary_sport, handedness, timezone, units, created_at, updated_at) "
+                "VALUES (:id, :user_id, 'Mig', '2000-01-01', false, 'tennis', NULL, 'UTC', "
+                "'metric', :t, :t)"
+            ),
+            {"id": ids["athlete"], "user_id": ids["user"], "t": stamp},
+        )
+
+
+def _insert_phase3_rows(engine: Any, ids: dict[str, uuid.UUID], stamp: datetime) -> None:
+    """One row in each Phase 3 table for the athlete `ids["athlete"]`."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO vocabulary_entries (id, athlete_id, phrase_normalized, canonical_id, "
+                "confirmed_at, created_at, updated_at) "
+                "VALUES (:id, :athlete_id, 'x drill', 'back_squat', :t, :t, :t)"
+            ),
+            {"id": ids["vocabulary"], "athlete_id": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO wellness_checkins (id, athlete_id, date, sleep_quality, fatigue, "
+                "stress, soreness, note, created_at, updated_at) "
+                "VALUES (:id, :athlete_id, '2026-10-10', 5, 3, 2, 4, NULL, :t, :t)"
+            ),
+            {"id": ids["wellness"], "athlete_id": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO soreness_entries (id, athlete_id, date, region_id, severity, kind, "
+                "note, created_at, updated_at) "
+                "VALUES (:id, :athlete_id, '2026-10-10', 'knee', 7, 'pain', NULL, :t, :t)"
+            ),
+            {"id": ids["soreness"], "athlete_id": ids["athlete"], "t": stamp},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO weekly_reports (id, athlete_id, week_start, inputs_hash, content, "
+                "model, prompt_version, status, created_at, updated_at) "
+                "VALUES (:id, :athlete_id, '2026-10-05', 'abc', CAST('{\"paragraphs\": []}' "
+                "AS jsonb), 'stub', '1.0.0', 'ok', :t, :t)"
+            ),
+            {"id": ids["report"], "athlete_id": ids["athlete"], "t": stamp},
+        )
+
+
+def _phase3_counts(engine: Any) -> dict[str, int]:
+    with engine.connect() as conn:
+        return {
+            table: int(conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one())
+            for table in sorted(PHASE3_TABLES)
+        }
+
+
+def test_migration_0006_creates_the_phase3_tables_and_is_reversible(postgres_url: str) -> None:
+    """0005 -> 0006 creates the four Phase 3 tables exactly as the ORM declares them (columns,
+    uniques, the soreness composite index, every `athlete_id` ON DELETE CASCADE, JSONB
+    `content`); 0006 -> 0005 drops them again and leaves the earlier tables untouched."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")  # clean slate even after a previously failed run
+    ids = {
+        name: uuid.uuid4()
+        for name in ("user", "athlete", "vocabulary", "wellness", "soreness", "report")
+    }
+    stamp = datetime(2026, 10, 10, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0005")
+        assert _tables(postgres_url).isdisjoint(PHASE3_TABLES)
+
+        command.upgrade(cfg, "head")
+        assert _tables(postgres_url) >= PHASE1_TABLES | PHASE2_TABLES | PHASE3_TABLES
+        inspector = inspect(engine)
+        for table, expected in PHASE3_COLUMNS.items():
+            columns = _columns(postgres_url, table)
+            assert set(columns) == expected, table
+            assert columns["athlete_id"]["nullable"] is False
+            assert columns["created_at"]["nullable"] is False
+            assert columns["updated_at"]["nullable"] is False
+            (athlete_fk,) = [
+                fk
+                for fk in inspector.get_foreign_keys(table)
+                if fk["constrained_columns"] == ["athlete_id"]
+            ]
+            assert athlete_fk["referred_table"] == "athletes"
+            assert str(athlete_fk["options"].get("ondelete", "")).upper() == "CASCADE"
+        assert _columns(postgres_url, "wellness_checkins")["note"]["nullable"] is True
+        assert _columns(postgres_url, "soreness_entries")["note"]["nullable"] is True
+        assert isinstance(
+            _columns(postgres_url, "vocabulary_entries")["phrase_normalized"]["type"], String
+        )
+        assert (
+            _columns(postgres_url, "vocabulary_entries")["phrase_normalized"]["type"].length == 120
+        )
+
+        uniques = {
+            table: {tuple(u["column_names"]) for u in inspector.get_unique_constraints(table)}
+            for table in PHASE3_TABLES
+        }
+        assert uniques["vocabulary_entries"] == {("athlete_id", "phrase_normalized")}
+        assert uniques["wellness_checkins"] == {("athlete_id", "date")}
+        assert uniques["weekly_reports"] == {("athlete_id", "week_start")}
+        assert uniques["soreness_entries"] == set()
+        indexes = {str(i["name"]): i for i in inspector.get_indexes("soreness_entries")}
+        assert indexes["ix_soreness_entries_athlete_id_region_id_date"]["column_names"] == [
+            "athlete_id", "region_id", "date",
+        ]  # fmt: skip
+        for table in ("vocabulary_entries", "wellness_checkins", "weekly_reports"):
+            assert f"ix_{table}_athlete_id" in _index_names(postgres_url, table)
+        with engine.connect() as conn:
+            jsonb = conn.execute(
+                text(
+                    "select data_type from information_schema.columns "
+                    "where table_name = 'weekly_reports' and column_name = 'content'"
+                )
+            ).scalar_one()
+            assert jsonb == "jsonb"
+        assert _schema_drift(postgres_url) == []  # 0006 matches the ORM models
+
+        _insert_athlete(engine, ids, stamp, "mig6@example.com")
+        _insert_phase3_rows(engine, ids, stamp)
+        assert _phase3_counts(engine) == dict.fromkeys(sorted(PHASE3_TABLES), 1)
+
+        # The uniques hold: one phrase, one check-in per day, one report per week.
+        duplicate = dict(
+            ids,
+            vocabulary=uuid.uuid4(),
+            wellness=uuid.uuid4(),
+            soreness=uuid.uuid4(),
+            report=uuid.uuid4(),
+        )
+        with pytest.raises(IntegrityError):
+            _insert_phase3_rows(engine, duplicate, stamp)
+        assert _phase3_counts(engine) == dict.fromkeys(sorted(PHASE3_TABLES), 1)
+
+        # Downgrade drops the four tables (and nothing else); upgrading again matches the models.
+        command.downgrade(cfg, "0005")
+        assert _tables(postgres_url).isdisjoint(PHASE3_TABLES)
+        assert _tables(postgres_url) >= PHASE1_TABLES | PHASE2_TABLES | {"waitlist_signups"}
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT count(*) FROM athletes")).scalar_one() == 1
+        command.upgrade(cfg, "head")
+        assert _tables(postgres_url) >= PHASE3_TABLES
+        assert _schema_drift(postgres_url) == []
+        assert _phase3_counts(engine) == dict.fromkeys(sorted(PHASE3_TABLES), 0)
+
+        # ON DELETE CASCADE from athletes reaches every Phase 3 table.
+        _insert_phase3_rows(engine, ids, stamp)
+        assert _phase3_counts(engine) == dict.fromkeys(sorted(PHASE3_TABLES), 1)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM athletes WHERE id = :id"), {"id": ids["athlete"]})
+        assert _phase3_counts(engine) == dict.fromkeys(sorted(PHASE3_TABLES), 0)
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")

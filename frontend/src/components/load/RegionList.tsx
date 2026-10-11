@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { formatDeltaVsLastWeek } from "@/lib/load/format";
+import { formatDeltaVs4WeekAverage, formatDeltaVsLastWeek } from "@/lib/load/format";
 import { rankRegions, type RegionValue } from "@/lib/load/regionValues";
 import { WHOLE_BODY_ID } from "@/lib/load/regions";
 import type { RegionSummary } from "@/lib/api/types";
@@ -9,8 +9,11 @@ type RegionListProps = {
   regions: RegionSummary[];
   selectedRegion: string | null;
   onSelect: (regionId: string) => void;
-  /** The previous week's regions, for the "vs last week" deltas; null when unavailable. */
-  previousRegions?: RegionSummary[] | null;
+  /**
+   * Whether the previous week was logged (`hasPreviousWeek`), so a region without a delta reads
+   * "no estimate last week"; defaults to "some region has a delta".
+   */
+  hadPrevious?: boolean;
   /** Show one load type instead of the totals. */
   loadType?: string | null;
   /** The week's start, for the placeholders of regions the engine produced nothing for. */
@@ -34,6 +37,11 @@ export function describeRowDelta(row: RegionValue): string | null {
   return null;
 }
 
+/** The second line (engine 0.2.4): "about 20% above your average of the last 4 weeks", or null without a baseline. */
+export function describeRowFourWeek(row: RegionValue): string | null {
+  return formatDeltaVs4WeekAverage(row.fourWeekPct);
+}
+
 /**
  * "All 16 regions" (docs/DESIGN.md section 5): every mapped region, largest first, each row a
  * 56px button with the name, a bar relative to the largest region, the compact estimate with
@@ -43,11 +51,11 @@ export function RegionList({
   regions,
   selectedRegion,
   onSelect,
-  previousRegions = null,
+  hadPrevious,
   loadType = null,
   weekStart = null,
 }: RegionListProps) {
-  const ranked = rankRegions(regions, { previous: previousRegions, loadType, start: weekStart });
+  const ranked = rankRegions(regions, { hadPrevious, loadType, start: weekStart });
   const max = Math.max(0, ...ranked.map((row) => row.value));
   const anyValue = max > 0;
 
@@ -61,6 +69,7 @@ export function RegionList({
           const selected = row.id === selectedRegion;
           const width = max > 0 ? Math.round((row.value / max) * 100) : 0;
           const delta = describeRowDelta(row);
+          const fourWeek = describeRowFourWeek(row);
           return (
             <li key={row.id}>
               <button
@@ -79,6 +88,11 @@ export function RegionList({
                     <span className="block h-full rounded-full bg-primary" style={{ width: `${String(width)}%` }} />
                   </span>
                   {delta ? <span className="text-xs text-muted">{delta}</span> : null}
+                  {fourWeek ? (
+                    <span className="text-xs text-muted" data-testid="region-four-week">
+                      {fourWeek}
+                    </span>
+                  ) : null}
                 </span>
                 <CompactLoadValue value={row.value} confidence={row.region.confidence} className="shrink-0" />
               </button>

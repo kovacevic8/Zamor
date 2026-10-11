@@ -18,6 +18,34 @@ prompts, AI outputs, marketing text in the repo, and example data.
 - Run AI-generated user-facing text through `app/safety/language.py`; on violation, show
   `SAFE_FALLBACK` plus the underlying data.
 
+## Checker rules (`backend/app/safety/language.py`)
+The checker is a backstop behind the prompts. Matching is case-insensitive on word boundaries.
+Rules are checked in this order; a match inside a span an earlier rule already reported is not
+reported twice ("you have a tear" is one `diagnosis`).
+
+| Rule | Flags |
+|---|---|
+| `diagnosis` | "diagnose/diagnosis/...", "you (likely/probably) have (a/an) tear/fracture/sprain/strain/tendinopathy/tendinitis/tendonitis/stress fracture/impingement" |
+| `injury_prediction` | "injury risk", "injury-risk", "risk of (an) injury/injuries", "will/going to/likely to (get) injure(d)/injury" |
+| `prevention_promise` | "prevent(s)/guarantee(s)/eliminate(s)" + up to two words + "injury/injuries" |
+| `treatment_advice` | "take/prescribe/dose of" + ibuprofen, NSAID(s), painkiller(s), medication, steroid(s) |
+| `danger_zone` | "danger zone", "red zone" |
+| `overtraining` | any word starting with "overtrain" (overtraining, overtrained) |
+| `risk_framing` | "at risk", "high risk", "higher risk", "increased risk", "elevated risk" |
+| `condition_name` | standalone tendinitis, tendonitis, tendinopathy, stress fracture(s), impingement; "tear" only as a noun after "a"/"the" (optionally "muscle"/"ligament" in between) |
+| `alarm` | "danger", "dangerous" |
+| `advice` | "you should" |
+
+Deliberately not flagged:
+- "strain" and "sprain" on their own. "Strain" is a load metric (Foster weekly strain, shown as
+  AU) and "sprain" appears in neutral history notes; both are still caught after "you have".
+- "tear" as a verb ("tore through the set", "tear up the court") and "tears".
+- "risk" without one of the listed qualifiers (e.g. "risky drop shot"); "over ... training".
+
+Every rule has positive and negative cases in `backend/tests/test_safety_language.py`. Adding a
+rule means re-running the gold set and the copy scan (`backend/tests/test_safety_copy.py`); any
+approved copy it trips is reported, never silently allowed.
+
 ## Privacy
 - Default private. Sharing is per data category, per grantee, revocable (Phase 5).
 - Wellness, soreness/pain, journal and menstrual-cycle data are never included in coach views

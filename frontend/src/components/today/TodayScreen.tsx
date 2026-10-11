@@ -11,9 +11,13 @@ import { todayIso } from "@/components/auth/validation";
 import { useViewMode } from "@/lib/load/useViewMode";
 import { mondayOf } from "@/lib/load/week";
 import { formatTodayLabel } from "@/lib/format";
+import { useVocabulary } from "@/lib/phase3/hooks";
+import type { ParsePath } from "@/lib/phase3/types";
 import { useHydrated } from "@/lib/useHydrated";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { BodyThisWeek } from "./BodyThisWeek";
+import { CheckinCard } from "./CheckinCard";
+import { SAME_AS_LAST_TIME_TEXT } from "./ComposerChips";
 import { LOG_MAX_CHARS, LOG_TEXT_ID, LogComposer } from "./LogComposer";
 import { RecentSessions } from "./RecentSessions";
 
@@ -34,7 +38,10 @@ const SHOWABLE_API_ERROR_CODES = new Set(["parser_unavailable", "validation_erro
 
 type Stage =
   | { kind: "compose" }
-  | { kind: "review"; draft: ParsedSession; parseRunId: string; text: string };
+  | { kind: "review"; draft: ParsedSession; parseRunId: string; text: string; path: ParsePath | null };
+
+/** How many saved phrases the composer offers as chips. */
+export const COMPOSER_PHRASE_CHIPS = 3;
 
 /**
  * A parse that completed without a draft (`status: "failure"`). Our own type, so it is the only
@@ -102,6 +109,12 @@ export function TodayScreen() {
   const [clarificationAnswer, setClarificationAnswer] = useState<string | null>(null);
   const [reparsing, setReparsing] = useState(false);
   const [reparseError, setReparseError] = useState<string | null>(null);
+  // The saved phrases behind the composer chips; a failure here only hides the chips.
+  const vocabulary = useVocabulary();
+  const phrases = [...(vocabulary.data?.items ?? [])]
+    .sort((a, b) => b.confirmed_at.localeCompare(a.confirmed_at))
+    .slice(0, COMPOSER_PHRASE_CHIPS)
+    .map((item) => item.phrase_normalized);
   useFocusComposerOnHash(stage.kind === "compose");
 
   function describeFailure(failure: ParseFailure | null | undefined): ParseProblem {
@@ -121,14 +134,15 @@ export function TodayScreen() {
       draft: response.draft,
       parseRunId: response.parse_run_id,
       text: textToParse,
+      path: response.path,
     };
   }
 
-  async function handleParse() {
+  async function handleParse(textToParse: string = text) {
     setParsing(true);
     setProblem(null);
     try {
-      const next = await runParse(text.trim());
+      const next = await runParse(textToParse.trim());
       if (next) {
         setClarificationAnswer(null);
         setReparseError(null);
@@ -163,10 +177,15 @@ export function TodayScreen() {
     }
   }
 
-  async function handleSave(request: SessionCreateRequest) {
+  /** "Same as last time": the backend replays the last saved session as the draft, without the model. */
+  function handleSameAsLastTime() {
+    setText(SAME_AS_LAST_TIME_TEXT);
+    void handleParse(SAME_AS_LAST_TIME_TEXT);
+  }
+
+  async function handleSave(request: SessionCreateRequest): Promise<{ id: string } | void> {
     try {
-      const saved = await createSession(request);
-      router.push(`/sessions/${saved.id}`);
+      return await createSession(request);
     } catch (error) {
       if (redirectIfUnauthorized(error)) return;
       throw error;
@@ -186,6 +205,8 @@ export function TodayScreen() {
         onClarify={(answer) => void handleClarify(answer)}
         onBack={() => setStage({ kind: "compose" })}
         onSave={handleSave}
+        onSaved={(sessionId) => router.push(`/sessions/${sessionId}`)}
+        path={stage.path}
       />
     );
   }
@@ -198,6 +219,8 @@ export function TodayScreen() {
       <PageTitle eyebrow={hydrated ? formatTodayLabel(new Date()) : "\u00a0"}>{TODAY_TITLE}</PageTitle>
       <ViewToggle mode={mode} onChange={setMode} panelId={BODY_PANEL_ID} />
       <BodyThisWeek start={weekStart} mode={mode} panelId={BODY_PANEL_ID} />
+
+      <CheckinCard date={hydrated ? todayIso() : null} />
 
       {/* No aria-labelledby here: the textarea's own label is "What did you do today?" too. */}
       <section id={LOG_ANCHOR_ID} className="scroll-mt-4">
@@ -232,6 +255,8 @@ export function TodayScreen() {
             ) : undefined
           }
           onParse={() => void handleParse()}
+          phrases={phrases}
+          onSameAsLastTime={handleSameAsLastTime}
         />
       </section>
       <RecentSessions />

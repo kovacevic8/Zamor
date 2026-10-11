@@ -7,14 +7,17 @@ Flow (see docs/PARSER_CONTRACT.md):
    previous output as delimited data. Each attempt records the model it went to.
 4. Second failure -> `ParseFailure` with the raw output preserved.
 5. Replace unknown knowledge-base ids with null (lower confidence, add an assumption).
-6. Scrub `notes` / `assumptions` / `clarification` that break the safety language rules.
+6. Enforce the athlete's confirmed vocabulary (the saved mapping wins over the model).
+7. Scrub `notes` / `assumptions` / `clarification` that break the safety language rules.
 
-Nothing here logs the athlete's text; log lines carry lengths and ids only.
+`parse_or_resolve` puts the zero-call vocabulary path (`app.parser.vocabulary.resolve_exact`)
+in front of `parse_session`; its draft gets the same safety scrub (step 7). Nothing here logs
+the athlete's text; log lines carry lengths and ids only.
 """
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import ValidationError
@@ -28,14 +31,19 @@ from app.parser.prompt import (
     build_user_message,
     render_raw_output,
 )
+from app.parser.vocabulary import enforce, find_phrases, resolve_exact
 from app.safety.language import find_violations
 from app.schemas.parsed_session import ParsedSession, ParseFailure
 
-PROMPT_VERSION = "1.0.1"
+PROMPT_VERSION = "1.1.1"
 TOOL_NAME = "record_parsed_session"
+VOCABULARY_MODEL = "none:vocabulary"
+"""`ParseOutcome.model` on the vocabulary path (no model was called)."""
 UNKNOWN_ID_CONFIDENCE_PENALTY = 0.2
 MAX_ASSUMPTIONS = 10
 _NAME_IN_ASSUMPTION_MAX_CHARS = 80
+
+ParsePath = Literal["llm", "vocabulary"]
 
 logger = logging.getLogger(__name__)
 
@@ -55,12 +63,18 @@ class ParseAttempt:
 class ParseOutcome:
     result: ParsedSession | ParseFailure
     attempts: list[ParseAttempt]
+    """1 or 2 attempts on the LLM path; empty on the vocabulary path."""
     prompt_version: str
     kb_version: str
     model: str
-    """Model of the last attempt (the fallback model when the retry used one)."""
+    """Model of the last attempt (the fallback model when the retry used one), or
+    `VOCABULARY_MODEL` when no model was called."""
     safety_scrubbed: list[str]
     """Paths removed by the safety scrub, e.g. "notes", "activities[0].assumptions[1]"."""
+    vocabulary_enforced: list[str] = field(default_factory=list)
+    """Paths changed by the confirmed vocabulary, e.g. "activities[1].canonical_id"."""
+    path: ParsePath = "llm"
+    """"vocabulary" when `parse_or_resolve` built the draft without a model call."""
 
     @property
     def status(self) -> Literal["success", "failure"]:
@@ -187,7 +201,8 @@ def parse_session(
 ) -> ParseOutcome:
     """Turn athlete text into a `ParsedSession`; never raises on bad model output.
 
-    Client errors (`LLMClientError`, or `RuntimeError` from an exhausted fake) propagate.
+    Always one LLM call (two on a validation retry). Client errors (`LLMClientError`, or
+    `RuntimeError` from an exhausted fake) propagate.
     """
     system = build_system_prompt(athlete_context, kb)
     json_schema = ParsedSession.model_json_schema()
@@ -233,11 +248,17 @@ def parse_session(
             )
 
     session = apply_kb_constraint(session, kb)
+    enforced: list[str] = []
+    if athlete_context.vocabulary:
+        matches = find_phrases(text, athlete_context.vocabulary)
+        session, enforced = enforce(session, matches, kb)
     session, scrubbed = scrub_unsafe_text(session)
     logger.info(
-        "parse_session ok: attempts=%d activities=%d scrubbed=%d text_len=%d kb=%s prompt=%s",
+        "parse_session ok: attempts=%d activities=%d enforced=%d scrubbed=%d text_len=%d "
+        "kb=%s prompt=%s",
         len(attempts),
         len(session.activities),
+        len(enforced),
         len(scrubbed),
         len(text),
         kb.version,
@@ -250,4 +271,44 @@ def parse_session(
         kb_version=kb.version,
         model=attempts[-1].model,
         safety_scrubbed=scrubbed,
+        vocabulary_enforced=enforced,
+    )
+
+
+def parse_or_resolve(
+    text: str,
+    athlete_context: AthleteContext,
+    client: LLMClient,
+    kb: KnowledgeBase,
+) -> ParseOutcome:
+    """Vocabulary first, then the LLM: an exact confirmed phrase never reaches the model.
+
+    Repeat phrases ("same as last time") are the backend's job (`vocabulary.detect_repeat`
+    before calling this). On the vocabulary path the outcome has no attempts, `model`
+    `VOCABULARY_MODEL`, `latency_ms` 0 and `path` "vocabulary".
+    """
+    draft = (
+        resolve_exact(text, athlete_context.vocabulary, kb) if athlete_context.vocabulary else None
+    )
+    if draft is None:
+        return parse_session(text, athlete_context, client, kb)
+    # The draft quotes the athlete's saved phrase ("Matched your saved phrase '...'"), so it
+    # goes through the same safety scrub as a model draft.
+    draft, scrubbed = scrub_unsafe_text(draft)
+    logger.info(
+        "parse resolved by vocabulary: text_len=%d scrubbed=%d kb=%s prompt=%s",
+        len(text),
+        len(scrubbed),
+        kb.version,
+        PROMPT_VERSION,
+    )
+    return ParseOutcome(
+        result=draft,
+        attempts=[],
+        prompt_version=PROMPT_VERSION,
+        kb_version=kb.version,
+        model=VOCABULARY_MODEL,
+        safety_scrubbed=scrubbed,
+        vocabulary_enforced=[],
+        path="vocabulary",
     )

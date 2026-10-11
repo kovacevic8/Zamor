@@ -42,7 +42,8 @@ describe("BodyThisWeek", () => {
     ]);
     expect(screen.queryByRole("heading", { name: ALL_REGIONS_HEADING })).not.toBeInTheDocument();
     expect(weekly).toHaveBeenCalledWith("2026-10-05");
-    expect(weekly).toHaveBeenCalledWith("2026-09-28");
+    // No second request for the deltas: the engine sends them on each region.
+    expect(weekly).toHaveBeenCalledTimes(1);
 
     // Tapping a shape opens the region detail on /body.
     await user.click(screen.getByRole("button", { name: /^Shoulder:/ }));

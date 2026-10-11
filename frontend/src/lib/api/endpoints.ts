@@ -21,6 +21,18 @@ import type {
   SignupRequest,
   WeeklySummary,
 } from "./types";
+import type {
+  SorenessCreateRequest,
+  SorenessCreateResponse,
+  SorenessRangeResponse,
+  VocabularyCreateRequest,
+  VocabularyItem,
+  VocabularyListResponse,
+  WeeklyReport,
+  WellnessCheckin,
+  WellnessRangeResponse,
+  WellnessUpsertRequest,
+} from "@/lib/phase3/types";
 
 export const DEFAULT_PAGE_SIZE = 20;
 
@@ -41,7 +53,10 @@ export function me(): Promise<AuthResponse> {
   return apiFetch<AuthResponse>("/auth/me");
 }
 
-/** Turns free text into a draft. Saves nothing except a parse run. */
+/**
+ * Turns free text into a draft. Saves nothing except a parse run. The response says which
+ * `path` produced the draft: the model, a saved phrase, or a replay of the last session.
+ */
 export function parseSession(body: ParseRequest): Promise<ParseResponse> {
   return apiFetch<ParseResponse>("/sessions/parse", { method: "POST", body });
 }
@@ -112,4 +127,64 @@ export function recomputeLoad(force: boolean = false): Promise<RecomputeResponse
 /** The knowledge-base activities for the "help us understand this drill" picker. */
 export function listKbActivities(): Promise<KBActivitiesResponse> {
   return apiFetch<KBActivitiesResponse>("/kb/activities");
+}
+
+// --- Athlete memory and self-report (Phase 3) ---------------------------------------------------
+// docs/API.md "Vocabulary", "Wellness", "Soreness and pain", "Weekly report (Phase 3)"; the
+// types are aliases into the generated schema (`@/lib/phase3/types`).
+
+/** The athlete's confirmed phrases, newest first. */
+export function listVocabulary(): Promise<VocabularyListResponse> {
+  return apiFetch<VocabularyListResponse>("/vocabulary");
+}
+
+/** Remembers a phrase as one knowledge-base activity (upserts by normalised phrase). */
+export function createVocabulary(body: VocabularyCreateRequest): Promise<VocabularyItem> {
+  return apiFetch<VocabularyItem>("/vocabulary", { method: "POST", body });
+}
+
+export function deleteVocabulary(id: string): Promise<void> {
+  return apiFetch<void>(`/vocabulary/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** Saves (or replaces) the check-in for `date` and returns it with its "vs your usual" descriptors. */
+export function putWellness(date: string, body: WellnessUpsertRequest): Promise<WellnessCheckin> {
+  return apiFetch<WellnessCheckin>(`/wellness/${encodeURIComponent(date)}`, { method: "PUT", body });
+}
+
+/** Check-ins in `start..end` (at most 90 days) plus the 28-day baselines as of `end`. */
+export function getWellness(start: string, end: string): Promise<WellnessRangeResponse> {
+  const query = new URLSearchParams({ start, end });
+  return apiFetch<WellnessRangeResponse>(`/wellness?${query.toString()}`);
+}
+
+export function deleteWellness(date: string): Promise<void> {
+  return apiFetch<void>(`/wellness/${encodeURIComponent(date)}`, { method: "DELETE" });
+}
+
+/** Logs soreness or pain for one region; the response carries the server's `guidance` and `guidance_today`. */
+export function createSoreness(body: SorenessCreateRequest): Promise<SorenessCreateResponse> {
+  return apiFetch<SorenessCreateResponse>("/soreness", { method: "POST", body });
+}
+
+/** Entries in `start..end` plus the current guidance per region. */
+export function getSoreness(start: string, end: string): Promise<SorenessRangeResponse> {
+  const query = new URLSearchParams({ start, end });
+  return apiFetch<SorenessRangeResponse>(`/soreness?${query.toString()}`);
+}
+
+export function deleteSoreness(id: string): Promise<void> {
+  return apiFetch<void>(`/soreness/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** The cached narrative for the week starting `start` (generated on first view). */
+export function getWeeklyReport(start: string): Promise<WeeklyReport> {
+  const query = new URLSearchParams({ start });
+  return apiFetch<WeeklyReport>(`/reports/weekly?${query.toString()}`);
+}
+
+/** Writes the week's narrative again; 429 `regenerate_limit` once the daily limit (3 per UTC day) is reached. */
+export function regenerateWeeklyReport(start: string): Promise<WeeklyReport> {
+  const query = new URLSearchParams({ start });
+  return apiFetch<WeeklyReport>(`/reports/weekly/regenerate?${query.toString()}`, { method: "POST" });
 }

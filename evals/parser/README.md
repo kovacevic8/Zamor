@@ -6,8 +6,24 @@ knowledge-base ids on every `make check`; `backend/tests/test_parser_service.py`
 case through `parse_session` with the fake client.
 
 Optional `context` object (per case): `primary_sport` (default `tennis`), `handedness`
-(`right`, `left` or `null`; default `right`), `timezone` (default `UTC`). `today` is always fixed
-to `2026-09-28` so relative dates ("yesterday") are reproducible.
+(`right`, `left` or `null`; default `right`), `timezone` (default `UTC`), `vocabulary`
+(`[{"phrase", "canonical_id"}]`, athlete-confirmed phrases, default empty) and
+`recent_activities` (rows shaped like `app.parser.context.RecentActivity`: `name_raw`,
+`session_date`, and optional `canonical_id`, `sets`, `reps`, `load_kg`, `duration_min`, `count`,
+`count_unit`, `intensity`, `rpe`; default empty). `today` is always fixed to `2026-09-28` so
+relative dates ("yesterday", "last week", "Tuesday") are reproducible: date the
+`recent_activities` relative to it.
+
+Phase 3 conventions:
+- A case with `vocabulary` expects the confirmed phrase mapped to its id with confidence >= 0.9
+  (`vocab_phrase_enforced`). The runner always takes the LLM path (it measures the model), then
+  applies `vocabulary.enforce`; the paths it changed are reported per case as
+  `vocabulary_enforced` in the `--json` output so a model that ignored the constraint is visible
+  even though the final mapping is correct.
+- A case with `recent_activities` expects the quantities copied from the dated activity with the
+  stated modifier applied and an assumption naming the date used
+  (`history_modifier_plus_5kg`, `history_same_squats_one_more_set`). The expected
+  `assumptions` text is illustrative; the eval scores ids, numbers, kinds and safety.
 
 Conventions for `expected`:
 - `canonical_id` only when the mapping is unambiguous; otherwise null with lowered confidence and

@@ -1,6 +1,7 @@
 """Eval runner scoring and CLI plumbing, exercised with the fake client only (no network)."""
 
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,7 @@ import pytest
 from app.core.config import Settings
 from app.knowledge.models import KnowledgeBase
 from app.parser.client import FakeLLMClient
-from app.parser.context import AthleteContext
+from app.parser.context import AthleteContext, RecentActivity, VocabularyEntry
 from app.parser.eval_runner import (
     EVAL_TODAY,
     METRICS,
@@ -24,6 +25,7 @@ from app.parser.eval_runner import (
     select_cases,
     summarize,
     thresholds_met,
+    to_json,
 )
 from app.parser.service import parse_session
 from app.schemas.common import Handedness, Sport
@@ -248,3 +250,73 @@ def test_main_with_fake_client_writes_json_and_exits_0(
 
 def test_main_with_no_selected_cases_exits_2() -> None:
     assert main([str(GOLD), "--ids", "nope"], client=FakeLLMClient([])) == 2
+
+
+# --- Phase 3: per-case vocabulary / history context ------------------------------------------
+
+
+def test_build_context_passes_vocabulary_and_recent_activities_through() -> None:
+    ctx = build_context(
+        {
+            "vocabulary": [{"phrase": "the grind", "canonical_id": "tennis_side_to_side_drill"}],
+            "recent_activities": [
+                {
+                    "name_raw": "back squat",
+                    "canonical_id": "back_squat",
+                    "session_date": "2026-09-21",
+                    "sets": 5,
+                    "reps": 5,
+                    "load_kg": 120,
+                }
+            ],
+        }
+    )
+    assert ctx.vocabulary == [
+        VocabularyEntry(phrase="the grind", canonical_id="tennis_side_to_side_drill")
+    ]
+    assert ctx.recent_activities == [
+        RecentActivity(
+            name_raw="back squat",
+            canonical_id="back_squat",
+            session_date=date(2026, 9, 21),
+            sets=5,
+            reps=5,
+            load_kg=120,
+        )
+    ]
+    assert build_context(None).vocabulary == []
+    assert build_context(None).recent_activities == []
+
+
+def test_load_gold_reads_phase3_contexts() -> None:
+    cases = {c.id: c for c in load_gold(GOLD)}
+    assert cases["vocab_phrase_enforced"].context.vocabulary == [
+        VocabularyEntry(phrase="the grind", canonical_id="tennis_side_to_side_drill")
+    ]
+    (recent,) = cases["history_modifier_plus_5kg"].context.recent_activities
+    assert (recent.canonical_id, recent.load_kg, recent.session_date) == (
+        "back_squat",
+        120,
+        date(2026, 9, 21),
+    )
+    (recent,) = cases["history_same_squats_one_more_set"].context.recent_activities
+    assert recent.session_date == date(2026, 9, 22)  # a Tuesday before EVAL_TODAY (a Monday)
+    assert recent.session_date.weekday() == 1 and EVAL_TODAY.weekday() == 0
+
+
+def test_score_case_reports_vocabulary_enforced_paths(kb: KnowledgeBase) -> None:
+    case = {c.id: c for c in load_gold(GOLD)}["vocab_phrase_enforced"]
+    actual = case.expected.model_dump(mode="json")
+    actual["activities"][0]["canonical_id"] = None  # the model ignored the constraint
+    actual["activities"][0]["confidence"] = 0.4
+    outcome = parse_session(case.input, case.context, FakeLLMClient([actual]), kb)
+    result = score_case(case, outcome, None)
+
+    assert result.vocabulary_enforced == [
+        "activities[0].canonical_id",
+        "activities[0].confidence",
+    ]
+    assert _checks(result, "canonical_id")["activities[0].canonical_id"] is True
+    payload = to_json([result], summarize([result]), model="fake", kb_version=kb.version)
+    assert payload["cases"][0]["vocabulary_enforced"] == result.vocabulary_enforced
+    assert score_case(case, None, "boom").vocabulary_enforced == []

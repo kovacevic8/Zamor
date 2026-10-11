@@ -1,26 +1,37 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { Button, ErrorMessage, Input, Spinner } from "@/components/ui";
 import { ACTIVITY_KIND_LABELS, SPORT_LABELS, labelFor } from "@/lib/labels";
 import { useKbActivities } from "@/lib/load/hooks";
 import type { KBActivityOut, Sport } from "@/lib/api/types";
+import { REMEMBER_HINT } from "@/components/session/RememberPhraseToggle";
 import { Sheet } from "./Sheet";
 
 type ActivityPickerProps = {
   open: boolean;
   /** What the athlete wrote, shown in the title so they know what they are matching. */
   nameRaw: string;
-  /** The knowledge-base activity the athlete chose (id and display name). */
-  onPick: (choice: KBActivityOut) => void;
+  /**
+   * The knowledge-base activity the athlete chose (id and display name), and whether to remember
+   * `nameRaw` as that activity (always false without `offerRemember`).
+   */
+  onPick: (choice: KBActivityOut, remember: boolean) => void;
   onClose: () => void;
+  /** Shows "Remember this" (AC3.1c, on by default) above the list, for the Body unmapped list. */
+  offerRemember?: boolean;
 };
 
 /** Listed first when the athlete's profile is not available (tennis is the first supported sport). */
 export const DEFAULT_PREFERRED_SPORT: Sport = "tennis";
 
 export const PICKER_TITLE = "Help us understand this drill";
+
+/** The picker's "Remember this" label: the activity is not chosen yet, so it names the phrase only. */
+export function pickerRememberLabel(phrase: string): string {
+  return `Remember “${phrase}” as the activity I pick`;
+}
 
 /** Case-insensitive match on name, id and sport; empty query keeps everything. */
 export function filterActivities(items: KBActivityOut[], query: string): KBActivityOut[] {
@@ -54,8 +65,12 @@ export function describeActivity(item: KBActivityOut): string {
  * Searchable list of knowledge-base activities for an unmatched drill (AC2.6). The athlete's
  * primary sport (from `AthleteProvider`) is listed first.
  */
-export function ActivityPicker({ open, nameRaw, onPick, onClose }: ActivityPickerProps) {
+export function ActivityPicker({ open, nameRaw, onPick, onClose, offerRemember = false }: ActivityPickerProps) {
   const [query, setQuery] = useState("");
+  const [remember, setRemember] = useState(true);
+  const rememberId = useId();
+  const phrase = nameRaw.trim();
+  const canRemember = offerRemember && phrase.length > 0;
   const preferredSport = useOptionalAthlete()?.primary_sport ?? DEFAULT_PREFERRED_SPORT;
   const { data, loading, error, reload } = useKbActivities();
   const items = useMemo(
@@ -70,6 +85,24 @@ export function ActivityPicker({ open, nameRaw, onPick, onClose }: ActivityPicke
           Which activity is <span className="font-semibold text-foreground">&ldquo;{nameRaw}&rdquo;</span>{" "}
           closest to? Your choice updates the estimates for that session.
         </p>
+        {canRemember ? (
+          <div className="flex flex-col gap-0.5 rounded-chip bg-primary-soft px-3 py-2 text-sm" data-testid="picker-remember">
+            <label htmlFor={rememberId} className="flex min-h-11 cursor-pointer items-center gap-3">
+              <input
+                id={rememberId}
+                type="checkbox"
+                checked={remember}
+                aria-describedby={`${rememberId}-hint`}
+                onChange={(event) => setRemember(event.target.checked)}
+                className="h-5 w-5 shrink-0 accent-primary"
+              />
+              <span className="font-medium">{pickerRememberLabel(phrase)}</span>
+            </label>
+            <p id={`${rememberId}-hint`} className="pl-8 text-xs text-muted">
+              {REMEMBER_HINT}
+            </p>
+          </div>
+        ) : null}
         <Input
           id="activity-picker-search"
           label="Search activities"
@@ -101,7 +134,7 @@ export function ActivityPicker({ open, nameRaw, onPick, onClose }: ActivityPicke
                 <li key={item.id}>
                   <button
                     type="button"
-                    onClick={() => onPick(item)}
+                    onClick={() => onPick(item, canRemember && remember)}
                     className="flex min-h-11 w-full flex-col items-start rounded-lg border border-border bg-surface px-3 py-2 text-left hover:bg-surface-muted"
                   >
                     <span className="text-sm font-medium">{item.name}</span>

@@ -11,6 +11,7 @@ import {
   describeUnmappedReason,
   changePct,
   formatAu,
+  formatDeltaVs4WeekAverage,
   formatDeltaVsLastWeek,
   formatSignedPct,
   roundedChangePct,
@@ -66,6 +67,16 @@ describe("formatFactor", () => {
     expect(formatFactor(1234.5678)).toBe("1,234.57");
     expect(formatFactor(null)).toBe("–");
     expect(formatFactor(Number.NaN)).toBe("–");
+  });
+});
+
+describe("formatDeltaVs4WeekAverage", () => {
+  it("describes a region against the athlete's own average of the last 4 weeks, nearest 5%, null without a baseline", () => {
+    expect(formatDeltaVs4WeekAverage(22.4)).toBe("about 20% above your average of the last 4 weeks");
+    expect(formatDeltaVs4WeekAverage(-27)).toBe("about 25% below your average of the last 4 weeks");
+    expect(formatDeltaVs4WeekAverage(3.1)).toBe("about the same as your average of the last 4 weeks");
+    expect(formatDeltaVs4WeekAverage(null)).toBeNull();
+    expect(formatDeltaVs4WeekAverage(undefined)).toBeNull();
   });
 });
 

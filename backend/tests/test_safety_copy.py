@@ -44,6 +44,15 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     # Pre-launch waitlist (docs/API.md "Waitlist"): its own 429 wording and the age gate.
     ("rate_limited", lambda: errors.waitlist_rate_limited(30)),
     ("age_confirmation_required", errors.age_confirmation_required),
+    # Phase 3 T1 (docs/API.md "Vocabulary", "Wellness", "Soreness and pain").
+    ("unknown_activity", errors.unknown_activity),
+    ("unknown_region", errors.unknown_region),
+    ("invalid_phrase", errors.invalid_phrase),
+    ("reserved_phrase", errors.reserved_phrase),
+    ("date_in_future", errors.date_in_future),
+    ("invalid_range", lambda: errors.invalid_range(90)),
+    # Phase 3 T4 (docs/API.md "Weekly report (Phase 3)").
+    ("regenerate_limit", lambda: errors.regenerate_limit(3600)),
 ]
 
 
@@ -65,6 +74,8 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "not_authenticated", "invalid_credentials", "rate_limited", "email_taken",
         "signup_under_13", "not_found", "parser_unavailable", "parse_run_not_found",
         "invalid_activity", "wrong_password", "age_confirmation_required",
+        "unknown_activity", "unknown_region", "invalid_phrase", "date_in_future", "invalid_range",
+        "regenerate_limit", "reserved_phrase",
     }  # fmt: skip
     constants = {
         value

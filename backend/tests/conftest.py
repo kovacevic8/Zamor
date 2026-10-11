@@ -341,3 +341,100 @@ def collect_strings(node: Any, out: list[tuple[str, str]], path: str = "$") -> N
             collect_strings(item, out, f"{path}[{index}]")
     elif isinstance(node, str):
         out.append((path, node))
+
+
+# --- Phase 3: vocabulary, wellness, soreness ------------------------------------------------
+
+VOCABULARY_URL = "/api/v1/vocabulary"
+WELLNESS_URL = "/api/v1/wellness"
+SORENESS_URL = "/api/v1/soreness"
+
+
+def api_upsert_vocabulary(client: TestClient, phrase: str, canonical_id: str) -> Any:
+    return client.post(VOCABULARY_URL, json={"phrase": phrase, "canonical_id": canonical_id})
+
+
+def make_wellness(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {"sleep_quality": 5, "fatigue": 3, "stress": 2, "soreness": 4}
+    base.update(overrides)
+    return base
+
+
+def api_put_wellness(client: TestClient, day: Any, **overrides: Any) -> Any:
+    """`PUT /wellness/{day}` with `make_wellness(**overrides)` (`day` as a `date` or ISO)."""
+    return client.put(f"{WELLNESS_URL}/{day}", json=make_wellness(**overrides))
+
+
+def api_get_wellness(client: TestClient, start: Any, end: Any) -> Any:
+    return client.get(WELLNESS_URL, params={"start": str(start), "end": str(end)})
+
+
+def make_soreness(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "date": "2026-10-05",
+        "region_id": "knee",
+        "severity": 4,
+        "kind": "soreness",
+    }
+    base.update(overrides)
+    return base
+
+
+def api_create_soreness(client: TestClient, **overrides: Any) -> Any:
+    """`POST /soreness` with `make_soreness(**overrides)`."""
+    body = make_soreness(**overrides)
+    if "date" in body and not isinstance(body["date"], str):
+        body["date"] = body["date"].isoformat()
+    return client.post(SORENESS_URL, json=body)
+
+
+def api_get_soreness(client: TestClient, start: Any, end: Any) -> Any:
+    return client.get(SORENESS_URL, params={"start": str(start), "end": str(end)})
+
+
+# --- Phase 3: weekly report ------------------------------------------------------------------
+
+REPORTS_WEEKLY_URL = "/api/v1/reports/weekly"
+REPORTS_REGENERATE_URL = "/api/v1/reports/weekly/regenerate"
+
+
+@pytest.fixture()
+def fake_narrator(fastapi_app: FastAPI) -> FakeLLMProvider:
+    """Route the weekly-report narrator (`get_narrative_client`) to a `FakeLLMClient`.
+
+    Without this fixture the reports use the configured provider (`stub` in tests).
+    """
+    from app.api.routes.reports import get_narrative_client
+
+    provider = FakeLLMProvider()
+    fastapi_app.dependency_overrides[get_narrative_client] = provider
+    return provider
+
+
+def api_weekly_report(client: TestClient, start: Any) -> Any:
+    return client.get(REPORTS_WEEKLY_URL, params={"start": str(start)})
+
+
+def api_regenerate_report(client: TestClient, start: Any) -> Any:
+    return client.post(REPORTS_REGENERATE_URL, params={"start": str(start)})
+
+
+# --- Phase 3 edge suites: one frozen clock ---------------------------------------------------
+
+PHASE3_CLOCK_MODULES = (
+    "app.services.auth",  # `today_in_timezone` default (signup's minor check)
+    "app.services.parse",
+    "app.services.wellness",
+    "app.services.soreness",
+    "app.services.reports",
+)
+
+
+def freeze_phase3_clock(monkeypatch: pytest.MonkeyPatch, now: Any) -> None:
+    """Make every Phase 3 service read `now` as the current instant (no wall-clock reads).
+
+    Sessions, JWTs and row timestamps keep the real clock, so "later-created" ordering and
+    cookies behave as in production.
+    """
+    for module in PHASE3_CLOCK_MODULES:
+        monkeypatch.setattr(f"{module}.utcnow", lambda: now)

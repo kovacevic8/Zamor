@@ -5,6 +5,8 @@ ordering assertions are deterministic.
 """
 
 import datetime as dt
+from collections import defaultdict
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -89,8 +91,98 @@ def _region(summary: WeeklySummary, region_id: str) -> Any:
     return matches[0]
 
 
-def _assert_invariants(summary: WeeklySummary) -> None:
-    """Properties every summary must satisfy regardless of its inputs."""
+def _raw_input(
+    n: int,
+    day: dt.date,
+    regions: dict[str, float],
+    *,
+    load: float | None = 100.0,
+) -> SessionLoadInput:
+    """A `SessionLoadInput` with hand-set region exposures, for clean comparison arithmetic.
+
+    One `muscular` exposure per region at confidence 0.5, each with a single contribution from
+    the pseudo-activity `hand_drill` (unknown to the KB, so it keeps its id as its name).
+    """
+    exposures = [
+        RegionExposure(
+            region_id=region,
+            load_type="muscular",
+            value=value,
+            confidence=0.5,
+            contributions=[Contribution(activity_index=0, canonical_id="hand_drill", value=value)],
+        )
+        for region, value in regions.items()
+    ]
+    regional = RegionalLoadResult(
+        kb_version="0.1.0", exposures=exposures, region_totals=dict(regions), unmapped=[]
+    )
+    return SessionLoadInput(
+        session_id=UUID(int=n),
+        session_date=day,
+        sport=Sport.TENNIS,
+        session_rpe_load=load,
+        regional=regional,
+        confidence=session_estimate_confidence(regional),
+        source=Source.REPORTED,
+        stale=False,
+    )
+
+
+def _region_totals_by_hand(
+    history: Sequence[SessionLoadInput], week_start: dt.date
+) -> dict[str, float] | None:
+    """Per-region exposure totals of `week_start..week_start+6` from `history`, summed by hand;
+    None when no session is dated in that week (an unlogged week, LOAD_MODEL.md 6.7/6.9)."""
+    in_week = [s for s in history if week_start <= s.session_date <= week_start + D(days=6)]
+    if not in_week:
+        return None
+    totals: dict[str, float] = defaultdict(float)
+    for session in in_week:
+        for exposure in session.regional.exposures:
+            totals[exposure.region_id] += exposure.value
+    return totals
+
+
+def _assert_region_baselines(summary: WeeklySummary, history: Sequence[SessionLoadInput]) -> None:
+    """The per-region deltas (LOAD_MODEL.md 6.9) recomputed by hand from `history`: a defined
+    `change_vs_previous_week_pct` needs a previous-week region total > 0 and equals the 6.7
+    formula over it; the 4-week average is over the logged baseline weeks only, a logged week
+    without the region counting 0."""
+    previous = _region_totals_by_hand(history, summary.start - D(days=7))
+    baseline = [
+        totals
+        for k in range(1, 5)
+        if (totals := _region_totals_by_hand(history, summary.start - D(days=7 * k))) is not None
+    ]
+    for region in summary.regions:
+        previous_total = None if previous is None else previous.get(region.region_id, 0.0)
+        if region.change_vs_previous_week_pct is None:
+            assert previous_total is None or previous_total == 0, region.region_id
+        else:
+            assert previous_total is not None and previous_total > 0, region.region_id
+            assert region.change_vs_previous_week_pct == pytest.approx(
+                (region.total - previous_total) / previous_total * 100
+            ), region.region_id
+        if not baseline:
+            assert region.change_vs_4_week_average_pct is None, region.region_id
+            continue
+        mean = sum(totals.get(region.region_id, 0.0) for totals in baseline) / len(baseline)
+        if region.change_vs_4_week_average_pct is None:
+            assert mean == 0, region.region_id
+        else:
+            assert mean > 0, region.region_id
+            assert region.change_vs_4_week_average_pct == pytest.approx(
+                (region.total - mean) / mean * 100
+            ), region.region_id
+
+
+def _assert_invariants(
+    summary: WeeklySummary, history: Sequence[SessionLoadInput] | None = None
+) -> None:
+    """Properties every summary must satisfy regardless of its inputs.
+
+    Pass the `history` the summary was built from to also recompute the per-region baselines
+    by hand (`_assert_region_baselines`)."""
     assert len(summary.days) == 7
     assert [d.date for d in summary.days] == [summary.start + D(days=i) for i in range(7)]
     assert summary.end == summary.start + D(days=6)
@@ -120,8 +212,14 @@ def _assert_invariants(summary: WeeklySummary) -> None:
         assert all(c.value >= 0 and c.sessions >= 1 for c in region.top_contributors)
         values = [(-c.value, c.canonical_id) for c in region.top_contributors]
         assert values == sorted(values)
+        # per-region comparisons (LOAD_MODEL.md 6.9): a defined delta needs a positive baseline,
+        # and with total > 0 and previous > 0 the change is always above -100 %
+        for delta in (region.change_vs_previous_week_pct, region.change_vs_4_week_average_pct):
+            assert delta is None or (isinstance(delta, float) and delta > -100.0)
     keys = [(-r.total, r.region_id) for r in summary.regions]
     assert keys == sorted(keys)
+    if history is not None:
+        _assert_region_baselines(summary, history)
     # session references (LOAD_MODEL.md 6.11): one per session, ordered, counts agree
     assert len(summary.sessions) == sum(d.sessions for d in summary.days)
     order = [(r.session_date, r.session_id) for r in summary.sessions]
@@ -192,7 +290,7 @@ def test_week_with_monday_and_thursday_sessions_hand_computed(kb: KnowledgeBase)
     assert s.stale_estimates == 0
     assert s.unmapped == []
     assert s.kb_version == kb.version
-    assert s.engine_version == "0.2.3"
+    assert s.engine_version == "0.2.4"
 
     # one reference per session, in date order; confidence = 0.8 x 0.75 = 0.6 for the default drill
     assert [
@@ -471,6 +569,203 @@ def test_change_pct_edge_cases() -> None:
     assert change_pct(75.0, 100.0) == pytest.approx(-25.0)
     assert change_pct(0.0, 100.0) == pytest.approx(-100.0)
     assert change_pct(100.0, 100.0) == 0.0
+
+
+# --- per-region comparisons (engine 0.2.4, LOAD_MODEL.md 6.9) ----------------------------------
+
+
+def test_engine_version_is_0_2_4_and_0_2_3_rows_are_stale() -> None:
+    """The per-region deltas are an output-shape change: the engine bumps, 0.2.3 rows are stale."""
+    assert ENGINE_VERSION == "0.2.4"
+    assert is_stale("0.1.0", "0.2.3", "0.1.0", ENGINE_VERSION) is True
+    assert is_stale("0.1.0", ENGINE_VERSION, "0.1.0", ENGINE_VERSION) is False
+
+
+def test_region_change_vs_previous_week_plus_twenty_five_percent(kb: KnowledgeBase) -> None:
+    week = [_raw_input(1, MONDAY, {"quadriceps": 100.0})]
+    history = [_raw_input(2, MONDAY - D(days=7), {"quadriceps": 80.0})]
+    s = _summary(kb, week, history)
+    _assert_invariants(s, history)
+    quad = _region(s, "quadriceps")
+    # (100 - 80) / 80 x 100 = 25
+    assert quad.change_vs_previous_week_pct == pytest.approx(25.0)
+    # only one earlier week is logged, so the 4-week average is that week's 80: also +25 %
+    assert quad.change_vs_4_week_average_pct == pytest.approx(25.0)
+    # the week-level descriptors are their own thing: both sessions carry 100 AU -> 0 %
+    assert s.change_vs_previous_week_pct == 0.0
+    assert s.change_vs_4_week_average_pct == 0.0
+
+
+def test_region_change_from_kb_exposures_differs_from_the_week_level_change(
+    kb: KnowledgeBase,
+) -> None:
+    week = [_input(kb, 1, MONDAY, 100.0)]
+    history = [_input(kb, 2, MONDAY - D(days=7), 150.0), _input(kb, 3, MONDAY - D(days=5), 150.0)]
+    s = _summary(kb, week, history)
+    _assert_invariants(s, history)
+    # quadriceps: 15.21 this week vs 2 x 15.21 = 30.42 last week -> (15.21 - 30.42) / 30.42 = -50 %
+    quad = _region(s, "quadriceps")
+    assert quad.total == pytest.approx(15.21)
+    assert quad.change_vs_previous_week_pct == pytest.approx(-50.0)
+    assert quad.change_vs_4_week_average_pct == pytest.approx(-50.0)
+    # the same drill halved everywhere, so every region reads -50 % ...
+    assert all(r.change_vs_previous_week_pct == pytest.approx(-50.0) for r in s.regions)
+    # ... while the session-RPE load went 300 -> 100: (100 - 300) / 300 = -66.67 %
+    assert s.change_vs_previous_week_pct == pytest.approx(-200 / 3)
+
+
+def test_region_change_is_none_when_the_previous_week_region_total_is_zero(
+    kb: KnowledgeBase,
+) -> None:
+    week = [_raw_input(1, MONDAY, {"quadriceps": 100.0, "calves": 60.0})]
+    # an explicit 0-AU exposure last week (the schema allows value 0): no baseline
+    history = [_raw_input(2, MONDAY - D(days=7), {"quadriceps": 0.0, "calves": 50.0})]
+    s = _summary(kb, week, history)
+    _assert_invariants(s, history)
+    assert _region(s, "quadriceps").change_vs_previous_week_pct is None
+    assert _region(s, "quadriceps").change_vs_4_week_average_pct is None  # mean of [0] = 0
+    # calves: (60 - 50) / 50 x 100 = 20
+    assert _region(s, "calves").change_vs_previous_week_pct == pytest.approx(20.0)
+    assert _region(s, "calves").change_vs_4_week_average_pct == pytest.approx(20.0)
+
+
+def test_region_absent_last_week_but_present_this_week_has_no_previous_baseline(
+    kb: KnowledgeBase,
+) -> None:
+    week = [_raw_input(1, MONDAY, {"quadriceps": 100.0, "calves": 60.0})]
+    history = [_raw_input(2, MONDAY - D(days=1), {"calves": 50.0})]  # Sunday of the previous week
+    s = _summary(kb, week, history)
+    _assert_invariants(s, history)
+    quad = _region(s, "quadriceps")
+    # the previous week is logged but has no quadriceps exposure: previous total 0 -> None
+    assert quad.change_vs_previous_week_pct is None
+    assert quad.change_vs_4_week_average_pct is None
+    assert _region(s, "calves").change_vs_previous_week_pct == pytest.approx(20.0)
+    # the week-level descriptors do have a baseline (100 vs 100)
+    assert s.change_vs_previous_week_pct == 0.0
+
+
+def test_region_change_is_none_without_a_logged_previous_week(kb: KnowledgeBase) -> None:
+    week = [_raw_input(1, MONDAY, {"quadriceps": 100.0})]
+    # a session eight days back is in week -2, not "the previous week"
+    history = [_raw_input(2, MONDAY - D(days=8), {"quadriceps": 50.0})]
+    s = _summary(kb, week, history)
+    _assert_invariants(s, history)
+    quad = _region(s, "quadriceps")
+    assert quad.change_vs_previous_week_pct is None
+    # week -2 is the only logged baseline week: (100 - 50) / 50 x 100 = 100
+    assert quad.change_vs_4_week_average_pct == pytest.approx(100.0)
+    # no history at all: no baseline of either kind
+    alone = _summary(kb, week)
+    _assert_invariants(alone, [])
+    assert _region(alone, "quadriceps").change_vs_previous_week_pct is None
+    assert _region(alone, "quadriceps").change_vs_4_week_average_pct is None
+
+
+def test_region_change_vs_4_week_average_counts_logged_zero_weeks_and_excludes_unlogged(
+    kb: KnowledgeBase,
+) -> None:
+    week = [_raw_input(1, MONDAY, {"quadriceps": 100.0, "calves": 45.0})]
+    history = [
+        _raw_input(2, MONDAY - D(days=7), {"quadriceps": 80.0}),  # week -1 (Mon)
+        _raw_input(3, MONDAY - D(days=10), {"quadriceps": 120.0}),  # week -2 (Fri)
+        _raw_input(4, MONDAY - D(days=21), {"calves": 30.0}),  # week -3 (Mon): logged, quad 0
+        _raw_input(5, MONDAY - D(days=22), {"quadriceps": 40.0}),  # week -4 (Sun)
+        _raw_input(6, MONDAY - D(days=29), {"quadriceps": 9999.0}),  # week -5: outside
+    ]
+    s = _summary(kb, week, history)
+    _assert_invariants(s, history)
+    quad = _region(s, "quadriceps")
+    # four logged weeks; week -3 is logged without quadriceps and counts 0 (6.7 semantics):
+    # mean = (80 + 120 + 0 + 40) / 4 = 60 -> (100 - 60) / 60 x 100 = 66.667
+    assert quad.change_vs_4_week_average_pct == pytest.approx(200 / 3)
+    assert quad.change_vs_previous_week_pct == pytest.approx(25.0)  # (100 - 80) / 80
+    calves = _region(s, "calves")
+    # calves: mean = (0 + 0 + 30 + 0) / 4 = 7.5 -> (45 - 7.5) / 7.5 x 100 = 500; no previous
+    assert calves.change_vs_4_week_average_pct == pytest.approx(500.0)
+    assert calves.change_vs_previous_week_pct is None
+
+    # with week -3 not logged at all it is excluded, not counted as 0:
+    # quadriceps mean = (80 + 120 + 40) / 3 = 80 -> +25 %; calves mean = 0 -> None
+    without = [h for h in history if h.session_id != UUID(int=4)]
+    s2 = _summary(kb, week, without)
+    _assert_invariants(s2, without)
+    assert _region(s2, "quadriceps").change_vs_4_week_average_pct == pytest.approx(25.0)
+    assert _region(s2, "calves").change_vs_4_week_average_pct is None
+
+
+def test_rpe_less_baseline_week_gives_a_region_baseline_but_no_week_level_one(
+    kb: KnowledgeBase,
+) -> None:
+    """A logged week of sessions without session-RPE load is a 0 term at the week level (6.7),
+    yet its exposures still make a region baseline (6.9, 6.12)."""
+    week = [_raw_input(1, MONDAY, {"quadriceps": 100.0})]
+    history = [_raw_input(2, MONDAY - D(days=7), {"quadriceps": 80.0}, load=None)]
+    s = _summary(kb, week, history)
+    _assert_invariants(s, history)
+    assert s.change_vs_previous_week_pct is None  # previous week total 0
+    assert s.change_vs_4_week_average_pct is None  # mean of [0]
+    quad = _region(s, "quadriceps")
+    assert quad.change_vs_previous_week_pct == pytest.approx(25.0)
+    assert quad.change_vs_4_week_average_pct == pytest.approx(25.0)
+
+
+def test_regions_present_only_in_history_are_not_listed(kb: KnowledgeBase) -> None:
+    week = [_raw_input(1, MONDAY, {"quadriceps": 100.0})]
+    history = [_raw_input(2, MONDAY - D(days=7), {"quadriceps": 80.0, "calves": 50.0})]
+    s = _summary(kb, week, history)
+    _assert_invariants(s, history)
+    assert [r.region_id for r in s.regions] == ["quadriceps"]
+
+
+def test_region_previous_week_baseline_is_that_region_total_in_the_previous_week_summary(
+    kb: KnowledgeBase,
+) -> None:
+    """Cross-check with KB-built exposures: the baseline of a region is exactly its `total` in
+    the baseline week's own summary (0 when the region is absent there)."""
+    footwork = make_activity(name_raw="footwork", canonical_id="tennis_footwork_drill")
+    previous_week = [
+        _input(kb, 2, MONDAY - D(days=7), 100.0),
+        _input(kb, 3, MONDAY - D(days=4), 100.0, [footwork]),
+    ]
+    week_minus_3 = [_input(kb, 4, MONDAY - D(days=20), 100.0)]
+    history = [*previous_week, *week_minus_3]
+    week = [_input(kb, 1, MONDAY, 100.0, [make_activity(), footwork])]
+    s = _summary(kb, week, history)
+    _assert_invariants(s, history)
+
+    previous = _summary(kb, previous_week, start=MONDAY - D(days=7))
+    older = _summary(kb, week_minus_3, start=MONDAY - D(days=21))
+    previous_totals = {r.region_id: r.total for r in previous.regions}
+    older_totals = {r.region_id: r.total for r in older.regions}
+    assert len(s.regions) > 0
+    for region in s.regions:
+        prev = previous_totals.get(region.region_id, 0.0)
+        assert region.change_vs_previous_week_pct == change_pct(region.total, prev)
+        # logged baseline weeks: -1 and -3 (weeks -2 and -4 have no session)
+        mean = (prev + older_totals.get(region.region_id, 0.0)) / 2
+        assert region.change_vs_4_week_average_pct == change_pct(region.total, mean)
+    # quadriceps: this week 15.21 + 10.92 = 26.13; previous 15.21 + 10.92 = 26.13 -> 0 %;
+    # mean = (26.13 + 15.21) / 2 = 20.67 -> (26.13 - 20.67) / 20.67 x 100 = 26.415
+    quad = _region(s, "quadriceps")
+    assert quad.change_vs_previous_week_pct == pytest.approx(0.0, abs=1e-9)
+    assert quad.change_vs_4_week_average_pct == pytest.approx(5.46 / 20.67 * 100, rel=1e-9)
+
+
+def test_region_deltas_survive_json_round_trip_and_are_required(kb: KnowledgeBase) -> None:
+    week = [_raw_input(1, MONDAY, {"quadriceps": 100.0})]
+    history = [_raw_input(2, MONDAY - D(days=7), {"quadriceps": 80.0})]
+    s = _summary(kb, week, history)
+    data = s.model_dump(mode="json")
+    region = data["regions"][0]
+    assert region["change_vs_previous_week_pct"] == pytest.approx(25.0)
+    assert region["change_vs_4_week_average_pct"] == pytest.approx(25.0)
+    assert WeeklySummary.model_validate(data) == s
+    for name in ("change_vs_previous_week_pct", "change_vs_4_week_average_pct"):
+        missing = {**region}
+        del missing[name]
+        with pytest.raises(ValueError, match=name):
+            WeeklySummary.model_validate({**data, "regions": [missing]})
 
 
 # --- EWMA ------------------------------------------------------------------------------------
@@ -838,10 +1133,10 @@ def test_empty_week_has_no_source(kb: KnowledgeBase) -> None:
 
 
 def test_history_does_not_influence_the_weekly_source(kb: KnowledgeBase) -> None:
-    """History feeds only the EWMA and comparison descriptors (6.6, 6.7), never the source."""
+    """History feeds only the EWMA and comparison descriptors (6.6, 6.7, 6.9), never the source."""
     history = [_input(kb, 9, MONDAY - D(days=3), 500.0, source=AI_ESTIMATED)]
     s = _summary(kb, [_input(kb, 1, MONDAY, 100.0)], history)
-    _assert_invariants(s)
+    _assert_invariants(s, history)
     assert s.source is REPORTED
     assert s.ewma_7 is not None  # the history was used for the EWMA ...
     assert _summary(kb, [], history).source is None  # ... but an empty week has no source

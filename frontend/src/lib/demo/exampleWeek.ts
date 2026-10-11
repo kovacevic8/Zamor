@@ -280,7 +280,7 @@ function pctOf(value: number, total: number): number {
   return Math.round((value / total) * 10000) / 100;
 }
 
-function buildRegion(spec: RegionSpec, total: number, start: string): RegionSummary {
+function buildRegion(spec: RegionSpec, total: number, start: string, previous: number | null): RegionSummary {
   const typeValues = splitByWeights(total, spec.byLoadType.map(([, weight]) => weight));
   const contributorValues = splitByWeights(total, spec.contributors.map(([, weight]) => weight));
   const dayValues = splitByWeights(total, spec.byDay);
@@ -295,6 +295,9 @@ function buildRegion(spec: RegionSpec, total: number, start: string): RegionSumm
       return { canonical_id, name, value, pct: pctOf(value, total), sessions };
     }),
     sessions: spec.sessions,
+    // Engine 0.2.4: the region's change vs the week before, as the API computes it.
+    change_vs_previous_week_pct: previous === null ? null : changePct(total, previous),
+    change_vs_4_week_average_pct: null,
     // `RegionSummary.by_day` (engine 0.2.3): the total spread over Mon..Sun, summing exactly.
     by_day: dayValues.map((value, index) => ({ date: addDays(start, index), total: value })),
   };
@@ -339,10 +342,12 @@ type WeekInput = {
   start: string;
   sessions: readonly SessionSpec[];
   totalOf: (spec: RegionSpec) => number;
+  /** Each region's total the week before, for its `change_vs_previous_week_pct`; null for none. */
+  previousOf: (spec: RegionSpec) => number | null;
   previousTotal: number | null;
 };
 
-function buildWeek({ start, sessions, totalOf, previousTotal }: WeekInput): WeeklySummary {
+function buildWeek({ start, sessions, totalOf, previousOf, previousTotal }: WeekInput): WeeklySummary {
   const dayLoads = DAY_LABELS.map((_, day) =>
     sessions.filter((session) => session.day === day).reduce((acc, session) => acc + session.load, 0),
   );
@@ -387,7 +392,9 @@ function buildWeek({ start, sessions, totalOf, previousTotal }: WeekInput): Week
     change_vs_previous_week_pct: previousTotal === null ? null : changePct(total, previousTotal),
     change_vs_4_week_average_pct: null,
     sport_mix: sportMix,
-    regions: [WHOLE_BODY_SPEC, ...REGION_SPECS].map((spec) => buildRegion(spec, totalOf(spec), start)),
+    regions: [WHOLE_BODY_SPEC, ...REGION_SPECS].map((spec) =>
+      buildRegion(spec, totalOf(spec), start, previousOf(spec)),
+    ),
     sessions: sessionRefs,
     unmapped: [],
     stale_estimates: 0,
@@ -407,6 +414,7 @@ export const previousWeek: WeeklySummary = buildWeek({
   start: PREVIOUS_WEEK_START,
   sessions: PREVIOUS_SESSION_SPECS,
   totalOf: (spec) => spec.previousTotal,
+  previousOf: () => null,
   previousTotal: null,
 });
 
@@ -415,6 +423,7 @@ export const exampleWeek: WeeklySummary = buildWeek({
   start: EXAMPLE_WEEK_START,
   sessions: SESSION_SPECS,
   totalOf: (spec) => spec.total,
+  previousOf: (spec) => spec.previousTotal,
   previousTotal: PREVIOUS_TOTAL,
 });
 

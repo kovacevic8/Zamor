@@ -1,17 +1,20 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
+import { WEEKLY_LOAD_FIXTURE, withPreviousWeekTotals } from "@/test/loadFixtures";
 import { biggestChanges, rankRegions } from "@/lib/load/regionValues";
 import { BIGGEST_CHANGES_HEADING, BiggestChanges, NO_CHANGES_MESSAGE, NO_PREVIOUS_WEEK_CHANGES } from "./BiggestChanges";
 
-const PREVIOUS = WEEKLY_LOAD_FIXTURE.regions.map((region) =>
-  region.region_id === "quadriceps" ? { ...region, total: 300 } : region.region_id === "hamstrings" ? { ...region, total: 200 } : region,
-);
+/** The engine's deltas against a week with quadriceps 300, hamstrings 200 and every other region unchanged. */
+const WITH_DELTAS = withPreviousWeekTotals(WEEKLY_LOAD_FIXTURE.regions, {
+  ...Object.fromEntries(WEEKLY_LOAD_FIXTURE.regions.map((region) => [region.region_id, region.total])),
+  quadriceps: 300,
+  hamstrings: 200,
+});
 const hrefFor = (id: string) => `/body?region=${id}`;
 
 describe("BiggestChanges", () => {
   it("lists up to three regions with neutral signed changes and their estimates", () => {
-    const rows = biggestChanges(rankRegions(WEEKLY_LOAD_FIXTURE.regions, { previous: PREVIOUS }));
+    const rows = biggestChanges(rankRegions(WITH_DELTAS));
     render(<BiggestChanges rows={rows} hadPrevious hrefFor={hrefFor} />);
 
     expect(screen.getByRole("heading", { name: BIGGEST_CHANGES_HEADING })).toBeInTheDocument();
