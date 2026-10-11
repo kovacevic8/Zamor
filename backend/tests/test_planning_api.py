@@ -367,7 +367,8 @@ def test_accept_as_planned_uses_the_stored_plan_and_planned_date(world: World) -
     assert session["session_date"] == PLANNED_DATE.isoformat()
     assert session["original_text"] == "Did the group session"
     assert session["notes"] is None
-    assert [a["name_raw"] for a in session["activities"]] == ["side to side hitting"]
+    # The stored plan carries the knowledge-base name, never the sender's words.
+    assert [a["name_raw"] for a in session["activities"]] == ["Side-to-side groundstroke drill"]
     explain = athlete.client.get(f"/api/v1/load/sessions/{session['id']}").json()
     assert explain["estimate"]["session_rpe_load"] == 360.0  # 60 min x RPE 6
 

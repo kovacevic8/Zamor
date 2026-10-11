@@ -124,6 +124,20 @@ The orchestrator updates this file at the end of every task and phase.
   `unmapped[].name_raw` and session `activities[].name_raw` become the KB name (mapped) or
   "Unrecognised activity", `assumptions` []. Redeem: 10 attempts/hour per user and per IP
   (every attempt counts, before the age check); at most 2 guardians pending/cooling-off/active.
+  Safeguarding follow-up (Decisions 2026-10-11 item 5, docs/research/phase5-privacy-safeguarding.md;
+  SafeSport MAAPP, NSPCC CPSU): (1) stored plans (proposals and own plans) replace each activity's
+  `name_raw` with the KB name, or "Activity" when unmapped (quantities, kind, intensity kept; rows
+  stored earlier are not migrated); (2) plan title max 60 characters and must pass
+  `find_violations` (422 `invalid_plan`, checked before authorisation, nothing stored or logged);
+  (3) a minor's ACTIVE guardians read every proposal sent to that minor via
+  `GET /guardian/minors/{minor_id}/proposals` (proposer name, title, date, status, plan; no grant needed;
+  404 for anyone else or a cooling-off link); not logged in `access_log`, which records reads of
+  the athlete's data, whereas this is the proposer's message copied to the guardian; (4) new grant
+  role `family` for adult owners (any adult grantee, same category opt-ins, no guardian link,
+  starts active; a minor gets 422 `family_not_applicable`), so an athlete who turned 18 can
+  re-grant a parent. Frontend: "Your guardian can see proposals sent to you." on a minor's list.
+  Role restriction: proposals need a `coach`/`s_and_c` grant; the digest includes `coach`/`s_and_c`/
+  `physio` grants only; `guardian` and `family` grantees get the same 404 / exclusion as no grant.
 - 2026-10-11 (Phase 5 T1 permission core, orchestrator, easy to reverse): grantable categories are
   training, load, wellness, soreness, matches (journal and cycle 422 until those features exist).
   Shared payloads carry no free text (session notes/original text/corrections/parse runs dropped;

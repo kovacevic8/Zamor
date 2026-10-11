@@ -504,6 +504,7 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # Guardian side: act only on minors linked through an ACTIVE link; no grant creation.
     ("POST", "/api/v1/guardian/redeem"),
     ("GET", "/api/v1/guardian/minors"),
+    ("GET", "/api/v1/guardian/minors/{minor_id}/proposals"),
     ("POST", "/api/v1/guardian/grants/{grant_id}/approve"),
     ("POST", "/api/v1/guardian/grants/{grant_id}/revoke"),
     ("POST", "/api/v1/guardian/links/{link_id}/cancel"),

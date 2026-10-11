@@ -15,7 +15,8 @@ where they are enforced. Default deny everywhere:
   `is_minor` flag, so the 18th birthday takes effect on the day): a coach, S&C or physio grant
   must have been approved by a guardian who holds an ACTIVE guardian link to that minor right
   now; a guardian-role grant needs no co-approval but its grantee must hold an ACTIVE link.
-  A guardian link alone grants nothing.
+  A guardian link alone grants nothing. A `family`-role grant (adult owners only) is never
+  guardian-approved, so on a minor's account it could never be effective (fail closed).
 - Every successful non-owner authorisation adds an `access_log` row to the caller's DB session;
   the shared-read service commits it together with the read, so no shared data is returned
   without its log row having been committed.
@@ -323,6 +324,14 @@ def authorize(
     return grant
 
 
+PROPOSER_ROLES: frozenset[str] = frozenset({GrantRole.COACH.value, GrantRole.S_AND_C.value})
+"""Grant roles whose grantee may send planning proposals (never physio, guardian or family)."""
+
+DIGEST_ROLES: frozenset[str] = frozenset(
+    {GrantRole.COACH.value, GrantRole.S_AND_C.value, GrantRole.PHYSIO.value}
+)
+"""Grant roles that put the owner in the grantee's coach exception digest."""
+
 ENDPOINT_PROPOSE = "planning.propose"
 """`access_log.endpoint` of a planning proposal (`POST /planning/groups`)."""
 
@@ -332,12 +341,18 @@ def authorize_proposal(db: Session, proposer: User, owner: Athlete, *, now: date
 
     A proposal is a write into the athlete's own space, not a read, but it needs the same
     permission as reading their training: an effective grant from `owner` to `proposer` naming
-    `training` (for a minor: approved by a guardian with an ACTIVE link). It is logged like a
+    `training` (for a minor: approved by a guardian with an ACTIVE link) whose role is in
+    `PROPOSER_ROLES` (coach, s_and_c). Any other role is the same 404 as no grant, with no log
+    row. It is logged like a
     read (`access_log` row, category `training`, endpoint `planning.propose`) so the athlete
     sees it in "who viewed what". Proposing to oneself is a 404 (own plans have their own
     endpoint). Nothing is committed here.
     """
     if owner.user_id == proposer.id:
+        raise errors.not_found()
+    effective = find_effective_grant(db, proposer, owner, DataCategory.TRAINING, now=now)
+    if effective is None or effective.role not in PROPOSER_ROLES:
+        logger.info("proposal denied owner_athlete_id=%s viewer_user_id=%s", owner.id, proposer.id)
         raise errors.not_found()
     grant = authorize(
         db, proposer, owner, DataCategory.TRAINING, now=now, endpoint=ENDPOINT_PROPOSE

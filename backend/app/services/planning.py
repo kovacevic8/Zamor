@@ -5,19 +5,30 @@ Decisions 2026-10-11 Phase 5 defaults items 5, 8, 9).
 
 Permission rules (all through `app.core.permissions`; every denial is a 404, never a 403):
 - A coach proposes to an athlete only through `authorize_proposal`: an effective grant from that
-  athlete naming `training` (for a minor: guardian-approved). One athlete failing makes the
-  whole request a 404 and nothing is stored (no proposal, no access-log row).
+  athlete naming `training` with role coach or s_and_c (for a minor: guardian-approved). One
+  athlete failing makes the whole request a 404 and nothing is stored (no proposal, no
+  access-log row).
 - A coach sees a recipient's name and status only while the athlete grants them `training`
   (each such view is an `access_log` row); a proposal's planned-vs-actual comparison only
   through `load` (logged), and only for proposals the coach made.
 - An open proposal whose proposer no longer holds an effective `training` grant is hidden from
   the athlete (lists, accept, decline): revoking a coach, or a guardian blocking one, also
   removes their pending proposals.
-- The digest includes an athlete only through an effective `load` grant; a minor only when that
-  grant has the `digest` option on (it is guardian-approved, like any minor's grant).
+- The digest includes an athlete only through an effective `load` grant with role coach,
+  s_and_c or physio; a minor only when that grant has the `digest` option on (it is
+  guardian-approved, like any minor's grant).
 
 Plans are structure only: `notes`, `clarification` and activity `assumptions` are cleared before
-storage, so planning is not a free-text channel (decision 5). An accepted proposal becomes a
+storage and every activity's `name_raw` becomes the knowledge-base activity name ("Activity"
+when unmapped), so planning is not a free-text channel (decision 5). The title (1-60
+characters) must pass `app.safety.language.find_violations` (422 `invalid_plan`).
+
+Transparency for minors (SafeSport MAAPP / NSPCC CPSU: communication with a minor is open and
+copies a parent): a minor's active guardian reads every proposal sent to that minor
+(`guardian_proposals`) without any grant from the minor. That is the proposing account's own
+message, not the minor's data, so it is not an `access_log` read (the access log records reads
+of the athlete's data); it never includes the minor's answer beyond the status, nor the session
+created on acceptance. An accepted proposal becomes a
 normal session owned by the athlete (`app.services.sessions.create_session`, source `reported`,
 estimate computed as usual). Every number comes from `app.load_engine`. Logs carry ids only.
 """
@@ -27,12 +38,14 @@ import uuid
 from datetime import date, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import CursorResult, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.permissions import (
+    DIGEST_ROLES,
     STORED_GRANT_ACTIVE,
+    active_guardian_ids,
     authorize,
     authorize_proposal,
     find_effective_grant,
@@ -47,6 +60,7 @@ from app.load_engine.planning import (
     digest_entries,
     planned_vs_actual,
 )
+from app.safety.language import find_violations
 from app.schemas.load import PlannedVsActual, WeeklySummary
 from app.schemas.parsed_session import ParsedSession
 from app.schemas.planning import (
@@ -56,6 +70,8 @@ from app.schemas.planning import (
     GroupPlanListResponse,
     GroupPlanOut,
     GroupRecipientOut,
+    GuardianProposalListResponse,
+    GuardianProposalOut,
     PlanAcceptRequest,
     PlanAcceptResponse,
     PlanCreate,
@@ -90,23 +106,48 @@ def _execute_update(db: Session, statement: Any) -> CursorResult[Any]:
 # --- helpers ----------------------------------------------------------------------------------
 
 
-def plan_for_storage(plan: ParsedSession, planned_date: date) -> ParsedSession:
+UNMAPPED_ACTIVITY_NAME = "Activity"
+"""Stored `name_raw` of a planned activity without a knowledge-base activity."""
+
+
+def stored_activity_name(canonical_id: str | None, kb: KnowledgeBase) -> str:
+    """The knowledge-base name of `canonical_id`, else "Activity" (never the sender's words)."""
+    definition = None if canonical_id is None else kb.activities.get(canonical_id)
+    return UNMAPPED_ACTIVITY_NAME if definition is None else definition.name
+
+
+def plan_for_storage(plan: ParsedSession, planned_date: date, kb: KnowledgeBase) -> ParsedSession:
     """The plan as stored: `session_date` = `planned_date`; `notes`, `clarification` and every
-    activity's `assumptions` cleared (structure only, never a free-text channel)."""
+    activity's `assumptions` cleared, and every activity's `name_raw` replaced by its
+    knowledge-base name ("Activity" when unmapped). Quantities, kind, intensity, RPE, side,
+    confidence and source are kept: structure only, never a free-text channel."""
     return plan.model_copy(
         update={
             "session_date": planned_date,
             "notes": None,
             "clarification": None,
             "activities": [
-                activity.model_copy(update={"assumptions": []}) for activity in plan.activities
+                activity.model_copy(
+                    update={
+                        "assumptions": [],
+                        "name_raw": stored_activity_name(activity.canonical_id, kb),
+                    }
+                )
+                for activity in plan.activities
             ],
         }
     )
 
 
-def _plan_json(plan: ParsedSession, planned_date: date) -> dict[str, object]:
-    return plan_for_storage(plan, planned_date).model_dump(mode="json")
+def _plan_json(plan: ParsedSession, planned_date: date, kb: KnowledgeBase) -> dict[str, object]:
+    return plan_for_storage(plan, planned_date, kb).model_dump(mode="json")
+
+
+def check_title(title: str) -> None:
+    """422 `invalid_plan` when the title fails the language checker. The title is the only
+    words one account sends another through planning, and a minor's guardians see it too."""
+    if find_violations(title):
+        raise errors.invalid_plan()
 
 
 def _is_own(row: PlannedSession, athlete: Athlete) -> bool:
@@ -173,15 +214,16 @@ def _owned_visible(
 
 
 def create_own_plan(
-    db: Session, athlete: Athlete, payload: PlanCreate, now: datetime
+    db: Session, athlete: Athlete, payload: PlanCreate, kb: KnowledgeBase, now: datetime
 ) -> PlannedSessionOut:
+    check_title(payload.title)
     row = PlannedSession(
         athlete_id=athlete.id,
         created_by_user_id=athlete.user_id,
         group_id=None,
         planned_date=payload.planned_date,
         title=payload.title,
-        plan=_plan_json(payload.plan, payload.planned_date),
+        plan=_plan_json(payload.plan, payload.planned_date, kb),
         status=PlanStatus.PROPOSED.value,
         created_at=now,
         updated_at=now,
@@ -361,15 +403,19 @@ def _group_rows(db: Session, group: GroupPlan) -> list[PlannedSession]:
     )
 
 
-def create_group(db: Session, coach: User, payload: GroupPlanCreate, now: datetime) -> GroupPlanOut:
+def create_group(
+    db: Session, coach: User, payload: GroupPlanCreate, kb: KnowledgeBase, now: datetime
+) -> GroupPlanOut:
     """One `proposed` planned session per athlete, all or nothing: every athlete must pass
-    `authorize_proposal` (logged, category `training`), else 404 and nothing is stored."""
+    `authorize_proposal` (logged, category `training`), else 404 and nothing is stored. The
+    title is checked first (422 `invalid_plan`, nothing stored or logged)."""
+    check_title(payload.title)
     owners: list[Athlete] = []
     for athlete_id in payload.athlete_ids:
         owner = owner_or_404(db, athlete_id)
         authorize_proposal(db, coach, owner, now=now)
         owners.append(owner)
-    plan = _plan_json(payload.plan, payload.planned_date)
+    plan = _plan_json(payload.plan, payload.planned_date, kb)
     group = GroupPlan(
         coach_user_id=coach.id,
         title=payload.title,
@@ -465,6 +511,65 @@ def withdraw_group(db: Session, coach: User, group_id: uuid.UUID, now: datetime)
     return out
 
 
+# --- the guardian's side (transparency for minors) ----------------------------------------------
+
+
+def guardian_proposals(
+    db: Session, guardian: User, minor_athlete_id: uuid.UUID, now: datetime
+) -> GuardianProposalListResponse:
+    """Every proposal sent to `minor_athlete_id` (any status, any proposer), for a caller holding
+    an ACTIVE guardian link to that minor right now; 404 otherwise (unknown athlete, not their
+    guardian, link pending / cooling off / cancelled / ended, athlete 18 or older).
+
+    Needs no grant from the minor: this is the proposer's message, copied to the guardian, not
+    the minor's data. Own plans are excluded; nothing the minor created (the accepted session,
+    adjustments) is returned. Not written to `access_log` (it records reads of athlete data).
+    """
+    minor = db.get(Athlete, minor_athlete_id)
+    if minor is None or guardian.id not in active_guardian_ids(db, minor, now):
+        raise errors.not_found()
+    rows = db.scalars(
+        select(PlannedSession)
+        .where(
+            PlannedSession.athlete_id == minor.id,
+            # Own plans are created by the minor; NULL is a proposer whose account was deleted.
+            or_(
+                PlannedSession.created_by_user_id.is_(None),
+                PlannedSession.created_by_user_id != minor.user_id,
+            ),
+        )
+        .order_by(
+            PlannedSession.planned_date.desc(),
+            PlannedSession.created_at.desc(),
+            PlannedSession.id,
+        )
+    ).all()
+    proposals = list(rows)
+    names = display_names(db, [row.created_by_user_id for row in proposals])
+    logger.info(
+        "guardian read proposals guardian_user_id=%s minor_athlete_id=%s count=%d",
+        guardian.id,
+        minor.id,
+        len(proposals),
+    )
+    return GuardianProposalListResponse(
+        items=[
+            GuardianProposalOut(
+                id=row.id,
+                proposed_by_display_name=(
+                    None if row.created_by_user_id is None else names.get(row.created_by_user_id)
+                ),
+                title=row.title,
+                planned_date=row.planned_date,
+                plan=ParsedSession.model_validate(row.plan),
+                status=PlanStatus(row.status),
+                created_at=row.created_at,
+            )
+            for row in proposals
+        ]
+    )
+
+
 # --- planned vs actual --------------------------------------------------------------------------
 
 
@@ -503,8 +608,9 @@ def coach_digest(
 ) -> CoachDigestResponse:
     """The coach exception digest for the week `start..start+6` (LOAD_MODEL.md 10.3).
 
-    Included: every athlete with an effective `load` grant to the caller (role-agnostic); a
-    minor only when that grant has `digest` on. Each included athlete's weekly summary is read
+    Included: every athlete with an effective `load` grant to the caller whose role is coach,
+    s_and_c or physio (`DIGEST_ROLES`; never guardian or family); a minor only when that grant
+    has `digest` on. Each included athlete's weekly summary is read
     through `authorize` (logged, category `load`) exactly as `GET /shared/.../load/weekly`
     computes it; `digest_entries` keeps only athletes with an observation. Text comes from the
     engine's fixed templates; no athlete free text is involved.
@@ -525,7 +631,11 @@ def coach_digest(
         if owner is None:
             continue
         grant = find_effective_grant(db, viewer, owner, DataCategory.LOAD, now=now)
-        if grant is None or (is_minor_at(owner, now) and not grant.digest):
+        if (
+            grant is None
+            or grant.role not in DIGEST_ROLES
+            or (is_minor_at(owner, now) and not grant.digest)
+        ):
             continue
         authorize(db, viewer, owner, DataCategory.LOAD, now=now, endpoint=ENDPOINT_DIGEST)
         weeks[str(owner.id)] = load_service.weekly(db, owner, start, kb)

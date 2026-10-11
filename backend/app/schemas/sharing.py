@@ -42,6 +42,9 @@ class GrantRole(StrEnum):
     S_AND_C = "s_and_c"
     PHYSIO = "physio"
     GUARDIAN = "guardian"
+    FAMILY = "family"
+    """An adult owner's parent or other family member: any adult account, no guardian link.
+    Not available to minors (they use `guardian`)."""
 
 
 ADULT_GRANTEE_ROLES: frozenset[GrantRole] = frozenset(

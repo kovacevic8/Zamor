@@ -4,6 +4,8 @@ Every handler depends on `CurrentUser` first (401 before anything else runs). A 
 only on minors they hold an ACTIVE link to; anything else is a 404. There is no endpoint through
 which a guardian creates a grant for a minor, and none that returns a minor's data: data reaches
 a guardian only through `/shared/...` and a guardian-role grant the minor made.
+`GET /minors/{id}/proposals` is not the minor's data either: it copies the guardian on every
+planning proposal another account sent the minor (transparency, not a data share).
 """
 
 import uuid
@@ -19,6 +21,7 @@ from app.api.deps import (
     SettingsDep,
 )
 from app.api.errors import error_responses
+from app.schemas.planning import GuardianProposalListResponse
 from app.schemas.sharing import (
     GuardianGrantView,
     GuardianMinorOut,
@@ -26,6 +29,7 @@ from app.schemas.sharing import (
     GuardianRedeemRequest,
 )
 from app.services import guardian as guardian_service
+from app.services import planning as planning_service
 
 router = APIRouter(prefix="/api/v1/guardian", tags=["guardian"])
 
@@ -57,6 +61,21 @@ def list_minors(user: CurrentUser, db: DbDep, now: NowDep) -> GuardianMinorsResp
     """Linked minors; while a link is active, the minor's coach / S&C / physio grants
     (pending ones need approval)."""
     return guardian_service.list_minors(db, user, now)
+
+
+@router.get(
+    "/minors/{minor_id}/proposals",
+    response_model=GuardianProposalListResponse,
+    responses=error_responses(401, 404),
+)
+def list_minor_proposals(
+    minor_id: uuid.UUID, user: CurrentUser, db: DbDep, now: NowDep
+) -> GuardianProposalListResponse:
+    """Every planning proposal sent to a minor the caller holds an ACTIVE guardian link to:
+    proposer's display name, title, planned date, status and plan structure. Needs no grant
+    from the minor (the proposer's message is copied to the guardian; none of the minor's own
+    data is returned). Anyone else, or a link still cooling off, gets a 404."""
+    return planning_service.guardian_proposals(db, user, minor_id, now)
 
 
 @router.post(

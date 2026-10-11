@@ -4,9 +4,12 @@ docs/DATA_MODEL.md "Phase 5 planning").
 
 Rules these shapes encode:
 - A plan is a `ParsedSession` (structure only). Its free-text fields (`notes`,
-  `clarification`, activity `assumptions`) are cleared before it is stored, so planning is
-  never a free-text channel between accounts (decision 5: proposals, not messages). The only
-  words a coach writes are the title (1-120 characters) and the activity names.
+  `clarification`, activity `assumptions`) are cleared before it is stored, and each
+  activity's `name_raw` is replaced by the knowledge-base activity name (or "Activity" when
+  unmapped), so planning is never a free-text channel between accounts (decision 5:
+  proposals, not messages; safeguarding follow-up). The only words a coach writes are the
+  title: 1-60 characters, checked by `app.safety.language.find_violations`, and for a minor
+  also shown to the minor's active guardians.
 - An athlete never sees the other recipients of a group proposal. A coach sees a recipient's
   status only while that athlete grants them `training` (`status` null otherwise).
 - Every number comes from the deterministic engine (`PlannedVsActual`, `DigestEntry`), labelled
@@ -32,7 +35,11 @@ class PlanStatus(StrEnum):
     WITHDRAWN = "withdrawn"
 
 
-PlanTitle = Annotated[str, StringConstraints(min_length=1, max_length=120, strip_whitespace=True)]
+MAX_PLAN_TITLE = 60
+
+PlanTitle = Annotated[
+    str, StringConstraints(min_length=1, max_length=MAX_PLAN_TITLE, strip_whitespace=True)
+]
 
 MAX_GROUP_ATHLETES = 50
 
@@ -45,7 +52,10 @@ class PlanCreate(BaseModel):
     title: PlanTitle
     planned_date: dt.date
     plan: ParsedSession = Field(
-        description="Structure only: notes, clarification and assumptions are not stored."
+        description=(
+            "Structure only: notes, clarification and assumptions are not stored, and each "
+            'activity name is replaced by the knowledge-base name ("Activity" when unmapped).'
+        )
     )
 
 
@@ -58,7 +68,10 @@ class GroupPlanCreate(BaseModel):
     title: PlanTitle
     planned_date: dt.date
     plan: ParsedSession = Field(
-        description="Structure only: notes, clarification and assumptions are not stored."
+        description=(
+            "Structure only: notes, clarification and assumptions are not stored, and each "
+            'activity name is replaced by the knowledge-base name ("Activity" when unmapped).'
+        )
     )
     athlete_ids: list[UUID] = Field(min_length=1, max_length=MAX_GROUP_ATHLETES)
 
@@ -153,6 +166,32 @@ class GroupPlanListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[GroupPlanOut] = Field(description="Newest planned date first.")
+
+
+class GuardianProposalOut(BaseModel):
+    """A proposal sent to a minor, as the minor's active guardian sees it (the "copy the
+    guardian" transparency rule). Only what the proposing account sent, plus its status: never
+    the minor's own data (no accepted session, no adjustments)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    proposed_by_display_name: str | None = Field(
+        description="The proposing account's display name; null if that account was deleted."
+    )
+    title: str
+    planned_date: dt.date
+    plan: ParsedSession = Field(description="The plan structure as sent (structure only).")
+    status: PlanStatus
+    created_at: dt.datetime = Field(description="When the proposal was sent.")
+
+
+class GuardianProposalListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[GuardianProposalOut] = Field(
+        description="Every proposal sent to the minor, any status, newest planned date first."
+    )
 
 
 class CoachDigestItem(BaseModel):

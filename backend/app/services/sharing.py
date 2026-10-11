@@ -151,13 +151,16 @@ def list_grants(db: Session, owner: Athlete, now: datetime) -> GrantListResponse
 def create_grant(db: Session, owner: Athlete, payload: GrantCreate, now: datetime) -> GrantOut:
     """Create a grant from the caller (the owner) to an existing account.
 
-    coach / s_and_c / physio: the grantee must be another existing account aged 18 or older
-    (one generic 422 otherwise). guardian: the owner must be a minor and the grantee must hold
-    an ACTIVE guardian link to them. A minor's coach / S&C / physio grant starts
-    `pending_guardian`; everything else starts `active`. One live grant per grantee.
+    coach / s_and_c / physio / family: the grantee must be another existing account aged 18 or
+    older (one generic 422 otherwise). guardian: the owner must be a minor and the grantee must
+    hold an ACTIVE guardian link to them. family: the owner must be an adult (an adult re-granting
+    a parent needs no guardian link; a minor uses `guardian`). A minor's coach / S&C / physio
+    grant starts `pending_guardian`; everything else starts `active`. One live grant per grantee.
     """
     role = GrantRole(payload.role)
     owner_minor = is_minor_at(owner, now)
+    if role is GrantRole.FAMILY and owner_minor:
+        raise errors.family_not_applicable()
     grantee = db.scalar(select(User).where(User.email == payload.grantee_email))
     grantee_athlete = None if grantee is None else athlete_of_user(db, grantee.id)
     if role is GrantRole.GUARDIAN:

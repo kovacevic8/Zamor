@@ -44,12 +44,14 @@ RangeDate = Annotated[dt.date, Query(description="YYYY-MM-DD, inclusive.")]
     responses=error_responses(401, 404, 422),
 )
 def create_group(
-    payload: GroupPlanCreate, user: CurrentUser, db: DbDep, now: NowDep
+    payload: GroupPlanCreate, user: CurrentUser, db: DbDep, kb: KnowledgeBaseDep, now: NowDep
 ) -> GroupPlanOut:
     """Propose a planned session to athletes who grant the caller `training` (for minors:
     guardian-approved). One proposal per athlete; any athlete without such a grant makes the
-    whole request a 404 and nothing is created."""
-    return planning_service.create_group(db, user, payload, now)
+    whole request a 404 and nothing is created. Structure only: activity names become the
+    knowledge-base names; the title (at most 60 characters) must pass the language checker
+    (422 `invalid_plan`). A minor's active guardians can read every proposal sent to them."""
+    return planning_service.create_group(db, user, payload, kb, now)
 
 
 @router.get("/groups", response_model=GroupPlanListResponse, responses=error_responses(401))
@@ -79,10 +81,11 @@ def withdraw_group(group_id: uuid.UUID, user: CurrentUser, db: DbDep, now: NowDe
     responses=error_responses(401, 422),
 )
 def create_plan(
-    payload: PlanCreate, athlete: CurrentAthlete, db: DbDep, now: NowDep
+    payload: PlanCreate, athlete: CurrentAthlete, db: DbDep, kb: KnowledgeBaseDep, now: NowDep
 ) -> PlannedSessionOut:
-    """Add a planned session to the caller's own plan."""
-    return planning_service.create_own_plan(db, athlete, payload, now)
+    """Add a planned session to the caller's own plan (structure only, as for proposals; the
+    title must pass the language checker: 422 `invalid_plan`)."""
+    return planning_service.create_own_plan(db, athlete, payload, kb, now)
 
 
 @router.get(

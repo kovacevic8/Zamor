@@ -73,6 +73,8 @@ GUARDIAN_LINK_EXISTS = "guardian_link_exists"
 INVALID_LINK_STATE = "invalid_link_state"
 GUARDIAN_LIMIT = "guardian_limit"
 INVALID_PLAN_STATE = "invalid_plan_state"
+INVALID_PLAN = "invalid_plan"
+FAMILY_NOT_APPLICABLE = "family_not_applicable"
 
 
 def not_authenticated() -> ApiError:
@@ -267,6 +269,16 @@ def guardian_not_applicable() -> ApiError:
     )
 
 
+def family_not_applicable() -> ApiError:
+    """A `family`-role grant from an owner under 18 (a minor shares with a parent through a
+    verified guardian link and the `guardian` role instead)."""
+    return ApiError(
+        422,
+        FAMILY_NOT_APPLICABLE,
+        "Under 18? Share with a parent or guardian once they are linked to your account.",
+    )
+
+
 def guardian_must_be_adult() -> ApiError:
     return ApiError(
         422,
@@ -312,6 +324,15 @@ def invalid_plan_state() -> ApiError:
         409,
         INVALID_PLAN_STATE,
         "This planned session has already been answered or withdrawn.",
+    )
+
+
+def invalid_plan() -> ApiError:
+    """A plan title the language checker rejects (docs/SAFETY_AND_LANGUAGE.md)."""
+    return ApiError(
+        422,
+        INVALID_PLAN,
+        "Please reword the title. Keep it to a short description of the session.",
     )
 
 
