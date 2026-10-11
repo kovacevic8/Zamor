@@ -15,7 +15,13 @@ export const E2E_PASSWORD = "correct horse battery";
  */
 export async function signUpViaApi(
   page: Page,
-  overrides: Partial<{ email: string; display_name: string; date_of_birth: string; timezone: string }> = {},
+  overrides: Partial<{
+    email: string;
+    display_name: string;
+    date_of_birth: string;
+    timezone: string;
+    handedness: "right" | "left" | null;
+  }> = {},
 ): Promise<{ email: string; password: string; display_name: string }> {
   const email = overrides.email ?? uniqueEmail();
   const display_name = overrides.display_name ?? "Ana";
@@ -26,7 +32,7 @@ export async function signUpViaApi(
       display_name,
       date_of_birth: overrides.date_of_birth ?? "1995-05-05",
       primary_sport: "tennis",
-      handedness: "right",
+      handedness: overrides.handedness === undefined ? "right" : overrides.handedness,
       timezone: overrides.timezone ?? "UTC",
       units: "metric",
     },
@@ -105,4 +111,58 @@ export async function expectNoSeriousAxeViolations(page: Page): Promise<void> {
 export async function checkLoadScreen(page: Page): Promise<void> {
   await expectFitsViewport(page);
   await expectNoAlarmWording(page);
+}
+
+/** The runner's local date `days` from today as `YYYY-MM-DD` (pair with a `RUNNER_TIMEZONE` signup). */
+export function localIsoDate(days = 0): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** A saved tennis session through `POST /sessions` (no parse run), for specs that test what reads sessions. */
+export async function createSessionViaApi(
+  page: Page,
+  session: {
+    session_date: string;
+    duration_min: number;
+    session_rpe: number;
+    surface?: string | null;
+    canonical_id?: string;
+    kind?: string;
+    name_raw?: string;
+  },
+  extras: Record<string, unknown> | null = null,
+): Promise<string> {
+  const name = session.name_raw ?? "rallying";
+  const response = await page.request.post("/api/v1/sessions", {
+    data: {
+      session: {
+        sport: "tennis",
+        session_date: session.session_date,
+        duration_min: session.duration_min,
+        session_rpe: session.session_rpe,
+        surface: session.surface ?? null,
+        activities: [
+          {
+            name_raw: name,
+            canonical_id: session.canonical_id ?? "tennis_groundstroke_rally",
+            kind: session.kind ?? "sport_drill",
+            duration_min: session.duration_min,
+            confidence: 0.8,
+            source: "reported",
+            assumptions: [],
+          },
+        ],
+        clarification: null,
+        overall_confidence: 0.8,
+        notes: null,
+      },
+      original_text: `${String(session.duration_min)} min ${name}`,
+      extras,
+    },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return ((await response.json()) as { id: string }).id;
 }

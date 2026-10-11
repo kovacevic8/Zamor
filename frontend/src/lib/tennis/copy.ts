@@ -135,6 +135,7 @@ export const SET_HANDEDNESS_MESSAGE = "Set your dominant hand on You to see the 
 // --- Handedness setting (/you) ---------------------------------------------------------------
 
 export const HANDEDNESS_HEADING = "Dominant hand";
+/** /you is held to the no-load wording rule (e2e `checkScreen`), so this says "exposure", not "load". */
 export const HANDEDNESS_NOTE =
-  "Used to show how the estimated tennis load on your shoulder, elbow and forearm divides between your dominant and non-dominant side.";
+  "Used to show how the estimated tennis exposure of your shoulder, elbow and forearm divides between your dominant and non-dominant side.";
 export const HANDEDNESS_SAVE_ERROR = "Couldn't save your dominant hand. Please try again.";

@@ -276,3 +276,75 @@ Confidence 0.7, source `reported`.
   is a follow-up that must keep AC2.5 (numbers on every shape, accessible names with "AU").
 - Trends has no "Season" segment; Decode chips use primary/secondary tiers (§7); stat cards are
   "Most loaded / Next highest / Least loaded" (§4).
+
+## 11. Phase 4 (tennis depth)
+
+Same tokens, shell and rules as sections 1-3. Everything here is the athlete's own report or a
+deterministic fact; copy lives in `frontend/src/lib/tennis/copy.ts` and follows
+docs/SAFETY_AND_LANGUAGE.md (no advice, no judgement of any number, no wear or body wording on
+equipment). Surface multipliers and dominant-side shares are unreviewed expert estimates and are
+flagged "expert estimate, not yet reviewed" wherever they appear (PROGRESS.md 2026-10-10).
+
+- **History tabs.** `/history` gets a two-tab segmented control (section 3), "Sessions" and
+  "Tournaments"; `?tab=tournaments` opens the second (the tournament screen links back to it).
+  A session row adds " · 1 match" after the activity count when it has matches (also in its
+  accessible name). History stays load-free (no AU, no load wording).
+- **Tournaments tab.** "Add a tournament" (full-width secondary) opens an inline card: Name, First
+  day / Last day side by side (default today), Surface (optional), Location (optional); saving
+  opens the new tournament. Rows are whole-card links: name, then "date range · surface ·
+  location" in muted text, newest first.
+- **Tournament screen (`/tournaments/[id]`).** Back link "Back to tournaments", the name as the
+  H1 with the meta line under it, "Edit tournament" (inline form), the brief card, a Matches card
+  (each row: weekday date, then the match summary; links to its session), a "Sessions during the
+  tournament" card (sport · duration · surface · match count; links to the session) and
+  "Delete tournament" with an inline confirmation ("Its matches stay with their sessions.").
+- **Brief ("Before the tournament").** A card of plain facts: a bold "Starts in 5 days" /
+  "Started yesterday" line, then "Facts from your own log. Nothing here is advice." with the
+  cut-off ("Counted up to ..., the day before the first day."). Two rows, "Last 7 days" and "Last
+  28 days": "N sessions, estimated N AU, N matches", the date range, the confidence badge and the
+  source badge (every estimate keeps both), and "3 of 4 sessions had a duration and a session RPE"
+  when some did not. Then minutes per surface ("Last 28 days on clay: 180 min"), matches on the
+  tournament's surface, the previous tournament (linked) with its result counts, a stale-estimate
+  note when needed and the session-load formula as a footnote. No AI text, no suggestions.
+- **Decode: Matches card.** Shown for tennis sessions (or when the parser proposed matches),
+  between the activities and Conditions: "Your own record of the match. It does not change the
+  estimated load." Each match is a one-line summary ("Won · 6-4 7-6(5) · vs 4.5 · Clay · Your
+  rating 7/10") with Edit / Remove, or its fields while open: Score with the format hint, Result
+  chips, Opponent level (free text), "How you rated your play" 1-10 chips (with "Clear rating"),
+  Match surface defaulting to "Same as the session (Clay)". A malformed score keeps the match open
+  with the format error tied to the field and blocks saving. The score is shown normalised once
+  the match is closed. Up to 10 matches.
+- **Decode: folded Conditions.** A `<details>` card under Matches, closed unless the parser heard
+  weather, so logging stays under 30 seconds. The summary shows "Optional" or the chosen chips
+  ("Hot · High humidity"). Inside: Temperature, Humidity and Indoor/Outdoor chip groups, each with
+  "Not said" so an answer can be taken back. Context only: never a load modifier.
+- **Session detail.** A Matches card (summary rows with Edit / Delete and "Add a match"; no load
+  number) and a Conditions card (read-only chips, "Edit conditions" with the same chips; changes
+  are corrections like any session field). The summary line reads "N activities · 1 match".
+- **Trends: Serves card.** Below "Biggest changes" in both Simple and Detailed: "Reported · A
+  count you reported, not an estimate.", the total in large type ("80 serves", a count, never AU),
+  confidence and source, neutral comparisons ("+15% vs last week", "About the same as your average
+  of the last 4 weeks") and a 7-day strip with the number printed under every bar. Never compared
+  with a "safe" number.
+- **Region detail: side split.** For shoulder, elbow and forearm/wrist only, a "Dominant and
+  non-dominant side" card between the delta lines and "Last 28 days": "About 75% of this
+  estimated tennis load was on your dominant (right) side" (rounded to 5%), the confidence badge
+  and a dashed "Expert estimate, not yet reviewed" badge, plus the unsplit part when some
+  exposure has no side estimate. Without a dominant hand the card holds one link, "Set your
+  dominant hand on You to see the split". A descriptor only: never "imbalance", never good or bad.
+- **Explain sheet.** A tennis activity on a surface gets "Clay: impact x0.9, deceleration x1.1,
+  expert estimate, not yet reviewed" and, when it has one, "Dominant-side share: 90%, expert
+  estimate, not yet reviewed".
+- **/you: dominant hand.** A "Dominant hand" chip group (Right / Left / Not said) with the note on
+  what it is used for; saved on tap (`PATCH /auth/profile`). It only names the side, so nothing is
+  recomputed.
+- **/you: equipment.** An "Equipment" section after the dominant hand: the note "Hours count the
+  tennis you logged since the date you set ...", items grouped under Rackets / Strings / Shoes,
+  each a card with name, details line ("Pro Staff 97 · 16x19 · 24 kg") and a usage line in whole
+  hours ("Restrung 12 hours of tennis ago", "Started using it 2 hours of tennis ago", "Not in
+  use" once retired). Actions: "Add a date" (Restrung / Replaced / Started using, date not in the
+  future, optional note), "Retire" (confirmation; stays listed) and "Delete". "Add equipment" opens
+  an inline form with an optional "Started using on" date. No reminders, no wear wording.
+- **Dropped regions.** A region that had load last week and none this week stays listed with 0
+  and reads "down from last week, no logged load this week" in the region list and Biggest
+  changes: neutral, never "recovered" or "rested".
