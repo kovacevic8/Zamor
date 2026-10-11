@@ -554,7 +554,9 @@ def test_notes_patches_leave_the_estimate_identical_and_a_surface_patch_rescales
     auth_client: TestClient, db_session: Session
 ) -> None:
     """Notes never touch the estimate. From engine 0.3.0 the surface does (LOAD_MODEL.md 7):
-    a clay patch rescales the tennis drill's impact/deceleration exposures only."""
+    a clay patch recomputes the estimate and records the surface; from engine 0.3.2 only the
+    impact multiplier differs from 1.0 on clay, so this drill (no impact weight) keeps its
+    numbers. Impact rescaling is pinned in test_surface_side_serves.py."""
     created = create_on(auth_client, MONDAY, duration_min=60, session_rpe=5)
     before = estimate_fields(row_for(db_session, created["id"]))
     explain_before = explanation(auth_client, created["id"])
@@ -563,10 +565,13 @@ def test_notes_patches_leave_the_estimate_identical_and_a_surface_patch_rescales
     assert clay.status_code == 200, clay.text
     on_clay = estimate_fields(row_for(db_session, created["id"]))
     # side-to-side 5 min x high 1.3 x 1.3 = 8.45; ankle_foot joint 8.45 x 0.6 = 5.07 (x1.0) +
-    # deceleration 8.45 x 1.1 x 0.6 = 5.577 -> 10.647 (10.14 without a surface)
+    # deceleration 8.45 x 1.0 x 0.6 = 5.07 (x1.0 from engine 0.3.2; was x1.1 = 5.577) -> 10.14,
+    # the same as without a surface
     assert before["regional"]["region_totals"]["ankle_foot"] == pytest.approx(10.14)
-    assert on_clay["regional"]["region_totals"]["ankle_foot"] == pytest.approx(10.647)
+    assert on_clay["regional"]["region_totals"]["ankle_foot"] == pytest.approx(10.14)
+    assert on_clay["regional"]["exposures"] == before["regional"]["exposures"]
     assert on_clay["regional"]["activity_factors"][0]["surface"] == "clay"
+    assert on_clay["regional"]["activity_factors"][0]["surface_multipliers"]["deceleration"] == 1.0
     assert on_clay["confidence"] == before["confidence"]  # section 7.4: confidence unchanged
     assert on_clay["session_rpe_load"] == before["session_rpe_load"]
     hard = api_patch_session(auth_client, created["id"], {"surface": "hard"})

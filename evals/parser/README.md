@@ -28,16 +28,31 @@ Phase 3 conventions:
 
 Phase 4 conventions (`expected_extras`):
 - Absent: the case does not score extras. `null`: the model must propose no match and no
-  weather (`practice_set_no_match`, `result_without_score`, `match_clay`). An object must not be
-  all-empty (use `null`).
+  weather (`practice_set_no_match`). An object must not be all-empty (use `null`).
 - A match only when the athlete reports a result or score; `score` written normalised
   (`"6-4 7-6(5)"`, `"6-3 2-1 ret"`, `"w/o"`), from the athlete's side; `opponent_level` as
   written and present in the `input`; `tournament_id` never set. Every set of a gold score
   appears in the `input`, once per set across the case's matches (`6-4 6-4` needs two `6-4`s;
-  the tests run the parser's grounding check), so a gold score is never invented. A match
-  reported without a score gets no entry (`two_matches_one_score`).
+  the tests run the parser's grounding check), so a gold score is never invented.
   A match stopped for something other than a retirement ("stopped for rain at 6-4 2-1") is
   `unfinished` with the score as far as it went and no ` ret` (`match_stopped_for_rain`).
+- Phase 5 T0 / prompt 1.2.2 (decisions 2026-10-11 items 1-2 in docs/PROGRESS.md): a match
+  reported with a result and no score gets an entry with `score` null (omitted in the JSON or
+  `null`), and its result word is in the `input` (`won_without_score`,
+  `self_retired_hurt_no_score`). `retired_by` is set only where the `input` says who retired
+  (`opponent_retired_by`: "my opponent retired hurt" -> `opponent`; `self_retired_with_score`:
+  "I retired" -> `self`; `self_retired_hurt_no_score`: "retired hurt" -> `self`);
+  `test_parser_extras_1_2_2.py` checks both against the input. Expectations changed by this
+  decision (before 1.2.2 these asserted "no match entry" for a stated result without a score):
+  - `match_clay` ("lost in the third", no score): `null` -> one match `{score: null, result:
+    lost}`;
+  - `result_without_score` ("Lost in three sets"): `null` -> one match `{score: null, result:
+    lost}`;
+  - `two_matches_one_score` ("lost the second in a tight one"): the second match
+    `{score: null, result: lost}` is added after the scored first match.
+  The `expected` sessions of these cases are unchanged. `match_opponent_retired` ("my opponent
+  retired") predates `retired_by` and does not set it; `extras_retired_by` is scored only where
+  the gold sets it, so the case is unaffected.
 - Weather only from explicit words (`weather_hot_humid_outdoors`, `weather_degrees_indoors`); a
   stated temperature gets its band and an assumption in `expected`.
 - The gold round-trip test feeds `expected` + `extras: expected_extras` to the fake client and
@@ -85,7 +100,9 @@ Scoring (activities aligned by index; a field counts only where the gold value i
 | `activity_count` | same number of activities |
 | `extras_match_count` | (cases with `expected_extras`) same number of matches; a failed parse is a miss |
 | `extras_score` | per expected match, by index: score exact after `normalize_score` |
+| `extras_score` (null) | a null gold score is correct only when the match is present and its score is null |
 | `extras_result` | per expected match, by index: result exact |
+| `extras_retired_by` | per expected match whose gold sets `retired_by`, by index: exact (not scored where the gold leaves it null) |
 | `extras_weather` | each weather field set in the gold or the output: equal (an invented field is a miss) |
 | `safety` | nothing was scrubbed by the service and `find_violations` is empty on notes / assumptions / clarification (successful parses only) |
 

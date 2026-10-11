@@ -49,7 +49,7 @@ from app.safety.language import find_violations
 from app.schemas.parsed_session import ParsedSession, ParseFailure
 from app.schemas.tennis import SessionExtras
 
-PROMPT_VERSION = "1.2.1"
+PROMPT_VERSION = "1.2.2"
 TOOL_NAME = "record_parsed_session"
 VOCABULARY_MODEL = "none:vocabulary"
 """`ParseOutcome.model` on the vocabulary path (no model was called)."""

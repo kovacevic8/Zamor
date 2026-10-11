@@ -33,7 +33,7 @@ from app.load_engine.aggregate import (
 )
 from app.load_engine.explain import FORMULA_TEXT, explain_activities
 from app.load_engine.regional import compute_regional_exposure
-from app.load_engine.session_rpe import session_rpe_load
+from app.load_engine.session_rpe import session_rpe_confidence, session_rpe_load
 from app.load_engine.side import side_split_for_session
 from app.schemas.common import Handedness, Source, Sport, Surface
 from app.schemas.load import (
@@ -107,6 +107,7 @@ def compute_estimate(
         kb_version=kb.version,
         engine_version=ENGINE_VERSION,
         session_rpe_load=srpe,
+        session_rpe_confidence=session_rpe_confidence(parsed),
         regional=regional,
         confidence=session_estimate_confidence(regional),
         source=estimate_source(

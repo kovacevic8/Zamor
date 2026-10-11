@@ -296,6 +296,18 @@ class RegionSummary(BaseModel):
         )
     )
     by_load_type: dict[str, float]
+    by_load_type_change_vs_previous_week_pct: dict[str, float | None] = Field(
+        default_factory=dict,
+        description=(
+            "Per load type, this week's `by_load_type` value vs the region's total of that load "
+            "type over the previous week, start-7..start-1 (engine 0.3.2, LOAD_MODEL.md section "
+            "6.9): the week-level formula and null rules applied per load type. Keys: every "
+            "load type present in the region this week or last week, sorted. Null when the "
+            "previous week has no logged day (then every value is null) or the load type's "
+            "previous total is 0 (new this week); -100 for a load type that dropped to zero. "
+            "A descriptor, not a ratio labelled as risk."
+        ),
+    )
     top_contributors: list[Contributor] = Field(
         description="All contributors, sorted by value desc then canonical_id; the UI truncates."
     )
@@ -490,6 +502,16 @@ class LoadEstimate(BaseModel):
     kb_version: str
     engine_version: str
     session_rpe_load: float | None = Field(ge=0.0)
+    session_rpe_confidence: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Confidence of `session_rpe_load` (engine 0.3.2, LOAD_MODEL.md section 6.3): the "
+            "session's parse `overall_confidence` when duration and session RPE are both "
+            "present (both athlete-reported), else null."
+        ),
+    )
     regional: RegionalLoadResult
     confidence: float | None = Field(ge=0.0, le=1.0)
     source: Source = Field(

@@ -60,7 +60,8 @@ are documented in `docs/API.md`.
   from the activity and, on downgrade, deletes the session-level rows 0001 cannot hold),
   `0003_load_estimates.py` and `0004_load_estimate_source.py` (Phase 2, below),
   `0005_waitlist_signups.py` (pre-launch waitlist, below), `0006_phase3_tables.py` (Phase 3,
-  below) and `0007_phase4_tables.py` (Phase 4, below); the ORM
+  below), `0007_phase4_tables.py` (Phase 4, below) and
+  `0008_match_score_optional_retired_by.py` (Phase 5 T0, below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -197,7 +198,7 @@ facts, so `weekly_reports` is `wellness` (Phase 5 may later split out a load-onl
 |---|---|
 | `sessions` (new columns) | temperature_band? (String 16: `cool|mild|warm|hot`), humidity_band? (String 16: `low|moderate|high`), indoor? (Boolean) |
 | `tournaments` | athlete_id, name (String 120), start_date, end_date (Date; `end_date >= start_date`, at most 31 days, validated by the DTO), surface? (String 32, `Surface`), location? (String 120); index athlete_id |
-| `matches` | athlete_id, session_id (FK sessions CASCADE), tournament_id? (FK tournaments SET NULL), position (Integer; order within the session; **unique (session_id, position)**), opponent_level? (String 40), score (String 60, stored normalised), result (String 16: `won|lost|retired|walkover|unfinished`), surface? (String 32; null = the session's), self_rating? (SmallInteger 1-10); indexes athlete_id, session_id, tournament_id |
+| `matches` | athlete_id, session_id (FK sessions CASCADE), tournament_id? (FK tournaments SET NULL), position (Integer; order within the session; **unique (session_id, position)**), opponent_level? (String 40), score? (String 60, stored normalised; null when no score was reported, since 0008), result (String 16: `won|lost|retired|walkover|unfinished`), retired_by? (String 16: `self|opponent`; since 0008; only with result `retired` or a score ending in `ret`, validated by the DTO), surface? (String 32; null = the session's), self_rating? (SmallInteger 1-10); indexes athlete_id, session_id, tournament_id |
 | `equipment` | athlete_id, kind (String 16: `racket|strings|shoes`), name (String 80), details? (JSON/JSONB: `EquipmentDetails`: model, string_type, tension + tension_unit `kg|lb`, size), active (Boolean); index athlete_id |
 | `equipment_events` | athlete_id, equipment_id (FK equipment CASCADE), kind (String 16: `restrung|replaced|started_using|retired`), date, note? (String 300, private); indexes athlete_id, (equipment_id, date) |
 
@@ -210,6 +211,12 @@ backfill) and creates the four tables; its downgrade drops them, and with them e
 tournament, equipment item and event and each session's weather context (the athlete's own
 record: take a copy first).
 
+Migration `0008_match_score_optional_retired_by.py` (Phase 5 T0, docs/PROGRESS.md "Decisions"
+2026-10-11 items 1 and 2) makes `matches.score` nullable and adds `matches.retired_by` (String
+16, nullable); no backfill. Its downgrade **deletes every match whose score is null** (0007
+cannot hold one and a score is never invented), drops `retired_by` (who retired is lost) and
+restores `score NOT NULL`; matches with a score are kept unchanged. Take a copy first.
+
 Notes:
 - No `source` / `confidence` columns: matches, tournaments, equipment and weather are the
   athlete's own report (a parser proposal in `ParseResponse.extras` is confirmed by the athlete
@@ -218,6 +225,9 @@ Notes:
   stored `load_estimates` and carry their confidence and source.
 - Weather context is never a load modifier (Phase 4 decision 3); `load_estimates` do not depend on
   it.
+- A match's `score` is null when the athlete reported a result without one (never invented);
+  `w/o` still pairs with `walkover`, and a walkover may have a null score. `retired_by` comes
+  only from the athlete's explicit words.
 - A match's `score` is normalised on write (`app.schemas.tennis.normalize_score`); its
   `opponent_level`, a tournament's `name`/`location`, an item's `name`/`details` and an event's
   `note` are the athlete's words: never logged.

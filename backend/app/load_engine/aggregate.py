@@ -206,6 +206,43 @@ def _region_totals_if_logged(
     return dict(totals)
 
 
+def _region_load_type_totals_if_logged(
+    sessions: Sequence[SessionLoadInput], week_start: dt.date
+) -> dict[str, dict[str, float]] | None:
+    """region_id -> load_type -> exposure total of the week starting `week_start`, or None when
+    no session was logged in it (docs/LOAD_MODEL.md section 6.9, engine 0.3.2).
+
+    The same "logged" rule and the same exposures as `_region_totals_if_logged`, split by load
+    type, so each region's inner values sum to its entry there.
+    """
+    end = week_start + dt.timedelta(days=WEEK_DAYS - 1)
+    in_week = [s for s in sessions if week_start <= s.session_date <= end]
+    if not in_week:
+        return None
+    totals: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for session in in_week:
+        for exposure in session.regional.exposures:
+            totals[exposure.region_id][exposure.load_type] += exposure.value
+    return {region: dict(by_type) for region, by_type in totals.items()}
+
+
+def load_type_changes(
+    current: dict[str, float], previous: dict[str, float] | None
+) -> dict[str, float | None]:
+    """Per-load-type `change_pct` of one region vs the previous week (LOAD_MODEL.md 6.9).
+
+    Keys: every load type in `current` or `previous`, sorted. `previous` is the region's
+    per-load-type totals over the previous week, an empty dict when that week is logged but the
+    region had no exposure there, and None when that week has no logged day (every value is
+    then None). A load type absent from one side counts as 0 there, so a load type new this week
+    is None and one that dropped to zero is -100.0.
+    """
+    keys = sorted({*current, *(previous or {})})
+    if previous is None:
+        return dict.fromkeys(keys)
+    return {key: change_pct(current.get(key, 0.0), previous.get(key, 0.0)) for key in keys}
+
+
 def _check_inputs(
     week: Sequence[SessionLoadInput],
     history: Sequence[SessionLoadInput],
@@ -306,6 +343,7 @@ def _regions(
     kb: KnowledgeBase,
     *,
     previous: dict[str, float] | None = None,
+    previous_by_type: dict[str, dict[str, float]] | None = None,
     baseline: Sequence[dict[str, float]] = (),
     handedness: Handedness | None = None,
 ) -> list[RegionSummary]:
@@ -331,6 +369,10 @@ def _regions(
     `handedness` is given, from the week's contributions only. `surface_adjusted` (engine
     0.3.1, section 6.9) is true when a contribution's activity has a stored surface multiplier
     other than 1.0 for that exposure's load type.
+
+    `previous_by_type` (engine 0.3.2) is the previous week's per-region, per-load-type totals
+    (None when that week has no logged day), from `_region_load_type_totals_if_logged`; it feeds
+    `by_load_type_change_vs_previous_week_pct` through `load_type_changes`.
     """
     end = start + dt.timedelta(days=WEEK_DAYS - 1)
     value: dict[str, float] = defaultdict(float)
@@ -369,6 +411,10 @@ def _regions(
         four_week_average = fmean(baseline_totals) if baseline_totals else None
         return change_pct(total, previous_total), change_pct(total, four_week_average)
 
+    def type_deltas(region: str, current: dict[str, float]) -> dict[str, float | None]:
+        before = None if previous_by_type is None else previous_by_type.get(region, {})
+        return load_type_changes(current, before)
+
     summaries: list[RegionSummary] = []
     for region, total in value.items():
         if total <= 0:
@@ -395,6 +441,7 @@ def _regions(
                 change_vs_previous_week_pct=vs_previous,
                 change_vs_4_week_average_pct=vs_average,
                 by_load_type=dict(sorted(by_type[region].items())),
+                by_load_type_change_vs_previous_week_pct=type_deltas(region, by_type[region]),
                 top_contributors=contributors,
                 sessions=len(sessions[region]),
                 by_day=[
@@ -422,6 +469,7 @@ def _regions(
                 change_vs_previous_week_pct=vs_previous,
                 change_vs_4_week_average_pct=vs_average,
                 by_load_type={},
+                by_load_type_change_vs_previous_week_pct=type_deltas(region, {}),
                 top_contributors=[],
                 sessions=0,
                 by_day=[RegionDay(date=day, total=0.0) for day in _days(start, end)],
@@ -546,13 +594,17 @@ def weekly_summary(
         ewma_28 = ewma(series, EWMA_CHRONIC_DAYS)[-1]
 
     previous_total = _week_total_if_logged(past, start - dt.timedelta(days=WEEK_DAYS))
-    logged_week_totals = [
+    # engine 0.3.2: a logged week whose session-RPE total is 0 (sessions without duration or
+    # RPE) is missing data, not rest, so it is excluded from the 4-week mean (LOAD_MODEL 6.7);
+    # the previous-week delta is already null for it through change_pct's 0 rule.
+    baseline_week_totals = [
         week_total
         for k in range(1, COMPARISON_WEEKS + 1)
         if (week_total := _week_total_if_logged(past, start - dt.timedelta(days=WEEK_DAYS * k)))
         is not None
+        and week_total > 0
     ]
-    four_week_average = fmean(logged_week_totals) if logged_week_totals else None
+    four_week_average = fmean(baseline_week_totals) if baseline_week_totals else None
 
     # the same windows and "logged" rule, per region (docs/LOAD_MODEL.md section 6.9)
     previous_regions = _region_totals_if_logged(past, start - dt.timedelta(days=WEEK_DAYS))
@@ -562,11 +614,15 @@ def weekly_summary(
         if (totals := _region_totals_if_logged(past, start - dt.timedelta(days=WEEK_DAYS * k)))
         is not None
     ]
+    previous_region_types = _region_load_type_totals_if_logged(
+        past, start - dt.timedelta(days=WEEK_DAYS)
+    )
     regions = _regions(
         week,
         start,
         kb,
         previous=previous_regions,
+        previous_by_type=previous_region_types,
         baseline=baseline_regions,
         handedness=handedness,
     )

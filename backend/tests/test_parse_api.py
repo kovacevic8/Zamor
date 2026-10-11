@@ -917,6 +917,7 @@ def test_parse_passes_the_parser_extras_through(
             {
                 "score": "6-4 7-6(5)",
                 "result": "won",
+                "retired_by": None,
                 "opponent_level": "4.5",
                 "surface": None,
                 "self_rating": None,

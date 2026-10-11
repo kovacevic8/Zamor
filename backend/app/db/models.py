@@ -453,7 +453,8 @@ class Tournament(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Match(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """One match played in a session (docs/DATA_MODEL.md "Phase 4"). `score` is stored
-    normalised (`app.schemas.tennis.normalize_score`), `result` is a `MatchResult`, `surface`
+    normalised (`app.schemas.tennis.normalize_score`) or null when no score was reported (Phase
+    5 T0), `result` is a `MatchResult`, `retired_by` a `RetiredBy` or null, `surface`
     null means the session's surface applies, `self_rating` is 1-10, `position` orders the
     session's matches (unique per session). Deleted with its session (CASCADE); unlinked when
     its tournament is deleted (SET NULL). Data category: `matches`. The athlete's own report:
@@ -475,8 +476,9 @@ class Match(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     opponent_level: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    score: Mapped[str] = mapped_column(String(60), nullable=False)
+    score: Mapped[str | None] = mapped_column(String(60), nullable=True)
     result: Mapped[str] = mapped_column(String(16), nullable=False)
+    retired_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
     surface: Mapped[str | None] = mapped_column(String(32), nullable=True)
     self_rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
 

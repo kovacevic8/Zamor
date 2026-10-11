@@ -19,7 +19,14 @@ from app.api import errors
 from app.db.base import utcnow
 from app.db.models import Athlete, Match, Tournament, TrainingSession
 from app.schemas.common import Surface
-from app.schemas.tennis import MAX_MATCHES_PER_SESSION, MatchIn, MatchOut, MatchPatch, MatchResult
+from app.schemas.tennis import (
+    MAX_MATCHES_PER_SESSION,
+    MatchIn,
+    MatchOut,
+    MatchPatch,
+    MatchResult,
+    RetiredBy,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +57,7 @@ def match_row(athlete: Athlete, match: MatchIn, position: int) -> Match:
         position=position,
         score=match.score,
         result=match.result.value,
+        retired_by=match.retired_by.value if match.retired_by is not None else None,
         opponent_level=match.opponent_level,
         surface=match.surface.value if match.surface is not None else None,
         self_rating=match.self_rating,
@@ -65,6 +73,7 @@ def to_out(match: Match, session_date: date) -> MatchOut:
         position=match.position,
         score=match.score,
         result=MatchResult(match.result),
+        retired_by=RetiredBy(match.retired_by) if match.retired_by is not None else None,
         opponent_level=match.opponent_level,
         surface=Surface(match.surface) if match.surface is not None else None,
         self_rating=match.self_rating,
@@ -122,7 +131,8 @@ def create(db: Session, athlete: Athlete, session_id: uuid.UUID, payload: MatchI
 
 def patch(db: Session, athlete: Athlete, match_id: uuid.UUID, payload: MatchPatch) -> MatchOut:
     """Apply the keys present in `payload` (an explicit null clears a nullable field). The
-    merged match is re-validated through `MatchIn` (`w/o` <-> `walkover`); a violation is
+    merged match is re-validated through `MatchIn` (`w/o` <-> `walkover`, `retired_by` only with
+    result `retired` or a score ending in `ret`); a violation is
     `422 invalid_match` and nothing is stored. Changing `tournament_id` needs an owned
     tournament (else 404)."""
     match, session_date = _owned_match(db, athlete, match_id)
@@ -132,6 +142,11 @@ def patch(db: Session, athlete: Athlete, match_id: uuid.UUID, payload: MatchPatc
     merged = {
         "score": payload.score if "score" in fields else match.score,
         "result": payload.result if "result" in fields else MatchResult(match.result),
+        "retired_by": (
+            payload.retired_by
+            if "retired_by" in fields
+            else (RetiredBy(match.retired_by) if match.retired_by else None)
+        ),
         "opponent_level": (
             payload.opponent_level if "opponent_level" in fields else match.opponent_level
         ),
@@ -151,6 +166,7 @@ def patch(db: Session, athlete: Athlete, match_id: uuid.UUID, payload: MatchPatc
         raise errors.invalid_match(_first_message(exc)) from None
     match.score = valid.score
     match.result = valid.result.value
+    match.retired_by = valid.retired_by.value if valid.retired_by is not None else None
     match.opponent_level = valid.opponent_level
     match.surface = valid.surface.value if valid.surface is not None else None
     match.self_rating = valid.self_rating

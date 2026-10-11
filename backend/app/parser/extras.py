@@ -23,6 +23,11 @@ Deterministic guards on top of `MatchIn` validation:
   set tiebreak (`7-6(5)`) needs that tiebreak after that set in the text; otherwise the
   tiebreak is removed and the set kept. `w/o` needs a walkover word ("walkover", "w/o", "wo");
   a score ending in `ret` (or exactly `ret`) needs a retirement word. ASCII digits only;
+- a match without a score (`score` null, prompt 1.2.2) consumes no pair; it is kept only when
+  the text has a word for its result (`RESULT_WORDS`); otherwise it is dropped as invented;
+- `retired_by` is kept only when the text says who retired (`retired_by_is_grounded`); otherwise
+  it is nulled and the match kept. A `retired_by` that is not a valid value or does not pair
+  with the result / score (the `MatchIn` rule) is nulled like an invalid optional detail;
 - `opponent_level` is kept only when it appears in the athlete's text (case-insensitive,
   whitespace-normalised); otherwise it is nulled and the match kept;
 - `tournament_id` is never taken from the model (it cannot know the athlete's tournament ids);
@@ -45,6 +50,8 @@ from app.schemas.tennis import (
     MAX_MATCHES_PER_SESSION,
     WALKOVER_SCORE,
     MatchIn,
+    MatchResult,
+    RetiredBy,
     SessionExtras,
 )
 
@@ -53,8 +60,9 @@ SCORE_ASSUMPTION = "Couldn't read the match score; please add it"
 DETAILS_ASSUMPTION = "Couldn't read some match details; please check them"
 WEATHER_ASSUMPTION = "Couldn't read the weather details; please add them"
 WEATHER_FIELDS = ("temperature_band", "humidity_band", "indoor")
-OPTIONAL_MATCH_FIELDS = ("opponent_level", "self_rating", "surface")
-"""`MatchIn` fields whose invalid value is nulled instead of dropping the match."""
+OPTIONAL_MATCH_FIELDS = ("opponent_level", "self_rating", "surface", "retired_by")
+"""`MatchIn` fields whose invalid value is nulled instead of dropping the match (`retired_by`
+also when it does not pair with the result / score)."""
 EXTRAS_DESCRIPTION = (
     "Optional. Matches and weather context from the athlete's words, reported in addition to "
     "the activities (a played match is still a `tennis_match` activity). Null or omitted when "
@@ -78,6 +86,16 @@ MATCH_SCHEMA_DESCRIPTION = (
     "to the match's `tennis_match` activity."
 )
 TOURNAMENT_ID_SCHEMA_DESCRIPTION = "Always null: the parser never links tournaments."
+SCORE_SCHEMA_DESCRIPTION = (
+    "The sets as written, from the athlete's side ('6-4 7-6(5)'), ending in ' ret' when it "
+    "stopped on a retirement, or 'ret' / 'w/o'. Null when the athlete reported a result without "
+    "a score. Never invented, completed or guessed."
+)
+RETIRED_BY_SCHEMA_DESCRIPTION = (
+    "'self' only when the athlete says they retired ('I retired', 'retired hurt'); 'opponent' "
+    "only when they say the opponent did ('opponent retired', 'he retired', 'they pulled out'). "
+    "Null otherwise. Only with result 'retired' or a score ending in 'ret'."
+)
 ENVELOPE_KEY = "session"
 SESSION_REQUIRED_KEYS = frozenset(
     name for name, info in ParsedSession.model_fields.items() if info.is_required()
@@ -101,6 +119,44 @@ _RETIREMENT_WORD = re.compile(
 )
 """Bare "stopped" is not a retirement word ("stopped for rain at 6-4" is not `6-4 ret`)."""
 _RETIRED_SUFFIX = "ret"
+
+_OPPONENT_SUBJECT = (
+    r"(?:(?:my|the|our)\s+)?(?:opponent|opp|other\s+(?:guy|girl|player|team)|"
+    r"he|she|they|him|her)"
+)
+_RETIRED_VERB = (
+    r"(?:had\s+to\s+)?(?:retire|retired|retires|pull(?:ed|s)?\s+out|"
+    r"stopped\s+(?:injured|hurt))"
+)
+_OPPONENT_RETIRED = re.compile(
+    rf"\b{_OPPONENT_SUBJECT}\s+{_RETIRED_VERB}\b|\bopponent'?s\s+retirement\b",
+    re.IGNORECASE,
+)
+"""The athlete says the opponent retired: "opponent retired", "he retired hurt", "they pulled
+out", "my opponent had to retire", "opponent's retirement"."""
+_SELF_RETIRED = re.compile(
+    rf"\bI\s+{_RETIRED_VERB}\b|\bI'?ve\s+(?:retired|pulled\s+out)\b"
+    r"|\bretired\s+hurt\b|\bmy\s+retirement\b",
+    re.IGNORECASE,
+)
+"""The athlete says they retired: "I retired", "I had to retire", "I pulled out", "I stopped
+injured", "retired hurt" (when not part of an opponent phrase such as "he retired hurt")."""
+
+RESULT_WORDS: dict[MatchResult, re.Pattern[str]] = {
+    MatchResult.WON: re.compile(r"\b(?:won|win|wins|winning|beat|victory)\b", re.IGNORECASE),
+    MatchResult.LOST: re.compile(r"\b(?:lost|lose|loses|losing|loss)\b", re.IGNORECASE),
+    MatchResult.RETIRED: _RETIREMENT_WORD,
+    MatchResult.WALKOVER: _WALKOVER_WORD,
+    MatchResult.UNFINISHED: re.compile(
+        r"\bunfinished\b|\bdid(?:n'?t|\s+not)\s+finish\b|\brain(?:ed)?\s+(?:off|out)\b"
+        r"|\babandoned\b|\bsuspended\b|\bstopped\b",
+        re.IGNORECASE,
+    ),
+}
+"""Words that ground a match reported without a score, per result. Presence-only (one word
+grounds any number of scoreless matches with that result), like the walkover word. "beaten" and
+"defeat(ed)" are left out: their direction depends on the sentence ("got beaten" vs "I
+defeated him")."""
 
 Pair = tuple[int, int]
 SetKey = tuple[Pair, int | None]
@@ -136,6 +192,8 @@ def tool_json_schema() -> dict[str, Any]:
     match_def = schema["$defs"]["MatchIn"]
     match_def["description"] = MATCH_SCHEMA_DESCRIPTION
     match_def["properties"]["tournament_id"]["description"] = TOURNAMENT_ID_SCHEMA_DESCRIPTION
+    match_def["properties"]["score"]["description"] = SCORE_SCHEMA_DESCRIPTION
+    match_def["properties"]["retired_by"]["description"] = RETIRED_BY_SCHEMA_DESCRIPTION
     return schema
 
 
@@ -281,12 +339,34 @@ def _consume_score(score: str, text: str, pool: Counter[SetKey]) -> _Grounded | 
     return _Grounded(" ".join(tokens), removed)
 
 
-def score_is_grounded(score: str, text: str) -> bool:
+def score_is_grounded(score: str | None, text: str) -> bool:
     """True when every set of the normalised `score` appears in `text` (either way round, each
     occurrence used once) with its tiebreak, a `w/o` score has a walkover word and a `ret` score
-    a retirement word."""
+    a retirement word. A missing score (None) has nothing to ground: True (a scoreless match is
+    grounded by its result word, `result_is_grounded`)."""
+    if score is None:
+        return True
     grounded = _consume_score(score, text, _text_pairs(text))
     return grounded is not None and not grounded.tiebreaks_removed
+
+
+def result_is_grounded(result: MatchResult, text: str) -> bool:
+    """True when `text` has a word for `result` (`RESULT_WORDS`): what a match without a score
+    needs to be kept."""
+    return RESULT_WORDS[result].search(text) is not None
+
+
+def retired_by_is_grounded(retired_by: RetiredBy, text: str) -> bool:
+    """True when `text` says explicitly who retired: the opponent (`_OPPONENT_RETIRED`) or the
+    athlete (`_SELF_RETIRED`, not counting a span inside an opponent phrase, so "he retired
+    hurt" never grounds `self`). Presence-only."""
+    opponent_spans = [m.span() for m in _OPPONENT_RETIRED.finditer(text)]
+    if retired_by is RetiredBy.OPPONENT:
+        return bool(opponent_spans)
+    return any(
+        not any(start < end_o and start_o < end for start_o, end_o in opponent_spans)
+        for start, end in (m.span() for m in _SELF_RETIRED.finditer(text))
+    )
 
 
 def _normalise_words(value: str) -> str:
@@ -357,6 +437,27 @@ def _validate_match(item: object, prefix: str, out: _MatchesResult) -> tuple[Mat
             out.errors.append(
                 f"{prefix}.tournament_id: removed (the parser never links tournaments)"
             )
+    retired_by: object = None
+    if isinstance(item, dict) and "retired_by" in item:
+        retired_by = item["retired_by"]
+        item = {key: value for key, value in item.items() if key != "retired_by"}
+    match, details_nulled = _validate_match_core(item, prefix, out)
+    if match is None or retired_by is None:
+        return match, details_nulled
+    try:
+        with_retired_by = {**match.model_dump(exclude_unset=True), "retired_by": retired_by}
+        return MatchIn.model_validate(with_retired_by), details_nulled
+    except ValidationError as exc:
+        out.errors.extend(
+            f"{prefix}.retired_by: {line.split(': ', 1)[1]}" for line in _errors(exc, prefix)
+        )
+        return match, True
+
+
+def _validate_match_core(
+    item: object, prefix: str, out: _MatchesResult
+) -> tuple[MatchIn | None, bool]:
+    """`_validate_match` without `retired_by` (validated last, against the kept match)."""
     try:
         return MatchIn.model_validate(item), False
     except ValidationError as exc:
@@ -401,18 +502,31 @@ def _validate_matches(raw_matches: object, text: str) -> _MatchesResult:
         if match is None:
             out.dropped = True
             continue
-        grounded = _consume_score(match.score, text, pool)
-        if grounded is None:
-            out.errors.append(f"{prefix}.score: not found in the athlete's text; dropped")
-            out.dropped = True
-            continue
-        for set_number in grounded.tiebreaks_removed:
+        if match.score is None:
+            if not result_is_grounded(match.result, text):
+                out.errors.append(
+                    f"{prefix}.result: no score and the result is not in the athlete's text; "
+                    "dropped"
+                )
+                out.dropped = True
+                continue
+            grounded = None
+        else:
+            grounded = _consume_score(match.score, text, pool)
+            if grounded is None:
+                out.errors.append(f"{prefix}.score: not found in the athlete's text; dropped")
+                out.dropped = True
+                continue
+        for set_number in grounded.tiebreaks_removed if grounded else []:
             out.errors.append(
                 f"{prefix}.score: tiebreak of set {set_number} not found in the athlete's text; "
                 "removed"
             )
-        if grounded.score != match.score:
+        if grounded is not None and grounded.score != match.score:
             match = match.model_copy(update={"score": grounded.score})
+        if match.retired_by is not None and not retired_by_is_grounded(match.retired_by, text):
+            match = match.model_copy(update={"retired_by": None})
+            out.errors.append(f"{prefix}.retired_by: not stated in the athlete's text; removed")
         if details_nulled:
             out.details_dropped = True
         if match.opponent_level is not None and find_violations(match.opponent_level):

@@ -1477,8 +1477,10 @@ each count separately.
 ```json
 {
   "matches": [
-    {"score": "6-4 7-6(5)", "result": "won", "opponent_level": "4.5", "surface": null,
-     "self_rating": 7, "tournament_id": null}
+    {"score": "6-4 7-6(5)", "result": "won", "retired_by": null, "opponent_level": "4.5",
+     "surface": null, "self_rating": 7, "tournament_id": null},
+    {"score": null, "result": "lost", "retired_by": null, "opponent_level": null,
+     "surface": null, "self_rating": null, "tournament_id": null}
   ],
   "temperature_band": "hot",
   "humidity_band": "high",
@@ -1486,7 +1488,8 @@ each count separately.
 }
 ```
 
-- `matches`: 0..10 `MatchIn` (below), default `[]`.
+- `matches`: 0..10 `MatchIn` (below), default `[]`. A match may have `score: null` (a result
+  reported without a score, e.g. "lost in three"); `retired_by` follows the `MatchIn` rule.
 - `temperature_band`: `cool|mild|warm|hot`; `humidity_band`: `low|moderate|high`; `indoor`:
   boolean. Each nullable; null means "not said".
 - Weather is the athlete's own context, shown as context only. **It is never a load modifier**
@@ -1505,15 +1508,17 @@ athlete's own report: it carries no load number and does not change the session'
 
 | Field | Type | Rule |
 |---|---|---|
-| `score` | string, required | 1-5 sets `\d{1,2}-\d{1,2}`, each with an optional tiebreak `(\d{1,2})`, separated by spaces, optionally ending in ` ret`; or exactly `ret` or `w/o`. Normalised before validation and stored normalised: lowercase, en/em dashes and minus signs -> `-`, commas -> spaces, spaces around `-` and before `(` removed, single spaces (`"6-4, 7-6 (5)"` -> `"6-4 7-6(5)"`, `"W/O"` -> `"w/o"`). At most 60 characters once normalised. |
-| `result` | `won|lost|retired|walkover|unfinished`, required | `w/o` score <-> `walkover` result (both or neither) |
+| `score` | string or null (default null) | Null (or absent) when the athlete reported a result without a score (Phase 5 T0; a score is never invented). Otherwise 1-5 sets `\d{1,2}-\d{1,2}`, each with an optional tiebreak `(\d{1,2})`, separated by spaces, optionally ending in ` ret`; or exactly `ret` or `w/o`. Normalised before validation and stored normalised: lowercase, en/em dashes and minus signs -> `-`, commas -> spaces, spaces around `-` and before `(` removed, single spaces (`"6-4, 7-6 (5)"` -> `"6-4 7-6(5)"`, `"W/O"` -> `"w/o"`). At most 60 characters once normalised. |
+| `result` | `won|lost|retired|walkover|unfinished`, required | A `w/o` score needs result `walkover`; a `walkover` has score `w/o` or null |
+| `retired_by` | `self|opponent` or null (default null) | Who retired, only from the athlete's explicit words (Phase 5 T0). Allowed only when `result` is `retired` or the score is `ret` / ends in ` ret`; otherwise `422` (on `PATCH`, `422 invalid_match`) |
 | `opponent_level` | string 1..40 or null | The athlete's words ("4.5", "UTR 8", "club"), stripped; never logged |
 | `surface` | `Surface` or null | Null: the session's surface applies |
 | `self_rating` | integer 1..10 or null | The athlete's rating of their own play |
 | `tournament_id` | UUID or null | One of the athlete's tournaments, else `404` |
 
 `MatchOut`: `id`, `session_id`, `session_date` (the session's date), `position` (order within
-the session), `score`, `result`, `opponent_level`, `surface`, `self_rating`, `tournament_id`,
+the session), `score` (null when no score was reported), `result`, `retired_by`,
+`opponent_level`, `surface`, `self_rating`, `tournament_id`,
 `created_at`, `updated_at`.
 
 ### `POST /sessions/{id}/matches` -> `201 MatchOut`
@@ -1525,8 +1530,11 @@ unknown -> `404`. Invalid body -> `422`.
 ### `PATCH /matches/{id}` -> `200 MatchOut`
 
 Body: `MatchPatch`, any subset of the `MatchIn` fields, at least one. Only keys present are
-applied; an explicit `null` clears a nullable field (`score` and `result` cannot be null:
-`422`). The merged match is re-validated (`422 invalid_match`, nothing stored). A new
+applied; an explicit `null` clears a nullable field, including `score` and `retired_by`
+(`result` cannot be null: `422`). The merged match is re-validated against the `MatchIn` rules
+(`w/o` <-> `walkover`; `retired_by` only with result `retired` or a score ending in `ret`, so
+changing the result or score away from a retirement needs `"retired_by": null` in the same
+body): `422 invalid_match`, nothing stored. A new
 `tournament_id` must be the athlete's (`404`). `position` and `session_id` are not patchable.
 No corrections rows are written for matches.
 

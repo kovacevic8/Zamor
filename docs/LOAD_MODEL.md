@@ -7,6 +7,8 @@ they are not forces, tissue stress, or injury-risk scores. Every stored estimate
 ## 1. Session-RPE load
 `load = duration_min x session_rpe` (CR-10 scale). Foster C. et al. (2001), "A new approach to
 monitoring exercise training", J Strength Cond Res. Implemented in `load_engine/session_rpe.py`.
+Null when duration or session RPE is missing. Its confidence (`session_rpe_confidence`, engine
+0.3.2) is the parse's `overall_confidence` when both inputs are present; see section 6.3.
 
 ## 2. Rolling averages (EWMA)
 `lambda = 2 / (N + 1)`; `EWMA_t = load_t x lambda + (1 - lambda) x EWMA_{t-1}`, seeded with day 0.
@@ -60,7 +62,7 @@ engine never touches a database or a clock. All outputs are relative descriptors
 produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.3.1"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.3.2"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
 formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
@@ -96,6 +98,21 @@ section 6.13 (new function, no stored field). No formula, factor or aggregation 
 the per-session rows never hold the new fields, so a stale 0.3.0 row recomputes to identical
 numbers.
 
+**Engine 0.3.2 (Phase 5 T0; decisions of 2026-10-11 and the surface literature review).** Four
+changes, every stored 0.3.1 row becomes stale on deploy:
+- **Formula change (surface table, section 7.3):** clay and grass `deceleration` 1.1 -> 1.0 and
+  carpet `impact` 0.9 -> 1.0. A tennis session on clay or grass recomputes to lower
+  deceleration exposure for its tennis activities (quadriceps, hip_glutes, hip_adductors, knee,
+  ankle_foot), and a carpet session to higher impact exposure (back to the hard-court numbers);
+  clay and grass impact (0.9) are unchanged. Sessions without a surface, on `hard`,
+  `indoor_hard` or `other`, and non-tennis activities recompute to identical numbers.
+  `surface_adjusted` (section 6.9) therefore flags only impact regions, and never on carpet.
+- **Aggregation rule (section 6.7):** a logged week whose session-RPE total is 0 is excluded
+  from the week-level 4-week mean (missing data, not rest). Weekly outputs only; nothing stored.
+- **Output shape:** `RegionSummary.by_load_type_change_vs_previous_week_pct` (section 6.9) and
+  `LoadEstimate.session_rpe_confidence` (section 6.3).
+Session-RPE load (section 1) never changes.
+
 ### 6.2 Per-activity factors
 `RegionalLoadResult.activity_factors` records, for every mapped activity (in activity order), the
 numbers section 4 used: `base_unit`, `base_units`, `intensity` and whether it was defaulted,
@@ -109,7 +126,15 @@ null on rows stored by older engines. Unmapped activities have no factors; they 
 
 ### 6.3 Per-session confidence and source
 `confidence = sum(value x confidence) / sum(value)` over the session's exposures (value-weighted
-mean); null when nothing was mapped.
+mean); null when nothing was mapped. It qualifies the regional estimate, not the session-RPE load.
+- `session_rpe_confidence` (engine 0.3.2, `session_rpe.session_rpe_confidence`, a pure function
+  of the `ParsedSession`) = the session's parse `overall_confidence` when `duration_min` and
+  `session_rpe` are both present, else null (there is then no session-RPE load to qualify). Both
+  inputs are athlete-reported session-level fields, so the load inherits the parser's confidence
+  in the session as a whole; no mapping factor or intensity penalty applies, because section 1
+  uses neither the knowledge base nor the activity breakdown. An RPE of 0 is present (load 0 AU,
+  confidence still the parse confidence). Its source is the estimate's `source`. The UI shows it
+  next to the session load instead of "Confidence not available".
 - `source` (`estimate_source`): the least certain source among the session's inputs, i.e. the
   maximum of the session's own `source` and every activity's `source` in the order
   `reported < wearable < video < ai_estimated`; a session without activities inherits its own
@@ -148,9 +173,16 @@ null or 0.
 - `change_vs_previous_week_pct`: `previous` = total of `start-7 .. start-1`; null when that week has
   no logged day, and (via the 0 rule) when it has sessions but no session-RPE load.
 - `change_vs_4_week_average_pct`: `previous` = mean of the totals of the 4 weeks before `start`
-  (`start-28..start-22`, ..., `start-7..start-1`) **that have at least one logged day**; null when
-  none has. Unlogged weeks are excluded rather than counted as 0 so that gaps in logging do not
-  masquerade as a rise in load.
+  (`start-28..start-22`, ..., `start-7..start-1`) **that have at least one logged day and a
+  session-RPE total above 0** (engine 0.3.2); null when none has. Unlogged weeks are excluded
+  rather than counted as 0 so that gaps in logging do not masquerade as a rise in load. A logged
+  week whose total is 0 (every session logged without duration or RPE) is excluded for the same
+  reason: it is missing data, not rest, and averaging it in as 0 would lower the baseline and
+  inflate the change (before 0.3.2 it was a 0 term). A week of true rest has no sessions and is
+  already excluded as unlogged.
+- These week-level rules apply to session-RPE load only. Region baselines (section 6.9) keep the
+  "at least one logged day" rule, because a session without RPE still has exposures; serve
+  baselines (section 9.2) are counts and keep it too.
 These are the "this week vs your 4-week average" descriptors of section 2, never a ratio labelled
 as risk.
 
@@ -184,21 +216,33 @@ For every region with a positive exposure in the week, summed from the sessions'
     is 0, including a region absent from that week (the region was first loaded this week).
   - `change_vs_4_week_average_pct`: `previous` = mean of the region's totals over the 4 weeks
     before `start` **that have at least one logged day**; null when none has, or when the mean
-    is 0. A logged week in which the region has no exposure contributes 0 to the mean, exactly
-    as a logged week without session-RPE load is a 0 term in section 6.7; unlogged weeks are
-    excluded for the same reason as there (a gap in logging must not read as a rise). Because
-    "logged" ignores the session-RPE load, a baseline week of RPE-less sessions with exposures
-    gives a region baseline even though the week-level `previous` is 0 (null delta).
+    is 0. A logged week in which the region has no exposure contributes 0 to the mean (the
+    athlete logged training that did not load it); unlogged weeks are excluded for the same
+    reason as in section 6.7 (a gap in logging must not read as a rise). Because "logged"
+    ignores the session-RPE load, a baseline week of RPE-less sessions with exposures gives a
+    region baseline even though the week-level `previous` is 0 (null delta) and, from engine
+    0.3.2, that week is excluded from the week-level 4-week mean.
+  - `by_load_type_change_vs_previous_week_pct` (engine 0.3.2): the previous-week descriptor per
+    load type. For each load type present in the region this week (`by_load_type`) or in the
+    previous week, `change_pct(this week's value, previous week's value)`, a load type absent
+    from one side counting 0 there. Keys sorted. Null for every key when the previous week has
+    no logged day; null for a load type whose previous value is 0 (first loaded this week);
+    -100.0 for a load type that dropped to zero. A region that dropped to zero (below) has
+    `by_load_type = {}` and -100.0 for each of last week's load types. No 4-week variant (the
+    Body screen's load-type filter only needs "vs last week"). Example: shoulder last week
+    muscular 40, tendon 20, impact 10; this week muscular 60, tendon 20, joint 5 ->
+    `{impact: -100.0, joint: null, muscular: 50.0, tendon: 0.0}`.
   Like the week-level descriptors these are "vs your 4-week average" comparisons, never a
   ratio labelled as risk.
 - `surface_adjusted` (engine 0.3.1) = true when at least one of the week's contributions to the
   region came from an activity whose stored surface multiplier (section 7.4,
   `ActivityFactors.surface_multipliers`, matched to the contribution by `activity_index`) **for
   that exposure's load type** is not 1.0. Per load type, not "any multiplier of the activity":
-  footwork on clay adjusts the quadriceps (deceleration) and ankle_foot (impact) but not the
-  calves (muscular, tendon), whose numbers are the same as on a hard court. False when the
-  modifier did not apply (no surface, non-tennis entry, a row without factors), on `hard`,
-  `indoor_hard` and `other` (every multiplier 1.0), and for a zero-total region. History never
+  footwork on clay adjusts ankle_foot (impact) but not the quadriceps (deceleration, 1.0 from
+  engine 0.3.2) or the calves (muscular, tendon), whose numbers are the same as on a hard court.
+  False when the modifier did not apply (no surface, non-tennis entry, a row without factors),
+  on `hard`, `indoor_hard`, `carpet` (from engine 0.3.2) and `other` (every multiplier 1.0), and
+  for a zero-total region. History never
   sets it. `WeeklySummary.surface_adjusted` = any region's `surface_adjusted`. It lets the week
   views show "includes a surface adjustment (expert estimate, not yet reviewed)" next to a region,
   not only in the explain sheet; it is a disclosure flag, never a risk signal.
@@ -279,8 +323,10 @@ never a risk indicator; it adds no new formula (sections 1, 6.3 and 6.4 applied 
 ## 7. Surface modifier (Phase 4, engine 0.3.0)
 
 **Status: `expert_estimate`, not yet reviewed by a sport scientist.** The values below are coarse
-placeholders (steps of 0.1) chosen from general reasoning about court construction and movement;
-no specific study is cited and none may be added without a verified reference. They are shown in
+placeholders (steps of 0.1). Engine 0.3.0 chose them from general reasoning about court
+construction and movement; engine 0.3.2 revised them after a literature review
+(`docs/research/phase4-tennis-loading.md`) and states an evidence grade per row in section 7.3.
+No reference may be added without verification. They are shown in
 the UI with "expert estimate, not yet reviewed" (PROGRESS.md decision 2026-10-10). Like every
 other factor, they describe relative exposure, not forces, and never injury risk.
 
@@ -304,40 +350,50 @@ i.e. the multiplier scales `scaled_units` per load type before the region weight
 6.2 keep their meaning. A multiplier is never 0, so an exposure that was positive stays positive.
 
 ### 7.3 Multipliers (`SURFACE_MULTIPLIER`, engine constant, not KB data)
-Any load type not listed in a row is 1.0. `hard` is the baseline.
+Any load type not listed in a row is 1.0. `hard` is the baseline. Engine 0.3.2 revised the table
+after a literature review (`docs/research/phase4-tennis-loading.md`): clay and grass deceleration
+1.1 -> 1.0 and carpet impact 0.9 -> 1.0; clay and grass impact stay 0.9. Each row states its
+evidence grade. Not yet reviewed by a sport scientist (pre-launch checklist).
 
 | surface | impact | deceleration | muscular, joint, tendon, rotational, neuromuscular, metabolic, repetition |
 |---|---|---|---|
 | `hard` | 1.0 | 1.0 | 1.0 |
 | `indoor_hard` | 1.0 | 1.0 | 1.0 |
-| `clay` | 0.9 | 1.1 | 1.0 |
-| `grass` | 0.9 | 1.1 | 1.0 |
-| `carpet` | 0.9 | 1.0 | 1.0 |
+| `clay` | 0.9 | 1.0 | 1.0 |
+| `grass` | 0.9 | 1.0 | 1.0 |
+| `carpet` | 1.0 | 1.0 | 1.0 |
 | `other` | 1.0 | 1.0 | 1.0 |
 
 Rationale per value:
-- **Only `impact` and `deceleration` are modified.** In the tennis KB entries these two load
-  types occur only on lower-limb regions (knee, calves, ankle_foot for impact; quadriceps,
-  hip_glutes, hip_adductors, knee, ankle_foot for deceleration), so a per-load-type multiplier
-  touches ground interaction and nothing else. `joint`, `tendon` and `muscular` also carry
-  shoulder, elbow and forearm weights in the same entries, so modifying them would change upper-
-  limb exposure for a surface reason; they stay 1.0. `metabolic`, `repetition` and `rotational`
-  differ between surfaces mainly through rally length and stroke rate, which the intensity
-  multiplier (activity intensity or RPE) already carries; scaling them again would double count,
-  and would also wrongly scale per-serve units of count-based entries (`tennis_serve_practice`).
+- **Only `impact` is modified (engine 0.3.2).** In the tennis KB entries `impact` occurs only on
+  lower-limb regions (knee, calves, ankle_foot), so the multiplier touches ground interaction
+  and nothing else. `joint`, `tendon` and `muscular` also carry shoulder, elbow and forearm
+  weights in the same entries, so modifying them would change upper-limb exposure for a surface
+  reason; they stay 1.0. `metabolic`, `repetition` and `rotational` differ between surfaces
+  mainly through rally length and stroke rate, which the intensity multiplier (activity
+  intensity or RPE) already carries; scaling them again would double count, and would also
+  wrongly scale per-serve units of count-based entries (`tennis_serve_practice`).
 - `hard` = 1.0: the reference surface the v0 KB weights were written for.
 - `indoor_hard` = 1.0 everywhere: same court construction as `hard`; indoor conditions (no wind,
   often faster) affect ball speed and rally length, carried by intensity, not ground interaction.
-- `clay` impact 0.9: a loose granular top layer over a compliant base is assumed to soften foot
-  strike compared with acrylic hard courts. `clay` deceleration 1.1: players slide into many
-  shots, braking over a longer distance in wide, low positions, which is assumed to add eccentric
-  braking work for the quadriceps, glutes and adductors per minute of play.
-- `grass` impact 0.9: natural turf is compliant. `grass` deceleration 1.1: lower and more variable
-  traction is assumed to require shorter adjusting steps and more braking effort per change of
-  direction in a lower stance.
-- `carpet` impact 0.9: textile surfaces are usually laid over cushioning. `carpet` deceleration
-  1.0: traction varies widely between products (from slick to very grippy), so no direction is
-  assumed.
+- `clay` impact 0.9 (**weak evidence**): a loose granular top layer over a compliant base; one
+  conference abstract reports lower peak vertical force on clay than on acrylic (Strauss et al.
+  2009, ISB abstract: acrylic 2.0 BW, clay 1.8 BW, grass 1.7 BW). A single abstract, so the
+  reduction is kept small.
+- `clay` and `grass` deceleration 1.0 (**studies conflict**; 1.1 until engine 0.3.1): Ponzano &
+  Gollin (2017) report decelerations about 37 % more frequent on hard courts, while Starbuck et
+  al. (2017) describe longer braking with a lower loading rate on clay. The direction of the net
+  effect on `deceleration` exposure depends on how the load type is defined (count, magnitude or
+  loading rate), so it stays neutral until a sport scientist defines it.
+- `clay` metabolic, repetition and rotational 1.0: longer rallies on clay already raise session
+  RPE (and the activity intensity), which section 1 and the intensity multiplier carry; a clay
+  multiplier on these load types would double count.
+- `grass` impact 0.9 (**weak evidence**): natural turf is compliant; same abstract as clay
+  (Strauss et al. 2009: grass 1.7 BW vs acrylic 2.0 BW).
+- `carpet` impact 1.0 (**no player-level evidence**; 0.9 until engine 0.3.1): Stiles & Dixon
+  (2006) found no difference in player impact loading between carpet and acrylic, so cushioning
+  under textile surfaces is not assumed to reach the player. `carpet` deceleration 1.0: traction
+  varies widely between products, so no direction is assumed.
 - `other` = 1.0: unknown construction, so no adjustment (same as an absent surface, but recorded
   in the explain factors as `other`).
 
@@ -361,8 +417,8 @@ Rationale per value:
   adjustment and its "expert estimate, not yet reviewed" status outside the explain sheet.
 
 ### 7.5 Edge cases (tests in 0.3.0)
-No surface; surface on a non-tennis entry; tennis entry with no impact or deceleration weights
-(identical numbers on every surface); `other`; same input + KB + engine = byte-identical output;
+No surface; surface on a non-tennis entry; tennis entry with no impact weights (identical
+numbers on every surface from engine 0.3.2); `other` and `carpet` (all 1.0); same input + KB + engine = byte-identical output;
 scaling duration scales exposure linearly on every surface.
 
 ## 8. Dominant/non-dominant split (Phase 4)

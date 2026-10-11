@@ -1059,7 +1059,12 @@ def test_migration_0007_creates_the_phase4_tables_and_is_reversible(postgres_url
                 )
             ).scalar_one()
             assert jsonb == "jsonb"
-        assert _schema_drift(postgres_url) == []  # 0007 matches the ORM models
+        # The ORM models are the head schema: compare there (0008 later changed `matches`), and
+        # come back to 0007 for the rest of this test.
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0007")
+        assert set(_columns(postgres_url, "matches")) == PHASE4_COLUMNS["matches"]
 
         _insert_athlete(engine, ids, stamp, "mig7@example.com")
         _insert_phase4_rows(engine, ids, stamp)
@@ -1105,6 +1110,97 @@ def test_migration_0007_creates_the_phase4_tables_and_is_reversible(postgres_url
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM athletes WHERE id = :id"), {"id": ids["athlete"]})
         assert _phase4_counts(engine) == dict.fromkeys(sorted(PHASE4_TABLES), 0)
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0008: matches.score nullable, matches.retired_by (docs/PROGRESS.md 2026-10-11) -------------
+
+
+def _insert_match(
+    engine: Any,
+    ids: dict[str, uuid.UUID],
+    stamp: datetime,
+    *,
+    position: int,
+    score: str | None,
+    result: str,
+    retired_by: str | None = None,
+) -> uuid.UUID:
+    match_id = uuid.uuid4()
+    columns = "id, athlete_id, session_id, position, score, result, created_at, updated_at"
+    values = ":id, :a, :s, :p, :score, :result, :t, :t"
+    params: dict[str, Any] = {
+        "id": match_id,
+        "a": ids["athlete"],
+        "s": ids["session"],
+        "p": position,
+        "score": score,
+        "result": result,
+        "t": stamp,
+    }
+    if retired_by is not None:
+        columns += ", retired_by"
+        values += ", :retired_by"
+        params["retired_by"] = retired_by
+    with engine.begin() as conn:
+        conn.execute(text(f"INSERT INTO matches ({columns}) VALUES ({values})"), params)
+    return match_id
+
+
+def test_migration_0008_makes_score_nullable_adds_retired_by_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0007 -> 0008 keeps every match, makes `score` nullable and adds a nullable `retired_by`
+    (String 16); 0008 -> 0007 deletes only the matches without a score (0007 cannot hold them
+    and a score is never invented), drops `retired_by` and restores `score NOT NULL`."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")  # clean slate even after a previously failed run
+    names = ("user", "athlete", "session", "tournament", "match", "equipment", "event")
+    ids = {name: uuid.uuid4() for name in names}
+    stamp = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0007")
+        _insert_athlete(engine, ids, stamp, "mig8@example.com")
+        _insert_phase4_rows(engine, ids, stamp)  # one match with score '6-4 6-3'
+        with pytest.raises(IntegrityError):
+            _insert_match(engine, ids, stamp, position=1, score=None, result="lost")
+
+        command.upgrade(cfg, "0008")
+        columns = _columns(postgres_url, "matches")
+        assert columns["score"]["nullable"] is True
+        assert columns["score"]["type"].length == 60
+        assert columns["retired_by"]["nullable"] is True
+        assert isinstance(columns["retired_by"]["type"], String)
+        assert columns["retired_by"]["type"].length == 16
+        assert set(columns) == PHASE4_COLUMNS["matches"] | {"retired_by"}
+        assert _schema_drift(postgres_url) == []  # 0008 matches the ORM models
+        assert _count(engine, "matches", "WHERE score = '6-4 6-3' AND retired_by IS NULL") == 1
+
+        _insert_match(engine, ids, stamp, position=1, score=None, result="lost")
+        _insert_match(
+            engine, ids, stamp, position=2, score="6-4 2-1 ret", result="won", retired_by="opponent"
+        )
+        _insert_match(engine, ids, stamp, position=3, score=None, result="walkover")
+        assert _count(engine, "matches") == 4
+
+        # Downgrade deletes the two score-less matches only, then drops `retired_by`.
+        command.downgrade(cfg, "0007")
+        columns = _columns(postgres_url, "matches")
+        assert "retired_by" not in columns
+        assert columns["score"]["nullable"] is False
+        assert set(columns) == PHASE4_COLUMNS["matches"]
+        with engine.connect() as conn:
+            kept = conn.execute(text("SELECT score FROM matches ORDER BY position")).scalars()
+            assert list(kept) == ["6-4 6-3", "6-4 2-1 ret"]
+        assert _count(engine, "sessions") == 1
+        assert _count(engine, "tournaments") == 1
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        assert _count(engine, "matches", "WHERE retired_by IS NULL") == 2
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

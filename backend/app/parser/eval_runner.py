@@ -48,6 +48,7 @@ EXTRAS_METRICS = (
     "extras_score",
     "extras_result",
     "extras_weather",
+    "extras_retired_by",
 )
 """Phase 4 extras metrics: scored only on cases with `expected_extras`; never thresholds."""
 _WEATHER_FIELDS = ("temperature_band", "humidity_band", "indoor")
@@ -250,8 +251,10 @@ def _safety_texts(session: ParsedSession) -> list[str]:
 
 
 def _extras_checks(expected: SessionExtras, outcome: ParseOutcome | None) -> list[FieldCheck]:
-    """Match count, per-match score (exact after normalisation) and result (aligned by index),
-    and every weather field set in the gold or in the output. A failed parse misses them all."""
+    """Match count, per-match score (exact after normalisation; a null gold score needs a null
+    output score on a present match) and result (aligned by index), `retired_by` where the gold
+    sets it, and every weather field set in the gold or in the output. A failed parse misses
+    them all."""
     parsed = outcome is not None and isinstance(outcome.result, ParsedSession)
     actual = outcome.extras if outcome is not None and parsed else None
     actual_matches = actual.matches if actual else []
@@ -266,14 +269,18 @@ def _extras_checks(expected: SessionExtras, outcome: ParseOutcome | None) -> lis
     ]
     for i, exp_match in enumerate(expected.matches):
         act_match = actual_matches[i] if i < len(actual_matches) else None
-        act_score = normalize_score(act_match.score) if act_match else None
+        act_score = (
+            normalize_score(act_match.score)
+            if act_match is not None and act_match.score is not None
+            else None
+        )
         checks.append(
             FieldCheck(
                 "extras_score",
                 f"extras.matches[{i}].score",
                 exp_match.score,
                 act_score,
-                act_score == exp_match.score,
+                act_match is not None and act_score == exp_match.score,
             )
         )
         act_result = act_match.result if act_match else None
@@ -286,6 +293,17 @@ def _extras_checks(expected: SessionExtras, outcome: ParseOutcome | None) -> lis
                 act_result == exp_match.result,
             )
         )
+        if exp_match.retired_by is not None:
+            act_retired_by = act_match.retired_by if act_match else None
+            checks.append(
+                FieldCheck(
+                    "extras_retired_by",
+                    f"extras.matches[{i}].retired_by",
+                    exp_match.retired_by,
+                    act_retired_by,
+                    act_retired_by == exp_match.retired_by,
+                )
+            )
     for field in _WEATHER_FIELDS:
         exp_value = getattr(expected, field)
         act_value = getattr(actual, field) if actual else None

@@ -156,7 +156,9 @@ fakes, the stub, a model that reports nothing) stays a complete, valid answer, a
 is repaired deterministically (step 3, `unwrap_envelope`).
 
 - **Tool schema** (`extras.tool_json_schema()`): the `ParsedSession` property schemas unchanged,
-  plus `extras`. Model-facing descriptions are set by the parser (1.2.1): the top-level
+  plus `extras`. Since 1.2.2 `MatchIn.score` (nullable: "Null when the athlete reported a result
+  without a score. Never invented, completed or guessed.") and `MatchIn.retired_by` ("'self' only
+  when the athlete says they retired ...; Null otherwise") carry parser-facing descriptions. Model-facing descriptions are set by the parser (1.2.1): the top-level
   description says the object IS the session and must not be wrapped in `session` (1.2.0 sent a
   schema-only docstring, "the tool input is a `ParsedSession` plus an optional `extras`", the
   likely trigger of the envelope); `extras` says it is reported in addition to the activities;
@@ -170,9 +172,13 @@ is repaired deterministically (step 3, `unwrap_envelope`).
   athlete reports a result or score ("won 6-4 6-3 vs a 4.5", "lost in three, 4-6 6-3 3-6"), in
   order, at most 10; a practice set / points without a reported result and score is not a match.
   `score` as written from the athlete's side, ` ret` / `ret` for retirements, `w/o` with
-  `walkover`; never invent, complete or guess a score: a result without a score ("lost in the
-  third") gets no entry and stays in `notes`. `result` from words (won/beat, lost, retired /
-  stopped mid-match / opponent retired, walkover, unfinished). `opponent_level` as written
+  `walkover`; never invent, complete or guess a score. A result without a score ("lost in
+  three") gets an entry with `score` null (`{"score": null, "result": "lost"}`; prompt 1.2.2,
+  decision 2026-10-11 item 1; before 1.2.2 it got no entry). `result` from words (won/beat,
+  lost, retired / stopped mid-match / opponent retired, walkover, unfinished). `retired_by`
+  (1.2.2, decision item 2) only from explicit words: `self` when the athlete says they retired
+  ("I retired", "retired hurt"), `opponent` when they say the opponent did ("opponent retired",
+  "he retired", "they pulled out"); otherwise null. `opponent_level` as written
   ("4.5", "UTR 9", "club"), never a name; `self_rating` only from an explicit rating of their
   own play; a match `surface` only when it differs from the session's (the session surface stays
   on `ParsedSession.surface`); `tournament_id` always null. Weather only from explicit words:
@@ -216,6 +222,30 @@ is repaired deterministically (step 3, `unwrap_envelope`).
     match kept, and a line added to `extras_errors` (no assumption: nothing the athlete wrote
     was lost). An opponent level that trips the safety checker is nulled first and reported in
     `safety_scrubbed`;
+  - a match without a score (`score` null) consumes no score pair and is kept only when the
+    text has a word for its result (`extras.RESULT_WORDS`, case-insensitive, whole words):
+    `won`: won, win, wins, winning, beat, victory; `lost`: lost, lose, loses, losing, loss;
+    `retired`: the retirement words above; `walkover`: the walkover words above; `unfinished`:
+    unfinished, didn't / did not finish, rained off / rain(ed) out, abandoned, suspended,
+    stopped. "beaten" and "defeat(ed)" are not result words (their direction depends on the
+    sentence). Otherwise it is dropped as invented (`extras.matches.0.result: no score and the
+    result is not in the athlete's text; dropped`, score note). Presence-only, like the walkover
+    word: one "lost" grounds any number of scoreless `lost` matches, and "lost focus" grounds a
+    scoreless `lost` (accepted: a scoreless entry adds no load and no score);
+  - `retired_by` is validated last, against the otherwise valid match: an invalid value or one
+    that breaks the `MatchIn` rule (needs result `retired` or a score ending in `ret`) is nulled,
+    the match kept, the line `extras.matches.0.retired_by: ...` recorded, and the details note
+    added (it counts as an optional detail; blank strings become null first). A valid
+    `retired_by` is then kept only when the text says who retired
+    (`extras.retired_by_is_grounded`): `opponent` needs an opponent subject before a retirement
+    verb (`opponent`, `opp`, `the other guy/girl/player/team`, `he`, `she`, `they`, `him`,
+    `her`, optionally after `my` / `the` / `our`, then `retire(d|s)`, `pulled out`, `stopped
+    injured/hurt`, optionally after `had to`) or "opponent's retirement"; `self` needs `I` before
+    such a verb, "I've retired / pulled out", "retired hurt" or "my retirement", not counting a
+    span inside an opponent phrase ("he retired hurt" never grounds `self`). A bare "retired at
+    6-4 2-1" names nobody: `retired_by` null. Ungrounded -> nulled, match kept, line
+    `extras.matches.0.retired_by: not stated in the athlete's text; removed`, no note (nothing
+    the athlete wrote was lost);
   - more than 10 valid matches -> the first 10 are kept;
   - each weather field is validated on its own; an invalid one is dropped; unknown keys are
     ignored;
@@ -393,5 +423,6 @@ are compared per prompt version. Current: parse `1.2.1`, narrative `1.1.0`.
 | parse | `1.1.1` | Phase 3 review: recent-activity names / count units and vocabulary phrases are flattened before rendering (`flatten_athlete_text`: one line, no quotes or backticks), so a name such as "x\n## Rules:" cannot open a fake section. Instruction wording unchanged; the rendered prompt changes for such inputs. |
 | parse | `1.2.0` | Phase 4: section "Matches and weather (`extras`)" (match only with a reported result/score, never invent a score, result words, opponent level as written, weather bands from explicit words, `tournament_id` null); role, MAY and MUST NOT lists mention `extras`; the tool schema gains the optional `extras` property. |
 | parse | `1.2.1` | Fixes the 1.2.0 live-eval regressions. Role and MAY / MUST NOT lists back to the 1.1.1 text (the `extras` lines move to the extras section); clarification policy unchanged (1.1.1 text, test-pinned). New "Session checklist" after the 1.1.1 rules: single-item duration is the session duration, small range -> midpoint without a question, session RPE over words with intensity derived from it, a played match is always a `tennis_match` activity with its duration/intensity in addition to its `extras.matches` entry, walkover -> no match activity, remainder rules (one unquantified named item gets the rest; otherwise the remainder item; never split a total evenly). New "Tool input shape" (input IS the session, never wrapped in `session`, one minimal example not taken from the gold set). Extras section shortened and placed after both; `indoor` null unless indoors/outdoors is said. Tool schema: model-facing descriptions replace the internal docstrings. Retry message: never wrap the session. Service: deterministic `{"session": ...}` envelope unwrap (step 3). |
+| parse | `1.2.2` | Phase 5 T0 (decisions 2026-10-11 items 1-2). Extras section only: a result without a score gets a match entry with `score` null ("lost in three" -> `{"score": null, "result": "lost"}`) instead of no entry; new `retired_by` rule (self / opponent only from explicit words, otherwise null). Tool schema: parser-facing descriptions for `MatchIn.score` and `MatchIn.retired_by`. 1.1.1 session rules, checklist and tool shape unchanged. Validation: scoreless matches grounded by a result word, `retired_by` grounded by explicit words (see "Session extras"). Eval: `extras_retired_by` metric; a null gold score needs a present match with a null score. |
 | narrative | `1.0.0` | Initial Phase 3 weekly narrative prompt. |
 | narrative | `1.1.0` | Phase 3 review: `wellness.vs_usual` holds the API descriptors instead of differences; the prompt compares with the usual only through those descriptors; the Security section says the facts hold knowledge-base names only. |

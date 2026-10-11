@@ -1,6 +1,7 @@
 """Phase 4 T3: matches (docs/API.md "Matches"; AC4.2).
 
-Score validation and normalisation, the walkover pairing, matches carried by
+Score validation and normalisation, the walkover pairing, a result without a score and
+`retired_by` (Phase 5 T0, docs/PROGRESS.md "Decisions" 2026-10-11 items 1 and 2), matches carried by
 `SessionCreateRequest.extras`, the per-session cap, partial PATCH semantics, the authorisation
 matrix (401 first, another athlete's session/match/tournament is a 404, never a 403), the
 cascade with the session and logs that never carry match details. No network, no LLM.
@@ -58,7 +59,8 @@ def _detail(client: TestClient, session_id: str) -> dict[str, Any]:
 
 
 MATCH_KEYS = {
-    "id", "session_id", "session_date", "position", "score", "result", "opponent_level",
+    "id", "session_id", "session_date", "position", "score", "result", "retired_by",
+    "opponent_level",
     "surface", "self_rating", "tournament_id", "created_at", "updated_at",
 }  # fmt: skip
 
@@ -145,11 +147,193 @@ def test_field_validation(auth_client: TestClient, overrides: dict[str, Any]) ->
     assert res.status_code == 422, overrides
 
 
-def test_match_in_rejects_a_missing_score_or_result() -> None:
-    with pytest.raises(ValueError):
-        MatchIn.model_validate({"result": "won"})
+def test_match_in_rejects_a_missing_result_and_defaults_score_and_retired_by_to_null() -> None:
+    """Phase 5 T0: a result without a score is real data (score null); a result is required."""
     with pytest.raises(ValueError):
         MatchIn.model_validate({"score": "6-4"})
+    match = MatchIn.model_validate({"result": "won"})
+    assert (match.score, match.retired_by) == (None, None)
+    assert MatchIn.model_validate({"score": None, "result": "lost"}).score is None
+
+
+# --- result without a score (Phase 5 T0 decision 1) ------------------------------------------
+
+
+@pytest.mark.parametrize("result", ["won", "lost", "retired", "walkover", "unfinished"])
+def test_a_null_score_is_saved_and_returned_for_every_result(
+    auth_client: TestClient, db_session: Session, result: str
+) -> None:
+    session = api_create_session(auth_client)
+    body = _add(auth_client, session["id"], score=None, result=result)
+    assert (body["score"], body["result"], body["retired_by"]) == (None, result, None)
+    assert _detail(auth_client, session["id"])["matches"] == [body]
+    stored = db_session.scalars(select(Match)).one()
+    assert stored.score is None
+
+
+def test_an_absent_score_is_null(auth_client: TestClient) -> None:
+    session = api_create_session(auth_client)
+    res = auth_client.post(_matches_url(session["id"]), json={"result": "lost"})
+    assert res.status_code == 201, res.text
+    assert res.json()["score"] is None
+
+
+def test_a_walkover_may_have_a_null_score_but_w_o_still_needs_walkover(
+    auth_client: TestClient,
+) -> None:
+    session = api_create_session(auth_client)
+    url = _matches_url(session["id"])
+    assert _add(auth_client, session["id"], score=None, result="walkover")["score"] is None
+    assert auth_client.post(url, json=_match(score="w/o", result="lost")).status_code == 422
+    assert auth_client.post(url, json=_match(score="6-4", result="walkover")).status_code == 422
+
+
+def test_patch_clears_and_restores_the_score(auth_client: TestClient) -> None:
+    session = api_create_session(auth_client)
+    match = _add(auth_client, session["id"])
+    url = f"{MATCHES_URL}/{match['id']}"
+    res = auth_client.patch(url, json={"score": None})
+    assert res.status_code == 200, res.text
+    assert (res.json()["score"], res.json()["result"]) == (None, "won")
+    assert _detail(auth_client, session["id"])["matches"][0]["score"] is None
+    res = auth_client.patch(url, json={"score": "7-5 6-4"})
+    assert res.status_code == 200, res.text
+    assert res.json()["score"] == "7-5 6-4"
+
+
+def test_patch_a_w_o_walkover_to_a_null_score_and_back_to_a_result(
+    auth_client: TestClient,
+) -> None:
+    session = api_create_session(auth_client)
+    match = _add(auth_client, session["id"], score="w/o", result="walkover")
+    url = f"{MATCHES_URL}/{match['id']}"
+    body = auth_client.patch(url, json={"score": None}).json()
+    assert (body["score"], body["result"]) == (None, "walkover")
+    # With no score, the result can change freely.
+    body = auth_client.patch(url, json={"result": "lost"}).json()
+    assert (body["score"], body["result"]) == (None, "lost")
+    # A `w/o` score on a non-walkover is still refused on the merged match.
+    res = auth_client.patch(url, json={"score": "w/o"})
+    assert res.status_code == 422
+    assert res.json()["detail"]["code"] == "invalid_match"
+
+
+def test_extras_on_create_store_a_null_score(auth_client: TestClient) -> None:
+    payload = make_create_payload(session_date="2026-09-21")
+    payload["extras"] = {
+        "matches": [
+            {"result": "lost"},
+            _match(score=None, result="walkover"),
+            _match(score="6-2 1-0 ret", result="won", retired_by="opponent"),
+        ]
+    }
+    res = auth_client.post(SESSIONS_URL, json=payload)
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert [(m["score"], m["result"], m["retired_by"]) for m in body["matches"]] == [
+        (None, "lost", None),
+        (None, "walkover", None),
+        ("6-2 1-0 ret", "won", "opponent"),
+    ]
+    assert _detail(auth_client, body["id"])["matches"] == body["matches"]
+
+
+# --- retired_by (Phase 5 T0 decision 2) ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("score", "result", "retired_by"),
+    [
+        (None, "retired", "self"),
+        (None, "retired", "opponent"),
+        ("6-4 2-1 ret", "won", "opponent"),
+        ("4-6 1-2 ret", "lost", "self"),
+        ("ret", "unfinished", "self"),
+        ("ret", "retired", "opponent"),
+        ("6-4 2-1", "retired", "self"),
+        ("6-4 2-1 ret", "won", None),
+    ],
+)
+def test_retired_by_is_accepted_with_a_retirement(
+    auth_client: TestClient, score: str | None, result: str, retired_by: str | None
+) -> None:
+    session = api_create_session(auth_client)
+    body = _add(auth_client, session["id"], score=score, result=result, retired_by=retired_by)
+    assert (body["score"], body["result"], body["retired_by"]) == (score, result, retired_by)
+    assert _detail(auth_client, session["id"])["matches"][0]["retired_by"] == retired_by
+
+
+@pytest.mark.parametrize(
+    ("score", "result", "retired_by"),
+    [
+        ("6-4 6-3", "won", "opponent"),
+        (None, "lost", "self"),
+        ("w/o", "walkover", "opponent"),
+        (None, "walkover", "self"),
+        ("6-4 2-1", "unfinished", "self"),
+        ("6-4 ret", "retired", "coach"),
+        ("6-4 ret", "retired", ""),
+    ],
+)
+def test_retired_by_without_a_retirement_or_unknown_is_422_and_stores_nothing(
+    auth_client: TestClient,
+    db_session: Session,
+    score: str | None,
+    result: str,
+    retired_by: str,
+) -> None:
+    session = api_create_session(auth_client)
+    res = auth_client.post(
+        _matches_url(session["id"]),
+        json=_match(score=score, result=result, retired_by=retired_by),
+    )
+    assert res.status_code == 422, (score, result, retired_by)
+    assert db_session.scalars(select(Match)).all() == []
+    payload = make_create_payload()
+    payload["extras"] = {"matches": [_match(score=score, result=result, retired_by=retired_by)]}
+    assert auth_client.post(SESSIONS_URL, json=payload).status_code == 422
+
+
+def test_patch_sets_and_clears_retired_by(auth_client: TestClient) -> None:
+    session = api_create_session(auth_client)
+    match = _add(auth_client, session["id"], score="6-4 2-1 ret", result="won")
+    url = f"{MATCHES_URL}/{match['id']}"
+    body = auth_client.patch(url, json={"retired_by": "opponent"}).json()
+    assert body["retired_by"] == "opponent"
+    # An unrelated patch keeps it.
+    body = auth_client.patch(url, json={"self_rating": 6}).json()
+    assert (body["retired_by"], body["self_rating"]) == ("opponent", 6)
+    body = auth_client.patch(url, json={"retired_by": None}).json()
+    assert body["retired_by"] is None
+    assert _detail(auth_client, session["id"])["matches"][0]["retired_by"] is None
+
+
+def test_patch_rechecks_retired_by_against_the_merged_match(auth_client: TestClient) -> None:
+    session = api_create_session(auth_client)
+    match = _add(auth_client, session["id"], score=None, result="retired", retired_by="self")
+    url = f"{MATCHES_URL}/{match['id']}"
+    # Changing the result away from `retired` while `retired_by` stays set is refused.
+    res = auth_client.patch(url, json={"result": "lost"})
+    assert res.status_code == 422
+    assert res.json() == {
+        "detail": {
+            "code": "invalid_match",
+            "message": "retired_by needs result 'retired' or a score ending in 'ret'",
+        }
+    }
+    assert _detail(auth_client, session["id"])["matches"][0] == match
+    # A score ending in `ret` keeps it valid; clearing it in the same patch also works.
+    body = auth_client.patch(url, json={"result": "lost", "score": "3-6 0-1 ret"}).json()
+    assert (body["result"], body["retired_by"]) == ("lost", "self")
+    res = auth_client.patch(url, json={"score": "3-6"})
+    assert res.status_code == 422
+    assert res.json()["detail"]["code"] == "invalid_match"
+    body = auth_client.patch(url, json={"score": "3-6", "retired_by": None}).json()
+    assert (body["score"], body["result"], body["retired_by"]) == ("3-6", "lost", None)
+    # Setting it on a match without a retirement is refused.
+    res = auth_client.patch(url, json={"retired_by": "opponent"})
+    assert res.status_code == 422
+    assert res.json()["detail"]["code"] == "invalid_match"
 
 
 # --- create and read -------------------------------------------------------------------------
@@ -295,7 +479,15 @@ def test_patch_applies_only_present_keys_and_null_clears(auth_client: TestClient
 
 @pytest.mark.parametrize(
     "patch",
-    [{}, {"score": None}, {"result": None}, {"score": "6:4"}, {"self_rating": 11}, {"x": 1}],
+    [
+        {},
+        {"result": None},
+        {"score": "6:4"},
+        {"self_rating": 11},
+        {"retired_by": "coach"},
+        {"retired_by": "self"},  # merged match has no retirement
+        {"x": 1},
+    ],
 )
 def test_patch_validation(auth_client: TestClient, patch: dict[str, Any]) -> None:
     session = api_create_session(auth_client)
