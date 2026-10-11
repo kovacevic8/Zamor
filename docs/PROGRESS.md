@@ -11,7 +11,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
 | 3 — Memory & self-report | ✅ complete; merged to main 2026-10-10 | phase-3 -> main | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
 | 4 — Tennis depth | 🟡 built, review-approved, live eval PASS, merged to main (2026-10-10); complete after the sport-scientist review | phase-4 -> main | 2154 backend + 7 Postgres tests, 613 frontend unit, 36 Playwright; engine 0.3.1; KB 0.2.0; parse prompt 1.2.1; migration 0007 |
-| 5 — Coach, guardian, planning | ⏳ not started | | |
+| 5 — Coach, guardian, planning | 🔬 research and planning (2026-10-11) | phase-5 | |
 | 6 — Integrations & twin | ⏳ not started | | |
 
 ## Decisions
@@ -107,6 +107,25 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-11 (product owner delegated all open questions to the orchestrator; decided with the
+  reasoning given, all easy to reverse, built as Phase 5 T0):
+  1. Match result without a score ("lost in three"): `MatchIn.score` becomes optional (null when the
+     athlete gave no score); `w/o` still pairs with `walkover`. A reported result is real data;
+     inventing a score is not allowed, so null is the honest value.
+  2. Who retired: new optional `retired_by: self | opponent` on matches (result stays won/lost/
+     retired/walkover/unfinished for compatibility). The parser fills it only from explicit words.
+  3. Per-load-type region deltas: yes; `RegionSummary.by_load_type_change_vs_previous_week_pct`
+     (same 6.7 null rules), so a load-type filter on Body can show "vs last week".
+  4. Zero-load weeks in the week-level 4-week baseline: a logged week whose session-RPE total is 0
+     (sessions logged without duration or RPE) is excluded from the week-level baselines, because
+     it is missing data, not rest; region baselines are unchanged (exposures exist without RPE).
+     LOAD_MODEL 6.7 updated, engine bump.
+  5. Session-RPE load confidence: `LoadEstimate.session_rpe_confidence` = the session's parse
+     `overall_confidence` when duration and RPE are both present (both athlete-reported), else
+     null; shown next to the session load instead of "Confidence not available".
+  6. Weekly source: keep "least certain source among the week's sessions" (conservative; the
+     session rows already show which session). Closed.
+  7. Regions that dropped to zero: already listed with total 0 (engine 0.3.0). Closed.
 - 2026-10-10 (Phase 4 eval, orchestrator): prompt 1.2.0 failed the live eval (numeric 88.0%, one
   parse failure from a `{session: ...}` wrapper invited by the tool schema description). Fixed in
   prompt 1.2.1 without touching the gold set: 1.1.1 session rules restored verbatim, a session
@@ -335,38 +354,10 @@ The orchestrator updates this file at the end of every task and phase.
   baselines exist.
 
 ## Open questions for the product owner
-- Phase 4: a reported result without a score ("lost in three") cannot become a match because
-  `MatchIn.score` is required; make it optional? `retired` does not say who retired; split it?
-- Phase 4 KB 0.2.0, for the sport-scientist review: one- vs two-handed backhand as an athlete
-  profile field (would raise rally shares to ~0.9); two-handed backhand arm split; forehand-only and
-  backhand-only entries; a doubles entry; overheads by minutes or count; "practice match" mapped to
-  point play; mini-tennis scale; lumbar rotation 0.4 on match/point play.
-- Phase 4, for the sport-scientist review (expert estimates until then): surface multiplier
-  directions and sizes (clay/grass deceleration 1.1, impact 0.9; carpet; indoor_hard = hard);
-  whether clay should raise rotational/repetition; lower-limb-only tendon effects; share values
-  for serve, groundstroke, volley, return (two-handed backhands); whether point-play serves count
-  in serve totals; whether `ParsedActivity.side` should override the share; match surface vs
-  session surface on mixed days; an extra confidence penalty for the share's uncertainty.
-- Phase 3 (T5b): with a load-type filter on Body, region rows show no "vs last week" delta (the
-  engine returns deltas for region totals only). Add per-load-type deltas to the engine?
-- Phase 3 (T5b): a region loaded last week but not this week is absent from `regions[]`, so its
-  drop is not shown (the client used to show -100%). Should the engine list such regions with
-  `total: 0` and their deltas?
-- Phase 3: allow a strength activity without a dose while a clarification targets it (schema
-  change to `ParsedSession`/`ParsedActivity`, proposed by parser-engineer), so an exact saved
-  phrase like "heavy squats" could skip the LLM? Decide after the prompt 1.1.0 live eval.
-- (2026-10-10, code-reviewer) Per-region "vs last week" is computed in the frontend
-  (`changePct` in `frontend/src/lib/load/format.ts`, the LOAD_MODEL 6.7 rule) from a second
-  `GET /load/weekly`. Proposed follow-up: `RegionSummary.change_vs_previous_week_pct` computed by
-  the engine from the previous week's regions the service already loads, documented in
-  LOAD_MODEL 6.9, then drop `usePreviousWeek` for deltas. Not blocking; recorded as a decision
-  for the next engine bump.
-- Phase 2 descriptors: a previous week that was logged but carries 0 AU (sessions without an RPE)
-  gives `change_vs_previous_week_pct = null` (no baseline) but enters the 4-week average as a 0
-  term (docs/LOAD_MODEL.md 6.7). Should 0-load weeks be excluded from the 4-week baseline too, so
-  that RPE-less logging never reads as a load drop? (Engine change + doc + version bump if yes.)
-- Auth provider: in-house (Phase 1 default) vs. a hosted provider (Clerk, Auth0, Supabase) later?
-- Which academy / college program will be the first validation cohort?
+- Pending human reviews only (everything else was decided on 2026-10-11 by delegation): the
+  sport-scientist review of the Phase 4 values and KB, and counsel review of minors/consent and
+  provider data terms (pre-launch checklist).
+- Superseded questions from earlier phases are answered in "Decisions" (2026-10-11).
 
 ## Pre-launch checklist (does not block development)
 - [ ] Schedule `make scrub-parse-runs` daily (30-day parse-run retention; the repo ships the job,
