@@ -22,6 +22,7 @@ any invalid reference, duplicate id or alias collision.
 | `regions` | `region_id: {load_type: weight}`; weights in [0, 1] express *relative* demand, not force |
 | `mapping_confidence` | `low` / `moderate` / `high` — feeds the confidence of every estimate |
 | `evidence` | list of `{type: expert_estimate|literature|measurement, note, citation?}` |
+| `dominant_side_share` | optional, in [0.5, 1.0]: share of the entry's shoulder/elbow/forearm_wrist exposure attributed to the dominant side (0.5 = symmetric, 1.0 = dominant side only). Only allowed when `regions` contains at least one of `shoulder`, `elbow`, `forearm_wrist` (the loader rejects it otherwise). Omit (null) for bilateral or unknown actions. Coarse steps of 0.05; expert estimate pending sport-scientist review. Consumed by the engine's side split (`docs/LOAD_MODEL.md` section 8). |
 
 ## Rules
 1. Never fabricate citations. Without a specific, verified source use `type: expert_estimate`.

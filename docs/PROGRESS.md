@@ -288,6 +288,12 @@ The orchestrator updates this file at the end of every task and phase.
   baselines exist.
 
 ## Open questions for the product owner
+- Phase 4, for the sport-scientist review (expert estimates until then): surface multiplier
+  directions and sizes (clay/grass deceleration 1.1, impact 0.9; carpet; indoor_hard = hard);
+  whether clay should raise rotational/repetition; lower-limb-only tendon effects; share values
+  for serve, groundstroke, volley, return (two-handed backhands); whether point-play serves count
+  in serve totals; whether `ParsedActivity.side` should override the share; match surface vs
+  session surface on mixed days; an extra confidence penalty for the share's uncertainty.
 - Phase 3 (T5b): with a load-type filter on Body, region rows show no "vs last week" delta (the
   engine returns deltas for region totals only). Add per-load-type deltas to the engine?
 - Phase 3 (T5b): a region loaded last week but not this week is absent from `regions[]`, so its

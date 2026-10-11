@@ -7,6 +7,7 @@ from typing import Any
 import yaml
 
 from app.knowledge.models import (
+    UPPER_LIMB_REGIONS,
     ActivityDefinition,
     ActivityFile,
     KnowledgeBase,
@@ -66,6 +67,11 @@ def load_knowledge_base(kb_dir: Path = DEFAULT_KB_DIR) -> KnowledgeBase:
                 for load_type in weights:
                     if load_type not in load_types:
                         errors.append(f"{where}: unknown load type '{load_type}'")
+            if act.dominant_side_share is not None and not UPPER_LIMB_REGIONS & act.regions.keys():
+                errors.append(
+                    f"{where}: dominant_side_share is set but the entry loads none of "
+                    f"{', '.join(sorted(UPPER_LIMB_REGIONS))}"
+                )
             for alias in [act.id.replace("_", " "), act.name, *act.aliases]:
                 key = normalize_alias(alias)
                 if not key:
