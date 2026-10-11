@@ -1,0 +1,871 @@
+"""Wearable imports and reconciliation (Phase 6 AC6.1, AC6.2; docs/API.md "Imports",
+"Reconciliation"; docs/LOAD_MODEL.md section 11.1).
+
+Imports store workouts and daily recovery values only; **an imported workout never counts toward
+load on its own** (the weekly aggregation reads logged sessions only). A workout reaches the load
+model only when its owner confirms it:
+
+- link with `use_wearable_duration=true`: the session's duration becomes the workout's
+  (`end - start`, the engine's `linked_duration_choice`), its source becomes `wearable`, one
+  session-level correction is recorded and the load is recomputed through the normal session
+  pipeline (`sessions.on_session_changed`). Linking without it changes nothing on the session.
+- add as a session: a new session from the engine's `wearable_session_inputs` (duration from the
+  device, the athlete's RPE), one knowledge-base activity, recomputed the same way.
+
+Links are one-to-one: a workout links to one session, a session to one workout (unique
+`linked_session_id` / `created_session_id`, plus a check against the other column). Re-imports
+are idempotent: an existing (`source_app`, `source_key`) or recovery (metric, date,
+`source_app`) is never changed. Every query is filtered by the athlete; another athlete's
+workout or session is a 404. Upload files are deleted right after parsing. Log lines carry ids
+and counts only.
+"""
+
+import datetime as dt
+import logging
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+from starlette.requests import Request
+
+from app.api import errors
+from app.core.config import Settings
+from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.uploads import new_temp_path, receive_file, remove_quietly
+from app.db.models import (
+    Activity,
+    Athlete,
+    Correction,
+    ImportBatch,
+    RecoveryMetricRow,
+    TrainingSession,
+    WearableWorkout,
+)
+from app.knowledge.models import ActivityDefinition, KnowledgeBase
+from app.load_engine import ENGINE_VERSION
+from app.load_engine.reconcile import (
+    FAMILY_COMPATIBILITY,
+    WEARABLE_SESSION_CONFIDENCE,
+    WORKOUT_TYPE_FAMILY,
+    ImportedWorkout,
+    LoggedSessionRef,
+    WorkoutFamily,
+    activity_family,
+    linked_duration_choice,
+    local_date_of,
+    normalize_workout_type,
+    session_families,
+    suggest_links,
+    wearable_session_inputs,
+)
+from app.schemas.common import ActivityKind, Source, Sport
+from app.schemas.imports import (
+    AddAsSessionRequest,
+    ImportBatchIn,
+    ImportCounts,
+    ImportResult,
+    LinkRequest,
+    LinkSuggestionOut,
+    SourceApp,
+    SuggestedSession,
+    WorkoutListResponse,
+    WorkoutOut,
+    WorkoutReviewItem,
+    WorkoutStatus,
+    WorkoutStatusFilter,
+)
+from app.services import apple_health
+from app.services import sessions as sessions_service
+from app.services.shared_reads import shared_activity_name
+
+logger = logging.getLogger(__name__)
+
+WEARABLE = Source.WEARABLE.value
+FUTURE_TOLERANCE = dt.timedelta(days=1)
+"""Items dated more than a day after "now" are skipped (clock skew allowance)."""
+MAX_SESSION_DURATION_MIN = 600.0
+"""The longest session duration the session contract accepts (`DurationMin`)."""
+KEY_CHUNK = 500
+
+RECOVERY_CONFIDENCE: dict[str, float] = {"resting_hr": 0.9, "hrv_sdnn": 0.8, "sleep_min": 0.8}
+"""Confidence of an imported daily value (expert default, docs/DATA_MODEL.md "Phase 6"): resting
+heart rate is a device-computed daily value; HRV (SDNN) is a short, posture-sensitive spot
+reading; wrist-based sleep staging has its own uncertainty."""
+SLEEP_IN_BED_CONFIDENCE = 0.6
+"""Sleep from `InBed` intervals only (no asleep stage that night): time in bed, not asleep."""
+
+GENERIC_ACTIVITY: dict[str, str | None] = {
+    "tennis": "tennis_point_play",
+    "running": "easy_run",
+    "cycling": "easy_bike",
+    "mobility": "general_mobility",
+    "racket_other": None,
+    "strength": None,
+    "walking": None,
+    "hiit": None,
+    "swimming": None,
+    "other": None,
+}
+"""The knowledge-base activity an added workout gets when the athlete picks none. Only
+minutes-based entries apply; families without one get an unmapped activity (fixed label)."""
+GENERIC_BY_TYPE: dict[str, str] = {"jump_rope": "jump_rope"}
+FAMILY_SPORT: dict[str, Sport] = {
+    "tennis": Sport.TENNIS,
+    "running": Sport.RUNNING,
+    "strength": Sport.STRENGTH,
+    "swimming": Sport.SWIMMING,
+}
+FAMILY_KIND: dict[str, ActivityKind] = {
+    "tennis": ActivityKind.SPORT_DRILL,
+    "racket_other": ActivityKind.SPORT_DRILL,
+    "strength": ActivityKind.STRENGTH,
+    "mobility": ActivityKind.MOBILITY,
+    "other": ActivityKind.OTHER,
+}
+FAMILY_LABEL: dict[str, str] = {
+    "tennis": "Imported tennis workout",
+    "racket_other": "Imported racket sport workout",
+    "strength": "Imported strength workout",
+    "running": "Imported running workout",
+    "cycling": "Imported cycling workout",
+    "walking": "Imported walking workout",
+    "hiit": "Imported interval workout",
+    "mobility": "Imported mobility workout",
+    "swimming": "Imported swimming workout",
+    "other": "Imported workout",
+}
+ADDED_ASSUMPTION = "Duration from an imported workout"
+
+
+# --- normalized items -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class NormalizedWorkout:
+    source_key: str
+    workout_type: str
+    start: dt.datetime
+    end: dt.datetime
+    avg_hr: float | None
+    max_hr: float | None
+    distance_m: float | None
+
+
+@dataclass(frozen=True)
+class NormalizedRecovery:
+    metric: str
+    date: dt.date
+    value: float
+    confidence: float
+
+
+def known_workout_type(raw: str) -> str:
+    """The engine-normalized type when the engine knows it, else `other` (never free text)."""
+    normalized = normalize_workout_type(raw)
+    return normalized if normalized in WORKOUT_TYPE_FAMILY else "other"
+
+
+def family_of(workout_type: str) -> WorkoutFamily:
+    return WORKOUT_TYPE_FAMILY.get(workout_type, "other")
+
+
+def import_window(now: dt.datetime, settings: Settings) -> tuple[dt.datetime, dt.datetime]:
+    return now - dt.timedelta(days=settings.import_max_age_days), now + FUTURE_TOLERANCE
+
+
+# --- storage ----------------------------------------------------------------------------------
+
+
+def _existing_keys(db: Session, athlete: Athlete, source_app: str, keys: Sequence[str]) -> set[str]:
+    found: set[str] = set()
+    for offset in range(0, len(keys), KEY_CHUNK):
+        chunk = keys[offset : offset + KEY_CHUNK]
+        found.update(
+            db.scalars(
+                select(WearableWorkout.source_key).where(
+                    WearableWorkout.athlete_id == athlete.id,
+                    WearableWorkout.source_app == source_app,
+                    WearableWorkout.source_key.in_(chunk),
+                )
+            )
+        )
+    return found
+
+
+def _existing_days(db: Session, athlete: Athlete, source_app: str) -> set[tuple[str, dt.date]]:
+    rows = db.execute(
+        select(RecoveryMetricRow.metric, RecoveryMetricRow.date).where(
+            RecoveryMetricRow.athlete_id == athlete.id,
+            RecoveryMetricRow.source_app == source_app,
+        )
+    )
+    return {(metric, day) for metric, day in rows}
+
+
+def _store_once(
+    db: Session,
+    athlete: Athlete,
+    source_app: SourceApp,
+    kind: str,
+    workouts: Sequence[NormalizedWorkout],
+    recovery: Sequence[NormalizedRecovery],
+    skipped: int,
+) -> ImportResult:
+    tz = ZoneInfo(athlete.timezone)
+    batch = ImportBatch(athlete_id=athlete.id, source_app=source_app.value, kind=kind, counts={})
+    db.add(batch)
+    db.flush()
+
+    existing = _existing_keys(db, athlete, source_app.value, [w.source_key for w in workouts])
+    workouts_new = workouts_existing = 0
+    seen: set[str] = set()
+    for item in workouts:
+        if item.source_key in seen:
+            skipped += 1  # a duplicate inside this import: the first one wins
+            continue
+        seen.add(item.source_key)
+        if item.source_key in existing:
+            workouts_existing += 1
+            continue
+        db.add(
+            WearableWorkout(
+                athlete_id=athlete.id,
+                source_app=source_app.value,
+                source_key=item.source_key,
+                workout_type=item.workout_type,
+                family=family_of(item.workout_type),
+                start_at=item.start,
+                end_at=item.end,
+                local_date=local_date_of(item.start, tz),
+                duration_min=(item.end - item.start).total_seconds() / 60.0,
+                avg_hr=item.avg_hr,
+                max_hr=item.max_hr,
+                distance_m=item.distance_m,
+                source=WEARABLE,
+                confidence=WEARABLE_SESSION_CONFIDENCE,
+                status=WorkoutStatus.UNREVIEWED.value,
+                import_batch_id=batch.id,
+            )
+        )
+        workouts_new += 1
+
+    days = _existing_days(db, athlete, source_app.value)
+    recovery_new = recovery_existing = 0
+    for value in recovery:
+        key = (value.metric, value.date)
+        if key in days:
+            recovery_existing += 1
+            continue
+        days.add(key)
+        db.add(
+            RecoveryMetricRow(
+                athlete_id=athlete.id,
+                metric=value.metric,
+                date=value.date,
+                value=value.value,
+                source_app=source_app.value,
+                source=WEARABLE,
+                confidence=value.confidence,
+                import_batch_id=batch.id,
+            )
+        )
+        recovery_new += 1
+
+    counts = ImportCounts(
+        workouts_new=workouts_new,
+        workouts_existing=workouts_existing,
+        recovery_days=recovery_new,
+        recovery_existing=recovery_existing,
+        skipped=skipped,
+    )
+    batch.counts = counts.model_dump()
+    db.commit()
+    logger.info(
+        "import stored athlete_id=%s batch_id=%s source_app=%s kind=%s workouts_new=%d "
+        "workouts_existing=%d recovery_new=%d recovery_existing=%d skipped=%d",
+        athlete.id,
+        batch.id,
+        source_app.value,
+        kind,
+        workouts_new,
+        workouts_existing,
+        recovery_new,
+        recovery_existing,
+        skipped,
+    )
+    return ImportResult(batch_id=batch.id, source_app=source_app, counts=counts)
+
+
+def store_import(
+    db: Session,
+    athlete: Athlete,
+    source_app: SourceApp,
+    kind: str,
+    workouts: Sequence[NormalizedWorkout],
+    recovery: Sequence[NormalizedRecovery],
+    skipped: int,
+) -> ImportResult:
+    """Store one import in a single transaction (all or nothing). A concurrent import of the
+    same items loses the unique-constraint race; it is retried once and then sees them as
+    existing."""
+    try:
+        return _store_once(db, athlete, source_app, kind, workouts, recovery, skipped)
+    except IntegrityError:
+        db.rollback()
+        return _store_once(db, athlete, source_app, kind, workouts, recovery, skipped)
+
+
+# --- Apple Health file ------------------------------------------------------------------------
+
+
+def check_import_rate(limiter: SlidingWindowRateLimiter, user_id: uuid.UUID) -> None:
+    """Count one import for `user_id` (any outcome), or raise `429 rate_limited`."""
+    key = f"user:{user_id}"
+    retry_after = limiter.check(key)
+    if retry_after is not None:
+        logger.info("import rate limited user_id=%s", user_id)
+        raise errors.import_rate_limited(retry_after)
+    limiter.record_attempt(key)
+
+
+def import_apple_health_file(
+    db: Session,
+    athlete: Athlete,
+    path: Path,
+    extension: str | None,
+    settings: Settings,
+    now: dt.datetime,
+) -> ImportResult:
+    """Parse the uploaded file at `path` (already on disk) and store what it keeps."""
+    kind = apple_health.sniff_kind(path)
+    if kind is None or extension not in (".zip", ".xml") or extension != f".{kind}":
+        raise errors.unsupported_import_file()
+    not_before, not_after = import_window(now, settings)
+    try:
+        with apple_health.open_export(
+            path,
+            kind,
+            max_uncompressed=settings.import_max_uncompressed_bytes,
+            max_members=settings.import_max_zip_members,
+        ) as stream:
+            parsed = apple_health.parse_export(
+                stream,
+                tz=ZoneInfo(athlete.timezone),
+                not_before=not_before,
+                not_after=not_after,
+            )
+    except apple_health.InvalidExportError:
+        logger.info("apple health import rejected athlete_id=%s reason=invalid", athlete.id)
+        raise errors.invalid_import() from None
+    except apple_health.ExportTooLargeError:
+        logger.info("apple health import rejected athlete_id=%s reason=too_large", athlete.id)
+        raise errors.import_too_large(settings.import_max_uncompressed_bytes) from None
+    workouts = [
+        NormalizedWorkout(
+            source_key=w.source_key,
+            workout_type=w.workout_type,
+            start=w.start,
+            end=w.end,
+            avg_hr=w.avg_hr,
+            max_hr=w.max_hr,
+            distance_m=w.distance_m,
+        )
+        for w in parsed.workouts
+    ]
+    recovery = [
+        NormalizedRecovery(
+            metric=v.metric,
+            date=v.date,
+            value=v.value,
+            confidence=SLEEP_IN_BED_CONFIDENCE if v.in_bed_only else RECOVERY_CONFIDENCE[v.metric],
+        )
+        for v in parsed.recovery
+    ]
+    return store_import(
+        db, athlete, SourceApp.APPLE_HEALTH, "file", workouts, recovery, parsed.skipped
+    )
+
+
+async def import_apple_health_upload(
+    request: Request,
+    db: Session,
+    athlete: Athlete,
+    settings: Settings,
+    limiter: SlidingWindowRateLimiter,
+    now: dt.datetime,
+) -> ImportResult:
+    """`POST /imports/apple-health`: rate limit, stream the upload to a temporary file under
+    the size cap, parse and store it, and delete the file whatever happens."""
+    check_import_rate(limiter, athlete.user_id)
+    # Release the pooled connection before the (possibly long) upload: the auth dependency's
+    # reads opened a transaction, and holding it while a slow client streams hundreds of MB
+    # would pin a connection per upload. The session reconnects for the store step.
+    db.commit()
+    path = new_temp_path(settings.import_tmp_dir)
+    try:
+        extension = await receive_file(request, path, settings.import_max_upload_bytes)
+        return await run_in_threadpool(
+            import_apple_health_file, db, athlete, path, extension, settings, now
+        )
+    finally:
+        remove_quietly(path)
+
+
+# --- batch ------------------------------------------------------------------------------------
+
+
+def import_batch(
+    db: Session,
+    athlete: Athlete,
+    payload: ImportBatchIn,
+    limiter: SlidingWindowRateLimiter,
+    settings: Settings,
+    now: dt.datetime,
+) -> ImportResult:
+    """`POST /imports/batch`: the companion-app contract, stored exactly like a file import."""
+    check_import_rate(limiter, athlete.user_id)
+    not_before, not_after = import_window(now, settings)
+    tz = ZoneInfo(athlete.timezone)
+    first_day, last_day = not_before.astimezone(tz).date(), not_after.astimezone(tz).date()
+    skipped = 0
+    workouts: list[NormalizedWorkout] = []
+    for item in payload.workouts:
+        if not not_before <= item.start_at <= not_after:
+            skipped += 1
+            continue
+        source_key = item.source_key
+        if payload.source_app is SourceApp.APPLE_HEALTH:
+            source_key = apple_health.canonical_uuid_key(source_key)
+        workouts.append(
+            NormalizedWorkout(
+                source_key=source_key,
+                workout_type=known_workout_type(item.workout_type),
+                start=item.start_at,
+                end=item.end_at,
+                avg_hr=item.avg_hr,
+                max_hr=item.max_hr,
+                distance_m=item.distance_m,
+            )
+        )
+    recovery: list[NormalizedRecovery] = []
+    seen: set[tuple[str, dt.date]] = set()
+    for value in payload.recovery:
+        key = (value.metric, value.date)
+        if key in seen or not first_day <= value.date <= last_day:
+            skipped += 1
+            continue
+        seen.add(key)
+        recovery.append(
+            NormalizedRecovery(
+                metric=value.metric,
+                date=value.date,
+                value=value.value,
+                confidence=RECOVERY_CONFIDENCE[value.metric],
+            )
+        )
+    return store_import(db, athlete, payload.source_app, "batch", workouts, recovery, skipped)
+
+
+# --- reconciliation ---------------------------------------------------------------------------
+
+
+def _owned_workout(
+    db: Session, athlete: Athlete, workout_id: uuid.UUID, *, lock: bool = False
+) -> WearableWorkout:
+    """The athlete's workout or 404. `lock=True` takes the row `FOR UPDATE` and refreshes it, so
+    a mutating action re-checks the status under the lock: two concurrent requests on one
+    workout (a double tap, two tabs) serialise and the second sees the first's result (409)."""
+    query = select(WearableWorkout).where(
+        WearableWorkout.id == workout_id, WearableWorkout.athlete_id == athlete.id
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    workout = db.scalar(query)
+    if workout is None:
+        raise errors.not_found()
+    return workout
+
+
+def _imported(workout: WearableWorkout) -> ImportedWorkout:
+    return ImportedWorkout(
+        workout_id=workout.id,
+        start=workout.start_at,
+        end=workout.end_at,
+        local_date=workout.local_date,
+        family=family_of(workout.workout_type),
+        already_linked=workout.status != WorkoutStatus.UNREVIEWED.value,
+    )
+
+
+def _taken_session_ids(db: Session, athlete: Athlete) -> set[uuid.UUID]:
+    rows = db.execute(
+        select(WearableWorkout.linked_session_id, WearableWorkout.created_session_id).where(
+            WearableWorkout.athlete_id == athlete.id,
+            or_(
+                WearableWorkout.linked_session_id.is_not(None),
+                WearableWorkout.created_session_id.is_not(None),
+            ),
+        )
+    )
+    return {sid for pair in rows for sid in pair if sid is not None}
+
+
+def _session_minutes(session: TrainingSession) -> float | None:
+    minutes = sessions_service.logged_minutes(session)
+    return minutes if minutes > 0 else None
+
+
+def _session_ref(
+    session: TrainingSession, kb: KnowledgeBase, taken: set[uuid.UUID]
+) -> LoggedSessionRef:
+    return LoggedSessionRef(
+        session_id=session.id,
+        local_date=session.session_date,
+        start=None,  # sessions have no start time yet
+        duration_min=_session_minutes(session),
+        families=session_families(
+            Sport(session.sport), [a.canonical_id for a in session.activities], kb
+        ),
+        already_linked=session.id in taken,
+    )
+
+
+def _suggested_session(session: TrainingSession, kb: KnowledgeBase) -> SuggestedSession:
+    activities = sorted(session.activities, key=lambda activity: activity.position)
+    return SuggestedSession(
+        id=session.id,
+        session_date=session.session_date,
+        sport=Sport(session.sport),
+        activity_names=[shared_activity_name(a.canonical_id, kb) for a in activities],
+        duration_min=session.duration_min,
+    )
+
+
+def suggestions(
+    db: Session, athlete: Athlete, kb: KnowledgeBase
+) -> dict[uuid.UUID, LinkSuggestionOut]:
+    """The engine's suggestion for every unreviewed workout (deterministic, one-to-one)."""
+    open_workouts = list(
+        db.scalars(
+            select(WearableWorkout).where(
+                WearableWorkout.athlete_id == athlete.id,
+                WearableWorkout.status == WorkoutStatus.UNREVIEWED.value,
+            )
+        )
+    )
+    if not open_workouts:
+        return {}
+    dates = {w.local_date for w in open_workouts}
+    sessions = list(
+        db.scalars(
+            select(TrainingSession)
+            .where(
+                TrainingSession.athlete_id == athlete.id,
+                TrainingSession.session_date.in_(dates),
+            )
+            .options(selectinload(TrainingSession.activities))
+        )
+    )
+    taken = _taken_session_ids(db, athlete)
+    by_id = {s.id: s for s in sessions}
+    matches = suggest_links(
+        [_imported(w) for w in open_workouts], [_session_ref(s, kb, taken) for s in sessions]
+    )
+    out: dict[uuid.UUID, LinkSuggestionOut] = {}
+    for match in matches:
+        if match.suggestion is None:
+            continue
+        out[match.workout_id] = LinkSuggestionOut(
+            session=_suggested_session(by_id[match.suggestion.session_id], kb),
+            score=match.suggestion.score,
+            reasons=list(match.suggestion.reasons),
+            start_gap_min=match.suggestion.start_gap_min,
+        )
+    return out
+
+
+def list_workouts(
+    db: Session,
+    athlete: Athlete,
+    status: WorkoutStatusFilter,
+    limit: int,
+    offset: int,
+    kb: KnowledgeBase,
+) -> WorkoutListResponse:
+    base = select(WearableWorkout).where(WearableWorkout.athlete_id == athlete.id)
+    if status != "all":
+        base = base.where(WearableWorkout.status == status)
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    rows = list(
+        db.scalars(
+            base.order_by(WearableWorkout.start_at.desc(), WearableWorkout.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+    suggested = (
+        suggestions(db, athlete, kb)
+        if any(row.status == WorkoutStatus.UNREVIEWED.value for row in rows)
+        else {}
+    )
+    return WorkoutListResponse(
+        items=[
+            WorkoutReviewItem(
+                workout=WorkoutOut.model_validate(row), suggestion=suggested.get(row.id)
+            )
+            for row in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+        engine_version=ENGINE_VERSION,
+    )
+
+
+def _require_unreviewed(workout: WearableWorkout) -> None:
+    if workout.status != WorkoutStatus.UNREVIEWED.value:
+        raise errors.invalid_workout_state()
+
+
+def _check_duration(workout: WearableWorkout) -> None:
+    if not 0 < workout.duration_min <= MAX_SESSION_DURATION_MIN:
+        raise errors.invalid_workout(
+            "This workout is longer than a session can be (10 hours), so its duration can't be "
+            "used for a session."
+        )
+
+
+def _session_correction(
+    athlete: Athlete, session: TrainingSession, before: float | None, after: float | None
+) -> Correction:
+    return Correction(
+        athlete_id=athlete.id,
+        session_id=session.id,
+        activity_id=None,
+        field="duration_min",
+        before=before,
+        after=after,
+    )
+
+
+def _recompute(db: Session, athlete: Athlete, session_id: uuid.UUID) -> None:
+    session = sessions_service.get_session(db, athlete, session_id)
+    sessions_service.on_session_changed(db, session)
+
+
+def link(
+    db: Session,
+    athlete: Athlete,
+    workout_id: uuid.UUID,
+    payload: LinkRequest,
+    now: dt.datetime,
+) -> WorkoutOut:
+    workout = _owned_workout(db, athlete, workout_id)
+    session = sessions_service.get_session(db, athlete, payload.session_id)
+    _require_unreviewed(workout)
+    if session.id in _taken_session_ids(db, athlete):
+        raise errors.session_already_linked()
+    if payload.use_wearable_duration:
+        _check_duration(workout)
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
+    _require_unreviewed(workout)
+    replaced = False
+    if payload.use_wearable_duration:
+        choice = linked_duration_choice(
+            session.duration_min,
+            session.session_rpe,
+            _imported(workout),
+            use_wearable_duration=True,
+        )
+        workout.previous_duration_min = session.duration_min
+        workout.previous_session_source = session.source
+        workout.duration_replaced = True
+        db.add(_session_correction(athlete, session, session.duration_min, choice.duration_min))
+        session.duration_min = choice.duration_min
+        session.source = WEARABLE
+        session.updated_at = now
+        replaced = True
+    workout.status = WorkoutStatus.LINKED.value
+    workout.linked_session_id = session.id
+    workout.updated_at = now
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise errors.session_already_linked() from None
+    logger.info(
+        "workout linked athlete_id=%s workout_id=%s session_id=%s wearable_duration=%s",
+        athlete.id,
+        workout.id,
+        session.id,
+        replaced,
+    )
+    if replaced:
+        _recompute(db, athlete, session.id)
+    return WorkoutOut.model_validate(_owned_workout(db, athlete, workout_id))
+
+
+def unlink(db: Session, athlete: Athlete, workout_id: uuid.UUID, now: dt.datetime) -> WorkoutOut:
+    """Undo a link. A replaced duration is restored (with its previous source) only when the
+    session still has the workout's duration; a duration the athlete edited since is kept."""
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
+    if workout.status != WorkoutStatus.LINKED.value:
+        raise errors.invalid_workout_state()
+    restored_session: uuid.UUID | None = None
+    if workout.duration_replaced and workout.linked_session_id is not None:
+        session = sessions_service.get_session(db, athlete, workout.linked_session_id)
+        if session.duration_min == workout.duration_min:
+            db.add(
+                _session_correction(
+                    athlete, session, session.duration_min, workout.previous_duration_min
+                )
+            )
+            session.duration_min = workout.previous_duration_min
+            session.source = workout.previous_session_source or Source.REPORTED.value
+            session.updated_at = now
+            restored_session = session.id
+    workout.status = WorkoutStatus.UNREVIEWED.value
+    workout.linked_session_id = None
+    workout.duration_replaced = False
+    workout.previous_duration_min = None
+    workout.previous_session_source = None
+    workout.updated_at = now
+    db.commit()
+    logger.info(
+        "workout unlinked athlete_id=%s workout_id=%s duration_restored=%s",
+        athlete.id,
+        workout.id,
+        restored_session is not None,
+    )
+    if restored_session is not None:
+        _recompute(db, athlete, restored_session)
+    return WorkoutOut.model_validate(_owned_workout(db, athlete, workout_id))
+
+
+def _activity_for(
+    workout: WearableWorkout, canonical_id: str | None, kb: KnowledgeBase
+) -> ActivityDefinition | None:
+    family = family_of(workout.workout_type)
+    if canonical_id is None:
+        generic = GENERIC_BY_TYPE.get(workout.workout_type, GENERIC_ACTIVITY.get(family))
+        return kb.activities.get(generic) if generic is not None else None
+    entry = kb.activities.get(canonical_id)
+    if (
+        entry is None
+        or entry.base_unit != "minutes"
+        or activity_family(entry) not in FAMILY_COMPATIBILITY[family]
+    ):
+        raise errors.invalid_activity(
+            "Pick a time-based activity that matches this kind of workout."
+        )
+    return entry
+
+
+def add_as_session(
+    db: Session,
+    athlete: Athlete,
+    workout_id: uuid.UUID,
+    payload: AddAsSessionRequest,
+    kb: KnowledgeBase,
+    now: dt.datetime,
+) -> WorkoutOut:
+    """Create a session from the workout: duration from the device (`wearable`), the
+    athlete's session RPE (`reported`), load from the engine's `wearable_session_inputs`."""
+    workout = _owned_workout(db, athlete, workout_id)
+    _require_unreviewed(workout)
+    _check_duration(workout)
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
+    _require_unreviewed(workout)
+    entry = _activity_for(workout, payload.canonical_id, kb)
+    family = family_of(workout.workout_type)
+    inputs = wearable_session_inputs(_imported(workout), payload.session_rpe)
+    sport = (
+        entry.sport
+        if entry is not None and entry.sport is not Sport.OTHER
+        else FAMILY_SPORT.get(family, Sport.OTHER)
+    )
+    kind = entry.kind if entry is not None else FAMILY_KIND.get(family, ActivityKind.CONDITIONING)
+    session = TrainingSession(
+        athlete_id=athlete.id,
+        session_date=inputs.session_date,
+        sport=sport.value,
+        duration_min=inputs.duration_min,
+        session_rpe=inputs.session_rpe,
+        original_text="",
+        overall_confidence=inputs.confidence,
+        source=inputs.source.value,
+    )
+    session.activities.append(
+        Activity(
+            position=0,
+            name_raw=entry.name if entry is not None else FAMILY_LABEL[family],
+            canonical_id=entry.id if entry is not None else None,
+            kind=kind.value,
+            duration_min=inputs.duration_min,
+            confidence=inputs.confidence,
+            source=WEARABLE,
+            assumptions=[ADDED_ASSUMPTION],
+        )
+    )
+    db.add(session)
+    db.flush()
+    workout.status = WorkoutStatus.ADDED.value
+    workout.created_session_id = session.id
+    workout.updated_at = now
+    db.commit()
+    logger.info(
+        "workout added as session athlete_id=%s workout_id=%s session_id=%s",
+        athlete.id,
+        workout.id,
+        session.id,
+    )
+    _recompute(db, athlete, session.id)
+    return WorkoutOut.model_validate(_owned_workout(db, athlete, workout_id))
+
+
+def ignore(db: Session, athlete: Athlete, workout_id: uuid.UUID, now: dt.datetime) -> WorkoutOut:
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
+    _require_unreviewed(workout)
+    workout.status = WorkoutStatus.IGNORED.value
+    workout.updated_at = now
+    db.commit()
+    return WorkoutOut.model_validate(workout)
+
+
+def _orphaned(workout: WearableWorkout) -> bool:
+    """Linked or added, but the session it pointed at has been deleted (SET NULL)."""
+    return (workout.status == WorkoutStatus.LINKED.value and workout.linked_session_id is None) or (
+        workout.status == WorkoutStatus.ADDED.value and workout.created_session_id is None
+    )
+
+
+def restore(db: Session, athlete: Athlete, workout_id: uuid.UUID, now: dt.datetime) -> WorkoutOut:
+    """Back to `unreviewed` from `ignored`, or from a link / add whose session was deleted."""
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
+    if workout.status != WorkoutStatus.IGNORED.value and not _orphaned(workout):
+        raise errors.invalid_workout_state()
+    workout.status = WorkoutStatus.UNREVIEWED.value
+    workout.duration_replaced = False
+    workout.previous_duration_min = None
+    workout.previous_session_source = None
+    workout.updated_at = now
+    db.commit()
+    return WorkoutOut.model_validate(workout)
+
+
+def delete_workout(db: Session, athlete: Athlete, workout_id: uuid.UUID) -> None:
+    """Delete an imported workout that is not linked to (or added as) an existing session."""
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
+    if workout.status in (WorkoutStatus.LINKED.value, WorkoutStatus.ADDED.value) and not (
+        _orphaned(workout)
+    ):
+        raise errors.invalid_workout_state()
+    db.delete(workout)
+    db.commit()
+    logger.info("workout deleted athlete_id=%s workout_id=%s", athlete.id, workout_id)

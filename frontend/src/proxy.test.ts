@@ -28,6 +28,12 @@ describe("proxy", () => {
     expect(isProtectedPath("/coach/digest")).toBe(true);
     expect(isProtectedPath("/plansx")).toBe(false);
     expect(isProtectedPath("/coachx")).toBe(false);
+    // Phase 6: recovery, patterns and Ask Zamor are the owner's own screens.
+    expect(isProtectedPath("/recovery")).toBe(true);
+    expect(isProtectedPath("/insights")).toBe(true);
+    expect(isProtectedPath("/ask")).toBe(true);
+    expect(isProtectedPath("/you/connections/workouts")).toBe(true);
+    expect(isProtectedPath("/asking")).toBe(false);
     expect(isProtectedPath("/tournaments/7a1b2c3d-0000-4000-8000-00000000a001")).toBe(true);
     expect(isProtectedPath("/youx")).toBe(false);
     expect(isProtectedPath("/bodyx")).toBe(false);

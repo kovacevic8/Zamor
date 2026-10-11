@@ -29,8 +29,11 @@ from sqlalchemy import (
     Uuid,
     case,
     event,
+    false,
+    update,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, ORMExecuteState, mapped_column, relationship
+from sqlalchemy.orm import Session as OrmSession
 
 from app.db.base import Base, TimestampMixin, UTCDateTime, UUIDPrimaryKeyMixin, json_type
 from app.schemas.parsed_session import ParsedActivity
@@ -111,6 +114,14 @@ class Athlete(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     handedness: Mapped[str | None] = mapped_column(String(16), nullable=True)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False)
     units: Mapped[str] = mapped_column(String(16), nullable=False)
+    ai_coach_opt_in: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    """Phase 6: Ask Zamor is off until the athlete turns it on (`PUT /coach-qa/opt-in`); the
+    opt-in discloses that structured summaries are sent to the model provider."""
+    ai_coach_opt_in_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    """When Ask Zamor was last turned on; null while it has never been on (kept when turned off,
+    cleared only with the account)."""
 
     user: Mapped[User] = relationship(back_populates="athlete")
 
@@ -309,8 +320,9 @@ class WaitlistSignup(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """One early-access request from the public landing page (docs/DATA_MODEL.md "Pre-launch:
     waitlist"). An email and a 13-or-older self-declaration, nothing else: no foreign keys, never
     joined to athlete data, excluded from any athlete export, held only until the beta invites
-    go out or deletion is requested. `email` is stored trimmed and lowercased; the unique index
-    is what makes a repeated signup a no-op (`app.services.waitlist`)."""
+    go out or deletion is requested (Phase 6: deleting an account also deletes a row with the
+    same email, `app.services.account_deletion`). `email` is stored trimmed and lowercased;
+    the unique index is what makes a repeated signup a no-op (`app.services.waitlist`)."""
 
     __tablename__ = "waitlist_signups"
 
@@ -710,9 +722,179 @@ class PlannedSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
+# --- Phase 6: wearable imports, recovery metrics, Ask Zamor audit (docs/DATA_MODEL.md "Phase 6")
+
+
+class ImportBatch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One import run (an Apple Health file or a companion-app batch) of one athlete
+    (docs/DATA_MODEL.md "Phase 6"). Holds counts only: never a file name, never file content.
+    `kind` is `file` or `batch`; `counts` is the JSON of `ImportCounts`. Owner-only
+    (`app.core.sharing.OWNER_ONLY_TABLES`)."""
+
+    __tablename__ = "import_batches"
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_app: Mapped[str] = mapped_column(String(16), nullable=False)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    counts: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+
+
+class WearableWorkout(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One imported workout (docs/DATA_MODEL.md "Phase 6", docs/LOAD_MODEL.md section 11.1).
+
+    Never counts toward load on its own: only a confirmed link with the wearable duration or an
+    "add as session" reaches the load model, through the normal session pipeline.
+    `workout_type` is the engine-normalized type (`normalize_workout_type`) when it is a known
+    type, else `other`: never free text. `source_key` is the source's UUID, else a SHA-256 of
+    the workout's content; unique per athlete and `source_app`, so a re-import adds nothing.
+    `status`: `unreviewed`, `linked` (`linked_session_id`), `added` (`created_session_id`) or
+    `ignored`. Each session is linked to at most one workout (unique `linked_session_id` and
+    `created_session_id`). When a link replaced the session's duration, `previous_duration_min`
+    and `previous_session_source` keep what to restore on unlink. Owner-only."""
+
+    __tablename__ = "wearable_workouts"
+    __table_args__ = (
+        UniqueConstraint(
+            "athlete_id",
+            "source_app",
+            "source_key",
+            name="uq_wearable_workouts_athlete_id_source_app_source_key",
+        ),
+        Index("ix_wearable_workouts_athlete_id_local_date", "athlete_id", "local_date"),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
+    )
+    source_app: Mapped[str] = mapped_column(String(16), nullable=False)
+    source_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    workout_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    family: Mapped[str] = mapped_column(String(16), nullable=False)
+    start_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    end_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    local_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    duration_min: Mapped[float] = mapped_column(Float, nullable=False)
+    """`end_at - start_at` in minutes (the engine's workout duration)."""
+    avg_hr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_hr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    distance_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    """Always `wearable`."""
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    linked_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True, unique=True
+    )
+    created_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True, unique=True
+    )
+    duration_replaced: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    previous_duration_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    previous_session_source: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    import_batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("import_batches.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+
+class RecoveryMetricRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One day's value of one recovery metric from one source app (docs/DATA_MODEL.md "Phase 6",
+    docs/LOAD_MODEL.md section 11.2). `metric`: `resting_hr` (bpm), `hrv_sdnn` (ms) or
+    `sleep_min` (minutes, dated by the wake-up date). Unique per athlete, metric, date and
+    `source_app`; a re-import never changes a stored day. Descriptive only; owner-only."""
+
+    __tablename__ = "recovery_metrics"
+    __table_args__ = (
+        UniqueConstraint(
+            "athlete_id",
+            "metric",
+            "date",
+            "source_app",
+            name="uq_recovery_metrics_athlete_id_metric_date_source_app",
+        ),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    metric: Mapped[str] = mapped_column(String(16), nullable=False)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    source_app: Mapped[str] = mapped_column(String(16), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    """Always `wearable`."""
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    import_batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("import_batches.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+
+class CoachQAAudit(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One Ask Zamor question (docs/COACH_QA.md "Privacy"). Metadata only: never the question,
+    the answer, the facts or a model error. `status` is the `CoachAnswer` status or
+    `unavailable` (provider error); the daily limit counts this athlete's rows of the UTC day
+    that were not redirected. `redirect_kind` is only `health` or `injury_prediction`: crisis
+    and wellbeing redirects are stored without a kind (`coach_qa.audited_redirect_kind`).
+    Owner-only."""
+
+    __tablename__ = "coach_qa_audit"
+    __table_args__ = (Index("ix_coach_qa_audit_athlete_id_created_at", "athlete_id", "created_at"),)
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    redirect_kind: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    n_facts: Mapped[int] = mapped_column(Integer, nullable=False)
+    n_citations: Mapped[int] = mapped_column(Integer, nullable=False)
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 def _refuse_access_log_change(*_args: Any) -> None:
     raise RuntimeError("access_log is append-only")
 
 
 event.listen(AccessLogEntry, "before_update", _refuse_access_log_change)
 event.listen(AccessLogEntry, "before_delete", _refuse_access_log_change)
+
+_ACCESS_LOG_ANONYMISE_VIEWER = "athleteos_access_log_anonymise_viewer"
+"""Execution option that marks the one permitted bulk UPDATE of `access_log`
+(`anonymise_access_log_viewer`). Private to this module: no other code path sets it."""
+
+
+def _refuse_access_log_bulk_change(state: ORMExecuteState) -> None:
+    """The append-only guard for ORM-enabled bulk statements (`session.execute(update(...))` /
+    `delete(...)`), which bypass the mapper events above. Every bulk UPDATE or DELETE of
+    `access_log` is refused except the account-deletion anonymisation, which only sets
+    `viewer_user_id` to NULL. Rows about a deleted athlete go by the database's
+    `ON DELETE CASCADE`, never through the ORM."""
+    if not (state.is_update or state.is_delete):
+        return
+    if not any(mapper.class_ is AccessLogEntry for mapper in state.all_mappers):
+        return
+    if state.is_update and state.execution_options.get(_ACCESS_LOG_ANONYMISE_VIEWER) is True:
+        return
+    raise RuntimeError("access_log is append-only")
+
+
+event.listen(OrmSession, "do_orm_execute", _refuse_access_log_bulk_change)
+
+
+def anonymise_access_log_viewer(db: OrmSession, user_id: uuid.UUID) -> int:
+    """Account deletion (docs/DATA_MODEL.md "Account export and deletion"): the other owners'
+    `access_log` rows in which `user_id` was the viewer keep their time, category, endpoint and
+    owner; only `viewer_user_id` becomes NULL ("a deleted account"). The single update the
+    append-only log allows; returns the number of rows anonymised. No commit."""
+    result = db.execute(
+        update(AccessLogEntry)
+        .where(AccessLogEntry.viewer_user_id == user_id)
+        .values(viewer_user_id=None)
+        .execution_options(**{_ACCESS_LOG_ANONYMISE_VIEWER: True, "synchronize_session": False})
+    )
+    return int(getattr(result, "rowcount", 0) or 0)

@@ -79,6 +79,15 @@ const NEW_SOURCE_DIRS = [
   // Phase 5 T4b: planning, coach area, weekly overview
   join(__dirname, "..", "planning"),
   join(__dirname, "..", "..", "lib", "planning"),
+  // Phase 6: imports and reconciliation, recovery, analyses, Ask Zamor
+  join(__dirname, "..", "integrations"),
+  join(__dirname, "..", "..", "lib", "integrations"),
+  join(__dirname, "..", "recovery"),
+  join(__dirname, "..", "..", "lib", "recovery"),
+  join(__dirname, "..", "insights"),
+  join(__dirname, "..", "..", "lib", "insights"),
+  join(__dirname, "..", "ask"),
+  join(__dirname, "..", "..", "lib", "ask"),
 ];
 
 /** Single files outside those directories (the route that renders the profile). */
@@ -92,6 +101,11 @@ const NEW_SOURCE_FILES = [
   join(__dirname, "..", "..", "app", "(app)", "guardian", "page.tsx"),
   join(__dirname, "..", "..", "app", "(app)", "shared", "page.tsx"),
   join(__dirname, "..", "..", "app", "(app)", "shared", "[athleteId]", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "you", "connections", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "you", "connections", "workouts", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "recovery", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "insights", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "ask", "page.tsx"),
 ];
 
 describe("Phase 2, 3, 4 and 5 copy", () => {

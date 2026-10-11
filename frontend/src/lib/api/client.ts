@@ -151,3 +151,133 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit = {}): Promis
   }
   return payload as T;
 }
+
+/** A file the API sent as an attachment (`GET /account/export`). */
+export type ApiFile = {
+  blob: Blob;
+  /** From `Content-Disposition`; null when the header is missing or carries no filename. */
+  filename: string | null;
+};
+
+/**
+ * The filename of a `Content-Disposition: attachment; filename="..."` header (`filename*=` with
+ * RFC 5987 encoding wins when present). Only the last path segment is kept, so a header can
+ * never point the download outside the browser's downloads folder.
+ */
+export function filenameFromContentDisposition(value: string | null | undefined): string | null {
+  if (!value) return null;
+  let name: string | null = null;
+  const extended = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(value);
+  if (extended?.[1]) {
+    try {
+      name = decodeURIComponent(extended[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      name = null;
+    }
+  }
+  if (name === null) {
+    const plain = /filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]+))/.exec(value);
+    name = plain ? (plain[1] ?? plain[2] ?? "").replace(/\\(.)/g, "$1").trim() : null;
+  }
+  if (!name) return null;
+  const base = name.split(/[\\/]/).pop()?.trim() ?? "";
+  return base.length > 0 ? base : null;
+}
+
+/**
+ * Downloads a file from `/api/v1${path}` with the same-origin auth cookie. Errors are the same
+ * `ApiError`s as `apiFetch` (JSON error bodies, `Retry-After` on 429, `network_error`).
+ */
+export async function apiFetchFile(path: string, init: Omit<RequestInit, "body"> = {}): Promise<ApiFile> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { ...init, credentials: "same-origin" });
+  } catch (cause) {
+    throw new ApiError({ status: 0, code: "network_error", message: NETWORK_ERROR_MESSAGE, cause });
+  }
+  if (!response.ok) {
+    const payload = await readJson(response);
+    throw toApiError(response.status, payload, parseRetryAfter(response.headers.get("Retry-After")));
+  }
+  let blob: Blob;
+  try {
+    blob = await response.blob();
+  } catch (cause) {
+    throw new ApiError({ status: 0, code: "network_error", message: NETWORK_ERROR_MESSAGE, cause });
+  }
+  return { blob, filename: filenameFromContentDisposition(response.headers.get("Content-Disposition")) };
+}
+
+/** Upload progress: bytes sent so far and the total (null when the browser can't tell). */
+export type UploadProgress = { loaded: number; total: number | null };
+
+export type ApiUploadOptions = {
+  onProgress?: (progress: UploadProgress) => void;
+  signal?: AbortSignal;
+};
+
+/** Thrown when the caller aborts an upload (`signal`); never shown as an error. */
+export const UPLOAD_ABORTED_CODE = "aborted";
+
+function headerFrom(raw: string, name: string): string | null {
+  const wanted = name.toLowerCase();
+  for (const line of raw.split(/\r?\n/)) {
+    const index = line.indexOf(":");
+    if (index > 0 && line.slice(0, index).trim().toLowerCase() === wanted) return line.slice(index + 1).trim();
+  }
+  return null;
+}
+
+/**
+ * `POST /api/v1${path}` with a multipart body through `XMLHttpRequest`, which (unlike `fetch`)
+ * reports upload progress. Same-origin cookie, same `ApiError`s as `apiFetch` (JSON error
+ * bodies, `Retry-After` on 429, `network_error`); an abort is an `ApiError` with code `aborted`.
+ */
+export function apiUpload<T>(path: string, body: FormData, options: ApiUploadOptions = {}): Promise<T> {
+  const { onProgress, signal } = options;
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const aborted = () => new ApiError({ status: 0, code: UPLOAD_ABORTED_CODE, message: "The upload was cancelled." });
+    if (signal?.aborted) {
+      reject(aborted());
+      return;
+    }
+    xhr.open("POST", `${API_BASE}${path}`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Accept", "application/json");
+    if (onProgress) {
+      xhr.upload.addEventListener("progress", (event) => {
+        onProgress({ loaded: event.loaded, total: event.lengthComputable ? event.total : null });
+      });
+    }
+    const onAbortSignal = () => xhr.abort();
+    signal?.addEventListener("abort", onAbortSignal, { once: true });
+    const cleanup = () => signal?.removeEventListener("abort", onAbortSignal);
+
+    xhr.addEventListener("load", () => {
+      cleanup();
+      let payload: unknown = undefined;
+      if (xhr.responseText.length > 0) {
+        try {
+          payload = JSON.parse(xhr.responseText) as unknown;
+        } catch {
+          payload = undefined;
+        }
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(payload as T);
+        return;
+      }
+      reject(toApiError(xhr.status, payload, parseRetryAfter(headerFrom(xhr.getAllResponseHeaders(), "Retry-After"))));
+    });
+    xhr.addEventListener("error", () => {
+      cleanup();
+      reject(new ApiError({ status: 0, code: "network_error", message: NETWORK_ERROR_MESSAGE }));
+    });
+    xhr.addEventListener("abort", () => {
+      cleanup();
+      reject(aborted());
+    });
+    xhr.send(body);
+  });
+}

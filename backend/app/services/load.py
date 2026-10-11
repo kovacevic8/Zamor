@@ -281,6 +281,32 @@ def weekly(db: Session, athlete: Athlete, start: date, kb: KnowledgeBase) -> Wee
     return summary
 
 
+def session_load_inputs(
+    db: Session, athlete: Athlete, first: date, last: date, kb: KnowledgeBase
+) -> list[SessionLoadInput]:
+    """The athlete's sessions dated `first..last` as engine inputs (Phase 6 analyses and the Ask
+    Zamor fact pack). Missing rows are computed and stored first, as in `weekly`; stale rows are
+    used as they are."""
+    sessions = list(
+        db.scalars(
+            _owned_sessions_query(athlete).where(
+                TrainingSession.session_date >= first, TrainingSession.session_date <= last
+            )
+        )
+    )
+    inputs: list[SessionLoadInput] = []
+    computed = 0
+    for session in sessions:
+        row = session.load_estimate
+        if row is None:
+            row = _apply_estimate(session, kb, now=None)
+            computed += 1
+        inputs.append(_to_input(session, row, kb))
+    if computed:
+        db.commit()
+    return inputs
+
+
 def _owned_session_estimate(
     db: Session, athlete: Athlete, session_id: uuid.UUID, kb: KnowledgeBase
 ) -> tuple[TrainingSession, LoadEstimate]:

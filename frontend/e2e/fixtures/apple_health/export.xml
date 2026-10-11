@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE HealthData [
+<!-- HealthKit Export Version: 14 -->
+<!ELEMENT HealthData (ExportDate,Me,(Record|Correlation|Workout|ActivitySummary|ClinicalRecord|Audiogram|VisionPrescription)*)>
+<!ATTLIST HealthData
+  locale CDATA #REQUIRED
+>
+<!ELEMENT ExportDate EMPTY>
+<!ATTLIST ExportDate
+  value CDATA #REQUIRED
+>
+<!ELEMENT Me EMPTY>
+<!ATTLIST Me
+  HKCharacteristicTypeIdentifierDateOfBirth CDATA #REQUIRED
+  HKCharacteristicTypeIdentifierBiologicalSex CDATA #REQUIRED
+  HKCharacteristicTypeIdentifierBloodType CDATA #REQUIRED
+  HKCharacteristicTypeIdentifierFitzpatrickSkinType CDATA #REQUIRED
+  HKCharacteristicTypeIdentifierCardioFitnessMedicationsUse CDATA #REQUIRED
+>
+<!ELEMENT Record ((MetadataEntry|HeartRateVariabilityMetadataList)*)>
+<!ATTLIST Record
+  type          CDATA #REQUIRED
+  unit          CDATA #IMPLIED
+  value         CDATA #IMPLIED
+  sourceName    CDATA #REQUIRED
+  sourceVersion CDATA #IMPLIED
+  device        CDATA #IMPLIED
+  creationDate  CDATA #IMPLIED
+  startDate     CDATA #REQUIRED
+  endDate       CDATA #REQUIRED
+>
+<!ELEMENT MetadataEntry EMPTY>
+<!ATTLIST MetadataEntry
+  key   CDATA #REQUIRED
+  value CDATA #REQUIRED
+>
+<!ELEMENT HeartRateVariabilityMetadataList (InstantaneousBeatsPerMinute*)>
+<!ELEMENT InstantaneousBeatsPerMinute EMPTY>
+<!ATTLIST InstantaneousBeatsPerMinute
+  bpm  CDATA #REQUIRED
+  time CDATA #REQUIRED
+>
+<!ELEMENT Workout ((MetadataEntry|WorkoutEvent|WorkoutRoute|WorkoutStatistics)*)>
+<!ATTLIST Workout
+  workoutActivityType   CDATA #REQUIRED
+  duration              CDATA #IMPLIED
+  durationUnit          CDATA #IMPLIED
+  totalDistance         CDATA #IMPLIED
+  totalDistanceUnit     CDATA #IMPLIED
+  totalEnergyBurned     CDATA #IMPLIED
+  totalEnergyBurnedUnit CDATA #IMPLIED
+  sourceName            CDATA #REQUIRED
+  sourceVersion         CDATA #IMPLIED
+  device                CDATA #IMPLIED
+  creationDate          CDATA #IMPLIED
+  startDate             CDATA #REQUIRED
+  endDate               CDATA #REQUIRED
+>
+<!ELEMENT WorkoutEvent (MetadataEntry?)>
+<!ATTLIST WorkoutEvent
+  type         CDATA #REQUIRED
+  date         CDATA #REQUIRED
+  duration     CDATA #IMPLIED
+  durationUnit CDATA #IMPLIED
+>
+<!ELEMENT WorkoutStatistics EMPTY>
+<!ATTLIST WorkoutStatistics
+  type      CDATA #REQUIRED
+  startDate CDATA #REQUIRED
+  endDate   CDATA #REQUIRED
+  average   CDATA #IMPLIED
+  minimum   CDATA #IMPLIED
+  maximum   CDATA #IMPLIED
+  sum       CDATA #IMPLIED
+  unit      CDATA #IMPLIED
+>
+<!ELEMENT WorkoutRoute ((MetadataEntry|FileReference)*)>
+<!ATTLIST WorkoutRoute
+  sourceName    CDATA #REQUIRED
+  sourceVersion CDATA #IMPLIED
+  device        CDATA #IMPLIED
+  creationDate  CDATA #IMPLIED
+  startDate     CDATA #REQUIRED
+  endDate       CDATA #REQUIRED
+>
+<!ELEMENT FileReference EMPTY>
+<!ATTLIST FileReference
+  path CDATA #REQUIRED
+>
+<!ELEMENT ActivitySummary EMPTY>
+<!ATTLIST ActivitySummary
+  dateComponents           CDATA #IMPLIED
+  activeEnergyBurned       CDATA #IMPLIED
+  activeEnergyBurnedGoal   CDATA #IMPLIED
+  activeEnergyBurnedUnit   CDATA #IMPLIED
+  appleExerciseTime        CDATA #IMPLIED
+  appleExerciseTimeGoal    CDATA #IMPLIED
+  appleStandHours          CDATA #IMPLIED
+  appleStandHoursGoal      CDATA #IMPLIED
+>
+]>
+<HealthData locale="en_GB">
+ <ExportDate value="2026-10-11 09:00:00 +0200"/>
+ <Me HKCharacteristicTypeIdentifierDateOfBirth="1996-05-05" HKCharacteristicTypeIdentifierBiologicalSex="HKBiologicalSexNotSet" HKCharacteristicTypeIdentifierBloodType="HKBloodTypeNotSet" HKCharacteristicTypeIdentifierFitzpatrickSkinType="HKFitzpatrickSkinTypeNotSet" HKCharacteristicTypeIdentifierCardioFitnessMedicationsUse="None"/>
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="SENTINEL_DEVICE_NAME" unit="count" creationDate="2026-10-05 10:00:00 +0200" startDate="2026-10-05 09:00:00 +0200" endDate="2026-10-05 10:00:00 +0200" value="1234"/>
+ <Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="SENTINEL_DEVICE_NAME" sourceVersion="11.0" device="&lt;&lt;HKDevice: 0x0&gt;, name:Apple Watch&gt;" unit="count/min" creationDate="2026-10-08 08:00:00 +0200" startDate="2026-10-08 00:01:00 +0200" endDate="2026-10-08 23:59:00 +0200" value="54"/>
+ <Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="SENTINEL_DEVICE_NAME" unit="count/min" creationDate="2026-10-09 08:00:00 +0200" startDate="2026-10-09 08:00:00 +0200" endDate="2026-10-09 23:59:00 +0200" value="52"/>
+ <Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="SENTINEL_DEVICE_NAME" unit="count/min" creationDate="2026-10-09 20:00:00 +0200" startDate="2026-10-09 20:00:00 +0200" endDate="2026-10-09 23:59:00 +0200" value="56"/>
+ <Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="SENTINEL_DEVICE_NAME" unit="count/min" creationDate="2026-10-10 08:00:00 +0200" startDate="2026-10-10 08:00:00 +0200" endDate="2026-10-10 23:59:00 +0200" value="51"/>
+ <Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="SENTINEL_DEVICE_NAME" unit="count/min" creationDate="2025-11-10 08:00:00 +0200" startDate="2025-11-10 08:00:00 +0200" endDate="2025-11-10 23:59:00 +0200" value="60"/>
+ <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" sourceName="SENTINEL_DEVICE_NAME" unit="ms" creationDate="2026-10-10 03:10:00 +0200" startDate="2026-10-10 03:09:00 +0200" endDate="2026-10-10 03:10:00 +0200" value="48.5">
+  <HeartRateVariabilityMetadataList>
+   <InstantaneousBeatsPerMinute bpm="55" time="3:09:01.12 AM"/>
+   <InstantaneousBeatsPerMinute bpm="57" time="3:09:02.20 AM"/>
+  </HeartRateVariabilityMetadataList>
+ </Record>
+ <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" sourceName="SENTINEL_DEVICE_NAME" unit="ms" startDate="2026-10-10 07:30:00 +0200" endDate="2026-10-10 07:31:00 +0200" value="62"/>
+ <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" sourceName="SENTINEL_DEVICE_NAME" unit="ms" startDate="2026-10-10 22:30:00 +0200" endDate="2026-10-10 22:31:00 +0200" value="55"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="SENTINEL_DEVICE_NAME" startDate="2026-10-08 23:00:00 +0200" endDate="2026-10-09 06:00:00 +0200" value="HKCategoryValueSleepAnalysisInBed"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-10-09 22:50:00 +0200" endDate="2026-10-10 06:40:00 +0200" value="HKCategoryValueSleepAnalysisInBed"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-10-09 23:00:00 +0200" endDate="2026-10-10 01:00:00 +0200" value="HKCategoryValueSleepAnalysisAsleepCore"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-10-10 01:00:00 +0200" endDate="2026-10-10 02:00:00 +0200" value="HKCategoryValueSleepAnalysisAsleepDeep"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-10-10 02:00:00 +0200" endDate="2026-10-10 03:30:00 +0200" value="HKCategoryValueSleepAnalysisAsleepREM"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-10-10 03:30:00 +0200" endDate="2026-10-10 03:40:00 +0200" value="HKCategoryValueSleepAnalysisAwake"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2026-10-10 03:40:00 +0200" endDate="2026-10-10 06:30:00 +0200" value="HKCategoryValueSleepAnalysisAsleepCore"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="iPhone" startDate="2026-10-09 23:30:00 +0200" endDate="2026-10-10 03:00:00 +0200" value="HKCategoryValueSleepAnalysisAsleepUnspecified"/>
+ <Record type="HKQuantityTypeIdentifierBodyMass" sourceName="SENTINEL_DEVICE_NAME" unit="kg" startDate="2026-10-09 07:00:00 +0200" endDate="2026-10-09 07:00:00 +0200" value="70"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeTennis" duration="90" durationUnit="min" sourceName="SENTINEL_DEVICE_NAME" sourceVersion="11.0" creationDate="2026-10-05 18:31:00 +0200" startDate="2026-10-05 17:00:00 +0200" endDate="2026-10-05 18:30:00 +0200">
+  <MetadataEntry key="HKIndoorWorkout" value="0"/>
+  <MetadataEntry key="SENTINEL_METADATA" value="SENTINEL_METADATA_VALUE"/>
+  <WorkoutEvent type="HKWorkoutEventTypeSegment" date="2026-10-05 17:00:00 +0200" duration="45" durationUnit="min"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2026-10-05 17:00:00 +0200" endDate="2026-10-05 18:30:00 +0200" sum="612.4" unit="kcal"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" startDate="2026-10-05 17:00:00 +0200" endDate="2026-10-05 18:30:00 +0200" average="142" minimum="88" maximum="178" unit="count/min"/>
+ </Workout>
+ <Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="45" durationUnit="min" totalEnergyBurned="250" totalEnergyBurnedUnit="kcal" sourceName="SENTINEL_DEVICE_NAME" startDate="2026-10-07 07:00:00 +0200" endDate="2026-10-07 07:45:00 +0200"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="40" durationUnit="min" totalDistance="7.2" totalDistanceUnit="km" sourceName="SENTINEL_DEVICE_NAME" startDate="2026-10-08 06:30:00 +0200" endDate="2026-10-08 07:10:00 +0200">
+  <MetadataEntry key="HKExternalUUID" value="6B1A2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D"/>
+  <WorkoutRoute sourceName="SENTINEL_DEVICE_NAME" startDate="2026-10-08 06:30:00 +0200" endDate="2026-10-08 07:10:00 +0200">
+   <FileReference path="/workout-routes/route_2026-10-08_7.10am.gpx"/>
+  </WorkoutRoute>
+ </Workout>
+ <Workout workoutActivityType="HKWorkoutActivityTypeCurling SENTINEL_FREE_TEXT" duration="30" durationUnit="min" sourceName="SENTINEL_DEVICE_NAME" startDate="2026-10-09 18:00:00 +0200" endDate="2026-10-09 18:30:00 +0200"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeTennis" duration="60" durationUnit="min" sourceName="SENTINEL_DEVICE_NAME" startDate="2025-12-01 17:00:00 +0100" endDate="2025-12-01 18:00:00 +0100"/>
+ <ActivitySummary dateComponents="2026-10-09" activeEnergyBurned="500" activeEnergyBurnedGoal="600" activeEnergyBurnedUnit="kcal" appleExerciseTime="45" appleExerciseTimeGoal="30" appleStandHours="10" appleStandHoursGoal="12"/>
+</HealthData>

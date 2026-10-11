@@ -530,6 +530,29 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/v1/planning/proposals/{plan_id}/decline"),
     ("GET", "/api/v1/planning/proposals/{plan_id}/comparison"),
     ("GET", "/api/v1/coach/digest"),
+    # Phase 6 T1: the caller's own export and the caller's own account deletion (docs/API.md
+    # "Account"). Neither takes a user or athlete id: no route exports or deletes another
+    # person's account.
+    ("GET", "/api/v1/account/export"),
+    ("POST", "/api/v1/account/delete"),
+    # Phase 6 T4: the caller's own imports, reconciliation, recovery, analyses and Ask Zamor
+    # (docs/API.md "Imports", "Reconciliation", "Recovery", "Insights", "Ask Zamor"). None takes
+    # a user or athlete id; none has a shared counterpart.
+    ("POST", "/api/v1/imports/apple-health"),
+    ("POST", "/api/v1/imports/batch"),
+    ("GET", "/api/v1/imports/workouts"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/link"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/unlink"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/add"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/ignore"),
+    ("POST", "/api/v1/imports/workouts/{workout_id}/restore"),
+    ("DELETE", "/api/v1/imports/workouts/{workout_id}"),
+    ("GET", "/api/v1/recovery"),
+    ("DELETE", "/api/v1/recovery"),
+    ("GET", "/api/v1/insights/associations"),
+    ("GET", "/api/v1/coach-qa/status"),
+    ("PUT", "/api/v1/coach-qa/opt-in"),
+    ("POST", "/api/v1/coach-qa/ask"),
 }
 
 SHARED_PREFIX = "/api/v1/shared/athletes"
@@ -620,11 +643,17 @@ def test_openapi_schemas_never_expose_password_hash_or_token_version(client: Tes
                 name,
             )
             assert "hash" not in name.lower() and "token" not in name.lower(), (schema_name, name)
-    # Plain `password` fields exist only on the three request bodies, never on a response model.
+    # Plain `password` fields exist only on the request bodies (Phase 6 adds the account
+    # deletion's password re-entry), never on a response model.
     with_password = {
         schema for schema, names in properties.items() if any("password" in n for n in names)
     }
-    assert with_password == {"SignupRequest", "LoginRequest", "ChangePasswordRequest"}
+    assert with_password == {
+        "SignupRequest",
+        "LoginRequest",
+        "ChangePasswordRequest",
+        "AccountDeleteRequest",
+    }
     assert properties["UserOut"] == {"id", "email", "created_at"}
     assert "is_active" not in properties["UserOut"]
 

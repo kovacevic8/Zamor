@@ -459,3 +459,24 @@ word plus the section 12 shape (filled dot accepted, dashed open, dash declined/
 - **Guardian.** Per actively linked minor, "Proposals sent to <name>": "Every planned session
   proposed to them, copied to you. Read only." and read-only rows (title, date, "Proposed by
   ...", status, plan). Nothing while the link is pending or cooling off.
+
+## 14. Phase 6 (connected data, recovery, patterns, Ask Zamor, your data)
+As built 2026-10-11; copy lives in `frontend/src/lib/{integrations,recovery,insights,ask,account}/copy.ts`.
+- **Entry points:** Today shows "N workouts to review" only while imports wait, and "Ask Zamor about
+  your training"; Trends has "More from your data" (Recovery, Patterns); You has "Connected data" and
+  "Your data".
+- **Connect data (`/you/connections`):** how-to steps, the privacy lines, a `.zip`/`.xml` picker
+  with progress and Cancel, results as plain counts, an honest Health Connect note, delete imported
+  values behind a confirm step.
+- **Review workouts (`/you/connections/workouts`):** "Imported workouts don't count until you confirm
+  them." at the top; tabs To review / Linked / Added / Ignored; Link (suggested or picked session, the
+  watch-duration checkbox off by default), Add as session (RPE required), Ignore; "From Apple Health"
+  with the confidence badge.
+- **Recovery (`/recovery`) and Patterns (`/insights`):** neutral palette only, never red/green; the
+  engine sentence verbatim, usual range or "Not enough data yet", "Measured" / "Association" labels
+  with source and confidence; sparklines are hidden from screen readers with a text summary.
+- **Ask Zamor (`/ask`):** opt-in disclosure first (verbatim from the safety review), under-18 line,
+  300-character box, answers with citation chips; crisis and wellbeing texts render on a calm card
+  without chips, helpline numbers tappable but the text unchanged; no browser storage.
+- **Your data (`/you/data`):** JSON / CSV / PDF export; deletion on its own page with what goes, an
+  export-first link, password, typed DELETE and a final confirm; no "danger" wording.

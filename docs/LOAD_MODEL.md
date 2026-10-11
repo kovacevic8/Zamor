@@ -62,7 +62,7 @@ engine never touches a database or a clock. All outputs are relative descriptors
 produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.3.2"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.4.0"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
 formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
@@ -112,6 +112,14 @@ changes, every stored 0.3.1 row becomes stale on deploy:
 - **Output shape:** `RegionSummary.by_load_type_change_vs_previous_week_pct` (section 6.9) and
   `LoadEstimate.session_rpe_confidence` (section 6.3).
 Session-RPE load (section 1) never changes.
+
+**Engine 0.4.0 (Phase 6 T2; section 11).** New pure modules `load_engine/reconcile.py`,
+`recovery.py` and `associations.py`, whose outputs carry `engine_version` so the Phase 6 outputs
+are traceable to the engine that produced them (orchestrator decision 2026-10-11: a minor bump for
+the new output family, unlike the Phase 5 read-time helpers of section 10.1). **No formula, factor
+table, aggregation rule or stored output shape of sections 1 to 10 changed.** Every stored 0.3.2
+row becomes stale on deploy by the policy below and recomputes to identical numbers (only
+`engine_version` changes). Session-RPE load (section 1) never changes.
 
 ### 6.2 Per-activity factors
 `RegionalLoadResult.activity_factors` records, for every mapped activity (in activity order), the
@@ -633,3 +641,196 @@ regions only on one side; stale actual; `SessionLoadInput` as actual; empty week
 (-100 total plus "0 of 7 days"); no history (no total observation); threshold boundary
 (exactly 50 % with threshold 50 is not listed); more than 3 regions; dropped-to-zero region;
 empty mapping; input-order independence.
+
+## 11. Wearable reconciliation, recovery metrics and response analyses (Phase 6, engine 0.4.0)
+
+Implemented in `load_engine/reconcile.py`, `recovery.py` and `associations.py` (output models are
+engine-local frozen Pydantic models in those modules). Pure functions: no I/O, clock, randomness,
+LLM or database. **Status: every rule, weight, window, threshold and band in this section is an
+expert default, not yet reviewed by a sport scientist (pre-launch checklist).** Nothing here is
+an injury-risk indicator, a readiness score, a verdict or advice.
+
+### 11.1 Reconciliation (AC6.2)
+
+**Invariant: imported workouts never count toward load on their own.** The weekly and window
+aggregations (`weekly_summary`, `window_load`, section 6) accept only logged sessions
+(`SessionLoadInput`); they have no parameter for a workout. The matcher only suggests links and
+never produces or changes a load, so weekly and session numbers are byte-identical before and
+after an import until the athlete confirms something (tested:
+`tests/test_engine_reconcile.py`). A workout reaches the load model only through:
+- **Add as session** (`wearable_session_inputs(workout, rpe)`): `session_date` = the workout's
+  local date, `duration_min = (end - start)` in minutes (`duration_source: wearable`), the
+  athlete's session RPE (required, `rpe_source: reported`), `session_rpe_load = duration x RPE`
+  (section 1, same function, same validation), `source` = the least certain input source
+  (section 6.3 order) = `wearable`, `confidence = 0.9` (expert default: device duration has
+  auto-detected start/stop and pause uncertainty; the RPE is a structured entry, so no parse
+  uncertainty applies).
+- **Link with the wearable duration** (`linked_duration_choice(session_duration, session_rpe,
+  workout, use_wearable_duration=...)`): with `False` (the default choice) the session keeps its
+  reported duration and the load is exactly the logged `duration x RPE` (linking alone changes
+  nothing); with `True` the duration (and so the load) comes from the workout,
+  `duration_source: wearable`. Null load when the chosen duration or the RPE is missing.
+
+**Families.** A workout's family comes from a fixed mapping of normalized workout types
+(`WORKOUT_TYPE_FAMILY`; `normalize_workout_type` strips `HKWorkoutActivityType` /
+`EXERCISE_TYPE_` and converts to snake case; unknown types are `other`): tennis; racket_other
+(badminton, squash, racquetball, table tennis, pickleball, padel); strength (traditional and
+functional strength training, weightlifting, core training); running (incl. treadmill); cycling
+(incl. stationary, hand cycling); walking (incl. hiking); hiit (HIIT, mixed cardio, cross
+training, jump rope, boot camp, calisthenics); mobility (yoga, pilates, flexibility, mind and
+body, stretching, cooldown, preparation and recovery); swimming (pool, open water); other.
+A logged session's families (`session_families`) are the session sport's family (tennis,
+running, strength, swimming) plus one per activity with a known `canonical_id`
+(`activity_family`: KB sport tennis/running/strength/swimming first, then kind strength ->
+strength, kind mobility/recovery -> mobility, movement pattern `cycling` -> cycling, kind
+conditioning -> conditioning, else other); unknown or missing ids add nothing; a session with no
+family at all is `{other}`.
+
+Compatibility table (accepted as an **expert default**, not yet reviewed by a sport scientist;
+orchestrator decision 2026-10-11):
+
+| Workout family | Compatible session families |
+|---|---|
+| tennis | tennis |
+| racket_other | tennis |
+| strength | strength, conditioning |
+| running | running, conditioning |
+| cycling | cycling, conditioning |
+| walking | running |
+| hiit | conditioning, strength, running |
+| mobility | mobility |
+| swimming | swimming |
+| other | other |
+
+**Eligibility** (all required): same local date (the caller computes each date in the athlete's
+timezone; `local_date_of(instant, tzinfo)` is the pure helper, so DST and midnight edges follow
+the timezone rules); compatible family (any overlap between the row's set and the session's
+families); and, **when the session has a start time**, a start within 90 min (`|workout start -
+session start| <= 90`, inclusive) or overlapping intervals (`workout.start <= session_end and
+session.start <= workout.end`, `session_end = start + duration`, or the start itself when the
+duration is unknown). Instants are compared as absolute times, so mixed UTC offsets are exact.
+
+**Score** = points / 10 (integer points, so ties are exact):
+
+| Reason code | Points | When |
+|---|---|---|
+| `same_local_date` | 2 | always (required) |
+| `compatible_activity_family` | 2 | always (required) |
+| `same_activity_family` | 1 | the workout family is itself one of the session's families |
+| `start_within_90_min` | 3 | session start known and within 90 min |
+| `time_overlap` | 1 | session start known and the intervals overlap |
+| `duration_similar` | 1 | session duration known and `|workout - session| <= 0.3 x session` |
+
+So a session without a start time can score at most 0.6 (duration is the weaker reason) and a
+full match scores 1.0. Reasons are listed in the table's order.
+
+**One-to-one, deterministic.** Already-linked workouts and sessions are excluded. All eligible
+pairs are sorted by (score desc, start gap asc with an unknown gap last, session id, workout id)
+and taken greedily: a pair is skipped when its workout already has a suggestion or its session
+was already suggested. Each workout therefore gets at most one suggestion and each session is
+suggested to at most one workout; a workout that loses its best session falls back to its next
+eligible one. Output (`WorkoutMatch`: `workout_id`, `suggestion` {`session_id`, `score`,
+`reasons`, `start_gap_min`} or null, `engine_version`) lists every unlinked workout ordered by
+(start, workout id); input order never changes the result. `ValueError` for duplicate ids, naive
+datetimes or `end < start`. The unique constraints in the database remain the enforcement of
+confirmed links; the engine's one-to-one rule only keeps suggestions consistent with them.
+
+### 11.2 Recovery baselines (AC6.3)
+
+`recovery_summary(metric, values) -> RecoverySummary` for `resting_hr` (bpm), `hrv_sdnn` (ms)
+and `sleep_min` (min), one value per date (`RecoveryValue`: date, value >= 0 and finite, source,
+confidence; duplicate dates raise, the caller reduces a day to one value). **Sleep is dated by
+the wake-up date** (confirmed 2026-10-11): the night of 9 to 10 Oct is the 10 Oct value, which is
+also what makes `daily_load_vs_next_day_sleep` (section 11.3) pair a day with the night after it.
+- **Latest** = the value with the latest date. **Window** = the 28 calendar days before it,
+  `latest - 28 .. latest - 1` (the latest day excluded; older values ignored). `n` = values in
+  the window.
+- **Not enough data** when `n < 7`: no baseline, range or difference; descriptor
+  `not_enough_data`; confidence = the latest value's confidence.
+- **Baseline** = median of the window values; **usual range** = 25th to 75th percentile, both
+  by linear interpolation between closest ranks (Hyndman & Fan 1996 type 7, the default of R,
+  NumPy and `PERCENTILE.INC`): sort ascending, `h = (n - 1) p`,
+  `q = x[floor h] + (h - floor h)(x[floor h + 1] - x[floor h])` (the median is `p = 0.5`).
+- `difference = latest - median`, `difference_pct = difference / median x 100` (null when the
+  median is 0).
+- **Descriptor**: `above_usual` when `latest > p75`, `below_usual` when `latest < p25`, else
+  `within_usual` (boundaries inclusive), compared on unrounded values.
+- **Confidence** = `min(confidence of the window values and the latest) x min(1, n / 14)`: the
+  weakest input bounds it, and a baseline from 7 values gets half the weight of one from 14 or
+  more. **Source** = the least certain input source (section 6.3 order); `wearable` for
+  imported data.
+- Shape: `{metric, unit, latest_date, latest_value, baseline_start, baseline_end, n, min_n: 7,
+  baseline_median, usual_low, usual_high, difference, difference_pct, descriptor, sentence,
+  source, confidence, label: "Measured", engine_version}`. Empty input: everything null, `n = 0`,
+  `not_enough_data`.
+- **Fixed templates** (`TEMPLATES`; values rounded half up to whole bpm / ms / minutes at this
+  presentation step only, sleep shown as `7 h 20 min`, dates as `10 Oct 2026`):
+  - within / above / below: "Your {label} on {date} was {value}, within (above, below) your usual
+    range of {low} to {high} over the last 28 days."
+  - not enough data: "Your {label} on {date} was {value}. There are {n} values in the 28 days
+    before it; a usual range needs at least 7."
+  - empty: "No {label} values have been imported yet."
+  Labels: "resting heart rate", "heart rate variability (SDNN)", "sleep duration". No readiness
+  score, no good/bad or "recovered" wording, no advice; every rendering passes
+  `app.safety.language.find_violations` (tests in `tests/test_engine_recovery.py`). Because the
+  comparison uses unrounded values, a value just outside the range can display with the same
+  rounded number as the range bound.
+
+### 11.3 Response analyses (AC6.5)
+
+`association(analysis_id, x, y) -> Association` over a fixed catalogue (`CATALOGUE`). `x` and `y`
+are keyed by date (daily) or week start (weekly); the catalogue's lag pairs `x[key]` with
+`y[key + lag]`, sorted by key; keys without a partner are skipped, never imputed.
+
+| Id | x | y | Period, lag | Minimum n |
+|---|---|---|---|---|
+| `weekly_load_vs_next_week_soreness` | weekly session-RPE total | mean overall soreness check-in (1-7) of the following week | week, +7 days | 8 |
+| `daily_load_vs_next_day_sleep` | daily session-RPE total | sleep_min dated the next day (the night after) | day, +1 | 20 |
+| `daily_load_vs_next_day_resting_hr` | daily session-RPE total | resting HR the next day | day, +1 | 20 |
+| `weekly_load_vs_weekly_fatigue` | weekly session-RPE total | mean fatigue rating (1-7 check-in) of the same week | week, 0 | 8 |
+
+(The wellness check-in has no energy scale; fatigue is the existing 1-7 field. The caller decides
+which weeks and days count, e.g. logged weeks only, as in section 6.7.)
+
+- **Spearman's rho** = Pearson correlation of average ranks (ties share the mean of their
+  positions): `rho = sum((rx - m)(ry - m)) / sqrt(sum((rx - m)^2) sum((ry - m)^2))`, `m = (n + 1) / 2`,
+  sums with `math.fsum` so the result does not depend on pair order. Undefined (null) when either
+  series is constant or n < 2. Spearman C. (1904), Am J Psychol.
+- **Status**: `not_enough_data` when `n < min_n` (no rho exposed); `constant_series` when rho is
+  undefined; else `shown`.
+- **Strength** from `|rho|`: < 0.1 "no clear pattern", < 0.3 "a weak tendency", < 0.5 "a moderate
+  tendency", >= 0.5 "a stronger tendency" (strength key `clear`). The top band says "stronger",
+  not "clear", because samples are small (8 weeks / 20 days) and a high |rho| there can still be
+  noise (safety review 2026-10-11). Thresholds and wording are expert defaults, **pending
+  sport-scientist review**. **Direction**: rho > 0 "higher", < 0 "lower" (sleep: "more" /
+  "less"); none for "no clear pattern".
+- **Source and confidence** (CLAUDE.md rule 3; orchestrator decision 2026-10-11). The caller may
+  pass `x_source` / `y_source` (default `reported`) and `x_confidence` / `y_confidence`.
+  `source` = the least certain of the two (section 6.3 order), always present. A series without a
+  given confidence counts **0.8** when its source is `reported` (athlete self-report) and **1.0**
+  otherwise. When `status` is `shown`:
+  `confidence = min(c_x, c_y) x min(1, n / (2 x min_n))`, so a result at exactly the minimum
+  sample gets half the series confidence and full weight needs twice the minimum (16 weeks, 40
+  days). Null when not shown (`not_enough_data`, `constant_series`). Example: weekly load and
+  soreness both self-reported, 8 weeks: `0.8 x min(1, 8 / 16) = 0.4`. Expert default.
+- Shape: `{analysis_id, period, x_description, y_description, n, min_n, status, rho, strength,
+  direction, first, last, sentence, caveat, source, confidence, label: "Association",
+  engine_version}`. No p-values, confidence intervals or predictions; `n` is shown with every
+  result.
+- **Fixed templates** (examples; one per analysis in `CATALOGUE`):
+  - tendency: "In your data, weeks with higher estimated load tended to be followed by weeks with
+    {higher|lower} soreness ratings ({strength}, {n} weeks)."; "... days with higher estimated
+    load tended to be followed by nights with {more|less} sleep ({strength}, {n} days)."; "...
+    followed by days with a {higher|lower} resting heart rate ..."; "... weeks with higher
+    estimated load tended to be weeks with {higher|lower} fatigue ratings ...".
+  - no clear pattern: "In your data, there was no clear pattern between weekly estimated load
+    and the following week's soreness ratings ({n} weeks)." (and per analysis).
+  - not enough data: "Not shown yet: {n} {weeks|days} have both values, and at least {min_n} are
+    needed."
+  - constant: "Not shown: one of the two values was the same in all {n} {weeks|days}, so there
+    is no pattern to describe."
+  - caveat under every result: "This describes your past data only. It does not show that one
+    causes the other."
+  No causal verbs (causes, leads to, because, results in, drives, due to), no "will", no
+  prediction; every rendering passes the safety checker (tests in
+  `tests/test_engine_associations.py`; the caveat names causation only to deny it).

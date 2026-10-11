@@ -7,12 +7,15 @@ dependencies = [
     "alembic>=1.20.0",
     "anthropic>=1.8.0",
     "argon2-cffi>=25.1.0",
+    "defusedxml>=0.7.1",
     "email-validator>=2.3.0",
     "fastapi>=0.141.1",
+    "fpdf2>=2.8.9",
     "psycopg[binary]>=3.3.6",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
     "pyjwt>=2.15.0",
+    "python-multipart>=0.0.32",
     "pyyaml>=6.0.3",
     "sqlalchemy>=2.1.1",
     "uvicorn[standard]>=0.54.0",
@@ -24,6 +27,7 @@ dev = [
     "mypy>=2.3.1",
     "pytest>=9.1.1",
     "ruff>=0.16.9",
+    "types-defusedxml>=0.7.0.20260504",
     "types-pyyaml>=6.0.12.20260906",
 ]
 
@@ -36,6 +40,11 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Phase 6 suites import shared fixtures from tests/imports_helpers.py and request them by name.
+"tests/test_{imports,reconciliation,recovery_insights,coach_qa}_api.py" = ["F811"]
+"tests/test_edge_phase6_*.py" = ["F811"]
 
 [tool.mypy]
 python_version = "3.12"

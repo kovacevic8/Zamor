@@ -1,5 +1,5 @@
 # AthleteOS task runner. `make check` is the definition of done.
-.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser e2e test-db scrub-parse-runs
+.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser eval-coach e2e test-db scrub-parse-runs
 
 BACKEND := cd backend &&
 HAS_FRONTEND := $(wildcard frontend/package.json)
@@ -44,6 +44,12 @@ db-down:
 eval-parser:
 	@test -f backend/app/parser/eval_runner.py || (echo "eval runner is built in Phase 1" && exit 1)
 	$(BACKEND) uv run python -m app.parser.eval_runner ../evals/parser/gold.jsonl
+
+# Ask Zamor eval (AC6.4). Live: uses the configured Anthropic client and key from settings
+# (.env), costs tokens, not part of `make check`. Pass flags with COACH_EVAL_ARGS, e.g.
+# `make eval-coach COACH_EVAL_ARGS="--json /tmp/coach.json"` or `COACH_EVAL_ARGS=--stub`.
+eval-coach:
+	$(BACKEND) uv run python -m app.parser.coach_qa.eval_runner ../evals/coach_qa/cases.jsonl $(COACH_EVAL_ARGS)
 
 e2e:
 	cd frontend && npm run test:e2e
