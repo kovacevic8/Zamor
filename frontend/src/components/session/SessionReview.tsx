@@ -125,12 +125,27 @@ function toDraftActivities(draft: ParsedSession): DraftActivity[] {
   });
 }
 
+/**
+ * Phase 5: the same review for a plan instead of a log. `plan` builds a planned session (no
+ * date field, no notes: the plan's date and title live outside, and notes are never kept with a
+ * plan); `accept` adjusts a plan before it goes into the athlete's own log. Both leave out the
+ * parse-only parts (clarification, "Remember this", matches and conditions, which a plan does
+ * not carry) and replace the "What you wrote" header with their own title and intro.
+ */
+export type ReviewVariant = {
+  kind: "plan" | "accept";
+  title: string;
+  intro: string;
+  submitLabel: string;
+  backLabel: string;
+};
+
 type SessionReviewProps = {
   /** The parser's draft. Mount with `key={parseRunId}` so a new draft resets the edits. */
   draft: ParsedSession;
   /** The text that produced the draft; sent as `original_text`. */
   text: string;
-  parseRunId: string;
+  parseRunId: string | null;
   /** Clarification state lives in the parent so it survives the re-parse. */
   clarificationAnswer?: string | null;
   reparsing?: boolean;
@@ -152,6 +167,8 @@ type SessionReviewProps = {
    * confirms or edits them here; the result is sent as `SessionCreateRequest.extras`.
    */
   extras?: SessionExtras | null;
+  /** Phase 5: review a plan (build one, or adjust one before accepting) instead of a parsed log. */
+  variant?: ReviewVariant;
 };
 
 /**
@@ -173,7 +190,9 @@ export function SessionReview({
   onSaved,
   path = null,
   extras = null,
+  variant,
 }: SessionReviewProps) {
+  const isLog = variant === undefined;
   const [sessionForm, setSessionForm] = useState<SessionForm>(() => sessionToForm(draft));
   const [sessionErrors, setSessionErrors] = useState<SessionFormErrors>({});
   const [activities, setActivities] = useState<DraftActivity[]>(() => toDraftActivities(draft));
@@ -263,7 +282,7 @@ export function SessionReview({
     }
 
     const session = buildParsedSession(
-      sessionForm,
+      variant?.kind === "plan" ? { ...sessionForm, notes: "" } : sessionForm,
       activities.map((activity) => formToActivity(activity.form)),
       draft.overall_confidence,
     );
@@ -287,7 +306,7 @@ export function SessionReview({
     }
     // "Remember this": after the session is saved, never before; failures do not block it.
     const toRemember = activities
-      .filter((activity) => activity.remember && isRemappable(activity))
+      .filter((activity) => isLog && activity.remember && isRemappable(activity))
       .map((activity) => ({ phrase: activity.form.name_raw.trim(), canonicalId: activity.form.canonical_id ?? "" }));
     const failed = toRemember.length > 0 ? await rememberPhrases(rememberPhrase, toRemember) : [];
     if (failed.length > 0) {
@@ -302,10 +321,29 @@ export function SessionReview({
     setSaving(false);
   }
 
-  const clarification = draft.clarification ?? null;
+  const clarification = isLog ? (draft.clarification ?? null) : null;
 
   return (
     <div ref={containerRef} className="flex flex-col gap-5">
+      {variant ? (
+        <div>
+          <Button variant="ghost" className="-ml-2 px-2" onClick={onBack}>
+            <span aria-hidden="true">&larr;</span> {variant.backLabel}
+          </Button>
+          {/* Building a plan happens inside a screen that has its own h1; accepting replaces the screen. */}
+          {variant.kind === "plan" ? (
+            <h2 className={`mt-1 ${PAGE_TITLE_CLASS}`}>{variant.title}</h2>
+          ) : (
+            <h1 className={`mt-1 ${PAGE_TITLE_CLASS}`}>{variant.title}</h1>
+          )}
+          <p className="mt-2 text-sm text-muted">{variant.intro}</p>
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+            <span>{variant.kind === "plan" ? "Overall parse:" : "Plan confidence:"}</span>
+            <ConfidenceBadge value={draft.overall_confidence} />
+            <SourceBadge source="reported" />
+          </p>
+        </div>
+      ) : (
       <div>
         <Button variant="ghost" className="-ml-2 px-2" onClick={onBack}>
           <span aria-hidden="true">&larr;</span> Back to text
@@ -339,6 +377,7 @@ export function SessionReview({
           <SourceBadge source="reported" />
         </p>
       </div>
+      )}
 
       {clarification && !clarificationSkipped ? (
         <ClarificationCard
@@ -357,6 +396,7 @@ export function SessionReview({
         </h2>
         <SessionFields
           idPrefix="review-session"
+          fields={variant?.kind === "plan" ? "plan" : "all"}
           form={sessionForm}
           errors={sessionErrors}
           onChange={(patch) => setSessionForm((current) => ({ ...current, ...patch }))}
@@ -390,7 +430,7 @@ export function SessionReview({
                       kb={kb}
                       onPick={(choice) => updateActivity(index, { canonical_id: choice.id })}
                     />
-                    {isRemappable(activity) && form.canonical_id ? (
+                    {isLog && isRemappable(activity) && form.canonical_id ? (
                       <RememberPhraseToggle
                         id={`review-activity-${String(index)}-remember`}
                         phrase={form.name_raw.trim()}
@@ -434,7 +474,7 @@ export function SessionReview({
         </ol>
       </section>
 
-      {sessionForm.sport === "tennis" || matchDrafts.length > 0 ? (
+      {isLog && (sessionForm.sport === "tennis" || matchDrafts.length > 0) ? (
         <MatchesEditor
           idPrefix="review-match"
           drafts={matchDrafts}
@@ -445,6 +485,7 @@ export function SessionReview({
       ) : null}
 
       {/* Optional context, folded away unless the parser heard some, so logging stays quick. */}
+      {isLog ? (
       <section aria-labelledby="review-conditions-heading" className="rounded-card bg-surface shadow-card">
         {/* The heading sits outside <summary>, whose button role would hide its heading semantics. */}
         <h2 id="review-conditions-heading" className="px-4 pt-3 text-lg font-bold">
@@ -466,6 +507,7 @@ export function SessionReview({
           </div>
         </details>
       </section>
+      ) : null}
 
       {saveError ? <ErrorMessage>{saveError}</ErrorMessage> : null}
 
@@ -480,7 +522,7 @@ export function SessionReview({
         </>
       ) : (
         <Button fullWidth loading={saving} onClick={handleSave}>
-          {ADD_TO_BODY_LOAD}
+          {variant ? variant.submitLabel : ADD_TO_BODY_LOAD}
         </Button>
       )}
     </div>

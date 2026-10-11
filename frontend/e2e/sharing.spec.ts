@@ -36,7 +36,10 @@ test("adult shares load with a coach; the coach's view is recorded; revoking end
 
   await page.getByRole("button", { name: "Share with someone" }).click();
   const form = page.getByTestId("grant-form");
-  await expect(form.getByRole("checkbox")).toHaveCount(5);
+  // Five category opt-ins plus the coach's weekly overview (offered for coach, S&C and physio), all off.
+  await expect(form.locator("[data-category]")).toHaveCount(5);
+  await expect(form.getByRole("checkbox")).toHaveCount(6);
+  await expect(form.getByRole("checkbox", { name: "Include in my coach's weekly overview" })).not.toBeChecked();
   await expect(form.getByRole("group", { name: "Health-related, shared only if you turn each on" })).toBeVisible();
   await form.getByLabel("Their account email").fill(coachAccount.email);
   await form.getByRole("checkbox", { name: /^Load/ }).check();

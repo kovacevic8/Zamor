@@ -23,6 +23,11 @@ describe("proxy", () => {
     expect(isProtectedPath("/shared")).toBe(true);
     expect(isProtectedPath("/shared/abc")).toBe(true);
     expect(isProtectedPath("/sharedx")).toBe(false);
+    expect(isProtectedPath("/plans")).toBe(true);
+    expect(isProtectedPath("/coach")).toBe(true);
+    expect(isProtectedPath("/coach/digest")).toBe(true);
+    expect(isProtectedPath("/plansx")).toBe(false);
+    expect(isProtectedPath("/coachx")).toBe(false);
     expect(isProtectedPath("/tournaments/7a1b2c3d-0000-4000-8000-00000000a001")).toBe(true);
     expect(isProtectedPath("/youx")).toBe(false);
     expect(isProtectedPath("/bodyx")).toBe(false);

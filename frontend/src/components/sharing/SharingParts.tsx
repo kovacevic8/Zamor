@@ -6,6 +6,9 @@ import type { DataCategory } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import {
   CATEGORY_DESCRIPTIONS,
+  DIGEST_HINT,
+  DIGEST_LABEL,
+  DIGEST_MINOR_NOTE,
   EVERYDAY_CATEGORIES,
   HEALTH_CATEGORIES,
   HEALTH_GROUP_HEADING,
@@ -194,5 +197,53 @@ export function CategoryToggles({
         </p>
       ) : null}
     </fieldset>
+  );
+}
+
+/**
+ * "Include in my coach's weekly overview" (the grant's `digest` option): off unless switched on.
+ * Under 18 the hint says the guardian approves it, like every other widening.
+ */
+export function DigestToggle({
+  checked,
+  onChange,
+  isMinor,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  isMinor: boolean;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <label
+      htmlFor={id}
+      className={cn(
+        "flex min-h-11 cursor-pointer items-start gap-3 rounded-card border px-3 py-2.5",
+        checked ? "border-primary bg-primary-soft" : "border-border bg-surface",
+      )}
+    >
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={`${id}-description`}
+        className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--primary)]"
+        data-testid="digest-toggle"
+      />
+      <span className="flex flex-col gap-0.5">
+        <span id={`${id}-label`} className="text-sm font-semibold">
+          {DIGEST_LABEL}
+        </span>
+        <span id={`${id}-description`} className="text-xs text-muted">
+          {DIGEST_HINT}
+          {isMinor ? ` ${DIGEST_MINOR_NOTE}` : ""}
+        </span>
+      </span>
+    </label>
   );
 }

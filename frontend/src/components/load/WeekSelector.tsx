@@ -5,7 +5,7 @@ type WeekSelectorProps = {
   /** `YYYY-MM-DD`, the first day of the shown week. */
   start: string;
   /** The screen's own path; the week is kept in `?start=` so it survives reloads. */
-  basePath: "/trends" | "/body";
+  basePath: "/trends" | "/body" | "/coach/digest";
   /** Injected in tests. */
   now?: Date;
 };

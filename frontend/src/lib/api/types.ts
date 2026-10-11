@@ -143,3 +143,28 @@ export type SharedSessionListResponse = Schemas["SharedSessionListResponse"];
 export type SharedMatchListResponse = Schemas["SharedMatchListResponse"];
 export type AccessLogItem = Schemas["AccessLogItem"];
 export type AccessLogResponse = Schemas["AccessLogResponse"];
+
+// Planning and coach digest (Phase 5, docs/API.md "Planning (Phase 5)", "Coach digest",
+// docs/LOAD_MODEL.md section 10). A plan is structure only (a `ParsedSession` without notes,
+// clarification or assumptions); a proposal is not a message.
+export type PlanStatus = Schemas["PlanStatus"];
+export type PlanCreate = Schemas["PlanCreate"];
+export type PlannedSessionOut = Schemas["PlannedSessionOut"];
+export type PlannedSessionListResponse = Schemas["PlannedSessionListResponse"];
+export type PlanAcceptRequest = Schemas["PlanAcceptRequest"];
+export type PlanAcceptResponse = Schemas["PlanAcceptResponse"];
+export type GroupPlanCreate = Schemas["GroupPlanCreate"];
+export type GroupPlanOut = Schemas["GroupPlanOut"];
+export type GroupPlanListResponse = Schemas["GroupPlanListResponse"];
+export type GroupRecipientOut = Schemas["GroupRecipientOut"];
+/** Planned vs logged, both engine estimates in AU labelled "Estimated" (LOAD_MODEL 10.2). */
+export type PlannedVsActual = Schemas["PlannedVsActual"];
+export type RegionPlannedVsActual = Schemas["RegionPlannedVsActual"];
+/** The coach exception digest (LOAD_MODEL 10.3): fixed-template, descriptive, never a ranking. */
+export type CoachDigestResponse = Schemas["CoachDigestResponse"];
+export type CoachDigestItem = Schemas["CoachDigestItem"];
+export type DigestEntry = Schemas["DigestEntry"];
+export type DigestObservation = Schemas["DigestObservation"];
+/** What a coach proposed to a minor, copied to the minor's active guardians (read-only). */
+export type GuardianProposalOut = Schemas["GuardianProposalOut"];
+export type GuardianProposalListResponse = Schemas["GuardianProposalListResponse"];

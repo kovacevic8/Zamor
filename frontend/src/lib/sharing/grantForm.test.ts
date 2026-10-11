@@ -41,7 +41,7 @@ const GRANT: GrantOut = {
 
 describe("grant form", () => {
   it("starts with nothing shared, the coach role and an end date 3 months out", () => {
-    expect(emptyGrantForm(TODAY)).toEqual({ email: "", role: "coach", categories: [], purpose: "", endDate: "2027-01-10" });
+    expect(emptyGrantForm(TODAY)).toEqual({ email: "", role: "coach", categories: [], purpose: "", endDate: "2027-01-10", digest: false });
   });
 
   it("adds calendar months, clamping to the last day of the month", () => {
@@ -56,7 +56,7 @@ describe("grant form", () => {
   });
 
   it("offers the guardian role only to an athlete under 18", () => {
-    expect(roleOptions(false)).toEqual(["coach", "s_and_c", "physio"]);
+    expect(roleOptions(false)).toEqual(["coach", "s_and_c", "physio", "family"]);
     expect(roleOptions(true)).toEqual(["coach", "s_and_c", "physio", "guardian"]);
   });
 
@@ -88,10 +88,20 @@ describe("grant form", () => {
 
   it("builds the GrantCreate body with trimmed text and digest off", () => {
     const body = toGrantCreate(
-      { email: " kim@example.com ", role: "physio", categories: ["soreness", "load"], purpose: " Rehab ", endDate: "2027-01-10" },
+      { email: " kim@example.com ", role: "physio", categories: ["soreness", "load"], purpose: " Rehab ", endDate: "2027-01-10", digest: false },
       new Date(2026, 9, 10, 12),
     );
     expect(body).toMatchObject({ grantee_email: "kim@example.com", role: "physio", categories: ["load", "soreness"], purpose: "Rehab", digest: false });
+  });
+
+  it("sends the weekly overview only for coach, S&C and physio roles", () => {
+    const base = { email: "kim@example.com", categories: ["load"] as const, purpose: "Block", endDate: "2027-01-10", digest: true };
+    const now = new Date(2026, 9, 10, 12);
+    expect(toGrantCreate({ ...base, categories: ["load"], role: "coach" }, now).digest).toBe(true);
+    expect(toGrantCreate({ ...base, categories: ["load"], role: "s_and_c" }, now).digest).toBe(true);
+    expect(toGrantCreate({ ...base, categories: ["load"], role: "physio" }, now).digest).toBe(true);
+    expect(toGrantCreate({ ...base, categories: ["load"], role: "family" }, now).digest).toBe(false);
+    expect(toGrantCreate({ ...base, categories: ["load"], role: "guardian" }, now).digest).toBe(false);
   });
 });
 
@@ -111,6 +121,14 @@ describe("editing a grant", () => {
     expect(editWidens(GRANT, { ...form, categories: ["training", "load", "wellness"] })).toBe(true);
     expect(editWidens(GRANT, { ...form, endDate: "2027-02-01" })).toBe(true);
     expect(editWidens(GRANT, { ...form, endDate: "2026-12-01" })).toBe(false);
+    expect(editWidens(GRANT, { ...form, digest: true })).toBe(true);
+    expect(editWidens({ ...GRANT, digest: true }, { ...form, digest: false })).toBe(false);
+  });
+
+  it("patches the weekly overview only when it changed", () => {
+    const form = grantToEditForm(GRANT);
+    expect(grantEditPatch(GRANT, { ...form, digest: true }, new Date())).toEqual({ digest: true });
+    expect(grantEditPatch({ ...GRANT, role: "family" }, { ...form, digest: true }, new Date())).toEqual({});
   });
 
   it("keeps the end within 365 days of the start", () => {

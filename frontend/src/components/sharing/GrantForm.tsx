@@ -9,6 +9,8 @@ import {
   CANCEL_LABEL,
   CATEGORIES_HINT,
   CATEGORIES_LABEL,
+  FAMILY_NOT_APPLICABLE_MESSAGE,
+  ROLE_DESCRIPTIONS,
   END_DATE_HINT,
   END_DATE_LABEL,
   GRANTEE_EMAIL_HINT,
@@ -29,13 +31,14 @@ import {
   PURPOSE_MAX_LENGTH,
   emptyGrantForm,
   endDateBounds,
+  offersDigest,
   roleOptions,
   toGrantCreate,
   validateGrantForm,
   type GrantForm as GrantFormState,
   type GrantFormErrors,
 } from "@/lib/sharing/grantForm";
-import { CategoryToggles } from "./SharingParts";
+import { CategoryToggles, DigestToggle } from "./SharingParts";
 
 type GrantFormProps = {
   today: string;
@@ -55,9 +58,12 @@ export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProp
   const [form, setForm] = useState<GrantFormState>(() => emptyGrantForm(today));
   const [errors, setErrors] = useState<GrantFormErrors>({});
   // The guardian-role variant of `grantee_not_eligible` explains the link, so it stays as the API words it.
-  const save = useMutation(createGrant, GRANT_SAVE_ERROR, (_status, code) =>
-    code === "grantee_not_eligible" && form.role !== "guardian" ? GRANTEE_NOT_ELIGIBLE_MESSAGE : null,
-  );
+  const save = useMutation(createGrant, GRANT_SAVE_ERROR, (_status, code) => {
+    if (code === "grantee_not_eligible" && form.role !== "guardian") return GRANTEE_NOT_ELIGIBLE_MESSAGE;
+    if (code === "family_not_applicable") return FAMILY_NOT_APPLICABLE_MESSAGE;
+    return null;
+  });
+  const roleDescription = ROLE_DESCRIPTIONS[form.role];
   const bounds = endDateBounds(today);
   const roles = roleOptions(isMinor).map((role) => ({ value: role, label: roleLabel(role) }));
 
@@ -112,6 +118,11 @@ export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProp
         value={form.role}
         onChange={(role) => update("role", role)}
       />
+      {roleDescription ? (
+        <p className="-mt-2 text-sm text-muted" data-testid="role-description">
+          {roleDescription}
+        </p>
+      ) : null}
       {isMinor ? (
         <p className="rounded-card bg-primary-soft px-3 py-2 text-sm" data-testid="minor-approval-line">
           {form.role === "guardian" ? MINOR_GUARDIAN_ROLE_LINE : MINOR_APPROVAL_LINE}
@@ -124,6 +135,9 @@ export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProp
         error={errors.categories}
         onChange={(categories) => update("categories", categories)}
       />
+      {offersDigest(form.role) ? (
+        <DigestToggle checked={form.digest} isMinor={isMinor} onChange={(digest) => update("digest", digest)} />
+      ) : null}
       <Input
         id="grant-purpose"
         label={PURPOSE_LABEL}

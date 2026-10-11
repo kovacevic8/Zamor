@@ -86,9 +86,12 @@ describe("SharingScreen (adult)", () => {
     expect(within(form).getByText(NO_PRESSURE_LINE)).toBeInTheDocument();
     expect(within(form).getByLabelText("Ends on")).toHaveValue("2027-01-10");
     // Every category starts off; the health-related ones sit in their own group.
+    // Five categories plus the coach's weekly overview (coach role), all off.
     const boxes = within(form).getAllByRole("checkbox");
-    expect(boxes).toHaveLength(5);
+    expect(boxes.filter((box) => box.hasAttribute("data-category"))).toHaveLength(5);
+    expect(boxes).toHaveLength(6);
     for (const box of boxes) expect(box).not.toBeChecked();
+    expect(within(form).getByRole("checkbox", { name: "Include in my coach's weekly overview" })).not.toBeChecked();
     const health = within(form).getByRole("group", { name: HEALTH_GROUP_HEADING });
     expect(within(health).getAllByRole("checkbox").map((box) => box.getAttribute("data-category"))).toEqual(["wellness", "soreness"]);
     expect(within(health).getByRole("checkbox", { name: /Wellness/ })).toHaveAccessibleDescription("Your daily check-in numbers. Never your notes.");

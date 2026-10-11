@@ -25,7 +25,10 @@
   `listGuardianMinors`, `approveGuardianGrant`, `revokeGuardianGrant`, `cancelGuardianSideLink`
   (guardian side), `listSharedAthletes` and the shared reads `getSharedSessions`,
   `getSharedWeeklyLoad`, `getSharedWellness`, `getSharedSoreness`, `getSharedMatches` (every
-  denial is the same 404). Screens and the hooks in `src/lib/load/hooks.ts`
+  denial is the same 404). Phase 5 planning: `createGroupPlan`, `listGroupPlans`,
+  `withdrawGroupPlan` (coach), `createOwnPlan`, `listPlans(start, end)`, `listProposals`,
+  `acceptProposal(id, {adjustments?, session_date?})`, `declineProposal`, `getPlanComparison`,
+  `getCoachDigest(start)` and `listGuardianProposals(minorAthleteId)`. Screens and the hooks in `src/lib/load/hooks.ts`
   import these, never `apiFetch` directly; unit tests mock this module with
   `src/test/fixtureEndpoints.ts`. `POST /load/preview` is deliberately not wrapped (a
   stateless tool for tests; the UI shows stored estimates only).

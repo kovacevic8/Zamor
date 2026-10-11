@@ -50,6 +50,17 @@ import type {
   SharedMatchListResponse,
   SharedSessionListResponse,
   SharingSummary,
+  CoachDigestResponse,
+  GroupPlanCreate,
+  GroupPlanListResponse,
+  GroupPlanOut,
+  GuardianProposalListResponse,
+  PlanAcceptRequest,
+  PlanAcceptResponse,
+  PlanCreate,
+  PlannedSessionListResponse,
+  PlannedSessionOut,
+  PlannedVsActual,
 } from "./types";
 import type {
   SorenessCreateRequest,
@@ -376,6 +387,14 @@ export function revokeGuardianGrant(id: string): Promise<GuardianGrantView> {
   return apiFetch<GuardianGrantView>(`/guardian/grants/${encodeURIComponent(id)}/revoke`, { method: "POST" });
 }
 
+/**
+ * Every planning proposal sent to a minor the caller is actively linked to as guardian
+ * (read-only transparency; no grant needed, 404 for anyone else or a link that is not active).
+ */
+export function listGuardianProposals(minorAthleteId: string): Promise<GuardianProposalListResponse> {
+  return apiFetch<GuardianProposalListResponse>(`/guardian/minors/${encodeURIComponent(minorAthleteId)}/proposals`);
+}
+
 /** The guardian ends their own link. */
 export function cancelGuardianSideLink(id: string): Promise<GuardianMinorOut> {
   return apiFetch<GuardianMinorOut>(`/guardian/links/${encodeURIComponent(id)}/cancel`, { method: "POST" });
@@ -414,4 +433,60 @@ export function getSharedSoreness(athleteId: string, start: string, end: string)
 export function getSharedMatches(athleteId: string, limit: number = DEFAULT_PAGE_SIZE, offset: number = 0): Promise<SharedMatchListResponse> {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return apiFetch<SharedMatchListResponse>(`/shared/athletes/${encodeURIComponent(athleteId)}/matches?${query.toString()}`);
+}
+
+// --- Planning and coach digest (Phase 5) -----------------------------------------------------
+// docs/API.md "Planning (Phase 5)" and "Coach digest". Proposals are planned sessions, not
+// messages: the only words a coach writes are the title (1-60 characters, safety-checked:
+// 422 `invalid_plan`). Every permission denial is the same 404.
+
+/** Coach: one planned session proposed to each named athlete (all or nothing). */
+export function createGroupPlan(body: GroupPlanCreate): Promise<GroupPlanOut> {
+  return apiFetch<GroupPlanOut>("/planning/groups", { method: "POST", body });
+}
+
+/** Coach: the caller's groups, newest planned date first; a recipient who stopped sharing training has null name and status. */
+export function listGroupPlans(): Promise<GroupPlanListResponse> {
+  return apiFetch<GroupPlanListResponse>("/planning/groups");
+}
+
+/** Coach: every still-open proposal of the group becomes withdrawn (idempotent). */
+export function withdrawGroupPlan(id: string): Promise<GroupPlanOut> {
+  return apiFetch<GroupPlanOut>(`/planning/groups/${encodeURIComponent(id)}/withdraw`, { method: "POST" });
+}
+
+/** Athlete: a plan of their own (`is_own: true`). */
+export function createOwnPlan(body: PlanCreate): Promise<PlannedSessionOut> {
+  return apiFetch<PlannedSessionOut>("/planning/plans", { method: "POST", body });
+}
+
+/** Athlete: own plans and proposals dated `start..end` (inclusive, at most 92 days), any status. */
+export function listPlans(start: string, end: string): Promise<PlannedSessionListResponse> {
+  const query = new URLSearchParams({ start, end });
+  return apiFetch<PlannedSessionListResponse>(`/planning/plans?${query.toString()}`);
+}
+
+/** Athlete: open proposals from accounts that still have access, by planned date. */
+export function listProposals(): Promise<PlannedSessionListResponse> {
+  return apiFetch<PlannedSessionListResponse>("/planning/proposals");
+}
+
+/** Athlete: logs the plan (as planned, or the athlete's `adjustments`) as their own session. */
+export function acceptProposal(id: string, body: PlanAcceptRequest = {}): Promise<PlanAcceptResponse> {
+  return apiFetch<PlanAcceptResponse>(`/planning/proposals/${encodeURIComponent(id)}/accept`, { method: "POST", body });
+}
+
+export function declineProposal(id: string): Promise<PlannedSessionOut> {
+  return apiFetch<PlannedSessionOut>(`/planning/proposals/${encodeURIComponent(id)}/decline`, { method: "POST" });
+}
+
+/** Planned vs logged for an accepted plan (the athlete, or the proposing coach through a `load` grant). */
+export function getPlanComparison(id: string): Promise<PlannedVsActual> {
+  return apiFetch<PlannedVsActual>(`/planning/proposals/${encodeURIComponent(id)}/comparison`);
+}
+
+/** Coach: the exception digest for the week starting `start`. */
+export function getCoachDigest(start: string): Promise<CoachDigestResponse> {
+  const query = new URLSearchParams({ start });
+  return apiFetch<CoachDigestResponse>(`/coach/digest?${query.toString()}`);
 }

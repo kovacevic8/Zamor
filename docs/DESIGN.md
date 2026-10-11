@@ -201,8 +201,8 @@ Public, dark theme, single page, mobile first. Sections in order:
 6. Three trust cards:
    - 01 **It shows its guesses** — "If Zamor isn't sure what a drill was, it says so. You can fix
      anything in a tap."
-   - 02 **Your data is yours** — "Private by default. Nobody else sees your training, and we never
-     sell data."
+   - 02 **Your data is yours** — "Private by default. You decide who sees what. We never sell
+     data." (Phase 5 T4b; was "Nobody else sees your training, and we never sell data.")
    - 03 **It's not a doctor** — "Load estimates help you plan training. They are not medical
      advice. If something hurts, talk to a physio or doctor."
 7. "WANT TO TRY IT EARLY?" — "We're starting with tennis players. Leave your email and we'll tell
@@ -370,12 +370,16 @@ ended), never colour alone. "Must share", "required to share", "have/need to sha
   guardian) are listed last, without actions. Links to "Who viewed what", "Athletes who share
   with you" and (adults) "Guardian".
 - **Create form.** Account email (never shown to anyone), role chips (Coach, S&C coach, Physio;
-  Guardian only under 18), one checkbox per category with a plain "what they see / never see"
+  Family member from 18, with the line "A parent or family member"; Guardian only under 18), one checkbox per category with a plain "what they see / never see"
   line, all off; Wellness and Soreness and pain sit in a separate dashed group headed
   "Health-related, shared only if you turn each on". Purpose (up to 120 characters), end date
   (default 3 months, at most 12 months; the grant ends at the end of that local day, capped at
-  365 days from now). Under 18: "Your guardian needs to approve this before it starts." The
-  digest option is not offered yet (Phase 5 T4b).
+  365 days from now). Under 18: "Your guardian needs to approve this before it starts." For
+  Coach, S&C coach and Physio, a checkbox "Include in my coach's weekly overview" (off; its
+  description says it uses Load, and under 18 adds "Turning this on needs your guardian's
+  approval."); the same toggle in Edit (turning it on is a widening for a minor). A card with it
+  on reads "Included in the weekly overview". Errors in plain words: `family_not_applicable`,
+  `grantee_not_eligible`. A guardian-role grant that ended at 18 reads "Ended when you turned 18".
 - **Guardian link, minor side** (on Sharing, under 18 only): explainer ("A guardian sees nothing
   about you unless you share something with them here."), "Add a guardian" shows the one-time
   code in large monospace on a lime-tinted card with "Valid until ...", "shown only once" and how
@@ -385,7 +389,10 @@ ended), never colour alone. "Must share", "required to share", "have/need to sha
 - **Guardian (`/guardian`).** Intro (a link shows nothing by itself), "Enter a code" form (hidden
   for under-18s), "Athletes linked to you": link status, and while active "Waiting for your
   approval" (grantee, role, categories, end date; Approve / Decline with confirmation) and
-  "Active sharing" (Stop this sharing with confirmation); Cancel link with confirmation.
+  "Active sharing" (Stop this sharing with confirmation), "Proposals sent to <name>" (section
+  13); Cancel link with confirmation. Redeem errors: 404 "That code didn't work ...", 409
+  `guardian_limit` (the API's 2-guardian sentence), 429 "Too many attempts. Please try again in
+  about N minutes." from `Retry-After` ("... later." without it).
 - **Who viewed what (`/you/sharing/history`).** Newest first: viewer (or "An account that no
   longer exists"), "Coach · Load", time; 50 per page with "Show more"; empty state "No views yet."
 - **Shared with you (`/shared`, `/shared/[athleteId]`).** List rows: name, "As their coach ·
@@ -400,5 +407,55 @@ ended), never colour alone. "Must share", "required to share", "have/need to sha
   words.
 - **Privacy copy updated.** You: "... private unless you share them. You control who sees what on
   Sharing."; soreness sheet: "Private unless you share it. You control who sees what on
-  Sharing." The landing trust card ("Nobody else sees your training") is unchanged: the landing
-  copy test keeps sharing claims off the marketing page; product owner to decide (open question).
+  Sharing." The landing trust card now reads "Private by default. You decide who sees what. We
+  never sell data." (Phase 5 T4b); it avoids the words share/sharing/coach, which the landing
+  copy test keeps off the marketing page.
+
+## 13. Phase 5 planning (plans, coach area, weekly overview)
+
+Same tokens, shell and rules as sections 1-3 and 12. Copy lives in
+`frontend/src/lib/planning/copy.ts`. A proposal is a planned session, never a message: no
+free-text field except the coach's title (up to 60 characters, with a live "12/60" counter;
+`invalid_plan` reads "That title can't be used. Name the session in plain, neutral words ...").
+Every load number is "Estimated" in AU with a confidence and a source; comparisons describe
+("Estimated about 20% more than planned"), never "missed", "failed" or "exceeded". Status is a
+word plus the section 12 shape (filled dot accepted, dashed open, dash declined/withdrawn).
+
+- **Today.** Below the composer, a 44px "Plans" row linking to `/plans`, with "2 proposed to
+  you" in muted text when proposals are open (no badge colour, no urgency).
+- **Plans (`/plans`).** Intro; under 18 a tinted line "Your guardian can see proposals sent to
+  you." "Proposed to you": cards with title, "Mon, 12 Oct 2026 · Proposed by Coach Kim", the plan
+  ("Tennis · 60 min · Session RPE 6 · Hard" and one row per activity with knowledge-base names),
+  status, then Accept (opens "Accept this plan": the Decode review pre-filled, every field
+  editable, "Accept and log" goes to the new session), Accept as planned (a status notice "Logged.
+  It's in your history with its estimated load." with a link) and Decline (inline confirmation).
+  "Your plans" (30 days back to 60 ahead): own plans (Planned / Logged / Dropped; actions Log with
+  changes / Log as planned / Drop plan) and answered proposals (Accepted with "Open the logged
+  session", Declined, Withdrawn by the coach). "Plan a session" opens the plan builder.
+- **Plan builder.** Title with counter, Planned date, "Describe the session" (feeds the parser
+  only; the hint says the words are not kept), "Build the plan", then "Check the plan": the Decode
+  review without date, notes, clarification, "Remember this", matches or conditions, with the
+  overall parse confidence and source, and "Save plan" / "Propose to N athletes".
+- **Session detail.** For a session accepted from a plan, a "Planned vs logged" card after the
+  estimated load: the plan title, two stats ("Estimated planned session load" / "Estimated logged
+  session load", AU, confidence, source), the change line, "Top regions, planned and logged" (3,
+  then "Show all regions"; each row Planned / Logged estimates with their confidences and "Not
+  in the plan" / "No estimated exposure logged" when one side is 0), a stale note when the logged
+  estimate uses an older model, and the label, unit and versions.
+- **Coach (`/coach`).** Intro (athletes decide; there are no messages), "Weekly overview" link,
+  "Propose a group session" (the builder plus an Athletes checklist of athletes who share Training
+  with the caller as coach or S&C coach only, with "A proposal to an athlete under 18 is also
+  visible to their guardian."). "Your proposals": title, date, plan, and per athlete the name (or
+  "No longer shared" with no status) and "Not answered yet" / Accepted / Declined / Withdrawn;
+  "Planned vs logged: <name>" expands the comparison for an accepted copy when the athlete shares
+  Load; Withdraw (inline confirmation) while any copy is unanswered. `/shared` links here when
+  someone shares with the caller.
+- **Weekly overview (`/coach/digest?start=`).** Back link, intro, the line "These are
+  descriptions to review, not warnings." on a muted card, week arrows, the cut-off note ("Lists
+  changes larger than 30% against each athlete's own history. The cut-off only keeps the list
+  short. Listed in a fixed order, not ranked."), then one card per athlete: name, "Estimated ·
+  AU", confidence and source, the API's sentences as a list, versions. Empty: "Nothing to list for
+  this week."
+- **Guardian.** Per actively linked minor, "Proposals sent to <name>": "Every planned session
+  proposed to them, copied to you. Read only." and read-only rows (title, date, "Proposed by
+  ...", status, plan). Nothing while the link is pending or cooling off.

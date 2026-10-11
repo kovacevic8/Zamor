@@ -13,7 +13,9 @@ import {
 } from "@/lib/sharing/copy";
 import { useSharedAthletes } from "@/lib/sharing/hooks";
 import { useHydrated } from "@/lib/useHydrated";
+import { COACH_LINK_LABEL } from "@/lib/planning/copy";
 import { CategoryChips } from "./SharingParts";
+import { SHARING_LINK_CLASS } from "./SharingScreen";
 
 export const SHARED_LIST_LABEL = "Athletes who share with you";
 
@@ -30,6 +32,12 @@ export function SharedAthletesScreen() {
     <div className="flex flex-col gap-4">
       <PageTitle>{SHARED_TITLE}</PageTitle>
       <p className="text-sm text-muted">{SHARED_INTRO}</p>
+      {items.length > 0 ? (
+        <Link href="/coach" className={SHARING_LINK_CLASS}>
+          <span>{COACH_LINK_LABEL}</span>
+          <span aria-hidden="true">›</span>
+        </Link>
+      ) : null}
       {athletes.loading ? <Spinner label="Fetching who shares with you" /> : null}
       {athletes.error ? (
         <div className="flex flex-col gap-2">

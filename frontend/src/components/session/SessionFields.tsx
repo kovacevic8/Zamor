@@ -14,9 +14,10 @@ type SessionFieldsProps = {
   onChange: (patch: Partial<SessionForm>) => void;
   /**
    * `"all"` (review: a draft, everything is editable) or `"patchable"` (session detail: only
-   * the fields `PATCH /sessions/{id}` accepts, so sport and date are left out).
+   * the fields `PATCH /sessions/{id}` accepts, so sport and date are left out) or `"plan"` (a
+   * planned session: the date is the plan's own field and notes are never kept with a plan).
    */
-  fields?: "all" | "patchable";
+  fields?: "all" | "patchable" | "plan";
 };
 
 /** Session-level fields: sport, date, total duration, session RPE, surface, notes. */
@@ -24,6 +25,16 @@ export function SessionFields({ idPrefix, form, errors, onChange, fields = "all"
   const id = (field: string) => `${idPrefix}-${field}`;
   return (
     <div className="flex flex-col gap-4">
+      {fields === "plan" ? (
+        <Select
+          id={id("sport")}
+          name="sport"
+          label="Sport"
+          options={SPORT_OPTIONS}
+          value={form.sport}
+          onChange={(event) => onChange({ sport: event.target.value as SessionForm["sport"] })}
+        />
+      ) : null}
       {fields === "all" ? (
         <div className="grid grid-cols-2 gap-3">
           <Select
@@ -84,6 +95,7 @@ export function SessionFields({ idPrefix, form, errors, onChange, fields = "all"
         value={form.surface}
         onChange={(event) => onChange({ surface: event.target.value as SessionForm["surface"] })}
       />
+      {fields === "plan" ? null : (
       <TextArea
         id={id("notes")}
         name="notes"
@@ -95,6 +107,7 @@ export function SessionFields({ idPrefix, form, errors, onChange, fields = "all"
         onChange={(event) => onChange({ notes: event.target.value })}
         error={errors.notes}
       />
+      )}
     </div>
   );
 }

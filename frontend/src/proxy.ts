@@ -5,13 +5,13 @@ import { NextResponse, type NextRequest } from "next/server";
  * validates the token on every API call, and a 401 in the app redirects to /login again.
  *
  * - /today, /body, /trends, /week, /history, /sessions/*, /tournaments/*, /you, /you/*, /guardian,
- *   /shared/* without the auth cookie -> /login?next=<path>
+ *   /shared/*, /plans, /coach/* without the auth cookie -> /login?next=<path>
  * - /login, /signup with the cookie -> /today
  * - / (the public landing page) with the cookie -> /today; without it the request passes through
  */
 export const AUTH_COOKIE = "athleteos_access";
 
-const PROTECTED_PREFIXES = ["/today", "/body", "/trends", "/week", "/history", "/sessions", "/tournaments", "/you", "/guardian", "/shared"] as const;
+const PROTECTED_PREFIXES = ["/today", "/body", "/trends", "/week", "/history", "/sessions", "/tournaments", "/you", "/guardian", "/shared", "/plans", "/coach"] as const;
 const AUTH_PATHS = ["/login", "/signup"] as const;
 
 export function isProtectedPath(pathname: string): boolean {
@@ -65,6 +65,8 @@ export const config = {
     "/you/:path*",
     "/guardian/:path*",
     "/shared/:path*",
+    "/plans/:path*",
+    "/coach/:path*",
     "/login",
     "/signup",
   ],

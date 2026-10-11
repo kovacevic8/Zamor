@@ -76,6 +76,9 @@ const NEW_SOURCE_DIRS = [
   // Phase 5
   join(__dirname, "..", "sharing"),
   join(__dirname, "..", "..", "lib", "sharing"),
+  // Phase 5 T4b: planning, coach area, weekly overview
+  join(__dirname, "..", "planning"),
+  join(__dirname, "..", "..", "lib", "planning"),
 ];
 
 /** Single files outside those directories (the route that renders the profile). */

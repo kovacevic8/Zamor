@@ -21,6 +21,7 @@ import {
   GUARDIAN_ACTION_ERROR,
   GUARDIAN_DIGEST_NOTE,
   GUARDIAN_INTRO,
+  GUARDIAN_LIMIT_MESSAGE,
   GUARDIAN_TITLE,
   KEEP_LINK_LABEL,
   KEEP_SHARING_LABEL,
@@ -40,6 +41,7 @@ import {
   SEE_SHARED_WITH_YOU,
   activeFromText,
   declineQuestion,
+  redeemRateLimitedMessage,
   endsOnText,
   guardianCancelQuestion,
   guardianGrantLine,
@@ -48,6 +50,7 @@ import {
 } from "@/lib/sharing/copy";
 import { useGuardianMinors } from "@/lib/sharing/hooks";
 import { useHydrated } from "@/lib/useHydrated";
+import { GuardianProposals } from "@/components/planning/GuardianProposals";
 import { CategoryChips, InlineConfirm, StatusPill } from "./SharingParts";
 
 function GrantRow({ grant, onChanged }: { grant: GuardianGrantView; onChanged: () => void }) {
@@ -151,6 +154,7 @@ function MinorCard({ minor, hydrated, onChanged }: { minor: GuardianMinorOut; hy
               </ul>
             </section>
           ) : null}
+          <GuardianProposals minorId={minor.minor_athlete_id} minorName={minor.minor_display_name} />
           <Link href="/shared" className="inline-flex min-h-11 items-center self-start text-sm font-semibold text-primary underline-offset-2 hover:underline">
             {SEE_SHARED_WITH_YOU}
           </Link>
@@ -190,7 +194,12 @@ export function GuardianScreen() {
   const minors = useGuardianMinors();
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | undefined>(undefined);
-  const redeem = useMutation(redeemGuardianCode, REDEEM_ERROR, (status) => (status === 404 ? REDEEM_NOT_FOUND : null));
+  const redeem = useMutation(redeemGuardianCode, REDEEM_ERROR, (status, errorCode, error) => {
+    if (status === 404) return REDEEM_NOT_FOUND;
+    if (status === 429) return redeemRateLimitedMessage(error.retryAfter);
+    if (errorCode === "guardian_limit") return GUARDIAN_LIMIT_MESSAGE;
+    return null;
+  });
 
   async function handleRedeem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

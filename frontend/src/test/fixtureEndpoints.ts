@@ -26,10 +26,37 @@
  * `setFixtureMinor(true)` makes the athlete 15. A shared read for an athlete or category that is
  * not shared is the API's single 404.
  *
+ * Phase 5 planning (`planningFixtures.ts`): open proposals, own plans, accept / decline,
+ * the comparison of the accepted plan, the coach's groups (create, withdraw), the weekly
+ * overview (empty for `FIXTURE_EMPTY_WEEK_START`) and the guardian's copy of Nora's proposals are
+ * stateful too. Proposing to an athlete who does not share training as coach is the API's 404.
+ *
  * Only the functions the load, Today, Body, Trends, /you, tournament and session-detail screens
  * call are provided; a test that needs `getSession`, `patchSession`, ... adds its own mocks on top.
  */
 import { vi } from "vitest";
+import type {
+  CoachDigestResponse,
+  GroupPlanCreate,
+  GroupPlanListResponse,
+  GroupPlanOut,
+  GuardianProposalListResponse,
+  PlanAcceptRequest,
+  PlanAcceptResponse,
+  PlanCreate,
+  PlannedSessionListResponse,
+  PlannedSessionOut,
+  PlannedVsActual,
+} from "@/lib/api/types";
+import {
+  COMPARISON_FIXTURE,
+  PLANNING_IDS,
+  digestFixture,
+  seededGroups,
+  seededGuardianProposals,
+  seededOwnPlans,
+  seededProposals,
+} from "./planningFixtures";
 import { ApiError } from "@/lib/api/client";
 import type {
   AccessLogItem,
@@ -106,6 +133,7 @@ import {
   FIXTURE_GUARDIAN_CODE,
   FIXTURE_INVITE_CODE,
   REDEEMED_MINOR,
+  SHARING_IDS,
   seededAccessLog,
   seededGrants,
   seededGuardianLinks,
@@ -982,7 +1010,139 @@ export const getSharedMatches = vi.fn(
 // --- Reset -----------------------------------------------------------------------------------
 
 /** Forgets picker choices, reseeds the Phase 3 stores and clears call history (tests call this between cases). */
+// --- Planning (Phase 5) ----------------------------------------------------------------------
+
+let plannedSessions: PlannedSessionOut[] = [];
+let groupPlans: GroupPlanOut[] = [];
+
+function planningNotFound(): ApiError {
+  return new ApiError({ status: 404, code: "not_found", message: "Not found." });
+}
+
+/** `GET /planning/proposals`: open proposals from other accounts, by planned date. */
+export const listProposals = vi.fn((): Promise<PlannedSessionListResponse> =>
+  settle({ items: plannedSessions.filter((plan) => !plan.is_own && plan.status === "proposed").sort((a, b) => a.planned_date.localeCompare(b.planned_date)) }),
+);
+
+/** `GET /planning/plans`: everything dated in range, by planned date. */
+export const listPlans = vi.fn((start: string, end: string): Promise<PlannedSessionListResponse> =>
+  settle({
+    items: plannedSessions
+      .filter((plan) => plan.planned_date >= start && plan.planned_date <= end)
+      .sort((a, b) => a.planned_date.localeCompare(b.planned_date)),
+  }),
+);
+
+export const createOwnPlan = vi.fn((body: PlanCreate): Promise<PlannedSessionOut> => {
+  if (body.title.trim().length === 0 || [...body.title.trim()].length > 60) return Promise.reject(invalid("validation_error", "Title too long."));
+  if (/risk/i.test(body.title)) return Promise.reject(invalid("invalid_plan", "That title can't be used."));
+  nextId += 1;
+  const plan: PlannedSessionOut = {
+    id: `91a00000-0000-4000-8000-${String(nextId).padStart(12, "0")}`,
+    title: body.title.trim(),
+    planned_date: body.planned_date,
+    plan: { ...body.plan, notes: null, clarification: null, session_date: body.planned_date, activities: body.plan.activities.map((a) => ({ ...a, assumptions: [] })) },
+    status: "proposed",
+    is_own: true,
+    proposed_by_display_name: null,
+    accepted_session_id: null,
+    decided_at: null,
+    created_at: NOW_STAMP,
+    updated_at: NOW_STAMP,
+  };
+  plannedSessions = [...plannedSessions, plan];
+  return settle(plan);
+});
+
+function answer(id: string, status: "accepted" | "declined", sessionId: string | null = null): PlannedSessionOut | ApiError {
+  const current = plannedSessions.find((plan) => plan.id === id);
+  if (!current) return planningNotFound();
+  if (current.status !== "proposed") return conflict("invalid_plan_state", "This planned session has already been answered or withdrawn.");
+  const updated: PlannedSessionOut = { ...current, status, accepted_session_id: sessionId, decided_at: NOW_STAMP, updated_at: NOW_STAMP };
+  plannedSessions = plannedSessions.map((plan) => (plan.id === id ? updated : plan));
+  return updated;
+}
+
+/** `POST /planning/proposals/{id}/accept`: a session in the athlete's own log. */
+export const acceptProposal = vi.fn((id: string, body: PlanAcceptRequest = {}): Promise<PlanAcceptResponse> => {
+  nextId += 1;
+  const sessionId = `5e550000-0000-4000-8000-${String(nextId).padStart(12, "0")}`;
+  const result = answer(id, "accepted", sessionId);
+  if (result instanceof ApiError) return Promise.reject(result);
+  const session = body.adjustments ?? result.plan;
+  return settle({ plan: result, session: { id: sessionId, session_date: body.session_date ?? session.session_date } as SessionDetail });
+});
+
+export const declineProposal = vi.fn((id: string): Promise<PlannedSessionOut> => {
+  const result = answer(id, "declined");
+  return result instanceof ApiError ? Promise.reject(result) : settle(result);
+});
+
+/** The comparison exists for accepted plans only (and for the coach's accepted copy to Mia). */
+export const getPlanComparison = vi.fn((id: string): Promise<PlannedVsActual> => {
+  const plan = plannedSessions.find((item) => item.id === id);
+  if ((plan && plan.status === "accepted") || id === PLANNING_IDS.miaCopy) return settle(COMPARISON_FIXTURE);
+  return Promise.reject(planningNotFound());
+});
+
+export const listGroupPlans = vi.fn((): Promise<GroupPlanListResponse> => settle({ items: [...groupPlans] }));
+
+/** `POST /planning/groups`: every athlete must share training with the caller as coach or S&C (else the one 404). */
+export const createGroupPlan = vi.fn((body: GroupPlanCreate): Promise<GroupPlanOut> => {
+  if (/risk/i.test(body.title)) return Promise.reject(invalid("invalid_plan", "That title can't be used."));
+  const recipients = body.athlete_ids.map((athleteId) => sharedAthletes.find((athlete) => athlete.athlete_id === athleteId));
+  if (recipients.some((athlete) => !athlete || !["coach", "s_and_c"].includes(athlete.role) || !athlete.categories.includes("training"))) {
+    return Promise.reject(planningNotFound());
+  }
+  nextId += 1;
+  const group: GroupPlanOut = {
+    id: `6a000000-0000-4000-8000-${String(nextId).padStart(12, "0")}`,
+    title: body.title.trim(),
+    planned_date: body.planned_date,
+    plan: { ...body.plan, notes: null, clarification: null, session_date: body.planned_date },
+    withdrawn_at: null,
+    recipients: recipients.map((athlete, index) => ({
+      planned_session_id: `91a00000-0000-4000-8000-${String(nextId * 100 + index).padStart(12, "0")}`,
+      athlete_id: athlete?.athlete_id ?? "",
+      display_name: athlete?.display_name ?? null,
+      status: "proposed",
+      decided_at: null,
+    })),
+    created_at: NOW_STAMP,
+    updated_at: NOW_STAMP,
+  };
+  groupPlans = [group, ...groupPlans];
+  return settle(group);
+});
+
+export const withdrawGroupPlan = vi.fn((id: string): Promise<GroupPlanOut> => {
+  const current = groupPlans.find((group) => group.id === id);
+  if (!current) return Promise.reject(planningNotFound());
+  const updated: GroupPlanOut = {
+    ...current,
+    withdrawn_at: current.withdrawn_at ?? NOW_STAMP,
+    updated_at: NOW_STAMP,
+    recipients: current.recipients.map((r) => (r.status === "proposed" ? { ...r, status: "withdrawn", decided_at: NOW_STAMP } : r)),
+  };
+  groupPlans = groupPlans.map((group) => (group.id === id ? updated : group));
+  return settle(updated);
+});
+
+export const getCoachDigest = vi.fn((start: string): Promise<CoachDigestResponse> => {
+  const end = addDays(start, 6);
+  if (start === FIXTURE_EMPTY_WEEK_START) return settle({ start, end, threshold_pct: 30, items: [] });
+  return settle(digestFixture(start, end));
+});
+
+/** Only Nora (active link) has proposals to show; anyone else is the one 404. */
+export const listGuardianProposals = vi.fn((minorId: string): Promise<GuardianProposalListResponse> => {
+  if (minorId !== SHARING_IDS.nora) return Promise.reject(planningNotFound());
+  return settle({ items: seededGuardianProposals() });
+});
+
 export function resetFixtureState(): void {
+  plannedSessions = [...seededProposals(), ...seededOwnPlans()];
+  groupPlans = seededGroups();
   mappedActivities.clear();
   vocabulary = [...VOCABULARY_FIXTURE.items];
   wellness = new Map(seededWellness().map((entry) => [entry.date, entry]));
@@ -1055,6 +1215,17 @@ export function resetFixtureState(): void {
     getSharedWellness,
     getSharedSoreness,
     getSharedMatches,
+    listProposals,
+    listPlans,
+    createOwnPlan,
+    acceptProposal,
+    declineProposal,
+    getPlanComparison,
+    listGroupPlans,
+    createGroupPlan,
+    withdrawGroupPlan,
+    getCoachDigest,
+    listGuardianProposals,
   ]) {
     fn.mockClear();
   }

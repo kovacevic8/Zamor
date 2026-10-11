@@ -21,6 +21,8 @@ export type GrantForm = {
   categories: SharableCategory[];
   purpose: string;
   endDate: string;
+  /** The coach's weekly overview; sent only for the digest roles. */
+  digest: boolean;
 };
 
 export type GrantFormErrors = Partial<Record<"email" | "categories" | "purpose" | "endDate", string>>;
@@ -42,13 +44,23 @@ export function endDateBounds(today: string): { min: string; max: string } {
   return { min: addDays(today, 1), max: addDays(today, MAX_GRANT_DAYS) };
 }
 
-/** Roles an athlete can pick: guardian only while under 18 (the API's `guardian_not_applicable`). */
+/**
+ * Roles an athlete can pick: guardian only while under 18 (the API's `guardian_not_applicable`),
+ * family only from 18 (`family_not_applicable`).
+ */
 export function roleOptions(isMinor: boolean): GrantRole[] {
-  return isMinor ? ["coach", "s_and_c", "physio", "guardian"] : ["coach", "s_and_c", "physio"];
+  return isMinor ? ["coach", "s_and_c", "physio", "guardian"] : ["coach", "s_and_c", "physio", "family"];
+}
+
+/** Roles whose grant can include the coach's weekly overview (the digest reads coach, S&C and physio grants only). */
+export const DIGEST_ROLES: readonly GrantRole[] = ["coach", "s_and_c", "physio"];
+
+export function offersDigest(role: GrantRole): boolean {
+  return DIGEST_ROLES.includes(role);
 }
 
 export function emptyGrantForm(today: string): GrantForm {
-  return { email: "", role: "coach", categories: [], purpose: "", endDate: addMonths(today, DEFAULT_GRANT_MONTHS) };
+  return { email: "", role: "coach", categories: [], purpose: "", endDate: addMonths(today, DEFAULT_GRANT_MONTHS), digest: false };
 }
 
 /** Category order on screen and in requests, whatever order they were switched on in. */
@@ -101,20 +113,20 @@ export function toGrantCreate(form: GrantForm, now: Date): GrantCreate {
     categories: orderedCategories(form.categories),
     purpose: form.purpose.trim(),
     ends_at: endsAtFor(form.endDate, now),
-    // The coach digest option arrives with the planning screens (Phase 5 T4b); off until then.
-    digest: false,
+    digest: offersDigest(form.role) && form.digest,
   };
 }
 
 // --- Editing an existing grant ---------------------------------------------------------------
 
-export type GrantEditForm = Pick<GrantForm, "categories" | "purpose" | "endDate">;
+export type GrantEditForm = Pick<GrantForm, "categories" | "purpose" | "endDate" | "digest">;
 
 export function grantToEditForm(grant: GrantOut): GrantEditForm {
   return {
     categories: orderedCategories(grant.categories),
     purpose: grant.purpose,
     endDate: toIsoDate(new Date(grant.ends_at)),
+    digest: grant.digest,
   };
 }
 
@@ -142,11 +154,13 @@ export function grantEditPatch(grant: GrantOut, form: GrantEditForm, now: Date):
   const purpose = form.purpose.trim();
   if (purpose !== grant.purpose) patch.purpose = purpose;
   if (form.endDate !== toIsoDate(new Date(grant.ends_at))) patch.ends_at = endsAtFor(form.endDate, now, new Date(grant.starts_at));
+  if (offersDigest(grant.role) && form.digest !== grant.digest) patch.digest = form.digest;
   return patch;
 }
 
-/** True when an edit adds a category or moves the end later: for a minor it needs the guardian again. */
+/** True when an edit adds a category, turns the overview on or moves the end later: for a minor it needs the guardian again. */
 export function editWidens(grant: GrantOut, form: GrantEditForm): boolean {
   const added = form.categories.some((category) => !grant.categories.includes(category));
-  return added || form.endDate > toIsoDate(new Date(grant.ends_at));
+  const digestOn = offersDigest(grant.role) && form.digest && !grant.digest;
+  return added || digestOn || form.endDate > toIsoDate(new Date(grant.ends_at));
 }

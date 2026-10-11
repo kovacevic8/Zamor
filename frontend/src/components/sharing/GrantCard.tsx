@@ -10,6 +10,7 @@ import { useMutation } from "@/lib/phase3/hooks";
 import {
   CANCEL_LABEL,
   CATEGORIES_LABEL,
+  DIGEST_ON_NOTE,
   EDIT_GRANT_LABEL,
   END_DATE_LABEL,
   GRANT_REVOKE_ERROR,
@@ -34,11 +35,12 @@ import {
   editWidens,
   grantEditPatch,
   grantToEditForm,
+  offersDigest,
   validateGrantEdit,
   type GrantEditForm,
   type GrantFormErrors,
 } from "@/lib/sharing/grantForm";
-import { CategoryChips, CategoryToggles, InlineConfirm, StatusPill, type StatusTone } from "./SharingParts";
+import { CategoryChips, CategoryToggles, DigestToggle, InlineConfirm, StatusPill, type StatusTone } from "./SharingParts";
 
 type GrantCardProps = {
   grant: GrantOut;
@@ -120,6 +122,7 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
       <p className="text-sm text-muted">
         {endsOnText(formatDate(toIsoDate(new Date(grant.revoked_at ?? grant.ends_at))), ended)}
       </p>
+      {live && grant.digest && offersDigest(grant.role) ? <p className="text-sm">{DIGEST_ON_NOTE}</p> : null}
 
       {live && status === "pending_guardian" ? <p className="text-sm">{PENDING_NOTE}</p> : null}
       {live && status === "needs_review" ? <p className="text-sm">{NEEDS_REVIEW_NOTE}</p> : null}
@@ -127,6 +130,9 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
       {mode === "edit" ? (
         <form onSubmit={(event) => void handleSave(event)} noValidate className="flex flex-col gap-3" aria-label={`${EDIT_GRANT_LABEL} ${grant.grantee_display_name}`}>
           <CategoryToggles legend={CATEGORIES_LABEL} value={form.categories} error={errors.categories} onChange={(categories) => setForm({ ...form, categories })} />
+          {offersDigest(grant.role) ? (
+            <DigestToggle checked={form.digest} isMinor={isMinor} onChange={(digest) => setForm({ ...form, digest })} />
+          ) : null}
           <Input
             id={`grant-${grant.id}-purpose`}
             label={PURPOSE_LABEL}

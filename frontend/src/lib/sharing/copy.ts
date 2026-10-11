@@ -53,6 +53,23 @@ export const END_DATE_HINT = "Up to 12 months from today. Sharing stops by itsel
 export const SUBMIT_GRANT_LABEL = "Share";
 export const CANCEL_LABEL = "Cancel";
 export const MINOR_APPROVAL_LINE = "Your guardian needs to approve this before it starts.";
+/** A plain line under the role chips for roles whose name alone is not enough. */
+export const ROLE_DESCRIPTIONS: Partial<Record<GrantRole, string>> = {
+  family: "A parent or family member",
+};
+
+// The coach's weekly overview (the digest option, docs/API.md "Coach digest"): offered for the
+// coach, S&C coach and physio roles only.
+export const DIGEST_LABEL = "Include in my coach's weekly overview";
+export const DIGEST_HINT =
+  "A short weekly list of changes in your estimated load compared with your own past weeks. It only applies when Load is on.";
+export const DIGEST_MINOR_NOTE = "Turning this on needs your guardian's approval.";
+export const DIGEST_ON_NOTE = "Included in the weekly overview";
+
+/** `422 family_not_applicable` (a minor picked the family role). */
+export const FAMILY_NOT_APPLICABLE_MESSAGE =
+  "Family sharing is for athletes 18 or older. Under 18, you can share with a linked guardian instead.";
+
 export const MINOR_GUARDIAN_ROLE_LINE =
   "This is for a guardian already linked to your account. They see only what you turn on here.";
 
@@ -107,9 +124,12 @@ export function grantDisplayStatus(grant: Pick<GrantOut, "status" | "needs_revie
   return grant.status;
 }
 
-export function grantStatusText(grant: Pick<GrantOut, "status" | "needs_review" | "revoked_by">): string {
+export const GRANT_ENDED_TURNED_18 = "Ended when you turned 18";
+
+export function grantStatusText(grant: Pick<GrantOut, "status" | "needs_review" | "revoked_by"> & Partial<Pick<GrantOut, "ended_reason">>): string {
   const status = grantDisplayStatus(grant);
   if (status === "revoked" && grant.revoked_by === "guardian") return "Revoked by your guardian";
+  if (status === "expired" && grant.ended_reason === "turned_18") return GRANT_ENDED_TURNED_18;
   return GRANT_STATUS_LABELS[status];
 }
 
@@ -191,6 +211,19 @@ export const REDEEM_EMPTY_ERROR = "Enter the code you were given.";
 export const REDEEM_NOT_FOUND =
   "That code didn't work. It may have expired or been used already. Ask for a new one.";
 export const REDEEM_ERROR = "Couldn't link with that code. Please try again.";
+/** `409 guardian_limit`, as the API words it. */
+export const GUARDIAN_LIMIT_MESSAGE =
+  "This athlete already has 2 guardians linked or waiting, which is the most an account can have. The athlete can remove one before another is added.";
+
+/** `429 rate_limited` on redeem, with the wait from `Retry-After` when the server sent one. */
+export function redeemRateLimitedMessage(retryAfterSeconds: number | undefined): string {
+  if (retryAfterSeconds === undefined || retryAfterSeconds <= 0) return "Too many attempts. Please try again later.";
+  const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  return minutes === 1
+    ? "Too many attempts. Please try again in about 1 minute."
+    : `Too many attempts. Please try again in about ${String(minutes)} minutes.`;
+}
+
 export const REDEEM_MINOR_NOTE = "Guardian links are for adults (18 or older) with their own account.";
 export const LINKED_ATHLETES_HEADING = "Athletes linked to you";
 export const NO_LINKED_ATHLETES = "No athletes linked to you yet.";

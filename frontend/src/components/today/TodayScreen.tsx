@@ -20,6 +20,7 @@ import { CheckinCard } from "./CheckinCard";
 import { SAME_AS_LAST_TIME_TEXT } from "./ComposerChips";
 import { LOG_MAX_CHARS, LOG_TEXT_ID, LogComposer } from "./LogComposer";
 import { RecentSessions } from "./RecentSessions";
+import { PlansLink } from "@/components/planning/PlansLink";
 
 export const TODAY_TITLE = "Your body this week";
 /** The composer's anchor: the nav's "+" links to `/today#log` and the box gets focus. */
@@ -269,6 +270,7 @@ export function TodayScreen() {
           onSameAsLastTime={handleSameAsLastTime}
         />
       </section>
+      <PlansLink />
       <RecentSessions />
     </div>
   );

@@ -8,6 +8,7 @@ import type {
   DataCategory,
   GrantRole,
   GuardianLinkStatus,
+  PlanStatus,
   EquipmentEventKind,
   EquipmentKind,
   Handedness,
@@ -249,6 +250,7 @@ export const GRANT_ROLE_LABELS: Record<GrantRole, string> = {
   s_and_c: "S&C coach",
   physio: "Physio",
   guardian: "Guardian",
+  family: "Family member",
 };
 
 /**
@@ -272,4 +274,14 @@ export const GUARDIAN_LINK_STATUS_LABELS: Record<GuardianLinkStatus, string> = {
   active: "Linked",
   cancelled: "Cancelled",
   ended: "Ended",
+};
+
+// --- Planning (Phase 5) ----------------------------------------------------------------------
+
+/** A planned session's status in words (`PlanStatus`); the screens add a shape so colour is never the only signal. */
+export const PLAN_STATUS_LABELS: Record<PlanStatus, string> = {
+  proposed: "Open",
+  accepted: "Accepted",
+  declined: "Declined",
+  withdrawn: "Withdrawn",
 };

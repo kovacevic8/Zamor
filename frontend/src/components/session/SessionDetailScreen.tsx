@@ -42,6 +42,7 @@ import { KbChips, kbEntry } from "./KbChips";
 import { RememberPhraseToggle } from "./RememberPhraseToggle";
 import { SessionFields } from "./SessionFields";
 import { SessionLoadCard } from "./SessionLoadCard";
+import { SessionPlanComparison } from "@/components/planning/PlannedVsActualCard";
 import { MatchesCard } from "@/components/tennis/MatchesCard";
 import { WeatherCard } from "@/components/tennis/WeatherCard";
 import { weatherOf } from "@/lib/tennis/weather";
@@ -354,6 +355,8 @@ export function SessionDetailScreen({ id }: { id: string }) {
       </div>
 
       <SessionLoadCard state={estimate} />
+
+      <SessionPlanComparison sessionId={session.id} sessionDate={session.session_date} />
 
       <Card as="section" aria-labelledby="session-summary-heading" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
