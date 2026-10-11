@@ -595,8 +595,9 @@ Copy describes the comparison ("estimated about 20% more than planned"), never "
 ### 10.3 Coach exception digest
 `digest_entries(weekly_by_athlete: Mapping[str, WeeklySummary], *, threshold_pct=30.0)
 -> list[DigestEntry]`; `week_observations(week, *, threshold_pct=30.0)` gives one athlete's
-observations. The caller decides who is included (grants with `load`; for minors only grants
-with the `digest` option, decision 2026-10-11 item 8); the engine only describes. Each athlete
+observations. The caller decides who is included (grants with `load` and the `digest` option,
+for every owner; minors' grants are also guardian-approved; decision 2026-10-11 item 8, amended
+in Phase 5 review round 1); the engine only describes. Each athlete
 is compared **with their own history only**, through fields `weekly_summary` already computed:
 
 | Code | Listed when | `pct` / `count` | Fixed template |

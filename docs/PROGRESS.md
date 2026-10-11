@@ -11,10 +11,21 @@ The orchestrator updates this file at the end of every task and phase.
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
 | 3 — Memory & self-report | ✅ complete; merged to main 2026-10-10 | phase-3 -> main | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
 | 4 — Tennis depth | 🟡 built, review-approved, live eval PASS, merged to main (2026-10-10); complete after the sport-scientist review | phase-4 -> main | 2154 backend + 7 Postgres tests, 613 frontend unit, 36 Playwright; engine 0.3.1; KB 0.2.0; parse prompt 1.2.1; migration 0007 |
-| 5 — Coach, guardian, planning | 🔨 in progress (2026-10-11, delegated go) | phase-5 | plan below |
+| 5 — Coach, guardian, planning | ✅ built, review-approved, merged to main (2026-10-11); counsel and safeguarding-lead reviews pending (pre-launch checklist) | phase-5 -> main | 2735 backend + 11 Postgres tests, 734 frontend unit, 41 Playwright; engine 0.3.2; KB 0.3.0; parse prompt 1.2.2; migrations 0008-0010 |
 | 6 — Integrations & twin | ⏳ not started | | |
 
 ## Decisions
+- 2026-10-11 (Phase 5 review round 1, orchestrator under delegated authority, most protective option):
+  (1) coach/S&C proposal titles come from a fixed list of 10 (no free text from an adult to any
+  athlete; legacy stored titles display as "Planned session"); athletes' own plans keep a free
+  title. (2) A guardian cannot approve a grant made to themselves; a parent who is also the coach
+  needs the other verified guardian, otherwise the grant stays pending. (3) Guardian approval is
+  bound to the categories, digest flag and end date the guardian saw (409 if the minor changed
+  them). (4) The coach digest honours the grant's digest opt-in for every owner, adults included
+  (AC5.9 now reads "load and digest"). (5) Kept: one access-log row per recipient view on coach
+  group pages (transparency over brevity; the athlete's history groups them). (6) Kept: redeeming
+  an invite shows the minor's display name so the adult can confirm the right child before the
+  minor accepts.
 - 2026-10-09 (Zamor design, product owner via the design PDF "Zamor Launch Campaign"; orchestrator
   adjustments, easy to reverse): the product is branded **Zamor** in the UI, metadata and marketing;
   the codebase, package names, cookie name and env vars keep `athleteos`. The written spec is
@@ -116,7 +127,7 @@ The orchestrator updates this file at the end of every task and phase.
   (logged `planning.groups`); an open proposal whose proposer lost access is hidden from the
   athlete and cannot be answered. Withdraw closes only open proposals. Own plans use the same
   accept/decline/comparison routes. The digest is role-agnostic (`load` grant; minors also
-  `digest`). `planned_sessions.athlete_id` (data-table convention) instead of
+  `digest`; superseded 2026-10-11 review round 1: `digest` is required for every owner). `planned_sessions.athlete_id` (data-table convention) instead of
   `owner_athlete_id`; `group_plans` is a new `GRANTEE_AUTHORED_TABLES` registry (coach-authored,
   no athlete data, never shareable). A guardian-role grant ends at 18 only if made while the
   athlete was a minor (status `expired`, `ended_reason` `turned_18`; no longer blocks a new
@@ -335,6 +346,12 @@ The orchestrator updates this file at the end of every task and phase.
   `make test-db` (added in Phase 1) against docker compose Postgres (ADR 0002).
 
 ## Known limitations
+- Phase 5 (2026-10-11): any athlete can learn whether an email has an adult account by creating
+  and revoking a grant (grantees do not accept grants); display names are free text set at signup
+  (80 chars) and are the only adult-chosen text an athlete sees; plan structure (counts, durations)
+  could in theory encode digits; `core/consent.py` is staged but unused until a country field
+  exists; there are no concurrency tests for the `create_grant` and `approve_grant` locks (only
+  `redeem` has a Postgres concurrency test).
 - All knowledge-base weights are unvalidated expert estimates (KB v0.1.0).
 - `load_kg` does not yet influence regional weights (no 1RM / bodyweight normalization).
 - `parse_run_id` is not single-use: the same run can be attached to two sessions (double
@@ -464,6 +481,14 @@ The orchestrator updates this file at the end of every task and phase.
       table, whether the in-app guardian verification suffices (or a stronger tier is needed), a
       DPIA before launching coach/guardian features in the UK/EU, HIPAA/FERPA if a clinic or
       university becomes a customer, state laws (Texas SB 2420, Utah ASAA, Washington MHMDA).
+- [ ] Safeguarding lead (Phase 5): parent-who-is-coach policy; whether a pull-only guardian copy of
+      proposals meets SafeSport MAAPP / NSPCC CPSU "copy a parent"; display-name moderation or a
+      contact-detail filter; MAAPP quiet hours if notifications are ever added.
+- [ ] Counsel (Phase 5): GDPR Art. 9 lawful basis for wellness/soreness grants; `access_log`
+      retention and rows after a viewer deletes their account; account-enumeration exposure via
+      grant creation (consider grantee acceptance).
+- [ ] Phase 6 export/deletion must cover grants, guardian_invites, guardian_links, access_log,
+      group_plans and planned_sessions.
 - [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
 - [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
@@ -586,8 +611,8 @@ permission path; a test matrix covers every role x data category. Defaults: Deci
   declines; accepted sessions are the athlete's own (estimate computed as usual) (tests + e2e).
 - AC5.8 Planned vs actual: per-session planned estimate vs logged estimate, deterministic, labelled
   estimates with confidence (tests).
-- AC5.9 Coach exception digest: deterministic list over athletes whose grant includes `load` (and
-  `digest` for minors), descriptive relative wording, passes the safety checker, never risk (tests).
+- AC5.9 Coach exception digest: deterministic list over athletes whose grant includes `load` and
+  `digest` (plus guardian approval for minors; amended 2026-10-11 review round 1), descriptive relative wording, passes the safety checker, never risk (tests).
 - AC5.10 safety-reviewer APPROVE on every permission path and all copy; code-reviewer APPROVE.
 
 ### Tasks
@@ -601,6 +626,36 @@ permission path; a test matrix covers every role x data category. Defaults: Deci
 | T4b | Frontend: planning (proposals inbox, accept/adjust/decline, planned vs actual, coach digest) + e2e | frontend-engineer | T3, T4a | T5 |
 | T5 | test-engineer: full role x category x minor/adult matrix, expiry/revocation timing, guardian edge cases, log append-only | test-engineer | T3 | T4b |
 | T6 | safety-reviewer (every permission path) + code-reviewer until APPROVE; evidence | reviewers, orchestrator | all | - |
+
+### Phase 5 — acceptance evidence (2026-10-11)
+| AC | Evidence |
+|---|---|
+| AC5.1 | `test_permissions.py` matrix: 5 roles x 6 categories x adult/minor x 6-7 grant states over all 5 shared-read endpoints (1950 checks); 404 bodies identical to unknown ids, no log row on denial, sentinel text never leaks. |
+| AC5.2 | Grant create/edit/revoke tests; end date <= 12 months (422); expired/revoked deny on the next request incl. the exact `ends_at` boundary (`test_edge_phase5_permissions.py`); wellness/soreness/journal separate opt-ins. |
+| AC5.3 | Minor grants stay `pending_guardian` until an active verified guardian approves; approval bound to the snapshot the guardian saw (409 on change) and never by the grantee themselves; guardian revoke; cancelling a link returns its approvals to pending; at 18 links end, guardian-role grants end, others `needs_review`; `family` rejected for minors. |
+| AC5.4 | Hashed one-time invite code, adult redeemer, minor acceptance, 48 h cooling-off, cancel by either side, max 2 guardians, rate-limited and row-locked redeem (Postgres concurrency test); link alone exposes nothing (matrix guardian rows). |
+| AC5.5 | Every allowed non-owner read writes an `access_log` row; owner's access history endpoint and screen; ORM guards block update/delete and no such route exists. |
+| AC5.6 | Route inventory test; no notes/comments/messages; non-owner payloads carry no free text (redaction tests); proposal titles from a fixed list of 10; display names (set at signup) are the only adult-chosen text (Known limitations). |
+| AC5.7 | `test_planning_api.py`, `test_edge_phase5_planning.py`: coach/S&C propose to training grantees; accept with adjustments (atomic conditional update) or decline; accepted sessions are the athlete's own; e2e `planning.spec.ts`. |
+| AC5.8 | `load_engine/planning.py` `planned_vs_actual`, deterministic tests; estimates labelled with confidence and source in API and UI. |
+| AC5.9 | Digest over grants with `load` and `digest` (plus guardian approval for minors); fixed descriptive templates, own-history comparison, safety checker passes, no risk wording (`test_digest.py`, `test_planning_api.py`). |
+| AC5.10 | safety-reviewer APPROVE (round 2) and code-reviewer APPROVE (round 2) on commit 21426f7. |
+
+Live eval 2026-10-11, parse prompt 1.2.2, 55 cases: canonical_id 96.4% (80/83), numeric 98.1%
+(156/159), kind 100%, intensity 95.7%, clarification 90.9%, activity count 100%, safety 100%;
+extras match count 94.1%, score 87.5%, result 93.8%, weather 100%, retired_by 100%. PASS, no
+regression against 1.2.1. Remaining misses as before (clarification under-asking, policy cases
+`unknown_drill`/`abbreviations`, session totals, `match_stopped_for_rain`) plus `match_walkover`
+score "w/o".
+
+### Phase 5 — review log
+- Round 1: code-reviewer REQUEST CHANGES (must-fix: guardian approval not bound to what was seen;
+  should-fix: double redeem race, self-approval, duplicate live grants, title channel, lapsed
+  proposer role). safety-reviewer CHANGES REQUIRED (must-fix: free-text plan titles to minors,
+  guardian self-approval, adult digest toggle ignored; copy should-fixes). All fixed in 21426f7;
+  decisions recorded 2026-10-11 (Phase 5 review round 1).
+- Round 2: safety-reviewer APPROVE; code-reviewer APPROVE (should-fix: stale digest line in
+  LOAD_MODEL.md 10.3 and PROGRESS T3 note, both fixed).
 
 ## Phase 4 — plan (2026-10-10)
 
