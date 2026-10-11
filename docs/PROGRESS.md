@@ -11,7 +11,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
 | 3 — Memory & self-report | ✅ complete; merged to main 2026-10-10 | phase-3 -> main | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
 | 4 — Tennis depth | 🟡 built, review-approved, live eval PASS, merged to main (2026-10-10); complete after the sport-scientist review | phase-4 -> main | 2154 backend + 7 Postgres tests, 613 frontend unit, 36 Playwright; engine 0.3.1; KB 0.2.0; parse prompt 1.2.1; migration 0007 |
-| 5 — Coach, guardian, planning | 🔬 research and planning (2026-10-11) | phase-5 | |
+| 5 — Coach, guardian, planning | 🔨 in progress (2026-10-11, delegated go) | phase-5 | plan below |
 | 6 — Integrations & twin | ⏳ not started | | |
 
 ## Decisions
@@ -107,6 +107,41 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-11 (Phase 5 defaults; decided by the orchestrator under delegation, from
+  docs/research/phase5-privacy-safeguarding.md; most protective option where sources differ;
+  counsel review stays on the pre-launch checklist):
+  1. Nothing is shared by default. A grant = one owner athlete, one grantee user, one role (coach,
+     s_and_c, physio, guardian), a set of data categories, a purpose label, an end date (max 12
+     months), revocable at any time by the athlete (and, for minors, by a verified guardian).
+     Health-adjacent categories (wellness, soreness, journal, cycle) are separate opt-ins, never
+     bundled. No team-wide or "all data" grants; a coach can never require a grant (copy says so).
+  2. Only the athlete creates grants. For a minor (13-17), every grant to a coach, S&C or physio
+     (any category) also needs approval from a verified guardian before it becomes active
+     (ROADMAP: no coach access to a minor without a guardian grant). A guardian can revoke or block
+     grants to other adults but cannot create grants on the minor's behalf.
+  3. A guardian link alone exposes nothing. A guardian sees a category of the minor's data only if
+     the minor grants it to the guardian (same grant model, role guardian). Counsel to confirm per
+     jurisdiction (some give parents access rights).
+  4. Guardian verification (Phase 5, no email service yet): the minor creates a one-time invite code;
+     an adult user (age >= 18 from their date of birth) redeems it; the minor accepts; the link
+     becomes active after a 48-hour cooling-off period during which either side can cancel
+     (in-app substitute for the "email plus" delayed confirmation). Stronger tiers (club-verified,
+     card check) and real email delivery are pre-launch items. A per-country digital-age-of-consent
+     table (default 16 when unknown) is stored as configuration and shown in the UI; counsel
+     confirms the values.
+  5. No messaging and no comments in Phase 5 (SafeSport MAAPP / NSPCC CPSU: no private 1:1
+     adult-minor channels). Planning features write proposals, not messages.
+  6. Every read of another athlete's data through a grant is written to an append-only access log
+     (viewer, category, endpoint, grant, time); the athlete (incl. minors) sees "who viewed what";
+     an "Shared with N people" indicator is shown whenever a grant is active.
+  7. At 18 every guardian link ends automatically and the athlete is asked to review each grant.
+  8. Profiling is off for minors: a minor appears in a coach's exception digest only if the grant
+     has the `digest` option enabled (guardian co-approved). The digest is deterministic,
+     descriptive ("about 40% above their average of the last 4 weeks"), never AI-written, never risk.
+  9. Group sessions are proposals: a coach creates a planned group session for athletes who granted
+     `training`; each athlete accepts it into their own log (with individual adjustments) or declines.
+     Planned vs actual compares the engine's estimates of the planned and the logged session.
+  10. Cycle data is out of scope until a later phase; when added, never visible to coaches of minors.
 - 2026-10-11 (product owner delegated all open questions to the orchestrator; decided with the
   reasoning given, all easy to reverse, built as Phase 5 T0):
   1. Match result without a score ("lost in three"): `MatchIn.score` becomes optional (null when the
@@ -369,6 +404,12 @@ The orchestrator updates this file at the end of every task and phase.
       for "Your week in words"; counsel to review the provider's data terms (minors).
 - [ ] Sport-scientist review of the Phase 4 surface multipliers, `dominant_side_share` values and all
       tennis KB entries; record it here and mark Phase 4 complete.
+- [ ] Counsel: Phase 5 grant model, guardian access rights per jurisdiction, the digital-age-of-consent
+      table, whether the in-app guardian verification suffices (or a stronger tier is needed), a
+      DPIA before launching coach/guardian features in the UK/EU, HIPAA/FERPA if a clinic or
+      university becomes a customer, state laws (Texas SB 2420, Utah ASAA, Washington MHMDA).
+- [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
+- [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
       (GDPR/UK GDPR, FERPA/NCAA, HIPAA applicability, FDA general-wellness positioning).
 - [ ] Sport-scientist review of the tennis knowledge-base entries before any load feature reaches
@@ -462,6 +503,48 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 5 — plan (2026-10-11)
+
+Branch `phase-5`. Scope (ROADMAP): roles (athlete, coach, S&C, physio, guardian), explicit
+per-data-category grants, guardian controls for minors, group session logging with individual
+adjustments, planned vs actual, coach exception digest; safety-reviewer must approve every
+permission path; a test matrix covers every role x data category. Defaults: Decisions dated
+2026-10-11 (Phase 5 defaults). Next migration 0009 (0008 is T0).
+
+### Acceptance criteria
+- AC5.1 Default deny: with no grant, every shared-read endpoint returns 404 for every role and
+  category; a test matrix covers role (coach, s_and_c, physio, guardian, stranger) x category
+  (training, load, wellness, soreness, journal, matches) x minor/adult owner.
+- AC5.2 Grants: athlete creates, edits categories, revokes; end date <= 12 months; expired or revoked
+  grants deny on the next request; health-adjacent categories are separate opt-ins (tests).
+- AC5.3 Minors: a grant to a coach/S&C/physio from a minor stays `pending_guardian` until a verified
+  guardian approves; a guardian can revoke any grant to another adult; no grant activates for a minor
+  without a verified guardian; at 18 guardian links end and grants are flagged for review (tests).
+- AC5.4 Guardian link: invite code, adult redeemer, minor acceptance, 48 h cooling-off, cancel by
+  either side; a link alone exposes no data (tests).
+- AC5.5 Audit: every shared read writes an access-log row; the owner sees "who viewed what"; logs are
+  append-only (no update/delete path) (tests).
+- AC5.6 No messaging or free-text channel between adults and minors exists (route inventory test).
+- AC5.7 Group sessions: coach proposes to grantees; each athlete accepts (with adjustments) or
+  declines; accepted sessions are the athlete's own (estimate computed as usual) (tests + e2e).
+- AC5.8 Planned vs actual: per-session planned estimate vs logged estimate, deterministic, labelled
+  estimates with confidence (tests).
+- AC5.9 Coach exception digest: deterministic list over athletes whose grant includes `load` (and
+  `digest` for minors), descriptive relative wording, passes the safety checker, never risk (tests).
+- AC5.10 safety-reviewer APPROVE on every permission path and all copy; code-reviewer APPROVE.
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| T0 | Open-question follow-ups (engine 0.3.2, nullable score, retired_by; parser + frontend after) | load-engine, backend, parser, frontend | - | T1 |
+| T1 | Permission core: migration 0009 (grants, guardian_links, guardian_invites, access_log, consent_age table), `core/permissions.py` single gate `authorize(viewer, owner, category, action)`, grants/guardian/access-history endpoints, shared-read endpoints (owner's sessions, weekly load, wellness, soreness, matches) that go through the gate and log, 18th-birthday handling | backend-engineer | T0 backend | T2 |
+| T2 | Engine: planned-session estimate reuse, `planned_vs_actual`, digest descriptors (pure, deterministic) | load-engine-engineer | T0 engine | T1 |
+| T3 | Planning: planned sessions, group-session proposals and acceptance with adjustments, planned vs actual endpoint, coach digest endpoint | backend-engineer | T1, T2 | T4a |
+| T4a | Frontend: Sharing screen (grants, guardian link flow, access history, "Shared with N" indicator), coach/guardian views of shared athletes, minor pending states | frontend-engineer | T1 | T3 |
+| T4b | Frontend: planning (proposals inbox, accept/adjust/decline, planned vs actual, coach digest) + e2e | frontend-engineer | T3, T4a | T5 |
+| T5 | test-engineer: full role x category x minor/adult matrix, expiry/revocation timing, guardian edge cases, log append-only | test-engineer | T3 | T4b |
+| T6 | safety-reviewer (every permission path) + code-reviewer until APPROVE; evidence | reviewers, orchestrator | all | - |
 
 ## Phase 4 — plan (2026-10-10)
 
