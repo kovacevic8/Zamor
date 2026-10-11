@@ -301,6 +301,10 @@ The orchestrator updates this file at the end of every task and phase.
   the guarded stale path). If soreness ever enters the facts, add the same deletion cascade.
 - Phase 3: a stale narrative may describe an edited (not deleted) check-in with the old
   descriptors until the automatic budget resets (next UTC day); the stale note is shown.
+- Phase 4 -> Phase 5: before any coach or guardian grant can include the `matches` category,
+  review free-text `opponent_level` (third-party or minor names) and equipment notes for sharing;
+  manually typed values are not run through the safety checker (athlete's own text, shown only to
+  them today).
 - Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
   across workers; replace with a shared store before multi-instance deployment.
 
