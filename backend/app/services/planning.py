@@ -19,8 +19,10 @@ Permission rules (all through `app.core.permissions`; every denial is a 404, nev
   guardian-approved, like any minor's grant).
 
 Plans are structure only: `notes`, `clarification` and activity `assumptions` are cleared before
-storage and every activity's `name_raw` becomes the knowledge-base activity name ("Activity"
-when unmapped), so planning is not a free-text channel (decision 5). The title (1-60
+storage, every activity's `name_raw` becomes the knowledge-base activity name ("Activity"
+when unmapped), a `canonical_id` that is not a knowledge-base entry is stored null and
+`count_unit` is kept only when it is an allowed unit, else "count" (`app.core.redaction`), so
+planning is not a free-text channel (decision 5). The title (1-60
 characters) must pass `app.safety.language.find_violations` (422 `invalid_plan`).
 
 Transparency for minors (SafeSport MAAPP / NSPCC CPSU: communication with a minor is open and
@@ -52,6 +54,7 @@ from app.core.permissions import (
     is_minor_at,
     owner_or_404,
 )
+from app.core.redaction import allowed_count_unit, known_canonical_id, unmapped_reason_text
 from app.core.sharing import DataCategory
 from app.db.models import Athlete, Grant, GroupPlan, PlannedSession, TrainingSession, User
 from app.knowledge.models import KnowledgeBase
@@ -119,8 +122,10 @@ def stored_activity_name(canonical_id: str | None, kb: KnowledgeBase) -> str:
 def plan_for_storage(plan: ParsedSession, planned_date: date, kb: KnowledgeBase) -> ParsedSession:
     """The plan as stored: `session_date` = `planned_date`; `notes`, `clarification` and every
     activity's `assumptions` cleared, and every activity's `name_raw` replaced by its
-    knowledge-base name ("Activity" when unmapped). Quantities, kind, intensity, RPE, side,
-    confidence and source are kept: structure only, never a free-text channel."""
+    knowledge-base name ("Activity" when unmapped), a `canonical_id` that is not a
+    knowledge-base entry set to null and `count_unit` restricted to the allowed units ("count"
+    otherwise). Quantities, kind, intensity, RPE, side, confidence and source are kept:
+    structure only, never a free-text channel."""
     return plan.model_copy(
         update={
             "session_date": planned_date,
@@ -131,6 +136,8 @@ def plan_for_storage(plan: ParsedSession, planned_date: date, kb: KnowledgeBase)
                     update={
                         "assumptions": [],
                         "name_raw": stored_activity_name(activity.canonical_id, kb),
+                        "canonical_id": known_canonical_id(activity.canonical_id, kb),
+                        "count_unit": allowed_count_unit(activity.count_unit),
                     }
                 )
                 for activity in plan.activities
@@ -596,8 +603,28 @@ def comparison(
         raise errors.not_found()
     actual = load_service.session_estimate(db, owner, row.accepted_session_id, kb)
     result = planned_vs_actual(ParsedSession.model_validate(row.plan), actual, kb)
+    if owner.user_id != viewer.id:
+        result = _without_unmapped_text(result)
     db.commit()
     return result
+
+
+def _without_unmapped_text(result: PlannedVsActual) -> PlannedVsActual:
+    """Defence in depth for a non-owner: every `planned_regional.unmapped[]` item carries the
+    fixed reason of its code and the stored-plan name ("Activity"), never quoted ids."""
+    regional = result.planned_regional
+    unmapped = [
+        item.model_copy(
+            update={
+                "name_raw": UNMAPPED_ACTIVITY_NAME,
+                "reason": unmapped_reason_text(item.reason_code),
+            }
+        )
+        for item in regional.unmapped
+    ]
+    return result.model_copy(
+        update={"planned_regional": regional.model_copy(update={"unmapped": unmapped})}
+    )
 
 
 # --- coach exception digest ---------------------------------------------------------------------

@@ -13,7 +13,11 @@ weekly load payload replaces each unmapped activity's athlete-written `name_raw`
 neutral `UNRECOGNISED_ACTIVITY` (a `load` grant must not carry the athlete's own words; the
 reason code and session reference stay). Shared session activities likewise carry no athlete or
 parser text: `name_raw` becomes the knowledge-base name of a mapped activity (else
-`UNRECOGNISED_ACTIVITY`) and `assumptions` is empty.
+`UNRECOGNISED_ACTIVITY`) and `assumptions` is empty. Structured fields that can hold words go
+through `app.core.redaction` (Phase 5 T5): a `canonical_id` that is not in the current knowledge
+base is null, `count_unit` is kept only when it is an allowed unit (else "count"), and every
+weekly `unmapped[].reason` is the fixed text of its `reason_code` (the engine's text quotes the
+id). Owners see their own data unchanged through their own endpoints.
 """
 
 import uuid
@@ -29,6 +33,7 @@ from app.core.permissions import (
     is_minor_at,
     owner_or_404,
 )
+from app.core.redaction import allowed_count_unit, known_canonical_id, unmapped_reason_text
 from app.core.sharing import DataCategory
 from app.db.models import Activity, Athlete, Grant, Match, TrainingSession, User
 from app.knowledge.models import KnowledgeBase
@@ -51,6 +56,7 @@ from app.services import matches as match_service
 from app.services import soreness as soreness_service
 from app.services import wellness as wellness_service
 from app.services.guardian import is_active_guardian_of
+from app.services.sharing import known_categories
 
 PREFIX = "/api/v1/shared/athletes/{athlete_id}"
 ENDPOINT_SESSIONS = f"{PREFIX}/sessions"
@@ -64,12 +70,18 @@ UNRECOGNISED_ACTIVITY = "Unrecognised activity"
 
 
 def without_unmapped_names(summary: WeeklySummary) -> WeeklySummary:
-    """`summary` with every `unmapped[].name_raw` replaced by `UNRECOGNISED_ACTIVITY`. The
-    numbers, reason codes and session references are unchanged."""
+    """`summary` with every `unmapped[].name_raw` replaced by `UNRECOGNISED_ACTIVITY` and every
+    `unmapped[].reason` by the fixed text of its `reason_code`. The numbers, reason codes and
+    session references are unchanged."""
     return summary.model_copy(
         update={
             "unmapped": [
-                item.model_copy(update={"name_raw": UNRECOGNISED_ACTIVITY})
+                item.model_copy(
+                    update={
+                        "name_raw": UNRECOGNISED_ACTIVITY,
+                        "reason": unmapped_reason_text(item.reason_code),
+                    }
+                )
                 for item in summary.unmapped
             ]
         }
@@ -107,9 +119,9 @@ def shared_athletes(db: Session, viewer: User, now: datetime) -> SharedAthletesR
             continue
         guardians = active_guardian_ids(db, owner, now)
         categories = [
-            DataCategory(value)
-            for value in grant.categories
-            if grant_allows(grant, owner, DataCategory(value), now, guardians)
+            category
+            for category in known_categories(grant.categories)
+            if grant_allows(grant, owner, category, now, guardians)
         ]
         if not categories:
             continue
@@ -141,10 +153,16 @@ def shared_activity_name(canonical_id: str | None, kb: KnowledgeBase) -> str:
 
 def _shared_activity(activity: Activity, kb: KnowledgeBase) -> ActivityOut:
     """The stored activity without athlete or parser text: `name_raw` replaced
-    (`shared_activity_name`), `assumptions` emptied."""
+    (`shared_activity_name`), `assumptions` emptied, `canonical_id` null unless it is a known
+    knowledge-base entry and `count_unit` restricted to the allowed units."""
     out = ActivityOut.model_validate(activity)
     return out.model_copy(
-        update={"name_raw": shared_activity_name(out.canonical_id, kb), "assumptions": []}
+        update={
+            "name_raw": shared_activity_name(out.canonical_id, kb),
+            "canonical_id": known_canonical_id(out.canonical_id, kb),
+            "count_unit": allowed_count_unit(out.count_unit),
+            "assumptions": [],
+        }
     )
 
 

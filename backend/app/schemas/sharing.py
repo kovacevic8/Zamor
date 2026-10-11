@@ -156,7 +156,12 @@ class GrantOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
-    role: GrantRole
+    role: GrantRole | None = Field(
+        description=(
+            "Null only for a stored row whose role is not a known value; such a row is inactive "
+            "everywhere and listed with status `revoked` (Phase 5 T5 decision 4)."
+        )
+    )
     categories: list[DataCategory]
     purpose: str
     grantee_display_name: str

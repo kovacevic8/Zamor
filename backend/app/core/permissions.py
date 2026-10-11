@@ -15,8 +15,11 @@ where they are enforced. Default deny everywhere:
   `is_minor` flag, so the 18th birthday takes effect on the day): a coach, S&C or physio grant
   must have been approved by a guardian who holds an ACTIVE guardian link to that minor right
   now; a guardian-role grant needs no co-approval but its grantee must hold an ACTIVE link.
-  A guardian link alone grants nothing. A `family`-role grant (adult owners only) is never
-  guardian-approved, so on a minor's account it could never be effective (fail closed).
+  A guardian link alone grants nothing. A `family`-role grant (adult owners only) is
+  rejected outright while the owner is a minor, whatever its stored approval (defence in depth;
+  Phase 5 T5 decision 3).
+- A grant row whose stored role or status is not a known value is inactive everywhere: it
+  never allows anything and reads as `revoked` (fail closed; Phase 5 T5 decision 4).
 - Every successful non-owner authorisation adds an `access_log` row to the caller's DB session;
   the shared-read service commits it together with the read, so no shared data is returned
   without its log row having been committed.
@@ -63,6 +66,10 @@ CANCELLED_BY_GUARDIAN = "cancelled_by_guardian"
 STORED_GRANT_ACTIVE = GrantStatus.ACTIVE.value
 STORED_GRANT_PENDING = GrantStatus.PENDING_GUARDIAN.value
 STORED_GRANT_REVOKED = GrantStatus.REVOKED.value
+KNOWN_STORED_GRANT_STATES = frozenset(
+    {STORED_GRANT_ACTIVE, STORED_GRANT_PENDING, STORED_GRANT_REVOKED}
+)
+KNOWN_GRANT_ROLES = frozenset(role.value for role in GrantRole)
 LIVE_LINK_STATES = frozenset(
     {GuardianLinkStatus.PENDING_ACCEPTANCE.value, GuardianLinkStatus.COOLING_OFF.value}
 )
@@ -141,10 +148,11 @@ def effective_grant_status(
     `revoked` > `expired` (`now > ends_at`, or a `guardian`-role grant once the owner is 18) >
     stored `pending_guardian` > minor checks: while the owner is a minor, an `active`
     coach/S&C/physio grant whose approver no longer holds an active link, or a guardian-role
-    grant whose grantee no longer does, reads as `pending_guardian` (and denies). Any unknown
-    stored value reads as `revoked` (fail closed).
+    grant whose grantee no longer does, reads as `pending_guardian` (and denies). A row with an
+    unknown stored status or role (`is_known_grant`), and a `family` grant while the owner is a
+    minor, read as `revoked` (fail closed).
     """
-    if grant.status == STORED_GRANT_REVOKED:
+    if grant.status == STORED_GRANT_REVOKED or not is_known_grant(grant):
         return GrantStatus.REVOKED
     if now > grant.ends_at or ended_at_18(grant, owner, now):
         return GrantStatus.EXPIRED
@@ -153,6 +161,8 @@ def effective_grant_status(
     if grant.status != STORED_GRANT_ACTIVE:
         return GrantStatus.REVOKED
     if is_minor_at(owner, now):
+        if grant.role == GrantRole.FAMILY.value:
+            return GrantStatus.REVOKED
         guardians = set(active_guardian_ids)
         if grant.role == GrantRole.GUARDIAN.value:
             if grant.grantee_user_id not in guardians:
@@ -160,6 +170,13 @@ def effective_grant_status(
         elif grant.guardian_approved_by_user_id not in guardians:
             return GrantStatus.PENDING_GUARDIAN
     return GrantStatus.ACTIVE
+
+
+def is_known_grant(grant: Grant) -> bool:
+    """True when the stored status and role are values this code knows. Anything else (a
+    tampered or future row) is inactive everywhere: never effective, never live, listed to the
+    owner as `revoked`. Pure."""
+    return grant.status in KNOWN_STORED_GRANT_STATES and grant.role in KNOWN_GRANT_ROLES
 
 
 def ended_at_18(grant: Grant, owner: Athlete, now: datetime) -> bool:
@@ -182,9 +199,10 @@ def grant_ended_reason(grant: Grant, owner: Athlete, now: datetime) -> str | Non
 
 
 def is_live(grant: Grant, owner: Athlete, now: datetime) -> bool:
-    """Not revoked, not past `ends_at` and not ended at 18 (it may still be pending)."""
+    """Known, not revoked, not past `ends_at` and not ended at 18 (it may still be pending)."""
     return (
-        grant.status != STORED_GRANT_REVOKED
+        is_known_grant(grant)
+        and grant.status != STORED_GRANT_REVOKED
         and now <= grant.ends_at
         and not ended_at_18(grant, owner, now)
     )
@@ -216,8 +234,10 @@ def grant_allows(
         return False
     if now < grant.starts_at:
         return False
-    if grant.role not in {role.value for role in GrantRole}:
+    if grant.role not in KNOWN_GRANT_ROLES:
         return False
+    if grant.role == GrantRole.FAMILY.value and is_minor_at(owner, now):
+        return False  # decision 3: a minor's account never has an effective family grant
     return effective_grant_status(grant, owner, now, active_guardian_ids) is GrantStatus.ACTIVE
 
 

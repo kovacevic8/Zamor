@@ -1707,8 +1707,11 @@ a `422`). Another athlete's grant or link is `404 not_found`, never `403`. Logs 
 
 **Minors (13-17).** Only the athlete creates grants. A minor's `coach` / `s_and_c` / `physio`
 grant starts `pending_guardian` and works only once approved by a guardian who holds an ACTIVE
-guardian link (below) **at the time of each read**: if that guardian's link is cancelled the
-grant reads `pending_guardian` again until another active guardian approves it. A minor's
+guardian link (below) **at the time of each read**: if that guardian's link is cancelled (by
+either side) the approval is cleared (`guardian_approved_by_user_id` / `guardian_approved_at`
+null, stored `pending_guardian`; revoked grants keep their record) and the grant stays
+`pending_guardian` until an active guardian approves it; a re-linked guardian must approve it
+again (Phase 5 T5). A minor's
 `guardian` grant (to an active guardian) needs no co-approval. A guardian can revoke or block
 (revoke while pending) any coach / S&C / physio grant of a minor they are actively linked to,
 but cannot create grants for the minor. Minor status is computed from date of birth in the
@@ -1731,8 +1734,16 @@ or other family member with role `family`: the grantee is any adult account (sam
 as coach / S&C / physio, same `grantee_not_eligible` response), the same per-category opt-ins
 apply, no guardian link is involved and the grant starts `active`. It is how an athlete who
 turned 18 re-grants a parent after the `guardian` grant ended. An owner under 18 cannot use it
-(`422 family_not_applicable`); they use `guardian`. A `family` grant is never guardian-approved,
-so it could never be effective on a minor's account (fail closed).
+(`422 family_not_applicable`); they use `guardian`. `authorize` rejects a `family` grant outright
+while the owner is a minor, whatever its stored approval, and the owner's list shows it as
+`revoked` (defence in depth, Phase 5 T5).
+
+**Unknown stored values** (Phase 5 T5, fail closed). A grant row whose stored `role` or `status`
+is not a known value is inactive everywhere: it allows nothing, is not live (PATCH `409`,
+revoke allowed) and never blocks a new grant. `GET /sharing/grants` still lists it (never a
+`500`) with status `revoked` and `role: null` when the stored role is unknown; unknown category
+values in a row are dropped from `categories` and unlock nothing. The access log shows
+`role: null` for a row whose grant's stored role is unknown.
 
 ### `GET /sharing/grants` -> `200 GrantListResponse`
 Every grant the caller made (any status), newest first:
@@ -1747,6 +1758,7 @@ Every grant the caller made (any status), newest first:
   "created_at": "2026-10-11T12:00:00Z", "updated_at": "2026-10-11T12:00:00Z"
 }]}
 ```
+`role` is null only for a row with an unknown stored role (see "Unknown stored values").
 `revoked_by` is `athlete` or `guardian` (who revoked), null otherwise. `ended_reason` is
 `turned_18` for a guardian-role grant that ended at the 18th birthday (status `expired`), null
 otherwise. The grantee's email is never returned.
@@ -1786,7 +1798,8 @@ statuses (`GuardianLinkStatus`, effective at request time): `pending_acceptance`
 `active` (derived from `active_from`), `cancelled` (`ended_reason` `cancelled_by_minor` or
 `cancelled_by_guardian`), `ended` (`turned_18`, derived from the minor's date of birth and
 timezone; `ended_at` is that local midnight). Cancelling a link also revokes the minor's
-`guardian` grants to that guardian.
+`guardian` grants to that guardian and clears that guardian's approval on every non-revoked
+grant of the minor (they return to `pending_guardian`; a re-linked guardian must approve again).
 
 ### `POST /sharing/guardian-invites` -> `201 GuardianInviteCreated` (minor)
 `{"code": "K7QM-3TXH-PWA9", "expires_at": "2026-10-18T12:00:00Z"}`. The code (12 symbols, about
@@ -1851,7 +1864,10 @@ status is `pending_guardian` (else `409 invalid_grant_state`); anything else is 
 Revokes (or blocks, while pending) a linked minor's coach / S&C / physio grant. Same `404` rules.
 
 ### `POST /guardian/links/{id}/cancel` -> `200 GuardianMinorOut`
-The guardian ends their own link.
+The guardian ends their own link. Same effects as the minor's cancel: the minor's `guardian`
+grants to this guardian are revoked and every non-revoked grant this guardian approved loses the
+approval (stored `pending_guardian`, `guardian_approved_by_user_id` / `guardian_approved_at`
+cleared), so a later re-link revives nothing.
 
 ## Shared reads
 
@@ -1866,13 +1882,22 @@ a `422` range) commits no row. Query validation (`start`, `limit`) is a `422` be
 
 Responses reuse the owner's services, so numbers are identical to the owner's own endpoints, but
 **free text never leaves through a grant** (it belongs to `journal`, not shareable in Phase 5;
-this includes activity names written by the athlete and parser assumptions):
+this includes activity names written by the athlete and parser assumptions). Structured fields
+that accept words are restricted in every non-owner payload (shared reads, digest, the coach's
+comparison, guardian views; `app.core.redaction`, Phase 5 T5): an activity `canonical_id` that
+is not an entry of the current knowledge base is null; `count_unit` is kept (normalised
+lowercase) only when it is an allowed unit (`COUNT_UNITS`: serve(s), rep(s), sprint(s),
+point(s), game(s), set(s), ball(s), lap(s), round(s), jump(s), throw(s), hit(s), shot(s),
+stroke(s), return(s), volley(s), smash(es)), else `"count"`; every `unmapped[].reason` is the
+fixed text of its `reason_code` (`no_match` "no confident knowledge-base match", `unknown_id`
+"not a known activity", `missing_quantity` "missing quantity for the activity's base unit").
+Owners see their own data unchanged on their own endpoints:
 
 | Endpoint | Category | Response |
 |---|---|---|
 | `GET /shared/athletes` | - | `SharedAthletesResponse`: athletes with an effective grant to the caller (`athlete_id`, `display_name`, `grant_id`, `role`, `categories` (effective ones), `ends_at`, `is_minor`); `is_minor` is set only for the athlete's active guardian, null for everyone else. No date of birth. Not logged (no athlete data) |
-| `GET /shared/athletes/{id}/sessions?limit=20&offset=0` | `training` | `SharedSessionListResponse`: `SharedSessionOut` items (session fields and `activities`) without `notes`, `original_text`, `parse_run_id`, corrections and matches; each activity's `name_raw` (the athlete's words) is replaced by the knowledge-base name when the activity is mapped to a known entry, else `"Unrecognised activity"`, and `assumptions` (parser text) is always `[]` (Phase 5 T3) |
-| `GET /shared/athletes/{id}/load/weekly?start=` | `load` | `WeeklySummary`, identical to the owner's `GET /load/weekly` except that every `unmapped[].name_raw` (the athlete's own words) is replaced by `"Unrecognised activity"` (reason codes and session references unchanged; Phase 5 T3) |
+| `GET /shared/athletes/{id}/sessions?limit=20&offset=0` | `training` | `SharedSessionListResponse`: `SharedSessionOut` items (session fields and `activities`) without `notes`, `original_text`, `parse_run_id`, corrections and matches; each activity's `name_raw` (the athlete's words) is replaced by the knowledge-base name when the activity is mapped to a known entry, else `"Unrecognised activity"`, and `assumptions` (parser text) is always `[]` (Phase 5 T3); unknown `canonical_id` null, `count_unit` allowlisted (Phase 5 T5) |
+| `GET /shared/athletes/{id}/load/weekly?start=` | `load` | `WeeklySummary`, identical to the owner's `GET /load/weekly` except that every `unmapped[].name_raw` (the athlete's own words) is replaced by `"Unrecognised activity"` and every `unmapped[].reason` by the fixed text of its code (reason codes and session references unchanged; Phase 5 T3/T5) |
 | `GET /shared/athletes/{id}/wellness?start=&end=` | `wellness` | `WellnessRangeResponse` with every `note` null |
 | `GET /shared/athletes/{id}/soreness?start=&end=` | `soreness` | `SorenessRangeResponse` with every `note` null |
 | `GET /shared/athletes/{id}/matches?limit=20&offset=0` | `matches` | `SharedMatchListResponse` (`MatchOut` items, newest session first) with `opponent_level` null (it can name a third party) |
@@ -1891,9 +1916,10 @@ the plan with the logged session's estimate (docs/LOAD_MODEL.md section 10.2).
 A **plan** is a `ParsedSession` (the parser's structure, e.g. from parsing the coach's own
 description). It is structure only: `notes`, `clarification` and every activity's `assumptions`
 are cleared before storage, every activity's `name_raw` is replaced by the knowledge-base
-activity name when `canonical_id` is a known entry, else `"Activity"` (kind, quantities,
-intensity, RPE, side, confidence and source are kept), and `session_date` is set to
-`planned_date`. This applies to group proposals and own plans alike, so planning is not a
+activity name when `canonical_id` is a known entry, else `"Activity"`, a `canonical_id` that is
+not a knowledge-base entry is stored null, `count_unit` is kept only when it is an allowed unit
+(see "Shared reads"), else `"count"` (Phase 5 T5; kind, quantities, intensity, RPE, side,
+confidence and source are kept), and `session_date` is set to `planned_date`. This applies to group proposals and own plans alike, so planning is not a
 free-text channel between accounts (decision 5, AC5.6; safeguarding follow-up). The only words a
 coach writes are the **title**: 1-60 characters after trimming (`422` validation otherwise), and
 it must pass `app.safety.language.find_violations` (`422 invalid_plan`, nothing stored or
@@ -1982,7 +2008,8 @@ caller's, or a lapsed proposer), `409 invalid_plan_state`, `422` validation.
 `actual_stale`, versions, unit AU, label "Estimated". For the plan's athlete (own plans and
 proposals), and for the coach who proposed it through an effective `load` grant (logged). `404`
 when the plan is not `accepted`, its session was deleted, or the caller is anyone else. Contains
-no athlete free text (the actual side carries numbers only). Copy describes the comparison
+no athlete free text (the actual side carries numbers only); for the coach, every
+`planned_regional.unmapped[]` item carries `name_raw` "Activity" and the fixed reason text. Copy describes the comparison
 ("estimated about 20% more than planned"), never "missed", "failed" or "exceeded".
 
 ## Coach digest

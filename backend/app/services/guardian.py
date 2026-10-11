@@ -30,7 +30,6 @@ from app.core.permissions import (
     link_is_active,
 )
 from app.core.rate_limit import SlidingWindowRateLimiter
-from app.core.sharing import DataCategory
 from app.db.models import Athlete, Grant, GuardianInvite, GuardianLink, User
 from app.schemas.sharing import (
     ADULT_GRANTEE_ROLES,
@@ -41,7 +40,14 @@ from app.schemas.sharing import (
     GuardianMinorOut,
     GuardianMinorsResponse,
 )
-from app.services.sharing import athlete_of_user, display_names, end_link, hash_code, revoke
+from app.services.sharing import (
+    athlete_of_user,
+    display_names,
+    end_link,
+    hash_code,
+    known_categories,
+    revoke,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +91,7 @@ def _guardian_view(
     return GuardianGrantView(
         id=grant.id,
         role=GrantRole(grant.role),
-        categories=[DataCategory(value) for value in grant.categories],
+        categories=known_categories(grant.categories),
         grantee_display_name=names.get(grant.grantee_user_id, ""),
         status=effective_grant_status(grant, minor, now, guardians),
         digest=grant.digest,

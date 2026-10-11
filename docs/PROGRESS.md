@@ -138,6 +138,7 @@ The orchestrator updates this file at the end of every task and phase.
   re-grant a parent. Frontend: "Your guardian can see proposals sent to you." on a minor's list.
   Role restriction: proposals need a `coach`/`s_and_c` grant; the digest includes `coach`/`s_and_c`/
   `physio` grants only; `guardian` and `family` grantees get the same 404 / exclusion as no grant.
+  T5 adversarial fixes (backend-engineer): non-owner payloads and stored plans null an unknown `canonical_id`, allowlist `count_unit` (`app.core.redaction.COUNT_UNITS`, else "count") and use a fixed `unmapped[].reason` per code; a grant is valid at exactly `ends_at` (kept); cancelling a guardian link clears that guardian's approvals (grants back to `pending_guardian`, re-link must re-approve); `authorize` rejects a `family` grant on a minor outright; a grant row with an unknown stored role/status is inactive everywhere and listed to the owner as `revoked` (`role` null if unknown), never a 500.
 - 2026-10-11 (Phase 5 T1 permission core, orchestrator, easy to reverse): grantable categories are
   training, load, wellness, soreness, matches (journal and cycle 422 until those features exist).
   Shared payloads carry no free text (session notes/original text/corrections/parse runs dropped;

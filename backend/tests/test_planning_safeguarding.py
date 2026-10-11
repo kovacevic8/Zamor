@@ -115,11 +115,12 @@ def stored_plans(world: World) -> list[dict[str, Any]]:
 def assert_structure_only(plan: dict[str, Any]) -> None:
     activities = plan["activities"]
     assert [a["name_raw"] for a in activities] == [KB_NAME, "Activity", "Activity"]
-    # Everything except the name is kept.
+    # Everything except the name is kept, except that an id that is not a knowledge-base entry
+    # is the sender's words too and is stored null (Phase 5 T5, B2).
     assert [a["canonical_id"] for a in activities] == [
         "tennis_side_to_side_drill",
         None,
-        "not_in_the_kb",
+        None,
     ]
     assert [a["kind"] for a in activities] == ["sport_drill", "strength", "sport_drill"]
     assert [a["intensity"] for a in activities] == ["high", "moderate", "high"]

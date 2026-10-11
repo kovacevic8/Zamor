@@ -26,6 +26,7 @@ from app.core.permissions import (
     CANCELLED_BY_MINOR,
     COOLING_OFF,
     INVITE_TTL,
+    KNOWN_GRANT_ROLES,
     MAX_GRANT_PERIOD,
     STORED_GRANT_ACTIVE,
     STORED_GRANT_PENDING,
@@ -88,6 +89,17 @@ def revoked_by_label(grant: Grant, owner: Athlete) -> Literal["athlete", "guardi
     return "athlete" if grant.revoked_by_user_id == owner.user_id else "guardian"
 
 
+def known_role(value: str) -> GrantRole | None:
+    """The stored role as a `GrantRole`, None for an unknown stored value."""
+    return GrantRole(value) if value in KNOWN_GRANT_ROLES else None
+
+
+def known_categories(values: Iterable[str]) -> list[DataCategory]:
+    """The stored category values that are `DataCategory` members, in stored order."""
+    known = {category.value for category in DataCategory}
+    return [DataCategory(value) for value in values if value in known]
+
+
 def to_grant_out(
     grant: Grant,
     owner: Athlete,
@@ -95,10 +107,13 @@ def to_grant_out(
     guardians: set[uuid.UUID],
     names: dict[uuid.UUID, str],
 ) -> GrantOut:
+    """The owner's view of `grant`. A row with an unknown stored role or status is listed, never
+    a 500: status `revoked` (inactive everywhere, `is_known_grant`), `role` null when the stored
+    role is unknown, and only the known category values (Phase 5 T5 decision 4)."""
     return GrantOut(
         id=grant.id,
-        role=GrantRole(grant.role),
-        categories=[DataCategory(value) for value in grant.categories],
+        role=known_role(grant.role),
+        categories=known_categories(grant.categories),
         purpose=grant.purpose,
         grantee_display_name=names.get(grant.grantee_user_id, ""),
         starts_at=grant.starts_at,
@@ -329,7 +344,7 @@ def access_log(db: Session, owner: Athlete, *, limit: int, offset: int) -> Acces
             viewer_display_name=(
                 names.get(row.viewer_user_id) if row.viewer_user_id is not None else None
             ),
-            role=GrantRole(roles[row.grant_id]) if row.grant_id in roles else None,
+            role=known_role(roles[row.grant_id]) if row.grant_id in roles else None,
             category=DataCategory(row.category),
             viewed_at=row.created_at,
         )
@@ -453,8 +468,10 @@ def end_link(
     now: datetime,
 ) -> None:
     """Cancel a live link (no commit) and revoke the minor's guardian-role grants to that
-    guardian. Grants that guardian approved stop working through the gate (their approver no
-    longer holds an active link) until another active guardian approves them."""
+    guardian. Every grant of the minor that guardian approved and that is not revoked loses the
+    approval (`guardian_approved_by_user_id` / `guardian_approved_at` cleared, stored
+    `pending_guardian`), so it stays denied until an active guardian approves it, and a
+    re-linked guardian must approve it again (Phase 5 T5 decision 2)."""
     status, _, _ = effective_link_status(link, minor, now)
     if status not in {
         GuardianLinkStatus.PENDING_ACCEPTANCE,
@@ -475,6 +492,19 @@ def end_link(
     ).all()
     for grant in guardian_grants:
         revoke(grant, by_user_id, now)
+    approved = db.scalars(
+        select(Grant).where(
+            Grant.owner_athlete_id == minor.id,
+            Grant.guardian_approved_by_user_id == link.guardian_user_id,
+            Grant.status != STORED_GRANT_REVOKED,
+        )
+    ).all()
+    for grant in approved:
+        grant.guardian_approved_by_user_id = None
+        grant.guardian_approved_at = None
+        if grant.status == STORED_GRANT_ACTIVE:
+            grant.status = STORED_GRANT_PENDING
+        grant.updated_at = now
 
 
 def cancel_link_by_minor(
