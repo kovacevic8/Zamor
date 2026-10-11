@@ -12,7 +12,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 3 — Memory & self-report | ✅ complete; merged to main 2026-10-10 | phase-3 -> main | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
 | 4 — Tennis depth | 🟡 built, review-approved, live eval PASS, merged to main (2026-10-10); complete after the sport-scientist review | phase-4 -> main | 2154 backend + 7 Postgres tests, 613 frontend unit, 36 Playwright; engine 0.3.1; KB 0.2.0; parse prompt 1.2.1; migration 0007 |
 | 5 — Coach, guardian, planning | ✅ built, review-approved, merged to main (2026-10-11); counsel and safeguarding-lead reviews pending (pre-launch checklist) | phase-5 -> main | 2735 backend + 11 Postgres tests, 734 frontend unit, 41 Playwright; engine 0.3.2; KB 0.3.0; parse prompt 1.2.2; migrations 0008-0010 |
-| 6 — Integrations & twin | ⏳ not started | | |
+| 6 — Integrations & twin | 🔨 in progress (2026-10-11, delegated go) | phase-6 | plan below |
 
 ## Decisions
 - 2026-10-11 (Phase 5 review round 1, orchestrator under delegated authority, most protective option):
@@ -489,6 +489,11 @@ The orchestrator updates this file at the end of every task and phase.
       grant creation (consider grantee acceptance).
 - [ ] Phase 6 export/deletion must cover grants, guardian_invites, guardian_links, access_log,
       group_plans and planned_sessions.
+- [ ] Phase 6: a native companion app (for example a Capacitor shell) that reads HealthKit and
+      Health Connect on the phone and posts to the batch import endpoint; App Store / Play review
+      of health-data use; until then Health Connect data cannot be imported.
+- [ ] Phase 6: privacy notice for Ask Zamor (structured summaries sent to the model provider, opt-in)
+      and for wearable imports (health data, GDPR Art. 9); counsel on minors using both.
 - [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
 - [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
@@ -584,6 +589,82 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 6 — plan (2026-10-11)
+
+Branch `phase-6`. Scope (ROADMAP): Apple Health / Google Health Connect import, wearable-vs-text
+reconciliation without double counting, recovery metrics, AI coach Q&A over structured history
+with citations, first response analyses (associations only, with sample sizes), data export
+(JSON/CSV/PDF) and account deletion. Next migration 0011.
+
+### Phase 6 defaults (orchestrator under delegated authority, 2026-10-11, most protective option)
+1. Integrations. A web app cannot read HealthKit or Health Connect; both need a native app on the
+   phone (Terra, Capacitor and Momentum documentation). Phase 6 ships (a) Apple Health file import:
+   the athlete uploads the zip from Health > Export All Health Data (or `export.xml`); the server
+   parses it streaming with a hardened XML parser, keeps only workouts, resting heart rate, HRV
+   (SDNN) and sleep duration, and deletes the upload right after parsing; (b) a normalized batch
+   import endpoint (`source_app` `apple_health` | `health_connect`) that a future native companion
+   app posts to. Health Connect has no local file export (only a scheduled cloud zip in an
+   undocumented format), so it arrives through (b) once the companion exists; the companion app is
+   on the pre-launch checklist. Re-imports are idempotent (dedupe by source id or content hash).
+2. Reconciliation. Imported workouts never count toward load on their own. The engine suggests a
+   match to a logged session (same local date, start within 90 min or overlapping, compatible
+   activity family); the athlete confirms a link, adds the workout as a session (an RPE is
+   required; duration source `wearable`, RPE `reported`) or ignores it. A workout links to at most
+   one session and a session to at most one workout (unique constraints). Linking does not change
+   the session load unless the athlete chooses the wearable duration.
+3. Recovery metrics (resting HR, HRV SDNN, sleep duration) are descriptive only: the latest value
+   against the athlete's own 28-day median and usual range, source `wearable`, with confidence; no
+   readiness score, no "recovered" verdict. Owner-only in Phase 6 (not a grant category).
+4. AI coach Q&A is opt-in (it sends structured summaries to the model provider; disclosed on the
+   opt-in). A deterministic context pack of engine-computed facts, each with an id, is the only
+   input. The model returns JSON paragraphs with citations; the validator rejects unknown fact
+   ids, any number not present in the cited facts, and safety-checker violations, then falls back
+   to a fixed message. Questions about pain, injury, illness or medication get a fixed redirect
+   without a model call. Questions and answers are not stored (only an audit row without text).
+   Daily per-athlete limit.
+5. Response analyses: a fixed catalogue computed by the engine (Spearman rank correlation with n),
+   shown only above a minimum sample, worded as "in your data ... tended to ..." with n; never
+   causal, never a prediction.
+6. Export: JSON (everything), CSV (zip, one file per table) and a PDF summary, generated on request
+   and returned directly; covers every table holding the athlete's data (test enumerates the
+   metadata). Other people appear only by display name.
+7. Deletion: immediate and irreversible after password re-entry and a typed confirmation, with
+   export offered first. Deletes every row about the athlete; grants in both directions; links;
+   coach-authored group plans and open proposals; access-log rows about the athlete; rows where the
+   deleted user was the viewer keep the time and category with the viewer shown as "a deleted
+   account". Deleting a guardian returns grants they approved to pending. A minor can delete their
+   own account; nobody can delete another person's account.
+
+### Acceptance criteria
+- AC6.1 Import: Apple Health zip/xml upload parsed streaming with a hardened parser and a size limit;
+  only listed types kept; upload not retained; normalized batch endpoint; idempotent re-import
+  (tests with fixture exports, including malformed and hostile XML).
+- AC6.2 Reconciliation: weekly and session loads are identical before and after an import until the
+  athlete confirms; suggestions deterministic; one-to-one links enforced (tests).
+- AC6.3 Recovery: resting HR, HRV, sleep vs own 28-day baseline with source and confidence,
+  descriptive copy passing the safety checker, owner-only (tests).
+- AC6.4 AI coach Q&A: opt-in; answers only from the fact pack with valid citations; every number
+  grounded; medical questions redirected without a model call; safety checker on every answer;
+  fallback on any validation failure; eval set >= 30 questions with 100% citation validity and
+  100% number grounding in the live eval (tests + live eval).
+- AC6.5 Analyses: associations only with n and a minimum sample; non-causal fixed wording;
+  deterministic (tests).
+- AC6.6 Export: JSON, CSV and PDF; coverage test fails if any athlete-data table is missing.
+- AC6.7 Deletion: re-auth and confirmation; coverage test proves no row about the athlete remains;
+  other users' data handled as in default 7 (tests + e2e).
+- AC6.8 code-reviewer APPROVE; safety-reviewer APPROVE (imports, Q&A prompt and copy, analyses
+  wording, export/deletion, minors).
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| T1 | Export (JSON/CSV/PDF) + account deletion, coverage tests, docs | backend-engineer | - | T2, T3 |
+| T2 | Engine: reconciliation matcher, recovery summaries, association analyses (pure), LOAD_MODEL section 11 | load-engine-engineer | - | T1, T3 |
+| T3 | Q&A: fact-pack contract, prompt, validator, medical redirect, eval set + `make eval-coach` | parser-engineer | - | T1, T2 |
+| T4 | Imports (migration 0011, Apple Health parser, batch endpoint), reconciliation/recovery/analyses endpoints, Q&A endpoint + opt-in; export/deletion extended to new tables | backend-engineer | T1, T2, T3 | - |
+| T5 | Frontend: import, reconciliation review, recovery, insights, Ask Zamor, export and delete account + e2e | frontend-engineer | T4 (T1 screens may start after T1) | - |
+| T6 | Edge tests, reviews until APPROVE, live eval, evidence | test-engineer, reviewers, orchestrator | all | - |
 
 ## Phase 5 — plan (2026-10-11)
 
