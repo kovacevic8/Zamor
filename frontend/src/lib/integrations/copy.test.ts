@@ -55,7 +55,7 @@ describe("Phase 6 copy", () => {
     expect(copy.NOT_COUNTED_LINE).toBe("Imported workouts don't count until you confirm them.");
     expect(copy.HOW_TO_STEPS.join(" ")).toMatch(/Health app.*profile picture.*Export All Health Data.*zip/);
     expect(askCopy.OPT_IN_TEXT).toBe(
-      "Ask questions about what you've logged. To answer, Zamor sends summaries of your logged training — numbers, dates and activity names, never your notes — to our AI provider. It doesn't store your questions. You can turn this off any time.",
+      "To answer, Zamor sends your question and summaries of your data to our AI provider: training numbers, dates and activity names, check-in and soreness ratings, and heart rate and sleep values if you imported them. It never sends your notes or your name. Zamor doesn't store your questions or answers. You can turn this off any time.",
     );
     expect(askCopy.OPT_IN_MINOR_LINE).toBe("If you're under 18, check with a parent or guardian before turning this on.");
     expect(copy.watchDurationLabel("90 min", "80 min")).toBe("Use the watch's duration (90 min) instead of yours (80 min)");

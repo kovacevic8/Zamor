@@ -168,6 +168,24 @@ export function watchDurationNoSessionLabel(watchMin: string): string {
 export const WATCH_DURATION_HINT = "This changes the session's duration, so its estimated load is worked out again.";
 export const CONFIRM_LINK = "Confirm link";
 
+// Manual link: pick a logged session from the workout's day or the day either side.
+export const PICK_OTHER_ACTION = "Link to a different session";
+export const PICK_ACTION = "Link to a logged session";
+export const PICK_HEADING = "Choose a session to link";
+export function pickIntro(dayText: string): string {
+  return `Your logged sessions from the day before to the day after ${dayText}. Sessions already linked to a workout aren't shown.`;
+}
+export function pickEmpty(dayText: string): string {
+  return `No other logged sessions around ${dayText}. You can add the workout as a session instead.`;
+}
+export const PICK_REQUIRED = "Choose a session first.";
+export const CANDIDATES_LOADING = "Fetching your logged sessions";
+export const CANDIDATES_FETCH_ERROR = "Couldn't fetch your logged sessions. Please try again.";
+/** "Tennis · 80 min · RPE 6" (parts the session doesn't have are left out). */
+export function candidateDetails(sportText: string, durationText: string | null, rpe: number | null): string {
+  return [sportText, durationText, rpe === null ? null : `RPE ${String(rpe)}`].filter((part): part is string => part !== null).join(" · ");
+}
+
 export const ADD_HEADING = "Add as a new session";
 export function addExplain(durationText: string): string {
   return `${NOT_COUNTED_LINE} Adding it logs a session with the watch's duration (${durationText}) and the effort you pick.`;

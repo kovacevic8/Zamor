@@ -71,6 +71,7 @@ import {
 import { ApiError, type ApiFile } from "@/lib/api/client";
 import type {
   AccountDeleteRequest,
+  SessionSummary,
   ExportFormat,
   AccessLogItem,
   AccessLogResponse,
@@ -546,7 +547,16 @@ export const regenerateWeeklyReport = vi.fn((start: string): Promise<WeeklyRepor
 export const DEFAULT_PAGE_SIZE = 20;
 
 /** `GET /sessions`: an empty history (screens that list sessions add their own mock when they need rows). */
-export const listSessions = vi.fn((limit: number = 20, offset: number = 0) => settle({ items: [], total: 0, limit, offset }));
+/** Session summaries for `listSessions` (newest first, as the API orders them); empty unless a test sets them. */
+let sessionSummaries: SessionSummary[] = [];
+
+export function setFixtureSessions(items: SessionSummary[]): void {
+  sessionSummaries = [...items].sort((a, b) => (a.session_date === b.session_date ? b.created_at.localeCompare(a.created_at) : a.session_date < b.session_date ? 1 : -1));
+}
+
+export const listSessions = vi.fn((limit: number = 20, offset: number = 0) =>
+  settle({ items: sessionSummaries.slice(offset, offset + limit), total: sessionSummaries.length, limit, offset }),
+);
 
 // --- Profile (Phase 4: dominant hand) --------------------------------------------------------
 
@@ -1356,6 +1366,7 @@ export * from "./phase6Endpoints";
 
 export function resetFixtureState(): void {
   resetPhase6FixtureState();
+  sessionSummaries = [];
   plannedSessions = [...seededProposals(), ...seededOwnPlans()];
   groupPlans = seededGroups();
   mappedActivities.clear();

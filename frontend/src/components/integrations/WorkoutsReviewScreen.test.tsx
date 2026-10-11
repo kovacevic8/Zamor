@@ -9,8 +9,10 @@ vi.mock("next/navigation", () => navigationMock);
 vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { addWorkoutAsSession, deleteWorkout, ignoreWorkout, linkWorkout, listWorkouts, restoreWorkout, unlinkWorkout } from "@/lib/api/endpoints";
-import { DONE_ADDED, DONE_IGNORED, DONE_LINKED, NOT_COUNTED_LINE, RPE_REQUIRED, SESSION_GONE } from "@/lib/integrations/copy";
-import { resetFixtureState } from "@/test/fixtureEndpoints";
+import { ApiError } from "@/lib/api/client";
+import type { SessionSummary } from "@/lib/api/types";
+import { DONE_ADDED, DONE_IGNORED, DONE_LINKED, NOT_COUNTED_LINE, PICK_REQUIRED, RPE_REQUIRED, SESSION_GONE } from "@/lib/integrations/copy";
+import { resetFixtureState, setFixtureSessions } from "@/test/fixtureEndpoints";
 import { PHASE6_IDS } from "@/test/phase6Fixtures";
 import { WorkoutsReviewScreen } from "./WorkoutsReviewScreen";
 
@@ -29,6 +31,42 @@ async function cards() {
 
 function cardTitled(title: RegExp): HTMLElement {
   return screen.getAllByTestId("workout-card").find((card) => title.test(within(card).getByRole("heading").textContent ?? ""))!;
+}
+
+function summary(id: string, session_date: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
+  return {
+    id,
+    session_date,
+    sport: "strength",
+    duration_min: 50,
+    session_rpe: 7,
+    surface: null,
+    activity_count: 1,
+    match_count: 0,
+    overall_confidence: 0.8,
+    source: "reported",
+    created_at: `${session_date}T18:00:00Z`,
+    ...overrides,
+  };
+}
+
+const PICK_IDS = {
+  sameDay: "d0000000-0000-4000-8000-000000000001",
+  dayBefore: "d0000000-0000-4000-8000-000000000002",
+  dayAfter: "d0000000-0000-4000-8000-000000000003",
+  tooLate: "d0000000-0000-4000-8000-000000000004",
+} as const;
+
+/** Around the strength workout (Wed 7 Oct): two already-linked sessions and one outside the window. */
+function seedPickSessions() {
+  setFixtureSessions([
+    summary(PICK_IDS.sameDay, "2026-10-07"),
+    summary(PICK_IDS.dayBefore, "2026-10-06", { sport: "tennis", duration_min: null, session_rpe: null }),
+    summary(PHASE6_IDS.addedSession, "2026-10-06", { sport: "tennis" }),
+    summary(PICK_IDS.dayAfter, "2026-10-08", { sport: "running", duration_min: 30, session_rpe: 4 }),
+    summary(PHASE6_IDS.runningSession, "2026-10-08", { sport: "running" }),
+    summary(PICK_IDS.tooLate, "2026-10-10"),
+  ]);
 }
 
 describe("WorkoutsReviewScreen", () => {
@@ -192,5 +230,71 @@ describe("WorkoutsReviewScreen", () => {
     await user.click(within(cardTitled(/^Strength/)).getByRole("button", { name: "Ignore" }));
     expect(await screen.findByText("Nothing to review")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Import from Apple Health" })).toHaveAttribute("href", "/you/connections");
+  });
+
+  it("links a workout with no suggestion to a session the athlete picks from the day and the days either side", async () => {
+    const user = userEvent.setup();
+    seedPickSessions();
+    const { container } = renderScreen();
+    await cards();
+    const strength = cardTitled(/^Strength training/);
+    await user.click(within(strength).getByRole("button", { name: "Link to a logged session" }));
+    const picker = within(strength).getByTestId("session-picker");
+    const group = await within(picker).findByRole("group", { name: "Choose a session to link" });
+    const radios = within(group).getAllByRole("radio");
+    // Same day first, then the day before, then the day after; linked and out-of-window sessions are left out.
+    expect(radios.map((radio) => radio.getAttribute("value"))).toEqual([PICK_IDS.sameDay, PICK_IDS.dayBefore, PICK_IDS.dayAfter]);
+    expect(within(group).getByLabelText(/Wed, 7 Oct 2026/)).toBe(radios[0]);
+    expect(group).toHaveTextContent("Strength · 50 min · RPE 7");
+    expect(group).toHaveTextContent("Running · 30 min · RPE 4");
+    expect(group).toHaveTextContent("Tennis");
+    expect(container.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(within(picker).getByRole("button", { name: "Confirm link" }));
+    expect(within(picker).getByRole("alert")).toHaveTextContent(PICK_REQUIRED);
+    expect(linkWorkout).not.toHaveBeenCalled();
+
+    await user.click(radios[0]!);
+    expect(within(picker).queryByRole("alert")).toBeNull();
+    const box = within(picker).getByRole("checkbox", { name: "Use the watch's duration (45 min) instead of yours (50 min)" });
+    expect(box).not.toBeChecked();
+    await user.click(radios[1]!);
+    expect(within(picker).getByRole("checkbox", { name: "Use the watch's duration (45 min) for the session (it has none yet)" })).toBeInTheDocument();
+    await user.click(within(picker).getByRole("button", { name: "Confirm link" }));
+    await waitFor(() => expect(screen.getByTestId("workout-status")).toHaveTextContent(DONE_LINKED));
+    expect(linkWorkout).toHaveBeenCalledWith(PHASE6_IDS.strengthWorkout, { session_id: PICK_IDS.dayBefore, use_wearable_duration: false });
+  });
+
+  it("offers a different session than the suggestion, and says when there is none", async () => {
+    const user = userEvent.setup();
+    const { container } = renderScreen();
+    await cards();
+    const tennis = cardTitled(/^Tennis/);
+    await user.click(within(tennis).getByRole("button", { name: "Link to a different session" }));
+    expect(await within(tennis).findByTestId("session-picker-empty")).toHaveTextContent(
+      "No other logged sessions around Mon, 5 Oct 2026. You can add the workout as a session instead.",
+    );
+    expect(await runAxe(container)).toHaveNoViolations();
+    await user.click(within(tennis).getByRole("button", { name: "Cancel" }));
+    expect(within(tennis).queryByTestId("session-picker")).toBeNull();
+    expect(within(tennis).getByRole("button", { name: "Link to this session" })).toBeInTheDocument();
+  });
+
+  it("shows the API's message when the picked session was linked meanwhile", async () => {
+    const user = userEvent.setup();
+    seedPickSessions();
+    vi.mocked(linkWorkout).mockRejectedValueOnce(
+      new ApiError({ status: 409, code: "session_already_linked", message: "That session is already linked to another imported workout." }),
+    );
+    renderScreen();
+    await cards();
+    const strength = cardTitled(/^Strength training/);
+    await user.click(within(strength).getByRole("button", { name: "Link to a logged session" }));
+    const radios = await within(strength).findAllByRole("radio");
+    await user.click(radios[0]!);
+    await user.click(within(strength).getByRole("button", { name: "Confirm link" }));
+    expect(await screen.findByText("That session is already linked to another imported workout.")).toBeInTheDocument();
+    expect(screen.getByTestId("workout-status")).toHaveTextContent("");
   });
 });

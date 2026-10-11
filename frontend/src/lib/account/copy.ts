@@ -13,6 +13,9 @@ export const YOUR_DATA_HEADING = "Your data";
 /** No "load" substring: /you is checked by the e2e no-load-wording rule ("Download" would trip it). */
 export const YOUR_DATA_LINK = "Get a copy of your data or delete your account";
 
+/** The Apple Health line shared by the export and deletion lists (Phase 6 safety review). */
+export const IMPORTED_DATA_LINE = "Data you imported from Apple Health: workouts, heart rate, heart rate variability and sleep.";
+
 // --- /you/data ---------------------------------------------------------------------------------
 
 export const DATA_TITLE = "Your data";
@@ -21,6 +24,13 @@ export const DATA_INTRO = "Download a copy of everything you've logged, or delet
 
 export const EXPORT_HEADING = "Download a copy";
 export const EXPORT_PRIVACY_LINE = "Your export includes everything you've logged. Keep the file somewhere safe.";
+export const EXPORT_INCLUDES_LABEL = "What's in your export";
+/** What the export holds, in plain words (docs/API.md "Account (Phase 6)", GET /account/export). */
+export const EXPORT_INCLUDES: readonly string[] = [
+  "Everything you've logged: sessions, check-ins, soreness and pain entries, matches, tournaments, equipment and saved phrases.",
+  IMPORTED_DATA_LINE,
+  "Your Ask Zamor setting, and when you used it. Never your questions or answers, because Zamor doesn't store them.",
+];
 export const EXPORT_OPTIONS_LABEL = "Choose a format";
 
 export type ExportOption = { format: ExportFormat; title: string; description: string };
@@ -76,6 +86,8 @@ export const DELETE_INTRO = "Deleting your account happens straight away and can
 /** What is deleted, in plain words (docs/API.md "Account (Phase 6)", POST /account/delete). */
 export const DELETE_WHAT_GOES: readonly string[] = [
   "Everything you've logged: sessions, check-ins, soreness and pain entries, matches, tournaments, equipment and saved phrases.",
+  IMPORTED_DATA_LINE,
+  "Your Ask Zamor setting and the record of when you used it.",
   "Your sharing. Anyone who could see your data loses access straight away, and sharing other people set up with you ends.",
   "Guardian links, both ones with your guardian and ones where you are a guardian.",
   "Plans you sent to other athletes that they haven't answered yet.",

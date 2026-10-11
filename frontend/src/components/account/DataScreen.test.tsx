@@ -15,7 +15,7 @@ vi.mock("@/lib/account/download", async (importOriginal) => ({
 import { ApiError } from "@/lib/api/client";
 import { exportAccount, logout } from "@/lib/api/endpoints";
 import { saveBlob } from "@/lib/account/download";
-import { EXPORT_ERROR, EXPORT_PRIVACY_LINE } from "@/lib/account/copy";
+import { EXPORT_ERROR, EXPORT_INCLUDES, EXPORT_PRIVACY_LINE } from "@/lib/account/copy";
 import { FIXTURE_EXPORT_LIMIT, resetFixtureState } from "@/test/fixtureEndpoints";
 import { DataScreen } from "./DataScreen";
 
@@ -50,6 +50,8 @@ describe("DataScreen", () => {
       "Download PDFA readable summary↓",
     ]);
     expect(screen.getByText(EXPORT_PRIVACY_LINE)).toBeInTheDocument();
+    const includes = screen.getByRole("list", { name: "What's in your export" });
+    expect(within(includes).getAllByRole("listitem").map((item) => item.textContent)).toEqual([...EXPORT_INCLUDES]);
     expect(screen.getByRole("link", { name: /Delete my account/ })).toHaveAttribute("href", "/you/data/delete");
     expect(screen.getByRole("link", { name: /Back to You/ })).toHaveAttribute("href", "/you");
     expect(container.textContent).not.toMatch(BANNED_WORDING);

@@ -18,6 +18,8 @@ import {
   EXPORT_HEADING,
   EXPORT_OPTIONS,
   EXPORT_OPTIONS_LABEL,
+  EXPORT_INCLUDES,
+  EXPORT_INCLUDES_LABEL,
   EXPORT_PRIVACY_LINE,
   exportDone,
   exportPreparing,
@@ -83,6 +85,11 @@ export function DataScreen() {
           {EXPORT_HEADING}
         </h2>
         <p className="text-sm">{EXPORT_PRIVACY_LINE}</p>
+        <ul aria-label={EXPORT_INCLUDES_LABEL} className="flex list-disc flex-col gap-1 pl-5 text-sm" data-testid="export-includes">
+          {EXPORT_INCLUDES.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
         <ul aria-label={EXPORT_OPTIONS_LABEL} className="flex flex-col gap-2">
           {EXPORT_OPTIONS.map((option) => {
             const loading = state.kind === "busy" && state.format === option.format;

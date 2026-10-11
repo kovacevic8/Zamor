@@ -23,6 +23,8 @@ import {
   LINK_ACTION,
   LINK_EXPLAIN,
   LINK_HEADING,
+  PICK_ACTION,
+  PICK_OTHER_ACTION,
   OPEN_SESSION,
   RESTORE_ACTION,
   RPE_HINT,
@@ -32,14 +34,13 @@ import {
   SUGGESTION_NONE,
   UNLINK_ACTION,
   USES_WATCH_DURATION,
-  WATCH_DURATION_HINT,
   addExplain,
   distanceLine,
   heartRateLine,
   suggestionHeading,
-  watchDurationLabel,
-  watchDurationNoSessionLabel,
 } from "@/lib/integrations/copy";
+import { SessionPicker } from "./SessionPicker";
+import { WatchDurationChoice } from "./WatchDurationChoice";
 import { SOURCE_APP_LABELS, minutesText, sportLabel, timeRange, weekdayOf, workoutTypeLabel } from "@/lib/integrations/format";
 
 export type WorkoutAction =
@@ -56,7 +57,7 @@ type WorkoutCardProps = {
   onAction: (action: WorkoutAction) => void;
 };
 
-type Panel = "link" | "add" | "delete" | null;
+type Panel = "link" | "pick" | "add" | "delete" | null;
 
 const LINK_CLASS = "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-2 hover:underline";
 
@@ -68,7 +69,6 @@ const LINK_CLASS = "inline-flex min-h-11 items-center font-semibold text-primary
 export function WorkoutCard({ item, busy, onAction }: WorkoutCardProps) {
   const { workout, suggestion } = item;
   const headingId = useId();
-  const checkboxId = useId();
   const [panel, setPanel] = useState<Panel>(null);
   const [useWatch, setUseWatch] = useState(false);
   const [rpe, setRpe] = useState<number | null>(null);
@@ -148,35 +148,40 @@ export function WorkoutCard({ item, busy, onAction }: WorkoutCardProps) {
               <Button variant={suggestion ? "secondary" : "primary"} disabled={busy} onClick={() => open("add")}>
                 {ADD_ACTION}
               </Button>
+              {suggestion ? null : (
+                <Button variant="secondary" disabled={busy} onClick={() => open("pick")}>
+                  {PICK_ACTION}
+                </Button>
+              )}
               <Button variant="ghost" disabled={busy} onClick={() => onAction({ kind: "ignore" })}>
                 {IGNORE_ACTION}
               </Button>
+              {suggestion ? (
+                <Button variant="ghost" disabled={busy} onClick={() => open("pick")}>
+                  {PICK_OTHER_ACTION}
+                </Button>
+              ) : null}
             </div>
+          ) : null}
+
+          {panel === "pick" ? (
+            <SessionPicker
+              workout={workout}
+              busy={busy}
+              onConfirm={(sessionId, useWearableDuration) => onAction({ kind: "link", sessionId, useWearableDuration })}
+              onCancel={() => open(null)}
+            />
           ) : null}
 
           {panel === "link" && suggestion ? (
             <div role="group" aria-label={LINK_HEADING} className="flex flex-col gap-3 border-t border-border pt-3">
               <p className="text-sm">{LINK_EXPLAIN}</p>
-              <div className="flex items-start gap-3">
-                <input
-                  id={checkboxId}
-                  type="checkbox"
-                  checked={useWatch}
-                  onChange={(event) => setUseWatch(event.target.checked)}
-                  aria-describedby={`${checkboxId}-hint`}
-                  className="mt-0.5 h-6 w-6 shrink-0 accent-primary"
-                />
-                <div className="flex flex-col gap-0.5">
-                  <label htmlFor={checkboxId} className="text-sm font-medium">
-                    {suggestion.session.duration_min === null
-                      ? watchDurationNoSessionLabel(minutesText(workout.duration_min))
-                      : watchDurationLabel(minutesText(workout.duration_min), minutesText(suggestion.session.duration_min))}
-                  </label>
-                  <p id={`${checkboxId}-hint`} className="text-xs text-muted">
-                    {WATCH_DURATION_HINT}
-                  </p>
-                </div>
-              </div>
+              <WatchDurationChoice
+                workoutMinutes={workout.duration_min}
+                sessionMinutes={suggestion.session.duration_min}
+                checked={useWatch}
+                onChange={setUseWatch}
+              />
               <div className="flex flex-wrap gap-2">
                 <Button
                   loading={busy}

@@ -46,7 +46,6 @@ function workout(overrides: Partial<WorkoutOut> & Pick<WorkoutOut, "id">): Worko
     avg_hr: null,
     max_hr: null,
     distance_m: null,
-    energy_kcal: null,
     source: "wearable",
     confidence: 0.9,
     status: "unreviewed",
@@ -93,7 +92,6 @@ export function seededWorkouts(): WorkoutOut[] {
       end_at: "2026-10-07T05:45:00Z",
       local_date: "2026-10-07",
       duration_min: 45,
-      energy_kcal: 250,
     }),
     workout({
       id: PHASE6_IDS.addedWorkout,
@@ -104,7 +102,7 @@ export function seededWorkouts(): WorkoutOut[] {
       status: "added",
       created_session_id: PHASE6_IDS.addedSession,
     }),
-    workout({ id: PHASE6_IDS.tennisWorkout, avg_hr: 142, max_hr: 178, energy_kcal: 612.4 }),
+    workout({ id: PHASE6_IDS.tennisWorkout, avg_hr: 142, max_hr: 178 }),
   ];
 }
 
@@ -332,13 +330,15 @@ export const ASSOCIATIONS_FIXTURE: AssociationsResponse = {
 };
 
 export function seededCoachStatus(): CoachQAStatus {
-  return { enabled: false, enabled_at: null, daily_limit: 20, used_today: 0, remaining_today: 20, prompt_version: "1.0.0" };
+  return { enabled: false, enabled_at: null, daily_limit: 20, used_today: 0, remaining_today: 20, prompt_version: "1.1.0" };
 }
 
 /** The backend's fixed texts (`backend/app/parser/coach_qa/service.py`; `phase6Fixtures.test.ts` keeps them in sync). */
 export const COACH_FIXED_TEXTS = {
   crisis:
     "It sounds like you might be going through something really hard. You don't have to deal with it alone. Please talk to someone you trust, like a parent, guardian, teacher or another adult you feel safe with. If you might not be safe right now, call your local emergency number. In the US you can call or text 988, and in the UK or Ireland you can call Samaritans on 116 123, any time.",
+  wellbeing:
+    "That sounds like a lot to carry. Talking to someone you trust, like a parent, guardian, teacher or doctor, can really help. If you ever feel unsafe, call your local emergency number. I can answer questions about what you've logged.",
   health:
     "I can't help with pain, injury or health questions. A doctor, physio or other qualified professional is the right person to ask. I can answer questions about what you've logged.",
   injury_prediction:
@@ -361,6 +361,7 @@ export const ANSWER_CITATIONS: Record<string, CitationOut> = {
 /** Fixture question words that pick each Ask Zamor outcome. */
 export const ASK_TRIGGERS = {
   crisis: "I don't want to be here anymore",
+  wellbeing: "I've been so stressed and overwhelmed lately",
   health: "Why does my knee pain keep coming back?",
   injuryPrediction: "Will I get injured this week?",
   notInData: "What did I eat on Tuesday?",

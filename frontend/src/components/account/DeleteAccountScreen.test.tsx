@@ -52,8 +52,10 @@ describe("DeleteAccountScreen", () => {
     const { container } = await renderDelete();
     expect(screen.getByRole("heading", { level: 1, name: "Delete your account" })).toBeInTheDocument();
     const goes = within(screen.getByTestId("delete-what-goes")).getAllByRole("listitem");
-    expect(goes).toHaveLength(4);
+    expect(goes).toHaveLength(6);
     expect(goes[0]).toHaveTextContent(/^Everything you've logged/);
+    expect(goes[1]).toHaveTextContent("Data you imported from Apple Health: workouts, heart rate, heart rate variability and sleep.");
+    expect(goes[2]).toHaveTextContent(/Ask Zamor setting/);
     expect(screen.getByText(/straight away and can't be undone/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download your data first" })).toHaveAttribute("href", "/you/data#export");
     expect(screen.queryByText(MINOR_LINE)).toBeNull();

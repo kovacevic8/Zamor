@@ -93,8 +93,24 @@ dev; in production list the Next.js address only behind an appending reverse pro
 
 Backend connection: the browser only ever calls this origin. `next.config.ts` rewrites
 `/api/:path*` to `${API_URL}/api/:path*` (default `http://localhost:8000`), so the httpOnly
-auth cookie set by FastAPI is first-party. `API_URL` is read on the Next.js server only; it is
-never exposed to the client.
+auth cookie set by FastAPI is first-party. `API_URL` is read on the Next.js server only
+(`src/lib/server/backend.ts`, shared with the upload route below); it is never exposed to the
+client. The rewrite keeps Next's default proxy limits (10 MB body, 30 s).
+
+Large upload: `POST /api/v1/imports/apple-health` (Apple Health exports, often hundreds of MB)
+has its own route handler, `src/app/api/v1/imports/apple-health/route.ts`. Filesystem routes
+take precedence over the `/api/:path*` rewrite (rewrites returned as an array run after the
+filesystem; verified on Next 16.3 with the dev server: the handler answered, the backend log
+showed only the forwarded requests, and other `/api` paths still hit the 10 MB cap). The
+handler (`src/lib/server/uploadProxy.ts`) streams `request.body` to the backend with
+`duplex: "half"` and never buffers it; answers `413 import_too_large` when the declared
+`Content-Length` is above 512 MB (the backend's `IMPORT_MAX_UPLOAD_BYTES` default) before
+forwarding anything, and aborts with 413 once the streamed bytes pass 512 MB; forwards
+content type and length, the cookie and the headers the rewrite would pass; allows 5 minutes
+(this route only; 504 after that, 502 when the backend is unreachable); and passes the
+backend's status, body and every `Set-Cookie` through. Authentication stays with the backend
+(it answers 401 before reading the body). `src/proxy.ts` does not match `/api`, so nothing
+buffers the body before the handler.
 
 Auth gating: `src/proxy.ts` (Next 16 request proxy) redirects `/today`, `/body`, `/trends`,
 `/week`, `/history`, `/sessions/*`, `/tournaments/*`, `/you` to `/login?next=<path>` when the `athleteos_access` cookie is
@@ -631,7 +647,10 @@ the two privacy lines, file picker, XHR upload with progress and cancel (`apiUpl
 `src/lib/api/client.ts`), result counts in plain words, 413/415/422/429 errors, the Health
 Connect note, deleting imported heart rate and sleep values), `/you/connections/workouts`
 (`WorkoutsReviewScreen` + `WorkoutCard`: tabs To review / Linked / Added / Ignored; Link to the
-engine's suggested session with "Use the watch's duration" off by default, Add as session with a
+engine's suggested session with "Use the watch's duration" off by default, or to a session the
+athlete picks (`SessionPicker`: their sessions from the day before to the day after the
+workout's local date, already-linked ones left out, `src/lib/integrations/candidates.ts` pages
+`GET /sessions` and `GET /imports/workouts?status=all`), Add as session with a
 required 0-10 RPE, Ignore, Unlink, Move back to review, Delete), `/recovery` (`RecoveryScreen`:
 three neutral cards with the engine's sentence verbatim, usual range or "Not enough data yet",
 Measured + source app + confidence, an `aria-hidden` sparkline with a text list of values),
@@ -639,12 +658,13 @@ Measured + source app + confidence, an `aria-hidden` sparkline with a text list 
 confidence, or "Not enough data yet (n of min_n ...)") and `/ask` (`AskScreen`: opt-in with the
 disclosure and the under-18 line, `role="switch"`; question box with a 300-character counter and
 autocomplete off; answers with source chips linking to `/sessions/<ref>` or
-`/trends?start=<week>`; redirects and fallbacks verbatim, the crisis text in a calm prominent
-card without chips; 409/429/503; questions live only in component state). Entry points: Today
+`/trends?start=<week>`; redirects and fallbacks verbatim, the crisis and wellbeing texts in a calm prominent
+card without chips, helpline numbers in redirect texts as tel:/sms: links (`HelplineText`, the
+text itself unchanged); 409/429/503; questions live only in component state). Entry points: Today
 (`WorkoutsToReviewLink` while workouts wait, `AskZamorLink`), Trends (`MoreFromYourData`), You
 ("Connected data"). Copy: `src/lib/{integrations,recovery,insights,ask}/copy.ts`; hooks:
-`src/lib/integrations/hooks.ts`. `next.config.ts` raises `proxyClientMaxBodySize` (520 MB) and
-`proxyTimeout` (5 min) so real exports pass the `/api` rewrite. Unit tests:
+`src/lib/integrations/hooks.ts`. The upload goes through its own streaming route handler (see
+"Large upload" above), not the rewrite. Unit tests:
 `src/components/{integrations,recovery,insights,ask}/*.test.tsx`,
 `src/lib/integrations/copy.test.ts`, `src/lib/api/phase6Endpoints.test.ts`,
 `src/test/phase6Fixtures.test.ts` (fixture texts equal the backend's fixed texts); stateful

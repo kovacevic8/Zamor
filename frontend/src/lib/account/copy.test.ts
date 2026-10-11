@@ -46,6 +46,16 @@ describe("account copy", () => {
     expect(copy.DELETE_INTRO).toMatch(/straight away and can't be undone/);
   });
 
+  it("export and deletion lists name the Apple Health data and the Ask Zamor setting", () => {
+    const appleHealth = "Data you imported from Apple Health: workouts, heart rate, heart rate variability and sleep.";
+    expect(copy.IMPORTED_DATA_LINE).toBe(appleHealth);
+    expect(copy.EXPORT_INCLUDES).toContain(appleHealth);
+    expect(copy.DELETE_WHAT_GOES).toContain(appleHealth);
+    expect(copy.EXPORT_INCLUDES.join(" ")).toMatch(/Ask Zamor setting/);
+    expect(copy.EXPORT_INCLUDES.join(" ")).toMatch(/Never your questions or answers/);
+    expect(copy.DELETE_WHAT_GOES.join(" ")).toMatch(/Ask Zamor setting/);
+  });
+
   it("describes waits in plain words", () => {
     expect(copy.waitText(5)).toBe("less than a minute");
     expect(copy.waitText(60)).toBe("about a minute");

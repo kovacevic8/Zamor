@@ -14,9 +14,9 @@ export const ASK_LINK_HINT = "Questions about what you've logged";
 // --- Opt-in ------------------------------------------------------------------------------------
 
 export const OPT_IN_HEADING = "Turn on Ask Zamor";
-/** Verbatim (Phase 6 plan, default 4: the disclosure). */
+/** Verbatim (Phase 6 plan, default 4: the disclosure; wording from the Phase 6 safety review). */
 export const OPT_IN_TEXT =
-  "Ask questions about what you've logged. To answer, Zamor sends summaries of your logged training — numbers, dates and activity names, never your notes — to our AI provider. It doesn't store your questions. You can turn this off any time.";
+  "To answer, Zamor sends your question and summaries of your data to our AI provider: training numbers, dates and activity names, check-in and soreness ratings, and heart rate and sleep values if you imported them. It never sends your notes or your name. Zamor doesn't store your questions or answers. You can turn this off any time.";
 export const OPT_IN_MINOR_LINE = "If you're under 18, check with a parent or guardian before turning this on.";
 export const TOGGLE_LABEL = "Ask Zamor";
 export const TOGGLE_ON = "On";

@@ -2099,8 +2099,6 @@ export interface components {
             max_hr?: number | null;
             /** Distance M */
             distance_m?: number | null;
-            /** Energy Kcal */
-            energy_kcal?: number | null;
         };
         /**
          * BriefWindow
@@ -2197,7 +2195,7 @@ export interface components {
             /** Paragraphs */
             paragraphs: components["schemas"]["AnswerParagraph"][];
             /** Redirect Kind */
-            redirect_kind?: ("crisis" | "health" | "injury_prediction") | null;
+            redirect_kind?: ("crisis" | "wellbeing" | "health" | "injury_prediction") | null;
             /** Prompt Version */
             prompt_version: string;
         };
@@ -5320,8 +5318,6 @@ export interface components {
             max_hr: number | null;
             /** Distance M */
             distance_m: number | null;
-            /** Energy Kcal */
-            energy_kcal: number | null;
             source: components["schemas"]["Source"];
             /** Confidence */
             confidence: number;

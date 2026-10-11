@@ -14,8 +14,9 @@ import {
 /**
  * Phase 6 end to end against the stub backend: the Apple Health file import (the backend's
  * fixture export, copied to e2e/fixtures), reconciliation (nothing counts until confirmed; add
- * one workout as a session and see the load change; link another), recovery and patterns, and
- * Ask Zamor (opt-in, a stub answer whose source chip navigates, the crisis redirect).
+ * one workout as a session and see the load change; link another to the suggestion and one to a
+ * session picked by hand), recovery and patterns, and Ask Zamor (opt-in, a stub answer whose
+ * source chip navigates, the crisis redirect with tappable helplines, the wellbeing redirect).
  */
 
 const EXPORT_XML = join(__dirname, "fixtures", "apple_health", "export.xml");
@@ -98,8 +99,32 @@ test("import the Apple Health export, then link one workout and add another as a
   await expect(status).toContainText("Added. It counts toward your estimated load now.");
   await expect.poll(() => weeklyTotal(page, WORKOUT_WEEK)).toBe(before + 270);
 
-  // The new session: 45 min x RPE 6 = 270 AU, from a wearable.
-  await status.getByRole("link", { name: "Open the session" }).click();
+  // Link the running workout (Thu 8 Oct, no suggestion) to a session the athlete picks: the
+  // picker lists the day before to the day after, without the session just added from a workout.
+  const pickedSession = await createSessionViaApi(page, { session_date: "2026-10-09", duration_min: 60, session_rpe: 5 });
+  const withPicked = before + 270 + 300;
+  await expect.poll(() => weeklyTotal(page, WORKOUT_WEEK)).toBe(withPicked);
+  await page.reload();
+  const running = page.getByRole("list", { name: "To review" }).getByTestId("workout-card").filter({ has: page.getByRole("heading", { name: "Running · 40 min" }) });
+  await running.getByRole("button", { name: "Link to a logged session" }).click();
+  const picker = running.getByRole("group", { name: "Choose a session to link" });
+  await expect(picker.getByRole("radio")).toHaveCount(1);
+  await expect(picker).toContainText("Fri, 9 Oct 2026");
+  await expect(picker).toContainText("Tennis · 60 min · RPE 5");
+  await expectFitsViewport(page);
+  await expectNoAlarmWording(page);
+  await expectNoSeriousAxeViolations(page);
+  await picker.getByRole("radio").check();
+  await expect(running.getByRole("checkbox", { name: "Use the watch's duration (40 min) instead of yours (60 min)" })).not.toBeChecked();
+  await running.getByRole("button", { name: "Confirm link" }).click();
+  await expect(page.getByTestId("workout-status")).toContainText("Linked. Nothing is counted twice.");
+  await expect(page.getByTestId("workout-status").getByRole("link", { name: "Open the session" })).toHaveAttribute("href", `/sessions/${pickedSession}`);
+  expect(await weeklyTotal(page, WORKOUT_WEEK)).toBe(withPicked);
+
+  // The session added from the strength workout: 45 min x RPE 6 = 270 AU, from a wearable.
+  await page.goto("/you/connections/workouts");
+  await page.getByRole("tab", { name: "Added" }).click();
+  await page.getByRole("list", { name: "Added" }).getByTestId("workout-card").getByRole("link", { name: "Open the session" }).click();
   await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
   const loadCard = page.getByRole("region", { name: "Estimated load" });
   await expect(loadCard.getByTestId("load-stat-value")).toHaveText("270 AU");
@@ -109,12 +134,13 @@ test("import the Apple Health export, then link one workout and add another as a
   await page.goto("/you/connections/workouts");
   await page.getByRole("tab", { name: "Linked" }).click();
   const linked = page.getByRole("list", { name: "Linked" }).getByTestId("workout-card");
-  await expect(linked).toHaveCount(1);
-  await expect(linked.getByRole("link", { name: "Open the session" })).toHaveAttribute("href", `/sessions/${tennisSession}`);
+  await expect(linked).toHaveCount(2);
+  const tennisLinked = linked.filter({ has: page.getByRole("heading", { name: "Tennis · 90 min" }) });
+  await expect(tennisLinked.getByRole("link", { name: "Open the session" })).toHaveAttribute("href", `/sessions/${tennisSession}`);
 
-  // Trends shows the new weekly total.
+  // Trends shows the new weekly total (480 + 270 + 300; the links changed nothing).
   await page.goto(`/trends?start=${WORKOUT_WEEK}`);
-  await expect(page.getByRole("region", { name: "Overall load" }).getByTestId("load-stat-value")).toHaveText("750 AU");
+  await expect(page.getByRole("region", { name: "Overall load" }).getByTestId("load-stat-value")).toHaveText("1,050 AU");
 });
 
 test("recovery and patterns render with source, confidence and n", async ({ page }) => {
@@ -158,7 +184,7 @@ test("Ask Zamor: opt in, ask, follow a source chip, and the crisis text", async 
   await page.getByTestId("ask-zamor-link").click();
   await expect(page).toHaveURL(/\/ask$/);
   const optIn = page.getByTestId("ask-opt-in");
-  await expect(optIn).toContainText("never your notes");
+  await expect(optIn).toContainText("It never sends your notes or your name. Zamor doesn't store your questions or answers.");
   await expect(optIn).toContainText("If you're under 18, check with a parent or guardian before turning this on.");
   await expect(page.getByLabel("Your question")).toHaveCount(0);
   await expectFitsViewport(page);
@@ -192,6 +218,21 @@ test("Ask Zamor: opt in, ask, follow a source chip, and the crisis text", async 
   const crisis = page.getByTestId("crisis-text");
   await expect(crisis).toContainText("You don't have to deal with it alone.");
   await expect(crisis).toContainText("116 123");
+  await expect(crisis.getByRole("link", { name: "Call 988" })).toHaveAttribute("href", "tel:988");
+  await expect(crisis.getByRole("link", { name: "Text 988" })).toHaveAttribute("href", "sms:988");
+  await expect(crisis.getByRole("link", { name: "Call Samaritans on 116 123" })).toHaveAttribute("href", "tel:116123");
   await expect(page.getByTestId("answer").getByTestId("citation-chip")).toHaveCount(0);
+  await expectNoSeriousAxeViolations(page);
+
+  // A wellbeing question gets the calm wellbeing text, without chips.
+  await page.getByLabel("Your question").fill("I've been so stressed and overwhelmed lately");
+  await page.getByRole("button", { name: "Ask" }).click();
+  await expect(page.getByTestId("answer")).toHaveAttribute("data-redirect", "wellbeing");
+  const wellbeing = page.getByTestId("wellbeing-text");
+  await expect(wellbeing).toContainText("That sounds like a lot to carry.");
+  await expect(wellbeing).toContainText("I can answer questions about what you've logged.");
+  await expect(page.getByTestId("answer").getByTestId("citation-chip")).toHaveCount(0);
+  await expectFitsViewport(page);
+  await expectNoAlarmWording(page);
   await expectNoSeriousAxeViolations(page);
 });

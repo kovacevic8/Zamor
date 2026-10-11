@@ -113,6 +113,40 @@ describe("AskScreen", () => {
     expect(await runAxe(container)).toHaveNoViolations();
   });
 
+  it("makes the helpline numbers in the crisis text tappable, without changing the text", async () => {
+    const user = userEvent.setup();
+    setFixtureCoachStatus({ enabled: true });
+    const { container } = renderScreen();
+    await screen.findByLabelText("Your question");
+    const crisis = within(await ask(user, ASK_TRIGGERS.crisis)).getByTestId("crisis-text");
+    expect(crisis.textContent).toBe(COACH_FIXED_TEXTS.crisis);
+    expect(within(crisis).getByRole("link", { name: "Call 988" })).toHaveAttribute("href", "tel:988");
+    expect(within(crisis).getByRole("link", { name: "Text 988" })).toHaveAttribute("href", "sms:988");
+    expect(within(crisis).getByRole("link", { name: "Call Samaritans on 116 123" })).toHaveAttribute("href", "tel:116123");
+    expect(within(crisis).getAllByRole("link")).toHaveLength(3);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("shows the wellbeing text like the crisis text: calm, prominent, verbatim, no chips, not counted", async () => {
+    const user = userEvent.setup();
+    setFixtureCoachStatus({ enabled: true });
+    const { container } = renderScreen();
+    await screen.findByLabelText("Your question");
+    const answer = await ask(user, ASK_TRIGGERS.wellbeing);
+    expect(answer).toHaveAttribute("data-status", "redirected");
+    expect(answer).toHaveAttribute("data-redirect", "wellbeing");
+    const wellbeing = within(answer).getByTestId("wellbeing-text");
+    expect(wellbeing.textContent).toBe(COACH_FIXED_TEXTS.wellbeing);
+    expect(wellbeing.className).toMatch(/bg-primary-soft/);
+    expect(wellbeing.className).not.toMatch(/error|red/);
+    expect(within(answer).queryByTestId("citation-chip")).toBeNull();
+    expect(within(answer).queryByRole("link")).toBeNull();
+    expect(within(answer).queryByText(/Written by AI/)).toBeNull();
+    expect(screen.getByTestId("remaining-today")).toHaveTextContent("20 questions left today");
+    expect(container.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
   it.each([
     ["health", ASK_TRIGGERS.health, COACH_FIXED_TEXTS.health, "redirected"],
     ["injury prediction", ASK_TRIGGERS.injuryPrediction, COACH_FIXED_TEXTS.injury_prediction, "redirected"],

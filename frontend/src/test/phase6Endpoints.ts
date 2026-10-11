@@ -22,6 +22,7 @@ import type {
   LinkRequest,
   RecoveryResponse,
   RecoveryMetricOut,
+  RedirectKind,
   SourceApp,
   WorkoutListResponse,
   WorkoutOut,
@@ -195,9 +196,9 @@ export function setFixtureCoachStatus(change: Partial<CoachQAStatus>): void {
   coachStatus = { ...coachStatus, ...change };
 }
 
-function fixed(status: "redirected" | "not_in_data" | "fallback", text: string, redirectKind: "crisis" | "health" | "injury_prediction" | null): CoachAskResponse {
+function fixed(status: "redirected" | "not_in_data" | "fallback", text: string, redirectKind: RedirectKind | null): CoachAskResponse {
   return {
-    answer: { status, paragraphs: [{ text, citations: [] }], redirect_kind: redirectKind, prompt_version: "1.0.0" },
+    answer: { status, paragraphs: [{ text, citations: [] }], redirect_kind: redirectKind, prompt_version: "1.1.0" },
     citations: {},
     remaining_today: coachStatus.remaining_today,
   };
@@ -211,6 +212,7 @@ export const askCoach = vi.fn((question: string): Promise<CoachAskResponse> => {
   if (text.length === 0 || text.length > 300) return fail(422, "validation_error", "Some of the details need a second look.");
   // Redirects: no model call, never counted, answered past the limit (docs/COACH_QA.md).
   if (text.includes(ASK_TRIGGERS.crisis)) return settle(fixed("redirected", COACH_FIXED_TEXTS.crisis, "crisis"));
+  if (text.includes(ASK_TRIGGERS.wellbeing)) return settle(fixed("redirected", COACH_FIXED_TEXTS.wellbeing, "wellbeing"));
   if (text.includes(ASK_TRIGGERS.injuryPrediction)) return settle(fixed("redirected", COACH_FIXED_TEXTS.injury_prediction, "injury_prediction"));
   if (text.includes(ASK_TRIGGERS.health)) return settle(fixed("redirected", COACH_FIXED_TEXTS.health, "health"));
   if (coachStatus.remaining_today <= 0) {
@@ -224,7 +226,7 @@ export const askCoach = vi.fn((question: string): Promise<CoachAskResponse> => {
   if (text.includes(ASK_TRIGGERS.notInData)) return settle(fixed("not_in_data", COACH_FIXED_TEXTS.not_in_data, null));
   if (text.includes(ASK_TRIGGERS.fallback)) return settle(fixed("fallback", COACH_FIXED_TEXTS.fallback, null));
   return settle({
-    answer: { status: "answered", paragraphs: ANSWER_PARAGRAPHS.map((p) => ({ ...p, citations: [...p.citations] })), redirect_kind: null, prompt_version: "1.0.0" },
+    answer: { status: "answered", paragraphs: ANSWER_PARAGRAPHS.map((p) => ({ ...p, citations: [...p.citations] })), redirect_kind: null, prompt_version: "1.1.0" },
     citations: ANSWER_CITATIONS,
     remaining_today: coachStatus.remaining_today,
   });
