@@ -154,24 +154,42 @@ fakes, the stub, a model that reports nothing) stays a complete, valid answer, a
   `indoor` true, outdoors/outside -> false; never inferred from surface, place or season.
 - **Validation** (`validate_extras(raw, text) -> ExtrasResult`), only on the accepted attempt;
   the `extras` part never causes a retry or a `ParseFailure`:
-  - each match is validated with `MatchIn` on its own (score normalised); an invalid one is
-    dropped; a `tournament_id` from the model is removed (the match is kept);
-  - grounding: every set of a score must appear in the athlete's text as a number pair, either
-    way round (`6-4`, `6/4`, `6:4`, `6 - 4`, en/em dash, `6-love`), and `w/o` needs a walkover
-    word (`walkover`, `w/o`, `wo`); otherwise the match is dropped as invented;
+  - each match is validated with `MatchIn` on its own (score normalised). Blank or
+    whitespace-only `opponent_level`, `surface`, `self_rating` strings become null first. When
+    the only errors are in `opponent_level`, `self_rating` or `surface` (or are unknown keys),
+    those fields are nulled / removed and the match is kept; any other error (score, result,
+    the walkover pairing) drops the match. A `tournament_id` from the model is removed (the
+    match is kept);
+  - grounding: the athlete's text is a pool of number pairs (`6-4`, `6/4`, `6:4`, `6 - 4`,
+    en/em dash, `6-love`; ASCII digits `0-9` only), each occurrence usable once and either way
+    round. Matches are grounded in order and each set of a score consumes one occurrence, so
+    "won 6-4" grounds `6-4` but not `6-4 6-4`, "won 6:4 and 6/4" grounds `6-4 6-4`, and one
+    reported match never grounds a second, invented one. A match whose sets cannot all be
+    consumed is dropped as invented and consumes nothing. `w/o` needs a walkover word
+    (`walkover`, `w/o`, `wo`); a score ending in ` ret` or exactly `ret` needs a retirement word
+    (`retire`, `retired`, `retirement`, `ret`, `pulled out`, `stopped`);
+  - `opponent_level` is kept only when it appears in the athlete's text (case-insensitive,
+    whitespace-normalised, not inside a longer word or number); otherwise it is nulled, the
+    match kept, and a line added to `extras_errors` (no assumption: nothing the athlete wrote
+    was lost). An opponent level that trips the safety checker is nulled first and reported in
+    `safety_scrubbed`;
   - more than 10 valid matches -> the first 10 are kept;
   - each weather field is validated on its own; an invalid one is dropped; unknown keys are
     ignored;
   - a non-object `extras` is dropped; `extras` absent or null -> None; an all-empty result (no
     match, no weather) -> None.
-  - Every drop is a line in `ParseOutcome.extras_errors` (`extras.matches.1.score: Value error,
-    ...`, `extras.matches.0.score: not found in the athlete's text; dropped`,
+  - Every drop or removal is a line in `ParseOutcome.extras_errors` (`extras.matches.1.score:
+    Value error, ...`, `extras.matches.0.score: not found in the athlete's text; dropped`,
+    `extras.matches.0.opponent_level: not found in the athlete's text; removed`,
     `extras.matches.0.tournament_id: removed (the parser never links tournaments)`): paths and
     Pydantic messages only, never input values or the athlete's text. They are not persisted in
     `parse_runs.errors` (which stays null on success); the raw `extras` is in `raw_output`.
-  - A dropped match adds "Couldn't read the match score; please add it" to the first activity's
-    `assumptions`; a dropped weather field adds "Couldn't read the weather details; please add
-    them" (each at most once, 10-cap as above, before the safety scrub).
+  - A dropped match (score, result or grounding) adds "Couldn't read the match score; please
+    add it" to the first activity's `assumptions`; a kept match that lost an invalid optional
+    detail adds "Couldn't read some match details; please check them"; a dropped weather field
+    adds "Couldn't read the weather details; please add them". Each at most once, before the
+    safety scrub. At the 10-assumption cap a note is skipped (the model's own assumptions are
+    never overwritten); the drop is still in `extras_errors`.
 - `ParseOutcome.extras` is None on a `ParseFailure`, on the vocabulary path and (backend) on the
   repeat path. The API passes it to `ParseResponse.extras` unchanged.
 - The stub client returns no `extras` key (read as null). Gold cases carry `expected_extras`

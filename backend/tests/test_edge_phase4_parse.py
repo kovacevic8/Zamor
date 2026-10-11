@@ -106,8 +106,9 @@ def test_a_grounded_match_is_kept_next_to_a_dropped_one(
     body = _ok(api_parse(auth_client, fake_llm, text, [model]))
     extras = body["extras"]
     # 4-6 2-6 is not in the text (2-6 is: as 6-2, but 4-6 is not) -> dropped; the third match
-    # reuses only grounded pairs (6-2, 6-3 either way round) -> kept
-    assert [m["score"] for m in extras["matches"]] == ["6-3 6-2", "6-2 6-3"]
+    # only reuses the 6-3 and 6-2 the first match already consumed -> invented, dropped too
+    # (every extracted score must appear in the athlete's text, once per set)
+    assert [m["score"] for m in extras["matches"]] == ["6-3 6-2"]
     assert (extras["temperature_band"], extras["humidity_band"]) == ("warm", "high")
     assert _first_assumptions(body) == [SCORE_ASSUMPTION]
 
@@ -122,6 +123,9 @@ def test_a_grounded_match_is_kept_next_to_a_dropped_one(
         ("10-8", "match tiebreak 10-8", True),
         ("6-4 ret", "6-4 up when he retired", True),
         ("6-4 6-3", "6 4 6 3", False),  # pairs need a separator
+        ("6-4 6-4", "won 6-4", False),  # one occurrence grounds one set
+        ("6-4 ret", "6-4 up and then we went home", False),  # ret needs a retirement word
+        ("6-4", "won \u0666-\u0664", False),  # ASCII digits only
     ],
 )
 def test_score_grounding_edges(score: str, text: str, grounded: bool) -> None:

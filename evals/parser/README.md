@@ -32,8 +32,10 @@ Phase 4 conventions (`expected_extras`):
   all-empty (use `null`).
 - A match only when the athlete reports a result or score; `score` written normalised
   (`"6-4 7-6(5)"`, `"6-3 2-1 ret"`, `"w/o"`), from the athlete's side; `opponent_level` as
-  written; `tournament_id` never set. Every set of a gold score appears in the `input` (the
-  test runs the parser's grounding check), so a gold score is never invented.
+  written and present in the `input`; `tournament_id` never set. Every set of a gold score
+  appears in the `input`, once per set across the case's matches (`6-4 6-4` needs two `6-4`s;
+  the tests run the parser's grounding check), so a gold score is never invented. A match
+  reported without a score gets no entry (`two_matches_one_score`).
 - Weather only from explicit words (`weather_hot_humid_outdoors`, `weather_degrees_indoors`); a
   stated temperature gets its band and an assumption in `expected`.
 - The gold round-trip test feeds `expected` + `extras: expected_extras` to the fake client and

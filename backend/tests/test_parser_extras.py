@@ -26,9 +26,11 @@ from app.parser.eval_runner import (
     thresholds_met,
 )
 from app.parser.extras import (
+    DETAILS_ASSUMPTION,
     EXTRAS_KEY,
     SCORE_ASSUMPTION,
     WEATHER_ASSUMPTION,
+    level_is_grounded,
     score_is_grounded,
     split_tool_output,
     tool_json_schema,
@@ -149,6 +151,44 @@ def test_score_is_grounded(score: str, text: str, grounded: bool) -> None:
     assert score_is_grounded(score, text) is grounded
 
 
+@pytest.mark.parametrize(
+    ("score", "text", "grounded"),
+    [
+        ("6-4 6-4", "won 6-4", False),  # one occurrence cannot ground two sets
+        ("6-4 6-4", "won 6:4 and 6/4", True),
+        ("6-4 4-6", "won 6-4 then 6-4", True),  # each occurrence usable either way round
+        ("6-4 ret", "6-4 up then it ended", False),  # ret needs a retirement word
+        ("ret", "we called it off", False),
+        ("ret", "he pulled out after ten minutes", True),
+        ("6-2 ret", "6-2 when I stopped, wrist", True),
+        ("6-2 ret", "6-2 when the ret came", True),
+        ("3-1 ret", "3-1 up, retirement", True),
+        ("6-4", "won ٦-٤", False),  # Arabic-Indic digits are not ASCII pairs
+        ("٦-٤", "won ٦-٤", False),
+        ("٦-٤", "won 6-4", False),
+    ],
+)
+def test_score_grounding_counts_occurrences_and_needs_words(
+    score: str, text: str, grounded: bool
+) -> None:
+    assert score_is_grounded(score, text) is grounded
+
+
+@pytest.mark.parametrize(
+    ("level", "text", "grounded"),
+    [
+        ("4.5", "vs a 4.5, won 6-4", True),
+        ("UTR 9", "lost to a utr   9 guy", True),  # case and whitespace normalised
+        ("club", "won 6-4 6-4", False),  # invented
+        ("Novak", "won 6-4 6-4 vs a 4.5", False),  # a name not in the text
+        ("4.5", "vs a 14.5 rated", False),  # not inside a longer number
+        ("4", "vs a 4.5", False),
+    ],
+)
+def test_level_is_grounded(level: str, text: str, grounded: bool) -> None:
+    assert level_is_grounded(level, text) is grounded
+
+
 # --- validate_extras (pure) -------------------------------------------------------------------
 
 
@@ -211,7 +251,8 @@ def test_validate_extras_never_takes_a_tournament_id() -> None:
 
 def test_validate_extras_caps_at_ten_matches() -> None:
     raw = {"matches": [_match(score="6-4", opponent_level=None) for _ in range(12)]}
-    result = validate_extras(raw, "6-4 every time")
+    # each match needs its own 6-4 in the text (one occurrence grounds one set)
+    result = validate_extras(raw, "box league, 6-4 every time: " + ", ".join(["6-4"] * 12))
     assert result.extras is not None and len(result.extras.matches) == 10
     assert result.errors == ["extras.matches: more than 10 matches; kept the first 10"]
 
@@ -238,6 +279,155 @@ def test_validate_extras_unknown_keys_and_non_objects() -> None:
     assert not_object.extras is None and not_object.match_dropped
 
 
+def test_one_text_pair_grounds_one_set_across_matches() -> None:
+    result = validate_extras({"matches": [_match(score="6-4 6-4", opponent_level=None)]}, "won 6-4")
+    assert result.extras is None and result.match_dropped
+    kept = validate_extras(
+        {"matches": [_match(score="6-4 6-4", opponent_level=None)]}, "won 6:4 and 6/4"
+    )
+    assert kept.extras is not None and [m.score for m in kept.extras.matches] == ["6-4 6-4"]
+
+
+def test_two_matches_reported_three_proposed_drops_the_third() -> None:
+    text = "won 6-2 6-1, then lost 4-6 3-6"
+    raw = {
+        "matches": [
+            _match(score="6-2 6-1", opponent_level=None),
+            _match(score="4-6 3-6", result="lost", opponent_level=None),
+            _match(score="6-1 6-2", opponent_level=None),  # reuses the first match's sets
+        ]
+    }
+    result = validate_extras(raw, text)
+    assert result.extras is not None
+    assert [m.score for m in result.extras.matches] == ["6-2 6-1", "4-6 3-6"]
+    assert result.match_dropped and not result.details_dropped
+    assert result.errors == ["extras.matches.2.score: not found in the athlete's text; dropped"]
+
+
+def test_a_dropped_match_consumes_nothing() -> None:
+    raw = {
+        "matches": [
+            _match(score="6-2 7-5", opponent_level=None),  # 7-5 not in the text
+            _match(score="6-2", opponent_level=None),
+        ]
+    }
+    result = validate_extras(raw, "6-2 in the first one")
+    assert result.extras is not None and [m.score for m in result.extras.matches] == ["6-2"]
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t"])
+def test_blank_optional_strings_become_null(blank: str) -> None:
+    raw = {"matches": [_match(opponent_level=blank, surface=blank, self_rating=blank)]}
+    result = validate_extras(raw, MATCH_TEXT)
+    assert result.errors == [] and not result.match_dropped and not result.details_dropped
+    assert result.extras is not None
+    (match,) = result.extras.matches
+    assert (match.opponent_level, match.surface, match.self_rating) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("opponent_level", "x" * 41),
+        ("opponent_level", 4.5),
+        ("self_rating", 11),
+        ("self_rating", "great"),
+        ("surface", "lava"),
+    ],
+)
+def test_a_bad_optional_detail_is_nulled_and_the_match_kept(field_name: str, value: Any) -> None:
+    raw = {"matches": [_match(**{field_name: value})]}
+    result = validate_extras(raw, MATCH_TEXT)
+    assert result.extras is not None
+    (match,) = result.extras.matches
+    assert match.score == "6-4 7-6(5)" and getattr(match, field_name) is None
+    assert result.details_dropped and not result.match_dropped
+    assert result.errors and all(
+        e.startswith(f"extras.matches.0.{field_name}") for e in result.errors
+    )
+    assert not any(str(value) in e for e in result.errors)  # no input values in errors
+
+
+def test_all_bad_optional_details_and_an_unknown_key_keep_the_match() -> None:
+    raw = {
+        "matches": [
+            _match(opponent_level="", self_rating=0, surface="lava", opponent_name="Sentinel")
+        ]
+    }
+    result = validate_extras(raw, MATCH_TEXT)
+    assert result.extras is not None and len(result.extras.matches) == 1
+    assert result.details_dropped and not result.match_dropped
+    assert {e.split(":")[0] for e in result.errors} == {
+        "extras.matches.0.self_rating",
+        "extras.matches.0.surface",
+        "extras.matches.0.opponent_name",
+    }
+    assert not any("Sentinel" in e for e in result.errors)
+
+
+def test_a_bad_score_next_to_a_bad_detail_drops_the_match_with_the_score_note() -> None:
+    raw = {"matches": [_match(score="six-four", self_rating=11)]}
+    result = validate_extras(raw, MATCH_TEXT)
+    assert result.extras is None and result.match_dropped and not result.details_dropped
+
+
+def test_a_walkover_mismatch_after_nulling_a_detail_drops_the_match() -> None:
+    raw = {"matches": [_match(score="w/o", result="won", surface="lava")]}
+    result = validate_extras(raw, "walkover")
+    assert result.extras is None and result.match_dropped
+
+
+def test_bad_detail_adds_the_details_note_not_the_score_note(kb: KnowledgeBase) -> None:
+    raw = _with_extras({"matches": [_match(self_rating=42)]})
+    outcome = _parse(MATCH_TEXT, [raw], kb)
+    assert outcome.extras is not None and outcome.extras.matches[0].self_rating is None
+    assert isinstance(outcome.result, ParsedSession)
+    assert outcome.result.activities[0].assumptions == [DETAILS_ASSUMPTION]
+    assert outcome.extras_errors[0].startswith("extras.matches.0.self_rating")
+
+
+def test_score_and_details_notes_together(kb: KnowledgeBase) -> None:
+    text = "won 6-2 6-1, then lost 4-6 3-6"
+    raw = _with_extras(
+        {
+            "matches": [
+                _match(score="6-2 6-1", opponent_level=None, surface="lava"),
+                _match(score="9-9-9", result="lost"),
+            ]
+        }
+    )
+    outcome = _parse(text, [raw], kb)
+    assert isinstance(outcome.result, ParsedSession)
+    assert outcome.result.activities[0].assumptions == [SCORE_ASSUMPTION, DETAILS_ASSUMPTION]
+
+
+@pytest.mark.parametrize(
+    ("level", "text"),
+    [
+        ("club", "won 6-4 7-6(5)"),  # invented level
+        ("Novak", "won 6-4 7-6(5) vs a 4.5"),  # a name not in the text
+    ],
+)
+def test_an_ungrounded_opponent_level_is_nulled_and_the_match_kept(level: str, text: str) -> None:
+    result = validate_extras({"matches": [_match(opponent_level=level)]}, text)
+    assert result.extras is not None
+    (match,) = result.extras.matches
+    assert (match.score, match.opponent_level) == ("6-4 7-6(5)", None)
+    assert result.errors == [
+        "extras.matches.0.opponent_level: not found in the athlete's text; removed"
+    ]
+    assert not result.match_dropped and not result.details_dropped and result.scrubbed == []
+
+
+def test_a_grounded_opponent_level_is_kept_as_validated() -> None:
+    ok = validate_extras(
+        {"matches": [_match(score="4-6", result="lost", opponent_level="  utr 9 ")]},
+        "lost 4-6 to a UTR 9",
+    )
+    assert ok.errors == [] and ok.extras is not None
+    assert ok.extras.matches[0].opponent_level == "utr 9"
+
+
 def test_unsafe_opponent_level_is_scrubbed() -> None:
     raw = {"matches": [_match(opponent_level="injury risk guy")]}
     result = validate_extras(raw, MATCH_TEXT)
@@ -247,6 +437,7 @@ def test_unsafe_opponent_level_is_scrubbed() -> None:
 
 def test_extras_assumptions_pass_the_safety_checker() -> None:
     assert not find_violations(SCORE_ASSUMPTION)
+    assert not find_violations(DETAILS_ASSUMPTION)
     assert not find_violations(WEATHER_ASSUMPTION)
 
 
@@ -319,15 +510,28 @@ def test_invalid_weather_adds_the_weather_assumption_once(kb: KnowledgeBase) -> 
     assert len(outcome.extras_errors) == 2
 
 
-def test_extras_assumption_respects_the_cap(kb: KnowledgeBase) -> None:
+def test_extras_assumption_at_the_cap_is_skipped_not_overwriting(kb: KnowledgeBase) -> None:
+    """At the 10-assumption cap the model's own assumptions are kept; the drop is still in
+    `extras_errors`."""
     full = [f"assumption {i}" for i in range(MAX_ASSUMPTIONS)]
     raw = _with_extras(
         {"matches": [_match(score="nope")]}, activities=[_activity(assumptions=full)]
     )
     outcome = _parse("won", [raw], kb)
     assert isinstance(outcome.result, ParsedSession)
-    assumptions = outcome.result.activities[0].assumptions
-    assert len(assumptions) == MAX_ASSUMPTIONS and assumptions[-1] == SCORE_ASSUMPTION
+    assert outcome.result.activities[0].assumptions == full
+    assert outcome.extras_errors and outcome.extras_errors[0].startswith("extras.matches.0.score")
+
+
+def test_extras_assumption_fills_the_last_free_slot(kb: KnowledgeBase) -> None:
+    nine = [f"assumption {i}" for i in range(MAX_ASSUMPTIONS - 1)]
+    raw = _with_extras(
+        {"matches": [_match(score="nope")], "temperature_band": "boiling"},
+        activities=[_activity(assumptions=nine)],
+    )
+    outcome = _parse("won, boiling", [raw], kb)
+    assert isinstance(outcome.result, ParsedSession)
+    assert outcome.result.activities[0].assumptions == [*nine, SCORE_ASSUMPTION]
 
 
 def test_retry_takes_extras_from_the_accepted_attempt(kb: KnowledgeBase) -> None:
@@ -501,3 +705,21 @@ def test_load_gold_reads_expected_extras(tmp_path: Path) -> None:
     assert absent.expected_extras is None
     assert null.expected_extras == SessionExtras()
     assert given.expected_extras is not None and given.expected_extras.matches[0].score == "w/o"
+
+
+GOLD_PATH = Path(__file__).resolve().parents[2] / "evals" / "parser" / "gold.jsonl"
+
+
+def test_gold_expected_extras_survive_validation_against_their_input() -> None:
+    """A model that answers exactly the gold `expected_extras` keeps all of it: every score is
+    grounded once per set across the case's matches, every opponent level is in the input."""
+    checked = 0
+    for case in load_gold(GOLD_PATH):
+        if case.expected_extras is None or not case.expected_extras.matches:
+            continue
+        raw = case.expected_extras.model_dump(mode="json", exclude_defaults=True)
+        result = validate_extras(raw, case.input)
+        assert result.errors == [], case.id
+        assert result.extras == case.expected_extras, case.id
+        checked += 1
+    assert checked >= 3
