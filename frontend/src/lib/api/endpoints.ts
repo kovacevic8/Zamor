@@ -4,8 +4,10 @@
  * `POST /api/v1/load/preview` is deliberately absent: it is a stateless tool for tests, and the
  * UI only ever shows stored estimates.
  */
-import { apiFetch } from "./client";
+import { apiFetch, apiFetchFile, type ApiFile } from "./client";
 import type {
+  AccountDeleteRequest,
+  ExportFormat,
   ActivityPatch,
   AuthResponse,
   EquipmentDetail,
@@ -494,4 +496,24 @@ export function getPlanComparison(id: string): Promise<PlannedVsActual> {
 export function getCoachDigest(start: string): Promise<CoachDigestResponse> {
   const query = new URLSearchParams({ start });
   return apiFetch<CoachDigestResponse>(`/coach/digest?${query.toString()}`);
+}
+
+// --- Account (Phase 6) ------------------------------------------------------------------------
+
+/**
+ * `GET /account/export?format=`: the caller's own data as a download (JSON, a zip of CSV files,
+ * or a PDF). Generated on request; 429 `rate_limited` with `retryAfter` beyond 5 an hour.
+ */
+export function exportAccount(format: ExportFormat): Promise<ApiFile> {
+  const query = new URLSearchParams({ format });
+  return apiFetchFile(`/account/export?${query.toString()}`);
+}
+
+/**
+ * `POST /account/delete`: deletes the caller's account and everything about it, immediately;
+ * 204 and the auth cookie is cleared. A wrong password is `401 invalid_credentials` (the
+ * session is still valid), 429 `rate_limited` shares the login limiter.
+ */
+export function deleteAccount(body: AccountDeleteRequest): Promise<void> {
+  return apiFetch<void>("/account/delete", { method: "POST", body });
 }

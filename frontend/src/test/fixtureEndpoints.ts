@@ -31,6 +31,13 @@
  * overview (empty for `FIXTURE_EMPTY_WEEK_START`) and the guardian's copy of Nora's proposals are
  * stateful too. Proposing to an athlete who does not share training as coach is the API's 404.
  *
+ * Phase 6 account: `exportAccount` answers a small file per format named
+ * `zamor-export-<FIXTURE_TODAY>.<ext>` and is a 429 `rate_limited` (Retry-After 2700 s) after
+ * `FIXTURE_EXPORT_LIMIT` exports; `deleteAccount` is a 422 unless `confirm` is exactly `DELETE`,
+ * a 401 `invalid_credentials` unless the password is `FIXTURE_ACCOUNT_PASSWORD`, and otherwise
+ * marks the account deleted (`isFixtureAccountDeleted()`), after which every account call is a
+ * 401 `not_authenticated`.
+ *
  * Only the functions the load, Today, Body, Trends, /you, tournament and session-detail screens
  * call are provided; a test that needs `getSession`, `patchSession`, ... adds its own mocks on top.
  */
@@ -57,8 +64,10 @@ import {
   seededOwnPlans,
   seededProposals,
 } from "./planningFixtures";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, type ApiFile } from "@/lib/api/client";
 import type {
+  AccountDeleteRequest,
+  ExportFormat,
   AccessLogItem,
   AccessLogResponse,
   DataCategory,
@@ -174,6 +183,57 @@ import {
   seededWellness,
   vocabularyItemsByPhrase,
 } from "./phase3Fixtures";
+
+// --- Account (Phase 6) ------------------------------------------------------------------------
+
+export const FIXTURE_ACCOUNT_PASSWORD = "correct horse battery";
+export const FIXTURE_EXPORT_LIMIT = 5;
+export const FIXTURE_EXPORT_RETRY_AFTER = 2700;
+
+const EXPORT_FILES: Record<ExportFormat, { ext: string; type: string; body: string }> = {
+  json: { ext: "json", type: "application/json", body: '{"export_version":"1","tables":{}}' },
+  csv: { ext: "zip", type: "application/zip", body: "PK" },
+  pdf: { ext: "pdf", type: "application/pdf", body: "%PDF-1.4" },
+};
+
+let exportCount = 0;
+let accountDeleted = false;
+
+function notAuthenticated(): ApiError {
+  return new ApiError({ status: 401, code: "not_authenticated", message: "Not authenticated." });
+}
+
+export function isFixtureAccountDeleted(): boolean {
+  return accountDeleted;
+}
+
+/** `GET /account/export?format=`: the file and its `Content-Disposition` name; 429 past the limit. */
+export const exportAccount = vi.fn((format: ExportFormat): Promise<ApiFile> => {
+  if (accountDeleted) return Promise.reject(notAuthenticated());
+  if (exportCount >= FIXTURE_EXPORT_LIMIT) {
+    return Promise.reject(
+      new ApiError({ status: 429, code: "rate_limited", message: "Too many exports. Try again later.", retryAfter: FIXTURE_EXPORT_RETRY_AFTER }),
+    );
+  }
+  exportCount += 1;
+  const file = EXPORT_FILES[format];
+  return settle({ blob: new Blob([file.body], { type: file.type }), filename: `zamor-export-${FIXTURE_TODAY}.${file.ext}` });
+});
+
+/** `POST /account/delete`: 422 unless `confirm` is exactly DELETE, 401 for a wrong password, else 204. */
+export const deleteAccount = vi.fn((body: AccountDeleteRequest): Promise<void> => {
+  if (accountDeleted) return Promise.reject(notAuthenticated());
+  if ((body.confirm as string) !== "DELETE" || body.password.length === 0) {
+    return Promise.reject(
+      new ApiError({ status: 422, code: "validation_error", message: "Some of the details need a second look.", details: [] }),
+    );
+  }
+  if (body.password !== FIXTURE_ACCOUNT_PASSWORD) {
+    return Promise.reject(new ApiError({ status: 401, code: "invalid_credentials", message: "Password is incorrect." }));
+  }
+  accountDeleted = true;
+  return settle(undefined);
+});
 
 // --- Load (Phase 2) --------------------------------------------------------------------------
 
@@ -1306,7 +1366,11 @@ export function resetFixtureState(): void {
   accessLog = seededAccessLog();
   guardianMinors = seededGuardianMinors();
   guardianLinks = seededGuardianLinks();
+  exportCount = 0;
+  accountDeleted = false;
   for (const fn of [
+    exportAccount,
+    deleteAccount,
     logout,
     getWeeklyLoad,
     getSessionLoad,

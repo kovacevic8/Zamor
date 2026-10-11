@@ -26,6 +26,10 @@ export type UserOut = Schemas["UserOut"];
 export type AthleteOut = Schemas["AthleteOut"];
 export type ErrorDetail = Schemas["ErrorDetail"];
 
+// Account (Phase 6, docs/API.md "Account (Phase 6)"): export and deletion of the caller's own account.
+export type ExportFormat = Schemas["ExportFormat"];
+export type AccountDeleteRequest = Schemas["AccountDeleteRequest"];
+
 // Parsing
 export type ParseRequest = Schemas["ParseRequest"];
 export type ParseResponse = Schemas["ParseResponse"];

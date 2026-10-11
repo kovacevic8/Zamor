@@ -53,6 +53,9 @@ describe("YouScreen", () => {
     expect(within(sharing).getByRole("link", { name: /Sharing and who can see what/ })).toHaveAttribute("href", "/you/sharing");
     expect(within(sharing).getByRole("link", { name: /Who viewed what/ })).toHaveAttribute("href", "/you/sharing/history");
     expect(within(sharing).getByRole("link", { name: /Athletes who share with you/ })).toHaveAttribute("href", "/shared");
+    // Phase 6: export and account deletion.
+    expect(screen.getByRole("heading", { level: 2, name: "Your data" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Get a copy of your data or delete your account/ })).toHaveAttribute("href", "/you/data");
 
     const phrases = within(screen.getByRole("list", { name: SAVED_PHRASES_LABEL })).getAllByRole("listitem");
     expect(phrases).toHaveLength(3);

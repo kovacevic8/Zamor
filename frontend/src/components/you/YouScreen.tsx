@@ -18,6 +18,7 @@ import { SharedWithIndicator } from "@/components/sharing/SharingSummaryProvider
 import { SHARING_LINK_CLASS } from "@/components/sharing/SharingScreen";
 import { ACCESS_HISTORY_LINK, GUARDIAN_SCREEN_LINK, SHARED_WITH_ME_LINK } from "@/lib/sharing/copy";
 import { isMinorOn } from "@/lib/sharing/age";
+import { YOUR_DATA_HEADING, YOUR_DATA_LINK } from "@/lib/account/copy";
 import { HandednessSetting } from "@/components/tennis/HandednessSetting";
 import { SAVED_PHRASES_HEADING, VocabularyList } from "./VocabularyList";
 import { WELLNESS_HEADING, WellnessTable } from "./WellnessTable";
@@ -50,7 +51,8 @@ function SectionError({ message, onRetry }: { message: string; onRetry: () => vo
  * last 14 days of check-ins with the 28-day means, the last 14 days of soreness and pain
  * entries, each with per-entry delete, (Phase 4) the dominant hand and the tennis equipment,
  * (Phase 5) "Shared with N people" and the links to Sharing, the access history, athletes who
- * share with the caller and (adults) Guardian, and "Log out". No weight or body-composition fields.
+ * share with the caller and (adults) Guardian, (Phase 6) "Your data" (export and account
+ * deletion, `/you/data`), and "Log out". No weight or body-composition fields.
  */
 export function YouScreen() {
   const router = useRouter();
@@ -188,6 +190,16 @@ export function YouScreen() {
       <HandednessSetting />
 
       <EquipmentSection today={today} />
+
+      <section aria-labelledby="you-data-heading" className="flex flex-col gap-2">
+        <h2 id="you-data-heading" className="text-lg font-bold">
+          {YOUR_DATA_HEADING}
+        </h2>
+        <Link href="/you/data" className={SHARING_LINK_CLASS}>
+          <span>{YOUR_DATA_LINK}</span>
+          <span aria-hidden="true">›</span>
+        </Link>
+      </section>
 
       <section aria-labelledby="logout-heading" className="flex flex-col gap-2">
         <h2 id="logout-heading" className="sr-only">
