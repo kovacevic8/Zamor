@@ -11,6 +11,7 @@ from app.knowledge.models import KnowledgeBase
 from app.parser.client import FakeLLMClient, LLMClientError
 from app.parser.context import AthleteContext, RecentActivity
 from app.parser.eval_runner import build_context as gold_context
+from app.parser.extras import tool_json_schema
 from app.parser.prompt import (
     CLOSE_TAG,
     HISTORY_RULE,
@@ -25,6 +26,7 @@ from app.parser.service import PROMPT_VERSION, TOOL_NAME, parse_session
 from app.safety.language import find_violations
 from app.schemas.common import Handedness, Sport
 from app.schemas.parsed_session import ParsedSession, ParseFailure
+from app.schemas.tennis import SessionExtras
 
 GOLD = Path(__file__).resolve().parents[2] / "evals" / "parser" / "gold.jsonl"
 TEXT = "45 min rallying then 3x8 squats at 60kg"
@@ -79,7 +81,11 @@ INVALID_LOAD = _session(activities=[_activity(load_kg=60)])  # load_kg without s
 def test_gold_case_round_trips_through_parse_session(
     case: dict[str, Any], kb: KnowledgeBase
 ) -> None:
-    fake = FakeLLMClient([case["expected"]])
+    # A Phase 4 case answers with its `expected_extras` beside the session, like the model does.
+    response = dict(case["expected"])
+    if "expected_extras" in case:
+        response["extras"] = case["expected_extras"]
+    fake = FakeLLMClient([response])
     # The case's own context (vocabulary, recent activities) is honoured; enforcing a confirmed
     # phrase on an already-correct expected output changes nothing.
     outcome = parse_session(case["input"], gold_context(case.get("context")), fake, kb)
@@ -96,10 +102,16 @@ def test_gold_case_round_trips_through_parse_session(
     assert outcome.prompt_version == PROMPT_VERSION
     assert outcome.kb_version == kb.version
     assert outcome.model == "fake"
-    # The only "LLM" contacted is the fake; it received the tool schema of ParsedSession.
+    # Gold extras are grounded and valid: kept as they are, nothing dropped; null -> None.
+    expected_extras = case.get("expected_extras")
+    assert outcome.extras == (
+        SessionExtras.model_validate(expected_extras) if expected_extras else None
+    )
+    assert outcome.extras_errors == []
+    # The only "LLM" contacted is the fake; it received the tool schema (ParsedSession + extras).
     assert len(fake.calls) == 1
     assert fake.calls[0]["tool_name"] == TOOL_NAME
-    assert fake.calls[0]["json_schema"] == ParsedSession.model_json_schema()
+    assert fake.calls[0]["json_schema"] == tool_json_schema()
     assert fake.calls[0]["use_fallback"] is False
 
 

@@ -107,6 +107,12 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 4 T4, orchestrator, easy to reverse): parse prompt 1.1.1 -> 1.2.0 (matches
+  and weather into `extras` via one optional property on the same tool call; `ParsedSession`
+  unchanged). Every extracted score must appear in the athlete's text (otherwise dropped as
+  invented, with the assumption "Couldn't read the match score; please add it"); invalid extras
+  never fail a parse. Temperature bands: < 12 C cool, 12-21 mild, 22-29 warm, >= 30 hot. Gold set
+  40 -> 48 (10 with `expected_extras`); extras metrics reported separately from AC1.8.
 - 2026-10-10 (Phase 4 T3, orchestrator, easy to reverse): equipment usage counts tennis sessions
   dated strictly after the latest restrung/replaced/started_using event; every active item counts
   every tennis session (no session-equipment link); `retired` neither resets nor deactivates. The
@@ -300,6 +306,8 @@ The orchestrator updates this file at the end of every task and phase.
   baselines exist.
 
 ## Open questions for the product owner
+- Phase 4: a reported result without a score ("lost in three") cannot become a match because
+  `MatchIn.score` is required; make it optional? `retired` does not say who retired; split it?
 - Phase 4 KB 0.2.0, for the sport-scientist review: one- vs two-handed backhand as an athlete
   profile field (would raise rally shares to ~0.9); two-handed backhand arm split; forehand-only and
   backhand-only entries; a doubles entry; overheads by minutes or count; "practice match" mapped to

@@ -183,7 +183,7 @@ def test_response_shape_and_versions(
         "path", "extras",
     }  # fmt: skip
     assert body["path"] == "llm"
-    assert body["extras"] is None  # Phase 4: the parser fills it in T4
+    assert body["extras"] is None  # the model proposed no matches or weather
     assert set(body["draft"]) == set(ParsedSession.model_fields)
     assert body["prompt_version"] == PROMPT_VERSION
     assert body["kb_version"] == kb.version
@@ -895,3 +895,58 @@ def test_the_weekly_narrator_stays_unavailable_without_a_key() -> None:
     assert isinstance(
         get_narrative_client(keyless.model_copy(update={"llm_provider": "stub"})), StubLLMClient
     )
+
+
+# --- Phase 4 T4: extras pass-through (docs/API.md "Session extras") ----------------------------
+
+
+def test_parse_passes_the_parser_extras_through(
+    auth_client: TestClient, fake_llm: FakeLLMProvider, db_session: Session
+) -> None:
+    text = "Singles vs a 4.5, won 6-4, 7-6 (5) indoors"
+    extras = {
+        "matches": [{"score": "6-4, 7-6 (5)", "result": "won", "opponent_level": "4.5"}],
+        "indoor": True,
+    }
+    res = parse(auth_client, fake_llm, text, [{**make_session(), "extras": extras}])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "success" and body["path"] == "llm"
+    assert body["extras"] == {
+        "matches": [
+            {
+                "score": "6-4 7-6(5)",
+                "result": "won",
+                "opponent_level": "4.5",
+                "surface": None,
+                "self_rating": None,
+                "tournament_id": None,
+            }
+        ],
+        "temperature_band": None,
+        "humidity_band": None,
+        "indoor": True,
+    }
+    assert ParsedSession.model_validate(body["draft"]).activities[0].assumptions == []
+    (run,) = parse_runs_of(db_session, auth_client)
+    assert run.raw_output is not None and run.raw_output["extras"] == extras  # raw kept
+    assert run.status == "success" and run.errors is None
+
+
+def test_parse_with_an_unreadable_score_still_succeeds_without_extras(
+    auth_client: TestClient, fake_llm: FakeLLMProvider
+) -> None:
+    extras = {"matches": [{"score": "six-four", "result": "won"}]}
+    res = parse(auth_client, fake_llm, "won six-four", [{**make_session(), "extras": extras}])
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "success" and body["extras"] is None
+    assert body["draft"]["activities"][0]["assumptions"] == [
+        "Couldn't read the match score; please add it"
+    ]
+
+
+def test_parse_failure_has_no_extras(auth_client: TestClient, fake_llm: FakeLLMProvider) -> None:
+    invalid = {**INVALID_EMPTY, "extras": {"indoor": True}}
+    body = parse(auth_client, fake_llm, "indoors", [invalid, invalid]).json()
+    assert body["status"] == "failure" and body["extras"] is None
