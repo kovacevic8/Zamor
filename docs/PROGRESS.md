@@ -9,8 +9,8 @@ The orchestrator updates this file at the end of every task and phase.
 | 1 — Conversational logger | ✅ complete (2026-10-09) | phase-1 -> main | 689 backend + 1 Postgres tests, 94 frontend unit, 12 Playwright; code-reviewer APPROVE (round 3), safety-reviewer APPROVE (round 2); gold set 37; prompt 1.0.1; live eval canonical_id 91.8%, numeric 94.1% |
 | 2 — Load intelligence | ✅ complete; merged to main 2026-10-10 (with 2b) | phase-2 -> main | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
-| 3 — Memory & self-report | ✅ built, review-approved, live eval PASS (2026-10-10); merge on product-owner call | phase-3 | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
-| 4 — Tennis depth | ⏳ not started | | |
+| 3 — Memory & self-report | ✅ complete; merged to main 2026-10-10 | phase-3 -> main | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
+| 4 — Tennis depth | 📝 planned, awaiting go | phase-4 | plan below |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
 
@@ -393,6 +393,70 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 4 — plan (2026-10-10)
+
+Branch `phase-4` from `main` after the Phase 3 merge (`make check` green: backend 1555, frontend
+467, e2e 32, test-db 6). The roadmap gives scope but no acceptance criteria; the ACs below are
+proposed and become binding on "go". Next migration 0007; engine 0.2.4 -> 0.3.0 (first formula
+change since Phase 2); KB 0.1.0 -> 0.2.0.
+
+Scope (docs/ROADMAP.md): surface as a load modifier (documented in LOAD_MODEL.md first), match
+logging, tournament mode with a pre-tournament brief, equipment tracking, serve-count trends,
+dominant/non-dominant asymmetry, weather/heat context; knowledge-curator review of all tennis
+entries; sport-scientist review recorded here.
+
+### Proposed acceptance criteria
+- AC4.1 Surface modifier: LOAD_MODEL.md gains a section defining per-surface, per-load-type
+  multipliers (clay, grass, hard, indoor hard, carpet, other; e.g. impact and deceleration differ)
+  with rationale and `expert_estimate` status BEFORE code; the engine applies them to tennis
+  activities only; same input + KB + engine = identical output; explain sheets show the surface
+  factor (tests).
+- AC4.2 Match logging: a session can carry one or more matches (opponent level, score, result,
+  self-rating 1-10, surface); the parser extracts them from text ("won 6-4 6-3 vs a 4.5"); score
+  format validated; matches visible on the session and in History (tests + e2e).
+- AC4.3 Tournament mode: a tournament (name, dates, surface) groups sessions/matches; a multi-match
+  day aggregates correctly; the pre-tournament brief is a deterministic summary of the athlete's
+  own recent load, match count and surface exposure (no AI advice; optional AI narrative reuses
+  the Phase 3 narrative safeguards) (tests).
+- AC4.4 Equipment: rackets, strings (restring dates, tension), shoes; usage hours derived from
+  logged tennis minutes; "restrung N hours ago" descriptors, never wear or injury claims (tests).
+- AC4.5 Serve-count trends: weekly serve totals from `count` on serve activities, with "vs your
+  average of the last 4 weeks"; serve count never labelled as risk (tests).
+- AC4.6 Asymmetry: dominant vs non-dominant upper-body exposure split using `athletes.handedness`
+  and per-side KB weights for tennis strokes; shown as a relative split with confidence; null when
+  handedness is unknown (tests).
+- AC4.7 Weather/heat: athlete-entered context per session (temperature band, humidity, indoor);
+  shown as context only; NOT a load modifier in Phase 4 (heat modelling needs evidence) (tests).
+- AC4.8 knowledge-curator review of all tennis entries (aliases, weights, side weights, surface
+  notes) with KB version bump and CHANGELOG; sport-scientist review recorded in PROGRESS.md.
+- AC4.9 safety-reviewer APPROVE on all Phase 4 copy (brief, equipment, asymmetry, serve trends).
+
+### Tasks (sketch; detailed after go)
+| # | Task | Owner | Depends on |
+|---|---|---|---|
+| T1 | LOAD_MODEL.md surface + asymmetry sections (spec only) and KB review: tennis entries, per-side weights, surface notes, KB 0.2.0 | load-engine-engineer (doc) + knowledge-curator (KB) | go |
+| T2 | Engine 0.3.0: surface multipliers, side split, serve totals, explain factors | load-engine-engineer | T1 |
+| T3 | Data + API: migration 0007 (`matches`, `tournaments`, `equipment`, `equipment_events`, session weather context), endpoints, equipment usage, tournament brief (deterministic) | backend-engineer | T1 (schema), parallel with T2 |
+| T4 | Parser: match extraction (score/result/opponent level), surface and weather words, prompt 1.2.0, gold cases | parser-engineer | T3 schema |
+| T5 | Frontend: match entry on review/detail, tournament screen with brief, equipment on /you, serve trend card, asymmetry card, weather chips | frontend-engineer | T2-T4 |
+| T6 | Edge tests, then code-reviewer + safety-reviewer until APPROVE, live eval, evidence | test-engineer, reviewers, orchestrator | all |
+
+### Questions for the product owner (block "go")
+1. Sport-scientist review: AC4.8 requires one, recorded here. Who reviews, and do we ship the
+   surface multipliers and side weights as flagged `expert_estimate` placeholders pending that
+   review (phase "built" but not "complete" until it is recorded)?
+2. Surface modifier strength: tennis activities only, per load type, coarse (e.g. clay impact 0.9,
+   deceleration 1.1; grass deceleration 1.1); confirm the approach before values are written.
+3. Weather/heat: manual athlete entry only (no weather API until Phase 6 integrations), context only,
+   not a load modifier. Confirm.
+4. Pre-tournament brief: deterministic facts only, or also an AI narrative with the Phase 3
+   safeguards (counts against the 30/day cap)?
+5. Equipment: no reminders or notifications in Phase 4 (display only). Confirm.
+6. Data category for `matches`/`tournaments` = `matches`; `equipment` = `training`. Confirm.
+7. Fold the Phase 3 follow-ups in as T0 (lazy AI client so saved-phrase and repeat parses work
+   without a key; per-load-type region deltas; zero-load regions listed)? Recommended: lazy client
+   yes (small), the two engine items only if you want them now.
 
 ## Phase 3 — plan (2026-10-10)
 
