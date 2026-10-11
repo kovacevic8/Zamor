@@ -10,7 +10,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 2 — Load intelligence | ✅ complete; merged to main 2026-10-10 (with 2b) | phase-2 -> main | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
 | 3 — Memory & self-report | ✅ complete; merged to main 2026-10-10 | phase-3 -> main | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
-| 4 — Tennis depth | 📝 planned, awaiting go | phase-4 | plan below |
+| 4 — Tennis depth | 🔨 in progress (go 2026-10-10) | phase-4 | plan below |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
 
@@ -107,6 +107,23 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 4 go; product owner delegated the answers to the orchestrator): (1) no
+  sport scientist is named yet; surface multipliers and side shares ship as `expert_estimate`
+  placeholders, flagged in LOAD_MODEL.md, the KB and the UI ("expert estimate, not yet reviewed");
+  Phase 4 is "built" but not "complete" until the review is recorded here (pre-launch checklist).
+  (2) Surface modifier: tennis activities only, per load type, coarse values, engine constants
+  documented in LOAD_MODEL.md before code. (3) Weather: athlete-entered context only (temperature
+  band, humidity band, indoor), never a load modifier in Phase 4. (4) Pre-tournament brief:
+  deterministic facts only, no AI text (no new model cost, no new safety surface). (5) Equipment:
+  display only, no reminders. (6) Data categories: `matches` and `tournaments` -> matches;
+  `equipment`/`equipment_events` -> training; weather context lives on the session (training).
+  (7) Phase 3 follow-ups: lazy AI client (vocabulary/repeat parse without a key) yes; regions that
+  dropped to zero listed with `total: 0` in engine 0.3.0 yes; per-load-type region deltas deferred.
+  Asymmetry design: KB tennis entries gain an optional `dominant_side_share` (0.5-1.0, upper-limb
+  regions only); the engine splits upper-limb exposure into dominant/non-dominant using
+  `athletes.handedness`; null when handedness is unknown. Surface multipliers are engine constants,
+  not KB data. Knowledge-base schema additions (`app/knowledge/models.py`) are made by the
+  load-engine-engineer because the engine consumes them.
 - 2026-10-10 (Phase 3 review round 2, orchestrator, easy to reverse): a per-athlete cap of 30
   narrative model calls a day across first narratives, automatic rewrites and regenerations; when
   spent, a cached row is served (stale only if its inputs changed) and a regenerate refused by the
@@ -300,6 +317,8 @@ The orchestrator updates this file at the end of every task and phase.
 - [ ] Disclose in the privacy notice that weekly check-in averages are sent to the model provider
       (name the provider processing explicitly, not only "help write")
       for "Your week in words"; counsel to review the provider's data terms (minors).
+- [ ] Sport-scientist review of the Phase 4 surface multipliers, `dominant_side_share` values and all
+      tennis KB entries; record it here and mark Phase 4 complete.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
       (GDPR/UK GDPR, FERPA/NCAA, HIPAA applicability, FDA general-wellness positioning).
 - [ ] Sport-scientist review of the tennis knowledge-base entries before any load feature reaches
