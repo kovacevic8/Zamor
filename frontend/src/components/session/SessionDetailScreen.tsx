@@ -42,6 +42,10 @@ import { KbChips, kbEntry } from "./KbChips";
 import { RememberPhraseToggle } from "./RememberPhraseToggle";
 import { SessionFields } from "./SessionFields";
 import { SessionLoadCard } from "./SessionLoadCard";
+import { MatchesCard } from "@/components/tennis/MatchesCard";
+import { WeatherCard } from "@/components/tennis/WeatherCard";
+import { weatherOf } from "@/lib/tennis/weather";
+import { formatMatchCount } from "@/lib/tennis/brief";
 
 type LoadState =
   | { status: "loading" }
@@ -345,6 +349,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
         <p className="mt-1 text-sm text-muted">
           {labelFor(SPORT_LABELS, session.sport)} · {formatDuration(session.duration_min)} ·{" "}
           {formatActivityCount(session.activity_count)}
+          {session.match_count > 0 ? ` · ${formatMatchCount(session.match_count)}` : ""}
         </p>
       </div>
 
@@ -422,6 +427,17 @@ export function SessionDetailScreen({ id }: { id: string }) {
           </blockquote>
         </details>
       </Card>
+
+      {session.sport === "tennis" || session.matches.length > 0 ? (
+        <MatchesCard
+          sessionId={session.id}
+          matches={session.matches}
+          sessionSurface={session.surface}
+          onChanged={load}
+        />
+      ) : null}
+
+      <WeatherCard sessionId={session.id} weather={weatherOf(session)} onChanged={load} />
 
       <section aria-labelledby="detail-activities-heading" className="flex flex-col gap-3">
         <h2 id="detail-activities-heading" className="text-lg font-semibold">

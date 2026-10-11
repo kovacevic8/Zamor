@@ -15,6 +15,8 @@
  *   "strain" is a load metric and "sprain" a neutral history word, so neither is banned alone).
  * - `treatment_advice`: take/prescribe/dose of ibuprofen, NSAIDs, painkillers, medication, steroids.
  * - `advice`: "you should".
+ * - Phase 4 additions (UI only, stricter than the checker): imbalance, overload, overuse,
+ *   wear(s)/wearing/worn out.
  */
 export const BANNED_WORDING = new RegExp(
   [
@@ -36,6 +38,12 @@ export const BANNED_WORDING = new RegExp(
     "prevent(?!Default)",
     "lose weight",
     "calorie",
+    // Phase 4 (docs/LOAD_MODEL.md section 8.5, AC4.4): a side split is never an "imbalance" and
+    // load is never "overload"/"overuse"; equipment copy never says gear (or a body) wears out.
+    "imbalance",
+    "overload",
+    "overuse",
+    "\\b(?:wears?|wearing|worn) out\\b",
   ].join("|"),
   "i",
 );

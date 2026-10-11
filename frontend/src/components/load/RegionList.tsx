@@ -29,8 +29,21 @@ export function sortedRegions(regions: RegionSummary[]): RegionSummary[] {
     .sort((a, b) => b.total - a.total || a.region_id.localeCompare(b.region_id));
 }
 
+/**
+ * Engine 0.3.0 lists a region that had load last week and none this week with `total: 0` and a
+ * change of -100% (docs/LOAD_MODEL.md section 6.9). Its rows say so in neutral words
+ * ("down from last week, no logged load this week"), never "recovered" or "rested".
+ */
+export const DROPPED_TO_ZERO = "down from last week, no logged load this week";
+
+/** A region with no load this week that had some last week (totals only, not under a load-type filter). */
+export function droppedToZero(row: Pick<RegionValue, "value" | "deltaPct">): boolean {
+  return row.value === 0 && row.deltaPct !== null && row.deltaPct < 0;
+}
+
 /** The delta line of one row: a neutral "+40% vs last week", or why there is none. */
 export function describeRowDelta(row: RegionValue): string | null {
+  if (droppedToZero(row)) return DROPPED_TO_ZERO;
   const text = formatDeltaVsLastWeek(row.deltaPct);
   if (text) return text;
   if (row.hadPrevious && row.value > 0) return NO_PREVIOUS_ESTIMATE;
@@ -39,6 +52,8 @@ export function describeRowDelta(row: RegionValue): string | null {
 
 /** The second line (engine 0.2.4): "about 20% above your average of the last 4 weeks", or null without a baseline. */
 export function describeRowFourWeek(row: RegionValue): string | null {
+  // A region that dropped to zero reads "about 100% below ..." here, which repeats the first line.
+  if (droppedToZero(row)) return null;
   return formatDeltaVs4WeekAverage(row.fourWeekPct);
 }
 

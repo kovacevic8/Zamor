@@ -304,7 +304,11 @@ export function activityDiff(
   return patch;
 }
 
-/** The session-level fields `PATCH /sessions/{id}` accepts (docs/API.md); sport and date are not patchable. */
+/**
+ * The session-level fields the "Edit session" form patches (docs/API.md); sport and date are not
+ * patchable. The Phase 4 weather context (`temperature_band`, `humidity_band`, `indoor`) is
+ * patched on its own by the weather chips, not through this form.
+ */
 export const PATCHABLE_SESSION_FIELDS = [
   "session_rpe",
   "duration_min",
@@ -322,7 +326,7 @@ export function sessionDiff(
   form: SessionForm,
 ): SessionPatch {
   const notes = form.notes.trim();
-  const after: Required<SessionPatch> = {
+  const after: Required<Pick<SessionPatch, (typeof PATCHABLE_SESSION_FIELDS)[number]>> = {
     session_rpe: toNumberOrNull(form.session_rpe),
     duration_min: toNumberOrNull(form.duration_min),
     surface: form.surface === "" ? null : form.surface,

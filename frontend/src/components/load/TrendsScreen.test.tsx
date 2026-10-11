@@ -93,8 +93,10 @@ describe("TrendsScreen", () => {
     expect(screen.getByText("Estimated strain")).toBeInTheDocument();
     expect(screen.getByText("Estimated rolling daily average (7 days)")).toBeInTheDocument();
     expect(screen.getByText("Estimated rolling daily average (28 days)")).toBeInTheDocument();
-    // Five Reported-by-you badges on the stats, one on the heatmap card, three on the sessions list.
-    expect(screen.getAllByText("Reported by you")).toHaveLength(9);
+    // Five Reported-by-you badges on the stats, one on the heatmap card, three on the sessions
+    // list, and (Phase 4) one on the serves card.
+    expect(screen.getAllByText("Reported by you")).toHaveLength(10);
+    expect(within(screen.getByTestId("serves-card")).getByText("Reported by you")).toBeInTheDocument();
     const sessions = within(screen.getByRole("list", { name: WEEK_SESSIONS_HEADING })).getAllByRole("link");
     expect(sessions).toHaveLength(3);
     expect(sessions[1]).toHaveTextContent("630 AU estimated");

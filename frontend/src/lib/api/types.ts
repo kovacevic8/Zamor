@@ -75,3 +75,44 @@ export type KBRegionWeight = Schemas["KBRegionWeight"];
 // Early-access waitlist (public, `POST /api/v1/waitlist`).
 export type WaitlistRequest = Schemas["WaitlistRequest"];
 export type WaitlistResponse = Schemas["WaitlistResponse"];
+
+// Tennis depth (Phase 4, backend/app/schemas/tennis.py; docs/API.md "Session extras",
+// "Matches", "Tournaments and brief", "Equipment"). Matches, tournaments and equipment are the
+// athlete's own report: no load number, no confidence, no source.
+export type SessionExtras = Schemas["SessionExtras"];
+export type TemperatureBand = Schemas["TemperatureBand"];
+export type HumidityBand = Schemas["HumidityBand"];
+export type MatchResult = Schemas["MatchResult"];
+export type MatchIn = Schemas["MatchIn"];
+export type MatchPatch = Schemas["MatchPatch"];
+export type MatchOut = Schemas["MatchOut"];
+export type TournamentIn = Schemas["TournamentIn"];
+export type TournamentPatch = Schemas["TournamentPatch"];
+export type TournamentOut = Schemas["TournamentOut"];
+export type TournamentListResponse = Schemas["TournamentListResponse"];
+export type TournamentDetail = Schemas["TournamentDetail"];
+export type TournamentSessionRef = Schemas["TournamentSessionRef"];
+/** Deterministic facts only (no AI text, no advice): Phase 4 decision 4. */
+export type TournamentBrief = Schemas["TournamentBrief"];
+export type BriefWindow = Schemas["BriefWindow"];
+export type PreviousTournament = Schemas["PreviousTournament"];
+export type ResultCounts = Schemas["ResultCounts"];
+export type EquipmentKind = Schemas["EquipmentKind"];
+export type EquipmentEventKind = Schemas["EquipmentEventKind"];
+export type TensionUnit = Schemas["TensionUnit"];
+export type EquipmentIn = Schemas["EquipmentIn"];
+export type EquipmentPatch = Schemas["EquipmentPatch"];
+export type EquipmentDetails = Schemas["EquipmentDetails"];
+export type EquipmentOut = Schemas["EquipmentOut"];
+export type EquipmentDetail = Schemas["EquipmentDetail"];
+export type EquipmentListResponse = Schemas["EquipmentListResponse"];
+export type EquipmentEventIn = Schemas["EquipmentEventIn"];
+export type EquipmentEventOut = Schemas["EquipmentEventOut"];
+/** Engine 0.3.0: weekly serve totals, a reported count (unit "serves", label "Reported"). */
+export type WeeklyServes = Schemas["WeeklyServes"];
+export type ServeDay = Schemas["ServeDay"];
+/** Engine 0.3.0: dominant/non-dominant split of an upper-limb region (expert estimate). */
+export type SideSplit = Schemas["SideSplit"];
+
+/** `PATCH /auth/profile` body (Phase 4): only `handedness` (null clears). */
+export type ProfilePatch = Schemas["ProfilePatch"];

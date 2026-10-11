@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, ConfidenceBadge, ErrorMessage, PAGE_TITLE_CLASS, SourceBadge } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
-import type { ParsedSession, SessionCreateRequest } from "@/lib/api/types";
+import type { ParsedSession, SessionCreateRequest, SessionExtras } from "@/lib/api/types";
 import { INTENSITY_LABELS, humanize, labelFor } from "@/lib/labels";
 import { useKbActivities } from "@/lib/load/hooks";
 import { describePhrasesNotSaved, rememberPhrases, useRememberPhrase, type PhraseNotSaved } from "@/lib/phase3/hooks";
@@ -29,6 +29,16 @@ import { ClarificationCard } from "./ClarificationCard";
 import { KbChips, kbEntry } from "./KbChips";
 import { RememberPhraseToggle } from "./RememberPhraseToggle";
 import { SessionFields } from "./SessionFields";
+import {
+  MatchesEditor,
+  draftsToMatches,
+  toMatchDrafts,
+  validateMatchDrafts,
+  type MatchDraft,
+} from "@/components/tennis/MatchesEditor";
+import { WeatherFields } from "@/components/tennis/WeatherFields";
+import { CONDITIONS_HEADING, CONDITIONS_NOTE } from "@/lib/tennis/copy";
+import { buildExtras, weatherChips, weatherOf, type Weather } from "@/lib/tennis/weather";
 
 export const REVIEW_FIX_MESSAGE = "Some fields need a second look before saving.";
 export const SAVE_FAILED_MESSAGE = "Couldn't save the session. Please try again.";
@@ -136,6 +146,11 @@ type SessionReviewProps = {
   onSaved?: (sessionId: string) => void;
   /** How the draft was produced (`ParseResponse.path`); a line under the text says so. */
   path?: ParsePath | null;
+  /**
+   * Phase 4: the parser's proposed matches and weather (`ParseResponse.extras`). The athlete
+   * confirms or edits them here; the result is sent as `SessionCreateRequest.extras`.
+   */
+  extras?: SessionExtras | null;
 };
 
 /**
@@ -156,11 +171,16 @@ export function SessionReview({
   onSave,
   onSaved,
   path = null,
+  extras = null,
 }: SessionReviewProps) {
   const [sessionForm, setSessionForm] = useState<SessionForm>(() => sessionToForm(draft));
   const [sessionErrors, setSessionErrors] = useState<SessionFormErrors>({});
   const [activities, setActivities] = useState<DraftActivity[]>(() => toDraftActivities(draft));
   const [activityErrors, setActivityErrors] = useState<ActivityFormErrors[]>([]);
+  const [matchDrafts, setMatchDrafts] = useState<MatchDraft[]>(() => toMatchDrafts(extras?.matches));
+  const [weather, setWeather] = useState<Weather>(() => weatherOf(extras));
+  const [weatherInitiallyOpen] = useState(() => weatherChips(weatherOf(extras)).length > 0);
+  const weatherSummary = weatherChips(weather);
   const [clarificationSkipped, setClarificationSkipped] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -231,9 +251,11 @@ export function SessionReview({
   async function handleSave() {
     const nextSessionErrors = validateSessionForm(sessionForm);
     const nextActivityErrors = activities.map((activity) => validateActivityForm(activity.form));
+    const checkedMatches = validateMatchDrafts(matchDrafts);
     setSessionErrors(nextSessionErrors);
     setActivityErrors(nextActivityErrors);
-    if (hasErrors(nextSessionErrors) || nextActivityErrors.some(hasErrors)) {
+    setMatchDrafts(checkedMatches.drafts);
+    if (hasErrors(nextSessionErrors) || nextActivityErrors.some(hasErrors) || !checkedMatches.ok) {
       setSaveError(REVIEW_FIX_MESSAGE);
       setFocusRequest((n) => n + 1);
       return;
@@ -248,7 +270,10 @@ export function SessionReview({
     setSaveError(null);
     let saved: { id: string } | void;
     try {
-      saved = await onSave({ session, original_text: text, parse_run_id: parseRunId });
+      const request: SessionCreateRequest = { session, original_text: text, parse_run_id: parseRunId };
+      const confirmedExtras = buildExtras(draftsToMatches(checkedMatches.drafts), weather);
+      if (confirmedExtras) request.extras = confirmedExtras;
+      saved = await onSave(request);
     } catch (error) {
       setSaveError(isApiError(error) ? error.message : SAVE_FAILED_MESSAGE);
       setSaving(false);
@@ -406,6 +431,37 @@ export function SessionReview({
             );
           })}
         </ol>
+      </section>
+
+      {sessionForm.sport === "tennis" || matchDrafts.length > 0 ? (
+        <MatchesEditor
+          idPrefix="review-match"
+          drafts={matchDrafts}
+          onChange={setMatchDrafts}
+          sessionSurface={sessionForm.surface === "" ? null : sessionForm.surface}
+          disabled={saving || savedWithFailures !== null}
+        />
+      ) : null}
+
+      {/* Optional context, folded away unless the parser heard some, so logging stays quick. */}
+      <section aria-labelledby="review-conditions-heading" className="rounded-card bg-surface shadow-card">
+        <details open={weatherInitiallyOpen} className="group" data-testid="review-conditions">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 py-2">
+            <h2 id="review-conditions-heading" className="text-lg font-bold">
+              {CONDITIONS_HEADING}
+            </h2>
+            <span className="text-sm text-muted">{weatherSummary.length > 0 ? weatherSummary.join(" · ") : "Optional"}</span>
+          </summary>
+          <div className="flex flex-col gap-3 px-4 pb-4">
+            <p className="text-sm text-muted">{CONDITIONS_NOTE}</p>
+            <WeatherFields
+              idPrefix="review-weather"
+              value={weather}
+              onChange={setWeather}
+              disabled={saving || savedWithFailures !== null}
+            />
+          </div>
+        </details>
       </section>
 
       {saveError ? <ErrorMessage>{saveError}</ErrorMessage> : null}

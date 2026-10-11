@@ -1,3 +1,5 @@
+import { useAthleteHandedness } from "@/components/layout/AthleteProvider";
+import { SideSplitCard } from "@/components/tennis/SideSplitCard";
 import { Button, Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { RegionSummary, Source } from "@/lib/api/types";
@@ -51,10 +53,12 @@ function Bar({ pct }: { pct: number }) {
 
 /**
  * The region detail (docs/DESIGN.md section 5, `/body?region=<id>`): level pill, big number as
- * a `LoadStat`, delta vs last week, "Type of load" bars and "What built it" stacked bar with
- * its legend, then "How was this calculated?". No AI tip of any kind.
+ * a `LoadStat`, delta vs last week, (Phase 4, shoulder/elbow/forearm) the dominant-side split,
+ * "Type of load" bars and "What built it" stacked bar with its legend, then "How was this
+ * calculated?". No AI tip of any kind.
  */
 export function RegionDetail({ region, row, source, weekStart, history, onBack, onExplain }: RegionDetailProps) {
+  const handedness = useAthleteHandedness();
   const name = regionName(region.region_id, region.name);
   const total = region.total > 0 ? region.total : 1;
   const byType = Object.entries(region.by_load_type).sort(([, a], [, b]) => b - a);
@@ -92,6 +96,8 @@ export function RegionDetail({ region, row, source, weekStart, history, onBack, 
           {fourWeek ? <p data-testid="region-four-week">{fourWeek}</p> : null}
         </div>
       ) : null}
+
+      <SideSplitCard regionId={region.region_id} split={region.side_split} handedness={handedness} />
 
       {history ? (
         <RegionHistoryCard regionId={region.region_id} history={history} weekStart={weekStart} confidence={region.confidence} />

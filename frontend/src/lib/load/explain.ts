@@ -21,6 +21,7 @@ import {
   formatPct,
 } from "./format";
 import { loadTypeLabel, regionName } from "./regions";
+import { describeSideShare, describeSurfaceFactor } from "@/lib/tennis/surface";
 
 export type ExplainActivity = {
   key: string;
@@ -30,6 +31,12 @@ export type ExplainActivity = {
   mappedName: string | null;
   /** Plain-words factor lines ("Amount: 20 minutes", ...). Empty when unmapped. */
   factorLines: string[];
+  /**
+   * Engine 0.3.0 factors that are unreviewed expert estimates, each line carrying that flag:
+   * the surface factor ("Clay: impact x0.9, deceleration x1.1, expert estimate, not yet
+   * reviewed") and the dominant-side share. Empty when neither applied.
+   */
+  estimateNotes: string[];
   /** The engine's reason text when the activity produced nothing; `unmappedReasonCode` is the stable key. */
   unmappedReason: string | null;
   unmappedReasonCode: UnmappedReason | null;
@@ -223,6 +230,7 @@ export function explainRegion(week: WeeklySummary, region: RegionSummary): Expla
         `Contributed ${formatAu(contributor.value)} (${formatPct(contributor.pct)} of this region)`,
         contributor.sessions === 1 ? "In 1 session" : `In ${String(contributor.sessions)} sessions`,
       ],
+      estimateNotes: [],
       unmappedReason: null,
       unmappedReasonCode: null,
       assumptions: [],
@@ -263,6 +271,11 @@ export function describeFactors(factors: ActivityFactors): string[] {
     `Match to the knowledge base: ${factors.mapping_confidence} (x${formatFactor(factors.mapping_factor)})`,
     `Confidence: ${formatPct(factors.confidence * 100)} (${confidenceWord(factors.confidence)})`,
   ];
+}
+
+/** The expert-estimate factors of one activity (surface, dominant-side share), each flagged as such. */
+export function describeEstimateNotes(factors: ActivityFactors): string[] {
+  return [describeSurfaceFactor(factors), describeSideShare(factors)].filter((line): line is string => line !== null);
 }
 
 /** Per-region totals and value-weighted confidence from a list of exposures, largest first. */
@@ -315,6 +328,7 @@ export function explainSession(explanation: SessionLoadExplanation): ExplainCont
       // The KB display name; an id the current KB no longer knows is shown as readable words.
       mappedName: activity.name ?? (activity.canonical_id ? humanize(activity.canonical_id) : null),
       factorLines: activity.factors ? describeFactors(activity.factors) : [],
+      estimateNotes: activity.factors ? describeEstimateNotes(activity.factors) : [],
       unmappedReason: activity.unmapped_reason,
       unmappedReasonCode:
         activity.unmapped_reason === null ? null : (reasonCodeByIndex.get(activity.position) ?? null),

@@ -107,6 +107,10 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 4 T5a, orchestrator, easy to reverse): brief line "Last 28 days on clay: 180
+  min"; Conditions folded away on Decode unless the parser heard weather; History gets Sessions /
+  Tournaments tabs; no tournament picker on matches (the tournament screen groups by date);
+  "Retire" records a `retired` event then sets `active: false` (two calls; no un-retire yet).
 - 2026-10-10 (Phase 4 T3b, orchestrator, easy to reverse): `PATCH /auth/profile` takes only
   `handedness` and requires the key (`{}` is 422, `null` clears) so "unchanged" and "cleared"
   cannot be confused. Changing handedness never makes an estimate stale (the split is computed on

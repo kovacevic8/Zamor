@@ -13,6 +13,7 @@ import { useViewMode } from "@/lib/load/useViewMode";
 import { useWeekStart } from "@/lib/load/useWeekStart";
 import { dayMonthShort, dayShort, weekdayLong, weekdayShort } from "@/lib/load/week";
 import { regionHref, weekAsideLabel } from "@/lib/load/weekLabel";
+import { ServesCard } from "@/components/tennis/ServesCard";
 import { BiggestChanges } from "./BiggestChanges";
 import { ExplainPanel } from "./ExplainPanel";
 import { Heatmap, type HeatmapColumn, type HeatmapRow } from "./Heatmap";
@@ -162,6 +163,8 @@ export function TrendsScreen() {
           ) : null}
 
           <BiggestChanges rows={biggestChanges(ranked)} hadPrevious={hadPrevious} hrefFor={hrefFor} />
+
+          <ServesCard serves={data.serves} />
 
           {mode === "detailed" ? (
             <>

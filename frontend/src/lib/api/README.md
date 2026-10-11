@@ -12,7 +12,13 @@
   `createVocabulary`, `deleteVocabulary`, `putWellness(date, body)`, `getWellness(start, end)`,
   `deleteWellness(date)`, `createSoreness`, `getSoreness(start, end)`, `deleteSoreness(id)`,
   `getWeeklyReport(start)`, `regenerateWeeklyReport(start)` (429 `regenerate_limit`). Their
-  types are aliases in `src/lib/phase3/types.ts`. Screens and the hooks in `src/lib/load/hooks.ts`
+  types are aliases in `src/lib/phase3/types.ts`. Phase 4: `createMatch(sessionId, body)`,
+  `patchMatch`, `deleteMatch`, `listTournaments(limit, offset)`, `createTournament`,
+  `getTournament` (with matches, sessions and the deterministic brief), `patchTournament`,
+  `deleteTournament`, `listEquipment`, `createEquipment`, `getEquipment`, `patchEquipment`,
+  `deleteEquipment`, `createEquipmentEvent(equipmentId, body)`, `deleteEquipmentEvent` and
+  `updateProfile({handedness})`; `createSession` takes the confirmed `extras` (matches, weather)
+  and `patchSession` the weather fields. Their types are aliases in `types.ts`. Screens and the hooks in `src/lib/load/hooks.ts`
   import these, never `apiFetch` directly; unit tests mock this module with
   `src/test/fixtureEndpoints.ts`. `POST /load/preview` is deliberately not wrapped (a
   stateless tool for tests; the UI shows stored estimates only).
