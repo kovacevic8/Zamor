@@ -542,3 +542,93 @@ baseline wording). Determinism and validation as section 6.10.
 No serves in the week (total 0, null deltas when the baseline is 0); serve practice without a
 count (unmapped, 0 serves); a match `count` in games (not counted); unit spelling "Serves" or
 "serve" (counted); stale pre-0.3.0 rows (0, stale).
+
+## 10. Planning and digest (Phase 5)
+
+Implemented in `load_engine/planning.py` (schemas in `schemas/load.py`). Pure functions over a
+planned `ParsedSession`, stored estimates and weekly summaries; no new formula: sections 1, 4,
+6.3 and 6.7 applied to new inputs. Every output is a relative descriptor in AU labelled
+"Estimated", with confidence, source, `kb_version` and `engine_version`. **Nothing here is a
+compliance score, a judgement of the plan or the athlete, or a risk indicator.**
+
+### 10.1 Engine version
+No `ENGINE_VERSION` bump: the functions below add derived, read-time outputs and change no
+formula, factor, aggregation rule or the shape of any stored or weekly output, so no stored
+estimate becomes stale and recomputing one gives identical JSON. (0.3.1 bumped for `window_load`
+together with new `WeeklySummary` fields; the new fields drove that bump.) The outputs carry the
+current `ENGINE_VERSION` so a later formula change is traceable.
+
+### 10.2 Planned vs actual
+`planned_vs_actual(planned: ParsedSession, actual: LoadEstimate | SessionLoadInput, kb)
+-> PlannedVsActual`.
+- **Planned side**, computed with the same engine as a logged session:
+  `planned_regional = compute_regional_exposure(planned, kb)` (section 4, incl. the surface
+  modifier of section 7) and `planned_session_rpe_load = duration_min x session_rpe` (section 1;
+  null when either is missing, `planned_session_rpe_load()` in the module). Confidences: section
+  6.3 (`planned_confidence` = value-weighted mean of the planned exposures;
+  `planned_session_rpe_confidence` = the plan's `overall_confidence` when both inputs are
+  present). The planned confidence qualifies how the plan was interpreted, **not** how likely it
+  is to be followed. `planned_source` = section 6.3's least certain source among the planned
+  activities, with `reported` as the session-level source (a `ParsedSession` carries none).
+- **Actual side**: the logged session's stored estimate as given (`session_rpe_load`,
+  `regional`, `confidence`, `source`; `session_rpe_confidence` from a `LoadEstimate`, null from a
+  `SessionLoadInput`, which does not carry it). `actual_stale` is true when the stored row is
+  flagged stale or was computed with another `kb_version` (or, for a `LoadEstimate`, another
+  `engine_version`) than the planned side; the caller should recompute it first so both sides
+  use the same model.
+- **Session level**: `session_rpe_load_difference = actual - planned` and
+  `session_rpe_load_change_pct = change_pct(actual, planned)` (section 6.7: null when planned is
+  0); both null when either load is null.
+- **Regions**: every region with a positive total on either side (`region_totals`), each with
+  `planned`, `actual` (0.0 when absent on that side), `difference = actual - planned`,
+  `change_pct(actual, planned)` (null when planned is 0, i.e. the region was not in the plan;
+  -100 when the logged session did not load a planned region), and each side's value-weighted
+  confidence (null when that side is 0). Sorted by `max(planned, actual)` descending, then
+  region id. `planned_regional` is returned in full so the explain sheet can show the planned
+  factors and unmapped planned activities (listed with their reason codes, never dropped).
+- Identities (tested): `difference = actual - planned` per region; the region planned and
+  actual values sum to the two estimates' region totals; an identical plan and log give 0
+  differences; scaling the planned duration scales the planned values linearly.
+Copy describes the comparison ("estimated about 20% more than planned"), never "missed",
+"failed" or "exceeded a limit".
+
+### 10.3 Coach exception digest
+`digest_entries(weekly_by_athlete: Mapping[str, WeeklySummary], *, threshold_pct=30.0)
+-> list[DigestEntry]`; `week_observations(week, *, threshold_pct=30.0)` gives one athlete's
+observations. The caller decides who is included (grants with `load`; for minors only grants
+with the `digest` option, decision 2026-10-11 item 8); the engine only describes. Each athlete
+is compared **with their own history only**, through fields `weekly_summary` already computed:
+
+| Code | Listed when | `pct` / `count` | Fixed template |
+|---|---|---|---|
+| `total_above_4_week_average` | `change_vs_4_week_average_pct > threshold` | pct | "Estimated weekly total about N% above their average of the last 4 weeks" |
+| `total_below_4_week_average` | `change_vs_4_week_average_pct < -threshold` | pct | "... about N% below their average of the last 4 weeks"; when the week's total is 0: "No estimated weekly load logged this week, below their average of the last 4 weeks" |
+| `region_above_previous_week` | region `change_vs_previous_week_pct > threshold` | pct | "{Region}: estimated exposure about N% above the previous week" |
+| `region_below_previous_week` | region `change_vs_previous_week_pct < -threshold` | pct | "{Region}: estimated exposure about N% below the previous week"; for a region that dropped to zero (section 6.9): "{Region}: no estimated exposure logged this week, after some the previous week" |
+| `few_days_logged` | `days_logged < 3` | count = days_logged | "{n} of 7 days logged this week" |
+| `stale_estimates` | `stale_estimates > 0` | count | "{n} of this week's estimates use an older model version" |
+
+- "Beyond" is strict: `|pct| > threshold_pct`. A null change (no baseline, section 6.7 / 6.9)
+  is never listed. At most 3 regions, by `|pct|` descending, then region id.
+- N = `|pct|` rounded half up to a whole percent (`floor(|pct| + 0.5)`), in the sentence only;
+  `pct` keeps the unrounded engine value. `{Region}` is the KB body-region name.
+- Order inside an entry is fixed: total, regions, few days, stale. Entries are sorted by
+  `athlete_ref` (never by size of change, so the digest is not a ranking); athletes without
+  observations are omitted. Each entry carries the week's `start`/`end`, `confidence`, `source`,
+  `kb_version`, `engine_version`, `threshold_pct`, unit AU, label "Estimated".
+- **The threshold (default 30 %) is a presentation descriptor**: it selects which relative
+  changes are shown as "worth reviewing" in a short list. It is not derived from injury
+  literature, is not a risk threshold, and must never be presented as a safe/unsafe boundary.
+  The ACWR caveat of section 2 applies: no ratio is labelled as risk.
+- The sentences are fixed templates, never AI-written; every rendering (all templates x all KB
+  region names) passes `app.safety.language.find_violations` and contains no risk, alarm or
+  advice words (tests in `backend/tests/test_digest.py`).
+- `ValueError` when `threshold_pct` is not > 0 (including NaN).
+
+### 10.4 Edge cases (tests: `test_planning.py`, `test_digest.py`)
+Plan without duration or RPE (null session load, defaulted intensity penalty); logged session
+without load; planned RPE 0 (0 AU, null change); unknown and unmatched planned activities;
+regions only on one side; stale actual; `SessionLoadInput` as actual; empty week after history
+(-100 total plus "0 of 7 days"); no history (no total observation); threshold boundary
+(exactly 50 % with threshold 50 is not listed); more than 3 regions; dropped-to-zero region;
+empty mapping; input-order independence.

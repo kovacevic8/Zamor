@@ -617,3 +617,135 @@ class KBActivitiesResponse(BaseModel):
 
     kb_version: str
     items: list[KBActivityOut]
+
+
+# --- planning and digest (Phase 5, docs/LOAD_MODEL.md section 10) ------------------------------
+
+
+class RegionPlannedVsActual(BaseModel):
+    """One body region of a planned-vs-actual comparison (LOAD_MODEL.md section 10.2)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    region_id: str
+    name: str
+    planned: float = Field(ge=0.0, description="Estimated exposure of the planned session (AU).")
+    actual: float = Field(ge=0.0, description="Estimated exposure of the logged session (AU).")
+    difference: float = Field(description="actual - planned (AU); a region absent on a side is 0.")
+    change_pct: float | None = Field(
+        description=(
+            "`change_pct(actual, planned)` of section 6.7: `(actual - planned) / planned x 100`, "
+            "null when the planned exposure is 0 (region not in the plan)."
+        )
+    )
+    planned_confidence: float | None = Field(
+        ge=0.0, le=1.0, description="Value-weighted mean confidence; null when planned is 0."
+    )
+    actual_confidence: float | None = Field(
+        ge=0.0, le=1.0, description="Value-weighted mean confidence; null when actual is 0."
+    )
+
+
+class PlannedVsActual(BaseModel):
+    """A planned session's estimate next to the logged session's estimate (engine section 10.2).
+
+    Both sides come from the same deterministic engine; the comparison is a relative descriptor
+    in AU, never a judgement of compliance and never a risk indicator.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    planned_session_rpe_load: float | None = Field(
+        ge=0.0,
+        description="Planned duration x planned session RPE (AU); null when either is missing.",
+    )
+    actual_session_rpe_load: float | None = Field(ge=0.0)
+    session_rpe_load_difference: float | None = Field(
+        description="actual - planned (AU); null when either load is null."
+    )
+    session_rpe_load_change_pct: float | None = Field(
+        description="`change_pct(actual, planned)`; null when either is null or planned is 0."
+    )
+    planned_session_rpe_confidence: float | None = Field(ge=0.0, le=1.0)
+    actual_session_rpe_confidence: float | None = Field(ge=0.0, le=1.0)
+    planned_confidence: float | None = Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Confidence of the planned regional estimate (section 6.3 value-weighted mean); it "
+            "qualifies the interpretation of the plan, not whether the plan will be followed."
+        ),
+    )
+    actual_confidence: float | None = Field(ge=0.0, le=1.0)
+    planned_source: Source
+    actual_source: Source
+    regions: list[RegionPlannedVsActual] = Field(
+        description=(
+            "Every region in either estimate, sorted by max(planned, actual) desc, then region_id."
+        )
+    )
+    planned_regional: RegionalLoadResult = Field(
+        description="The planned session's full regional estimate (factors, unmapped)."
+    )
+    actual_stale: bool = Field(
+        description=(
+            "True when the logged estimate was computed with another kb_version or "
+            "engine_version than the planned one; the caller should recompute it first."
+        )
+    )
+    kb_version: str
+    engine_version: str
+    unit: str = "AU"
+    label: str = "Estimated"
+
+
+DigestCode = Literal[
+    "total_above_4_week_average",
+    "total_below_4_week_average",
+    "region_above_previous_week",
+    "region_below_previous_week",
+    "few_days_logged",
+    "stale_estimates",
+]
+"""Stable keys of the coach digest observations (docs/LOAD_MODEL.md section 10.3)."""
+
+
+class DigestObservation(BaseModel):
+    """One descriptive observation about an athlete's week, relative to their own history.
+
+    Never a risk indicator: the threshold that selects it is a "worth reviewing" presentation
+    descriptor (LOAD_MODEL.md section 10.3).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: DigestCode
+    region_id: str | None = Field(default=None, description="Set for the region codes only.")
+    pct: float | None = Field(
+        default=None,
+        description="The unrounded change (%) behind the observation; null for count codes.",
+    )
+    count: int | None = Field(
+        default=None,
+        ge=0,
+        description="days_logged (few_days_logged) or stale estimates (stale_estimates).",
+    )
+    text: str = Field(description="Descriptive sentence from a fixed template.")
+
+
+class DigestEntry(BaseModel):
+    """One athlete's observations for one week of the coach exception digest."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    athlete_ref: str = Field(min_length=1)
+    start: dt.date
+    end: dt.date
+    observations: list[DigestObservation] = Field(min_length=1)
+    threshold_pct: float = Field(gt=0.0)
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source | None
+    kb_version: str
+    engine_version: str
+    unit: str = "AU"
+    label: str = "Estimated"
