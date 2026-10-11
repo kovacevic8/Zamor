@@ -294,8 +294,8 @@ Response (`ParseResponse`). Exactly one of `draft` / `failure` is set, matching 
 `path` is always present (`llm` | `vocabulary` | `repeat`); `attempts` is 1 or 2 on `llm` and 0
 on the other two (which are always `success`). Phase 4 adds `extras: SessionExtras | null`
 (default `null`; section "Session extras" below): matches and weather context proposed from the
-text beside the unchanged `draft`. Until the parser fills it (Phase 4 T4) it is always `null`,
-and it stays `null` on the `repeat` and `vocabulary` paths:
+text beside the unchanged `draft`. The parser fills it on the `llm` path (prompt 1.2.0); it is
+`null` on the `repeat` and `vocabulary` paths and on a failed parse:
 
 ```json
 {
@@ -1453,7 +1453,7 @@ each count separately.
 ## Session extras and weather context (Phase 4)
 
 `SessionExtras` (`schemas/tennis.py`) travels beside the unchanged `ParsedSession`:
-`ParseResponse.extras` (the parser's proposal, null until Phase 4 T4 fills it) and
+`ParseResponse.extras` (the parser's proposal: filled on the `llm` path, `null` on the `repeat` and `vocabulary` paths and on a failed parse) and
 `SessionCreateRequest.extras` (what the athlete confirmed). All keys optional:
 
 ```json
