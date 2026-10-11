@@ -100,7 +100,7 @@ describe("SessionReview: matches and conditions (Phase 4)", () => {
     await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0]?.[0].extras).toEqual({
-      matches: [{ score: "6-4 7-6(5)", result: "won", opponent_level: "4.5", surface: null, self_rating: 8, tournament_id: null }],
+      matches: [{ score: "6-4 7-6(5)", result: "won", retired_by: null, opponent_level: "4.5", surface: null, self_rating: 8, tournament_id: null }],
       temperature_band: "hot",
       humidity_band: "high",
       indoor: false,
@@ -114,24 +114,49 @@ describe("SessionReview: matches and conditions (Phase 4)", () => {
 
     await user.click(screen.getByRole("button", { name: "Add a match" }));
     expect(screen.getByText(SCORE_HINT)).toBeInTheDocument();
-    const score = screen.getByLabelText("Score");
+    const score = screen.getByLabelText(/^Score/);
     await user.type(score, "six four");
     await user.click(screen.getByRole("radio", { name: "Lost" }));
     await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.getByText(REVIEW_FIX_MESSAGE)).toBeInTheDocument();
-    expect(screen.getByLabelText("Score")).toHaveAccessibleDescription(`${SCORE_HINT} ${SCORE_ERROR}`);
+    expect(screen.getByLabelText(/^Score/)).toHaveAccessibleDescription(`${SCORE_HINT} ${SCORE_ERROR}`);
 
-    await user.clear(screen.getByLabelText("Score"));
-    await user.type(screen.getByLabelText("Score"), "4-6 6-7(3)");
+    await user.clear(screen.getByLabelText(/^Score/));
+    await user.type(screen.getByLabelText(/^Score/), "4-6 6-7(3)");
     await user.selectOptions(screen.getByLabelText(/Match surface/), "hard");
     await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
     expect(onSave.mock.calls[0]?.[0].extras).toEqual({
-      matches: [{ score: "4-6 6-7(3)", result: "lost", opponent_level: null, surface: "hard", self_rating: null, tournament_id: null }],
+      matches: [{ score: "4-6 6-7(3)", result: "lost", retired_by: null, opponent_level: null, surface: "hard", self_rating: null, tournament_id: null }],
       temperature_band: null,
       humidity_band: null,
       indoor: null,
     });
+  });
+
+  it("shows a proposed match without a score and with who retired, and sends them as heard", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderReview({
+      extras: {
+        matches: [
+          { score: null, result: "lost", opponent_level: "4.5", surface: null, self_rating: null, tournament_id: null },
+          { score: "6-3 2-0 ret", result: "won", retired_by: "opponent", opponent_level: null, surface: null, self_rating: null, tournament_id: null },
+        ],
+        temperature_band: null,
+        humidity_band: null,
+        indoor: null,
+      },
+    });
+    const matches = screen.getByRole("region", { name: MATCHES_HEADING });
+    expect(within(matches).getAllByTestId("match-summary").map((row) => row.textContent)).toEqual([
+      "Lost · no score · vs 4.5 · Clay",
+      "Won · 6-3 2-0 ret · opponent retired · Clay",
+    ]);
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    expect(onSave.mock.calls[0]?.[0].extras?.matches).toEqual([
+      { score: null, result: "lost", retired_by: null, opponent_level: "4.5", surface: null, self_rating: null, tournament_id: null },
+      { score: "6-3 2-0 ret", result: "won", retired_by: "opponent", opponent_level: null, surface: null, self_rating: null, tournament_id: null },
+    ]);
   });
 
   it("sends no extras when there is no match and nothing about the conditions", async () => {

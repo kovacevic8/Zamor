@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { WEEKLY_LOAD_FIXTURE, regionsVsFixturePreviousWeek } from "@/test/loadFixtures";
+import { WEEKLY_LOAD_FIXTURE, regionsVsFixturePreviousWeek, regionsWithLoadTypeDeltas } from "@/test/loadFixtures";
 import { rankRegions } from "@/lib/load/regionValues";
 import { runAxe } from "@/test/axe";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
@@ -12,7 +12,7 @@ import {
   TYPE_OF_LOAD_HEADING,
   WHAT_BUILT_IT_HEADING,
 } from "./RegionDetail";
-import { NO_PREVIOUS_ESTIMATE, RegionList, describeRowDelta, describeRowFourWeek, sortedRegions } from "./RegionList";
+import { DROPPED_TO_ZERO_LOAD_TYPE, NO_PREVIOUS_ESTIMATE, RegionList, describeRowDelta, describeRowFourWeek, sortedRegions } from "./RegionList";
 import { STALE_MESSAGE, StaleNotice } from "./StaleNotice";
 
 /**
@@ -116,6 +116,19 @@ describe("RegionList", () => {
     expect(buttons[0]).toHaveTextContent("Trunk and obliques");
     expect(buttons[0]).toHaveTextContent("Estimated 190 AU");
     expect(buttons[1]).toHaveTextContent("Estimated 0 AU");
+  });
+
+  it("shows the filtered load type's change vs last week, hiding a null one (engine 0.3.2)", () => {
+    render(<RegionList regions={regionsWithLoadTypeDeltas()} selectedRegion={null} onSelect={vi.fn()} loadType="deceleration" hadPrevious />);
+    const list = screen.getByRole("list", { name: "Regions by estimated exposure" });
+    expect(within(list).getByRole("button", { name: /^Quadriceps/ })).toHaveTextContent("+40% vs last week");
+    expect(within(list).getByRole("button", { name: /^Adductors/ })).toHaveTextContent("about the same as last week");
+    // New this week (null): no line at all, not "no estimate last week".
+    expect(within(list).getByRole("button", { name: /^Glutes/ })).not.toHaveTextContent(/last week/);
+    expect(within(list).getByRole("button", { name: /^Knee/ })).toHaveTextContent(DROPPED_TO_ZERO_LOAD_TYPE);
+    expect(within(list).getByRole("button", { name: /^Shoulder/ })).not.toHaveTextContent(/last week/);
+    // The 4-week line stays for the totals only.
+    expect(within(list).queryByTestId("region-four-week")).not.toBeInTheDocument();
   });
 
   it("describes a row's delta", () => {

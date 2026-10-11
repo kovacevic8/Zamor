@@ -83,6 +83,7 @@ export type SessionExtras = Schemas["SessionExtras"];
 export type TemperatureBand = Schemas["TemperatureBand"];
 export type HumidityBand = Schemas["HumidityBand"];
 export type MatchResult = Schemas["MatchResult"];
+export type RetiredBy = Schemas["RetiredBy"];
 export type MatchIn = Schemas["MatchIn"];
 export type MatchPatch = Schemas["MatchPatch"];
 export type MatchOut = Schemas["MatchOut"];

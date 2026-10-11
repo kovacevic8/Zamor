@@ -1409,6 +1409,11 @@ export interface components {
             engine_version: string;
             /** Session Rpe Load */
             session_rpe_load: number | null;
+            /**
+             * Session Rpe Confidence
+             * @description Confidence of `session_rpe_load` (engine 0.3.2, LOAD_MODEL.md section 6.3): the session's parse `overall_confidence` when duration and session RPE are both present (both athlete-reported), else null.
+             */
+            session_rpe_confidence?: number | null;
             regional: components["schemas"]["RegionalLoadResult"];
             /** Confidence */
             confidence: number | null;
@@ -1454,10 +1459,12 @@ export interface components {
         MatchIn: {
             /**
              * Score
-             * @description 1-5 sets like '6-4 3-6 7-6(5)', optionally ending in 'ret', or 'ret' / 'w/o'. Stored normalised (lowercase, single spaces, tiebreak without a space).
+             * @description 1-5 sets like '6-4 3-6 7-6(5)', optionally ending in 'ret', or 'ret' / 'w/o'. Stored normalised (lowercase, single spaces, tiebreak without a space). Null when the athlete reported a result without a score.
              */
-            score: string;
+            score?: string | null;
             result: components["schemas"]["MatchResult"];
+            /** @description Who retired ('self' or 'opponent'), only when the athlete said so. Allowed only with result 'retired' or a score ending in 'ret'. */
+            retired_by?: components["schemas"]["RetiredBy"] | null;
             /** Opponent Level */
             opponent_level?: string | null;
             /** @description Null: the session's surface applies. */
@@ -1492,9 +1499,13 @@ export interface components {
              * @description Order within the session.
              */
             position: number;
-            /** Score */
-            score: string;
+            /**
+             * Score
+             * @description Null when no score was reported.
+             */
+            score: string | null;
             result: components["schemas"]["MatchResult"];
+            retired_by: components["schemas"]["RetiredBy"] | null;
             /** Opponent Level */
             opponent_level: string | null;
             surface: components["schemas"]["Surface"] | null;
@@ -1516,12 +1527,14 @@ export interface components {
         /**
          * MatchPatch
          * @description Partial update of a match: only keys present are applied; an explicit null clears a
-         *     nullable field (`score` and `result` cannot be null). At least one key.
+         *     nullable field (`result` cannot be null). At least one key. The merged match is re-checked
+         *     against the `MatchIn` rules by the service.
          */
         MatchPatch: {
             /** Score */
             score?: string | null;
             result?: components["schemas"]["MatchResult"] | null;
+            retired_by?: components["schemas"]["RetiredBy"] | null;
             /** Opponent Level */
             opponent_level?: string | null;
             surface?: components["schemas"]["Surface"] | null;
@@ -1772,6 +1785,13 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * By Load Type Change Vs Previous Week Pct
+             * @description Per load type, this week's `by_load_type` value vs the region's total of that load type over the previous week, start-7..start-1 (engine 0.3.2, LOAD_MODEL.md section 6.9): the week-level formula and null rules applied per load type. Keys: every load type present in the region this week or last week, sorted. Null when the previous week has no logged day (then every value is null) or the load type's previous total is 0 (new this week); -100 for a load type that dropped to zero. A descriptor, not a ratio labelled as risk.
+             */
+            by_load_type_change_vs_previous_week_pct?: {
+                [key: string]: number | null;
+            };
+            /**
              * Top Contributors
              * @description All contributors, sorted by value desc then canonical_id; the UI truncates.
              */
@@ -1852,6 +1872,13 @@ export interface components {
             /** Unfinished */
             unfinished: number;
         };
+        /**
+         * RetiredBy
+         * @description Who stopped a match by retiring (Phase 5 T0 decision 2): only from the athlete's own
+         *     explicit words, never inferred.
+         * @enum {string}
+         */
+        RetiredBy: "self" | "opponent";
         /** ServeDay */
         ServeDay: {
             /**

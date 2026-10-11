@@ -149,9 +149,17 @@ describe("Phase 4 review copy", () => {
 
 describe("surface factor (LOAD_MODEL.md section 7.4)", () => {
   it("lists the changed multipliers with the expert-estimate flag", () => {
-    expect(describeSurfaceFactor(CLAY_SIDE_TO_SIDE_FACTORS)).toBe("Clay: impact x0.9, deceleration x1.1, expert estimate, not yet reviewed");
+    expect(describeSurfaceFactor(CLAY_SIDE_TO_SIDE_FACTORS)).toBe("Clay: impact x0.9, expert estimate, not yet reviewed");
     expect(describeSurfaceFactor({ surface: "hard", surface_multipliers: { impact: 1, muscular: 1 } })).toBe(
       "Hard: x1 for every load type, expert estimate, not yet reviewed",
+    );
+    // Carpet is 1.0 for every load type from engine 0.3.2.
+    expect(describeSurfaceFactor({ surface: "carpet", surface_multipliers: { impact: 1, deceleration: 1 } })).toBe(
+      "Carpet: x1 for every load type, expert estimate, not yet reviewed",
+    );
+    // The label is built from the stored multipliers, so an older or newer table is described as stored.
+    expect(describeSurfaceFactor({ surface: "grass", surface_multipliers: { impact: 0.9, deceleration: 1.1, muscular: 1 } })).toBe(
+      "Grass: impact x0.9, deceleration x1.1, expert estimate, not yet reviewed",
     );
     expect(describeSurfaceFactor({ surface: null, surface_multipliers: null })).toBeNull();
     expect(describeSurfaceFactor({})).toBeNull();

@@ -33,7 +33,8 @@ export const SESSION_STALE_DETAIL = "This session's estimate (and any other out-
 export const REGIONS_PREVIEW = 5;
 
 /**
- * The session's stored estimate (AC2.4): session load with confidence and source, the regions
+ * The session's stored estimate (AC2.4): session load with its own confidence
+ * (`session_rpe_confidence`) and source, the regions
  * it touched (numbers, never colour), the dominant-side split of its upper-limb regions, a stale notice with Recompute, and "How was this
  * calculated?" with the engine's factors, formula, assumptions and versions.
  */
@@ -81,10 +82,12 @@ export function SessionLoadCard({ state }: SessionLoadCardProps) {
             error={recomputeError}
           />
 
+          {/* Engine 0.3.2: the session load's own confidence (the parse's, when duration and RPE
+              are both logged); `estimate.confidence` qualifies the regional estimate instead. */}
           <LoadStat
             label="Session load"
             value={data.estimate.session_rpe_load}
-            confidence={data.estimate.confidence}
+            confidence={data.estimate.session_rpe_confidence ?? null}
             source={data.estimate.source}
             size="lg"
             hint={data.estimate.session_rpe_load === null ? NO_SESSION_LOAD_HINT : SESSION_LOAD_HINT}

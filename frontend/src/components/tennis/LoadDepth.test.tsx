@@ -173,7 +173,7 @@ describe("Surface factor in the explain sheet (AC4.1)", () => {
     render(<ExplainPanel open content={explainSession(clay)} onClose={vi.fn()} />);
     const notes = screen.getAllByTestId("explain-estimate-notes");
     expect(within(notes[0]!).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Clay: impact x0.9, deceleration x1.1, expert estimate, not yet reviewed",
+      "Clay: impact x0.9, expert estimate, not yet reviewed",
       `Dominant-side share: 60%, ${EXPERT_ESTIMATE_NOTE}`,
     ]);
     // The point-play activity was on a hard court: no adjustment, still flagged.
@@ -216,8 +216,10 @@ describe("Surface-adjusted note (engine 0.3.1)", () => {
     expect(await runAxe(container)).toHaveNoViolations();
 
     // The detail of an adjusted region carries it; an unadjusted one does not.
-    await user.click(document.querySelector<HTMLElement>('[data-region-row="quadriceps"]')!);
-    const detail = screen.getByRole("region", { name: "Quadriceps" });
+    expect(FIXTURE_SURFACE_REGIONS.has("knee")).toBe(true);
+    expect(FIXTURE_SURFACE_REGIONS.has("quadriceps")).toBe(false); // deceleration only: not adjusted on clay
+    await user.click(document.querySelector<HTMLElement>('[data-region-row="knee"]')!);
+    const detail = screen.getByRole("region", { name: /^Knee/ });
     expect(within(detail).getByTestId("surface-adjusted-note")).toHaveTextContent(SURFACE_ADJUSTED_NOTE);
   });
 

@@ -50,7 +50,7 @@ describe("MatchesCard (session detail)", () => {
     await user.click(screen.getByRole("button", { name: "Add a match" }));
     expect(screen.getByRole("option", { name: "Same as the session (Clay)" })).toBeInTheDocument();
     expect(await runAxe(container)).toHaveNoViolations();
-    await user.type(screen.getByLabelText("Score"), "6–3, 6 - 4");
+    await user.type(screen.getByLabelText(/^Score/), "6–3, 6 - 4");
     await user.click(screen.getByRole("radio", { name: "Won" }));
     await user.type(screen.getByLabelText(/Opponent level/), "UTR 8");
     await user.click(screen.getByRole("button", { name: "Save match" }));
@@ -58,11 +58,65 @@ describe("MatchesCard (session detail)", () => {
     expect(createMatch).toHaveBeenCalledWith("s-1", {
       score: "6-3 6-4",
       result: "won",
+      retired_by: null,
       opponent_level: "UTR 8",
       surface: null,
       self_rating: null,
       tournament_id: null,
     });
+  });
+
+  it("saves a match with a result and no score, shown as 'no score'", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    render(<MatchesCard sessionId="s-1" matches={[]} sessionSurface={null} onChanged={onChanged} />);
+    await user.click(screen.getByRole("button", { name: "Add a match" }));
+    expect(screen.getByLabelText(/^Score/)).not.toBeRequired();
+    await user.click(screen.getByRole("radio", { name: "Lost" }));
+    await user.type(screen.getByLabelText(/Opponent level/), "4.5");
+    await user.click(screen.getByRole("button", { name: "Save match" }));
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(createMatch).toHaveBeenCalledWith("s-1", expect.objectContaining({ score: null, result: "lost", retired_by: null }));
+  });
+
+  it("shows 'who retired' chips only for a retirement, and sends the choice", async () => {
+    const user = userEvent.setup();
+    render(<MatchesCard sessionId="s-1" matches={[]} sessionSurface={null} onChanged={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Add a match" }));
+    expect(screen.queryByRole("radiogroup", { name: /Who retired/ })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Score/), "6-4 2-1 ret");
+    const chips = screen.getByRole("radiogroup", { name: /Who retired/ });
+    expect(within(chips).getAllByRole("radio").map((chip) => chip.textContent)).toEqual(["I retired", "Opponent retired"]);
+    await user.click(within(chips).getByRole("radio", { name: "Opponent retired" }));
+    await user.click(screen.getByRole("radio", { name: "Won" }));
+    // Removing "ret" hides the chips; the result Retired shows them again with the choice kept.
+    await user.clear(screen.getByLabelText(/^Score/));
+    expect(screen.queryByRole("radiogroup", { name: /Who retired/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Retired" }));
+    expect(within(screen.getByRole("radiogroup", { name: /Who retired/ })).getByRole("radio", { name: "Opponent retired" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save match" }));
+    await vi.waitFor(() => expect(createMatch).toHaveBeenCalledWith("s-1", expect.objectContaining({ score: null, result: "retired", retired_by: "opponent" })));
+  });
+
+  it("does not send a hidden 'who retired' choice", async () => {
+    const user = userEvent.setup();
+    render(<MatchesCard sessionId="s-1" matches={[]} sessionSurface={null} onChanged={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Add a match" }));
+    await user.click(screen.getByRole("radio", { name: "Retired" }));
+    await user.click(screen.getByRole("radio", { name: "I retired" }));
+    await user.click(screen.getByRole("radio", { name: "Lost" }));
+    await user.click(screen.getByRole("button", { name: "Save match" }));
+    await vi.waitFor(() => expect(createMatch).toHaveBeenCalledWith("s-1", expect.objectContaining({ result: "lost", retired_by: null })));
+  });
+
+  it("lists a match without a score and with who retired", () => {
+    const rows: MatchOut[] = [
+      { ...stored[0]!, score: null, result: "lost", self_rating: null },
+      { ...stored[1]!, score: "6-4 2-1 ret", result: "won", retired_by: "opponent", opponent_level: null },
+    ];
+    render(<MatchesCard sessionId="s-1" matches={rows} sessionSurface={null} onChanged={vi.fn()} />);
+    const summaries = within(screen.getByRole("list", { name: MATCHES_HEADING })).getAllByTestId("match-summary");
+    expect(summaries.map((row) => row.textContent)).toEqual(["Lost · no score · vs 4.5", "Won · 6-4 2-1 ret · opponent retired"]);
   });
 
   it("edits only what changed, and deletes after a confirmation", async () => {
@@ -89,7 +143,7 @@ describe("MatchesCard (session detail)", () => {
     vi.mocked(createMatch).mockRejectedValueOnce(new ApiError({ status: 422, code: "too_many_matches", message: "too_many_matches" }));
     render(<MatchesCard sessionId="s-1" matches={[]} sessionSurface={null} onChanged={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Add a match" }));
-    await user.type(screen.getByLabelText("Score"), "ret");
+    await user.type(screen.getByLabelText(/^Score/), "ret");
     await user.click(screen.getByRole("radio", { name: "Retired" }));
     await user.click(screen.getByRole("button", { name: "Save match" }));
     expect(await screen.findByText(TOO_MANY_MATCHES_MESSAGE)).toBeInTheDocument();

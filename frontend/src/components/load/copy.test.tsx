@@ -302,7 +302,7 @@ describe("Phase 2, 3 and 4 copy", () => {
       ),
     };
     const explain = render(<ExplainPanel open content={explainSession(clay)} onClose={() => undefined} />);
-    expect(screen.getByText("Clay: impact x0.9, deceleration x1.1, expert estimate, not yet reviewed")).toBeInTheDocument();
+    expect(screen.getByText("Clay: impact x0.9, expert estimate, not yet reviewed")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     explain.unmount();
 
@@ -314,8 +314,9 @@ describe("Phase 2, 3 and 4 copy", () => {
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
     expect(screen.getAllByText(SURFACE_ADJUSTED_NOTE).length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
-    await user.click(screen.getByRole("button", { name: /^Quadriceps:/ }));
-    await screen.findByRole("heading", { level: 1, name: "Quadriceps" });
+    // Engine 0.3.2: clay adjusts impact only, so the knee (impact) carries the note.
+    await user.click(screen.getByRole("button", { name: /^Knee \(incl\. patellar tendon\):/ }));
+    await screen.findByRole("heading", { level: 1, name: /^Knee/ });
     expect(screen.getByText(SURFACE_ADJUSTED_NOTE)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     surfaceBody.unmount();

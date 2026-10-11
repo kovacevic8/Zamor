@@ -49,7 +49,7 @@ import type {
   TournamentPatch,
   WeeklySummary,
 } from "@/lib/api/types";
-import { MAX_MATCHES_PER_SESSION, isValidScore, normalizeScore } from "@/lib/tennis/matchForm";
+import { MAX_MATCHES_PER_SESSION, WALKOVER_SCORE, isValidScore, normalizeScore, scoreEndsInRetirement } from "@/lib/tennis/matchForm";
 import { USAGE_RESET_EVENTS } from "@/lib/tennis/equipment";
 import type {
   SorenessCreateRequest,
@@ -149,6 +149,10 @@ function withRegionDeltas(week: WeeklySummary, start: string): WeeklySummary {
     regions: week.regions.map((region) => ({
       ...region,
       change_vs_previous_week_pct: previousEmpty || region.total <= 0 ? null : 0,
+      // Engine 0.3.2: per load type, the same numbers last week -> 0 (all null without a logged previous week).
+      by_load_type_change_vs_previous_week_pct: Object.fromEntries(
+        Object.entries(region.by_load_type).map(([type, value]) => [type, previousEmpty || value <= 0 ? null : 0]),
+      ),
     })),
   };
 }
@@ -170,10 +174,13 @@ export const FIXTURE_DROPPED_WEEK_START = "2026-09-14";
 
 /**
  * The week starting here was played on clay (engine 0.3.1, docs/LOAD_MODEL.md section 7.4):
- * the lower-body regions the surface multipliers reach, and the week, are `surface_adjusted`.
+ * the regions the surface multipliers reach, and the week, are `surface_adjusted`. From engine
+ * 0.3.2 clay changes impact only, so those are the regions with impact exposure (knee, calves).
  */
 export const FIXTURE_SURFACE_WEEK_START = "2026-09-07";
-export const FIXTURE_SURFACE_REGIONS: ReadonlySet<string> = new Set(["quadriceps", "hip_glutes", "hip_adductors", "knee", "ankle_foot"]);
+export const FIXTURE_SURFACE_REGIONS: ReadonlySet<string> = new Set(
+  WEEKLY_LOAD_FIXTURE.regions.filter((item) => (item.by_load_type.impact ?? 0) > 0).map((item) => item.region_id),
+);
 
 function withSurfaceAdjusted(week: WeeklySummary): WeeklySummary {
   return {
@@ -436,10 +443,22 @@ function invalid(code: string, message: string): ApiError {
   return new ApiError({ status: 422, code, message });
 }
 
-/** `POST /sessions/{id}/matches`: validates the score like the API and appends. */
+/**
+ * The backend's `MatchIn` pairing rules (Phase 5 T0): `w/o` goes with `walkover` (a walkover may
+ * have no score); `retired_by` only with result `retired` or a score ending in `ret`.
+ */
+function matchRuleError(score: string | null, result: MatchOut["result"], retiredBy: MatchOut["retired_by"]): string | null {
+  if (score !== null && (score === WALKOVER_SCORE) !== (result === "walkover")) return "score 'w/o' and result 'walkover' go together";
+  if (retiredBy !== null && result !== "retired" && !scoreEndsInRetirement(score)) return "retired_by needs result 'retired' or a score ending in 'ret'";
+  return null;
+}
+
+/** `POST /sessions/{id}/matches`: validates the score and pairings like the API and appends. */
 export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<MatchOut> => {
-  const score = normalizeScore(body.score);
-  if (!isValidScore(score)) return Promise.reject(invalid("validation_error", "score must be 1-5 sets like '6-4 7-6(5)'"));
+  const score = body.score === null || body.score === undefined ? null : normalizeScore(body.score);
+  if (score !== null && !isValidScore(score)) return Promise.reject(invalid("validation_error", "score must be 1-5 sets like '6-4 7-6(5)'"));
+  const ruleError = matchRuleError(score, body.result, body.retired_by ?? null);
+  if (ruleError) return Promise.reject(invalid("validation_error", ruleError));
   const existing = matches.filter((item) => item.session_id === sessionId);
   if (existing.length >= MAX_MATCHES_PER_SESSION) {
     return Promise.reject(invalid("too_many_matches", "A session can hold at most 10 matches."));
@@ -452,6 +471,7 @@ export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<Mat
     position: existing.reduce((max, item) => Math.max(max, item.position + 1), 0),
     score,
     result: body.result,
+    retired_by: body.retired_by ?? null,
     opponent_level: body.opponent_level ?? null,
     surface: body.surface ?? null,
     self_rating: body.self_rating ?? null,
@@ -467,7 +487,10 @@ export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<Mat
 export const patchMatch = vi.fn((id: string, body: MatchPatch): Promise<MatchOut> => {
   const stored = matches.find((item) => item.id === id);
   if (!stored) return Promise.reject(notFound("Match"));
-  const next: MatchOut = { ...stored, ...body, score: body.score ? normalizeScore(body.score) : stored.score, result: body.result ?? stored.result, updated_at: new Date().toISOString() };
+  const score = "score" in body ? (body.score ? normalizeScore(body.score) : null) : stored.score;
+  const next: MatchOut = { ...stored, ...body, score, result: body.result ?? stored.result, retired_by: "retired_by" in body ? (body.retired_by ?? null) : stored.retired_by, updated_at: new Date().toISOString() };
+  const ruleError = matchRuleError(next.score, next.result, next.retired_by);
+  if (ruleError) return Promise.reject(invalid("invalid_match", ruleError));
   matches = matches.map((item) => (item.id === id ? next : item));
   return settle(next);
 });

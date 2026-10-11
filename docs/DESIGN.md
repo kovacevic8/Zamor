@@ -332,9 +332,10 @@ flagged "expert estimate, not yet reviewed" wherever they appear (PROGRESS.md 20
   and a dashed "Expert estimate, not yet reviewed" badge, plus the unsplit part when some
   exposure has no side estimate. Without a dominant hand the card holds one link, "Set your
   dominant hand on You to see the split". A descriptor only: never "imbalance", never good or bad.
-- **Explain sheet.** A tennis activity on a surface gets "Clay: impact x0.9, deceleration x1.1,
-  expert estimate, not yet reviewed" and, when it has one, "Dominant-side share: 90%, expert
-  estimate, not yet reviewed".
+- **Explain sheet.** A tennis activity on a surface gets "Clay: impact x0.9, expert estimate, not
+  yet reviewed" (built from the multipliers stored with the estimate, only those other than 1.0;
+  engine 0.3.2: clay and grass change impact only, carpet is "x1 for every load type") and,
+  when it has one, "Dominant-side share: 90%, expert estimate, not yet reviewed".
 - **/you: dominant hand.** A "Dominant hand" chip group (Right / Left / Not said) with the note on
   what it is used for; saved on tap (`PATCH /auth/profile`). It only names the side, so nothing is
   recomputed.

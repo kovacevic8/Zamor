@@ -10,6 +10,7 @@ import type {
   Handedness,
   HumidityBand,
   MatchResult,
+  RetiredBy,
   TemperatureBand,
   TensionUnit,
   Intensity,
@@ -148,6 +149,18 @@ export const MATCH_RESULT_LABELS: Record<MatchResult, string> = {
   unfinished: "Unfinished",
 };
 
+/** Who retired (Phase 5 T0): chips on the match form, shown only for a retirement. */
+export const RETIRED_BY_LABELS: Record<RetiredBy, string> = {
+  self: "I retired",
+  opponent: "Opponent retired",
+};
+
+/** The same, inside the one-line match summary ("Retired · 6-4 2-1 ret · opponent retired"). */
+export const RETIRED_BY_SUMMARY_LABELS: Record<RetiredBy, string> = {
+  self: "you retired",
+  opponent: "opponent retired",
+};
+
 /** The athlete's own weather words; context only, never a load modifier (Phase 4 decision 3). */
 export const TEMPERATURE_BAND_LABELS: Record<TemperatureBand, string> = {
   cool: "Cool",
@@ -217,6 +230,7 @@ export function humanize(id: string): string {
 }
 
 export const MATCH_RESULT_OPTIONS = optionsFrom(MATCH_RESULT_LABELS);
+export const RETIRED_BY_OPTIONS = optionsFrom(RETIRED_BY_LABELS);
 export const TEMPERATURE_BAND_OPTIONS = optionsFrom(TEMPERATURE_BAND_LABELS);
 export const HUMIDITY_BAND_OPTIONS = optionsFrom(HUMIDITY_BAND_LABELS);
 export const EQUIPMENT_KIND_OPTIONS = optionsFrom(EQUIPMENT_KIND_LABELS);

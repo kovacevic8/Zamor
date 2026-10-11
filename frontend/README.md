@@ -108,7 +108,9 @@ is set (null until launch).
 
 Phase 4 (tennis depth, T5a on fixtures; `src/components/tennis/`, `src/lib/tennis/`):
 Decode session gains a Matches card (tennis sessions, or when the parser proposed matches;
-score with the API's format hint, result chips, opponent level, the athlete's 1-10 rating,
+score with the API's format hint (optional since Phase 5 T0: empty is sent as `null` and shown
+as "no score"), result chips, "Who retired" chips (I retired / Opponent retired, only when the
+result is Retired or the score ends in "ret"), opponent level, the athlete's 1-10 rating,
 surface defaulting to the session's) and a folded "Conditions" section (temperature band,
 humidity band, indoor/outdoor), sent as `SessionCreateRequest.extras` only when something was
 said. The session detail edits matches through `/sessions/{id}/matches` and `/matches/{id}`

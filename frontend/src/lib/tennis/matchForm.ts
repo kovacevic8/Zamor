@@ -4,13 +4,13 @@
  * the request; the server re-validates either way. A match is the athlete's own report: no load
  * number, confidence or source.
  */
-import type { MatchIn, MatchOut, MatchPatch, MatchResult, Surface } from "@/lib/api/types";
-import { MATCH_RESULT_LABELS, SURFACE_LABELS, labelFor } from "@/lib/labels";
+import type { MatchIn, MatchOut, MatchPatch, MatchResult, RetiredBy, Surface } from "@/lib/api/types";
+import { MATCH_RESULT_LABELS, RETIRED_BY_SUMMARY_LABELS, SURFACE_LABELS, labelFor } from "@/lib/labels";
 import {
+  NO_SCORE_SUMMARY,
   OPPONENT_LEVEL_HINT,
   RESULT_REQUIRED_ERROR,
   SCORE_ERROR,
-  SCORE_REQUIRED_ERROR,
   WALKOVER_ERROR,
 } from "./copy";
 
@@ -18,6 +18,7 @@ export const MAX_MATCHES_PER_SESSION = 10;
 export const SCORE_MAX_LENGTH = 60;
 export const OPPONENT_LEVEL_MAX_LENGTH = 40;
 export const WALKOVER_SCORE = "w/o";
+export const RETIRED_SCORE_SUFFIX = "ret";
 
 /** ASCII digits only, written as `[0-9]` like the backend (whose Python `\d` would match any digit). */
 const SET = String.raw`[0-9]{1,2}-[0-9]{1,2}(?:\([0-9]{1,2}\))?`;
@@ -45,10 +46,28 @@ export function isValidScore(normalised: string): boolean {
   return normalised.length > 0 && normalised.length <= SCORE_MAX_LENGTH && SCORE_PATTERN.test(normalised);
 }
 
-/** The editable form of one match. `surface` "" means "the session's surface applies". */
+/** `score_ends_in_retirement` in the backend: the normalised score is exactly `ret` or ends in ` ret`. */
+export function scoreEndsInRetirement(normalised: string | null | undefined): boolean {
+  return normalised !== null && normalised !== undefined && normalised.split(" ").at(-1) === RETIRED_SCORE_SUFFIX;
+}
+
+/**
+ * Whether "who retired" applies (the backend's `retired_by` rule): result Retired, or a score
+ * ending in "ret". The chips are shown only then, and the value is sent only then.
+ */
+export function retiredByApplies(form: Pick<MatchForm, "score" | "result">): boolean {
+  return form.result === "retired" || scoreEndsInRetirement(normalizeScore(form.score));
+}
+
+/**
+ * The editable form of one match. `surface` "" means "the session's surface applies"; `score` ""
+ * means "no score" (a result reported without a score is saved with `score: null`).
+ */
 export type MatchForm = {
   score: string;
   result: MatchResult | "";
+  /** Kept while editing even when hidden; sent only when `retiredByApplies`. */
+  retired_by: RetiredBy | null;
   opponent_level: string;
   surface: Surface | "";
   self_rating: number | null;
@@ -59,13 +78,14 @@ export type MatchForm = {
 export type MatchFormErrors = Partial<Record<"score" | "result" | "opponent_level", string>>;
 
 export function emptyMatchForm(): MatchForm {
-  return { score: "", result: "", opponent_level: "", surface: "", self_rating: null, tournament_id: null };
+  return { score: "", result: "", retired_by: null, opponent_level: "", surface: "", self_rating: null, tournament_id: null };
 }
 
 export function matchToForm(match: MatchIn | MatchOut): MatchForm {
   return {
-    score: match.score,
+    score: match.score ?? "",
     result: match.result,
+    retired_by: match.retired_by ?? null,
     opponent_level: match.opponent_level ?? "",
     surface: match.surface ?? "",
     self_rating: match.self_rating ?? null,
@@ -76,10 +96,11 @@ export function matchToForm(match: MatchIn | MatchOut): MatchForm {
 export function validateMatchForm(form: MatchForm): MatchFormErrors {
   const errors: MatchFormErrors = {};
   const score = normalizeScore(form.score);
-  if (score.length === 0) errors.score = SCORE_REQUIRED_ERROR;
-  else if (!isValidScore(score)) errors.score = SCORE_ERROR;
+  // The score is optional ("lost in three"): an empty score is saved as null, never invented.
+  if (score.length > 0 && !isValidScore(score)) errors.score = SCORE_ERROR;
   if (form.result === "") errors.result = RESULT_REQUIRED_ERROR;
-  if (!errors.score && form.result !== "" && (score === WALKOVER_SCORE) !== (form.result === "walkover")) {
+  // Like the backend: `w/o` needs Walkover, and Walkover takes `w/o` or no score.
+  if (score.length > 0 && !errors.score && form.result !== "" && (score === WALKOVER_SCORE) !== (form.result === "walkover")) {
     errors.score = WALKOVER_ERROR;
   }
   if (form.opponent_level.trim().length > OPPONENT_LEVEL_MAX_LENGTH) {
@@ -91,9 +112,11 @@ export function validateMatchForm(form: MatchForm): MatchFormErrors {
 /** The validated form as a `MatchIn` (call `validateMatchForm` first). */
 export function formToMatchIn(form: MatchForm): MatchIn {
   const opponent = form.opponent_level.trim();
+  const score = normalizeScore(form.score);
   return {
-    score: normalizeScore(form.score),
+    score: score.length > 0 ? score : null,
     result: form.result === "" ? "unfinished" : form.result,
+    retired_by: retiredByApplies(form) ? form.retired_by : null,
     opponent_level: opponent.length > 0 ? opponent : null,
     surface: form.surface === "" ? null : form.surface,
     self_rating: form.self_rating,
@@ -105,8 +128,9 @@ export function formToMatchIn(form: MatchForm): MatchIn {
 export function matchDiff(before: MatchOut, form: MatchForm): MatchPatch {
   const after = formToMatchIn(form);
   const patch: MatchPatch = {};
-  if (after.score !== before.score) patch.score = after.score;
+  if ((after.score ?? null) !== before.score) patch.score = after.score ?? null;
   if (after.result !== before.result) patch.result = after.result;
+  if ((after.retired_by ?? null) !== before.retired_by) patch.retired_by = after.retired_by ?? null;
   if ((after.opponent_level ?? null) !== before.opponent_level) patch.opponent_level = after.opponent_level ?? null;
   if ((after.surface ?? null) !== before.surface) patch.surface = after.surface ?? null;
   if ((after.self_rating ?? null) !== before.self_rating) patch.self_rating = after.self_rating ?? null;
@@ -114,14 +138,17 @@ export function matchDiff(before: MatchOut, form: MatchForm): MatchPatch {
 }
 
 /**
- * One line per match: "Won · 6-4 7-6(5) · vs 4.5 · Clay · Your rating 7/10". The surface is
- * the match's own, else the session's (`sessionSurface`), else left out.
+ * One line per match: "Won · 6-4 7-6(5) · vs 4.5 · Clay · Your rating 7/10", or
+ * "Lost · no score · vs 4.5" when no score was reported, and "· opponent retired" when the
+ * athlete said who retired. The surface is the match's own, else the session's
+ * (`sessionSurface`), else left out.
  */
 export function summarizeMatch(
-  match: Pick<MatchIn, "score" | "result" | "opponent_level" | "surface" | "self_rating">,
+  match: Pick<MatchIn, "score" | "result" | "retired_by" | "opponent_level" | "surface" | "self_rating">,
   sessionSurface: Surface | null = null,
 ): string {
-  const parts = [labelFor(MATCH_RESULT_LABELS, match.result), match.score];
+  const parts = [labelFor(MATCH_RESULT_LABELS, match.result), match.score ?? NO_SCORE_SUMMARY];
+  if (match.retired_by) parts.push(RETIRED_BY_SUMMARY_LABELS[match.retired_by]);
   if (match.opponent_level) parts.push(`vs ${match.opponent_level}`);
   const surface = match.surface ?? sessionSurface;
   if (surface) parts.push(labelFor(SURFACE_LABELS, surface));

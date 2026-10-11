@@ -30,7 +30,7 @@ test("add a match and conditions on the review, see and edit them on the detail,
   await expect(matches.getByText("Your own record of the match. It does not change the estimated load.")).toBeVisible();
   await expect(matches.getByTestId("match-draft")).toHaveCount(0);
   await matches.getByRole("button", { name: "Add a match" }).click();
-  const score = matches.getByLabel("Score");
+  const score = matches.getByLabel(/^Score/);
   await expect(score).toHaveAccessibleDescription(/Sets separated by spaces, for example 6-4 7-6\(5\)/);
 
   // A malformed score keeps the match open with the format error tied to the field.
@@ -76,7 +76,7 @@ test("add a match and conditions on the review, see and edit them on the detail,
 
   // Edit the result: an invalid score is refused first, then Lost is saved.
   await detailMatches.getByRole("button", { name: "Edit match 1" }).click();
-  const detailScore = detailMatches.getByLabel("Score");
+  const detailScore = detailMatches.getByLabel(/^Score/);
   await expect(detailScore).toHaveValue("6-4 7-6(5)");
   await detailScore.fill("6-4 7");
   await detailMatches.getByRole("button", { name: "Save match" }).click();
@@ -85,6 +85,25 @@ test("add a match and conditions on the review, see and edit them on the detail,
   await detailMatches.getByRole("radio", { name: "Lost" }).click();
   await detailMatches.getByRole("button", { name: "Save match" }).click();
   await expect(detailMatches.getByTestId("match-summary")).toHaveText("Lost · 4-6 6-7(5) · vs 4.5 · Clay · Your rating 7/10");
+  await checkLoadScreen(page);
+
+  // Phase 5 T0: clear the score (a result without a score is saved as null, never invented),
+  // then mark the match Retired and say who retired; the chips appear only for a retirement.
+  await detailMatches.getByRole("button", { name: "Edit match 1" }).click();
+  await detailScore.fill("");
+  await expect(detailMatches.getByRole("radiogroup", { name: /Who retired/ })).toHaveCount(0);
+  await detailMatches.getByRole("button", { name: "Save match" }).click();
+  await expect(detailMatches.getByTestId("match-summary")).toHaveText("Lost · no score · vs 4.5 · Clay · Your rating 7/10");
+  await detailMatches.getByRole("button", { name: "Edit match 1" }).click();
+  await detailMatches.getByRole("radio", { name: "Retired" }).click();
+  await detailMatches.getByRole("radiogroup", { name: /Who retired/ }).getByRole("radio", { name: "Opponent retired" }).click();
+  await expectNoSeriousAxeViolations(page);
+  await detailMatches.getByRole("button", { name: "Save match" }).click();
+  await expect(detailMatches.getByTestId("match-summary")).toHaveText("Retired · no score · opponent retired · vs 4.5 · Clay · Your rating 7/10");
+  const retired = await page.request.get(`/api/v1/sessions/${sessionId}`);
+  expect(((await retired.json()) as { matches: Array<{ score: string | null; result: string; retired_by: string | null }> }).matches).toMatchObject([
+    { score: null, result: "retired", retired_by: "opponent" },
+  ]);
   await checkLoadScreen(page);
 
   // History: the row counts the match; the Tournaments tab is one tap away.

@@ -505,14 +505,14 @@ const POINT_PLAY_FACTORS: ActivityFactors = {
 };
 
 /**
- * The side-to-side drill's factors had the session been on clay (section 7.3): impact x0.9 and
- * deceleration x1.1, every other load type 1.0.
+ * The side-to-side drill's factors had the session been on clay (section 7.3, engine 0.3.2):
+ * impact x0.9, every other load type (deceleration included) 1.0.
  */
 export const CLAY_SIDE_TO_SIDE_FACTORS: ActivityFactors = {
   ...SIDE_TO_SIDE_FACTORS,
   surface: "clay",
   surface_multipliers: {
-    deceleration: 1.1,
+    deceleration: 1,
     impact: 0.9,
     joint: 1,
     metabolic: 1,
@@ -612,6 +612,8 @@ export const SESSION_LOAD_ESTIMATE_FIXTURE: LoadEstimate = {
   kb_version: FIXTURE_KB_VERSION,
   engine_version: FIXTURE_ENGINE_VERSION,
   session_rpe_load: 630,
+  // Engine 0.3.2: the parse's overall_confidence (SESSION_DETAIL_FIXTURE), as duration and RPE are both logged.
+  session_rpe_confidence: 0.85,
   regional: {
     kb_version: FIXTURE_KB_VERSION,
     exposures: SESSION_EXPOSURES,
@@ -960,6 +962,25 @@ export function withPreviousWeekTotals(regions: RegionSummary[], previousTotals:
     ...region,
     change_vs_previous_week_pct: changePct(region.total, previousTotals[region.region_id] ?? null),
   }));
+}
+
+/**
+ * Per-load-type changes vs last week (engine 0.3.2) for the load-type filter: quadriceps
+ * deceleration +40%, knee deceleration -100% (dropped to zero this week: set to 0 here), hip_glutes
+ * deceleration new this week (null), every other present load type 0%.
+ */
+export function regionsWithLoadTypeDeltas(regions: RegionSummary[] = WEEKLY_LOAD_FIXTURE.regions): RegionSummary[] {
+  return regions.map((region) => {
+    const byLoadType = { ...region.by_load_type };
+    const changes: Record<string, number | null> = Object.fromEntries(Object.keys(byLoadType).map((type) => [type, 0]));
+    if (region.region_id === "quadriceps") changes.deceleration = 40;
+    if (region.region_id === "hip_glutes") changes.deceleration = null;
+    if (region.region_id === "knee") {
+      byLoadType.deceleration = 0;
+      changes.deceleration = -100;
+    }
+    return { ...region, by_load_type: byLoadType, by_load_type_change_vs_previous_week_pct: changes };
+  });
 }
 
 /**

@@ -1,6 +1,9 @@
 /**
  * The surface factor of a tennis activity in the explain sheet (docs/LOAD_MODEL.md section 7):
- * "Clay: impact x0.9, deceleration x1.1, expert estimate, not yet reviewed".
+ * "Clay: impact x0.9, expert estimate, not yet reviewed". Built only from the multipliers stored
+ * with the estimate (`ActivityFactors.surface_multipliers`), never from a local table, so the
+ * label cannot drift from the engine's values (engine 0.3.2 set clay/grass deceleration and
+ * carpet impact to 1.0).
  */
 import type { ActivityFactors } from "@/lib/api/types";
 import { SURFACE_LABELS } from "@/lib/labels";

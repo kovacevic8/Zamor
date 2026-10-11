@@ -73,7 +73,7 @@ describe("SessionDetailScreen (Phase 4: matches and conditions)", () => {
     render(<SessionDetailScreen id={ID} />);
     await screen.findByRole("heading", { name: SESSION_LOAD_HEADING });
     await user.click(screen.getByRole("button", { name: "Add a match" }));
-    await user.type(screen.getByLabelText("Score"), "6-1 6-1");
+    await user.type(screen.getByLabelText(/^Score/), "6-1 6-1");
     await user.click(screen.getByRole("radio", { name: "Won" }));
     await user.click(screen.getByRole("button", { name: "Save match" }));
     await vi.waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));

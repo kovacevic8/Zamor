@@ -22,11 +22,14 @@ export const MATCHES_NOTE = "Your own record of the match. It does not change th
 export const SCORE_LABEL = "Score";
 /** The API's score format (docs/API.md "Matches"), as a hint under the score input. */
 export const SCORE_HINT =
-  "Sets separated by spaces, for example 6-4 7-6(5). Add “ret” if the match stopped early, or enter just “ret” or “w/o”.";
+  "Sets separated by spaces, for example 6-4 7-6(5). Add “ret” if the match stopped early, or enter just “ret” or “w/o”. Leave it empty if you don't have the score.";
+/** In the one-line match summary when the athlete gave a result without a score (Phase 5 T0). */
+export const NO_SCORE_SUMMARY = "no score";
+export const RETIRED_BY_LABEL = "Who retired";
+export const CLEAR_RETIRED_BY_LABEL = "Clear who retired";
 export const SCORE_ERROR =
   "Enter 1 to 5 sets like 6-4 7-6(5), optionally ending in “ret”, or just “ret” or “w/o”.";
-export const SCORE_REQUIRED_ERROR = "Enter the score.";
-export const WALKOVER_ERROR = "A “w/o” score goes with the result Walkover, and Walkover with “w/o”.";
+export const WALKOVER_ERROR = "A “w/o” score goes with the result Walkover. A walkover takes “w/o” or no score.";
 export const RESULT_LABEL = "Result";
 export const RESULT_REQUIRED_ERROR = "Choose a result.";
 export const OPPONENT_LEVEL_LABEL = "Opponent level";
