@@ -132,7 +132,7 @@ leave the window (sliding windows) or until the next UTC midnight (daily quotas)
 refusing are atomic per bucket (a Postgres advisory transaction lock), so concurrent requests
 never pass a limit together, and a counted attempt stays counted when the request later fails.
 Rows are pruned once older than the longest window (at least a day) by
-`app.core.rate_limit.prune_rate_limit_events` (the daily job). Per-IP buckets use the client IP
+`app.core.rate_limit.prune_rate_limit_events` (the daily job, `python -m app.jobs.daily`). Per-IP buckets use the client IP
 resolution of `POST /auth/login` ("Trusted proxies"); when the IP is unknown only the other
 bucket applies.
 
@@ -714,7 +714,7 @@ session (activity-level and session-level). The linked `parse_runs` row (if any)
 `raw_output`, `errors` -> null, `scrubbed_at` set; `model`, `prompt_version`, `kb_version`,
 `status`, `latency_ms`, `attempts` are kept for parser-quality metrics. Test proves the athlete's
 text is gone. Unknown or not-owned -> `404`. Parse runs no session references are scrubbed by the
-retention job instead (docs/DATA_MODEL.md "Deletion and retention").
+daily job after 30 days instead (docs/DATA_MODEL.md "Retention windows").
 
 ## Load endpoints (Phase 2)
 

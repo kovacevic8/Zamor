@@ -1564,7 +1564,7 @@ def test_migration_0011_creates_the_phase6_tables_and_is_reversible(postgres_url
         command.upgrade(cfg, "0011")
         assert _tables(postgres_url) >= PHASE6_TABLES | PLANNING_TABLES | PHASE5_TABLES
         # The ORM models are the head schema: compare there (0012 later added
-        # `rate_limit_events`), and come back to 0011 for the rest of this test.
+        # `rate_limit_events`, 0013 `job_runs`), and come back to 0011 for the rest of this test.
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
         command.downgrade(cfg, "0011")
@@ -1660,7 +1660,11 @@ def test_migration_0012_creates_rate_limit_events_and_is_reversible(postgres_url
         command.upgrade(cfg, "0011")
         assert "rate_limit_events" not in _tables(postgres_url)
         command.upgrade(cfg, "0012")
+        # The ORM models are the head schema: compare there (0013 later added `job_runs`),
+        # and come back to 0012 for the rest of this test.
+        command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0012")
         columns = _columns(postgres_url, "rate_limit_events")
         assert set(columns) == {"id", "bucket", "scope", "created_at"}
         assert all(not column["nullable"] for column in columns.values())
@@ -1680,6 +1684,45 @@ def test_migration_0012_creates_rate_limit_events_and_is_reversible(postgres_url
 
         command.downgrade(cfg, "0011")
         assert "rate_limit_events" not in _tables(postgres_url)
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0013: the daily job's run marker (launch readiness R3) -------------------------------------
+
+
+def test_migration_0013_creates_job_runs_and_is_reversible(postgres_url: str) -> None:
+    """0012 -> 0013 adds `job_runs` exactly as the ORM declares it (no drift): name, times,
+    status and JSONB counts, no owner or text column, with the (name, started_at) index;
+    0013 -> 0012 drops it."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0012")
+        assert "job_runs" not in _tables(postgres_url)
+        command.upgrade(cfg, "0013")
+        assert _schema_drift(postgres_url) == []
+        columns = _columns(postgres_url, "job_runs")
+        assert set(columns) == {"id", "name", "started_at", "finished_at", "status", "counts"}
+        nullable = {name for name, column in columns.items() if column["nullable"]}
+        assert nullable == {"finished_at", "counts"}
+        assert "ix_job_runs_name_started_at" in _index_names(postgres_url, "job_runs")
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO job_runs (id, name, started_at, status, counts) "
+                    "VALUES (:id, 'daily', now(), 'success', CAST(:counts AS jsonb))"
+                ),
+                {"id": uuid.uuid4(), "counts": '{"parse_runs_scrubbed": 0}'},
+            )
+        assert _count(engine, "job_runs") == 1
+
+        command.downgrade(cfg, "0012")
+        assert "job_runs" not in _tables(postgres_url)
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
     finally:

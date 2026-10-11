@@ -30,9 +30,13 @@ class Settings(BaseSettings):
     parser_timeout_seconds: float = 30.0
     cors_origins: list[str] = ["http://localhost:3000"]
     parse_run_retention_days: Annotated[int, Field(ge=1)] = 30
-    """Age in days after which `python -m app.jobs.scrub_parse_runs` scrubs the text columns of
-    a `parse_runs` row that no saved session references (docs/DATA_MODEL.md "Deletion and
-    retention"). Rows linked to a session are scrubbed when that session is deleted instead."""
+    """Age in days after which the daily job (`python -m app.jobs.daily`, or
+    `python -m app.jobs.scrub_parse_runs` alone) scrubs the text columns of a `parse_runs` row
+    that no saved session references (docs/DATA_MODEL.md "Retention windows"). Rows linked to a
+    session are scrubbed when that session is deleted instead."""
+    jobs_daily_hour_utc: Annotated[int, Field(ge=0, le=23)] = 3
+    """UTC hour at which `python -m app.jobs.scheduler` starts the daily job
+    (`app.jobs.daily`: retention and cleanup, docs/ARCHITECTURE.md "Scheduled jobs")."""
 
     jwt_secret: SecretStr = DEV_JWT_SECRET
     jwt_expire_minutes: int = 10080  # 7 days

@@ -1,5 +1,5 @@
 # AthleteOS task runner. `make check` is the definition of done.
-.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser eval-coach e2e test-db scrub-parse-runs
+.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser eval-coach e2e test-db scrub-parse-runs jobs-daily jobs-scheduler
 
 BACKEND := cd backend &&
 HAS_FRONTEND := $(wildcard frontend/package.json)
@@ -61,3 +61,13 @@ test-db:
 # Pass flags with SCRUB_ARGS, e.g. `make scrub-parse-runs SCRUB_ARGS="--dry-run --days 45"`.
 scrub-parse-runs:
 	$(BACKEND) uv run python -m app.jobs.scrub_parse_runs $(SCRUB_ARGS)
+
+# The daily retention and cleanup job (docs/ARCHITECTURE.md "Scheduled jobs"): parse-run scrub,
+# rate-limit pruning, stale upload temp files, stuck Ask Zamor reservations. Exit code 1 if any
+# step failed. Pass flags with JOBS_ARGS, e.g. `make jobs-daily JOBS_ARGS=--dry-run`.
+jobs-daily:
+	$(BACKEND) uv run python -m app.jobs.daily $(JOBS_ARGS)
+
+# Long-running loop that runs the daily job at JOBS_DAILY_HOUR_UTC (default 3) every day.
+jobs-scheduler:
+	$(BACKEND) uv run python -m app.jobs.scheduler

@@ -1,7 +1,8 @@
 # Data model
 
-All tables: `id` (UUID), `created_at`, `updated_at` (UTC; exception: the append-only
-`rate_limit_events` counter has no `updated_at`, see "Operational: rate limiting"). Athlete-owned rows have `athlete_id`
+All tables: `id` (UUID), `created_at`, `updated_at` (UTC; exceptions: the append-only
+`rate_limit_events` counter has no `updated_at`, see "Operational: rate limiting", and the
+`job_runs` marker has `started_at`/`finished_at` instead, see "Operational: job runs"). Athlete-owned rows have `athlete_id`
 and are filtered by it in every query. Values that can be estimated carry `source`
 (`reported|wearable|video|ai_estimated`) and `confidence` (0–1).
 
@@ -64,7 +65,8 @@ are documented in `docs/API.md`.
   below), `0007_phase4_tables.py` (Phase 4, below) and
   `0008_match_score_optional_retired_by.py` (Phase 5 T0, below), `0009_phase5_sharing.py`
   (Phase 5 T1, below), `0010_phase5_planning.py` (Phase 5 T3) and
-  `0011_phase6_integrations.py` (Phase 6, below); the ORM
+  `0011_phase6_integrations.py` (Phase 6, below), `0012_rate_limit_events.py` and
+  `0013_job_runs.py` (launch readiness, below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -77,17 +79,36 @@ null and `scrubbed_at` is set; `model`, `prompt_version`, `kb_version`, `status`
 deletion.
 
 **Retention of unlinked parse runs** (Phase 2; product-owner decision 2026-09-28): a parse run
-that no session references, an abandoned draft or the earlier run of a clarification re-parse
-that a later run superseded, is scrubbed the same way once it is `PARSE_RUN_RETENTION_DAYS`
-(default 30, minimum 1) days old. A run created exactly `retention_days` ago counts as stale;
-runs already scrubbed keep their `scrubbed_at`; runs a session references are never touched by
-the job (they are scrubbed when the session is deleted). The job is `make scrub-parse-runs`
-(`python -m app.jobs.scrub_parse_runs [--days N] [--dry-run]`, backed by
-`backend/app/services/retention.py`); it is global across athletes, idempotent, and logs counts
-only. Scheduling it (daily is plenty) is a deployment concern: see the pre-launch checklist in
-`docs/PROGRESS.md`. Full account export and deletion: "Account export and deletion (Phase 6)"
-below (an account's parse runs are exported with their text unless scrubbed, and deleted, not
-scrubbed, with the account).
+that no session references is scrubbed the same way once it is `PARSE_RUN_RETENTION_DAYS`
+(default 30, minimum 1) days old. That covers every run that never led to a saved session (an
+abandoned draft, a failed parse, the earlier run of a clarification re-parse that a later run
+superseded); the only other unreferenced runs are those whose session was deleted, which are
+already scrubbed. Scrubbing, not deleting, keeps the parser-quality metadata, exactly as on
+session deletion. A run created exactly `retention_days` ago counts as stale; runs already
+scrubbed keep their `scrubbed_at`; runs a session references are never touched by the job
+(they are scrubbed when the session is deleted). It is step 1 of the daily job
+(`python -m app.jobs.daily`, see "Retention windows" below); `make scrub-parse-runs`
+(`python -m app.jobs.scrub_parse_runs [--days N] [--dry-run]`) still runs this step alone.
+Full account export and deletion: "Account export and deletion (Phase 6)" below (an account's
+parse runs are exported with their text unless scrubbed, and deleted, not scrubbed, with the
+account).
+
+### Retention windows (all in one place)
+Every time-based window, and what enforces it. The daily job is `python -m app.jobs.daily`
+(`make jobs-daily`; docs/ARCHITECTURE.md "Scheduled jobs"); it is global across athletes,
+idempotent (a second run changes nothing) and logs counts only.
+
+| Data | Window | What happens | Enforced by |
+|---|---|---|---|
+| `parse_runs` not referenced by any session (never saved, failed, superseded) | 30 days (`PARSE_RUN_RETENTION_DAYS`) after `created_at`, inclusive | `input_text`, `raw_output`, `errors` set to NULL, `scrubbed_at` set; metadata kept | daily job step 1 (`app.services.retention.scrub_stale_parse_runs`) |
+| `parse_runs` referenced by a session | none while the session exists | scrubbed when the (last) session goes | `DELETE /sessions/{id}` |
+| `rate_limit_events` | the longest configured limiter window, at least 24 h | rows deleted | daily job step 2 (`app.core.rate_limit.prune_rate_limit_events`) |
+| Upload temp files `zamor-import-*.upload` in `IMPORT_TMP_DIR` (else the system temp dir) | more than 1 hour since last write | file deleted (normally already deleted in `finally` right after parsing; this catches a killed worker). Only regular files directly in the directory whose whole name matches; never a symlink, a directory or another name | daily job step 3 (`app.core.uploads.remove_stale_temp_files`) |
+| `coach_qa_audit` rows still `pending` | more than 1 hour after `created_at` | `status` -> `unavailable` (the attempt keeps counting toward the daily limit); nothing else changes | daily job step 4 (`app.services.retention.release_stale_coach_qa_reservations`) |
+| `job_runs` | 90 days after `started_at` | rows deleted | daily job step 5 (`app.services.retention.prune_job_runs`) |
+| Every athlete-owned table (sessions, wellness, soreness, matches, equipment, wearable data, `coach_qa_audit`, ...) | none | kept until the athlete deletes the entry or the account | the delete endpoints; account deletion |
+| `waitlist_signups` | none | deleted with an account of the same email | account deletion |
+| `access_log` | none (append-only) | rows go with the owner; a deleted viewer is anonymised | account deletion |
 
 ## Phase 2
 | Table | Key fields |
@@ -157,8 +178,21 @@ athlete data: no `athlete_id`, no foreign keys, no `updated_at` (append-only), n
 `confidence` (nothing is estimated), never exported (`NOT_EXPORTED`) and not deleted with an
 account (it holds nothing that names the account). **Retention:** rows older than the longest
 configured window (at least 24 hours, the parse day window and the UTC-day quotas) can no longer
-count and are deleted by `prune_rate_limit_events` (run daily). Changing the pepper starts every
+count and are deleted by `prune_rate_limit_events` (daily job step 2). Changing the pepper starts every
 limit from zero. Migration `0012_rate_limit_events.py` creates the table; its downgrade drops it.
+
+### Operational: job runs (launch readiness)
+| Table | Key fields |
+|---|---|
+| `job_runs` | id (uuid), name (String(64), `daily`), started_at (timestamptz), finished_at? (timestamptz), status (String(16): `running` \| `success` \| `failed`), counts? (JSON/JSONB: step name -> rows or files affected, `-1` for a failed step); index (name, started_at) |
+
+One row per real (not `--dry-run`) run of the daily job (`app.jobs.daily`), written `running`
+at the start and finished at the end; the scheduler (`app.jobs.scheduler`) reads the latest
+`success` row as its "last run" marker. Operational, not athlete data: no owner, no text, no
+`created_at`/`updated_at` beyond `started_at`/`finished_at`, no `source` or `confidence`, never
+exported (`NOT_EXPORTED`), not deleted with an account (it names no one). **Retention:** 90
+days, pruned by the daily job itself. Migration `0013_job_runs.py` creates the table; its
+downgrade drops it (the scheduler then runs the job once at start).
 
 ## Phase 3
 | Table | Key fields |
@@ -401,18 +435,20 @@ the two athlete columns). Every table has `id`, `created_at`, `updated_at` and a
 - Retention: wearable data is kept until the athlete deletes it (`DELETE
   /imports/workouts/{id}` for a workout not linked to or added as an existing session; `DELETE
   /recovery?source_app=` for imported recovery values) or deletes the account. No retention
-  job. `coach_qa_audit` rows go with the account.
+  window. `coach_qa_audit` rows go with the account; the daily job only turns a reservation
+  stuck `pending` for over an hour into `unavailable` ("Retention windows" above).
 
 ## Account export and deletion (Phase 6)
 Binding defaults: docs/PROGRESS.md Phase 6 defaults 6 and 7. API: docs/API.md "Account". The
 deletion relies on the foreign keys' `ON DELETE` rules (0001-0011; 0012's `rate_limit_events`
-has no reference to anyone and stays until pruned), and
+and 0013's `job_runs` have no reference to anyone and stay until pruned), and
 `access_log.viewer_user_id` is nullable `SET NULL`.
 
 ### Export (`app.services.account_export`)
 - Registry: `TABLE_EXPORTS` lists every exported table with the rule that selects the rows
   about the user; `NOT_EXPORTED` lists the rest with a reason (`users` and `athletes`: exported
-  as the `profile`; `waitlist_signups` and `rate_limit_events`: no user or athlete reference).
+  as the `profile`; `waitlist_signups`, `rate_limit_events` and `job_runs`: no user or athlete
+  reference).
   A test fails when a table
   of the metadata is in neither, and the coverage test seeds a row in every table
   (`tests/account_seed.py`; it fails for a new table until a row is seeded) and checks that

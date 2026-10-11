@@ -68,6 +68,8 @@ NOT_EXPORTED: dict[str, str] = {
     "account's email is deleted with the account (app.services.account_deletion)",
     "rate_limit_events": "rate-limit counters: keyed hashes with no user or athlete reference, "
     "pruned once older than the longest window (app.core.rate_limit)",
+    "job_runs": "the daily job's run markers: times, status and counts, no user or athlete "
+    "reference (app.jobs.daily)",
 }
 """Tables deliberately not in `tables`, with the reason. Every other table in the metadata
 must be in `TABLE_EXPORTS` (test-enforced)."""

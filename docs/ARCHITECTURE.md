@@ -9,6 +9,7 @@ frontend/ (Next.js PWA)  --HTTPS/JSON-->  backend/app (FastAPI)
                                              |-- knowledge/      loads + validates knowledge_base/*.yaml
                                              |-- safety/         language checker for AI text
                                              |-- db/             SQLAlchemy models, session (Phase 1)
+                                             |-- jobs/           daily retention job + scheduler (python -m)
                                           PostgreSQL (docker compose locally)
 ```
 
@@ -57,6 +58,34 @@ response analyses are engine outputs (`load_engine/recovery.py`, `associations.p
 rows. Ask Zamor (`app/services/coach_qa.py`) builds a fact pack from engine outputs only
 (`app/services/coach_facts.py`) and calls `app.parser.coach_qa.run_coach_qa`; only an audit row
 without text is stored. All of it is owner-only: none of these tables has a sharing category.
+
+## Scheduled jobs (launch readiness R3)
+One daily job, `python -m app.jobs.daily [--dry-run]` (`make jobs-daily`), runs every retention
+and cleanup step, each in its own database session and transaction with its own error handling:
+(1) scrub parse runs no session references after 30 days (this includes runs that never led to a
+saved session), (2) prune `rate_limit_events`, (3) delete upload temp files
+(`zamor-import-*.upload` directly in `IMPORT_TMP_DIR`, regular files only, never following a
+symlink) older than one hour, (4) turn Ask Zamor audit rows stuck `pending` for over an hour into
+`unavailable`, (5) prune `job_runs` after 90 days. Windows: docs/DATA_MODEL.md "Retention
+windows". A failing step is logged with its exception type only and the others still run; the
+exit code is 1 when any step failed. Every step is idempotent. Each step logs one line and the
+run one summary line (`status=... <step>=<count> ...`), counts only, never content.
+`--dry-run` changes nothing and prints the counts a real run would affect.
+
+A real run first takes a session-level Postgres advisory lock (`pg_try_advisory_lock` with a
+two-key id, a key space separate from the rate limiter's one-key locks) on a dedicated
+autocommit connection; if another run holds it, the run logs `status=skipped` and exits 0, so
+two schedulers, or a scheduler and an operator, never overlap. It records itself in `job_runs`
+(docs/DATA_MODEL.md "Operational: job runs"). SQLite (tests, local dev) has no cross-process
+lock.
+
+`python -m app.jobs.scheduler` (`make jobs-scheduler`) is the long-running process for a
+deployment (the production compose service runs exactly this command, one replica): it
+runs the daily job at `JOBS_DAILY_HOUR_UTC`:00 UTC (default 3) every day, sleeping in slices of
+at most five minutes, and once at start when the latest `success` row in `job_runs` started 24
+hours or more ago (or there is none, or it cannot be read). A failed or crashed run is logged and
+the loop continues; SIGTERM/SIGINT stop it between runs. Running more than one scheduler is
+safe (the lock), but one is enough.
 
 ## Boundaries (enforced by review)
 - `load_engine/` imports only `schemas/` and `knowledge/models`. No DB, no HTTP, no LLM, no clock.

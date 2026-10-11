@@ -922,3 +922,24 @@ class RateLimitEvent(UUIDPrimaryKeyMixin, Base):
     bucket: Mapped[str] = mapped_column(String(64), nullable=False)
     scope: Mapped[str] = mapped_column(String(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+
+class JobRun(UUIDPrimaryKeyMixin, Base):
+    """One run of a scheduled job (`app.jobs.daily`), the scheduler's "last run" marker
+    (docs/DATA_MODEL.md "job_runs", docs/ARCHITECTURE.md "Scheduled jobs").
+
+    Operational, not athlete data: no owner, no text, only the job name, its times, its outcome
+    (`running`, `success`, `failed`) and `counts` (step name -> rows or files affected, `-1` for
+    a step that failed). Written once at the start of a run and finished at its end; rows older
+    than `JOB_RUNS_RETENTION_DAYS` are deleted by the daily job itself."""
+
+    __tablename__ = "job_runs"
+    __table_args__ = (Index("ix_job_runs_name_started_at", "name", "started_at"),)
+
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    counts: Mapped[dict[str, int] | None] = mapped_column(
+        json_type(none_as_null=True), nullable=True
+    )

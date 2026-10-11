@@ -469,10 +469,22 @@ def retention_seconds(settings: Settings) -> float:
     return max([float(DAY_SECONDS), *windows])
 
 
-def prune_rate_limit_events(db: Session, now: datetime, settings: Settings | None = None) -> int:
+def prune_rate_limit_events(
+    db: Session, now: datetime, settings: Settings | None = None, *, dry_run: bool = False
+) -> int:
     """Delete every `rate_limit_events` row older than `retention_seconds` before `now` (no row
-    that old can count any more) and commit; returns the number deleted. Run daily (LR2)."""
+    that old can count any more) and commit; returns the number deleted (with `dry_run`, the
+    number that would be, and nothing changes). Run by the daily job (`app.jobs.daily`)."""
     cutoff = now - timedelta(seconds=retention_seconds(settings or get_settings()))
+    if dry_run:
+        return int(
+            db.scalar(
+                select(func.count())
+                .select_from(RateLimitEvent)
+                .where(RateLimitEvent.created_at < cutoff)
+            )
+            or 0
+        )
     result = db.execute(delete(RateLimitEvent).where(RateLimitEvent.created_at < cutoff))
     db.commit()
     return int(getattr(result, "rowcount", 0) or 0)

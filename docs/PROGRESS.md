@@ -394,9 +394,8 @@ The orchestrator updates this file at the end of every task and phase.
   submit), and deleting either scrubs the run for both. A parse run whose status is `failure` can
   also be referenced on save. Both are documented by tests in `tests/test_edge_sessions.py`;
   revisit when idempotent saves are designed.
-- Parse runs that never led to a saved session (abandoned drafts, failed parses, and the earlier
-  run of every clarification re-parse) keep `input_text`/`raw_output` until account deletion
-  (Phase 6, DB-level cascade). No retention window yet.
+- Parse runs that never led to a saved session are scrubbed after 30 days by the daily job (launch
+  readiness R3); until then they keep `input_text`/`raw_output`.
 - `parse_runs.raw_output` intentionally keeps model text the safety scrub removed, for
   parser-quality review only. It is internal: never rendered to any user, coach or guardian, never
   logged, exported, used for evals or training. Operator access only.
@@ -504,8 +503,8 @@ The orchestrator updates this file at the end of every task and phase.
 - Superseded questions from earlier phases are answered in "Decisions" (2026-10-11).
 
 ## Pre-launch checklist (does not block development)
-- [ ] Schedule `make scrub-parse-runs` daily (30-day parse-run retention; the repo ships the job,
-      not the scheduler).
+- [ ] Run the `jobs` scheduler service (`python -m app.jobs.scheduler`, one replica) in production;
+      it runs the 30-day parse-run scrub and the other retention steps daily (launch readiness R3).
 - [ ] Put an appending reverse proxy in front of Next.js and set `TRUSTED_PROXY_IPS` to the peer
       the backend sees, so the per-IP login limit is effective (see Decisions, 2026-09-28).
 - [ ] Disclose in the privacy notice that weekly check-in averages are sent to the model provider
