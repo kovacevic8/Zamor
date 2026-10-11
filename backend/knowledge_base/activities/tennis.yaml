@@ -1,11 +1,13 @@
 # Tennis activities. Weights are relative demand in [0, 1], NOT forces.
 # All entries are expert estimates pending sport-scientist review (see ../README.md).
+# dominant_side_share (KB 0.2.0): share of the shoulder/elbow/forearm_wrist exposure attributed to
+# the dominant side, coarse steps of 0.05, expert estimates not yet reviewed by a sport scientist.
 activities:
   - id: tennis_serve_practice
     name: Serve practice
     sport: tennis
     kind: sport_drill
-    aliases: [serving, serves, serve practice, basket serves, serve basket]
+    aliases: [serving, serves, serve, serve practice, basket serves, serve basket, basket of serves, serve drill, serve drills, serving practice, serve session, first serves, second serves, kick serves]
     base_unit: count
     unit_scale: 0.15
     movement_patterns: [overhead_serve_throw, trunk_rotation, jump, landing, shoulder_rotation]
@@ -18,16 +20,54 @@ activities:
       knee: {impact: 0.4, tendon: 0.4}
       calves: {impact: 0.4}
       whole_body: {neuromuscular: 0.6, metabolic: 0.2}
+    dominant_side_share: 0.9
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: The serve is the stroke with the highest shoulder and trunk rotational demand; weights are coarse.
+      - type: expert_estimate
+        note: >-
+          dominant_side_share 0.9 - the serve is a one-handed overhead stroke, so nearly all upper-limb
+          exposure falls on the hitting arm; 0.1 allows for the ball toss and the non-dominant arm's
+          role in trunk counter-rotation. Not yet reviewed by a sport scientist.
+
+  - id: tennis_overhead_drill
+    name: Overhead / smash drill
+    sport: tennis
+    kind: sport_drill
+    aliases: [overheads, overhead, smashes, smash, overhead smash, overhead smashes, smash drill, overhead practice, lob and smash, lobs and overheads]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [overhead_serve_throw, crossover_step, deceleration, jump, landing, trunk_rotation, shoulder_rotation]
+    regions:
+      shoulder: {muscular: 0.6, joint: 0.6, tendon: 0.6, repetition: 0.6}
+      elbow: {joint: 0.4, tendon: 0.4, repetition: 0.4}
+      forearm_wrist: {muscular: 0.4, repetition: 0.4}
+      trunk_obliques: {rotational: 0.8, muscular: 0.4}
+      lumbar: {rotational: 0.4, joint: 0.4}
+      quadriceps: {muscular: 0.4, deceleration: 0.4}
+      knee: {impact: 0.6, tendon: 0.4}
+      calves: {impact: 0.4, tendon: 0.4}
+      ankle_foot: {impact: 0.4}
+      whole_body: {neuromuscular: 0.6, metabolic: 0.4}
+    dominant_side_share: 0.9
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Fed lobs hit as overheads - a serve-like overhead action plus backpedalling and jump
+          landings. Logged in minutes and kept separate from serve practice so overheads are not
+          counted as serves. Stroke density per minute varies widely with the feeder.
+      - type: expert_estimate
+        note: >-
+          dominant_side_share 0.9 - one-handed overhead stroke, same reasoning as the serve. Not yet
+          reviewed by a sport scientist.
 
   - id: tennis_side_to_side_drill
     name: Side-to-side groundstroke drill
     sport: tennis
     kind: sport_drill
-    aliases: [side to side, side to side hitting, side-to-side drill, x drill, corners drill, two corners]
+    aliases: [side to side, side to sides, side to side hitting, side-to-side drill, x drill, x drills, corners drill, two corners, corner to corner, figure 8, figure 8 drill, figure eight, figure eights]
     base_unit: minutes
     unit_scale: 1.3
     movement_patterns: [lateral_push_off, crossover_step, deceleration, acceleration, change_of_direction, trunk_rotation, striking]
@@ -44,16 +84,22 @@ activities:
       shoulder: {repetition: 0.4}
       forearm_wrist: {repetition: 0.4}
       whole_body: {metabolic: 1.0, neuromuscular: 0.6}
+    dominant_side_share: 0.7
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Assumes moderate-to-large court coverage at the stated intensity, not stationary basket feeding.
+      - type: expert_estimate
+        note: >-
+          dominant_side_share 0.7 - alternating forehands and backhands gives roughly half backhands;
+          many players hit a two-handed backhand, which shares upper-limb work with the non-dominant
+          arm. A one-handed-backhand player would sit nearer 0.9. Not yet reviewed by a sport scientist.
 
   - id: tennis_groundstroke_rally
     name: Groundstroke rallying
     sport: tennis
     kind: sport_drill
-    aliases: [rallying, rally, hitting, baseline hitting, crosscourt rally, groundstrokes, cross court]
+    aliases: [rallying, rally, rallies, hitting, baseline, baseline hitting, baseline rally, baseline rallying, crosscourt rally, crosscourt, crosscourts, cross court, cross courts, down the line, down the lines, groundstrokes, groundstroke, groundies, forehands and backhands, forehands, backhands, deep rally]
     base_unit: minutes
     unit_scale: 1.0
     movement_patterns: [lateral_push_off, crossover_step, deceleration, trunk_rotation, striking]
@@ -67,16 +113,52 @@ activities:
       elbow: {repetition: 0.4}
       forearm_wrist: {muscular: 0.4, repetition: 0.6}
       whole_body: {metabolic: 0.6}
+    dominant_side_share: 0.75
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Movement demand varies strongly with rally tempo; intensity multiplier carries most of that.
+      - type: expert_estimate
+        note: >-
+          dominant_side_share 0.75 - forehands (one-handed, dominant arm) are assumed to be somewhat
+          more frequent than backhands in free rallying; many players hit two-handed backhands, which
+          share work with the non-dominant arm. A forehand-only or one-handed-backhand session would
+          be higher. Not yet reviewed by a sport scientist.
+
+  - id: tennis_mini_tennis
+    name: Mini tennis / warm-up rally
+    sport: tennis
+    kind: sport_drill
+    aliases: [mini tennis, minis, mini rally, short court, short court rally, service box rally, warm up rally, warmup rally, warm up hitting, touch rally]
+    base_unit: minutes
+    unit_scale: 0.5
+    movement_patterns: [lateral_push_off, striking]
+    regions:
+      quadriceps: {muscular: 0.2}
+      calves: {muscular: 0.2}
+      trunk_obliques: {rotational: 0.2}
+      shoulder: {repetition: 0.2}
+      elbow: {repetition: 0.2}
+      forearm_wrist: {muscular: 0.2, repetition: 0.4}
+      whole_body: {metabolic: 0.2}
+    dominant_side_share: 0.75
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Low-tempo rallying inside the service boxes, usually as a warm-up; short swings and little
+          court coverage. Kept separate from full groundstroke rallying because the default moderate
+          intensity would otherwise overstate it.
+      - type: expert_estimate
+        note: >-
+          dominant_side_share 0.75 - same forehand/backhand mix reasoning as groundstroke rallying;
+          more one-handed slices may push it slightly higher. Not yet reviewed by a sport scientist.
 
   - id: tennis_volley_drill
     name: Volley drill
     sport: tennis
     kind: sport_drill
-    aliases: [volleys, volleying, net drill, volley practice]
+    aliases: [volleys, volley, volleying, volley drill, volley drills, net drill, net play, volley practice, volley to volley, volley volley, approach and volley, approach volleys, reflex volleys, quick volleys]
     base_unit: minutes
     unit_scale: 0.9
     movement_patterns: [lateral_push_off, deceleration, striking, isometric_hold]
@@ -87,36 +169,53 @@ activities:
       forearm_wrist: {muscular: 0.6, repetition: 0.6}
       elbow: {repetition: 0.4}
       whole_body: {metabolic: 0.4, neuromuscular: 0.4}
+    dominant_side_share: 0.85
     mapping_confidence: low
     evidence:
       - type: expert_estimate
         note: Wide variation between static feeding and approach-and-volley patterns.
+      - type: expert_estimate
+        note: >-
+          dominant_side_share 0.85 - volleys are mostly hit one-handed on both sides; the
+          non-dominant hand supports the racket in the ready position and some players volley
+          two-handed on the backhand. Not yet reviewed by a sport scientist.
 
   - id: tennis_return_drill
     name: Return of serve drill
     sport: tennis
     kind: sport_drill
-    aliases: [returns, return practice, returning serve, return drill]
+    aliases: [returns, return, return practice, returning serve, return drill, return of serve, returns of serve, serve return, serve returns, service returns]
     base_unit: minutes
     unit_scale: 0.9
     movement_patterns: [lateral_push_off, jump, deceleration, trunk_rotation, striking]
     regions:
       quadriceps: {muscular: 0.6, deceleration: 0.6}
       hip_glutes: {muscular: 0.4}
+      calves: {muscular: 0.4, tendon: 0.4}
       trunk_obliques: {rotational: 0.8}
       shoulder: {repetition: 0.4}
+      elbow: {repetition: 0.4}
       forearm_wrist: {repetition: 0.6}
       whole_body: {neuromuscular: 0.6, metabolic: 0.4}
+    dominant_side_share: 0.75
     mapping_confidence: low
     evidence:
       - type: expert_estimate
         note: Split-step and reactive first step dominate; short rallies.
+      - type: expert_estimate
+        note: >-
+          KB 0.2.0 added calves (repeated split-step hops) and elbow repetition (absorbing fast
+          incoming serves), consistent with the groundstroke rally entry.
+      - type: expert_estimate
+        note: >-
+          dominant_side_share 0.75 - forehand and backhand returns, backhand often two-handed;
+          same reasoning as groundstroke rallying. Not yet reviewed by a sport scientist.
 
   - id: tennis_point_play
     name: Point play / practice sets
     sport: tennis
     kind: sport_drill
-    aliases: [points, point play, practice points, practice set, tiebreaks, live ball]
+    aliases: [points, point play, practice points, playing points, played points, situational points, practice set, practice sets, tiebreaks, tiebreak, tie breaks, tie break, live ball, live balls, live ball drills, practice match, practice matches, friendly match, practice games]
     base_unit: minutes
     unit_scale: 1.1
     movement_patterns: [lateral_push_off, crossover_step, deceleration, acceleration, change_of_direction, trunk_rotation, striking, overhead_serve_throw]
@@ -128,19 +227,30 @@ activities:
       knee: {joint: 0.4, deceleration: 0.6}
       ankle_foot: {deceleration: 0.6}
       trunk_obliques: {rotational: 0.8}
+      lumbar: {rotational: 0.4}
       shoulder: {muscular: 0.6, repetition: 0.6}
+      elbow: {repetition: 0.4}
       forearm_wrist: {repetition: 0.6}
       whole_body: {metabolic: 0.8, neuromuscular: 0.6}
+    dominant_side_share: 0.8
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Mixed serve, return and rally demands; similar profile to match play at training intensity.
+      - type: expert_estimate
+        note: >-
+          KB 0.2.0 added elbow repetition and lumbar rotation, matching the serve content that
+          point play already lists (overhead_serve_throw) and aligning with tennis_match.
+      - type: expert_estimate
+        note: >-
+          dominant_side_share 0.8 - a mix of serves (about 0.9) and groundstrokes (about 0.75).
+          Not yet reviewed by a sport scientist.
 
   - id: tennis_match
     name: Tennis match
     sport: tennis
     kind: match
-    aliases: [match, tennis match, tournament match, competitive match, singles match]
+    aliases: [match, matches, tennis match, tournament match, tournament matches, competitive match, singles match, singles, league match, official match, utr match]
     base_unit: minutes
     unit_scale: 1.1
     movement_patterns: [lateral_push_off, crossover_step, deceleration, acceleration, change_of_direction, trunk_rotation, striking, overhead_serve_throw]
@@ -152,20 +262,29 @@ activities:
       knee: {joint: 0.4, deceleration: 0.6}
       ankle_foot: {deceleration: 0.6}
       trunk_obliques: {rotational: 0.8}
+      lumbar: {rotational: 0.4}
       shoulder: {muscular: 0.6, repetition: 0.8}
       elbow: {repetition: 0.4}
       forearm_wrist: {repetition: 0.6}
       whole_body: {metabolic: 0.8, neuromuscular: 0.6}
+    dominant_side_share: 0.8
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Match duration includes rest between points and changeovers; unit_scale reflects this.
+      - type: expert_estimate
+        note: KB 0.2.0 added lumbar rotation for the serve content of a match, consistent with serve practice.
+      - type: expert_estimate
+        note: >-
+          dominant_side_share 0.8 - a mix of serves (about 0.9) and groundstrokes (about 0.75).
+          Singles assumed; doubles has more volleys and serves per minute of play. Not yet reviewed
+          by a sport scientist.
 
   - id: tennis_footwork_drill
     name: Tennis footwork drill
     sport: tennis
     kind: sport_drill
-    aliases: [footwork, ladder footwork, spider drill, cone footwork, movement drill, split step drill]
+    aliases: [footwork, footwork drills, ladder footwork, agility ladder, ladder drills, spider drill, spider drills, spider run, spider runs, fan drill, cone footwork, movement drill, movement drills, court movement, split step drill]
     base_unit: minutes
     unit_scale: 1.2
     movement_patterns: [lateral_push_off, crossover_step, acceleration, deceleration, change_of_direction, skipping_hops]
@@ -181,4 +300,6 @@ activities:
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
-        note: No striking; high density of ground contacts and direction changes.
+        note: >-
+          No striking; high density of ground contacts and direction changes. No
+          dominant_side_share: the entry loads no upper-limb region.

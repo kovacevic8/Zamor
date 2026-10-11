@@ -288,6 +288,10 @@ The orchestrator updates this file at the end of every task and phase.
   baselines exist.
 
 ## Open questions for the product owner
+- Phase 4 KB 0.2.0, for the sport-scientist review: one- vs two-handed backhand as an athlete
+  profile field (would raise rally shares to ~0.9); two-handed backhand arm split; forehand-only and
+  backhand-only entries; a doubles entry; overheads by minutes or count; "practice match" mapped to
+  point play; mini-tennis scale; lumbar rotation 0.4 on match/point play.
 - Phase 4, for the sport-scientist review (expert estimates until then): surface multiplier
   directions and sizes (clay/grass deceleration 1.1, impact 0.9; carpet; indoor_hard = hard);
   whether clay should raise rotational/repetition; lower-limb-only tendon effects; share values

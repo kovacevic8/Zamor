@@ -29,5 +29,5 @@ any invalid reference, duplicate id or alias collision.
 2. Keep weights coarse (steps of 0.2). They are placeholders until calibrated (see `docs/LOAD_MODEL.md`).
 3. Every change bumps `version.yaml` (new entry or weight change = minor, typo = patch) and adds a
    CHANGELOG line.
-4. **v0.1.0 status: every entry is an unvalidated expert estimate.** Before marketing any
+4. **v0.2.0 status: every entry (including `dominant_side_share`) is an unvalidated expert estimate.** Before marketing any
    load feature, have a qualified sport scientist review the tennis entries.
