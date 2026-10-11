@@ -12,7 +12,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 3 — Memory & self-report | ✅ complete; merged to main 2026-10-10 | phase-3 -> main | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
 | 4 — Tennis depth | 🟡 built, review-approved, live eval PASS, merged to main (2026-10-10); complete after the sport-scientist review | phase-4 -> main | 2154 backend + 7 Postgres tests, 613 frontend unit, 36 Playwright; engine 0.3.1; KB 0.2.0; parse prompt 1.2.1; migration 0007 |
 | 5 — Coach, guardian, planning | ✅ built, review-approved, merged to main (2026-10-11); counsel and safeguarding-lead reviews pending (pre-launch checklist) | phase-5 -> main | 2735 backend + 11 Postgres tests, 734 frontend unit, 41 Playwright; engine 0.3.2; KB 0.3.0; parse prompt 1.2.2; migrations 0008-0010 |
-| 6 — Integrations & twin | 🔨 in progress (2026-10-11, delegated go) | phase-6 | plan below |
+| 6 — Integrations & twin | ✅ built, review-approved, live eval PASS, merged to main (2026-10-11); counsel, safeguarding-lead and sport-scientist reviews pending (pre-launch checklist); native companion app not built | phase-6 -> main | 3757 backend + 18 Postgres tests, 872 frontend unit, 47 Playwright; engine 0.4.0; coach Q&A prompt 1.1.1; migration 0011 |
 
 ## Decisions
 - 2026-10-11 (Phase 6 build, orchestrator under delegated authority; expert defaults flagged for
