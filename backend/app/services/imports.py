@@ -225,11 +225,15 @@ def _store_once(
 
     existing = _existing_keys(db, athlete, source_app.value, [w.source_key for w in workouts])
     workouts_new = workouts_existing = 0
+    seen: set[str] = set()
     for item in workouts:
+        if item.source_key in seen:
+            skipped += 1  # a duplicate inside this import: the first one wins
+            continue
+        seen.add(item.source_key)
         if item.source_key in existing:
             workouts_existing += 1
             continue
-        existing.add(item.source_key)
         db.add(
             WearableWorkout(
                 athlete_id=athlete.id,
@@ -468,12 +472,18 @@ def import_batch(
 # --- reconciliation ---------------------------------------------------------------------------
 
 
-def _owned_workout(db: Session, athlete: Athlete, workout_id: uuid.UUID) -> WearableWorkout:
-    workout = db.scalar(
-        select(WearableWorkout).where(
-            WearableWorkout.id == workout_id, WearableWorkout.athlete_id == athlete.id
-        )
+def _owned_workout(
+    db: Session, athlete: Athlete, workout_id: uuid.UUID, *, lock: bool = False
+) -> WearableWorkout:
+    """The athlete's workout or 404. `lock=True` takes the row `FOR UPDATE` and refreshes it, so
+    a mutating action re-checks the status under the lock: two concurrent requests on one
+    workout (a double tap, two tabs) serialise and the second sees the first's result (409)."""
+    query = select(WearableWorkout).where(
+        WearableWorkout.id == workout_id, WearableWorkout.athlete_id == athlete.id
     )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    workout = db.scalar(query)
     if workout is None:
         raise errors.not_found()
     return workout
@@ -658,9 +668,12 @@ def link(
     _require_unreviewed(workout)
     if session.id in _taken_session_ids(db, athlete):
         raise errors.session_already_linked()
-    replaced = False
     if payload.use_wearable_duration:
         _check_duration(workout)
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
+    _require_unreviewed(workout)
+    replaced = False
+    if payload.use_wearable_duration:
         choice = linked_duration_choice(
             session.duration_min,
             session.session_rpe,
@@ -698,7 +711,7 @@ def link(
 def unlink(db: Session, athlete: Athlete, workout_id: uuid.UUID, now: dt.datetime) -> WorkoutOut:
     """Undo a link. A replaced duration is restored (with its previous source) only when the
     session still has the workout's duration; a duration the athlete edited since is kept."""
-    workout = _owned_workout(db, athlete, workout_id)
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
     if workout.status != WorkoutStatus.LINKED.value:
         raise errors.invalid_workout_state()
     restored_session: uuid.UUID | None = None
@@ -764,6 +777,8 @@ def add_as_session(
     workout = _owned_workout(db, athlete, workout_id)
     _require_unreviewed(workout)
     _check_duration(workout)
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
+    _require_unreviewed(workout)
     entry = _activity_for(workout, payload.canonical_id, kb)
     family = family_of(workout.workout_type)
     inputs = wearable_session_inputs(_imported(workout), payload.session_rpe)
@@ -812,7 +827,7 @@ def add_as_session(
 
 
 def ignore(db: Session, athlete: Athlete, workout_id: uuid.UUID, now: dt.datetime) -> WorkoutOut:
-    workout = _owned_workout(db, athlete, workout_id)
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
     _require_unreviewed(workout)
     workout.status = WorkoutStatus.IGNORED.value
     workout.updated_at = now
@@ -829,7 +844,7 @@ def _orphaned(workout: WearableWorkout) -> bool:
 
 def restore(db: Session, athlete: Athlete, workout_id: uuid.UUID, now: dt.datetime) -> WorkoutOut:
     """Back to `unreviewed` from `ignored`, or from a link / add whose session was deleted."""
-    workout = _owned_workout(db, athlete, workout_id)
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
     if workout.status != WorkoutStatus.IGNORED.value and not _orphaned(workout):
         raise errors.invalid_workout_state()
     workout.status = WorkoutStatus.UNREVIEWED.value
@@ -843,7 +858,7 @@ def restore(db: Session, athlete: Athlete, workout_id: uuid.UUID, now: dt.dateti
 
 def delete_workout(db: Session, athlete: Athlete, workout_id: uuid.UUID) -> None:
     """Delete an imported workout that is not linked to (or added as) an existing session."""
-    workout = _owned_workout(db, athlete, workout_id)
+    workout = _owned_workout(db, athlete, workout_id, lock=True)
     if workout.status in (WorkoutStatus.LINKED.value, WorkoutStatus.ADDED.value) and not (
         _orphaned(workout)
     ):

@@ -10,8 +10,9 @@ passes the time window). The export is read **streaming** with a hardened expat 
   only, which is accepted.
 - Every direct child of `<HealthData>` is handled when it ends and then dropped (`root.clear()`),
   so memory does not grow with the file.
-- A zip is opened from the temporary file; only the member `apple_health_export/export.xml`
-  (or a top-level `export.xml`) is read, streamed from the archive (nothing is extracted to
+- A zip is opened from the temporary file; only one member is read (`choose_member`: the single
+  `.xml` file at the root or directly in the top folder, export.xml preferred, which allows
+  localised names), streamed from the archive (nothing is extracted to
   disk), with a cap on the uncompressed bytes read and on the number of members.
 
 What is kept (everything else is ignored without being looked at further):
@@ -54,8 +55,40 @@ from defusedxml.ElementTree import DefusedXMLParser, iterparse
 
 from app.load_engine.reconcile import WORKOUT_TYPE_FAMILY, normalize_workout_type
 
-ZIP_MEMBER_NAMES: tuple[str, ...] = ("apple_health_export/export.xml", "export.xml")
-"""The only zip members read; any other name (including traversal names) is never opened."""
+APPLE_MEMBER = "apple_health_export/export.xml"
+EXCLUDED_XML_NAMES = frozenset({"export_cda.xml"})
+"""XML files Apple puts next to export.xml that are not the export (clinical documents)."""
+
+
+def _candidate(info: zipfile.ZipInfo) -> bool:
+    """An `.xml` file at the archive root or directly inside one top folder; never a
+    directory, a traversal or absolute name, export_cda.xml, or anything deeper (such as
+    workout-routes/ or electrocardiograms/)."""
+    name = info.filename
+    if info.is_dir() or "\\" in name or name.startswith("/"):
+        return False
+    parts = name.split("/")
+    if len(parts) > 2 or any(part in ("", ".", "..") for part in parts):
+        return False
+    base = parts[-1].lower()
+    return base.endswith(".xml") and base not in EXCLUDED_XML_NAMES
+
+
+def choose_member(infos: list[zipfile.ZipInfo]) -> zipfile.ZipInfo:
+    """The one zip member to read. Localised exports may name the file differently
+    ("Export.xml", a translated name), so: the single `.xml` candidate (`_candidate`); with
+    several, the one named export.xml (any case), and among several of those
+    `apple_health_export/export.xml`; otherwise the archive is refused. Its root
+    element must then be `<HealthData>` (checked while parsing). Only this member is opened."""
+    candidates = [info for info in infos if _candidate(info)]
+    if len(candidates) > 1:
+        candidates = [i for i in candidates if i.filename.split("/")[-1].lower() == "export.xml"]
+    if len(candidates) > 1:
+        candidates = [i for i in candidates if i.filename.lower() == APPLE_MEMBER]
+    if len(candidates) != 1:
+        raise InvalidExportError("no single export file in the archive")
+    return candidates[0]
+
 
 ROOT_TAG = "HealthData"
 RESTING_HR = "HKQuantityTypeIdentifierRestingHeartRate"
@@ -205,10 +238,7 @@ def open_export(path: Path, kind: str, *, max_uncompressed: int, max_members: in
         infos = archive.infolist()
         if len(infos) > max_members:
             raise ExportTooLargeError("the archive has too many members")
-        by_name = {info.filename: info for info in infos}
-        info = next((by_name[name] for name in ZIP_MEMBER_NAMES if name in by_name), None)
-        if info is None or info.is_dir():
-            raise InvalidExportError("no export.xml in the archive")
+        info = choose_member(infos)
         if info.flag_bits & 0x1:
             raise InvalidExportError("encrypted archive member")
         if info.file_size > max_uncompressed:

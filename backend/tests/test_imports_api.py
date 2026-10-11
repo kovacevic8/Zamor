@@ -183,6 +183,42 @@ def test_zip_with_a_top_level_export_xml(world: World) -> None:
     assert res.json()["counts"]["workouts_new"] == 4
 
 
+@pytest.mark.parametrize(
+    "members",
+    [
+        {"apple_health_export/Export.xml": None},  # case differs
+        {"apple_health_export/exportación.xml": None},  # localised name
+        {"Exportar datos de salud/exportar.xml": None, "Exportar datos de salud/export_cda.xml":
+            b"<ClinicalDocument/>", "Exportar datos de salud/workout-routes/r.xml": b"<gpx/>"},
+        {"apple_health_export/EXPORT.XML": None, "apple_health_export/other.xml": b"<x/>"},
+    ],
+)  # fmt: skip
+def test_localised_zip_exports_are_accepted(members: dict[str, bytes | None], world: World) -> None:
+    ana = berlin(world)
+    data = zip_bytes({name: body or fixture_bytes() for name, body in members.items()})
+    res = upload(ana, data, "export.zip")
+    assert res.status_code == 201, res.text
+    assert res.json()["counts"] == FIXTURE_COUNTS
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        {"apple_health_export/a.xml": b"", "apple_health_export/b.xml": b""},  # ambiguous
+        {"apple_health_export/export_cda.xml": b"", "apple_health_export/x/export.xml": b""},
+        {"apple_health_export/renamed.xml": b"<ClinicalDocument/>"},  # not <HealthData>
+    ],
+)
+def test_zip_without_a_single_health_export_is_422(
+    members: dict[str, bytes], world: World, session_factory: sessionmaker[Session]
+) -> None:
+    ana = berlin(world)
+    res = upload(ana, zip_bytes(members), "export.zip")
+    assert res.status_code == 422
+    assert res.json()["detail"]["code"] == "invalid_import"
+    _nothing_stored(session_factory)
+
+
 def test_zip_traversal_names_are_never_opened(
     world: World, session_factory: sessionmaker[Session], tmp_path: Path, upload_dir: Path
 ) -> None:

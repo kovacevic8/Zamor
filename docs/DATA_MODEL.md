@@ -349,7 +349,7 @@ the two athlete columns). Every table has `id`, `created_at`, `updated_at` and a
 | `import_batches` | athlete_id, source_app (`apple_health` \| `health_connect`), kind (`file` \| `batch`), counts (JSON `ImportCounts`: workouts_new, workouts_existing, recovery_days, recovery_existing, skipped). **No file name and no file content.** |
 | `wearable_workouts` | athlete_id, source_app, source_key (String(64): the source's UUID when the export has one, else the SHA-256 hex of `type|start|end|duration`; companion apps send their record id), workout_type (the engine-normalized type, `normalize_workout_type`, when it is in the engine's `WORKOUT_TYPE_FAMILY`, else `other`: never free text), family (engine family), start_at / end_at (UTC, aware), local_date (date of `start_at` in the athlete's timezone), duration_min (`end_at - start_at`, the engine's workout duration; Apple's own `duration` attribute, which excludes pauses, is used only in the content hash), avg_hr?, max_hr?, distance_m?, energy_kcal?, source (`wearable`), confidence (0.9, the engine's `WEARABLE_SESSION_CONFIDENCE`), status (`unreviewed` \| `linked` \| `added` \| `ignored`), linked_session_id? (FK sessions, SET NULL, **unique**), created_session_id? (FK sessions, SET NULL, **unique**), duration_replaced, previous_duration_min?, previous_session_source?, import_batch_id? (FK import_batches, SET NULL). Unique (athlete_id, source_app, source_key); index (athlete_id, local_date). |
 | `recovery_metrics` | athlete_id, metric (`resting_hr` bpm \| `hrv_sdnn` ms \| `sleep_min` minutes), date (sleep: the wake-up date), value, source_app, source (`wearable`), confidence, import_batch_id? (SET NULL). Unique (athlete_id, metric, date, source_app). |
-| `coach_qa_audit` | athlete_id, status (`answered` \| `not_in_data` \| `redirected` \| `fallback` \| `unavailable`), redirect_kind?, prompt_version, model?, n_facts, n_citations, latency_ms, attempts. **Never the question, the answer, the facts or a model error.** Index (athlete_id, created_at). |
+| `coach_qa_audit` | athlete_id, status (`answered` \| `not_in_data` \| `redirected` \| `fallback` \| `unavailable` \| `pending`: a reservation written under a lock on the athlete row before the model call and then filled in), redirect_kind?, prompt_version, model?, n_facts, n_citations, latency_ms, attempts. **Never the question, the answer, the facts or a model error.** Index (athlete_id, created_at). |
 | `athletes` (new columns) | ai_coach_opt_in (bool, NOT NULL, server default false: existing athletes start opted out), ai_coach_opt_in_at? (when it was last turned on). |
 
 - **Imported workouts never count toward load on their own.** Only an athlete's confirmation
@@ -365,7 +365,10 @@ the two athlete columns). Every table has `id`, `created_at`, `updated_at` and a
   one workout (the two unique columns; the service also refuses a session already used by the
   other column).
 - Idempotent imports: an existing (source_app, source_key) or (metric, date, source_app) is
-  never changed by a re-import. One import is one transaction (all or nothing).
+  never changed by a re-import (counted as existing); a repeated key inside one import keeps
+  the first item and counts the rest as skipped. One import is one transaction (all or
+  nothing). Reconciliation actions lock the workout row (`FOR UPDATE`) and re-check its status
+  before writing.
 - Recovery values: Apple Health resting HR and HRV are reduced to the median of the day's
   records (local date of the record start), sleep is summed per wake-up date from merged
   asleep intervals grouped into episodes (records less than 2 h apart), with `InBed` time used

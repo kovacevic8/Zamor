@@ -2208,14 +2208,19 @@ and must match its `.zip` / `.xml` extension.
 - Streaming and size: the body is streamed to a temporary file (deleted in `finally`, whatever
   happens; never kept, never logged). Above `IMPORT_MAX_UPLOAD_BYTES` (default 512 MB; also
   checked against a declared `Content-Length`) -> `413 import_too_large`.
-- Zip: only the member `apple_health_export/export.xml` (or a top-level `export.xml`) is read,
-  streamed from the archive (nothing is extracted, so traversal names are never opened); more
+- Zip: exactly one member is read, streamed from the archive (nothing is extracted, so
+  traversal names are never opened). Localised exports name the file and folder differently,
+  so the member is the single `.xml` file at the archive root or directly inside one top
+  folder, excluding `export_cda.xml` and anything deeper (`workout-routes/`,
+  `electrocardiograms/`); with several, the one named `export.xml` (any case), and among
+  several of those `apple_health_export/export.xml`; otherwise `422 invalid_import`. Its root
+  element must be `<HealthData>` (else `422`). More
   than `IMPORT_MAX_ZIP_MEMBERS` (200 000) members or more than
   `IMPORT_MAX_UNCOMPRESSED_BYTES` (4 GB) read from the member -> `413 import_too_large`.
 - XML: parsed streaming with defusedxml (entity declarations and external references forbidden,
   a DOCTYPE with a SYSTEM or PUBLIC id refused; Apple's internal DTD of ELEMENT / ATTLIST
   declarations is accepted), each top-level element dropped after it is read. Malformed or
-  hostile XML, a root other than `<HealthData>` or no `export.xml` in the zip ->
+  hostile XML, a root other than `<HealthData>` or no single export member in the zip ->
   `422 invalid_import` and **nothing is stored** (one transaction).
 - Kept: `<Workout>` (type, start, end, heart-rate average and maximum from
   `<WorkoutStatistics>`, total distance and energy); `HKQuantityTypeIdentifierRestingHeartRate`
@@ -2302,7 +2307,9 @@ The contract for a native companion app. Body `ImportBatchIn` (`backend/app/sche
 
 `status`: `unreviewed` | `linked` | `added` | `ignored`. `duration_min` is `end_at - start_at`.
 A workout or session of another athlete is `404 not_found` on every route. Every action returns
-`200 WorkoutOut` with the new state.
+`200 WorkoutOut` with the new state. Every action re-reads the workout `FOR UPDATE` and re-checks its
+status before writing, so concurrent requests on one workout serialise (the second gets the
+`409` its new state calls for).
 
 ### `GET /imports/workouts?status=unreviewed|linked|added|ignored|all&limit=50&offset=0` -> `200 WorkoutListResponse`
 `{items: [{workout: WorkoutOut, suggestion: LinkSuggestionOut | null}], total, limit, offset,
@@ -2490,7 +2497,9 @@ question is never echoed).
   shortly.") on a provider error or without a configured provider key (redirects still work).
   `LLM_PROVIDER=stub` answers deterministically in dev and e2e.
 - Stored: one `coach_qa_audit` row per question (status, redirect kind, prompt version, model,
-  counts, latency, attempts). Never the question, the answer, the facts or a model error;
+  counts, latency, attempts). For a question that may reach the model, the daily count and a
+  `pending` reservation row are written first under a lock on the athlete row (so concurrent
+  asks cannot pass the limit); the outcome then fills in that row. Never the question, the answer, the facts or a model error;
   logs carry ids, status and counts only.
 
 ## Unauthenticated endpoints

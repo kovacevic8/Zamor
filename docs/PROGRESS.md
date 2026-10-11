@@ -15,6 +15,26 @@ The orchestrator updates this file at the end of every task and phase.
 | 6 — Integrations & twin | 🔨 in progress (2026-10-11, delegated go) | phase-6 | plan below |
 
 ## Decisions
+- 2026-10-11 (Phase 6 build, orchestrator under delegated authority; expert defaults flagged for
+  the sport-scientist review): engine 0.4.0. Reconciliation family table, 90-min start window,
+  +/-30% duration reason; sessions have no start time so suggestions score at most 0.6. A session
+  added from a workout has confidence 0.9; workout duration is end minus start (session-RPE uses
+  total session time). Imported recovery confidence: resting HR 0.9, HRV 0.8, sleep 0.8, sleep
+  from InBed only 0.6; day value = median; sleep dated by wake-up date, records < 2 h apart are one
+  episode; re-imports never update a stored day. Recovery baseline = median of the prior 28 days
+  (>= 7 values), usual range = 25th-75th percentile. Associations: Spearman with n, minimum 8 weeks
+  / 20 days, 52 complete weeks, confidence = min series confidence (reported 0.8) x min(1, n /
+  (2 x min_n)); analysis (d) uses the fatigue rating (no energy scale exists). Added-workout
+  default activity: tennis -> `tennis_point_play`; families without a minutes-based KB entry stay
+  unmapped with a fixed label. Ask Zamor: prompt 1.0.0; `athlete_first_name` never sent;
+  only questions that reach the model count toward the daily limit of 20; a crisis redirect
+  (self-harm, suicide, eating-disorder signals, abuse) is checked first and shows US 988 and
+  UK/IE Samaritans 116 123 until the athlete's country is known; "danger" replaced by "not safe"
+  so the shared checker stays unchanged; grounding accepts any number present in a cited fact
+  (known looseness). Account deletion also removes waitlist rows with the same email
+  (case-insensitive). A linked session's `source` becomes `wearable`, visible to grantees as a word
+  only (no HR, distance or energy is ever shared). Minors may import and may opt in to Ask Zamor
+  (counsel checklist).
 - 2026-10-11 (Phase 5 review round 1, orchestrator under delegated authority, most protective option):
   (1) coach/S&C proposal titles come from a fixed list of 10 (no free text from an adult to any
   athlete; legacy stored titles display as "Planned session"); athletes' own plans keep a free
@@ -346,6 +366,11 @@ The orchestrator updates this file at the end of every task and phase.
   `make test-db` (added in Phase 1) against docker compose Postgres (ADR 0002).
 
 ## Known limitations
+- Phase 6 (2026-10-11): Apple Health import is synchronous and capped (512 MB upload); very large
+  exports may time out; import, export and Ask Zamor rate limiters are in memory per process;
+  Health Connect needs the native companion app; the narrative call still sends the parser's tool
+  description (`NARRATIVE_TOOL_DESCRIPTION` unused; fix with a narrative prompt-version bump);
+  Ask Zamor redirects some ordinary stress questions to the health text (fails safe).
 - Phase 5 (2026-10-11): any athlete can learn whether an email has an adult account by creating
   and revoking a grant (grantees do not accept grants); display names are free text set at signup
   (80 chars) and are the only adult-chosen text an athlete sees; plan structure (counts, durations)

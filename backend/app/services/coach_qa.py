@@ -44,6 +44,8 @@ from app.services.reports import seconds_until_next_utc_day
 logger = logging.getLogger(__name__)
 
 STATUS_UNAVAILABLE = "unavailable"
+STATUS_PENDING = "pending"
+"""A reserved question whose outcome is not written yet (counts toward the limit)."""
 
 
 def _day_start(now: dt.datetime) -> dt.datetime:
@@ -133,11 +135,39 @@ def citations_for(answer: CoachAnswer, pack: FactPack) -> dict[str, CitationOut]
     return out
 
 
+def _reserve(db: Session, athlete: Athlete, now: dt.datetime, daily_limit: int) -> CoachQAAudit:
+    """Count today's questions and reserve one under a lock on the athlete row, so concurrent
+    asks cannot pass the daily limit together. The reservation is an audit row (`pending`,
+    one attempt, so it counts) committed before the model call, which releases the lock; the
+    outcome then fills it in."""
+    db.execute(select(Athlete.id).where(Athlete.id == athlete.id).with_for_update())
+    if used_today(db, athlete, now) >= daily_limit:
+        db.rollback()
+        raise errors.coach_qa_limit(daily_limit, seconds_until_next_utc_day(now))
+    row = CoachQAAudit(
+        athlete_id=athlete.id,
+        status=STATUS_PENDING,
+        redirect_kind=None,
+        prompt_version=COACH_QA_PROMPT_VERSION,
+        model=None,
+        n_facts=0,
+        n_citations=0,
+        latency_ms=0,
+        attempts=1,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
 def _audit(
     db: Session,
     athlete: Athlete,
     now: dt.datetime,
     *,
+    reserved: CoachQAAudit | None,
     status_value: str,
     redirect_kind: str | None,
     model: str | None,
@@ -146,21 +176,19 @@ def _audit(
     latency_ms: int,
     attempts: int,
 ) -> None:
-    db.add(
-        CoachQAAudit(
-            athlete_id=athlete.id,
-            status=status_value,
-            redirect_kind=redirect_kind,
-            prompt_version=COACH_QA_PROMPT_VERSION,
-            model=model,
-            n_facts=n_facts,
-            n_citations=n_citations,
-            latency_ms=latency_ms,
-            attempts=attempts,
-            created_at=now,
-            updated_at=now,
-        )
-    )
+    row = reserved
+    if row is None:
+        row = CoachQAAudit(athlete_id=athlete.id, created_at=now)
+        db.add(row)
+    row.status = status_value
+    row.redirect_kind = redirect_kind
+    row.prompt_version = COACH_QA_PROMPT_VERSION
+    row.model = model
+    row.n_facts = n_facts
+    row.n_citations = n_citations
+    row.latency_ms = latency_ms
+    row.attempts = attempts
+    row.updated_at = now
     db.commit()
     logger.info(
         "coach qa audit athlete_id=%s status=%s redirect=%s facts=%d citations=%d attempts=%d "
@@ -188,9 +216,9 @@ def ask(
     if not athlete.ai_coach_opt_in:
         raise errors.coach_qa_not_enabled()
     redirect = classify_question(question)
+    reserved: CoachQAAudit | None = None
     if redirect is None:
-        if used_today(db, athlete, now) >= daily_limit:
-            raise errors.coach_qa_limit(daily_limit, seconds_until_next_utc_day(now))
+        reserved = _reserve(db, athlete, now, daily_limit)
         pack = coach_facts.build_pack(db, athlete, kb, now)
     else:
         pack = _empty_pack(athlete, kb, now)
@@ -203,6 +231,7 @@ def ask(
             db,
             athlete,
             now,
+            reserved=reserved,
             status_value=STATUS_UNAVAILABLE,
             redirect_kind=None,
             model=None,
@@ -220,6 +249,7 @@ def ask(
         db,
         athlete,
         now,
+        reserved=reserved,
         status_value=answer.status,
         redirect_kind=answer.redirect_kind,
         model=outcome.model,
