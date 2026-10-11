@@ -57,6 +57,10 @@ describe("BANNED_WORDING covers the backend checker rules", () => {
     ["phase4", "Strings wear out after 20 hours."],
     ["phase4", "Your shoes are worn out."],
     ["phase4", "The grip is wearing out."],
+    ["phase5", "You must share your load with your coach."],
+    ["phase5", "Athletes are required to share wellness."],
+    ["phase5", "You have to share this."],
+    ["phase5", "You need to share soreness with your physio."],
   ])("%s: %s", (_rule, text) => {
     expect(text).toMatch(BANNED_WORDING);
   });
@@ -72,6 +76,9 @@ describe("BANNED_WORDING covers the backend checker rules", () => {
     "event.preventDefault()",
     "From a wearable",
     "Restrung 12 hours of tennis ago",
+    "Sharing is always your choice. A coach can never require it.",
+    "Share with someone",
+    "Shared with 2 people",
   ])("does not flag: %s", (text) => {
     expect(text).not.toMatch(BANNED_WORDING);
   });

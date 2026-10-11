@@ -17,6 +17,8 @@
  * - `advice`: "you should".
  * - Phase 4 additions (UI only, stricter than the checker): imbalance, overload, overuse,
  *   wear(s)/wearing/worn out.
+ * - Phase 5 additions (sharing never pressures; docs/SAFETY_AND_LANGUAGE.md "Privacy"): "must
+ *   share", "required to share" (and "have to share", "need to share").
  */
 export const BANNED_WORDING = new RegExp(
   [
@@ -44,6 +46,10 @@ export const BANNED_WORDING = new RegExp(
     "overload",
     "overuse",
     "\\b(?:wears?|wearing|worn) out\\b",
+    // Phase 5: sharing is always the athlete's choice; copy never says they must share.
+    "\\bmust share\\b",
+    "\\brequired to share\\b",
+    "\\b(?:have|need) to share\\b",
   ].join("|"),
   "i",
 );

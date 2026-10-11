@@ -73,6 +73,9 @@ const NEW_SOURCE_DIRS = [
   join(__dirname, "..", "tennis"),
   join(__dirname, "..", "..", "lib", "tennis"),
   join(__dirname, "..", "history"),
+  // Phase 5
+  join(__dirname, "..", "sharing"),
+  join(__dirname, "..", "..", "lib", "sharing"),
 ];
 
 /** Single files outside those directories (the route that renders the profile). */
@@ -81,9 +84,14 @@ const NEW_SOURCE_FILES = [
   join(__dirname, "..", "..", "app", "(app)", "history", "page.tsx"),
   join(__dirname, "..", "..", "app", "(app)", "tournaments", "[id]", "page.tsx"),
   join(__dirname, "..", "..", "lib", "labels.ts"),
+  join(__dirname, "..", "..", "app", "(app)", "you", "sharing", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "you", "sharing", "history", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "guardian", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "shared", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "shared", "[athleteId]", "page.tsx"),
 ];
 
-describe("Phase 2, 3 and 4 copy", () => {
+describe("Phase 2, 3, 4 and 5 copy", () => {
   beforeEach(() => {
     resetNavigation();
     resetFixtureState();

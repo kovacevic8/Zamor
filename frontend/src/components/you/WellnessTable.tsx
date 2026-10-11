@@ -6,8 +6,11 @@ import type { WellnessBaseline, WellnessCheckin } from "@/lib/phase3/types";
 type WellnessTableProps = {
   items: WellnessCheckin[];
   baselines: WellnessBaseline[];
-  onDelete: (item: WellnessCheckin) => void;
+  /** Omitted for a read-only table (a check-in shared with a coach): no delete column. */
+  onDelete?: (item: WellnessCheckin) => void;
   deleting?: boolean;
+  /** Overrides the empty-state line and caption (the shared view names the athlete's range). */
+  caption?: string;
 };
 
 export const WELLNESS_HEADING = "Wellness";
@@ -29,7 +32,8 @@ function formatMean(value: number | null): string {
  * first) with the athlete's own 28-day means as the last row. Numbers only; no colours, no
  * scores, no advice.
  */
-export function WellnessTable({ items, baselines, onDelete, deleting = false }: WellnessTableProps) {
+export function WellnessTable({ items, baselines, onDelete, deleting = false, caption = WELLNESS_TABLE_CAPTION }: WellnessTableProps) {
+  const readOnly = onDelete === undefined;
   const sorted = [...items].sort((a, b) => b.date.localeCompare(a.date));
   const meanOf = (metric: string) => baselines.find((baseline) => baseline.metric === metric)?.mean_28d ?? null;
   const daysLogged = baselines[0]?.days_logged ?? 0;
@@ -40,7 +44,7 @@ export function WellnessTable({ items, baselines, onDelete, deleting = false }: 
     <div className="flex flex-col gap-2">
       <div className="overflow-x-auto">
         <table className="w-full text-sm tabular-nums" data-testid="wellness-table">
-          <caption className="sr-only">{WELLNESS_TABLE_CAPTION}</caption>
+          <caption className="sr-only">{caption}</caption>
           <thead>
             <tr className="text-left text-xs text-muted">
               <th scope="col" className="py-1 pr-2 font-medium">
@@ -52,15 +56,17 @@ export function WellnessTable({ items, baselines, onDelete, deleting = false }: 
                   <span className="sr-only">{metric.label}</span>
                 </th>
               ))}
-              <th scope="col" className="py-1 pl-2">
-                <span className="sr-only">Actions</span>
-              </th>
+              {readOnly ? null : (
+                <th scope="col" className="py-1 pl-2">
+                  <span className="sr-only">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
             {sorted.length === 0 ? (
               <tr>
-                <td colSpan={WELLNESS_METRICS.length + 2} className="py-2 text-muted">
+                <td colSpan={WELLNESS_METRICS.length + (readOnly ? 1 : 2)} className="py-2 text-muted">
                   {NO_CHECKINS_MESSAGE}
                 </td>
               </tr>
@@ -75,18 +81,20 @@ export function WellnessTable({ items, baselines, onDelete, deleting = false }: 
                     {item[metric.key]}
                   </td>
                 ))}
-                <td className="py-1 pl-2 text-right">
-                  <Button
-                    variant="ghost"
-                    className="min-w-11 px-2 text-sm"
-                    aria-label={deleteCheckinLabel(item)}
-                    title={describeCheckinValues(item)}
-                    disabled={deleting}
-                    onClick={() => onDelete(item)}
-                  >
-                    <span aria-hidden="true">&times;</span>
-                  </Button>
-                </td>
+                {readOnly ? null : (
+                  <td className="py-1 pl-2 text-right">
+                    <Button
+                      variant="ghost"
+                      className="min-w-11 px-2 text-sm"
+                      aria-label={deleteCheckinLabel(item)}
+                      title={describeCheckinValues(item)}
+                      disabled={deleting}
+                      onClick={() => onDelete?.(item)}
+                    >
+                      <span aria-hidden="true">&times;</span>
+                    </Button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -100,7 +108,7 @@ export function WellnessTable({ items, baselines, onDelete, deleting = false }: 
                   {formatMean(meanOf(metric.key))}
                 </td>
               ))}
-              <td />
+              {readOnly ? null : <td />}
             </tr>
           </tfoot>
         </table>

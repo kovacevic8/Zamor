@@ -117,3 +117,29 @@ export type SideSplit = Schemas["SideSplit"];
 
 /** `PATCH /auth/profile` body (Phase 4): only `handedness` (null clears). */
 export type ProfilePatch = Schemas["ProfilePatch"];
+
+// Sharing (Phase 5, docs/API.md "Sharing (Phase 5)", "Guardian links", "Shared reads",
+// "Access log"). Nothing is shared by default; every shared read is recorded for the owner.
+export type DataCategory = Schemas["DataCategory"];
+export type GrantRole = Schemas["GrantRole"];
+export type GrantStatus = Schemas["GrantStatus"];
+export type GrantCreate = Schemas["GrantCreate"];
+export type GrantPatch = Schemas["GrantPatch"];
+export type GrantOut = Schemas["GrantOut"];
+export type GrantListResponse = Schemas["GrantListResponse"];
+export type SharingSummary = Schemas["SharingSummary"];
+export type GuardianInviteCreated = Schemas["GuardianInviteCreated"];
+export type GuardianLinkStatus = Schemas["GuardianLinkStatus"];
+export type GuardianLinkOut = Schemas["GuardianLinkOut"];
+export type GuardianLinkListResponse = Schemas["GuardianLinkListResponse"];
+export type GuardianRedeemRequest = Schemas["GuardianRedeemRequest"];
+export type GuardianMinorOut = Schemas["GuardianMinorOut"];
+export type GuardianMinorsResponse = Schemas["GuardianMinorsResponse"];
+export type GuardianGrantView = Schemas["GuardianGrantView"];
+export type SharedAthleteOut = Schemas["SharedAthleteOut"];
+export type SharedAthletesResponse = Schemas["SharedAthletesResponse"];
+export type SharedSessionOut = Schemas["SharedSessionOut"];
+export type SharedSessionListResponse = Schemas["SharedSessionListResponse"];
+export type SharedMatchListResponse = Schemas["SharedMatchListResponse"];
+export type AccessLogItem = Schemas["AccessLogItem"];
+export type AccessLogResponse = Schemas["AccessLogResponse"];

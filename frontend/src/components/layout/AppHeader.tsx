@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { SharedWithIndicator } from "@/components/sharing/SharingSummaryProvider";
 import { Button } from "@/components/ui";
 import { logout } from "@/lib/api/endpoints";
 import { APP_NAME } from "@/lib/brand";
@@ -10,7 +11,8 @@ import { useAthlete } from "./AthleteProvider";
 
 /**
  * Slim top bar. Page titles live in each page's <h1>, so the wordmark is not a heading. The
- * athlete's name links to the profile (`/you`, Phase 3).
+ * athlete's name links to the profile (`/you`, Phase 3). While anything is shared (Phase 5), a
+ * second line says "Shared with N people" and links to Sharing.
  */
 export function AppHeader() {
   const router = useRouter();
@@ -52,6 +54,7 @@ export function AppHeader() {
           </Button>
         </div>
       </div>
+      <SharedWithIndicator className="mx-auto -mt-1 flex w-full max-w-lg px-4" />
     </header>
   );
 }

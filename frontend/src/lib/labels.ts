@@ -5,6 +5,9 @@
  */
 import type {
   ActivityKind,
+  DataCategory,
+  GrantRole,
+  GuardianLinkStatus,
   EquipmentEventKind,
   EquipmentKind,
   Handedness,
@@ -237,3 +240,36 @@ export const EQUIPMENT_KIND_OPTIONS = optionsFrom(EQUIPMENT_KIND_LABELS);
 export const EQUIPMENT_EVENT_KIND_OPTIONS = optionsFrom(EQUIPMENT_EVENT_KIND_LABELS);
 export const TENSION_UNIT_OPTIONS = optionsFrom(TENSION_UNIT_LABELS);
 export const HANDEDNESS_OPTIONS = optionsFrom(HANDEDNESS_LABELS);
+
+// --- Sharing (Phase 5) -----------------------------------------------------------------------
+
+/** Who a grant is for. Roles are distinct: a physio grant gives a coach nothing. */
+export const GRANT_ROLE_LABELS: Record<GrantRole, string> = {
+  coach: "Coach",
+  s_and_c: "S&C coach",
+  physio: "Physio",
+  guardian: "Guardian",
+};
+
+/**
+ * Data categories, named one by one. `journal` and `cycle` are not shareable in Phase 5 (the
+ * API answers 422); they have labels only so an access-log row or a newer backend never shows a
+ * raw id.
+ */
+export const DATA_CATEGORY_LABELS: Record<DataCategory, string> = {
+  training: "Training",
+  load: "Load",
+  wellness: "Wellness",
+  soreness: "Soreness and pain",
+  journal: "Journal",
+  matches: "Matches",
+  cycle: "Cycle",
+};
+
+export const GUARDIAN_LINK_STATUS_LABELS: Record<GuardianLinkStatus, string> = {
+  pending_acceptance: "Waiting for acceptance",
+  cooling_off: "Waiting period",
+  active: "Linked",
+  cancelled: "Cancelled",
+  ended: "Ended",
+};

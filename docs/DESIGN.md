@@ -349,3 +349,56 @@ flagged "expert estimate, not yet reviewed" wherever they appear (PROGRESS.md 20
 - **Dropped regions.** A region that had load last week and none this week stays listed with 0
   and reads "down from last week, no logged load this week" in the region list and Biggest
   changes: neutral, never "recovered" or "rested".
+
+## 12. Phase 5 (sharing, guardians, shared athletes)
+
+Same tokens, shell and rules as sections 1-3, plus docs/SAFETY_AND_LANGUAGE.md "Privacy" and
+"Minors". Copy lives in `frontend/src/lib/sharing/copy.ts`. Nothing on any screen nudges towards
+sharing: the create form stays closed behind a secondary "Share with someone" button, and the
+line "Sharing is always your choice. A coach can never require it." is shown on Sharing and in
+the form. Status is always words plus a shape (filled dot active, hollow dashed waiting, dash
+ended), never colour alone. "Must share", "required to share", "have/need to share" are banned.
+
+- **Indicator.** "Shared with 2 people" (a 44px link to Sharing) under the header bar and on You
+  whenever at least one grant is active; nothing at 0. Pending grants do not count.
+- **Sharing (`/you/sharing`).** Count line, intro, no-pressure line; "People you share with":
+  one card per live grant (name, "As your coach", status pill: Active / Waiting for guardian
+  approval / Needs review, category chips, "What it's for", "Until <date>"), with Edit (inline:
+  category toggles, purpose, end date; for a minor, "Adding something or a later end date needs
+  your guardian's approval again."), "Keep as is" for a grant that needs review, and "Stop
+  sharing" behind an inline confirmation. Ended grants (Expired / Revoked / Revoked by your
+  guardian) are listed last, without actions. Links to "Who viewed what", "Athletes who share
+  with you" and (adults) "Guardian".
+- **Create form.** Account email (never shown to anyone), role chips (Coach, S&C coach, Physio;
+  Guardian only under 18), one checkbox per category with a plain "what they see / never see"
+  line, all off; Wellness and Soreness and pain sit in a separate dashed group headed
+  "Health-related, shared only if you turn each on". Purpose (up to 120 characters), end date
+  (default 3 months, at most 12 months; the grant ends at the end of that local day, capped at
+  365 days from now). Under 18: "Your guardian needs to approve this before it starts." The
+  digest option is not offered yet (Phase 5 T4b).
+- **Guardian link, minor side** (on Sharing, under 18 only): explainer ("A guardian sees nothing
+  about you unless you share something with them here."), "Add a guardian" shows the one-time
+  code in large monospace on a lime-tinted card with "Valid until ...", "shown only once" and how
+  to use it; a redeemed link reads "<Name> entered your code. Accept if this is your guardian."
+  with Accept / Cancel link; during the waiting period "Active from <time>. Either of you can
+  cancel before then."
+- **Guardian (`/guardian`).** Intro (a link shows nothing by itself), "Enter a code" form (hidden
+  for under-18s), "Athletes linked to you": link status, and while active "Waiting for your
+  approval" (grantee, role, categories, end date; Approve / Decline with confirmation) and
+  "Active sharing" (Stop this sharing with confirmation); Cancel link with confirmation.
+- **Who viewed what (`/you/sharing/history`).** Newest first: viewer (or "An account that no
+  longer exists"), "Coach · Load", time; 50 per page with "Show more"; empty state "No views yet."
+- **Shared with you (`/shared`, `/shared/[athleteId]`).** List rows: name, "As their coach ·
+  until <date>", category chips. Detail: banner "<Name> shared this with you. Views are recorded
+  and visible to them.", a read-only note, chips to pick ONE category at a time (only that one is
+  fetched, so the owner's log reflects what was opened): sessions (knowledge-base activity names
+  only, never the athlete's own words or the parser's assumptions; confidence and source),
+  load (week arrows, Estimated weekly total in AU with confidence and source, vs last week,
+  completeness, regions with compact estimates), wellness table and soreness list without delete
+  buttons (guidance boxes verbatim), matches ("Self-rating 7/10", no opponent level). No
+  messaging, no comments, no inputs. Any denial shows "Nothing to show" with the reason in plain
+  words.
+- **Privacy copy updated.** You: "... private unless you share them. You control who sees what on
+  Sharing."; soreness sheet: "Private unless you share it. You control who sees what on
+  Sharing." The landing trust card ("Nobody else sees your training") is unchanged: the landing
+  copy test keeps sharing claims off the marketing page; product owner to decide (open question).

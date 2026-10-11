@@ -146,13 +146,15 @@ export function matchDiff(before: MatchOut, form: MatchForm): MatchPatch {
 export function summarizeMatch(
   match: Pick<MatchIn, "score" | "result" | "retired_by" | "opponent_level" | "surface" | "self_rating">,
   sessionSurface: Surface | null = null,
+  /** How the self-rating reads: "Your rating 7/10" for the athlete, "Self-rating 7/10" in a shared view. */
+  ratingText: (rating: number) => string = (rating) => `Your rating ${String(rating)}/10`,
 ): string {
   const parts = [labelFor(MATCH_RESULT_LABELS, match.result), match.score ?? NO_SCORE_SUMMARY];
   if (match.retired_by) parts.push(RETIRED_BY_SUMMARY_LABELS[match.retired_by]);
   if (match.opponent_level) parts.push(`vs ${match.opponent_level}`);
   const surface = match.surface ?? sessionSurface;
   if (surface) parts.push(labelFor(SURFACE_LABELS, surface));
-  if (match.self_rating !== null && match.self_rating !== undefined) parts.push(`Your rating ${String(match.self_rating)}/10`);
+  if (match.self_rating !== null && match.self_rating !== undefined) parts.push(ratingText(match.self_rating));
   return parts.join(" · ");
 }
 

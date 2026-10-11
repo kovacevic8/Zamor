@@ -20,6 +20,8 @@ vi.mock("@/lib/api/endpoints", async () => ({
   }),
 }));
 
+import { SharingSummaryProvider } from "@/components/sharing/SharingSummaryProvider";
+import { getSharingSummary } from "@/lib/api/endpoints";
 import { AppHeader } from "./AppHeader";
 import { AthleteProvider } from "./AthleteProvider";
 
@@ -35,5 +37,33 @@ describe("AppHeader", () => {
     expect(name).toHaveAttribute("href", "/you");
     expect(name.className).toContain("min-h-11");
     expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
+  });
+
+  it("says who the athlete shares with when anything is shared, and nothing otherwise", async () => {
+    vi.mocked(getSharingSummary).mockResolvedValueOnce({ shared_with_count: 2, pending_guardian_count: 0, needs_review_count: 0 });
+    const { unmount } = render(
+      <AthleteProvider>
+        <SharingSummaryProvider>
+          <AppHeader />
+        </SharingSummaryProvider>
+      </AthleteProvider>,
+    );
+    const indicator = await screen.findByTestId("shared-with-indicator");
+    expect(indicator).toHaveTextContent("Shared with 2 people");
+    expect(indicator).toHaveAttribute("href", "/you/sharing");
+    expect(indicator.className).toContain("min-h-11");
+    unmount();
+
+    vi.mocked(getSharingSummary).mockResolvedValueOnce({ shared_with_count: 0, pending_guardian_count: 1, needs_review_count: 0 });
+    render(
+      <AthleteProvider>
+        <SharingSummaryProvider>
+          <AppHeader />
+        </SharingSummaryProvider>
+      </AthleteProvider>,
+    );
+    await screen.findByTestId("athlete-name");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(screen.queryByTestId("shared-with-indicator")).toBeNull();
   });
 });

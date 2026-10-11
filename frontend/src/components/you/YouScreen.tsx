@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { todayIso } from "@/components/auth/validation";
@@ -13,6 +14,10 @@ import { deleteWellness } from "@/lib/api/endpoints";
 import type { SorenessEntry, VocabularyItem, WellnessCheckin } from "@/lib/phase3/types";
 import { useHydrated } from "@/lib/useHydrated";
 import { EquipmentSection } from "@/components/tennis/EquipmentSection";
+import { SharedWithIndicator } from "@/components/sharing/SharingSummaryProvider";
+import { SHARING_LINK_CLASS } from "@/components/sharing/SharingScreen";
+import { ACCESS_HISTORY_LINK, GUARDIAN_SCREEN_LINK, SHARED_WITH_ME_LINK } from "@/lib/sharing/copy";
+import { isMinorOn } from "@/lib/sharing/age";
 import { HandednessSetting } from "@/components/tennis/HandednessSetting";
 import { SAVED_PHRASES_HEADING, VocabularyList } from "./VocabularyList";
 import { WELLNESS_HEADING, WellnessTable } from "./WellnessTable";
@@ -20,8 +25,11 @@ import { WELLNESS_HEADING, WellnessTable } from "./WellnessTable";
 export const YOU_TITLE = "You";
 export const SORENESS_HEADING = "Soreness and pain";
 export const SORENESS_LIST_LABEL = "Soreness and pain, last 14 days";
+/** Phase 5: accurate now that sharing exists (was "private to you and not shared with anyone"). */
 export const PRIVACY_NOTE =
-  "Your check-ins and soreness or pain entries are private to you and not shared with anyone. Your weekly check-in averages (never your notes) help write “Your week in words”.";
+  "Your check-ins and soreness or pain entries are private unless you share them. You control who sees what on Sharing. Your weekly check-in averages (never your notes) help write “Your week in words”.";
+export const SHARING_HEADING = "Sharing";
+export const SHARING_LINK_LABEL = "Sharing and who can see what";
 export const CHECKIN_DELETE_ERROR = "Couldn't delete that check-in. Please try again.";
 
 function SectionError({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -41,7 +49,8 @@ function SectionError({ message, onRetry }: { message: string; onRetry: () => vo
  * The profile screen (`/you`, docs/PROGRESS.md Phase 3 T5a): the athlete's saved phrases, the
  * last 14 days of check-ins with the 28-day means, the last 14 days of soreness and pain
  * entries, each with per-entry delete, (Phase 4) the dominant hand and the tennis equipment,
- * and "Log out". No weight or body-composition fields.
+ * (Phase 5) "Shared with N people" and the links to Sharing, the access history, athletes who
+ * share with the caller and (adults) Guardian, and "Log out". No weight or body-composition fields.
  */
 export function YouScreen() {
   const router = useRouter();
@@ -49,6 +58,7 @@ export function YouScreen() {
   const hydrated = useHydrated();
   const today = hydrated ? todayIso() : null;
   const range = today ? lastDaysRange(today) : null;
+  const isMinor = athlete ? isMinorOn(athlete, today) : false;
 
   const vocabulary = useVocabulary();
   const wellness = useWellness(range);
@@ -87,7 +97,34 @@ export function YouScreen() {
   return (
     <div className="flex flex-col gap-6">
       <PageTitle eyebrow={athlete?.display_name}>{YOU_TITLE}</PageTitle>
+      <SharedWithIndicator className="self-start" />
       <p className="text-sm text-muted">{PRIVACY_NOTE}</p>
+
+      <section aria-labelledby="you-sharing-heading" className="flex flex-col gap-2">
+        <h2 id="you-sharing-heading" className="text-lg font-bold">
+          {SHARING_HEADING}
+        </h2>
+        <nav aria-label={SHARING_HEADING} className="flex flex-col gap-2">
+          <Link href="/you/sharing" className={SHARING_LINK_CLASS}>
+            <span>{SHARING_LINK_LABEL}</span>
+            <span aria-hidden="true">›</span>
+          </Link>
+          <Link href="/you/sharing/history" className={SHARING_LINK_CLASS}>
+            <span>{ACCESS_HISTORY_LINK}</span>
+            <span aria-hidden="true">›</span>
+          </Link>
+          <Link href="/shared" className={SHARING_LINK_CLASS}>
+            <span>{SHARED_WITH_ME_LINK}</span>
+            <span aria-hidden="true">›</span>
+          </Link>
+          {!isMinor ? (
+            <Link href="/guardian" className={SHARING_LINK_CLASS}>
+              <span>{GUARDIAN_SCREEN_LINK}</span>
+              <span aria-hidden="true">›</span>
+            </Link>
+          ) : null}
+        </nav>
+      </section>
 
       <section aria-labelledby="phrases-heading" className="flex flex-col gap-2">
         <h2 id="phrases-heading" className="text-lg font-bold">
