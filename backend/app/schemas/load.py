@@ -480,6 +480,14 @@ class SessionLoadExplanation(BaseModel):
     formula: str
     kb_version: str
     engine_version: str
+    side_split: dict[str, SideSplit] = Field(
+        default_factory=dict,
+        description=(
+            "Dominant/non-dominant split per upper-limb region of this session (engine 0.3.0, "
+            "LOAD_MODEL.md section 8.4): only regions with a split, keys sorted; empty when the "
+            "athlete has no handedness. A relative descriptor, never risk or imbalance."
+        ),
+    )
 
 
 class RecomputeResponse(BaseModel):

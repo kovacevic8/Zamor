@@ -486,6 +486,9 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("DELETE", "/api/v1/equipment/{equipment_id}"),
     ("POST", "/api/v1/equipment/{equipment_id}/events"),
     ("DELETE", "/api/v1/equipment/events/{event_id}"),
+    # Phase 4 T3b: the caller sets or clears their own handedness (docs/API.md
+    # "PATCH /auth/profile"). Returns the caller's own AuthResponse only; no other athlete.
+    ("PATCH", "/api/v1/auth/profile"),
 }
 
 
@@ -501,8 +504,9 @@ def _collect_refs(node: Any, refs: set[str]) -> None:
 
 
 def test_no_route_lists_users_or_athletes(client: TestClient) -> None:
-    """Phase 1 has no sharing surface (docs/API.md "Minors"): the only route that returns a
-    profile is `/auth/me`, and there is no listing endpoint for users or athletes."""
+    """Phase 1 has no sharing surface (docs/API.md "Minors"): only `/auth/*` routes return a
+    profile (the caller's own: `/auth/me`, and `PATCH /auth/profile` from Phase 4), and there is
+    no listing endpoint for users or athletes."""
     spec = client.get("/openapi.json").json()
     routes = {
         (method.upper(), path)

@@ -107,6 +107,10 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 4 T3b, orchestrator, easy to reverse): `PATCH /auth/profile` takes only
+  `handedness` and requires the key (`{}` is 422, `null` clears) so "unchanged" and "cleared"
+  cannot be confused. Changing handedness never makes an estimate stale (the split is computed on
+  read from stored factors).
 - 2026-10-10 (Phase 4 T4, orchestrator, easy to reverse): parse prompt 1.1.1 -> 1.2.0 (matches
   and weather into `extras` via one optional property on the same tool call; `ParsedSession`
   unchanged). Every extracted score must appear in the athlete's text (otherwise dropped as

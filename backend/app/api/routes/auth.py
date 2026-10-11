@@ -12,6 +12,7 @@ from app.schemas.auth import (
     AuthResponse,
     ChangePasswordRequest,
     LoginRequest,
+    ProfilePatch,
     SignupRequest,
     UserOut,
 )
@@ -91,4 +92,11 @@ def change_password(
 @router.get("/me", response_model=AuthResponse, responses=error_responses(401))
 def me(user: CurrentUser, db: DbDep) -> AuthResponse:
     athlete = auth_service.get_athlete_for_user(db, user)
+    return _auth_response(user, athlete)
+
+
+@router.patch("/profile", response_model=AuthResponse, responses=error_responses(401))
+def update_profile(payload: ProfilePatch, user: CurrentUser, db: DbDep) -> AuthResponse:
+    """Set or clear the caller's own `handedness` (Phase 4). No other field is editable."""
+    athlete = auth_service.update_profile(db, user, payload)
     return _auth_response(user, athlete)

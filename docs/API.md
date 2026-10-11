@@ -100,7 +100,7 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 
 | Model | File | Used by |
 |---|---|---|
-| `SignupRequest`, `LoginRequest`, `ChangePasswordRequest` | `schemas/auth.py` | request bodies |
+| `SignupRequest`, `LoginRequest`, `ChangePasswordRequest`, `ProfilePatch` | `schemas/auth.py` | request bodies |
 | `UserOut`, `AthleteOut`, `AuthResponse`, `ErrorDetail` | `schemas/auth.py` | responses |
 | `ParseRequest`, `ParseResponse` | `schemas/session.py` | `POST /sessions/parse` |
 | `SessionCreateRequest` | `schemas/session.py` | `POST /sessions` |
@@ -108,8 +108,8 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `SessionPatch` | `schemas/session.py` | `PATCH /sessions/{id}` |
 | `ActivityOut`, `CorrectionOut`, `SessionSummary`, `SessionDetail`, `SessionListResponse` | `schemas/session.py` | responses |
 | `ParsedSession`, `ParsedActivity`, `ParseFailure` | `schemas/parsed_session.py` | embedded in the above; unchanged |
-| `WeeklySummary` (= `WeeklyLoadResponse`), `DailyLoad`, `SportShare`, `RegionSummary`, `RegionDay`, `Contributor`, `UnmappedActivityRef` | `schemas/load.py` | `GET /load/weekly` |
-| `SessionLoadExplanation`, `LoadEstimate`, `ActivityExplanation`, `ActivityFactors`, `RegionalLoadResult` | `schemas/load.py` | `GET /load/sessions/{id}` |
+| `WeeklySummary` (= `WeeklyLoadResponse`), `DailyLoad`, `SportShare`, `RegionSummary`, `RegionDay`, `Contributor`, `UnmappedActivityRef`, `SideSplit`, `WeeklyServes`, `ServeDay` | `schemas/load.py` | `GET /load/weekly` |
+| `SessionLoadExplanation`, `LoadEstimate`, `ActivityExplanation`, `ActivityFactors`, `RegionalLoadResult`, `SideSplit` | `schemas/load.py` | `GET /load/sessions/{id}` |
 | `RecomputeResponse` | `schemas/load.py` | `POST /load/recompute` |
 | `KBActivitiesResponse`, `KBActivityOut`, `KBMovementPattern`, `KBRegionWeight` | `schemas/load.py` | `GET /kb/activities` |
 | `WaitlistRequest`, `WaitlistResponse` | `schemas/waitlist.py` | `POST /waitlist` (pre-launch, unauthenticated) |
@@ -209,6 +209,17 @@ new password 8..128). Wrong current password -> `400 wrong_password`. On success
 
 ### `GET /auth/me` -> `200 AuthResponse`
 Requires auth. Returns the current user and athlete profile.
+
+### `PATCH /auth/profile` -> `200 AuthResponse` (Phase 4)
+Requires auth (`401 not_authenticated` otherwise). Sets or clears the caller's **own**
+`handedness`, so athletes who signed up without it can add it later. Body: `ProfilePatch`,
+exactly `{"handedness": "left" | "right" | null}`. The field is required (`{}` is a `422`) so
+"leave unchanged" and "clear" are never confused: `null` clears it. Every other field (display
+name, date of birth, minor status, email, ids) is rejected with `422` (`extra="forbid"`);
+nothing else about the profile is editable here. Returns the same shape as `GET /auth/me`; no
+cookie is issued. Handedness is not part of any stored load estimate (docs/LOAD_MODEL.md section
+8.1), so changing it makes nothing stale: the next `GET /load/weekly` and
+`GET /load/sessions/{id}` use the new value for `side_split`.
 
 ## Session endpoints
 
@@ -333,7 +344,7 @@ and it stays `null` on the `repeat` and `vocabulary` paths:
   },
   "failure": null,
   "attempts": 1,
-  "prompt_version": "1.1.1",
+  "prompt_version": "1.2.0",
   "kb_version": "0.1.0",
   "path": "llm"
 }
@@ -348,7 +359,7 @@ Failure example (`status: "failure"`, `attempts: 2`):
   "draft": null,
   "failure": {"raw_text": "{\"sport\": \"tennis\", \"activities\": []", "errors": ["activities: List should have at least 1 item"]},
   "attempts": 2,
-  "prompt_version": "1.1.1",
+  "prompt_version": "1.2.0",
   "kb_version": "0.1.0",
   "path": "llm"
 }
@@ -667,6 +678,15 @@ Rules that hold for every number these endpoints return:
   `unknown_id`, `missing_quantity`); `GET /kb/activities` feeds the "help us understand this
   drill" picker, whose choice is saved as a `canonical_id` correction through the activity
   PATCH, which recomputes.
+- **Engine 0.3.0 deploy note (Phase 4).** Every stored row computed by an engine 0.2.x is
+  stale after the 0.3.0 deploy (and every row computed against KB 0.1.x is stale after KB
+  0.2.0); reads serve it as stored with `stale: true` and `serve_count: 0`, and
+  `POST /load/recompute` brings it to 0.3.0. Recomputation changes numbers for tennis
+  activities in sessions on `clay`, `grass` or `carpet` (surface modifier on `impact` and
+  `deceleration`, docs/LOAD_MODEL.md section 7) and fills `serve_count`,
+  `surface`/`surface_multipliers`/`dominant_side_share` in the factors; sessions without a
+  surface or on `hard`/`indoor_hard`/`other` recompute to the same exposure numbers under the
+  same KB.
 - **Logging:** ids, counts and versions only (session id, athlete id, `kb_version`,
   `engine_version`, numbers of mapped/unmapped/stale/recomputed rows); never activity names,
   notes or assumptions.
@@ -730,7 +750,52 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
         {"date": "2026-10-09", "total": 0.0},
         {"date": "2026-10-10", "total": 0.0},
         {"date": "2026-10-11", "total": 0.0}
-      ]
+      ],
+      "side_split": null
+    },
+    {
+      "region_id": "shoulder",
+      "name": "Shoulder",
+      "total": 48.0,
+      "confidence": 0.6,
+      "change_vs_previous_week_pct": null,
+      "change_vs_4_week_average_pct": null,
+      "by_load_type": {"joint": 12.0, "muscular": 12.0, "repetition": 15.0, "tendon": 9.0},
+      "top_contributors": [
+        {"canonical_id": "tennis_serve_practice", "name": "Serve practice", "value": 48.0, "pct": 100.0, "sessions": 1}
+      ],
+      "sessions": 1,
+      "by_day": [
+        {"date": "2026-10-05", "total": 48.0},
+        {"date": "2026-10-06", "total": 0.0},
+        {"date": "2026-10-07", "total": 0.0},
+        {"date": "2026-10-08", "total": 0.0},
+        {"date": "2026-10-09", "total": 0.0},
+        {"date": "2026-10-10", "total": 0.0},
+        {"date": "2026-10-11", "total": 0.0}
+      ],
+      "side_split": {"dominant_side": "right", "dominant": 43.2, "non_dominant": 4.8, "unsplit": 0.0, "dominant_pct": 90.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"}
+    },
+    {
+      "region_id": "hamstrings",
+      "name": "Hamstrings",
+      "total": 0.0,
+      "confidence": null,
+      "change_vs_previous_week_pct": -100.0,
+      "change_vs_4_week_average_pct": -100.0,
+      "by_load_type": {},
+      "top_contributors": [],
+      "sessions": 0,
+      "by_day": [
+        {"date": "2026-10-05", "total": 0.0},
+        {"date": "2026-10-06", "total": 0.0},
+        {"date": "2026-10-07", "total": 0.0},
+        {"date": "2026-10-08", "total": 0.0},
+        {"date": "2026-10-09", "total": 0.0},
+        {"date": "2026-10-10", "total": 0.0},
+        {"date": "2026-10-11", "total": 0.0}
+      ],
+      "side_split": null
     }
   ],
   "sessions": [
@@ -748,16 +813,37 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
     }
   ],
   "stale_estimates": 0,
-  "kb_version": "0.1.0",
-  "engine_version": "0.2.4",
+  "kb_version": "0.2.0",
+  "engine_version": "0.3.0",
   "unit": "AU",
   "label": "Estimated",
   "confidence": 0.6,
-  "source": "reported"
+  "source": "reported",
+  "serves": {
+    "total": 140,
+    "by_day": [
+      {"date": "2026-10-05", "total": 100},
+      {"date": "2026-10-06", "total": 0},
+      {"date": "2026-10-07", "total": 0},
+      {"date": "2026-10-08", "total": 40},
+      {"date": "2026-10-09", "total": 0},
+      {"date": "2026-10-10", "total": 0},
+      {"date": "2026-10-11", "total": 0}
+    ],
+    "sessions": 2,
+    "change_vs_previous_week_pct": 100.0,
+    "change_vs_4_week_average_pct": 300.0,
+    "confidence": 0.7142857142857143,
+    "source": "reported",
+    "unit": "serves",
+    "label": "Reported"
+  }
 }
 ```
 
-(Numbers abbreviated; the API does not round. `regions` is cut to one entry here.)
+(Numbers abbreviated and illustrative; the API does not round. `regions` is cut to three
+entries here: a lower-limb region, an upper-limb region with a split for a right-handed athlete,
+and a region that dropped to zero.)
 
 Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md section 6):
 - `days[7]`: per day, the sum of the day's session-RPE loads (`duration_min x session_rpe`; a
@@ -774,8 +860,9 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   Never a ratio labelled as risk.
 - `sport_mix[]`: per sport, load and share of the weekly total (shares sum to 100); empty when
   the total is 0.
-- `regions[]`: every body region with a positive exposure this week, sorted by `total` desc then
-  id: `total`, `confidence` (value-weighted), `by_load_type{}` and `top_contributors[]` (one per
+- `regions[]`: every body region with a positive exposure this week, plus (engine 0.3.0) every
+  region with a positive total in the previous week (`start-7..start-1`) and none this week,
+  sorted by `total` desc then id (zero-total regions last, by id): `total`, `confidence` (value-weighted), `by_load_type{}` and `top_contributors[]` (one per
   knowledge-base activity: `value`, `pct` of the region total, `sessions` it appeared in;
   **all** contributors, sorted by value desc then id, the UI truncates). `sum(by_load_type) =
   sum(contributor values) = total` and the `pct`s sum to 100 +- float noise (AC2.2).
@@ -793,6 +880,22 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   baseline is 0 (for example a region first loaded this week). Descriptors only, never a ratio
   labelled as risk. One summary now carries "vs last week" and "vs your 4-week average" per
   region; the UI needs no second weekly fetch for deltas.
+  **Regions that dropped to zero** (engine 0.3.0, docs/LOAD_MODEL.md section 6.9): `total =
+  0.0`, `by_load_type = {}`, `top_contributors = []`, `sessions = 0` (`RegionSummary.sessions`
+  is `>= 0`, it was `>= 1` before 0.3.0), seven `0.0` `by_day` entries, `confidence = null`,
+  `side_split = null`, and both deltas `-100.0`. Only the previous week triggers a listing.
+  Copy says the region "had no logged load this week", never "recovered" or "rested".
+  `side_split` (engine 0.3.0, docs/LOAD_MODEL.md section 8): for `shoulder`, `elbow` and
+  `forearm_wrist` only, a `SideSplit` `{dominant_side, dominant, non_dominant, unsplit,
+  dominant_pct, confidence, unit: "AU", label: "Estimated"}` over the week's contributions:
+  `dominant + non_dominant + unsplit = total`, `dominant_pct = dominant / (dominant +
+  non_dominant) x 100` (the split part only; `unsplit` is exposure from activities without a
+  `dominant_side_share`, e.g. strength work), `confidence` value-weighted over the split
+  contributions. Null when the athlete has no `handedness` (set at signup or through
+  `PATCH /auth/profile`), for every other region, for a zero-total region, and when no
+  contribution has a share. `dominant_side` is the athlete's handedness; changing it changes only
+  that label, never the numbers, and never makes an estimate stale. A relative descriptor shown
+  with "expert estimate, not yet reviewed", never labelled as risk, imbalance or asymmetry.
 - `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
   `session_rpe_load`, `confidence`, `source` (the stored estimate's), `stale`, `unmapped` = that
   session's unmapped count), ordered by date then id, so the UI can link days, regions and
@@ -805,6 +908,16 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
 - `source`: the least certain source among the week's sessions (`reported < wearable < video <
   ai_estimated`, the max of `sessions[].source`); null for an empty week. History does not
   influence it (docs/LOAD_MODEL.md section 6.3).
+- `serves` (`WeeklyServes`, engine 0.3.0, docs/LOAD_MODEL.md section 9.2): a **reported count**
+  (unit `serves`, label `Reported`), not AU and never risk. `total` = sum of the week's
+  sessions' `serve_count`; `by_day[7]` (`date`, integer `total`, same dates as `days[]`);
+  `sessions` = sessions with at least one serve; `change_vs_previous_week_pct` /
+  `change_vs_4_week_average_pct` with the region-delta windows and null rules (null when the
+  baseline has no logged week or its total is 0); `confidence` = count-weighted mean of the
+  counted activities' parser confidence and `source` = least certain source among them, both
+  null when `total = 0`. Counted: `tennis_serve_practice` `count` (any unit), and
+  `tennis_match` `count` whose unit normalises to `serve`/`serves` (a match count in games or
+  points is not counted).
 
 ### `GET /load/sessions/{id}` -> `200 SessionLoadExplanation`
 
@@ -816,23 +929,29 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   "estimate": {
     "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
     "session_date": "2026-10-05",
-    "kb_version": "0.1.0",
-    "engine_version": "0.2.4",
+    "kb_version": "0.2.0",
+    "engine_version": "0.3.0",
     "session_rpe_load": 630.0,
     "regional": {
-      "kb_version": "0.1.0",
+      "kb_version": "0.2.0",
       "exposures": [
-        {"region_id": "quadriceps", "load_type": "deceleration", "value": 8.45, "confidence": 0.6,
-         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 8.45}]}
+        {"region_id": "quadriceps", "load_type": "deceleration", "value": 9.295, "confidence": 0.6,
+         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 9.295}]}
       ],
-      "region_totals": {"quadriceps": 15.21},
+      "region_totals": {"quadriceps": 16.055, "shoulder": 3.38, "forearm_wrist": 3.38},
       "unmapped": [{"activity_index": 1, "name_raw": "mystery shadow drill", "reason": "no confident knowledge-base match", "reason_code": "no_match"}],
       "activity_factors": [
         {"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "base_unit": "minutes",
          "base_units": 5.0, "intensity": "high", "intensity_defaulted": false,
          "intensity_multiplier": 1.3, "unit_scale": 1.3, "mapping_confidence": "moderate",
-         "mapping_factor": 0.75, "scaled_units": 8.45, "confidence": 0.6}
+         "mapping_factor": 0.75, "scaled_units": 8.45, "confidence": 0.6,
+         "surface": "clay",
+         "surface_multipliers": {"deceleration": 1.1, "joint": 1.0, "metabolic": 1.0, "muscular": 1.0, "neuromuscular": 1.0, "repetition": 1.0, "rotational": 1.0, "tendon": 1.0},
+         "dominant_side_share": 0.7}
       ],
+      "serve_count": 0,
+      "serve_confidence": null,
+      "serve_source": null,
       "unit": "AU",
       "label": "Estimated relative exposure"
     },
@@ -849,12 +968,12 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
       "name_raw": "side to side hitting",
       "canonical_id": "tennis_side_to_side_drill",
       "name": "Side-to-side groundstroke drill",
-      "factors": {"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "base_unit": "minutes", "base_units": 5.0, "intensity": "high", "intensity_defaulted": false, "intensity_multiplier": 1.3, "unit_scale": 1.3, "mapping_confidence": "moderate", "mapping_factor": 0.75, "scaled_units": 8.45, "confidence": 0.6},
+      "factors": {"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "base_unit": "minutes", "base_units": 5.0, "intensity": "high", "intensity_defaulted": false, "intensity_multiplier": 1.3, "unit_scale": 1.3, "mapping_confidence": "moderate", "mapping_factor": 0.75, "scaled_units": 8.45, "confidence": 0.6, "surface": "clay", "surface_multipliers": {"deceleration": 1.1, "joint": 1.0, "metabolic": 1.0, "muscular": 1.0, "neuromuscular": 1.0, "repetition": 1.0, "rotational": 1.0, "tendon": 1.0}, "dominant_side_share": 0.7},
       "unmapped_reason": null,
       "assumptions": ["Assumed 5 min."],
       "exposures": [
-        {"region_id": "quadriceps", "load_type": "deceleration", "value": 8.45, "confidence": 0.6,
-         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 8.45}]}
+        {"region_id": "quadriceps", "load_type": "deceleration", "value": 9.295, "confidence": 0.6,
+         "contributions": [{"activity_index": 0, "canonical_id": "tennis_side_to_side_drill", "value": 9.295}]}
       ]
     },
     {
@@ -868,13 +987,18 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
       "exposures": []
     }
   ],
-  "formula": "exposure = base_units x intensity_multiplier x unit_scale x weight; session load = duration_min x session_rpe",
-  "kb_version": "0.1.0",
-  "engine_version": "0.2.4"
+  "formula": "exposure = base_units x intensity_multiplier x unit_scale x surface_multiplier x weight (surface_multiplier: tennis activities only, 1.0 otherwise); session load = duration_min x session_rpe",
+  "kb_version": "0.2.0",
+  "engine_version": "0.3.0",
+  "side_split": {
+    "forearm_wrist": {"dominant_side": "right", "dominant": 2.366, "non_dominant": 1.014, "unsplit": 0.0, "dominant_pct": 70.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"},
+    "shoulder": {"dominant_side": "right", "dominant": 2.366, "non_dominant": 1.014, "unsplit": 0.0, "dominant_pct": 70.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"}
+  }
 }
 ```
 
-(`exposures` cut to one entry per list.) Semantics:
+(A clay session of a right-handed athlete; `exposures` cut to one entry per list,
+`region_totals` to three.) Semantics:
 - `estimate` is the stored `LoadEstimate`: `session_rpe_load` (null when the session has no
   duration or no RPE), `regional` (the engine's `RegionalLoadResult`, docs/LOAD_MODEL.md
   section 4: exposures per region x load type with per-activity contributions, `region_totals`,
@@ -889,7 +1013,22 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   activity. The stable key for an unmapped row is `estimate.regional.unmapped[].reason_code`
   (`no_match`, `unknown_id`, `missing_quantity`, matched by `activity_index`); `unmapped_reason`
   is the human text.
-- `formula` is the fixed text from docs/LOAD_MODEL.md section 6.2.
+- `activity_factors[]` (engine 0.3.0) also carry `surface` (the session's surface when the
+  surface modifier applied: a tennis KB entry in a session with a `surface`; else null),
+  `surface_multipliers` (`load_type -> multiplier` for every load type in the entry's regions,
+  keys sorted, including `1.0` entries; null when the modifier did not apply) and
+  `dominant_side_share` (the KB entry's share for tennis entries, else null). Exposures and
+  contributions carry the surface-adjusted values (docs/LOAD_MODEL.md section 7).
+- `regional.serve_count` (engine 0.3.0, docs/LOAD_MODEL.md section 9.1): reported serves in the
+  session (integer, unit `serves`, not AU; 0 when none and for a stale pre-0.3.0 row);
+  `serve_confidence` (count-weighted parser confidence of the counted activities) and
+  `serve_source` (least certain source among them), both null when `serve_count` is 0.
+- `side_split` (engine 0.3.0, docs/LOAD_MODEL.md section 8.4): `region_id -> SideSplit` for the
+  session's upper-limb regions that have a split (keys sorted), computed from the stored
+  factors and the athlete's current `handedness`; `{}` when the athlete has no handedness or no
+  activity has a `dominant_side_share`. Same shape and wording rules as
+  `RegionSummary.side_split`.
+- `formula` is the fixed text from docs/LOAD_MODEL.md sections 6.2 and 7.4.
 
 ### `POST /load/recompute?force=false` -> `200 RecomputeResponse`
 
@@ -898,7 +1037,7 @@ creates the missing ones; `force=true` recomputes every session. Idempotent: a s
 without changes recomputes 0. No body.
 
 ```json
-{"recomputed": 2, "skipped": 0, "kb_version": "0.1.0", "engine_version": "0.2.4"}
+{"recomputed": 2, "skipped": 0, "kb_version": "0.2.0", "engine_version": "0.3.0"}
 ```
 
 `recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left

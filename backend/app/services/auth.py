@@ -23,7 +23,7 @@ from app.core.security import (
 )
 from app.db.base import utcnow
 from app.db.models import Athlete, User
-from app.schemas.auth import ChangePasswordRequest, LoginRequest, SignupRequest
+from app.schemas.auth import ChangePasswordRequest, LoginRequest, ProfilePatch, SignupRequest
 
 logger = logging.getLogger(__name__)
 
@@ -157,3 +157,17 @@ def logout_all(db: Session, user: User) -> User:
     db.refresh(user)
     logger.info("logout-all user_id=%s token_version=%s", user.id, user.token_version)
     return user
+
+
+def update_profile(db: Session, user: User, payload: ProfilePatch) -> Athlete:
+    """Set or clear the calling user's own athlete `handedness` (the only editable field).
+
+    Handedness is not part of any stored load estimate (LOAD_MODEL.md section 8.1), so nothing
+    becomes stale; the next weekly read and session explanation use the new value.
+    """
+    athlete = get_athlete_for_user(db, user)
+    athlete.handedness = payload.handedness.value if payload.handedness is not None else None
+    db.commit()
+    db.refresh(athlete)
+    logger.info("profile updated user_id=%s athlete_id=%s", user.id, athlete.id)
+    return athlete
