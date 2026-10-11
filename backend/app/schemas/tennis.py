@@ -83,11 +83,11 @@ MAX_SETS = 5
 MAX_MATCHES_PER_SESSION = 10
 SCORE_MAX_LENGTH = 60
 
-_SET = r"\d{1,2}-\d{1,2}(?:\(\d{1,2}\))?"
+_SET = r"[0-9]{1,2}-[0-9]{1,2}(?:\([0-9]{1,2}\))?"
 SCORE_PATTERN = re.compile(rf"^(?:{_SET}(?: {_SET}){{0,{MAX_SETS - 1}}}(?: ret)?|ret|w/o)$")
 """A normalised score: 1-5 sets `6-4`, each with an optional tiebreak `7-6(5)`, separated by
 single spaces, optionally followed by ` ret` (stopped by a retirement); or exactly `ret` or
-`w/o`."""
+`w/o`. ASCII digits only (`[0-9]`, not `\\d`, which would accept e.g. Arabic-Indic digits)."""
 
 WALKOVER_SCORE = "w/o"
 _DASHES = {0x2013: "-", 0x2014: "-", 0x2212: "-"}

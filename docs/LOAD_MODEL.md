@@ -419,6 +419,8 @@ surface-independent.
   function over a stored `RegionalLoadResult` plus handedness, gives the same `SideSplit` per
   upper-limb region for the session detail (only regions with a split, keys sorted; empty
   without handedness). It needs no knowledge base: the shares are the stored factors.
+  Served as `SessionLoadExplanation.side_split` (`GET /load/sessions/{id}`) and shown on the
+  session explain sheet with the section 8.5 descriptor.
 
 ### 8.5 Descriptor
 "About N% of this estimated tennis load was on your dominant (right) side", where N =

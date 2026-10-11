@@ -345,7 +345,7 @@ text beside the unchanged `draft`. The parser fills it on the `llm` path (prompt
   "failure": null,
   "attempts": 1,
   "prompt_version": "1.2.0",
-  "kb_version": "0.1.0",
+  "kb_version": "0.2.0",
   "path": "llm"
 }
 ```
@@ -360,7 +360,7 @@ Failure example (`status: "failure"`, `attempts: 2`):
   "failure": {"raw_text": "{\"sport\": \"tennis\", \"activities\": []", "errors": ["activities: List should have at least 1 item"]},
   "attempts": 2,
   "prompt_version": "1.2.0",
-  "kb_version": "0.1.0",
+  "kb_version": "0.2.0",
   "path": "llm"
 }
 ```
@@ -687,6 +687,10 @@ Rules that hold for every number these endpoints return:
   `surface`/`surface_multipliers`/`dominant_side_share` in the factors; sessions without a
   surface or on `hard`/`indoor_hard`/`other` recompute to the same exposure numbers under the
   same KB.
+- **Engine 0.3.1 (Phase 4 review fixes).** Output shape only: `surface_adjusted` on
+  `RegionSummary` and `WeeklySummary` (see `GET /load/weekly`) and the engine's `window_load`
+  helper used by the tournament brief. No formula changed; a 0.3.0 row is stale after the deploy
+  (engine version differs) and recomputes to identical numbers.
 - **Logging:** ids, counts and versions only (session id, athlete id, `kb_version`,
   `engine_version`, numbers of mapped/unmapped/stale/recomputed rows); never activity names,
   notes or assumptions.
@@ -751,7 +755,8 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
         {"date": "2026-10-10", "total": 0.0},
         {"date": "2026-10-11", "total": 0.0}
       ],
-      "side_split": null
+      "side_split": null,
+      "surface_adjusted": true
     },
     {
       "region_id": "shoulder",
@@ -774,7 +779,8 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
         {"date": "2026-10-10", "total": 0.0},
         {"date": "2026-10-11", "total": 0.0}
       ],
-      "side_split": {"dominant_side": "right", "dominant": 43.2, "non_dominant": 4.8, "unsplit": 0.0, "dominant_pct": 90.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"}
+      "side_split": {"dominant_side": "right", "dominant": 43.2, "non_dominant": 4.8, "unsplit": 0.0, "dominant_pct": 90.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"},
+      "surface_adjusted": false
     },
     {
       "region_id": "hamstrings",
@@ -795,7 +801,8 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
         {"date": "2026-10-10", "total": 0.0},
         {"date": "2026-10-11", "total": 0.0}
       ],
-      "side_split": null
+      "side_split": null,
+      "surface_adjusted": false
     }
   ],
   "sessions": [
@@ -814,7 +821,7 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
   ],
   "stale_estimates": 0,
   "kb_version": "0.2.0",
-  "engine_version": "0.3.0",
+  "engine_version": "0.3.1",
   "unit": "AU",
   "label": "Estimated",
   "confidence": 0.6,
@@ -837,13 +844,14 @@ Missing rows are computed first (one commit); stale rows are used as stored and 
     "source": "reported",
     "unit": "serves",
     "label": "Reported"
-  }
+  },
+  "surface_adjusted": true
 }
 ```
 
 (Numbers abbreviated and illustrative; the API does not round. `regions` is cut to three
-entries here: a lower-limb region, an upper-limb region with a split for a right-handed athlete,
-and a region that dropped to zero.)
+entries here: a lower-limb region (surface-adjusted: the 10-05 session was on clay), an
+upper-limb region with a split for a right-handed athlete, and a region that dropped to zero.)
 
 Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md section 6):
 - `days[7]`: per day, the sum of the day's session-RPE loads (`duration_min x session_rpe`; a
@@ -896,6 +904,13 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   contribution has a share. `dominant_side` is the athlete's handedness; changing it changes only
   that label, never the numbers, and never makes an estimate stale. A relative descriptor shown
   with "expert estimate, not yet reviewed", never labelled as risk, imbalance or asymmetry.
+  `surface_adjusted` (engine 0.3.1, docs/LOAD_MODEL.md sections 6.9 and 7.4): true when at least
+  one of the week's contributions to the region came from an activity whose surface multiplier
+  **for that contribution's load type** is not 1.0 (e.g. tennis footwork on clay sets it for the
+  quadriceps via `deceleration`, not for the calves); false when the modifier did not apply, on
+  `hard` / `indoor_hard` / `other`, and for a region that dropped to zero. History never sets it.
+  A disclosure flag ("includes a surface adjustment, expert estimate, not yet reviewed"), never a
+  risk signal.
 - `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
   `session_rpe_load`, `confidence`, `source` (the stored estimate's), `stale`, `unmapped` = that
   session's unmapped count), ordered by date then id, so the UI can link days, regions and
@@ -908,6 +923,8 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
 - `source`: the least certain source among the week's sessions (`reported < wearable < video <
   ai_estimated`, the max of `sessions[].source`); null for an empty week. History does not
   influence it (docs/LOAD_MODEL.md section 6.3).
+- `surface_adjusted` (engine 0.3.1): true when any `regions[].surface_adjusted` is true, i.e.
+  some estimated exposure this week includes a surface multiplier; same disclosure-only wording.
 - `serves` (`WeeklyServes`, engine 0.3.0, docs/LOAD_MODEL.md section 9.2): a **reported count**
   (unit `serves`, label `Reported`), not AU and never risk. `total` = sum of the week's
   sessions' `serve_count`; `by_day[7]` (`date`, integer `total`, same dates as `days[]`);
@@ -930,7 +947,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
     "session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58",
     "session_date": "2026-10-05",
     "kb_version": "0.2.0",
-    "engine_version": "0.3.0",
+    "engine_version": "0.3.1",
     "session_rpe_load": 630.0,
     "regional": {
       "kb_version": "0.2.0",
@@ -989,7 +1006,7 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   ],
   "formula": "exposure = base_units x intensity_multiplier x unit_scale x surface_multiplier x weight (surface_multiplier: tennis activities only, 1.0 otherwise); session load = duration_min x session_rpe",
   "kb_version": "0.2.0",
-  "engine_version": "0.3.0",
+  "engine_version": "0.3.1",
   "side_split": {
     "forearm_wrist": {"dominant_side": "right", "dominant": 2.366, "non_dominant": 1.014, "unsplit": 0.0, "dominant_pct": 70.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"},
     "shoulder": {"dominant_side": "right", "dominant": 2.366, "non_dominant": 1.014, "unsplit": 0.0, "dominant_pct": 70.0, "confidence": 0.6, "unit": "AU", "label": "Estimated"}
@@ -1027,7 +1044,8 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   session's upper-limb regions that have a split (keys sorted), computed from the stored
   factors and the athlete's current `handedness`; `{}` when the athlete has no handedness or no
   activity has a `dominant_side_share`. Same shape and wording rules as
-  `RegionSummary.side_split`.
+  `RegionSummary.side_split`. Shown on the session explain sheet (Phase 4 review fix) with the
+  section 8.5 descriptor and "expert estimate, not yet reviewed".
 - `formula` is the fixed text from docs/LOAD_MODEL.md sections 6.2 and 7.4.
 
 ### `POST /load/recompute?force=false` -> `200 RecomputeResponse`
@@ -1037,7 +1055,7 @@ creates the missing ones; `force=true` recomputes every session. Idempotent: a s
 without changes recomputes 0. No body.
 
 ```json
-{"recomputed": 2, "skipped": 0, "kb_version": "0.2.0", "engine_version": "0.3.0"}
+{"recomputed": 2, "skipped": 0, "kb_version": "0.2.0", "engine_version": "0.3.1"}
 ```
 
 `recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left
@@ -1054,7 +1072,7 @@ then `id`.
 
 ```json
 {
-  "kb_version": "0.1.0",
+  "kb_version": "0.2.0",
   "items": [
     {
       "id": "back_squat", "name": "Back squat", "sport": "strength", "kind": "strength", "base_unit": "reps",
@@ -1168,7 +1186,7 @@ Rules:
 
 ```json
 {
-  "kb_version": "0.1.0",
+  "kb_version": "0.2.0",
   "items": [
     {
       "id": "2a7c1d3e-5f6b-4a8c-9d0e-1f2a3b4c5d6e",
@@ -1577,8 +1595,8 @@ days later; else `422`), `surface` (`Surface` or null), `location` (1..120 or nu
   started).
 - Windows are the 7 and 28 days ending `as_of`, inclusive. `sessions` counts every session in the
   window (any sport); `matches` counts their matches. `total_session_rpe_load` is the **estimated**
-  session-RPE load in AU summed by the load engine (`daily_series`) from the stored per-session
-  estimates (a session without duration or RPE counts 0; `sessions_with_load` says how many had
+  session-RPE load in AU summed by the load engine (`window_load`, engine 0.3.1, docs/LOAD_MODEL.md
+  section 6.13) from the stored per-session estimates (a session without duration or RPE counts 0; `sessions_with_load` says how many had
   one). `confidence` is the value-weighted mean of every regional exposure confidence of the
   window's estimates (null when nothing was mapped); `source` is the least certain estimate
   source (null without sessions). A session without a stored estimate gets one first (as on
@@ -1625,7 +1643,7 @@ linked to sessions: every active item counts every tennis session.
 
 ## Unauthenticated endpoints
 
-- `GET /health` -> `{"status": "ok", "kb_version": "0.1.0"}`
+- `GET /health` -> `{"status": "ok", "kb_version": "0.2.0"}`
 - `POST /api/v1/load/preview` (`ParsedSession` -> `SessionLoadPreview`): stateless load preview
   used by tests and tooling; it stores nothing and needs no account. Not called by the UI.
 - `POST /api/v1/waitlist` (`WaitlistRequest` -> `202 WaitlistResponse`, added pre-launch

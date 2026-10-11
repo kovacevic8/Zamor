@@ -4,7 +4,7 @@ docs/DATA_MODEL.md "Phase 4"; AC4.3).
 A tournament groups the athlete's sessions by date (`start_date..end_date`) and matches by
 `matches.tournament_id`, plus unlinked matches of sessions dated in the range. The brief is
 built from stored rows only: session and match counts, the estimated session-RPE load summed by
-the load engine (`app.load_engine.aggregate.daily_series`) from the stored per-session
+the load engine (`app.load_engine.aggregate.window_load`) from the stored per-session
 estimates, tennis minutes per surface and the previous tournament's result counts. No AI text,
 no advice (Phase 4 decision 4). Every query is filtered by the calling athlete's id (another
 athlete's tournament is a 404, never a 403). Log lines carry ids and counts only.
@@ -23,13 +23,9 @@ from app.api import errors
 from app.db.base import utcnow
 from app.db.models import Athlete, Match, Tournament, TrainingSession
 from app.knowledge.models import KnowledgeBase
-from app.load_engine.aggregate import (
-    SOURCE_CERTAINTY_ORDER,
-    daily_series,
-    session_estimate_confidence,
-)
+from app.load_engine.aggregate import window_load
 from app.schemas.common import Sport, Surface
-from app.schemas.load import RegionalLoadResult, SessionLoadInput
+from app.schemas.load import SessionLoadInput
 from app.schemas.tennis import (
     MAX_TOURNAMENT_DAYS,
     BriefWindow,
@@ -277,24 +273,20 @@ def _window(
     match_counts: dict[uuid.UUID, int],
     first: date,
     last: date,
-    kb: KnowledgeBase,
 ) -> BriefWindow:
-    inside = [i for i in inputs if first <= i.session_date <= last]
-    exposures = [exposure for i in inside for exposure in i.regional.exposures]
-    merged = RegionalLoadResult(
-        kb_version=kb.version, exposures=exposures, region_totals={}, unmapped=[]
-    )
+    """The engine's `window_load` over first..last, plus the window's match count."""
+    window = window_load(inputs, first, last)
     return BriefWindow(
-        start=first,
-        end=last,
-        sessions=len(inside),
-        sessions_with_load=sum(1 for i in inside if i.session_rpe_load is not None),
-        total_session_rpe_load=sum(daily_series(inside, first, last)),
-        confidence=session_estimate_confidence(merged),
-        source=(
-            max((i.source for i in inside), key=SOURCE_CERTAINTY_ORDER.index) if inside else None
+        start=window.start,
+        end=window.end,
+        sessions=window.sessions,
+        sessions_with_load=window.sessions_with_load,
+        total_session_rpe_load=window.total_session_rpe_load,
+        confidence=window.confidence,
+        source=window.source,
+        matches=sum(
+            match_counts.get(i.session_id, 0) for i in inputs if first <= i.session_date <= last
         ),
-        matches=sum(match_counts.get(i.session_id, 0) for i in inside),
     )
 
 
@@ -369,8 +361,8 @@ def build_brief(
         today=today,
         as_of=as_of,
         days_until_start=(tournament.start_date - today).days,
-        last_7_days=_window(inputs, match_counts, short_first, as_of, kb),
-        last_28_days=_window(inputs, match_counts, long_first, as_of, kb),
+        last_7_days=_window(inputs, match_counts, short_first, as_of),
+        last_28_days=_window(inputs, match_counts, long_first, as_of),
         surface_exposure_28d=dict(sorted(exposure.items())),
         matches_on_this_surface_28d=on_surface if tournament.surface is not None else None,
         previous_tournament=_previous(db, athlete, tournament),
