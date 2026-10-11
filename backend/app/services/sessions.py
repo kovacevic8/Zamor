@@ -41,7 +41,9 @@ from app.schemas.session import (
     SessionPatch,
     SessionSummary,
 )
+from app.schemas.tennis import HumidityBand, TemperatureBand
 from app.services import load as load_service
+from app.services import matches as match_service
 from app.services.auth import today_in_timezone
 
 logger = logging.getLogger(__name__)
@@ -105,6 +107,7 @@ def _owned_session_query(athlete: Athlete, session_id: uuid.UUID) -> Select[Trai
         .options(
             selectinload(TrainingSession.activities),
             selectinload(TrainingSession.corrections),
+            selectinload(TrainingSession.matches),
         )
     )
 
@@ -151,6 +154,12 @@ def create_session(
         if run is None:
             raise errors.parse_run_not_found()
 
+    extras = payload.extras
+    if extras is not None:
+        match_service.check_tournaments_owned(
+            db, athlete, [match.tournament_id for match in extras.matches]
+        )
+
     parsed = payload.session
     session_date = (
         parsed.session_date
@@ -172,13 +181,20 @@ def create_session(
     )
     for position, activity in enumerate(parsed.activities):
         session.activities.append(_activity_row(activity, position))
+    if extras is not None:
+        session.temperature_band = _json_value(extras.temperature_band)
+        session.humidity_band = _json_value(extras.humidity_band)
+        session.indoor = extras.indoor
+        for position, match in enumerate(extras.matches):
+            session.matches.append(match_service.match_row(athlete, match, position))
     db.add(session)
     db.commit()
     logger.info(
-        "session created athlete_id=%s session_id=%s activities=%d parse_run_id=%s",
+        "session created athlete_id=%s session_id=%s activities=%d matches=%d parse_run_id=%s",
         athlete.id,
         session.id,
         len(parsed.activities),
+        len(session.matches),
         payload.parse_run_id,
     )
     session = _get_owned_session(db, athlete, session.id)
@@ -190,7 +206,9 @@ def list_sessions(db: Session, athlete: Athlete, limit: int, offset: int) -> Ses
     base = select(TrainingSession).where(TrainingSession.athlete_id == athlete.id)
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
     rows = db.scalars(
-        base.options(selectinload(TrainingSession.activities))
+        base.options(
+            selectinload(TrainingSession.activities), selectinload(TrainingSession.matches)
+        )
         .order_by(TrainingSession.session_date.desc(), TrainingSession.created_at.desc())
         .limit(limit)
         .offset(offset)
@@ -277,7 +295,8 @@ def patch_session(
 ) -> SessionDetail:
     """Apply the session-level fields present in `patch` and record one correction per change.
 
-    Only `SESSION_FIELD_ORDER` fields are touched, in that order; activities are untouched.
+    Only `SESSION_FIELD_ORDER` fields are touched, in that order (Phase 4 adds the weather
+    context: `temperature_band`, `humidity_band`, `indoor`); activities and matches are untouched.
     Each changed field writes a `corrections` row with `activity_id = null`. No load number is
     computed here (`on_session_changed`).
     """
@@ -325,7 +344,8 @@ def delete_session(
     session_id: uuid.UUID,
     now: datetime | None = None,
 ) -> None:
-    """Hard-delete the session (activities and corrections cascade); scrub its parse run."""
+    """Hard-delete the session (activities, corrections and matches cascade); scrub its parse
+    run."""
     session = _get_owned_session(db, athlete, session_id)
     if session.parse_run_id is not None:
         run = db.scalar(
@@ -341,6 +361,18 @@ def delete_session(
     db.delete(session)
     db.commit()
     logger.info("session deleted athlete_id=%s session_id=%s", athlete.id, session_id)
+
+
+def logged_minutes(session: TrainingSession) -> float:
+    """The session's logged minutes: `duration_min`, else the sum of its activities' durations
+    (0 when neither is logged). Used for equipment usage and surface exposure (Phase 4)."""
+    if session.duration_min is not None:
+        return session.duration_min
+    return sum(
+        activity.duration_min
+        for activity in session.activities
+        if activity.duration_min is not None
+    )
 
 
 def to_summary(session: TrainingSession) -> SessionSummary:
@@ -375,10 +407,17 @@ def to_detail(session: TrainingSession) -> SessionDetail:
         session_rpe=session.session_rpe,
         surface=Surface(session.surface) if session.surface is not None else None,
         activity_count=len(activities),
+        match_count=len(session.matches),
         overall_confidence=session.overall_confidence,
         source=Source(session.source),
         created_at=session.created_at,
         updated_at=session.updated_at,
+        matches=[match_service.to_out(match, session.session_date) for match in session.matches],
+        temperature_band=(
+            TemperatureBand(session.temperature_band) if session.temperature_band else None
+        ),
+        humidity_band=HumidityBand(session.humidity_band) if session.humidity_band else None,
+        indoor=session.indoor,
         notes=session.notes,
         original_text=session.original_text,
         parse_run_id=session.parse_run_id,

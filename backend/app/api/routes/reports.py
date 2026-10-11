@@ -9,8 +9,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
-from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep, SettingsDep, get_llm_client
-from app.api.errors import ApiError, error_responses
+from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep, SettingsDep, build_llm_client
+from app.api.errors import error_responses
 from app.api.routes.load import WeeklyStart
 from app.parser.client import LLMClient
 from app.schemas.reports import WeeklyReportResponse
@@ -20,12 +20,9 @@ router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
 
 
 def get_narrative_client(settings: SettingsDep) -> LLMClient | None:
-    """The parser's client (`get_llm_client`), or None when none is configured
+    """The configured provider's client (`build_llm_client`), or None when none is configured
     (`LLM_PROVIDER=anthropic` without a key). Tests override this dependency."""
-    try:
-        return get_llm_client(settings)
-    except ApiError:
-        return None
+    return build_llm_client(settings)
 
 
 NarrativeClientDep = Annotated[LLMClient | None, Depends(get_narrative_client)]

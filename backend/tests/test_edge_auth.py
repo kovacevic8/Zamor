@@ -467,6 +467,25 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # auth and cite only the calling athlete's own sessions of that week.
     ("GET", "/api/v1/reports/weekly"),
     ("POST", "/api/v1/reports/weekly/regenerate"),
+    # Phase 4 T3: matches, tournaments with the deterministic brief, equipment (docs/API.md
+    # "Matches", "Tournaments and brief", "Equipment"). All require auth and read or write the
+    # calling athlete's own rows only (another athlete's row is a 404). Matches and
+    # tournaments are the `matches` category, equipment is `training` (`app/core/sharing.py`).
+    ("POST", "/api/v1/sessions/{session_id}/matches"),
+    ("PATCH", "/api/v1/matches/{match_id}"),
+    ("DELETE", "/api/v1/matches/{match_id}"),
+    ("POST", "/api/v1/tournaments"),
+    ("GET", "/api/v1/tournaments"),
+    ("GET", "/api/v1/tournaments/{tournament_id}"),
+    ("PATCH", "/api/v1/tournaments/{tournament_id}"),
+    ("DELETE", "/api/v1/tournaments/{tournament_id}"),
+    ("POST", "/api/v1/equipment"),
+    ("GET", "/api/v1/equipment"),
+    ("GET", "/api/v1/equipment/{equipment_id}"),
+    ("PATCH", "/api/v1/equipment/{equipment_id}"),
+    ("DELETE", "/api/v1/equipment/{equipment_id}"),
+    ("POST", "/api/v1/equipment/{equipment_id}/events"),
+    ("DELETE", "/api/v1/equipment/events/{event_id}"),
 }
 
 

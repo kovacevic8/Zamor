@@ -1,9 +1,10 @@
-# HTTP API (Phases 1-3)
+# HTTP API (Phases 1-4)
 
 The contract between `backend/app/api` (backend-engineer) and `frontend/` (frontend-engineer).
 Request/response models live in `backend/app/schemas/auth.py`, `backend/app/schemas/session.py`,
 (load, Phase 2) `backend/app/schemas/load.py` and (Phase 3) `backend/app/schemas/vocabulary.py`,
-`wellness.py`, `soreness.py`, `reports.py`; FastAPI publishes them at `/openapi.json`,
+`wellness.py`, `soreness.py`, `reports.py` and (Phase 4) `backend/app/schemas/tennis.py`;
+FastAPI publishes them at `/openapi.json`,
 which the frontend uses to generate its types.
 If this document and the code disagree, fix the code or update this document in the same change.
 
@@ -73,7 +74,7 @@ Two shapes, and only two:
 | `email_taken` | 409 | Signup with an email that already exists (compared lowercased) | "An account with this email already exists." |
 | `signup_under_13` | 403 | Age < 13 at signup | "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join." |
 | `not_found` | 404 | Resource does not exist **or belongs to another athlete** (never 403) | "Not found." |
-| `parser_unavailable` | 503 | `LLM_PROVIDER=anthropic` and no `ANTHROPIC_API_KEY`, or the provider call failed before producing any output | "The session parser is temporarily unavailable. Your text was not saved; please try again shortly." |
+| `parser_unavailable` | 503 | Text that takes the `llm` parse path while `LLM_PROVIDER=anthropic` has no `ANTHROPIC_API_KEY`, or the provider call failed before producing any output (the `repeat` and `vocabulary` paths never need a key) | "The session parser is temporarily unavailable. Your text was not saved; please try again shortly." |
 | `parse_run_not_found` | 404 | `parse_run_id` on save is unknown or belongs to another athlete | "Not found." |
 | `invalid_activity` | 422 | The merged activity after a PATCH fails `ParsedActivity` validation | The Pydantic error summary, e.g. "sets and reps must be provided together" |
 | `wrong_password` | 400 | `current_password` on change-password does not match | "Current password is incorrect." |
@@ -82,9 +83,11 @@ Two shapes, and only two:
 | `unknown_region` | 422 | `POST /soreness` with a `region_id` that is not a knowledge-base body region | "That body region isn't one Zamor knows. Pick one from the body map." |
 | `invalid_phrase` | 422 | A vocabulary phrase that is empty once normalised (the DTO rejects it first as a validation error; the service refuses it too) | "The phrase needs at least one letter or number." |
 | `reserved_phrase` | 422 | `POST /vocabulary` with a phrase the parser treats as a repeat phrase ("the usual", "same as last time"); nothing is stored | "That phrase is used for repeating a session, so it can't be saved." |
-| `date_in_future` | 422 | `PUT /wellness/{date}` or `POST /soreness` dated after today in the athlete's timezone | "That date hasn't happened yet." |
-| `invalid_range` | 422 | `GET /wellness` / `GET /soreness` with `start > end` or `end - start > 90` days | "The range must run from start to end and cover at most 90 days." |
+| `date_in_future` | 422 | `PUT /wellness/{date}`, `POST /soreness` or `POST /equipment/{id}/events` dated after today in the athlete's timezone | "That date hasn't happened yet." |
+| `invalid_range` | 422 | `GET /wellness` / `GET /soreness` with `start > end` or `end - start > 90` days; `PATCH /tournaments/{id}` whose merged dates have `end_date < start_date` or span more than 31 days | "The range must run from start to end and cover at most 90 days." (31 for tournaments) |
 | `regenerate_limit` | 429 | A 4th `POST /reports/weekly/regenerate` by the same athlete in one UTC day | "You can refresh this summary 3 times a day. Please try again tomorrow." |
+| `too_many_matches` | 422 | `POST /sessions/{id}/matches` on a session that already holds 10 matches; nothing is stored | "A session can hold at most 10 matches." |
+| `invalid_match` | 422 | `PATCH /matches/{id}` whose merged match fails validation (score `w/o` and result `walkover` go together); nothing is stored | The validation message, e.g. "score 'w/o' and result 'walkover' go together" |
 
 `429` responses include a `Retry-After` header (seconds); for `regenerate_limit` it is the time
 until the next UTC midnight.
@@ -114,6 +117,10 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `WellnessIn`, `WellnessOut`, `WellnessBaseline`, `WellnessRangeResponse` | `schemas/wellness.py` | `/wellness` (Phase 3) |
 | `SorenessIn`, `SorenessOut`, `Guidance`, `SorenessRangeResponse` | `schemas/soreness.py` | `/soreness` (Phase 3) |
 | `WeeklyReportResponse`, `WeeklyReportParagraph` | `schemas/reports.py` | `/reports/weekly` (Phase 3) |
+| `SessionExtras`, `MatchIn`, `MatchPatch`, `MatchOut` | `schemas/tennis.py` | `extras` on `POST /sessions` and `POST /sessions/parse`; `/sessions/{id}/matches`, `/matches` (Phase 4) |
+| `TournamentIn`, `TournamentPatch`, `TournamentOut`, `TournamentListResponse`, `TournamentDetail`, `TournamentSessionRef`, `TournamentBrief`, `BriefWindow`, `PreviousTournament`, `ResultCounts` | `schemas/tennis.py` | `/tournaments` (Phase 4) |
+| `EquipmentIn`, `EquipmentPatch`, `EquipmentDetails`, `EquipmentOut`, `EquipmentDetail`, `EquipmentListResponse`, `EquipmentEventIn`, `EquipmentEventOut` | `schemas/tennis.py` | `/equipment` (Phase 4) |
+| `TemperatureBand`, `HumidityBand`, `MatchResult`, `EquipmentKind`, `EquipmentEventKind`, `TensionUnit` | `schemas/tennis.py` | Phase 4 enums |
 
 `UserOut` never contains `password_hash` or `token_version` (test-guarded).
 
@@ -256,9 +263,12 @@ Body: `ParseRequest`:
   model as facts, so "same squats as last week but 5 kg heavier" becomes the earlier 5x5 at
   120 kg with `load_kg` 125 and an assumption naming the date used.
 - `LLM_PROVIDER=anthropic` without a key, or a provider failure before any output ->
-  `503 parser_unavailable`; no `parse_runs` row is written in that case. (The dependency
-  resolves the client before the handler runs, so this holds for the `repeat` and `vocabulary`
-  paths too.)
+  `503 parser_unavailable`; no `parse_runs` row is written in that case. **The client is lazy
+  (Phase 4):** without a key the dependency resolves to `UnavailableLLMClient`
+  (`app/api/deps.py`), which fails only when a request actually reaches the model, so the
+  `repeat` and `vocabulary` paths return `200` without a key and only `llm`-path text is a 503.
+  The weekly narrator (`get_narrative_client`) still treats a missing key as "no narrator"
+  (`unavailable`, never a 503).
 - Every completed parse (success **or** failure) writes one `parse_runs` row with `input_text`,
   `model`, `prompt_version`, `kb_version`, `raw_output` (last attempt), `status`, `errors`,
   `latency_ms` (total), `attempts`. On the `vocabulary` / `repeat` paths: `model`
@@ -271,7 +281,10 @@ Body: `ParseRequest`:
 
 Response (`ParseResponse`). Exactly one of `draft` / `failure` is set, matching `status`.
 `path` is always present (`llm` | `vocabulary` | `repeat`); `attempts` is 1 or 2 on `llm` and 0
-on the other two (which are always `success`):
+on the other two (which are always `success`). Phase 4 adds `extras: SessionExtras | null`
+(default `null`; section "Session extras" below): matches and weather context proposed from the
+text beside the unchanged `draft`. Until the parser fills it (Phase 4 T4) it is always `null`,
+and it stays `null` on the `repeat` and `vocabulary` paths:
 
 ```json
 {
@@ -404,6 +417,10 @@ Saves a confirmed (possibly edited) draft. Body: `SessionCreateRequest`:
 - `session.clarification` is ignored (not stored).
 - `sessions.source` is `"reported"` for every Phase 1 session; each activity keeps its own `source`.
 - Activities are stored in list order; `position` = list index (0-based).
+- Phase 4: optional `extras` (`SessionExtras`, default null): `matches` (0..10 `MatchIn`, stored in
+  list order with `position` = list index), `temperature_band`, `humidity_band`, `indoor`. A
+  match `tournament_id` that is unknown or another athlete's -> `404 not_found` and nothing is
+  saved. Absent or `null` extras save no matches and no weather. See "Session extras" below.
 
 ### `GET /sessions?limit=20&offset=0` -> `200 SessionListResponse`
 
@@ -421,6 +438,7 @@ Own sessions only, ordered by `session_date` desc, then `created_at` desc.
       "session_rpe": null,
       "surface": "clay",
       "activity_count": 2,
+      "match_count": 0,
       "overall_confidence": 0.75,
       "source": "reported",
       "created_at": "2026-09-28T10:03:00Z"
@@ -435,7 +453,9 @@ Own sessions only, ordered by `session_date` desc, then `created_at` desc.
 ### `GET /sessions/{id}` -> `200 SessionDetail`
 
 `SessionDetail` = `SessionSummary` + `notes`, `original_text`, `parse_run_id`, `activities`
-(`ActivityOut[]`, ordered by `position`), `corrections` (`CorrectionOut[]`), `updated_at`.
+(`ActivityOut[]`, ordered by `position`), `corrections` (`CorrectionOut[]`), `updated_at`, and
+(Phase 4) `matches` (`MatchOut[]`, ordered by `position`), `temperature_band`, `humidity_band`,
+`indoor` (all nullable). `SessionSummary` (list items) gains `match_count` (Phase 4).
 Another athlete's id, or an unknown id -> `404 not_found`.
 
 `corrections` holds activity-level rows (from `PATCH /sessions/{id}/activities/{position}`;
@@ -443,7 +463,8 @@ Another athlete's id, or an unknown id -> `404 not_found`.
 `activity_id` and `activity_position` both `null`) together. `session_id` is always set. Order:
 oldest first, newest last; rows written by one PATCH share a `created_at` and are ordered by the
 field's position in `ParsedActivity` for activity rows (e.g. `sets`, `reps`, `load_kg`), then by
-the session field order (`session_rpe`, `duration_min`, `surface`, `notes`) for session rows, so
+the session field order (`session_rpe`, `duration_min`, `surface`, `notes`, `temperature_band`,
+`humidity_band`, `indoor`) for session rows, so
 activity rows precede session rows that share a timestamp.
 
 ```json
@@ -531,8 +552,10 @@ Semantics:
 ### `PATCH /sessions/{id}` -> `200 SessionDetail`
 
 Corrects the session-level fields. Body: `SessionPatch`: any subset of `session_rpe` (0..10),
-`duration_min` (> 0, <= 600), `surface` (`Surface` enum) and `notes` (<= 2000 chars), at least
-one; unknown keys, including `sport`, `session_date`, `activities` and `original_text`, -> `422`.
+`duration_min` (> 0, <= 600), `surface` (`Surface` enum), `notes` (<= 2000 chars) and (Phase 4)
+the weather context `temperature_band` (`cool|mild|warm|hot`), `humidity_band`
+(`low|moderate|high`) and `indoor` (boolean), at least one; unknown keys, including `sport`,
+`session_date`, `activities`, `matches` and `original_text`, -> `422`.
 
 ```json
 {"session_rpe": 7.5, "duration_min": 80}
@@ -548,7 +571,8 @@ Semantics:
 - For every applied field whose value differs from the stored value, one `corrections` row is
   inserted with `activity_id: null` and `activity_position: null` (`field`, `before`, `after` as
   JSON values; enums as their string; `null` is a valid before/after), in session field order
-  (`session_rpe`, `duration_min`, `surface`, `notes`) and all with the same `created_at`.
+  (`session_rpe`, `duration_min`, `surface`, `notes`, `temperature_band`, `humidity_band`,
+  `indoor`) and all with the same `created_at`.
   Sending the same value as stored writes no row.
 - Activities are untouched and `activity_count` is unchanged; `sessions.updated_at` is bumped
   even when nothing changed.
@@ -594,8 +618,8 @@ Response: the full `SessionDetail`. After `{"session_rpe": 7.5}` on a session th
 
 ### `DELETE /sessions/{id}` -> `204`
 
-Hard-deletes the session, its activities and every correction of the session (activity-level and
-session-level). The linked `parse_runs` row (if any) is **scrubbed**, not deleted: `input_text`,
+Hard-deletes the session, its activities, its matches (Phase 4) and every correction of the
+session (activity-level and session-level). The linked `parse_runs` row (if any) is **scrubbed**, not deleted: `input_text`,
 `raw_output`, `errors` -> null, `scrubbed_at` set; `model`, `prompt_version`, `kb_version`,
 `status`, `latency_ms`, `attempts` are kept for parser-quality metrics. Test proves the athlete's
 text is gone. Unknown or not-owned -> `404`. Parse runs no session references are scrubbed by the
@@ -1287,6 +1311,179 @@ quota. Limitation: the counter
 is in memory per process (like the login limiter), so a restart resets it and several instances
 each count separately.
 
+## Session extras and weather context (Phase 4)
+
+`SessionExtras` (`schemas/tennis.py`) travels beside the unchanged `ParsedSession`:
+`ParseResponse.extras` (the parser's proposal, null until Phase 4 T4 fills it) and
+`SessionCreateRequest.extras` (what the athlete confirmed). All keys optional:
+
+```json
+{
+  "matches": [
+    {"score": "6-4 7-6(5)", "result": "won", "opponent_level": "4.5", "surface": null,
+     "self_rating": 7, "tournament_id": null}
+  ],
+  "temperature_band": "hot",
+  "humidity_band": "high",
+  "indoor": false
+}
+```
+
+- `matches`: 0..10 `MatchIn` (below), default `[]`.
+- `temperature_band`: `cool|mild|warm|hot`; `humidity_band`: `low|moderate|high`; `indoor`:
+  boolean. Each nullable; null means "not said".
+- Weather is the athlete's own context, shown as context only. **It is never a load modifier**
+  (Phase 4 decision 3): the stored estimate of a session is identical with or without it
+  (test-guarded). It is stored on `sessions` and corrected through `PATCH /sessions/{id}`
+  (corrections rows like every session-level field).
+
+## Matches (Phase 4)
+
+All require auth (`401 not_authenticated` first, before validation) and operate on the calling
+athlete's rows only; another athlete's session, match or tournament is `404 not_found`, never
+`403`. Data category `matches` (`app/core/sharing.py`): private by default. A match is the
+athlete's own report: it carries no load number and does not change the session's estimate.
+
+`MatchIn` (create; also `SessionExtras.matches[]`):
+
+| Field | Type | Rule |
+|---|---|---|
+| `score` | string, required | 1-5 sets `\d{1,2}-\d{1,2}`, each with an optional tiebreak `(\d{1,2})`, separated by spaces, optionally ending in ` ret`; or exactly `ret` or `w/o`. Normalised before validation and stored normalised: lowercase, en/em dashes and minus signs -> `-`, commas -> spaces, spaces around `-` and before `(` removed, single spaces (`"6-4, 7-6 (5)"` -> `"6-4 7-6(5)"`, `"W/O"` -> `"w/o"`). At most 60 characters once normalised. |
+| `result` | `won|lost|retired|walkover|unfinished`, required | `w/o` score <-> `walkover` result (both or neither) |
+| `opponent_level` | string 1..40 or null | The athlete's words ("4.5", "UTR 8", "club"), stripped; never logged |
+| `surface` | `Surface` or null | Null: the session's surface applies |
+| `self_rating` | integer 1..10 or null | The athlete's rating of their own play |
+| `tournament_id` | UUID or null | One of the athlete's tournaments, else `404` |
+
+`MatchOut`: `id`, `session_id`, `session_date` (the session's date), `position` (order within
+the session), `score`, `result`, `opponent_level`, `surface`, `self_rating`, `tournament_id`,
+`created_at`, `updated_at`.
+
+### `POST /sessions/{id}/matches` -> `201 MatchOut`
+
+Appends a match to the session (`position` = last position + 1, or 0; positions of deleted
+matches are not reused). At most 10 per session (`422 too_many_matches`). Session not owned or
+unknown -> `404`. Invalid body -> `422`.
+
+### `PATCH /matches/{id}` -> `200 MatchOut`
+
+Body: `MatchPatch`, any subset of the `MatchIn` fields, at least one. Only keys present are
+applied; an explicit `null` clears a nullable field (`score` and `result` cannot be null:
+`422`). The merged match is re-validated (`422 invalid_match`, nothing stored). A new
+`tournament_id` must be the athlete's (`404`). `position` and `session_id` are not patchable.
+No corrections rows are written for matches.
+
+### `DELETE /matches/{id}` -> `204`
+
+Hard-deletes the match. Matches are also deleted with their session (cascade) and with the
+account.
+
+## Tournaments and brief (Phase 4)
+
+Same auth and ownership rules as matches; data category `matches`.
+
+`TournamentIn`: `name` (1..120, stripped), `start_date`, `end_date` (`>= start_date`, at most 31
+days later; else `422`), `surface` (`Surface` or null), `location` (1..120 or null).
+`TournamentOut`: those fields plus `id`, `created_at`, `updated_at`.
+
+- `POST /tournaments` -> `201 TournamentOut`.
+- `GET /tournaments?limit=20&offset=0` -> `200 TournamentListResponse` (`items`, `total`,
+  `limit` 1..100, `offset`), newest `start_date` first.
+- `GET /tournaments/{id}` -> `200 TournamentDetail` (below).
+- `PATCH /tournaments/{id}` -> `200 TournamentOut`: `TournamentPatch`, any subset, at least one;
+  `name`, `start_date`, `end_date` cannot be null (`422`); merged dates out of order or longer
+  than 31 days -> `422 invalid_range`.
+- `DELETE /tournaments/{id}` -> `204`: its matches stay with their sessions with
+  `tournament_id` set to null (`ON DELETE SET NULL`).
+
+`TournamentDetail` = `TournamentOut` +
+- `matches` (`MatchOut[]`): matches linked by `tournament_id`, plus matches **not linked to any
+  tournament** whose session is dated within `start_date..end_date`; ordered by session date,
+  session creation, then `position`. A multi-match day lists every match of every session of that
+  date.
+- `sessions` (`TournamentSessionRef[]`: `id`, `session_date`, `sport`, `duration_min`,
+  `session_rpe`, `surface`, `match_count`): the athlete's sessions dated within the range,
+  oldest first.
+- `brief` (`TournamentBrief`): deterministic facts only, **no AI text and no advice** (Phase 4
+  decision 4):
+
+```json
+{
+  "today": "2026-10-15",
+  "as_of": "2026-10-15",
+  "days_until_start": 5,
+  "last_7_days": {
+    "start": "2026-10-09", "end": "2026-10-15",
+    "sessions": 2, "sessions_with_load": 2,
+    "total_session_rpe_load": 870.0,
+    "load_label": "Estimated session-RPE load (AU)",
+    "confidence": 0.62, "source": "reported",
+    "matches": 3
+  },
+  "last_28_days": {"start": "2026-09-18", "end": "2026-10-15", "...": "same shape"},
+  "surface_exposure_28d": {"clay": 110.0, "hard": 90.0},
+  "matches_on_this_surface_28d": 1,
+  "previous_tournament": {
+    "id": "5b1e2c3d-4f5a-4b6c-8d7e-9f0a1b2c3d4e", "name": "September Open", "start_date": "2026-09-01", "end_date": "2026-09-07",
+    "matches": 4,
+    "result_summary": {"won": 2, "lost": 1, "retired": 0, "walkover": 1, "unfinished": 0}
+  },
+  "stale_estimates": 0
+}
+```
+
+- `today` is today in the athlete's timezone; `as_of` = the day before `start_date`, or today
+  if that is earlier (so a brief viewed during or after the tournament still describes the days
+  before it). `days_until_start` = `start_date - today` (0 on the first day, negative once
+  started).
+- Windows are the 7 and 28 days ending `as_of`, inclusive. `sessions` counts every session in the
+  window (any sport); `matches` counts their matches. `total_session_rpe_load` is the **estimated**
+  session-RPE load in AU summed by the load engine (`daily_series`) from the stored per-session
+  estimates (a session without duration or RPE counts 0; `sessions_with_load` says how many had
+  one). `confidence` is the value-weighted mean of every regional exposure confidence of the
+  window's estimates (null when nothing was mapped); `source` is the least certain estimate
+  source (null without sessions). A session without a stored estimate gets one first (as on
+  `GET /load/weekly`); stale estimates are used as they are and counted in `stale_estimates`.
+- `surface_exposure_28d`: tennis minutes per surface in the 28-day window (`duration_min`, else
+  the sum of the activities' durations); sessions without a surface are not listed.
+- `matches_on_this_surface_28d`: matches in the 28-day window whose surface (the match's, else
+  its session's) equals the tournament's; null when the tournament has no surface.
+- `previous_tournament`: the athlete's tournament with the latest `end_date` before this one's
+  `start_date` (its matches counted as in `TournamentDetail.matches`), or null.
+
+## Equipment (Phase 4)
+
+Same auth and ownership rules; data category `training`. Display only (Phase 4 decision 5): no
+reminders, no wear or injury claims; descriptor text ("restrung N hours ago") is the frontend's.
+
+`EquipmentIn`: `kind` (`racket|strings|shoes`), `name` (1..80, stripped), `details`
+(`EquipmentDetails` or null: `model`, `string_type` (1..80 each), `tension` (> 0, <= 90) with
+`tension_unit` (`kg|lb`; both or neither), `size` (1..20); no other keys), `active` (default
+true).
+
+`EquipmentOut`: `id`, `kind`, `name`, `details`, `active`, `created_at`, `updated_at`,
+`last_event` (`EquipmentEventOut` or null: the latest event of any kind by date, then creation),
+`usage_minutes_since_last_event` (number or null): the sum of the athlete's logged **tennis**
+minutes (`duration_min`, else the sum of the activities' durations) over sessions dated
+**strictly after** the latest `restrung`, `replaced` or `started_using` event. Null for an
+inactive item or one without such an event (`retired` does not reset the count). Equipment is not
+linked to sessions: every active item counts every tennis session.
+`EquipmentDetail` = `EquipmentOut` + `events` (newest first).
+
+- `POST /equipment` -> `201 EquipmentDetail`.
+- `GET /equipment` -> `200 EquipmentListResponse` (`items`: active first, then racket, strings,
+  shoes, then oldest first).
+- `GET /equipment/{id}` -> `200 EquipmentDetail`.
+- `PATCH /equipment/{id}` -> `200 EquipmentDetail`: `EquipmentPatch` (`name`, `details`,
+  `active`; at least one; `name`/`active` not null; `details` replaced whole, null clears;
+  `kind` is fixed).
+- `DELETE /equipment/{id}` -> `204` (its events go with it).
+- `POST /equipment/{id}/events` -> `201 EquipmentEventOut`: `EquipmentEventIn` = `kind`
+  (`restrung|replaced|started_using|retired`), `date` (not after today in the athlete's
+  timezone, else `422 date_in_future`), `note` (<= 300, stripped, blank -> null; private, never
+  logged). Recording `retired` does not change `active`.
+- `DELETE /equipment/events/{id}` -> `204`.
+
 ## Unauthenticated endpoints
 
 - `GET /health` -> `{"status": "ok", "kb_version": "0.1.0"}`
@@ -1301,7 +1498,7 @@ each count separately.
 `athletes.is_minor` is computed once at signup from `date_of_birth` and stored. In Phase 1 there is
 no sharing surface at all: every session/activity/correction row is visible only to the athlete
 who owns it, whether or not they are a minor. The same holds for the Phase 3 vocabulary, wellness
-and soreness/pain rows (test-guarded for a minor's check-ins and entries). Guardian controls
+and soreness/pain rows and the Phase 4 matches, tournaments and equipment (test-guarded for a minor's check-ins and entries). Guardian controls
 arrive in Phase 5; until then no feature may expose a minor's data to any other user, and
 wellness and soreness will then need their own explicit grant (`app/core/sharing.py`).
 
@@ -1309,7 +1506,9 @@ wellness and soreness will then need their own explicit grant (`app/core/sharing
 
 Application logs contain ids (user id, athlete id, session id, parse_run id), status codes,
 latencies, error codes and, for load estimates, counts and versions (`kb_version`,
-`engine_version`) only, and for the Phase 3 tables entry ids, dates and counts. They never
+`engine_version`) only, and for the Phase 3 tables entry ids, dates and counts, and for the
+Phase 4 tables ids, counts and patched field names (never scores, opponent levels, ratings,
+tournament names or locations, equipment names, details or event notes). They never
 contain athlete text, `original_text`, `raw_output`, vocabulary phrases, check-in ratings or
 notes, soreness regions, severities or notes, weekly narrative text or facts, emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
 include request bodies in their messages. SQLAlchemy engines are created with

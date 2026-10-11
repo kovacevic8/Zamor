@@ -64,6 +64,12 @@ CATEGORY_OF_TABLE: dict[str, DataCategory] = {
     "weekly_reports": DataCategory.WELLNESS,  # derived from load + wellness: most restrictive
     "wellness_checkins": DataCategory.WELLNESS,
     "soreness_entries": DataCategory.SORENESS,
+    # Phase 4 (decision 6): matches and tournaments are `matches`; equipment is `training`.
+    # Session weather context lives on `sessions` (training).
+    "matches": DataCategory.MATCHES,
+    "tournaments": DataCategory.MATCHES,
+    "equipment": DataCategory.TRAINING,
+    "equipment_events": DataCategory.TRAINING,
 }
 """Table name -> the category a grant must name before any row of it leaves its owner.
 `users`, `athletes` and `waitlist_signups` are not data categories: the profile is shown only

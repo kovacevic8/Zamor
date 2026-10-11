@@ -9,12 +9,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.errors import request_validation_error_handler
 from app.api.routes import (
     auth,
+    equipment,
     health,
     kb,
     load,
+    matches,
     reports,
     sessions,
     soreness,
+    tournaments,
     vocabulary,
     waitlist,
     wellness,
@@ -90,6 +93,9 @@ def create_app() -> FastAPI:
     app.include_router(wellness.router)
     app.include_router(soreness.router)
     app.include_router(reports.router)
+    app.include_router(matches.router)
+    app.include_router(tournaments.router)
+    app.include_router(equipment.router)
     return app
 
 

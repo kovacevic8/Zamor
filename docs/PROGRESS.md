@@ -107,6 +107,15 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 4 T3, orchestrator, easy to reverse): equipment usage counts tennis sessions
+  dated strictly after the latest restrung/replaced/started_using event; every active item counts
+  every tennis session (no session-equipment link); `retired` neither resets nor deactivates. The
+  tournament brief's windows end the day before the start (or today if earlier). Limits: 31 days
+  per tournament, 10 matches per session; scores may end in " ret"; `w/o` pairs with
+  `walkover`. Matches, tournaments and equipment are the athlete's own report and carry no
+  source/confidence (parser-proposed matches are confirmed on review before save).
+  `SessionSummary.match_count` added for History. `GET /tournaments/{id}` may store a missing load
+  estimate on read (as `/load/weekly` does).
 - 2026-10-10 (Phase 4 T2, orchestrator, easy to reverse): engine 0.3.0 adds
   `RegionalLoadResult.serve_confidence`/`serve_source` (feed the weekly serve confidence/source);
   `side_split_for_session(regional, handedness)` reads shares from stored factors (no KB

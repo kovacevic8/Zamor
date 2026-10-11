@@ -365,6 +365,7 @@ def _summary(**overrides: Any) -> dict[str, Any]:
         "session_rpe": 7,
         "surface": "clay",
         "activity_count": 1,
+        "match_count": 0,
         "overall_confidence": 0.8,
         "source": "reported",
         "created_at": "2026-09-28T10:00:00Z",
@@ -397,6 +398,10 @@ def test_session_summary_and_detail() -> None:
                 }
             ],
             "updated_at": "2026-09-28T10:05:00Z",
+            "matches": [],
+            "temperature_band": None,
+            "humidity_band": None,
+            "indoor": None,
         }
     )
     assert detail.corrections[0].before is None
