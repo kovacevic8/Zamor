@@ -10,7 +10,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 2 — Load intelligence | ✅ complete; merged to main 2026-10-10 (with 2b) | phase-2 -> main | 887 backend + 4 Postgres tests, 219 frontend unit, 15 Playwright; engine 0.2.2; migrations 0002-0004 |
 | 2b — Zamor design & landing page | ✅ built (2026-10-10); safety-reviewer APPROVE x2; code-reviewer must-fix items closed; `make check`, `make e2e`, `make test-db` green | phase-2 | 1019 backend + 5 Postgres tests, 344 frontend unit, 26 Playwright; engine 0.2.3 (`by_day`); migration 0005; `docs/DESIGN.md` is the spec; pre-launch checklist items added |
 | 3 — Memory & self-report | ✅ complete; merged to main 2026-10-10 | phase-3 -> main | 1555 backend + 6 Postgres tests, 467 frontend unit, 32 Playwright; engine 0.2.4; parse prompt 1.1.1; narrative prompt 1.1.0; migration 0006 |
-| 4 — Tennis depth | 🔨 in progress (go 2026-10-10) | phase-4 | plan below |
+| 4 — Tennis depth | 🟡 built, review-approved, live eval PASS, merged to main (2026-10-10); complete after the sport-scientist review | phase-4 -> main | 2154 backend + 7 Postgres tests, 613 frontend unit, 36 Playwright; engine 0.3.1; KB 0.2.0; parse prompt 1.2.1; migration 0007 |
 | 5 — Coach, guardian, planning | ⏳ not started | | |
 | 6 — Integrations & twin | ⏳ not started | | |
 
@@ -107,6 +107,13 @@ The orchestrator updates this file at the end of every task and phase.
   stale (`created_at <= now - days`); `PATCH /sessions/{id}` bumps `updated_at` even when nothing
   changed (mirrors the activity PATCH); correction field rank is level-aware because
   `duration_min` exists at both levels; `make scrub-parse-runs` accepts `SCRUB_ARGS="--dry-run"`.
+- 2026-10-10 (Phase 4 eval, orchestrator): prompt 1.2.0 failed the live eval (numeric 88.0%, one
+  parse failure from a `{session: ...}` wrapper invited by the tool schema description). Fixed in
+  prompt 1.2.1 without touching the gold set: 1.1.1 session rules restored verbatim, a session
+  checklist, an explicit tool-input shape, extras section shortened and moved after the rules,
+  `indoor` null unless stated, and a deterministic unwrap of a `session` wrapper (counted).
+  Grounding: each score set consumes one text occurrence; tiebreak points must follow their set;
+  `ret` needs a retirement phrase (bare "stopped" excluded); opponent level must appear in the text.
 - 2026-10-10 (Phase 4 review round 1, orchestrator, easy to reverse): engine 0.3.1 adds
   `surface_adjusted` on regions and the week; a region is flagged only when a contribution's
   multiplier for its own load type differs from 1.0 (so clay flags lower-limb impact/deceleration
@@ -528,6 +535,32 @@ entries; sport-scientist review recorded here.
 7. Fold the Phase 3 follow-ups in as T0 (lazy AI client so saved-phrase and repeat parses work
    without a key; per-load-type region deltas; zero-load regions listed)? Recommended: lazy client
    yes (small), the two engine items only if you want them now.
+
+### Phase 4 — acceptance evidence (2026-10-10)
+Commands: `make check`, `make test-db`, `make e2e`, `make eval-parser`. Counts: backend 2154 passed +
+7 Postgres-marked (migrations 0001-0007, drift-checked), frontend 613 unit tests, 36 Playwright tests.
+
+| AC | How it is met |
+|---|---|
+| AC4.1 | LOAD_MODEL section 7 committed (746445d) before engine code (d64c196); `tests/test_surface_side_serves.py`, `tests/test_edge_phase4_engine.py` (every surface vs the 7.3 table, tennis KB entries only, determinism, confidence unchanged), `tests/test_edge_phase4_api.py` (surface PATCH rescales only tennis impact/deceleration); explain sheet surface line and `surface_adjusted` note (frontend tests, e2e `tennis-load.spec.ts`). |
+| AC4.2 | `tests/test_matches.py`, `tests/test_parser_extras.py`, `tests/test_edge_phase4_parse.py` (score formats, grounding, 10-match cap, extras on create); e2e `matches.spec.ts` (review, detail, History "1 match"). |
+| AC4.3 | `tests/test_tournaments.py`, `tests/test_edge_phase4_api.py` (multi-match days, brief windows before/during/after, `window_load` totals, no AI text); e2e `tournaments.spec.ts`. |
+| AC4.4 | `tests/test_equipment.py`, `tests/test_edge_phase4_api.py` (usage boundaries, events, timezones); e2e `equipment.spec.ts`; no wear/injury wording (copy scan). |
+| AC4.5 | `tests/test_surface_side_serves.py` and `tests/test_load_api_phase4.py` (serve totals, units, deltas vs the average of the last 4 weeks); Trends Serves card (unit tests, e2e). |
+| AC4.6 | `tests/test_surface_side_serves.py`, `tests/test_load_api_phase4.py` (dominant + non_dominant + unsplit = total, confidence, null without handedness, left/right symmetric); region detail and session card (unit tests, e2e). |
+| AC4.7 | `tests/test_session_weather.py`, `tests/test_edge_phase4_api.py` (weather never changes the estimate). |
+| AC4.8 | knowledge-curator review of all tennis entries, KB 0.1.0 -> 0.2.0 with CHANGELOG; **sport-scientist review pending** (pre-launch checklist; Phase 4 complete once recorded). |
+| AC4.9 | safety-reviewer APPROVE (rounds 1 and 2). |
+| Live eval | 2026-10-10, prompt 1.2.1, 51 cases, 0 parse failures: canonical_id 96.2% (76/79), numeric 98.7% (148/150), kind 100%, intensity 86.4%, clarification 92.2%, activity count 98.0%, safety 100%; extras match count 92.3%, score 88.9%, result 88.9%, weather 100%. PASS. (Prompt 1.2.0: canonical_id 87.3%, numeric 88.0%, FAIL; fixed in 1.2.1.) Remaining misses: clarification under-asking (4), policy cases `unknown_drill`/`abbreviations`, two time-total misses (`blueprint_mixed`, `time_formats`), `match_stopped_for_rain` produced no unfinished match. |
+
+### Phase 4 — review log
+- Round 1 (2026-10-10): safety-reviewer APPROVE (should-fix: ground opponent level, show the surface
+  adjustment outside the explain sheet, serves copy, no zero regions in the narrative). code-reviewer
+  CHANGES REQUIRED (score grounding counted pairs as a set; a bad optional field dropped the match
+  with a wrong note) plus should-fix items (sum outside the engine, ASCII digits and a shared score
+  fixture, per-session side split, retirement grounding). All fixed (engine 0.3.1).
+- Round 2 (2026-10-10): safety-reviewer APPROVE; code-reviewer APPROVE. Final should-fixes applied
+  (details note only for kept matches, retirement phrases, tiebreak grounding).
 
 ## Phase 3 — plan (2026-10-10)
 
