@@ -18,6 +18,7 @@ extraction (`extract_tool_input`) are pure helpers so they can be unit-tested wi
 call.
 """
 
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Protocol
@@ -33,6 +34,15 @@ NARRATIVE_TOOL_DESCRIPTION = (
     "Write the athlete's week in words from the facts given. Every paragraph cites the "
     "session ids it describes. Descriptive only: no advice, no diagnoses, no risk wording."
 )
+COACH_QA_TOOL_NAME = "answer_coach_question"
+COACH_QA_TOOL_DESCRIPTION = (
+    "Answer the athlete's question about their own logged training from the facts given. Every "
+    "paragraph cites the fact ids it uses; every number is copied from a cited fact. "
+    "Descriptive only: no advice, no medical content, no forecasts."
+)
+_TOOL_DESCRIPTIONS = {COACH_QA_TOOL_NAME: COACH_QA_TOOL_DESCRIPTION}
+"""Per-tool descriptions; tools not listed use `TOOL_DESCRIPTION` (unchanged for the parser and
+the narrative)."""
 MAX_OUTPUT_TOKENS = 4096
 
 _OPEN_TAG = "<athlete_log>"
@@ -195,6 +205,35 @@ def stub_narrative(user: str) -> dict[str, Any]:
     return {"paragraphs": paragraphs}
 
 
+def stub_coach_answer(user: str) -> dict[str, Any]:
+    """Deterministic `answer_coach_question` draft for dev and e2e.
+
+    Cites the first `week_summary` fact found among the JSON fact lines of the user message and
+    repeats only its label, so the draft always passes number grounding. Without a week summary
+    it answers `not_in_data`.
+    """
+    for line in user.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            fact = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(fact, dict) and fact.get("kind") == "week_summary" and "id" in fact:
+            return {
+                "status": "answered",
+                "paragraphs": [
+                    {
+                        "text": f"{fact.get('label', 'Weekly summary')}: the cited summary has "
+                        "the details. (Written by the stub coach.)",
+                        "citations": [str(fact["id"])],
+                    }
+                ],
+            }
+    return {"status": "not_in_data", "paragraphs": []}
+
+
 class StubLLMClient:
     """Deterministic, network-free client for local dev and end-to-end tests.
 
@@ -218,6 +257,8 @@ class StubLLMClient:
     ) -> dict[str, Any]:
         if tool_name == NARRATIVE_TOOL_NAME:
             return stub_narrative(user)
+        if tool_name == COACH_QA_TOOL_NAME:
+            return stub_coach_answer(user)
         text = extract_delimited_text(user)
         name_raw = text[:_STUB_NAME_MAX_CHARS].strip() or "logged session"
         duration = _stub_duration_min(text)
@@ -271,7 +312,11 @@ def build_request_kwargs(
         "system": system,
         "messages": [{"role": "user", "content": user}],
         "tools": [
-            {"name": tool_name, "description": TOOL_DESCRIPTION, "input_schema": json_schema}
+            {
+                "name": tool_name,
+                "description": _TOOL_DESCRIPTIONS.get(tool_name, TOOL_DESCRIPTION),
+                "input_schema": json_schema,
+            }
         ],
         "tool_choice": {"type": "tool", "name": tool_name},
     }
