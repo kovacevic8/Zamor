@@ -16,6 +16,9 @@ The orchestrator updates this file at the end of every task and phase.
 | L — Launch readiness | 🔨 in progress (2026-10-11, delegated "continue") | launch-readiness | engineering items from the pre-launch checklist; plan below |
 
 ## Decisions
+- 2026-10-11 (launch readiness R2, orchestrator): narrative prompt 1.1.0 -> 1.1.1; the narrative call
+  now sends its own tool description (descriptive only, citations, numbers copied from the facts).
+  No narrative live eval exists; offline narrative tests and the safety checker pass.
 - 2026-10-11 (Phase 6 build, orchestrator under delegated authority; expert defaults flagged for
   the sport-scientist review): engine 0.4.0. Reconciliation family table, 90-min start window,
   +/-30% duration reason; sessions have no start time so suggestions score at most 0.6. A session
@@ -369,8 +372,7 @@ The orchestrator updates this file at the end of every task and phase.
 ## Known limitations
 - Phase 6 (2026-10-11): Apple Health import is synchronous and capped (512 MB upload); very large
   exports may time out; import, export and Ask Zamor rate limiters are in memory per process;
-  Health Connect needs the native companion app; the narrative call still sends the parser's tool
-  description (`NARRATIVE_TOOL_DESCRIPTION` unused; fix with a narrative prompt-version bump);
+  Health Connect needs the native companion app;
   Ask Zamor redirects some ordinary stress questions to the health text (fails safe).
 - Phase 5 (2026-10-11): any athlete can learn whether an email has an adult account by creating
   and revoking a grant (grantees do not accept grants); display names are free text set at signup

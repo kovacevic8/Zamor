@@ -31,8 +31,9 @@ TOOL_DESCRIPTION = (
 )
 NARRATIVE_TOOL_NAME = "write_weekly_narrative"
 NARRATIVE_TOOL_DESCRIPTION = (
-    "Write the athlete's week in words from the facts given. Every paragraph cites the "
-    "session ids it describes. Descriptive only: no advice, no diagnoses, no risk wording."
+    "Write the athlete's week in words from the facts given, in plain second person. Every "
+    "paragraph cites the session ids it describes; every number is copied from the facts. "
+    "Descriptive only: no advice, no medical content, no forecasts, no judgements."
 )
 COACH_QA_TOOL_NAME = "answer_coach_question"
 COACH_QA_TOOL_DESCRIPTION = (
@@ -40,9 +41,13 @@ COACH_QA_TOOL_DESCRIPTION = (
     "paragraph cites the fact ids it uses; every number is copied from a cited fact. "
     "Descriptive only: no advice, no medical content, no forecasts."
 )
-_TOOL_DESCRIPTIONS = {COACH_QA_TOOL_NAME: COACH_QA_TOOL_DESCRIPTION}
-"""Per-tool descriptions; tools not listed use `TOOL_DESCRIPTION` (unchanged for the parser and
-the narrative)."""
+_TOOL_DESCRIPTIONS = {
+    NARRATIVE_TOOL_NAME: NARRATIVE_TOOL_DESCRIPTION,
+    COACH_QA_TOOL_NAME: COACH_QA_TOOL_DESCRIPTION,
+}
+"""Per-tool descriptions; tools not listed (the parser's `record_parsed_session`) use
+`TOOL_DESCRIPTION`. A wording change here changes the prompt: bump the matching prompt version
+(narrative 1.1.1 introduced `NARRATIVE_TOOL_DESCRIPTION`)."""
 MAX_OUTPUT_TOKENS = 4096
 
 _OPEN_TAG = "<athlete_log>"
