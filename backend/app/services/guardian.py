@@ -29,7 +29,7 @@ from app.core.permissions import (
     is_minor_at,
     link_is_active,
 )
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter
 from app.db.models import Athlete, Grant, GuardianInvite, GuardianLink, User
 from app.schemas.sharing import (
     ADULT_GRANTEE_ROLES,
@@ -67,19 +67,17 @@ _LIVE_EFFECTIVE = frozenset(
 
 
 def check_redeem_rate(
-    limiter: SlidingWindowRateLimiter, user_id: uuid.UUID, client_ip: str | None
+    db: Session, limiter: DatabaseRateLimiter, user_id: uuid.UUID, client_ip: str | None
 ) -> None:
     """Count one redeem attempt per user, and per client IP when it is known, or raise
     `429 rate_limited` before anything else (invite codes are not guessable, but there is no
     reason to allow unlimited tries). Like the waitlist, every attempt counts, not only
     failures; None means the IP is unknown and only the per-user bucket applies."""
     keys = [f"user:{user_id}"] if client_ip is None else [f"user:{user_id}", f"ip:{client_ip}"]
-    waits = [wait for wait in (limiter.check(key) for key in keys) if wait is not None]
-    if waits:
+    retry_after = limiter.consume(db, *keys)
+    if retry_after is not None:
         logger.info("guardian invite redeem rate limited guardian_user_id=%s", user_id)
-        raise errors.guardian_redeem_rate_limited(max(waits))
-    for key in keys:
-        limiter.record_attempt(key)
+        raise errors.guardian_redeem_rate_limited(retry_after)
 
 
 def _guardian_view(

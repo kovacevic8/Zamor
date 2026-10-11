@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api import errors
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter
 from app.db.models import WaitlistSignup
 from app.schemas.waitlist import WaitlistRequest
 
@@ -34,7 +34,7 @@ def _existing_id(db: Session, email: str) -> str | None:
 def join(
     db: Session,
     payload: WaitlistRequest,
-    limiter: SlidingWindowRateLimiter,
+    limiter: DatabaseRateLimiter,
     client_ip: str | None,
 ) -> None:
     """Add `payload.email` to the waitlist unless it is already there.
@@ -50,12 +50,11 @@ def join(
     """
     email_key = _email_key(payload.email)
     keys = [email_key] if client_ip is None else [email_key, _ip_key(client_ip)]
-    waits = [wait for wait in (limiter.check(key) for key in keys) if wait is not None]
-    if waits:
-        # Both buckets may be exhausted with different remaining windows: report the longer one.
-        raise errors.waitlist_rate_limited(max(waits))
-    for key in keys:
-        limiter.record_attempt(key)
+    # Checked and counted atomically in both buckets; when both are exhausted with different
+    # remaining windows the longer wait is reported.
+    retry_after = limiter.consume(db, *keys)
+    if retry_after is not None:
+        raise errors.waitlist_rate_limited(retry_after)
 
     if not payload.age_confirmed:
         raise errors.age_confirmation_required()

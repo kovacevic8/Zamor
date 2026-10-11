@@ -22,11 +22,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_settings_dep
 from app.core.config import Settings, get_settings
-from app.core.rate_limit import SlidingWindowRateLimiter
 from app.db.models import WaitlistSignup
 from app.schemas.waitlist import WAITLIST_SOURCES, WaitlistRequest, WaitlistResponse
 from app.services import waitlist as waitlist_service
-from tests.conftest import make_client
+from tests.conftest import FakeClock, make_client, rate_limiters
 
 URL = "/api/v1/waitlist"
 PROXY = "testclient"  # the TestClient's peer host
@@ -194,22 +193,11 @@ def test_request_and_response_models_are_closed() -> None:
 # --- rate limiting ----------------------------------------------------------------------------
 
 
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 1_000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
 @pytest.fixture()
 def limited(fastapi_app: FastAPI) -> Iterator[tuple[TestClient, FakeClock]]:
     """A client against a 3-request, 60-second waitlist limiter with a frozen clock."""
     clock = FakeClock()
-    fastapi_app.state.waitlist_rate_limiter = SlidingWindowRateLimiter(
+    rate_limiters(fastapi_app).waitlist = rate_limiters(fastapi_app).waitlist.replace(
         max_attempts=3, window_seconds=60, clock=clock
     )
     with make_client(fastapi_app) as c:
@@ -251,22 +239,28 @@ def test_rate_limit_counts_every_request_and_returns_429_with_retry_after(
 
 
 def test_rate_limit_is_keyed_on_the_client_ip(
-    limited: tuple[TestClient, FakeClock], fastapi_app: FastAPI
+    limited: tuple[TestClient, FakeClock],
+    fastapi_app: FastAPI,
+    db_session: Session,
 ) -> None:
     client, _clock = limited
-    limiter: SlidingWindowRateLimiter = fastapi_app.state.waitlist_rate_limiter
+    limiter = rate_limiters(fastapi_app).waitlist
     for i in range(3):
         assert join(client, email=f"user{i}@example.com").status_code == 202
     assert join(client, email="another@example.com").status_code == 429
-    assert limiter.check(f"ip:{PROXY}") is not None
-    assert limiter.check("email:another@example.com") is None  # the blocked request was not counted
+    assert limiter.check(db_session, f"ip:{PROXY}") is not None
+    assert (
+        limiter.check(db_session, "email:another@example.com") is None
+    )  # the blocked request was not counted
 
 
 def test_forwarded_addresses_get_independent_buckets_behind_a_trusted_proxy(
-    limited: tuple[TestClient, FakeClock], fastapi_app: FastAPI
+    limited: tuple[TestClient, FakeClock],
+    fastapi_app: FastAPI,
+    db_session: Session,
 ) -> None:
     client, _clock = limited
-    limiter: SlidingWindowRateLimiter = fastapi_app.state.waitlist_rate_limiter
+    limiter = rate_limiters(fastapi_app).waitlist
     with _trusting(fastapi_app, PROXY):
         for i in range(3):
             res = client.post(
@@ -283,9 +277,11 @@ def test_forwarded_addresses_get_independent_buckets_behind_a_trusted_proxy(
             URL, json=payload(email="b0@example.com"), headers={"X-Forwarded-For": "10.0.0.2"}
         )
         assert ok.status_code == 202
-    assert limiter.check("ip:10.0.0.1") is not None
-    assert limiter.check("ip:10.0.0.2") is None
-    assert limiter.check(f"ip:{PROXY}") is None  # the proxy's own address is never a bucket
+    assert limiter.check(db_session, "ip:10.0.0.1") is not None
+    assert limiter.check(db_session, "ip:10.0.0.2") is None
+    assert (
+        limiter.check(db_session, f"ip:{PROXY}") is None
+    )  # the proxy's own address is never a bucket
 
 
 def test_unknown_client_ip_applies_only_the_per_email_bucket(
@@ -295,7 +291,7 @@ def test_unknown_client_ip_applies_only_the_per_email_bucket(
     "unknown" bucket (four different emails pass a 3-request limit), but the same email is
     still limited."""
     client, _clock = limited
-    limiter: SlidingWindowRateLimiter = fastapi_app.state.waitlist_rate_limiter
+    limiter = rate_limiters(fastapi_app).waitlist
     with _trusting(fastapi_app, PROXY):
         for i in range(4):
             assert join(client, email=f"user{i}@example.com").status_code == 202
@@ -304,9 +300,9 @@ def test_unknown_client_ip_applies_only_the_per_email_bucket(
         blocked = join(client, email="same@example.com")
         assert blocked.status_code == 429
         assert blocked.headers["retry-after"].isdigit()
-    assert limiter.check("email:same@example.com") is not None
+    assert limiter.check(db_session, "email:same@example.com") is not None
     for key in (f"ip:{PROXY}", "ip:None", "ip:unknown", "ip:"):
-        assert limiter.check(key) is None
+        assert limiter.check(db_session, key) is None
     assert len(rows(db_session)) == 5
 
 
@@ -318,8 +314,8 @@ def test_settings_defaults_and_app_wiring(
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     assert settings.waitlist_rate_limit_attempts == 5
     assert settings.waitlist_rate_limit_window_seconds == 3600
-    limiter: SlidingWindowRateLimiter = fastapi_app.state.waitlist_rate_limiter
-    assert limiter is not fastapi_app.state.login_rate_limiter
+    limiter = rate_limiters(fastapi_app).waitlist
+    assert limiter is not rate_limiters(fastapi_app).login
     assert limiter.max_attempts == get_settings().waitlist_rate_limit_attempts
     assert limiter.window_seconds == float(get_settings().waitlist_rate_limit_window_seconds)
 

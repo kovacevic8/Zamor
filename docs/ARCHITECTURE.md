@@ -82,7 +82,18 @@ Default `PARSER_MODEL` (fast, cheap) for routine logs; retry or low-confidence c
 ## Security baseline
 Server-side authorization on every query (filter by owner), argon2id password hashing, httpOnly
 cookies, CORS allowlist from settings, no PII in logs (log ids, not text), secrets only via env.
-Login rate limiting keys on the email and, when known, the client IP. The backend believes
+Rate limiting (launch readiness R1, `app.core.rate_limit`): every limiter (login and the
+account-deletion password, signup, waitlist, guardian redeem, export, file and batch imports,
+session parse, the weekly-narrative budgets) counts rows in one Postgres table,
+`rate_limit_events`, so limits hold across API processes and restarts; Ask Zamor counts its own
+audit rows in the database. A limiter works in its own short transaction on a separate pooled
+connection (never the request's), serialised per bucket with `pg_advisory_xact_lock`; a counted
+attempt commits even if the request then fails. Buckets are HMAC-SHA256 of scope and key with a
+server pepper (`RATE_LIMIT_PEPPER`, else derived from `JWT_SECRET`): no raw email or IP is
+stored. Rows are pruned after the longest window by the daily job. SQLite (tests, local dev)
+uses a process-wide lock instead of the advisory lock. Limits and errors: docs/API.md "Rate
+limits".
+Per-IP limits key on the client IP when it is known. The backend believes
 `X-Forwarded-For` only from peers listed in `TRUSTED_PROXY_IPS`, and then uses its rightmost entry
 (the one that proxy appended); an unknown IP falls back to the per-email limit alone. The Next.js
 rewrite does not append to `X-Forwarded-For` (it passes a client-supplied header through

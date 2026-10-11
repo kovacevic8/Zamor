@@ -898,3 +898,27 @@ def anonymise_access_log_viewer(db: OrmSession, user_id: uuid.UUID) -> int:
         .execution_options(**{_ACCESS_LOG_ANONYMISE_VIEWER: True, "synchronize_session": False})
     )
     return int(getattr(result, "rowcount", 0) or 0)
+
+
+class RateLimitEvent(UUIDPrimaryKeyMixin, Base):
+    """One counted request of one rate limiter (docs/DATA_MODEL.md "rate_limit_events",
+    `app.core.rate_limit`). Every limiter of every process shares this table, so limits hold
+    across instances and restarts.
+
+    Holds no identifier and no athlete data: `bucket` is an HMAC-SHA256 (keyed by a server
+    pepper, never stored) of the limiter scope and its key (an email, IP address, user or
+    athlete id), so a raw email or IP address never reaches the database and a bucket cannot
+    be linked back to a person without the pepper. `scope` names the limiter (`login`,
+    `signup_ip`, ...) for operations only. Rows are append-only counters, pruned once older
+    than the longest window (`prune_rate_limit_events`); there is no owner and no
+    `updated_at`."""
+
+    __tablename__ = "rate_limit_events"
+    __table_args__ = (
+        Index("ix_rate_limit_events_bucket_created_at", "bucket", "created_at"),
+        Index("ix_rate_limit_events_created_at", "created_at"),
+    )
+
+    bucket: Mapped[str] = mapped_column(String(64), nullable=False)
+    scope: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)

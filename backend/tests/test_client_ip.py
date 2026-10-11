@@ -17,12 +17,13 @@ from typing import Any
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_settings_dep
 from app.core.config import Settings, get_settings
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter
 from app.main import create_app
-from tests.conftest import DEFAULT_PASSWORD, make_client, signup
+from tests.conftest import DEFAULT_PASSWORD, FakeClock, make_client, rate_limiters, signup
 
 LOGIN = "/api/v1/auth/login"
 LOGOUT = "/api/v1/auth/logout"
@@ -185,10 +186,11 @@ def test_trusted_proxy_ips_default_is_empty(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.fixture()
-def limited_app(fastapi_app: FastAPI) -> Iterator[tuple[FastAPI, SlidingWindowRateLimiter]]:
+def limited_app(fastapi_app: FastAPI) -> Iterator[tuple[FastAPI, DatabaseRateLimiter]]:
     """An app with a 3-attempt limiter, a frozen clock and one signed-up athlete (ana)."""
-    limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=60, clock=lambda: 1_000.0)
-    fastapi_app.state.login_rate_limiter = limiter
+    limiters = rate_limiters(fastapi_app)
+    limiter = limiters.login.replace(max_attempts=3, window_seconds=60, clock=FakeClock())
+    limiters.login = limiter
     with make_client(fastapi_app) as c:
         assert signup(c).status_code == 201
     yield fastapi_app, limiter
@@ -213,7 +215,8 @@ def _login(
 
 
 def test_forwarded_addresses_get_independent_buckets_behind_a_trusted_proxy(
-    limited_app: tuple[FastAPI, SlidingWindowRateLimiter],
+    limited_app: tuple[FastAPI, DatabaseRateLimiter],
+    db_session: Session,
 ) -> None:
     app, limiter = limited_app
     with _trusting(app, PROXY), make_client(app) as client:
@@ -228,21 +231,24 @@ def test_forwarded_addresses_get_independent_buckets_behind_a_trusted_proxy(
         ok = _login(client, "ana@example.com", DEFAULT_PASSWORD, forwarded="10.0.0.2")
         assert ok.status_code == 200
     assert get_settings_dep not in app.dependency_overrides
-    assert limiter.check("ip:10.0.0.1") is not None
-    assert limiter.check("ip:10.0.0.2") is None
-    assert limiter.check(f"ip:{PROXY}") is None  # the proxy's own address is never a bucket
+    assert limiter.check(db_session, "ip:10.0.0.1") is not None
+    assert limiter.check(db_session, "ip:10.0.0.2") is None
+    assert (
+        limiter.check(db_session, f"ip:{PROXY}") is None
+    )  # the proxy's own address is never a bucket
 
 
 def test_rightmost_forwarded_entry_is_the_bucket_behind_a_trusted_proxy(
-    limited_app: tuple[FastAPI, SlidingWindowRateLimiter],
+    limited_app: tuple[FastAPI, DatabaseRateLimiter],
+    db_session: Session,
 ) -> None:
     app, limiter = limited_app
     with _trusting(app, PROXY), make_client(app) as client:
         for i in range(3):
             res = _login(client, f"guess{i}@example.com", forwarded="1.1.1.1, 2.2.2.2")
             assert res.status_code == 401
-        assert limiter.check("ip:2.2.2.2") is not None
-        assert limiter.check("ip:1.1.1.1") is None
+        assert limiter.check(db_session, "ip:2.2.2.2") is not None
+        assert limiter.check(db_session, "ip:1.1.1.1") is None
         # A client-supplied entry on the left buys nothing: the proxy's own entry decides.
         blocked = _login(client, "ana@example.com", DEFAULT_PASSWORD, forwarded="9.9.9.9, 2.2.2.2")
         assert blocked.status_code == 429
@@ -251,7 +257,8 @@ def test_rightmost_forwarded_entry_is_the_bucket_behind_a_trusted_proxy(
 
 
 def test_header_is_ignored_when_the_peer_is_not_a_trusted_proxy(
-    limited_app: tuple[FastAPI, SlidingWindowRateLimiter],
+    limited_app: tuple[FastAPI, DatabaseRateLimiter],
+    db_session: Session,
 ) -> None:
     """No trusted proxies: the peer host is the bucket and `X-Forwarded-For` cannot split it."""
     app, limiter = limited_app
@@ -261,19 +268,21 @@ def test_header_is_ignored_when_the_peer_is_not_a_trusted_proxy(
             assert res.status_code == 401
         blocked = _login(client, "ana@example.com", DEFAULT_PASSWORD, forwarded="10.0.0.99")
         assert blocked.status_code == 429
-    assert limiter.check(f"ip:{PROXY}") is not None
+    assert limiter.check(db_session, f"ip:{PROXY}") is not None
     for i in range(3):
-        assert limiter.check(f"ip:10.0.0.{i}") is None
+        assert limiter.check(db_session, f"ip:10.0.0.{i}") is None
 
 
 def test_trusted_proxy_without_the_header_applies_only_the_email_bucket(
     fastapi_app: FastAPI,
+    db_session: Session,
 ) -> None:
     """A trusted proxy that does not forward the client address leaves the IP unknown. There is
     no shared "unknown" bucket: 11 failures across 11 emails (more than the 10-attempt limit)
     do not lock out an unrelated 12th email, while the per-email limit still applies."""
-    limiter = SlidingWindowRateLimiter(max_attempts=10, window_seconds=60, clock=lambda: 1_000.0)
-    fastapi_app.state.login_rate_limiter = limiter
+    limiters = rate_limiters(fastapi_app)
+    limiter = limiters.login.replace(max_attempts=10, window_seconds=60, clock=FakeClock())
+    limiters.login = limiter
     with _trusting(fastapi_app, PROXY), make_client(fastapi_app) as client:
         assert signup(client).status_code == 201
         client.post(LOGOUT)
@@ -287,11 +296,12 @@ def test_trusted_proxy_without_the_header_applies_only_the_email_bucket(
         assert blocked.status_code == 429
         assert blocked.headers["retry-after"].isdigit()
     for key in (f"ip:{PROXY}", "ip:None", "ip:unknown", "ip:"):
-        assert limiter.check(key) is None
+        assert limiter.check(db_session, key) is None
 
 
 def test_non_ip_forwarded_entry_applies_only_the_email_bucket_behind_a_trusted_proxy(
-    limited_app: tuple[FastAPI, SlidingWindowRateLimiter],
+    limited_app: tuple[FastAPI, DatabaseRateLimiter],
+    db_session: Session,
 ) -> None:
     """Garbage in the header from a trusted proxy is not a bucket anyone shares."""
     app, limiter = limited_app
@@ -302,13 +312,13 @@ def test_non_ip_forwarded_entry_applies_only_the_email_bucket_behind_a_trusted_p
         ok = _login(client, "ana@example.com", DEFAULT_PASSWORD, forwarded="not-an-ip")
         assert ok.status_code == 200
     for key in ("ip:not-an-ip", "ip:None", f"ip:{PROXY}"):
-        assert limiter.check(key) is None
+        assert limiter.check(db_session, key) is None
 
 
 # --- startup warning: production without trusted proxies ---------------------------------------
 
 PROXY_WARNING = (
-    "login IP rate limit keys on the peer address; behind a reverse proxy this is one shared "
+    "per-IP rate limits key on the peer address; behind a reverse proxy this is one shared "
     "bucket. Set TRUSTED_PROXY_IPS."
 )
 

@@ -1,5 +1,5 @@
-"""FastAPI dependencies: settings, DB session, current user / athlete, the login, waitlist and
-guardian-redeem rate limiters, knowledge base and the LLM client used by the parser.
+"""FastAPI dependencies: settings, DB session, current user / athlete, the database-backed rate
+limiters, knowledge base and the LLM client used by the parser.
 
 Authorization is default-deny: every protected handler depends on `get_current_athlete`, and
 every query the services run is filtered by that athlete's id.
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.config import Settings, get_settings
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import RateLimiters
 from app.core.security import decode_access_token
 from app.db.base import utcnow
 from app.db.models import Athlete, User
@@ -70,30 +70,13 @@ def get_now() -> datetime:
 NowDep = Annotated[datetime, Depends(get_now)]
 
 
-def get_login_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
-    limiter: SlidingWindowRateLimiter = request.app.state.login_rate_limiter
-    return limiter
+def get_rate_limiters(request: Request) -> RateLimiters:
+    """Every database-backed limiter of this app (`app.core.rate_limit.build_rate_limiters`)."""
+    limiters: RateLimiters = request.app.state.rate_limiters
+    return limiters
 
 
-LoginRateLimiterDep = Annotated[SlidingWindowRateLimiter, Depends(get_login_rate_limiter)]
-
-
-def get_waitlist_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
-    limiter: SlidingWindowRateLimiter = request.app.state.waitlist_rate_limiter
-    return limiter
-
-
-WaitlistRateLimiterDep = Annotated[SlidingWindowRateLimiter, Depends(get_waitlist_rate_limiter)]
-
-
-def get_guardian_redeem_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
-    limiter: SlidingWindowRateLimiter = request.app.state.guardian_redeem_rate_limiter
-    return limiter
-
-
-GuardianRedeemRateLimiterDep = Annotated[
-    SlidingWindowRateLimiter, Depends(get_guardian_redeem_rate_limiter)
-]
+RateLimitersDep = Annotated[RateLimiters, Depends(get_rate_limiters)]
 
 
 def _normalise_ip(value: str) -> str | None:
@@ -119,7 +102,7 @@ def _host_key(value: str) -> str:
 
 
 def get_client_ip(request: Request, settings: SettingsDep) -> str | None:
-    """The address the login limiter buckets by, or None when it cannot be known.
+    """The address the per-IP limiters bucket by, or None when it cannot be known.
 
     The peer address is the client, unless it is one of `Settings.trusted_proxy_ips` (a reverse
     proxy that APPENDS to `X-Forwarded-For`; the Next.js rewrite alone does not, see docs/API.md

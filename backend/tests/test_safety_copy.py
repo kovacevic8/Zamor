@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 
 from app.api import errors
 from app.api.errors import ApiError
-from app.core.rate_limit import SlidingWindowRateLimiter
 from app.parser.client import StubLLMClient
 from app.parser.prompt import IGNORED_INSTRUCTIONS_NOTE, build_user_message
 from app.parser.service import apply_kb_constraint
@@ -23,12 +22,14 @@ from app.safety.language import SAFE_FALLBACK, find_violations
 from app.schemas.parsed_session import ParsedSession
 from tests.conftest import (
     SESSIONS_URL,
+    FakeClock,
     api_create_session,
     api_patch_activity,
     collect_strings,
     load_gold_cases,
     make_activity,
     make_session,
+    rate_limiters,
 )
 
 ERROR_FACTORIES: list[tuple[str, Any]] = [
@@ -293,8 +294,8 @@ def test_waitlist_error_responses_pass_the_safety_checker_and_never_echo_the_add
     """Both 422 shapes (request validation and the business age gate) and the 429 the waitlist
     returns are user-facing copy (docs/API.md "Waitlist"): every string in them passes the
     checker, and none echoes the submitted address."""
-    fastapi_app.state.waitlist_rate_limiter = SlidingWindowRateLimiter(
-        max_attempts=1, window_seconds=60, clock=lambda: 1_000.0
+    rate_limiters(fastapi_app).waitlist = rate_limiters(fastapi_app).waitlist.replace(
+        max_attempts=1, window_seconds=60, clock=FakeClock()
     )
     address = "Someone.Private@example.com"
     responses = [

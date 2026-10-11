@@ -7,6 +7,7 @@ entry: FastAPI's default handler also echoes `input` (the submitted value, e.g. 
 athlete's text) and `ctx`; ours never does, and never logs the request body.
 """
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -109,6 +110,39 @@ def waitlist_rate_limited(retry_after_seconds: int) -> ApiError:
         RATE_LIMITED,
         "Too many requests. Please try again later.",
         headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def signup_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`POST /auth/signup` beyond the per-email or per-IP signups of the window."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many sign-up attempts. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def about(seconds: int) -> str:
+    """A rounded, plain-language wait ("about 5 minutes", "about 3 hours")."""
+    minutes = max(1, math.ceil(seconds / 60))
+    if minutes == 1:
+        return "about a minute"
+    if minutes < 90:
+        return f"about {minutes} minutes"
+    return f"about {max(2, round(seconds / 3600))} hours"
+
+
+def parse_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`POST /sessions/parse` beyond the athlete's hourly or daily parses. A wait longer than an
+    hour can only come from the daily window."""
+    wait = max(1, int(retry_after_seconds))
+    which = "today's limit" if wait > 3600 else "the hourly limit"
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        f"You've reached {which} for reading sessions. Try again in {about(wait)}.",
+        headers={"Retry-After": str(wait)},
     )
 
 

@@ -38,20 +38,42 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 10080  # 7 days
     cookie_name: str = "athleteos_access"
     cookie_secure: bool = True
-    login_rate_limit_attempts: int = 10
-    login_rate_limit_window_seconds: int = 900
-    waitlist_rate_limit_attempts: int = 5
-    waitlist_rate_limit_window_seconds: int = 3600
+    rate_limit_pepper: SecretStr | None = None
+    """Key of the HMAC that turns a rate-limit key (email, IP address, id) into the stored
+    `rate_limit_events.bucket`, so no raw identifier is stored. Unset (or empty): derived from
+    `JWT_SECRET`. Changing it (or JWT_SECRET while it is unset) restarts every limiter's
+    count (docs/API.md "Rate limits")."""
+    login_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
+    login_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 900
+    """Failed logins (and failed account-deletion passwords) per email, plus per client IP when
+    it is known, within the window. Every limiter below is database-backed and shared by every
+    process (`app.core.rate_limit`)."""
+    signup_ip_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
+    signup_ip_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`POST /api/v1/auth/signup` requests that pass body validation per client IP (when it is
+    known) within the window, any outcome."""
+    signup_email_rate_limit_attempts: Annotated[int, Field(ge=1)] = 3
+    signup_email_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`POST /api/v1/auth/signup` requests per email within the window, any outcome."""
+    parse_rate_limit_per_hour: Annotated[int, Field(ge=1)] = 60
+    parse_rate_limit_per_day: Annotated[int, Field(ge=1)] = 300
+    """`POST /api/v1/sessions/parse` requests per athlete in any rolling hour / rolling 24 hours
+    (the LLM-cost surface), any outcome."""
+    narrative_daily_limit: Annotated[int, Field(ge=1)] = 20
+    """Weekly-report narrative model calls per athlete per UTC day (first narratives, automatic
+    rewrites and manual regenerations together); cached narratives never count."""
+    waitlist_rate_limit_attempts: Annotated[int, Field(ge=1)] = 5
+    waitlist_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
     """`POST /api/v1/waitlist` requests that pass body validation (not only failures) allowed
     per email, plus per client IP when it is known, within the window (docs/API.md "Waitlist")."""
-    guardian_redeem_rate_limit_attempts: int = 10
-    guardian_redeem_rate_limit_window_seconds: int = 3600
+    guardian_redeem_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
+    guardian_redeem_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
     """`POST /api/v1/guardian/redeem` attempts (any outcome) allowed per user, plus per client IP
     when it is known, within the window (docs/API.md "POST /guardian/redeem")."""
-    export_rate_limit_attempts: int = 5
-    export_rate_limit_window_seconds: int = 3600
+    export_rate_limit_attempts: Annotated[int, Field(ge=1)] = 5
+    export_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
     """`GET /api/v1/account/export` requests (any format, any outcome past authentication)
-    allowed per user within the window (docs/API.md "Account"). In memory, per process."""
+    allowed per user within the window (docs/API.md "Account")."""
     import_max_upload_bytes: Annotated[int, Field(ge=1)] = 512 * 1024 * 1024
     """`POST /api/v1/imports/apple-health`: the largest upload accepted (the multipart body is
     streamed to a temporary file and cut off with a 413 above this)."""
@@ -64,12 +86,12 @@ class Settings(BaseSettings):
     import_tmp_dir: str | None = None
     """Directory for the upload's temporary file (deleted right after parsing); None = the
     system temporary directory."""
-    import_rate_limit_attempts: int = 5
-    import_rate_limit_window_seconds: int = 3600
-    """Apple Health file imports per user within the window (in memory, per process)."""
-    batch_import_rate_limit_attempts: int = 60
-    batch_import_rate_limit_window_seconds: int = 3600
-    """Companion-app batch imports per user within the window (in memory, per process)."""
+    import_rate_limit_attempts: Annotated[int, Field(ge=1)] = 5
+    import_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """Apple Health file imports per user within the window."""
+    batch_import_rate_limit_attempts: Annotated[int, Field(ge=1)] = 60
+    batch_import_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """Companion-app batch imports per user within the window."""
     coach_qa_daily_limit: Annotated[int, Field(ge=1)] = 20
     """Ask Zamor questions per athlete per UTC day that reach the model (redirects to the
     fixed safety texts are always answered and not counted)."""
@@ -84,6 +106,11 @@ class Settings(BaseSettings):
     @field_validator("anthropic_api_key", mode="before")
     @classmethod
     def _empty_key_is_none(cls, value: object) -> object:
+        return None if value in ("", None) else value
+
+    @field_validator("rate_limit_pepper", mode="before")
+    @classmethod
+    def _empty_pepper_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
 
     @field_validator("jwt_secret", mode="before")

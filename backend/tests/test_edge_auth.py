@@ -20,10 +20,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter
 from app.core.security import JWT_ALGORITHM, create_access_token, hash_password
 from app.db.models import User
-from tests.conftest import DEFAULT_PASSWORD, make_client, signup, signup_payload
+from tests.conftest import (
+    DEFAULT_PASSWORD,
+    FakeClock,
+    make_client,
+    rate_limiters,
+    signup,
+    signup_payload,
+)
 
 SIGNUP = "/api/v1/auth/signup"
 LOGIN = "/api/v1/auth/login"
@@ -362,18 +369,11 @@ def test_expiry_boundary_via_injected_issue_time(
 # --- rate limiting ----------------------------------------------------------------------------
 
 
-class _FakeClock:
-    def __init__(self) -> None:
-        self.now = 1_000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
 @pytest.fixture()
-def limited_client(fastapi_app: FastAPI) -> Iterator[tuple[TestClient, SlidingWindowRateLimiter]]:
-    limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=60, clock=_FakeClock())
-    fastapi_app.state.login_rate_limiter = limiter
+def limited_client(fastapi_app: FastAPI) -> Iterator[tuple[TestClient, DatabaseRateLimiter]]:
+    limiters = rate_limiters(fastapi_app)
+    limiter = limiters.login.replace(max_attempts=3, window_seconds=60, clock=FakeClock())
+    limiters.login = limiter
     with make_client(fastapi_app) as c:
         signup(c)
         signup(c, email="bo@example.com", display_name="Bo")
@@ -382,7 +382,7 @@ def limited_client(fastapi_app: FastAPI) -> Iterator[tuple[TestClient, SlidingWi
 
 
 def test_email_rate_limit_keys_are_independent(
-    limited_client: tuple[TestClient, SlidingWindowRateLimiter],
+    limited_client: tuple[TestClient, DatabaseRateLimiter], db_session: Session
 ) -> None:
     """Blocking email A must not block email B; only the shared IP bucket can do that."""
     client, limiter = limited_client
@@ -394,27 +394,29 @@ def test_email_rate_limit_keys_are_independent(
     assert retry_after.isdigit() and int(retry_after) >= 1
 
     # The IP bucket filled up at the same time (same limit); isolate the per-email question.
-    limiter.reset("ip:testclient")
+    limiter.reset(db_session, "ip:testclient")
     assert _login(client, email="ana@example.com", password=DEFAULT_PASSWORD).status_code == 429
     assert _login(client, email="bo@example.com").status_code == 401  # B is not blocked
     assert _login(client, email="bo@example.com", password=DEFAULT_PASSWORD).status_code == 200
     assert client.get(ME).json()["user"]["email"] == "bo@example.com"
-    assert limiter.check("email:ana@example.com") is not None
-    assert limiter.check("email:bo@example.com") is None
+    assert limiter.check(db_session, "email:ana@example.com") is not None
+    assert limiter.check(db_session, "email:bo@example.com") is None
 
 
 def test_rate_limited_response_has_no_cookie_and_records_nothing_new(
-    limited_client: tuple[TestClient, SlidingWindowRateLimiter],
+    limited_client: tuple[TestClient, DatabaseRateLimiter], db_session: Session
 ) -> None:
     client, limiter = limited_client
     for _ in range(3):
         _login(client)
-    before = limiter.check("email:ana@example.com")
+    before = limiter.count(db_session, "email:ana@example.com")
+    assert before == 3
     res = _login(client, password=DEFAULT_PASSWORD)
     assert res.status_code == 429
     assert "set-cookie" not in res.headers
     assert res.json()["detail"]["code"] == "rate_limited"
-    assert limiter.check("email:ana@example.com") == before  # a 429 is not another failure
+    assert limiter.count(db_session, "email:ana@example.com") == before  # a 429 counts nothing
+    assert limiter.count(db_session, "ip:testclient") == 3
 
 
 # --- no surface exposes other athletes ---------------------------------------------------------

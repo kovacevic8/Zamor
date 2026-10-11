@@ -1,6 +1,7 @@
 # Data model
 
-All tables: `id` (UUID), `created_at`, `updated_at` (UTC). Athlete-owned rows have `athlete_id`
+All tables: `id` (UUID), `created_at`, `updated_at` (UTC; exception: the append-only
+`rate_limit_events` counter has no `updated_at`, see "Operational: rate limiting"). Athlete-owned rows have `athlete_id`
 and are filtered by it in every query. Values that can be estimated carry `source`
 (`reported|wearable|video|ai_estimated`) and `confidence` (0–1).
 
@@ -140,6 +141,24 @@ older" self-declaration, not a verified age. The ORM model is `WaitlistSignup`; 
 `ix_waitlist_signups_email` is what makes a repeated signup a no-op (the service treats a lost
 race on it as a duplicate), and the email is never logged. Migration `0005_waitlist_signups.py`
 creates the table; its downgrade drops it, and every signup with it.
+
+### Operational: rate limiting (launch readiness)
+| Table | Key fields |
+|---|---|
+| `rate_limit_events` | id (uuid), bucket (String(64), hex HMAC-SHA256), scope (String(32), the limiter: `login`, `signup_email`, `signup_ip`, `waitlist`, `guardian_redeem`, `export`, `file_import`, `batch_import`, `parse`, `narrative_total`, `narrative_regenerate`, `narrative_auto`), created_at (timestamptz); indexes (bucket, created_at) and (created_at) |
+
+One row per counted request of a rate limiter (`app.core.rate_limit`, docs/API.md "Rate
+limits"); every API process reads and writes the same rows, so limits hold across instances and
+restarts. **No raw identifiers:** `bucket` is `HMAC-SHA256(pepper, scope + key)` where the key is
+an email, IP address, user id or athlete id (for daily quotas also the UTC day) and the pepper is
+`RATE_LIMIT_PEPPER` or, unset, a key derived from `JWT_SECRET`; the pepper is never stored, so a
+bucket cannot be linked to a person from the database alone. It is an operational counter, not
+athlete data: no `athlete_id`, no foreign keys, no `updated_at` (append-only), no `source` or
+`confidence` (nothing is estimated), never exported (`NOT_EXPORTED`) and not deleted with an
+account (it holds nothing that names the account). **Retention:** rows older than the longest
+configured window (at least 24 hours, the parse day window and the UTC-day quotas) can no longer
+count and are deleted by `prune_rate_limit_events` (run daily). Changing the pepper starts every
+limit from zero. Migration `0012_rate_limit_events.py` creates the table; its downgrade drops it.
 
 ## Phase 3
 | Table | Key fields |
@@ -386,13 +405,15 @@ the two athlete columns). Every table has `id`, `created_at`, `updated_at` and a
 
 ## Account export and deletion (Phase 6)
 Binding defaults: docs/PROGRESS.md Phase 6 defaults 6 and 7. API: docs/API.md "Account". The
-deletion relies on the foreign keys' `ON DELETE` rules (0001-0011), and
+deletion relies on the foreign keys' `ON DELETE` rules (0001-0011; 0012's `rate_limit_events`
+has no reference to anyone and stays until pruned), and
 `access_log.viewer_user_id` is nullable `SET NULL`.
 
 ### Export (`app.services.account_export`)
 - Registry: `TABLE_EXPORTS` lists every exported table with the rule that selects the rows
   about the user; `NOT_EXPORTED` lists the rest with a reason (`users` and `athletes`: exported
-  as the `profile`; `waitlist_signups`: no user or athlete reference). A test fails when a table
+  as the `profile`; `waitlist_signups` and `rate_limit_events`: no user or athlete reference).
+  A test fails when a table
   of the metadata is in neither, and the coverage test seeds a row in every table
   (`tests/account_seed.py`; it fails for a new table until a row is seeded) and checks that
   every row about the user is in the JSON and CSV exports.

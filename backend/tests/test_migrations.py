@@ -1563,7 +1563,11 @@ def test_migration_0011_creates_the_phase6_tables_and_is_reversible(postgres_url
         assert _tables(postgres_url).isdisjoint(PHASE6_TABLES)
         command.upgrade(cfg, "0011")
         assert _tables(postgres_url) >= PHASE6_TABLES | PLANNING_TABLES | PHASE5_TABLES
+        # The ORM models are the head schema: compare there (0012 later added
+        # `rate_limit_events`), and come back to 0011 for the rest of this test.
+        command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0011")
         with engine.connect() as conn:
             opt_in = conn.execute(
                 text("SELECT ai_coach_opt_in, ai_coach_opt_in_at FROM athletes WHERE id = :id"),
@@ -1635,6 +1639,47 @@ def test_migration_0011_creates_the_phase6_tables_and_is_reversible(postgres_url
         assert {"ai_coach_opt_in", "ai_coach_opt_in_at"}.isdisjoint(
             _columns(postgres_url, "athletes")
         )
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0012: the shared rate-limit store (launch readiness R1) ------------------------------------
+
+
+def test_migration_0012_creates_rate_limit_events_and_is_reversible(postgres_url: str) -> None:
+    """0011 -> 0012 adds `rate_limit_events` exactly as the ORM declares it (no drift): a hashed
+    bucket, a scope and a time, no owner or identifier column, with the (bucket, created_at)
+    and created_at indexes; 0012 -> 0011 drops it."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0011")
+        assert "rate_limit_events" not in _tables(postgres_url)
+        command.upgrade(cfg, "0012")
+        assert _schema_drift(postgres_url) == []
+        columns = _columns(postgres_url, "rate_limit_events")
+        assert set(columns) == {"id", "bucket", "scope", "created_at"}
+        assert all(not column["nullable"] for column in columns.values())
+        assert _index_names(postgres_url, "rate_limit_events") >= {
+            "ix_rate_limit_events_bucket_created_at",
+            "ix_rate_limit_events_created_at",
+        }
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO rate_limit_events (id, bucket, scope, created_at) "
+                    "VALUES (:id, :bucket, 'login', now())"
+                ),
+                {"id": uuid.uuid4(), "bucket": "0" * 64},
+            )
+        assert _count(engine, "rate_limit_events") == 1
+
+        command.downgrade(cfg, "0011")
+        assert "rate_limit_events" not in _tables(postgres_url)
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
     finally:

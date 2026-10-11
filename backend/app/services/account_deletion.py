@@ -25,6 +25,8 @@ deletes another person's account. What happens to each kind of row:
 - A pre-launch `waitlist_signups` row whose email equals the account's email
   (case-insensitive) is deleted too (decision 2026-10-11, the protective option): the waitlist
   is never joined to athlete data, but the same person asked for their data to go.
+- `rate_limit_events` rows stay until pruned (at most a day by default): they are keyed hashes
+  with no user or athlete reference, and the request that deletes the account itself counts.
 - Other references to this user that are not "about" them become NULL through their foreign
   keys: `grants.revoked_by_user_id` (a grant this guardian revoked stays revoked),
   `guardian_invites.redeemed_by_user_id` (the invite stays used).
@@ -41,7 +43,7 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.permissions import STORED_GRANT_ACTIVE, STORED_GRANT_PENDING, STORED_GRANT_REVOKED
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter
 from app.core.security import verify_password
 from app.db.models import (
     Athlete,
@@ -53,7 +55,7 @@ from app.db.models import (
 )
 from app.schemas.account import AccountDeleteRequest
 from app.schemas.planning import PlanStatus
-from app.services.auth import login_limiter_keys
+from app.services.auth import login_limiter_keys, release_login_reservation
 
 logger = logging.getLogger(__name__)
 
@@ -62,30 +64,27 @@ def delete_account(
     db: Session,
     user: User,
     payload: AccountDeleteRequest,
-    limiter: SlidingWindowRateLimiter,
+    limiter: DatabaseRateLimiter,
     client_ip: str | None,
     now: datetime,
 ) -> None:
     """Re-authenticate `user` and erase their account, or raise.
 
     The login limiter's buckets for this account's email (and the client IP) are checked first
-    (`429 rate_limited`); a wrong password counts as a failed login and is `401
-    invalid_credentials`. `payload.confirm` is already exactly `DELETE` (the DTO rejects
-    anything else with a 422)."""
+    and the attempt reserved atomically (`429 rate_limited`, nothing counted); a wrong password
+    keeps the reservation, so it counts as a failed login, and is `401 invalid_credentials`.
+    `payload.confirm` is already exactly `DELETE` (the DTO rejects anything else with a 422)."""
     keys = login_limiter_keys(user.email, client_ip)
-    for key in keys:
-        retry_after = limiter.check(key)
-        if retry_after is not None:
-            logger.info("account deletion rate limited user_id=%s", user.id)
-            raise errors.account_delete_rate_limited(retry_after)
+    retry_after = limiter.consume(db, *keys)
+    if retry_after is not None:
+        logger.info("account deletion rate limited user_id=%s", user.id)
+        raise errors.account_delete_rate_limited(retry_after)
     if not verify_password(user.password_hash, payload.password):
-        for key in keys:
-            limiter.record_failure(key)
         logger.info("account deletion refused (password) user_id=%s", user.id)
         raise errors.account_delete_wrong_password()
     erase_account(db, user.id, now)
     db.commit()
-    limiter.reset(keys[0])
+    release_login_reservation(db, limiter, keys)
 
 
 def erase_account(db: Session, user_id: uuid.UUID, now: datetime) -> None:

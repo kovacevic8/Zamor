@@ -37,7 +37,7 @@ from sqlalchemy import ColumnElement, Table, or_, select
 from sqlalchemy.orm import Session
 
 from app.api import errors
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter
 from app.db.base import Base
 from app.db.models import Athlete, User
 from app.knowledge.models import KnowledgeBase
@@ -66,6 +66,8 @@ NOT_EXPORTED: dict[str, str] = {
     "athletes": "the athlete profile: exported as `profile`",
     "waitlist_signups": "pre-launch emails with no user or athlete reference; a row with the "
     "account's email is deleted with the account (app.services.account_deletion)",
+    "rate_limit_events": "rate-limit counters: keyed hashes with no user or athlete reference, "
+    "pruned once older than the longest window (app.core.rate_limit)",
 }
 """Tables deliberately not in `tables`, with the reason. Every other table in the metadata
 must be in `TABLE_EXPORTS` (test-enforced)."""
@@ -622,14 +624,12 @@ class ExportFile:
     filename: str
 
 
-def check_export_rate(limiter: SlidingWindowRateLimiter, user_id: uuid.UUID) -> None:
+def check_export_rate(db: Session, limiter: DatabaseRateLimiter, user_id: uuid.UUID) -> None:
     """Count one export for `user_id`, or raise `429 rate_limited` when the window is full."""
-    key = f"user:{user_id}"
-    retry_after = limiter.check(key)
+    retry_after = limiter.consume(db, f"user:{user_id}")
     if retry_after is not None:
         logger.info("account export rate limited user_id=%s", user_id)
         raise errors.export_rate_limited(retry_after)
-    limiter.record_attempt(key)
 
 
 def export_account(
@@ -638,11 +638,11 @@ def export_account(
     athlete: Athlete,
     export_format: ExportFormat,
     kb: KnowledgeBase,
-    limiter: SlidingWindowRateLimiter,
+    limiter: DatabaseRateLimiter,
     now: datetime,
 ) -> ExportFile:
     """Build the signed-in user's export in `export_format` (rate limited per user)."""
-    check_export_rate(limiter, user.id)
+    check_export_rate(db, limiter, user.id)
     snapshot = collect(db, user, athlete, kb, now)
     if export_format is ExportFormat.JSON:
         content = to_json(snapshot)

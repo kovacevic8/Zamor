@@ -36,7 +36,7 @@ from starlette.requests import Request
 
 from app.api import errors
 from app.core.config import Settings
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter
 from app.core.uploads import new_temp_path, receive_file, remove_quietly
 from app.db.models import (
     Activity,
@@ -324,14 +324,12 @@ def store_import(
 # --- Apple Health file ------------------------------------------------------------------------
 
 
-def check_import_rate(limiter: SlidingWindowRateLimiter, user_id: uuid.UUID) -> None:
+def check_import_rate(db: Session, limiter: DatabaseRateLimiter, user_id: uuid.UUID) -> None:
     """Count one import for `user_id` (any outcome), or raise `429 rate_limited`."""
-    key = f"user:{user_id}"
-    retry_after = limiter.check(key)
+    retry_after = limiter.consume(db, f"user:{user_id}")
     if retry_after is not None:
         logger.info("import rate limited user_id=%s", user_id)
         raise errors.import_rate_limited(retry_after)
-    limiter.record_attempt(key)
 
 
 def import_apple_health_file(
@@ -397,12 +395,12 @@ async def import_apple_health_upload(
     db: Session,
     athlete: Athlete,
     settings: Settings,
-    limiter: SlidingWindowRateLimiter,
+    limiter: DatabaseRateLimiter,
     now: dt.datetime,
 ) -> ImportResult:
     """`POST /imports/apple-health`: rate limit, stream the upload to a temporary file under
     the size cap, parse and store it, and delete the file whatever happens."""
-    check_import_rate(limiter, athlete.user_id)
+    check_import_rate(db, limiter, athlete.user_id)
     # Release the pooled connection before the (possibly long) upload: the auth dependency's
     # reads opened a transaction, and holding it while a slow client streams hundreds of MB
     # would pin a connection per upload. The session reconnects for the store step.
@@ -424,12 +422,12 @@ def import_batch(
     db: Session,
     athlete: Athlete,
     payload: ImportBatchIn,
-    limiter: SlidingWindowRateLimiter,
+    limiter: DatabaseRateLimiter,
     settings: Settings,
     now: dt.datetime,
 ) -> ImportResult:
     """`POST /imports/batch`: the companion-app contract, stored exactly like a file import."""
-    check_import_rate(limiter, athlete.user_id)
+    check_import_rate(db, limiter, athlete.user_id)
     not_before, not_after = import_window(now, settings)
     tz = ZoneInfo(athlete.timezone)
     first_day, last_day = not_before.astimezone(tz).date(), not_after.astimezone(tz).date()

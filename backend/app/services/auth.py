@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.config import Settings
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter, RateLimiters, consume_all
 from app.core.security import (
     dummy_password_hash,
     hash_password,
@@ -59,6 +59,14 @@ def login_limiter_keys(email: str, client_ip: str | None) -> list[str]:
     return [email_key] if client_ip is None else [email_key, _ip_key(client_ip)]
 
 
+def release_login_reservation(db: Session, limiter: DatabaseRateLimiter, keys: list[str]) -> None:
+    """After a correct password: forget the email bucket's failures and give back the attempt
+    reserved in the per-IP bucket (a success does not count against the address)."""
+    limiter.reset(db, keys[0])
+    for key in keys[1:]:
+        limiter.release(db, key)
+
+
 def get_athlete_for_user(db: Session, user: User) -> Athlete:
     athlete = db.scalar(select(Athlete).where(Athlete.user_id == user.id))
     if athlete is None:  # every user is created with an athlete row; defensive default-deny
@@ -66,13 +74,37 @@ def get_athlete_for_user(db: Session, user: User) -> Athlete:
     return athlete
 
 
+def check_signup_rate(
+    db: Session, limiters: RateLimiters, email: str, client_ip: str | None
+) -> None:
+    """Count one signup attempt per email, and per client IP when it is known, or raise `429
+    rate_limited` (nothing counted) when either bucket is full. Every attempt that passes body
+    validation counts, whatever its outcome; the email bucket is a keyed hash, never the
+    address (`app.core.rate_limit`)."""
+    items = [(limiters.signup_email, _email_key(email))]
+    if client_ip is not None:
+        items.append((limiters.signup_ip, _ip_key(client_ip)))
+    retry_after = consume_all(db, items)
+    if retry_after is not None:
+        logger.info("signup rate limited")
+        raise errors.signup_rate_limited(retry_after)
+
+
 def signup(
     db: Session,
     payload: SignupRequest,
     settings: Settings,
     now: datetime | None = None,
+    *,
+    limiters: RateLimiters | None = None,
+    client_ip: str | None = None,
 ) -> tuple[User, Athlete]:
-    """Create a user + athlete. Under-13 -> 403 and nothing stored; 13-17 -> `is_minor`."""
+    """Create a user + athlete. Under-13 -> 403 and nothing stored; 13-17 -> `is_minor`.
+
+    With `limiters` (the route always passes them) the signup limits are checked first
+    (`check_signup_rate`); direct service callers (seeds, tests) may omit them."""
+    if limiters is not None:
+        check_signup_rate(db, limiters, payload.email, client_ip)
     today = today_in_timezone(payload.timezone, now)
     age = compute_age(payload.date_of_birth, today)
     if age < MIN_SIGNUP_AGE:
@@ -109,33 +141,34 @@ def signup(
 def login(
     db: Session,
     payload: LoginRequest,
-    limiter: SlidingWindowRateLimiter,
+    limiter: DatabaseRateLimiter,
     client_ip: str | None,
     settings: Settings,
 ) -> tuple[User, Athlete]:
     """Verify credentials. Rate limit is checked before credentials; unknown email and wrong
     password are indistinguishable (same response, comparable timing).
 
+    The attempt is reserved atomically in every bucket before the password is verified
+    (`consume`), so concurrent guesses cannot pass the limit together; a failure keeps the
+    reservation, a success clears the email's bucket and gives back the per-IP reservation
+    (`release_login_reservation`), so only failures count, as before.
+
     `client_ip` None means the address is unknown (`app.api.deps.get_client_ip`): only the
     per-email bucket applies. There is deliberately no shared "unknown" bucket, which any caller
     could fill to lock everyone out.
     """
-    email_key = _email_key(payload.email)
     keys = login_limiter_keys(payload.email, client_ip)
-    for key in keys:
-        retry_after = limiter.check(key)
-        if retry_after is not None:
-            raise errors.rate_limited(retry_after)
+    retry_after = limiter.consume(db, *keys)
+    if retry_after is not None:
+        raise errors.rate_limited(retry_after)
 
     user = db.scalar(select(User).where(User.email == payload.email))
     stored_hash = user.password_hash if user is not None else dummy_password_hash()
     password_ok = verify_password(stored_hash, payload.password)
     if user is None or not password_ok or not user.is_active:
-        for key in keys:
-            limiter.record_failure(key)
         raise errors.invalid_credentials()
 
-    limiter.reset(email_key)
+    release_login_reservation(db, limiter, keys)
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
         db.commit()

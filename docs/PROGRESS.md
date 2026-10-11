@@ -16,6 +16,14 @@ The orchestrator updates this file at the end of every task and phase.
 | L — Launch readiness | 🔨 in progress (2026-10-11, delegated "continue") | launch-readiness | engineering items from the pre-launch checklist; plan below |
 
 ## Decisions
+- 2026-10-11 (launch readiness R1, orchestrator, easy to reverse): one database-backed limiter
+  (`rate_limit_events`, HMAC-hashed buckets with `RATE_LIMIT_PEPPER`, Postgres advisory locks) for
+  every limit; rows hold no raw identifier and are pruned after the longest window (~24 h), so they
+  are neither exported nor deleted with an account. New: signup 3/h per email and 10/h per IP;
+  parse 60/h and 300/24 h per athlete, counting every request (repeat and vocabulary paths too,
+  simplest); narrative model calls 20 per UTC day (was 30) as a soft cap (stale or unavailable
+  narrative, no 429). Login and the delete-account password reserve the attempt before checking
+  (race-safe); only failures stay counted.
 - 2026-10-11 (launch readiness R2, orchestrator): narrative prompt 1.1.0 -> 1.1.1; the narrative call
   now sends its own tool description (descriptive only, citations, numbers copied from the facts).
   No narrative live eval exists; offline narrative tests and the safety checker pass.
