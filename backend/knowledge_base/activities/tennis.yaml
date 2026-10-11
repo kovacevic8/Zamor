@@ -29,7 +29,11 @@ activities:
         note: >-
           dominant_side_share 0.9 - the serve is a one-handed overhead stroke, so nearly all upper-limb
           exposure falls on the hitting arm; 0.1 allows for the ball toss and the non-dominant arm's
-          role in trunk counter-rotation. Not yet reviewed by a sport scientist.
+          role in trunk counter-rotation. No study measures the dominant-side fraction of upper-limb load. Indirect support:
+          dominant-arm muscle and bone asymmetry in tennis players (Sanchis-Moysi et al. 2010, Scand J
+          Med Sci Sports; Sanchis-Moysi et al. 2012, PLoS One; Kontulainen et al. 2002, J Bone Miner
+          Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
+          Med). Not yet reviewed by a sport scientist.
 
   - id: tennis_overhead_drill
     name: Overhead / smash drill
@@ -84,16 +88,23 @@ activities:
       shoulder: {repetition: 0.4}
       forearm_wrist: {repetition: 0.4}
       whole_body: {metabolic: 1.0, neuromuscular: 0.6}
-    dominant_side_share: 0.7
+    dominant_side_share: 0.75
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Assumes moderate-to-large court coverage at the stated intensity, not stationary basket feeding.
       - type: expert_estimate
         note: >-
-          dominant_side_share 0.7 - alternating forehands and backhands gives roughly half backhands;
-          many players hit a two-handed backhand, which shares upper-limb work with the non-dominant
-          arm. A one-handed-backhand player would sit nearer 0.9. Not yet reviewed by a sport scientist.
+          dominant_side_share 0.75 (KB 0.3.0, was 0.7) - alternating forehands and backhands gives
+          roughly half backhands; many players hit a two-handed backhand, which shares upper-limb work
+          with the non-dominant arm. Set equal to groundstroke rallying: there is no reason for this
+          drill to be less dominant-sided than a rally. A one-handed-backhand player would sit nearer
+          0.9. No study measures the dominant-side fraction of upper-limb load. Indirect support:
+          dominant-arm muscle and bone asymmetry in tennis players (Sanchis-Moysi et al. 2010, Scand J
+          Med Sci Sports; Sanchis-Moysi et al. 2012, PLoS One; Kontulainen et al. 2002, J Bone Miner
+          Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
+          Med). Literature-informed, still an expert estimate; not yet reviewed by a
+          sport scientist.
 
   - id: tennis_groundstroke_rally
     name: Groundstroke rallying
@@ -123,7 +134,11 @@ activities:
           dominant_side_share 0.75 - forehands (one-handed, dominant arm) are assumed to be somewhat
           more frequent than backhands in free rallying; many players hit two-handed backhands, which
           share work with the non-dominant arm. A forehand-only or one-handed-backhand session would
-          be higher. Not yet reviewed by a sport scientist.
+          be higher. No study measures the dominant-side fraction of upper-limb load. Indirect support:
+          dominant-arm muscle and bone asymmetry in tennis players (Sanchis-Moysi et al. 2010, Scand J
+          Med Sci Sports; Sanchis-Moysi et al. 2012, PLoS One; Kontulainen et al. 2002, J Bone Miner
+          Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
+          Med). Not yet reviewed by a sport scientist.
 
   - id: tennis_mini_tennis
     name: Mini tennis / warm-up rally
@@ -169,16 +184,21 @@ activities:
       forearm_wrist: {muscular: 0.6, repetition: 0.6}
       elbow: {repetition: 0.4}
       whole_body: {metabolic: 0.4, neuromuscular: 0.4}
-    dominant_side_share: 0.85
+    dominant_side_share: 0.9
     mapping_confidence: low
     evidence:
       - type: expert_estimate
         note: Wide variation between static feeding and approach-and-volley patterns.
       - type: expert_estimate
         note: >-
-          dominant_side_share 0.85 - volleys are mostly hit one-handed on both sides; the
-          non-dominant hand supports the racket in the ready position and some players volley
-          two-handed on the backhand. Not yet reviewed by a sport scientist.
+          dominant_side_share 0.9 (KB 0.3.0, was 0.85) - volleys are almost always hit one-handed on
+          both sides; the non-dominant hand supports the racket in the ready position and a few
+          players volley two-handed on the backhand. No study measures the dominant-side fraction of upper-limb load. Indirect support:
+          dominant-arm muscle and bone asymmetry in tennis players (Sanchis-Moysi et al. 2010, Scand J
+          Med Sci Sports; Sanchis-Moysi et al. 2012, PLoS One; Kontulainen et al. 2002, J Bone Miner
+          Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
+          Med). Literature-informed, still an
+          expert estimate; not yet reviewed by a sport scientist.
 
   - id: tennis_return_drill
     name: Return of serve drill
@@ -209,7 +229,12 @@ activities:
       - type: expert_estimate
         note: >-
           dominant_side_share 0.75 - forehand and backhand returns, backhand often two-handed;
-          same reasoning as groundstroke rallying. Not yet reviewed by a sport scientist.
+          same reasoning as groundstroke rallying. No study measures the dominant-side fraction of upper-limb load. Indirect support:
+          dominant-arm muscle and bone asymmetry in tennis players (Sanchis-Moysi et al. 2010, Scand J
+          Med Sci Sports; Sanchis-Moysi et al. 2012, PLoS One; Kontulainen et al. 2002, J Bone Miner
+          Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
+          Med). Not yet reviewed by a sport
+          scientist.
 
   - id: tennis_point_play
     name: Point play / practice sets
