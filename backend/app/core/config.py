@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     guardian_redeem_rate_limit_window_seconds: int = 3600
     """`POST /api/v1/guardian/redeem` attempts (any outcome) allowed per user, plus per client IP
     when it is known, within the window (docs/API.md "POST /guardian/redeem")."""
+    export_rate_limit_attempts: int = 5
+    export_rate_limit_window_seconds: int = 3600
+    """`GET /api/v1/account/export` requests (any format, any outcome past authentication)
+    allowed per user within the window (docs/API.md "Account"). In memory, per process."""
     trusted_proxy_ips: Annotated[list[str], NoDecode] = []
     """Peer addresses whose `X-Forwarded-For` header is believed. List a peer only if an
     appending reverse proxy fronts it; the Next.js rewrite alone passes the header through

@@ -1,0 +1,134 @@
+"""Account deletion (docs/API.md "POST /account/delete", docs/DATA_MODEL.md "Account export and
+deletion"; docs/PROGRESS.md Phase 6 default 7).
+
+Immediate and irreversible, in one transaction, after the account's password is re-entered and
+`DELETE` is typed. Only the signed-in user's own account can be deleted; there is no path that
+deletes another person's account. What happens to each kind of row:
+
+- Every row about the athlete goes: all athlete-data tables (sessions, activities, corrections,
+  parse runs, load estimates, vocabulary, wellness, soreness, weekly reports, tournaments,
+  matches, equipment and events, planned sessions), the grants they made and the grants made to
+  them, their guardian invites and their guardian links (as the minor or as the guardian), the
+  group plans they authored, and the access-log rows about them. These go by the database's
+  `ON DELETE CASCADE` from `users` / `athletes` when the user row is deleted last.
+- Grants this user approved as a guardian return to `pending_guardian` with the approval
+  cleared, exactly as when a guardian link is cancelled (`app.services.sharing.end_link`).
+- Open proposals (`planned_sessions.status = proposed`) this user sent to other athletes are
+  deleted. Answered ones (accepted, declined, withdrawn) are the athlete's own record and stay,
+  with `created_by_user_id` and `group_id` set to NULL by the foreign keys (`ON DELETE SET
+  NULL`); an accepted proposal's session is the athlete's own and is untouched.
+- Other owners' access-log rows in which this user was the viewer stay (time, category,
+  endpoint) with `viewer_user_id` NULL: the one anonymising update the append-only log allows
+  (`app.db.models.anonymise_access_log_viewer`). Their `grant_id` becomes NULL when the grant
+  goes (SET NULL).
+- Other references to this user that are not "about" them become NULL through their foreign
+  keys: `grants.revoked_by_user_id` (a grant this guardian revoked stays revoked),
+  `guardian_invites.redeemed_by_user_id` (the invite stays used).
+
+Log lines carry ids only.
+"""
+
+import logging
+import uuid
+from datetime import datetime
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.api import errors
+from app.core.permissions import STORED_GRANT_ACTIVE, STORED_GRANT_PENDING, STORED_GRANT_REVOKED
+from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.security import verify_password
+from app.db.models import (
+    Athlete,
+    Grant,
+    PlannedSession,
+    User,
+    anonymise_access_log_viewer,
+)
+from app.schemas.account import AccountDeleteRequest
+from app.schemas.planning import PlanStatus
+from app.services.auth import login_limiter_keys
+
+logger = logging.getLogger(__name__)
+
+
+def delete_account(
+    db: Session,
+    user: User,
+    payload: AccountDeleteRequest,
+    limiter: SlidingWindowRateLimiter,
+    client_ip: str | None,
+    now: datetime,
+) -> None:
+    """Re-authenticate `user` and erase their account, or raise.
+
+    The login limiter's buckets for this account's email (and the client IP) are checked first
+    (`429 rate_limited`); a wrong password counts as a failed login and is `401
+    invalid_credentials`. `payload.confirm` is already exactly `DELETE` (the DTO rejects
+    anything else with a 422)."""
+    keys = login_limiter_keys(user.email, client_ip)
+    for key in keys:
+        retry_after = limiter.check(key)
+        if retry_after is not None:
+            logger.info("account deletion rate limited user_id=%s", user.id)
+            raise errors.account_delete_rate_limited(retry_after)
+    if not verify_password(user.password_hash, payload.password):
+        for key in keys:
+            limiter.record_failure(key)
+        logger.info("account deletion refused (password) user_id=%s", user.id)
+        raise errors.account_delete_wrong_password()
+    erase_account(db, user.id, now)
+    db.commit()
+    limiter.reset(keys[0])
+
+
+def erase_account(db: Session, user_id: uuid.UUID, now: datetime) -> None:
+    """Delete everything about `user_id` (see the module docstring). No commit: the caller
+    commits once, so the deletion is all or nothing."""
+    user = db.get(User, user_id, with_for_update=True, populate_existing=True)
+    if user is None:
+        raise errors.not_authenticated()
+    athlete_id = db.scalar(select(Athlete.id).where(Athlete.user_id == user_id))
+
+    # A deleted guardian's approvals lapse exactly as on link cancel: stored status back to
+    # pending (an active grant), approval cleared; revoked grants stay revoked.
+    approved = db.scalars(
+        select(Grant)
+        .where(
+            Grant.guardian_approved_by_user_id == user_id,
+            Grant.status != STORED_GRANT_REVOKED,
+        )
+        .with_for_update()
+    ).all()
+    for grant in approved:
+        grant.guardian_approved_by_user_id = None
+        grant.guardian_approved_at = None
+        if grant.status == STORED_GRANT_ACTIVE:
+            grant.status = STORED_GRANT_PENDING
+        grant.updated_at = now
+    db.flush()
+
+    # Open proposals this user sent to other athletes (their own rows go with their athlete).
+    db.execute(
+        delete(PlannedSession)
+        .where(
+            PlannedSession.created_by_user_id == user_id,
+            PlannedSession.status == PlanStatus.PROPOSED.value,
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+    anonymised = anonymise_access_log_viewer(db, user_id)
+
+    # Last: the user row. `ON DELETE CASCADE` removes the athlete and every row about them;
+    # `ON DELETE SET NULL` clears the remaining references (module docstring).
+    db.execute(delete(User).where(User.id == user_id).execution_options(synchronize_session=False))
+    db.expunge_all()
+    logger.info(
+        "account deleted user_id=%s athlete_id=%s approvals_reset=%s access_log_anonymised=%s",
+        user_id,
+        athlete_id,
+        len(approved),
+        anonymised,
+    )

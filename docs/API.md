@@ -2072,7 +2072,81 @@ checker, and contains no athlete free text. An account with no such grants gets 
 "Who viewed what", the owner's own rows, newest first: `items[]` (`id`, `viewer_display_name`
 (null if that account no longer exists), `role` (of the grant used), `category`, `viewed_at`),
 `total`, `limit` (1-100), `offset`. Minors see their own log too. The log is append-only: no
-route updates or deletes it (route inventory test) and the ORM refuses updates and deletes.
+route updates or deletes it (route inventory test) and the ORM refuses updates and deletes,
+including bulk statements; the one exception is account deletion, which sets the deleted
+viewer to null (`viewer_display_name` null) and changes nothing else (see "Account").
+
+## Account (Phase 6)
+
+Both routes act on the signed-in user only (cookie auth, `401 not_authenticated` without it).
+Neither takes a user or athlete id: there is no route that exports or deletes another person's
+account (route inventory test). Binding decisions: docs/PROGRESS.md Phase 6 defaults 6 and 7;
+row-level rules: docs/DATA_MODEL.md "Account export and deletion".
+
+### `GET /account/export?format=json|csv|pdf` -> `200` file download
+`format` defaults to `json`; any other value is a `422`. Generated on request from the current
+data and returned directly (nothing is stored); headers `Content-Disposition: attachment;
+filename="zamor-export-YYYY-MM-DD.<ext>"` (the date in the athlete's timezone) and
+`Cache-Control: no-store`.
+
+| format | Content-Type | file | contents |
+|---|---|---|---|
+| `json` | `application/json` | `.json` | `{export_version: "1", generated_at, engine_version, kb_version, profile, tables}` |
+| `csv` | `application/zip` | `.zip` | `export_info.csv`, `profile.csv`, one `<table>.csv` per key of `tables` |
+| `pdf` | `application/pdf` | `.pdf` | a readable summary (below) |
+
+- `profile`: `user_id`, `email` (the account's own), `is_active`, `account_created_at`,
+  `athlete_id`, `display_name`, `date_of_birth`, `is_minor`, `primary_sport`, `handedness`,
+  `timezone`, `units`. Never the password hash or token version.
+- `tables`: one key per exported table (`sessions`, `activities`, `corrections`, `parse_runs`,
+  `load_estimates`, `vocabulary_entries`, `wellness_checkins`, `soreness_entries`,
+  `weekly_reports`, `tournaments`, `matches`, `equipment`, `equipment_events`,
+  `planned_sessions`, `grants`, `guardian_invites`, `guardian_links`, `access_log`,
+  `group_plans`), each a list of rows (oldest first) with every column of the table, raw data
+  only (no computed weekly summaries; the stored per-session load estimates are included).
+  Every column that references a person (`*_user_id`, `*athlete_id`) is replaced by
+  `<name>_display_name` (for example `grantee_user_id` -> `grantee_display_name`,
+  `owner_athlete_id` -> `owner_athlete_display_name`; null when that account no longer
+  exists): other people appear by display name only, never by id or email.
+  `guardian_invites.code_hash` is never exported. Extra columns: `grants.direction`
+  (`made|received`), `guardian_links.your_role` (`minor|guardian`), `access_log.role` (the
+  role of the grant used, null if that grant no longer exists).
+- Which rows: the athlete's own rows of every athlete-data table; grants they made and grants
+  made to them; their own guardian invites; guardian links where they are the minor or the
+  guardian; access-log rows about them (who viewed their data; reads they made of other
+  athletes' data belong to those athletes and are not included); group plans they authored.
+  A scrubbed parse run is exported with its null text.
+- CSV: UTF-8, header row always (also for an empty table), CRLF line ends. Objects and lists are
+  written as JSON. A text cell starting with `=`, `+`, `-`, `@`, tab or carriage return is
+  prefixed with `'` (spreadsheet formula injection guard); numbers are written as they are.
+- PDF: profile, a row count per table, and the sessions of the last 12 weeks (date, activities
+  by knowledge-base name or the athlete's own name for unmapped ones, duration, session RPE,
+  estimated load labelled "Estimated ... (AU)" with a note that it is a relative estimate, not
+  a medical measurement). Text outside latin-1 is transliterated or shown as `?`.
+- Rate limit: 5 exports per hour per user (`EXPORT_RATE_LIMIT_ATTEMPTS`,
+  `EXPORT_RATE_LIMIT_WINDOW_SECONDS`), any format; beyond it `429 rate_limited` with
+  `Retry-After`. In memory, per process, like the login limiter (replace with a shared store
+  before running more than one instance).
+- Logs record the user id, format and byte size only, never content.
+
+### `POST /account/delete` -> `204` + cookie cleared
+Body `AccountDeleteRequest`: `{password, confirm}`; `confirm` must be exactly `"DELETE"`
+(case-sensitive, no spaces). Unknown fields, a missing or empty `password` or any other
+`confirm` -> `422` (entries are `{loc, msg, type}` only; neither value is echoed).
+
+- Re-authentication: a wrong password is `401 invalid_credentials` ("Password is incorrect.")
+  and counts as a failed login in the login limiter's buckets for this account's email and the
+  client IP; while either bucket is full the response is `429 rate_limited` with `Retry-After`
+  (and logging in to the account is limited by the same buckets).
+- On success the account and every row about it are deleted at once, irreversibly, in one
+  transaction (docs/DATA_MODEL.md "Account export and deletion"), the auth cookie is cleared
+  and any token issued for the account is rejected afterwards (`401 not_authenticated`; the
+  user no longer exists). A minor can delete their own account; nobody can delete someone
+  else's. The UI offers the export first.
+- Effects on other people: grants this user approved as a guardian return to
+  `pending_guardian` (as on link cancel); open proposals this user sent are deleted, answered
+  ones stay with the athlete without a proposer; other owners' access-log rows where this user
+  was the viewer stay with `viewer_display_name` null ("a deleted account").
 
 ## Unauthenticated endpoints
 
@@ -2104,7 +2178,9 @@ latencies, error codes and, for load estimates, counts and versions (`kb_version
 Phase 4 tables ids, counts and patched field names (never scores, opponent levels, ratings,
 tournament names or locations, equipment names, details or event notes), and for Phase 5
 grant, link, invite, user and athlete ids, roles, categories and statuses (never emails, invite
-codes, purposes or display names). They never
+codes, purposes or display names), and for Phase 6 account exports and deletions the user and
+athlete ids, the export format and size and the counts of reset approvals and anonymised
+access-log rows (never any exported content). They never
 contain athlete text, `original_text`, `raw_output`, vocabulary phrases, check-in ratings or
 notes, soreness regions, severities or notes, weekly narrative text or facts, emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
 include request bodies in their messages. SQLAlchemy engines are created with

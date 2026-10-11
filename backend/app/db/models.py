@@ -29,8 +29,10 @@ from sqlalchemy import (
     Uuid,
     case,
     event,
+    update,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, ORMExecuteState, mapped_column, relationship
+from sqlalchemy.orm import Session as OrmSession
 
 from app.db.base import Base, TimestampMixin, UTCDateTime, UUIDPrimaryKeyMixin, json_type
 from app.schemas.parsed_session import ParsedActivity
@@ -716,3 +718,39 @@ def _refuse_access_log_change(*_args: Any) -> None:
 
 event.listen(AccessLogEntry, "before_update", _refuse_access_log_change)
 event.listen(AccessLogEntry, "before_delete", _refuse_access_log_change)
+
+_ACCESS_LOG_ANONYMISE_VIEWER = "athleteos_access_log_anonymise_viewer"
+"""Execution option that marks the one permitted bulk UPDATE of `access_log`
+(`anonymise_access_log_viewer`). Private to this module: no other code path sets it."""
+
+
+def _refuse_access_log_bulk_change(state: ORMExecuteState) -> None:
+    """The append-only guard for ORM-enabled bulk statements (`session.execute(update(...))` /
+    `delete(...)`), which bypass the mapper events above. Every bulk UPDATE or DELETE of
+    `access_log` is refused except the account-deletion anonymisation, which only sets
+    `viewer_user_id` to NULL. Rows about a deleted athlete go by the database's
+    `ON DELETE CASCADE`, never through the ORM."""
+    if not (state.is_update or state.is_delete):
+        return
+    if not any(mapper.class_ is AccessLogEntry for mapper in state.all_mappers):
+        return
+    if state.is_update and state.execution_options.get(_ACCESS_LOG_ANONYMISE_VIEWER) is True:
+        return
+    raise RuntimeError("access_log is append-only")
+
+
+event.listen(OrmSession, "do_orm_execute", _refuse_access_log_bulk_change)
+
+
+def anonymise_access_log_viewer(db: OrmSession, user_id: uuid.UUID) -> int:
+    """Account deletion (docs/DATA_MODEL.md "Account export and deletion"): the other owners'
+    `access_log` rows in which `user_id` was the viewer keep their time, category, endpoint and
+    owner; only `viewer_user_id` becomes NULL ("a deleted account"). The single update the
+    append-only log allows; returns the number of rows anonymised. No commit."""
+    result = db.execute(
+        update(AccessLogEntry)
+        .where(AccessLogEntry.viewer_user_id == user_id)
+        .values(viewer_user_id=None)
+        .execution_options(**{_ACCESS_LOG_ANONYMISE_VIEWER: True, "synchronize_session": False})
+    )
+    return int(getattr(result, "rowcount", 0) or 0)

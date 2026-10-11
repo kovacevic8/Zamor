@@ -52,6 +52,13 @@ def _ip_key(client_ip: str) -> str:
     return f"ip:{client_ip}"
 
 
+def login_limiter_keys(email: str, client_ip: str | None) -> list[str]:
+    """The login limiter's buckets for `email` (and `client_ip` when known). Shared with
+    `POST /account/delete`, whose password re-entry is rate limited exactly like a login."""
+    email_key = _email_key(email)
+    return [email_key] if client_ip is None else [email_key, _ip_key(client_ip)]
+
+
 def get_athlete_for_user(db: Session, user: User) -> Athlete:
     athlete = db.scalar(select(Athlete).where(Athlete.user_id == user.id))
     if athlete is None:  # every user is created with an athlete row; defensive default-deny
@@ -114,7 +121,7 @@ def login(
     could fill to lock everyone out.
     """
     email_key = _email_key(payload.email)
-    keys = [email_key] if client_ip is None else [email_key, _ip_key(client_ip)]
+    keys = login_limiter_keys(payload.email, client_ip)
     for key in keys:
         retry_after = limiter.check(key)
         if retry_after is not None:

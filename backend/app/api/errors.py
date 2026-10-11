@@ -355,6 +355,34 @@ def invalid_plan() -> ApiError:
     )
 
 
+# --- Phase 6 account export and deletion (docs/API.md "Account") ----------------------------
+
+
+def export_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`GET /account/export` beyond the per-user exports of the window."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many exports. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def account_delete_wrong_password() -> ApiError:
+    """`POST /account/delete` with a password that does not match the signed-in account."""
+    return ApiError(401, INVALID_CREDENTIALS, "Password is incorrect.")
+
+
+def account_delete_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`POST /account/delete` while the login limiter's bucket for this account or IP is full."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many attempts. Please try again in a few minutes.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
 def error_responses(*status_codes: int) -> dict[int | str, dict[str, object]]:
     """OpenAPI `responses` entries for the given business-error status codes."""
     return {code: {"model": ErrorResponse} for code in status_codes}

@@ -83,7 +83,9 @@ the job (they are scrubbed when the session is deleted). The job is `make scrub-
 (`python -m app.jobs.scrub_parse_runs [--days N] [--dry-run]`, backed by
 `backend/app/services/retention.py`); it is global across athletes, idempotent, and logs counts
 only. Scheduling it (daily is plenty) is a deployment concern: see the pre-launch checklist in
-`docs/PROGRESS.md`. Full account deletion and export arrive in Phase 6.
+`docs/PROGRESS.md`. Full account export and deletion: "Account export and deletion (Phase 6)"
+below (an account's parse runs are exported with their text unless scrubbed, and deleted, not
+scrubbed, with the account).
 
 ## Phase 2
 | Table | Key fields |
@@ -169,7 +171,8 @@ Notes:
 `DELETE /wellness/{date}`, `DELETE /soreness/{id}` and `DELETE /vocabulary/{id}` hard-delete
 the one row. Wellness and soreness rows are the athlete's private record: there is **no
 retention window and no scrub job** for them (product-owner decision 2026-10-10); they are
-deleted per entry on request and with the account in Phase 6, which must also export them.
+deleted per entry on request and with the account, and exported (Phase 6, "Account export and
+deletion" below).
 `weekly_reports` rows are overwritten when the week's inputs change and go with the account.
 `DELETE /wellness/{date}` also deletes the athlete's `weekly_reports` rows whose week
 (`week_start..week_start+6`) contains that date or whose 28-day `vs_usual` baseline
@@ -255,7 +258,7 @@ Notes:
   `DELETE /equipment/events/{id}` hard-delete one row. Deleting a tournament unlinks its matches
   (`tournament_id` -> null, `ON DELETE SET NULL`); deleting an item deletes its events.
 - Every Phase 4 row is deleted with the athlete (`ON DELETE CASCADE`; test-guarded on Postgres)
-  and must be covered by Phase 6 export and deletion. No retention window.
+  and is covered by account export and deletion (Phase 6, below). No retention window.
 
 ## Phase 5
 Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults). API: docs/API.md
@@ -283,12 +286,15 @@ Notes:
   effective only while its approver holds an ACTIVE link; a minor's `guardian` grant only while
   its grantee does.
 - `access_log` is append-only: written only by `authorize`, in the same transaction as the read;
-  no API route updates or deletes it and the ORM raises on update or delete. Its rows go with the
-  owner athlete (CASCADE); if the viewer's account or the grant row is removed, the reference
-  becomes null and the owner keeps the record.
+  no API route updates or deletes it and the ORM raises on update or delete, for unit-of-work
+  changes (mapper events) and for ORM bulk `update()` / `delete()` statements (a
+  `do_orm_execute` guard, Phase 6). Its rows go with the owner athlete (CASCADE); if the
+  viewer's account or the grant row is removed, the reference becomes null and the owner keeps
+  the record. The only permitted update is account deletion's
+  `app.db.models.anonymise_access_log_viewer` (sets `viewer_user_id` to null, nothing else).
 - No `source` / `confidence` columns: these rows are account metadata, not estimates.
 - Grants are never deleted through the API (revoked instead). All Phase 5 rows must be covered by
-  Phase 6 export and deletion.
+  account export and deletion (Phase 6, below).
 
 ### Phase 5 planning (T3)
 API: docs/API.md "Planning (Phase 5)", "Coach digest". Migration `0010_phase5_planning.py`
@@ -315,11 +321,69 @@ Notes:
   `accepted`, the comparison becomes a 404). If the coach's account goes, their group goes and
   the athletes' planned sessions stay with `created_by_user_id` and `group_id` null (open ones
   are then hidden from the athlete, as for any proposer without an effective grant).
-- Must be covered by Phase 6 export and deletion (the athlete's `planned_sessions`; the coach's
-  `group_plans`).
+- Covered by account export and deletion (Phase 6, below: the athlete's `planned_sessions`;
+  the coach's `group_plans`).
 - Transparency for minors: an active guardian of a minor reads every proposal row sent to that
   minor (`GET /guardian/minors/{minor_id}/proposals`) without a grant. Those reads are not written to
   `access_log`, which records reads of an athlete's data; a proposal row read this way exposes
   only what the proposer sent (title, date, plan structure) and its status, never the minor's
   session or adjustments. Rows stored before the safeguarding follow-up keep the activity names
   they were stored with (no data migration).
+
+## Account export and deletion (Phase 6)
+Binding defaults: docs/PROGRESS.md Phase 6 defaults 6 and 7. API: docs/API.md "Account". No
+schema change and no migration: every foreign key the deletion relies on already has the needed
+`ON DELETE` rule (0001-0010), and `access_log.viewer_user_id` is already nullable `SET NULL`.
+
+### Export (`app.services.account_export`)
+- Registry: `TABLE_EXPORTS` lists every exported table with the rule that selects the rows
+  about the user; `NOT_EXPORTED` lists the rest with a reason (`users` and `athletes`: exported
+  as the `profile`; `waitlist_signups`: no user or athlete reference). A test fails when a table
+  of the metadata is in neither, and the coverage test seeds a row in every table
+  (`tests/account_seed.py`; it fails for a new table until a row is seeded) and checks that
+  every row about the user is in the JSON and CSV exports.
+- Rows: the athlete's own rows of every table with `athlete_id` (sessions, parse_runs,
+  corrections, load_estimates, vocabulary_entries, wellness_checkins, soreness_entries,
+  weekly_reports, tournaments, matches, equipment, equipment_events, planned_sessions);
+  `activities` through their sessions; `grants` where the athlete is the owner or the user the
+  grantee; `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
+  is the minor or the user the guardian; `access_log` rows about the athlete (rows where the
+  user was the viewer are other athletes' records and are not exported); `group_plans` the user
+  authored.
+- Columns: all of them, except `users.password_hash`, `users.token_version` and
+  `guardian_invites.code_hash` (`DROPPED_COLUMNS`). Every column referencing `users.id` or
+  `athletes.id` becomes `<name>_display_name` (null when the account no longer exists), so the
+  file holds no other person's id or email. Parse runs keep their text only until scrubbed.
+- Raw data only: weekly aggregates computed on read are not exported; the stored per-session
+  `load_estimates` rows (with confidence and source) are, along with `engine_version` and
+  `kb_version` of the export.
+
+### Deletion (`app.services.account_deletion`)
+One transaction, in this order, after password re-entry and the typed confirmation:
+1. Grants the user approved as a guardian and that are not revoked: approval cleared,
+   stored `active` -> `pending_guardian` (exactly as `end_link` on link cancel).
+2. Open proposals the user sent (`planned_sessions` with `created_by_user_id` = user and
+   `status = proposed`) are deleted.
+3. Other owners' `access_log` rows with `viewer_user_id` = user: `viewer_user_id` set to null
+   (`anonymise_access_log_viewer`); time, category, endpoint and owner kept.
+4. The `users` row is deleted. `ON DELETE CASCADE` removes the `athletes` row and, through it,
+   every athlete-data row (sessions, activities, corrections, parse runs, load estimates,
+   vocabulary, wellness, soreness, weekly reports, tournaments, matches, equipment and events,
+   planned sessions), grants they made, guardian invites, guardian links as the minor and
+   access-log rows about them; and, through `users`, grants made to them (`grantee_user_id`),
+   guardian links as the guardian and the group plans they authored. `ON DELETE SET NULL`
+   clears the remaining references: answered proposals keep the athlete's row with
+   `created_by_user_id` and `group_id` null (an accepted proposal's session is the athlete's own
+   and is untouched); a grant this user revoked as a guardian stays revoked with
+   `revoked_by_user_id` null; an invite this user redeemed stays used with
+   `redeemed_by_user_id` null; access-log `grant_id` becomes null when the grant goes.
+
+Parse runs are deleted with the account (not scrubbed: the account's parser-quality metrics go
+too). The coverage test (`tests/test_account.py`, and on the migrated Postgres schema
+`tests/test_account_postgres.py`) seeds every table, deletes the account and asserts that no
+column referencing `users.id` or `athletes.id` (introspected) still holds the deleted ids, that
+every seeded row about the user is gone, that every other person's row is still there and that
+the athlete's text appears nowhere. The anonymised access-log rows are the only rows that record
+the deleted account's activity, and they reference neither id. `waitlist_signups` is not joined
+to accounts by email, so a waitlist row with the same email is not touched by account deletion
+(it is deleted on request, as before).
