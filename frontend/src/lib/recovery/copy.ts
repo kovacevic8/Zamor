@@ -8,12 +8,13 @@ import type { RecoveryMetric, SourceApp } from "@/lib/api/types";
 
 export const RECOVERY_TITLE = "Recovery";
 export const RECOVERY_INTRO =
-  "Measured values from Apple Health, each compared with your own last 28 days. They describe your data. They aren't a score or a judgement.";
+  "Measured values from your connected apps and Apple Health, each compared with your own last 28 days. They describe your data. They aren't a score or a judgement.";
 export const RECOVERY_LINK = "Resting heart rate, heart rate variability and sleep";
 
 export const METRIC_TITLES: Record<RecoveryMetric, string> = {
   resting_hr: "Resting heart rate",
   hrv_sdnn: "Heart rate variability (SDNN)",
+  hrv_rmssd: "Heart rate variability (RMSSD)",
   sleep_min: "Sleep time",
 };
 
@@ -22,11 +23,17 @@ export const MEASURED_LABEL = "Measured";
 export const SOURCE_APP_NAMES: Record<SourceApp, string> = {
   apple_health: "Apple Health",
   health_connect: "Health Connect",
+  whoop: "WHOOP",
+  garmin: "Garmin",
 };
 
-/** "From Apple Health", "From Apple Health and Health Connect". */
+/** Fixed display order (the engine's tie order, then the file imports). */
+const SOURCE_ORDER: readonly SourceApp[] = ["whoop", "garmin", "apple_health", "health_connect"];
+
+/** "From WHOOP", "From Apple Health and Health Connect" (fixed order, each name once). */
 export function fromSourceApps(apps: readonly SourceApp[]): string | null {
-  const unique = [...new Set(apps)].sort();
+  const present = new Set(apps);
+  const unique = SOURCE_ORDER.filter((app) => present.has(app));
   if (unique.length === 0) return null;
   return `From ${unique.map((app) => SOURCE_APP_NAMES[app]).join(" and ")}`;
 }
@@ -47,7 +54,8 @@ export function sparklineSummary(title: string, count: number): string {
 }
 
 export const EMPTY_HEADING = "Nothing imported yet";
-export const EMPTY_TEXT = "Import a file from Apple Health to see your resting heart rate, heart rate variability and sleep here.";
+export const EMPTY_TEXT =
+  "Connect an app or import a file from Apple Health to see your resting heart rate, heart rate variability and sleep here.";
 export const CONNECT_LINK = "Connect data";
 
 export const RECOVERY_FETCH_ERROR = "Couldn't fetch your recovery values. Please try again.";

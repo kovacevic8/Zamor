@@ -87,7 +87,11 @@ primary button is "Add to my body load" from the Zamor design on (`docs/DESIGN.m
 why those two screens moved from `checkScreen` to `checkLoadScreen`. The Playwright
 project pins `locale: "en-GB"` because the UI formats for the device locale. The backend is
 started with `LOGIN_RATE_LIMIT_ATTEMPTS=1000` and `SIGNUP_IP_RATE_LIMIT_ATTEMPTS=1000` (parallel
-specs share one login and one signup bucket per IP) and `TRUSTED_PROXY_IPS=127.0.0.1,::1` (a local convenience only: Next.js passes
+specs share one login and one signup bucket per IP) and `INTEGRATIONS_FAKE=1` with `PUBLIC_BASE_URL=http://localhost:<E2E_WEB_PORT>` (the in-process fake WHOOP
+and its consent page, `e2e/integrations.spec.ts`: connect through `#allow`, the success message, the
+imported workouts "From WHOOP" in review, RMSSD on Recovery, Sync now, disconnect with data
+deletion, and the `#deny` path; a reused backend without these settings fails that spec) and
+`TRUSTED_PROXY_IPS=127.0.0.1,::1` (a local convenience only: Next.js passes
 a client-supplied `X-Forwarded-For` through unchanged, so this makes the header spoofable in
 dev; in production list the Next.js address only behind an appending reverse proxy, see
 `docs/API.md` "Trusted proxies").

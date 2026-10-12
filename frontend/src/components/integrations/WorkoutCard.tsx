@@ -37,8 +37,10 @@ import {
   addExplain,
   distanceLine,
   heartRateLine,
+  sourceDeletedNote,
   suggestionHeading,
 } from "@/lib/integrations/copy";
+import { SOURCE_APP_NAMES } from "@/lib/recovery/copy";
 import { SessionPicker } from "./SessionPicker";
 import { WatchDurationChoice } from "./WatchDurationChoice";
 import { SOURCE_APP_LABELS, minutesText, sportLabel, timeRange, weekdayOf, workoutTypeLabel } from "@/lib/integrations/format";
@@ -116,7 +118,7 @@ export function WorkoutCard({ item, busy, onAction }: WorkoutCardProps) {
           </p>
         ))}
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <span className="inline-flex items-center rounded-full border border-border bg-surface px-2 py-0.5 text-xs text-muted">
+          <span className="inline-flex items-center rounded-full border border-border bg-surface px-2 py-0.5 text-xs text-muted" data-testid="workout-source">
             {SOURCE_APP_LABELS[workout.source_app]}
           </span>
           <ConfidenceBadge value={workout.confidence} />
@@ -231,6 +233,11 @@ export function WorkoutCard({ item, busy, onAction }: WorkoutCardProps) {
 
       {workout.status === "linked" || workout.status === "added" ? (
         <div className="flex flex-col gap-1 text-sm">
+          {workout.source_deleted_at ? (
+            <p className="rounded-card border border-dashed border-border p-3" data-testid="source-deleted-note">
+              {sourceDeletedNote(SOURCE_APP_NAMES[workout.source_app])}
+            </p>
+          ) : null}
           {sessionId ? (
             <>
               <p className="font-semibold">{workout.status === "linked" ? LINKED_TO : ADDED_AS}</p>

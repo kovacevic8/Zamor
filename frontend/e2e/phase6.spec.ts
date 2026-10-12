@@ -44,7 +44,7 @@ test("import the Apple Health export, then link one workout and add another as a
   expect(before).toBe(480);
 
   await page.goto("/you");
-  await page.getByRole("link", { name: /Import workouts and sleep from Apple Health/ }).click();
+  await page.getByRole("link", { name: /Connect WHOOP or Garmin, or import from Apple Health/ }).click();
   await expect(page).toHaveURL(/\/you\/connections$/);
   await expect(page.getByRole("heading", { level: 1, name: "Connect data" })).toBeVisible();
   await expect(page.getByText("We keep workouts, resting heart rate, heart rate variability and sleep time from the last 180 days.")).toBeVisible();

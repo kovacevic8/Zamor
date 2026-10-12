@@ -67,7 +67,7 @@ describe("Phase 6 entry points", () => {
       </main>,
     );
     const section = await screen.findByRole("region", { name: "Connected data" });
-    expect(within(section).getByRole("link", { name: /Import workouts and sleep from Apple Health/ })).toHaveAttribute("href", "/you/connections");
+    expect(within(section).getByRole("link", { name: /Connect WHOOP or Garmin, or import from Apple Health/ })).toHaveAttribute("href", "/you/connections");
     expect(within(section).getByRole("link", { name: /Ask Zamor about your training/ })).toHaveAttribute("href", "/ask");
   });
 });

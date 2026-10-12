@@ -1,0 +1,274 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runAxe } from "@/test/axe";
+import { navigationMock, resetNavigation, setPathname } from "@/test/navigation";
+import { BANNED_WORDING } from "@/test/wording";
+
+vi.mock("next/navigation", () => navigationMock);
+vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
+vi.mock("@/lib/integrations/navigate", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/integrations/navigate")>();
+  return { ...actual, goToProvider: vi.fn() };
+});
+
+import { disconnectConnection, listConnections, startConnection, syncConnection } from "@/lib/api/endpoints";
+import {
+  CONNECTED_MESSAGES,
+  CONSENT_MINOR_LINE,
+  CONSENT_NOT_COUNTED,
+  KEEP_DATA_OPTION,
+  PROVIDER_READS,
+} from "@/lib/integrations/copy";
+import { goToProvider } from "@/lib/integrations/navigate";
+import {
+  FIXTURE_AUTHORIZE_URL,
+  activeConnection,
+  fixtureConnection,
+  queueConnectionError,
+  resetFixtureState,
+  setFixtureConnection,
+} from "@/test/fixtureEndpoints";
+import { ConnectDataScreen } from "./ConnectDataScreen";
+
+function renderScreen() {
+  return render(
+    <main>
+      <ConnectDataScreen />
+    </main>,
+  );
+}
+
+async function card(provider: "whoop" | "garmin"): Promise<HTMLElement> {
+  return screen.findByTestId(`provider-${provider}`);
+}
+
+describe("Connected apps", () => {
+  beforeEach(() => {
+    resetNavigation();
+    setPathname("/you/connections");
+    resetFixtureState();
+    vi.mocked(goToProvider).mockClear();
+    window.history.replaceState(null, "", "/you/connections");
+  });
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("lists WHOOP (not connected) and Garmin (not available yet) above the Apple Health import, with what each reads", async () => {
+    const { container } = renderScreen();
+    const whoop = await card("whoop");
+    const garmin = await card("garmin");
+    expect(screen.getByRole("heading", { level: 2, name: "Connected apps" })).toBeInTheDocument();
+    // Order: connected apps first, then the Apple Health section.
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("Connected apps")).toBeLessThan(headings.indexOf("Apple Health"));
+
+    expect(within(whoop).getByRole("heading", { name: "WHOOP" })).toBeInTheDocument();
+    expect(within(whoop).getByTestId("provider-status")).toHaveTextContent("Not connected");
+    expect(within(whoop).getByText(PROVIDER_READS.whoop)).toBeInTheDocument();
+    expect(within(whoop).getByRole("button", { name: "Connect WHOOP" })).toBeInTheDocument();
+    expect(within(whoop).queryByRole("button", { name: /Sync now/ })).toBeNull();
+
+    expect(within(garmin).getByTestId("provider-status")).toHaveTextContent("Not available yet");
+    expect(within(garmin).getByText(PROVIDER_READS.garmin)).toBeInTheDocument();
+    expect(within(garmin).queryByRole("button")).toBeNull();
+
+    expect(container.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("asks for consent before leaving for WHOOP, then navigates to the consent page", async () => {
+    const user = userEvent.setup();
+    const { container } = renderScreen();
+    await user.click(within(await card("whoop")).getByRole("button", { name: "Connect WHOOP" }));
+    const consent = screen.getByTestId("consent-step");
+    expect(within(consent).getByRole("heading", { name: "Before you connect WHOOP" })).toHaveFocus();
+    expect(within(consent).getByText(PROVIDER_READS.whoop)).toBeInTheDocument();
+    expect(within(consent).getByText(CONSENT_NOT_COUNTED)).toBeInTheDocument();
+    expect(within(consent).getByText(CONSENT_MINOR_LINE)).toBeInTheDocument();
+    expect(startConnection).not.toHaveBeenCalled();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(within(consent).getByRole("button", { name: "Continue to WHOOP" }));
+    await waitFor(() => expect(goToProvider).toHaveBeenCalledWith(FIXTURE_AUTHORIZE_URL));
+    expect(startConnection).toHaveBeenCalledWith("whoop");
+    expect(screen.getByText("Opening WHOOP…")).toBeInTheDocument();
+  });
+
+  it("cancels the consent step without starting anything", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(within(await card("whoop")).getByRole("button", { name: "Connect WHOOP" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("consent-step")).toBeNull();
+    expect(startConnection).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [429, "rate_limited", 1800, "You've started connecting several times in the last hour. You can try again in about 30 minutes."],
+    [409, "provider_disabled", undefined, "WHOOP isn't available yet."],
+    [500, "http_error", undefined, "Couldn't start connecting WHOOP. Please try again."],
+  ] as const)("shows a start failure (%s %s) in plain words and stays on the page", async (status, code, retryAfter, message) => {
+    const user = userEvent.setup();
+    queueConnectionError("start", status, code, retryAfter);
+    renderScreen();
+    await user.click(within(await card("whoop")).getByRole("button", { name: "Connect WHOOP" }));
+    await user.click(screen.getByRole("button", { name: "Continue to WHOOP" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(goToProvider).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Continue to WHOOP" })).toBeEnabled();
+  });
+
+  it("shows a connected WHOOP with its dates, and syncs now", async () => {
+    const user = userEvent.setup();
+    setFixtureConnection("whoop", activeConnection("whoop"));
+    const { container } = renderScreen();
+    const whoop = await card("whoop");
+    expect(within(whoop).getByTestId("provider-status")).toHaveTextContent("Connected");
+    expect(within(whoop).getByTestId("provider-dates")).toHaveTextContent("Connected on 1 Oct 2026");
+    expect(within(whoop).getByTestId("provider-dates")).toHaveTextContent(/Last updated 11 Oct 2026, \d\d:\d\d/);
+    expect(within(whoop).queryByRole("button", { name: /^Connect/ })).toBeNull();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(within(whoop).getByRole("button", { name: "Sync now WHOOP" }));
+    await waitFor(() => expect(within(whoop).getByTestId("provider-result")).toHaveTextContent("WHOOP is up to date: 2 new workouts to review, 3 new heart rate and sleep values."));
+    expect(syncConnection).toHaveBeenCalledWith("whoop");
+    expect(within(whoop).getByRole("link", { name: /Review 2 workouts/ })).toHaveAttribute("href", "/you/connections/workouts");
+    // The list is read again so "Last updated" moves on.
+    await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows a connected WHOOP that couldn't be reached last time", async () => {
+    setFixtureConnection("whoop", activeConnection("whoop", { last_error_code: "provider_unavailable" }));
+    renderScreen();
+    const whoop = await card("whoop");
+    expect(within(whoop).getByTestId("provider-problem")).toHaveTextContent("WHOOP couldn't be reached last time. Zamor will try again, or tap Sync now.");
+    expect(within(whoop).getByRole("button", { name: "Sync now WHOOP" })).toBeInTheDocument();
+  });
+
+  it("shows a connected WHOOP that hasn't been updated yet", async () => {
+    setFixtureConnection("whoop", activeConnection("whoop", { last_sync_at: null }));
+    renderScreen();
+    expect(within(await card("whoop")).getByTestId("provider-dates")).toHaveTextContent("Not updated yet");
+  });
+
+  it.each([
+    [503, "provider_unavailable", undefined, "WHOOP isn't answering right now. Please try again later."],
+    [429, "rate_limited", 1200, "You've synced several times in the last hour. You can try again in about 20 minutes."],
+    [409, "reconnect_required", undefined, "WHOOP needs you to connect again before new data can come in."],
+  ] as const)("shows a sync failure (%s %s) in plain words", async (status, code, retryAfter, message) => {
+    const user = userEvent.setup();
+    setFixtureConnection("whoop", activeConnection("whoop"));
+    queueConnectionError("sync", status, code, retryAfter);
+    renderScreen();
+    await user.click(within(await card("whoop")).getByRole("button", { name: "Sync now WHOOP" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
+  it.each([
+    ["error", "reauthorize", "Reconnect needed", "WHOOP needs you to connect again before new data can come in."],
+    ["revoked", null, "Access ended", "WHOOP ended Zamor's access. Connect again to keep your data coming in."],
+  ] as const)("shows status %s with a way to connect again or disconnect", async (status, code, label, problem) => {
+    const user = userEvent.setup();
+    setFixtureConnection("whoop", activeConnection("whoop", { status, last_error_code: code }));
+    const { container } = renderScreen();
+    const whoop = await card("whoop");
+    expect(within(whoop).getByTestId("provider-status")).toHaveTextContent(label);
+    expect(within(whoop).getByTestId("provider-problem")).toHaveTextContent(problem);
+    expect(within(whoop).queryByRole("button", { name: /Sync now/ })).toBeNull();
+    expect(within(whoop).getByRole("button", { name: "Disconnect WHOOP" })).toBeInTheDocument();
+    expect(await runAxe(container)).toHaveNoViolations();
+    await user.click(within(whoop).getByRole("button", { name: "Connect again WHOOP" }));
+    expect(screen.getByTestId("consent-step")).toBeInTheDocument();
+  });
+
+  it("disconnects and keeps the data by default", async () => {
+    const user = userEvent.setup();
+    setFixtureConnection("whoop", activeConnection("whoop"));
+    const { container } = renderScreen();
+    const whoop = await card("whoop");
+    await user.click(within(whoop).getByRole("button", { name: "Disconnect WHOOP" }));
+    const step = screen.getByTestId("disconnect-step");
+    expect(within(step).getByRole("heading", { name: "Disconnect WHOOP?" })).toHaveFocus();
+    expect(within(step).getByRole("radio", { name: KEEP_DATA_OPTION })).toBeChecked();
+    expect(within(step).getByRole("radio", { name: /Also delete data from WHOOP that you haven't added to a session/ })).not.toBeChecked();
+    expect(within(step).getByRole("group", { name: "What about the data already added?" })).toBeInTheDocument();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(within(step).getByRole("button", { name: "Disconnect WHOOP" }));
+    await waitFor(() => expect(disconnectConnection).toHaveBeenCalledWith("whoop", false));
+    expect(await within(whoop).findByText("WHOOP is disconnected. The data already added stays.")).toBeInTheDocument();
+    await waitFor(() => expect(within(whoop).getByTestId("provider-status")).toHaveTextContent("Not connected"));
+    expect(fixtureConnection("whoop").status).toBe("not_connected");
+  });
+
+  it("disconnects and deletes the data not added to a session when chosen", async () => {
+    const user = userEvent.setup();
+    setFixtureConnection("whoop", activeConnection("whoop"));
+    renderScreen();
+    await user.click(within(await card("whoop")).getByRole("button", { name: "Disconnect WHOOP" }));
+    await user.click(screen.getByRole("radio", { name: /Also delete data from WHOOP/ }));
+    await user.click(within(screen.getByTestId("disconnect-step")).getByRole("button", { name: "Disconnect WHOOP" }));
+    await waitFor(() => expect(disconnectConnection).toHaveBeenCalledWith("whoop", true));
+    expect(await screen.findByText("WHOOP is disconnected. Its data that wasn't part of a session was deleted.")).toBeInTheDocument();
+  });
+
+  it("cancels or fails a disconnect without losing the connection", async () => {
+    const user = userEvent.setup();
+    setFixtureConnection("whoop", activeConnection("whoop"));
+    renderScreen();
+    const whoop = await card("whoop");
+    await user.click(within(whoop).getByRole("button", { name: "Disconnect WHOOP" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(disconnectConnection).not.toHaveBeenCalled();
+
+    queueConnectionError("disconnect", 500, "http_error");
+    await user.click(within(whoop).getByRole("button", { name: "Disconnect WHOOP" }));
+    await user.click(within(screen.getByTestId("disconnect-step")).getByRole("button", { name: "Disconnect WHOOP" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't disconnect WHOOP. Please try again.");
+    expect(fixtureConnection("whoop").status).toBe("active");
+  });
+
+  it("shows the success message after connecting and cleans the query from the URL", async () => {
+    window.history.replaceState(null, "", "/you/connections?connected=whoop");
+    setFixtureConnection("whoop", activeConnection("whoop"));
+    const { container } = renderScreen();
+    const notice = await screen.findByText(CONNECTED_MESSAGES.whoop);
+    expect(notice.closest("[role=status]")).not.toBeNull();
+    expect(screen.getByTestId("connection-notice")).toHaveFocus();
+    expect(window.location.search).toBe("");
+    expect(window.location.pathname).toBe("/you/connections");
+    expect(await runAxe(container)).toHaveNoViolations();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(CONNECTED_MESSAGES.whoop)).toBeNull();
+  });
+
+  it.each([
+    ["access_denied", "WHOOP wasn't connected because access wasn't allowed. You can try again any time."],
+    ["account_in_use", "This WHOOP account is already connected to another Zamor account. Disconnect it there first."],
+    ["provider_unavailable", "WHOOP isn't answering right now. Nothing was connected. Please try again later."],
+  ])("shows the callback error %s in plain words and cleans the query", async (code, message) => {
+    window.history.replaceState(null, "", `/you/connections?error=${code}&provider=whoop`);
+    renderScreen();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(window.location.search).toBe("");
+  });
+
+  it("offers a retry when the list can't be fetched", async () => {
+    const user = userEvent.setup();
+    queueConnectionError("list", 500, "http_error");
+    renderScreen();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong. Please try again.");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await card("whoop")).toBeInTheDocument();
+  });
+
+  it("keeps every tap target at least 44px tall (min-h-11 buttons)", async () => {
+    setFixtureConnection("whoop", activeConnection("whoop"));
+    renderScreen();
+    const whoop = await card("whoop");
+    for (const button of within(whoop).getAllByRole("button")) expect(button.className).toMatch(/min-h-11/);
+  });
+});

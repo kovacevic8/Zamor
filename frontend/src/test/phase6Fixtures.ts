@@ -219,6 +219,7 @@ export function seededRecoveryMetrics(): RecoveryMetricOut[] {
 const EMPTY_SENTENCES = {
   resting_hr: "No resting heart rate values have been imported yet.",
   hrv_sdnn: "No heart rate variability (SDNN) values have been imported yet.",
+  hrv_rmssd: "No heart rate variability (RMSSD) values have been imported yet.",
   sleep_min: "No sleep duration values have been imported yet.",
 } as const;
 
@@ -227,7 +228,7 @@ export function emptyMetric(metric: RecoveryMetricOut["metric"]): RecoveryMetric
     metric,
     summary: {
       metric,
-      unit: metric === "resting_hr" ? "bpm" : metric === "hrv_sdnn" ? "ms" : "min",
+      unit: metric === "resting_hr" ? "bpm" : metric === "sleep_min" ? "min" : "ms",
       latest_date: null,
       latest_value: null,
       baseline_start: null,
@@ -368,3 +369,69 @@ export const ASK_TRIGGERS = {
   fallback: "please fallback",
   unavailable: "provider unavailable",
 } as const;
+
+// --- Provider data (integrations): WHOOP workouts and an RMSSD series --------------------------
+
+export const PROVIDER_IDS = {
+  whoopWorkout: "a0000000-0000-4000-8000-0000000000w1",
+  whoopDeletedWorkout: "a0000000-0000-4000-8000-0000000000w2",
+  whoopSession: "b0000000-0000-4000-8000-0000000000w2",
+} as const;
+
+/** One unreviewed WHOOP workout and one linked WHOOP workout that WHOOP has since deleted. */
+export function whoopWorkouts(): WorkoutOut[] {
+  return [
+    workout({
+      id: PROVIDER_IDS.whoopWorkout,
+      source_app: "whoop",
+      workout_type: "running",
+      family: "running",
+      start_at: "2026-10-10T17:00:00Z",
+      end_at: "2026-10-10T17:40:00Z",
+      local_date: "2026-10-10",
+      duration_min: 40,
+      avg_hr: 140,
+      max_hr: 176,
+    }),
+    workout({
+      id: PROVIDER_IDS.whoopDeletedWorkout,
+      source_app: "whoop",
+      start_at: "2026-10-04T15:00:00Z",
+      end_at: "2026-10-04T16:00:00Z",
+      local_date: "2026-10-04",
+      duration_min: 60,
+      status: "linked",
+      linked_session_id: PROVIDER_IDS.whoopSession,
+      source_deleted_at: "2026-10-11T07:00:00Z",
+    }),
+  ];
+}
+
+/** Heart rate variability (RMSSD) from WHOOP, next to Apple's SDNN (never mixed). */
+export function rmssdMetric(): RecoveryMetricOut {
+  return {
+    metric: "hrv_rmssd",
+    summary: {
+      metric: "hrv_rmssd",
+      unit: "ms",
+      latest_date: PHASE6_TODAY,
+      latest_value: 62.4,
+      baseline_start: null,
+      baseline_end: null,
+      n: 4,
+      min_n: 7,
+      baseline_median: null,
+      usual_low: null,
+      usual_high: null,
+      difference: null,
+      difference_pct: null,
+      descriptor: "not_enough_data",
+      sentence: "Your heart rate variability (RMSSD) on 11 Oct 2026 was 62 ms. There are 4 values in the 28 days before it; a usual range needs at least 7.",
+      source: "wearable",
+      confidence: 0.5,
+      label: "Measured",
+      engine_version: ENGINE_VERSION,
+    },
+    series: [4, 3, 2, 1, 0].map((daysAgo) => ({ date: addDays(PHASE6_TODAY, -daysAgo), value: 60 + daysAgo, source_app: "whoop" as const })),
+  };
+}

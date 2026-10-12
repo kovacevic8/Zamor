@@ -187,6 +187,16 @@ export const deleteRecovery = vi.fn((sourceApp?: SourceApp): Promise<void> => {
   return settle(undefined);
 });
 
+/** Replaces the recovery metrics (e.g. with `rmssdMetric()` from a provider). */
+export function setFixtureRecoveryMetrics(metrics: RecoveryMetricOut[]): void {
+  recoveryMetrics = metrics;
+}
+
+/** Adds workouts (newest first is kept by the caller), e.g. `whoopWorkouts()`. */
+export function addFixtureWorkouts(extra: WorkoutOut[]): void {
+  workouts = [...extra, ...workouts];
+}
+
 export function setFixtureRecoveryEmpty(): void {
   recoveryMetrics = recoveryMetrics.map((metric) => emptyMetric(metric.metric));
 }

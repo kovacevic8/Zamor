@@ -192,6 +192,16 @@ export type AddAsSessionRequest = Schemas["AddAsSessionRequest"];
 /** `GET /imports/workouts?status=`: one status or `all`. */
 export type WorkoutStatusFilter = WorkoutStatus | "all";
 
+// Provider connections (integrations, docs/API.md "Connections", docs/INTEGRATIONS.md). Owner-only;
+// no token, scope or provider user id ever reaches the client.
+export type ConnectionOut = Schemas["ConnectionOut"];
+export type ConnectionsResponse = Schemas["ConnectionsResponse"];
+export type ConnectionStartResponse = Schemas["ConnectionStartResponse"];
+export type ConnectionSyncResponse = Schemas["ConnectionSyncResponse"];
+export type Provider = ConnectionOut["provider"];
+export type ConnectionStatus = ConnectionOut["status"];
+export type ConnectionErrorCode = NonNullable<ConnectionOut["last_error_code"]>;
+
 // Recovery (Phase 6, docs/LOAD_MODEL.md section 11.2): descriptive only, label "Measured".
 export type RecoveryResponse = Schemas["RecoveryResponse"];
 export type RecoveryMetricOut = Schemas["RecoveryMetricOut"];

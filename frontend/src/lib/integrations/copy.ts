@@ -5,12 +5,13 @@
  * read. Imported workouts never count until the athlete confirms them (docs/API.md
  * "Reconciliation"); energy (calories) is never shown.
  */
+import type { ConnectionErrorCode, ConnectionStatus, ImportCounts, Provider } from "@/lib/api/types";
 import { waitText } from "@/lib/account/copy";
 
 // --- /you entry --------------------------------------------------------------------------------
 
 export const CONNECTIONS_HEADING = "Connected data";
-export const CONNECTIONS_LINK = "Import workouts and sleep from Apple Health";
+export const CONNECTIONS_LINK = "Connect WHOOP or Garmin, or import from Apple Health";
 
 // --- /you/connections --------------------------------------------------------------------------
 
@@ -138,11 +139,13 @@ export const EMPTY_TITLES = {
   added: "No workouts added as sessions",
   ignored: "No ignored workouts",
 } as const;
-export const EMPTY_UNREVIEWED_DESCRIPTION = "Import a file from Apple Health to see your workouts here.";
-export const IMPORT_LINK = "Import from Apple Health";
+export const EMPTY_UNREVIEWED_DESCRIPTION = "Connect an app or import a file from Apple Health to see your workouts here.";
+export const IMPORT_LINK = "Connect data";
 
 export const FROM_APPLE_HEALTH = "From Apple Health";
 export const FROM_HEALTH_CONNECT = "From Health Connect";
+export const FROM_WHOOP = "From WHOOP";
+export const FROM_GARMIN = "From Garmin";
 
 export const SUGGESTION_NONE = "No logged session on this day matches it.";
 export function suggestionHeading(weekday: string, sportLabel: string): string {
@@ -203,6 +206,10 @@ export const ADDED_AS = "Added as a session";
 export const OPEN_SESSION = "Open the session";
 export const USES_WATCH_DURATION = "The session uses the watch's duration.";
 export const SESSION_GONE = "The session it belonged to was deleted.";
+/** `WorkoutOut.source_deleted_at` on a linked or added workout (docs/INTEGRATIONS.md section 5). */
+export function sourceDeletedNote(sourceName: string): string {
+  return `${sourceName} no longer has this workout. Your session is unchanged.`;
+}
 export const ADDED_CANNOT_UNDO = "To undo, delete the session itself.";
 export const IGNORED_NOTE = "Ignored. It doesn't count toward anything.";
 
@@ -236,4 +243,164 @@ export function distanceLine(metres: number | null): string | null {
 export function workoutsToReviewLabel(count: number): string {
   return count === 1 ? "1 workout to review" : `${String(count)} workouts to review`;
 }
-export const WORKOUTS_TO_REVIEW_HINT = "From Apple Health. They don't count until you confirm them.";
+export const WORKOUTS_TO_REVIEW_HINT = "From your apps and imports. They don't count until you confirm them.";
+
+// --- Connected apps (integrations, docs/INTEGRATIONS.md, docs/API.md "Connections") -----------
+// Plain provider names, no logos. What Zamor reads is listed exactly (plan default 1); readiness
+// scores are never read or shown.
+
+export const PROVIDER_NAMES: Record<Provider, string> = {
+  whoop: "WHOOP",
+  garmin: "Garmin",
+};
+
+/** Name for a provider from the URL (`?provider=`); anything unknown is "the app". */
+export function providerName(value: string | null | undefined): string {
+  return value === "whoop" || value === "garmin" ? PROVIDER_NAMES[value] : "the app";
+}
+
+export const CONNECTED_APPS_HEADING = "Connected apps";
+export const CONNECTED_APPS_INTRO = "Connect an account once and new workouts, heart rate and sleep come in on their own.";
+
+/** What Zamor reads from each provider, verbatim (plan default 1). */
+export const PROVIDER_READS: Record<Provider, string> = {
+  whoop:
+    "Zamor reads your workouts, resting heart rate, heart rate variability and sleep time. It doesn't read WHOOP Recovery or Strain scores.",
+  garmin:
+    "Zamor reads your workouts, resting heart rate, heart rate variability and sleep time. It doesn't read Body Battery, stress or readiness scores.",
+};
+
+export const STATUS_LABELS: Record<ConnectionStatus, string> = {
+  not_connected: "Not connected",
+  active: "Connected",
+  error: "Reconnect needed",
+  revoked: "Access ended",
+};
+export const NOT_AVAILABLE = "Not available yet";
+export const NOT_AVAILABLE_TEXT = "This connection isn't available yet. You can still import from Apple Health below.";
+
+export function connectedOn(dateText: string): string {
+  return `Connected on ${dateText}`;
+}
+export function lastUpdated(dateTimeText: string): string {
+  return `Last updated ${dateTimeText}`;
+}
+export const NOT_UPDATED_YET = "Not updated yet";
+
+/** The connection's own state in plain words (status `error` / `revoked`, `last_error_code`). */
+export function connectionProblem(name: string, status: ConnectionStatus, code: ConnectionErrorCode | null): string | null {
+  if (status === "error" || code === "reauthorize" || code === "token_unreadable") {
+    return `${name} needs you to connect again before new data can come in.`;
+  }
+  if (status === "revoked") return `${name} ended Zamor's access. Connect again to keep your data coming in.`;
+  if (code === "provider_unavailable") return `${name} couldn't be reached last time. Zamor will try again, or tap Sync now.`;
+  if (code === "auth_failed") return `${name} didn't accept the last update. Zamor will try again.`;
+  if (code === "invalid_response") return `Some data from ${name} couldn't be read last time. Zamor will try again.`;
+  return null;
+}
+
+export const CONNECT_ACTION = "Connect";
+export const RECONNECT_ACTION = "Connect again";
+export const SYNC_ACTION = "Sync now";
+export const DISCONNECT_ACTION = "Disconnect";
+
+// Consent step before leaving for the provider.
+export function consentHeading(name: string): string {
+  return `Before you connect ${name}`;
+}
+export const CONSENT_NOT_COUNTED = "Workouts don't count toward your load until you confirm them.";
+export const CONSENT_LAST_30_DAYS = "Zamor adds your last 30 days, then keeps up to date. You can disconnect any time.";
+export const CONSENT_MINOR_LINE = "If you're under 18, check with a parent or guardian first.";
+export function continueTo(name: string): string {
+  return `Continue to ${name}`;
+}
+export const CONSENT_CANCEL = "Cancel";
+export function redirectingTo(name: string): string {
+  return `Opening ${name}…`;
+}
+
+export function startError(name: string, status: number, code: string, retryAfter: number | undefined): string {
+  if (code === "provider_disabled") return `${name} isn't available yet.`;
+  if (status === 429 || code === "rate_limited") {
+    const when = retryAfter === undefined ? "Please try again later." : `You can try again in ${waitText(retryAfter)}.`;
+    return `You've started connecting several times in the last hour. ${when}`;
+  }
+  return `Couldn't start connecting ${name}. Please try again.`;
+}
+
+// Coming back from the provider (`?connected=` / `?error=&provider=`).
+export const CONNECTED_MESSAGES: Record<Provider, string> = {
+  whoop: "WHOOP is connected. Your last 30 days are being added.",
+  garmin: "Garmin is connected. Garmin will send your last 30 days shortly.",
+};
+
+export function callbackError(code: string, name: string): string {
+  switch (code) {
+    case "access_denied":
+      return `${name} wasn't connected because access wasn't allowed. You can try again any time.`;
+    case "invalid_state":
+      return `That connection attempt expired or was already used. Nothing was connected. Please try again.`;
+    case "not_signed_in":
+      return `You were signed out while connecting, so ${name} wasn't connected. Please try again.`;
+    case "provider_disabled":
+      return `${name} isn't available yet.`;
+    case "exchange_failed":
+      return `${name} didn't confirm the connection. Nothing was connected. Please try again.`;
+    case "provider_unavailable":
+      return `${name} isn't answering right now. Nothing was connected. Please try again later.`;
+    case "account_in_use":
+      return `This ${name} account is already connected to another Zamor account. Disconnect it there first.`;
+    default:
+      return `Couldn't connect ${name}. Please try again.`;
+  }
+}
+export const DISMISS = "Dismiss";
+
+// Sync now.
+export function syncingStatus(name: string): string {
+  return `Fetching new data from ${name}…`;
+}
+export function syncDone(name: string, counts: Pick<ImportCounts, "workouts_new" | "recovery_days">): string {
+  const workouts = counts.workouts_new === 0 ? "no new workouts" : `${plural(counts.workouts_new, "new workout", "new workouts")} to review`;
+  const values =
+    counts.recovery_days === 0 ? "no new heart rate or sleep values" : plural(counts.recovery_days, "new heart rate or sleep value", "new heart rate and sleep values");
+  return `${name} is up to date: ${workouts}, ${values}.`;
+}
+export function syncError(name: string, status: number, code: string, retryAfter: number | undefined): string {
+  if (code === "reconnect_required") return `${name} needs you to connect again before new data can come in.`;
+  if (code === "not_connected") return `${name} isn't connected.`;
+  if (code === "provider_disabled") return `${name} isn't available yet.`;
+  if (status === 429 || code === "rate_limited") {
+    const when = retryAfter === undefined ? "Please try again later." : `You can try again in ${waitText(retryAfter)}.`;
+    return `You've synced several times in the last hour. ${when}`;
+  }
+  if (status === 503 || code === "provider_unavailable") return `${name} isn't answering right now. Please try again later.`;
+  return `Couldn't sync ${name}. Please try again.`;
+}
+
+// Disconnect.
+export function disconnectHeading(name: string): string {
+  return `Disconnect ${name}?`;
+}
+export function disconnectText(name: string): string {
+  return `Zamor stops getting data from ${name} and gives up its access.`;
+}
+export const DISCONNECT_CHOICE_LEGEND = "What about the data already added?";
+export const KEEP_DATA_OPTION = "Keep the data already added";
+export function deleteDataOption(name: string): string {
+  return `Also delete data from ${name} that you haven't added to a session`;
+}
+export const DELETE_DATA_HINT = "Workouts you linked or added as sessions stay, and so do your sessions.";
+export const CONFIRM_DISCONNECT = "Disconnect";
+export function disconnected(name: string, deletedData: boolean): string {
+  return deletedData
+    ? `${name} is disconnected. Its data that wasn't part of a session was deleted.`
+    : `${name} is disconnected. The data already added stays.`;
+}
+export function disconnectError(name: string): string {
+  return `Couldn't disconnect ${name}. Please try again.`;
+}
+
+export const CONNECTIONS_FETCH_ERROR = "Couldn't fetch your connected apps. Please try again.";
+export const CONNECTIONS_LOADING = "Fetching your connected apps";
+export const TRY_AGAIN = "Try again";

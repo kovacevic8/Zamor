@@ -230,7 +230,7 @@ describe("WorkoutsReviewScreen", () => {
     await waitFor(async () => expect(await cards()).toHaveLength(1));
     await user.click(within(cardTitled(/^Strength/)).getByRole("button", { name: "Ignore" }));
     expect(await screen.findByText("Nothing to review")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Import from Apple Health" })).toHaveAttribute("href", "/you/connections");
+    expect(screen.getByRole("link", { name: "Connect data" })).toHaveAttribute("href", "/you/connections");
   });
 
   it("links a workout with no suggestion to a session the athlete picks from the day and the days either side", async () => {
