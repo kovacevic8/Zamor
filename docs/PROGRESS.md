@@ -14,6 +14,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 5 — Coach, guardian, planning | ✅ built, review-approved, merged to main (2026-10-11); counsel and safeguarding-lead reviews pending (pre-launch checklist) | phase-5 -> main | 2735 backend + 11 Postgres tests, 734 frontend unit, 41 Playwright; engine 0.3.2; KB 0.3.0; parse prompt 1.2.2; migrations 0008-0010 |
 | 6 — Integrations & twin | ✅ built, review-approved, live eval PASS, merged to main (2026-10-11); counsel, safeguarding-lead and sport-scientist reviews pending (pre-launch checklist); native companion app not built | phase-6 -> main | 3757 backend + 18 Postgres tests, 872 frontend unit, 47 Playwright; engine 0.4.0; coach Q&A prompt 1.1.1; migration 0011 |
 | L — Launch readiness | ✅ built, review-approved, merged to main (2026-10-11); ops trial runs (backup, restore) and counsel items pending | launch-readiness -> main | 3897 backend + 37 Postgres tests, 879 frontend unit, 48 Playwright, prod smoke 34/34; migrations 0012-0014; narrative prompt 1.1.1 |
+| H — Hardening | 🔨 in progress (2026-10-12, delegated "continue") | hardening | engineering items from Known limitations; plan below |
 
 ## Decisions
 - 2026-10-11 (launch readiness review round 1, orchestrator under delegated authority, protective):
@@ -426,8 +427,8 @@ The orchestrator updates this file at the end of every task and phase.
   `notes`; the "talk to a qualified professional" copy arrives with Phase 3 wellness features.
 - Signup `409 email_taken` reveals account existence; there is no rate limit on signup or parse
   (LLM-cost abuse surface) yet.
-- `AthleteOut` returns `date_of_birth` to the athlete on auth responses although the UI does not
-  use it (data-minimisation candidate).
+- `AthleteOut` returns `date_of_birth` to the athlete themselves; since Phase 5 the UI uses it to
+  pick under-18 copy (`lib/sharing/age.ts`), so it stays (decision 2026-10-12).
 - No account deletion or export until Phase 6; per-session delete is the only erasure path.
 - Per-IP login limiting is not effective behind the Next.js rewrite on its own: the rewrite does
   not append `X-Forwarded-For`, and with the dev `TRUSTED_PROXY_IPS` setting the header is
@@ -664,6 +665,34 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Hardening — plan (2026-10-12)
+
+Branch `hardening`. Engineering-only items from "Known limitations"; nothing that needs counsel,
+the safeguarding lead, the sport scientist or a product decision.
+
+### Acceptance criteria
+- H1 Idempotent saves: a parse run can be attached to at most one session (second save with the
+  same `parse_run_id` returns 409 `parse_run_already_used`, or the existing session if the payload is
+  identical — choose and document); a `failure` parse run cannot be referenced; deleting a session
+  scrubs only its own run (tests incl. a Postgres race).
+- H2 `GET /sessions` accepts `from`/`to` dates and returns a `wearable_linked` flag per session; the
+  workout-review picker uses one request instead of paging (tests).
+- H3 `GET /load/weekly` reads only the history the engine needs (documented window), with identical
+  outputs to the unbounded version on fixtures (tests).
+- H4 CSP without `'unsafe-inline'` for scripts: per-request nonces from the Next.js proxy, Caddy no
+  longer sets a conflicting script policy; the app works with no CSP violations (e2e + smoke).
+- H5 The `/today?_rsc=` prefetch 404 after signup is fixed or explained (test).
+- H6 Concurrency tests for the `create_grant` and `approve_grant` locks on Postgres.
+- H7 code-reviewer APPROVE; safety-reviewer APPROVE on the CSP and any copy.
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| X1 | H1, H2, H3, H6 | backend-engineer | - | X2 |
+| X2 | H4 nonce plumbing in the frontend, H5 | frontend-engineer | - | X1 |
+| X3 | H2 picker switch, Caddy CSP change, smoke | frontend-engineer, backend-engineer | X1, X2 | - |
+| X4 | Reviews, evidence, merge | orchestrator, reviewers | all | - |
 
 ## Launch readiness — plan (2026-10-11)
 
