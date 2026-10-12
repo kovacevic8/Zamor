@@ -91,6 +91,8 @@ def delete_account(
         raise errors.account_delete_wrong_password()
     erase_account(db, user.id, now)
     db.commit()
+    # Best effort (never raises for an unavailable rate-limit store): the account is already
+    # gone, so the request must still answer 204 and clear the cookie.
     release_login_reservation(db, limiter, keys)
 
 

@@ -198,3 +198,38 @@ def test_reapply_failure_exits_1_without_details(
     code, out = _run(session_factory)
     assert code == 1
     assert out == "status=failed dry_run=False"
+
+
+# --- the post-commit reservation release is best effort ---------------------------------------
+
+
+def _release_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.rate_limit import DatabaseRateLimiter, RateLimitUnavailableError
+
+    def unavailable(*_args: Any, **_kwargs: Any) -> None:
+        raise RateLimitUnavailableError("no rate-limit connection available")
+
+    monkeypatch.setattr(DatabaseRateLimiter, "reset", unavailable)
+    monkeypatch.setattr(DatabaseRateLimiter, "release", unavailable)
+
+
+def test_deletion_succeeds_when_the_reservation_release_is_unavailable(
+    world: World,
+    login: Any,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _release_unavailable(monkeypatch)
+    client = login(world.target)
+    with caplog.at_level(logging.WARNING):
+        res = client.post(DELETE, json={"password": PASSWORD, "confirm": "DELETE"})
+    assert res.status_code == 204
+    set_cookie = res.headers["set-cookie"]
+    assert set_cookie.startswith(f"{get_settings().cookie_name}=")
+    assert "Max-Age=0" in set_cookie or "expires=" in set_cookie.lower()
+    with session_factory() as db:
+        assert db.get(User, world.target.user_id) is None
+        assert _ledger(db) == [(world.target.user_id, NOW)]
+    assert "login reservation not released" in caplog.text
+    assert world.target.email not in caplog.text

@@ -14,7 +14,12 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.config import Settings
-from app.core.rate_limit import DatabaseRateLimiter, RateLimiters, consume_all
+from app.core.rate_limit import (
+    DatabaseRateLimiter,
+    RateLimiters,
+    RateLimitUnavailableError,
+    consume_all,
+)
 from app.core.security import (
     dummy_password_hash,
     hash_password,
@@ -61,10 +66,19 @@ def login_limiter_keys(email: str, client_ip: str | None) -> list[str]:
 
 def release_login_reservation(db: Session, limiter: DatabaseRateLimiter, keys: list[str]) -> None:
     """After a correct password: forget the email bucket's failures and give back the attempt
-    reserved in the per-IP bucket (a success does not count against the address)."""
-    limiter.reset(db, keys[0])
-    for key in keys[1:]:
-        limiter.release(db, key)
+    reserved in the per-IP bucket (a success does not count against the address).
+
+    Best effort: it runs after the password was verified (and, for account deletion, after the
+    erasure was committed), so a rate-limit store that is momentarily unavailable
+    (`RateLimitUnavailableError`) must not turn that success into a 503. The reservation then
+    simply stays counted as one failed attempt until it leaves the window. The up-front
+    `consume` stays fail closed."""
+    try:
+        limiter.reset(db, keys[0])
+        for key in keys[1:]:
+            limiter.release(db, key)
+    except RateLimitUnavailableError:
+        logger.warning("login reservation not released: rate-limit store unavailable")
 
 
 def get_athlete_for_user(db: Session, user: User) -> Athlete:

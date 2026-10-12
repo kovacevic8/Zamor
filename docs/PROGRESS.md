@@ -560,7 +560,8 @@ The orchestrator updates this file at the end of every task and phase.
 - [ ] Counsel (launch readiness): the privacy notice covers pseudonymised rate-limit records (up to
       ~48 h, not exported or deleted with the account, legitimate interest), the 14-day backup
       window (deleted data lasts until backups expire) and the 35-day deletion ledger.
-- [ ] Ops: off-host, encrypted, access-controlled backups; a first restore test using the documented
+- [ ] Ops: install `deploy/backup.sh` in root's crontab and do a first trial run (the script is
+      shellcheck-clean but has not been run end to end); off-host, encrypted, access-controlled backups; a first restore test using the documented
       restore + `make reapply-deletions` procedure, recorded here.
 - [ ] Ops: confirm `.env.production` has no `REPLACE_ME` values and a distinct `RATE_LIMIT_PEPPER`.
 - [ ] Ops: if access logging or a CDN is ever added, treat client IPs as personal data with a set

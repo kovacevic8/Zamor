@@ -233,8 +233,11 @@ dump is written to a temporary name and renamed only when `pg_dump` succeeded, s
 never leaves a truncated file that looks like a backup; `find -mtime +12` deletes a dump once it is 13 whole days old, so no host copy lives past 14 days
 (`-mtime +N` only matches files older than N+1 whole days):
 
+`deploy/backup.sh` does exactly this (and the optional encryption and off-host copy below when
+`AGE_RECIPIENT` and `RCLONE_REMOTE` are set; it refuses `RCLONE_REMOTE` without `AGE_RECIPIENT`):
+
 ```cron
-15 2 * * * umask 077; cd /srv/zamor && f=/srv/backups/zamor-$(date +\%F).dump && docker compose --env-file .env.production -f docker-compose.prod.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f.partial" && mv "$f.partial" "$f"; rm -f /srv/backups/*.partial; find /srv/backups -name 'zamor-*' -mtime +12 -delete
+15 2 * * * AGE_RECIPIENT=age1...recipient... RCLONE_REMOTE=offsite:zamor-backups /srv/zamor/deploy/backup.sh >>/var/log/zamor-backup.log 2>&1
 ```
 
 **Encrypt before the dump leaves the host, and keep a copy off the host.** With
@@ -243,7 +246,7 @@ private identity is kept offline by the people who hold the secrets):
 
 ```bash
 # once, on an offline machine: age-keygen -o zamor-backup.key   (prints the public key age1...)
-# nightly, after the dump (add to the cron line):
+# nightly, after the dump (deploy/backup.sh does this when AGE_RECIPIENT / RCLONE_REMOTE are set):
 age -r age1...recipient... -o "$f.age" "$f" && rclone copy "$f.age" offsite:zamor-backups/ && rm -f "$f.age"
 # restore side: age -d -i zamor-backup.key -o zamor-YYYY-MM-DD.dump zamor-YYYY-MM-DD.dump.age
 ```

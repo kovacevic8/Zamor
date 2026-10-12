@@ -540,3 +540,32 @@ def test_limiter_unavailable_fails_closed_with_503(
             "message": "We're busy right now. Please try again in a few seconds.",
         }
     }
+
+
+def test_login_succeeds_when_the_reservation_release_is_unavailable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The up-front consume stays fail closed; the release after a verified correct password is
+    best effort, so a busy rate-limit store never turns a correct login into a 503."""
+    import logging
+
+    import app.core.rate_limit as rate_limit_module
+
+    assert signup(client, email="best@example.com").status_code == 201
+    client.post("/api/v1/auth/logout")
+
+    def unavailable(*_args: Any, **_kwargs: Any) -> None:
+        raise rate_limit_module.RateLimitUnavailableError("no rate-limit connection available")
+
+    monkeypatch.setattr(rate_limit_module.DatabaseRateLimiter, "reset", unavailable)
+    monkeypatch.setattr(rate_limit_module.DatabaseRateLimiter, "release", unavailable)
+    with caplog.at_level(logging.WARNING):
+        res = client.post(
+            "/api/v1/auth/login",
+            json={"email": "best@example.com", "password": DEFAULT_PASSWORD},
+        )
+    assert res.status_code == 200, res.text
+    assert get_settings().cookie_name in res.headers["set-cookie"]
+    assert client.get("/api/v1/auth/me").status_code == 200
+    assert "login reservation not released" in caplog.text
+    assert "best@example.com" not in caplog.text
