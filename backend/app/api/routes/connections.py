@@ -7,10 +7,21 @@ with a redirect instead). The webhook route has no cookie: its signature is its 
 """
 
 import html
+from datetime import datetime
 from typing import Annotated
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    FastAPI,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 
@@ -23,9 +34,13 @@ from app.api.deps import (
     ProvidersDep,
     RateLimitersDep,
     SettingsDep,
+    background_db,
 )
 from app.api.errors import error_responses
+from app.core.config import Settings
+from app.integrations.fake_garmin import seed_demo_garmin_user
 from app.integrations.fake_whoop import seed_demo_user
+from app.integrations.registry import ProviderRegistry
 from app.schemas.connections import (
     ConnectionsResponse,
     ConnectionStartRequest,
@@ -34,6 +49,7 @@ from app.schemas.connections import (
     ProviderName,
 )
 from app.services import connections as connections_service
+from app.services import garmin_notifications as garmin_service
 
 router = APIRouter(prefix="/api/v1", tags=["connections"])
 
@@ -104,6 +120,8 @@ def connection_callback(
         settings=settings,
         now=now,
     )
+    if provider == "garmin":  # fake mode only: Garmin's asynchronous delivery, in-process
+        garmin_service.deliver_fake_garmin(db, providers, settings, now)
     return RedirectResponse(location, status_code=303, headers={"Cache-Control": "no-store"})
 
 
@@ -121,10 +139,14 @@ def sync_connection(
     limiters: RateLimitersDep,
     now: NowDep,
 ) -> ConnectionSyncResponse:
-    """Pull new data now (from two days before the last sync)."""
-    return connections_service.sync(
+    """Pull new data now (from two days before the last sync). Garmin: request a backfill of
+    that window; the data arrives as notifications shortly after (counts are zero)."""
+    result = connections_service.sync(
         db, athlete, provider, providers, settings, limiters.connection_sync, now
     )
+    if provider == "garmin":  # fake mode only: Garmin's asynchronous delivery, in-process
+        garmin_service.deliver_fake_garmin(db, providers, settings, now)
+    return result
 
 
 @router.delete(
@@ -188,6 +210,63 @@ async def whoop_webhook(
     )
 
 
+@router.post(
+    "/webhooks/garmin/{secret}",
+    status_code=200,
+    response_class=Response,
+    responses=error_responses(404, 413, 422),
+)
+async def garmin_webhook(
+    secret: Annotated[str, Path(max_length=256)],
+    request: Request,
+    background: BackgroundTasks,
+    db: DbDep,
+    settings: SettingsDep,
+    providers: ProvidersDep,
+    now: NowDep,
+) -> Response:
+    """Garmin push / ping notifications. No cookie, no signature: the secret path
+    (`GARMIN_WEBHOOK_PATH_SECRET`) authenticates Garmin; anything else is a 404. Answers 200
+    once pushed summaries are stored; ping callback URLs are fetched after the response."""
+    if not garmin_service.webhook_allowed(providers, secret):
+        raise errors.not_found()
+    declared = request.headers.get("content-length")
+    if (
+        declared is not None
+        and declared.isdigit()
+        and int(declared) > garmin_service.WEBHOOK_MAX_BYTES
+    ):
+        raise errors.payload_too_large()
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > garmin_service.WEBHOOK_MAX_BYTES:
+            break
+    result = await run_in_threadpool(
+        garmin_service.handle_notification,
+        db,
+        path_secret=secret,
+        body=bytes(body),
+        registry=providers,
+        settings=settings,
+        now=now,
+    )
+    if result.pings:
+        background.add_task(_fetch_pings, request.app, result.pings, providers, settings, now)
+    return Response(status_code=200)
+
+
+def _fetch_pings(
+    app: FastAPI,
+    pings: tuple[garmin_service.Ping, ...],
+    providers: ProviderRegistry,
+    settings: Settings,
+    now: datetime,
+) -> None:
+    with background_db(app) as db:
+        garmin_service.fetch_pings(db, pings, registry=providers, settings=settings, now=now)
+
+
 # --- fake provider (INTEGRATIONS_FAKE, development and test only) -----------------------------
 
 fake_router = APIRouter(prefix="/api/v1/fake-providers", tags=["fake-providers"])
@@ -222,6 +301,44 @@ def fake_whoop_authorize(
         "<title>Fake WHOOP</title></head><body>"
         "<h1>Fake WHOOP (development)</h1>"
         "<p>Allow Zamor to read workouts, sleep and recovery?</p>"
+        f"<p><a id=allow href='{allow}'>Allow</a> <a id=deny href='{deny}'>Deny</a></p>"
+        "</body></html>"
+    )
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+
+
+@fake_router.get("/garmin/authorize", response_class=HTMLResponse, include_in_schema=False)
+def fake_garmin_authorize(
+    providers: ProvidersDep,
+    settings: SettingsDep,
+    now: NowDep,
+    redirect_uri: Annotated[str, Query(max_length=512)],
+    state: Annotated[str, Query(max_length=256)],
+    code_challenge: Annotated[str, Query(min_length=43, max_length=128)],
+    code_challenge_method: Annotated[str, Query(max_length=16)] = "",
+    client_id: Annotated[str, Query(max_length=128)] = "",
+    response_type: Annotated[str, Query(max_length=16)] = "",
+) -> HTMLResponse:
+    """A plain consent page standing in for Garmin's. Each visit creates a new fake Garmin user
+    with a week of generated data; the code is bound to the PKCE challenge."""
+    fake = providers.fake_garmin
+    expected = connections_service.redirect_uri(settings, "garmin")
+    if fake is None or not settings.integrations_fake or redirect_uri != expected:
+        raise HTTPException(404)
+    if client_id != fake.client_id or code_challenge_method != "S256" or response_type != "code":
+        raise HTTPException(400)
+    user = fake.add_user()
+    seed_demo_garmin_user(fake, user, now)
+    code = fake.issue_code(user.user_id, code_challenge)
+    path = urlsplit(expected).path
+    allow = html.escape(f"{path}?{urlencode({'code': code, 'state': state})}")
+    deny = html.escape(f"{path}?{urlencode({'error': 'access_denied', 'state': state})}")
+    page = (
+        "<!doctype html><html lang=en><head><meta charset=utf-8>"
+        "<meta name=viewport content='width=device-width,initial-scale=1'>"
+        "<title>Fake Garmin</title></head><body>"
+        "<h1>Fake Garmin Connect (development)</h1>"
+        "<p>Allow Zamor to read activities, sleep, heart rate variability and daily summaries?</p>"
         f"<p><a id=allow href='{allow}'>Allow</a> <a id=deny href='{deny}'>Deny</a></p>"
         "</body></html>"
     )

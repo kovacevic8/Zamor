@@ -566,6 +566,11 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/v1/connections/{provider}/sync"),
     ("DELETE", "/api/v1/connections/{provider}"),
     ("POST", "/api/v1/webhooks/whoop"),
+    # Integrations J3: Garmin push / ping notifications. Unauthenticated by design (no cookie;
+    # Garmin does not sign): the path secret (GARMIN_WEBHOOK_PATH_SECRET, constant-time, 404
+    # otherwise) authenticates Garmin, and every item's userId must map to a connection.
+    # It lists nothing and returns an empty 200 (test_connections_garmin_api.py).
+    ("POST", "/api/v1/webhooks/garmin/{secret}"),
 }
 
 SHARED_PREFIX = "/api/v1/shared/athletes"

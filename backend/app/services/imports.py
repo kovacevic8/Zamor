@@ -94,10 +94,17 @@ MAX_SESSION_DURATION_MIN = 600.0
 """The longest session duration the session contract accepts (`DurationMin`)."""
 KEY_CHUNK = 500
 
-RECOVERY_CONFIDENCE: dict[str, float] = {"resting_hr": 0.9, "hrv_sdnn": 0.8, "sleep_min": 0.8}
+RECOVERY_CONFIDENCE: dict[str, float] = {
+    "resting_hr": 0.9,
+    "hrv_sdnn": 0.8,
+    "hrv_rmssd": 0.8,
+    "sleep_min": 0.8,
+}
 """Confidence of an imported daily value (expert default, docs/DATA_MODEL.md "Phase 6"): resting
-heart rate is a device-computed daily value; HRV (SDNN) is a short, posture-sensitive spot
-reading; wrist-based sleep staging has its own uncertainty."""
+heart rate is a device-computed daily value; HRV (SDNN, Apple; RMSSD, Health Connect through a
+companion app) is a short, posture-sensitive reading whose context the batch does not carry;
+wrist-based sleep staging has its own uncertainty. (Provider connections set their own: WHOOP's
+and Garmin's overnight RMSSD is 0.85, docs/INTEGRATIONS.md section 4.)"""
 SLEEP_IN_BED_CONFIDENCE = 0.6
 """Sleep from `InBed` intervals only (no asleep stage that night): time in bed, not asleep."""
 

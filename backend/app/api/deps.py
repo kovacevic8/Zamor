@@ -6,10 +6,12 @@ every query the services run is filtered by that athlete's id.
 """
 
 import ipaddress
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import Depends, Request
+from fastapi import Depends, FastAPI, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -28,6 +30,19 @@ from app.parser.client import AnthropicClient, LLMClient, LLMClientError, StubLL
 
 def get_settings_dep() -> Settings:
     return get_settings()
+
+
+@contextmanager
+def background_db(app: FastAPI) -> Iterator[Session]:
+    """A database session for a background task, which outlives the request's own session.
+    Uses the app's `get_db` (or its override in tests), so it reaches the same database."""
+    provider = app.dependency_overrides.get(get_db, get_db)
+    sessions = provider()
+    db = next(sessions)
+    try:
+        yield db
+    finally:
+        sessions.close()
 
 
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]

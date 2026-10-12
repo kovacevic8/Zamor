@@ -10,7 +10,7 @@ frontend/ (Next.js PWA)  --HTTPS/JSON-->  backend/app (FastAPI)
                                              |-- safety/         language checker for AI text
                                              |-- db/             SQLAlchemy models, session (Phase 1)
                                              |-- jobs/           daily retention job + scheduler (python -m)
-                                             |-- integrations/   provider adapters (WHOOP), HTTP client, token cipher, fake provider
+                                             |-- integrations/   provider adapters (WHOOP, Garmin), HTTP client, token cipher, fake providers
                                           PostgreSQL (docker compose locally)
 ```
 
@@ -64,7 +64,7 @@ rows. Ask Zamor (`app/services/coach_qa.py`) builds a fact pack from engine outp
 (`app/services/coach_facts.py`) and calls `app.parser.coach_qa.run_coach_qa`; only an audit row
 without text is stored. All of it is owner-only: none of these tables has a sharing category.
 
-## Provider integrations (WHOOP; Garmin from J3)
+## Provider integrations (WHOOP, Garmin)
 Server-side connections to wearable providers (docs/INTEGRATIONS.md is the contract). The
 athlete connects through OAuth (`/api/v1/connections/{provider}/start` -> the provider's
 consent page -> `/callback`, state single-use and bound to the athlete); tokens are encrypted
@@ -83,6 +83,17 @@ setting; a provider is enabled only with its client credentials. Tests and the e
 against an in-process fake WHOOP (`app/integrations/fake_whoop.py`, an `httpx2.MockTransport`;
 `INTEGRATIONS_FAKE=1` adds a local consent page, development and test only). Account deletion
 revokes every connection at its provider before the erase transaction.
+
+Garmin (J3, docs/INTEGRATIONS.md section 12) is push-based: OAuth 2.0 with PKCE (the verifier
+encrypted in `oauth_states`), then Garmin posts notifications to
+`/api/v1/webhooks/garmin/{GARMIN_WEBHOOK_PATH_SECRET}` (secret path, no signature): pushed
+summaries are stored at once (`app/services/garmin_notifications.py`), ping `callbackURL`s are
+fetched after the `200` in a background task, only on the configured Garmin API host over
+https. Connect and sync request a backfill (delivered the same way); the daily job only
+refreshes tokens and checks permissions. Fake: `app/integrations/fake_garmin.py`.
+
+Recovery summaries, response analyses and Ask Zamor facts read one source app per metric,
+chosen by the engine's `select_recovery_source` (`app/services/recovery.py`).
 
 ## Scheduled jobs (launch readiness R3)
 One daily job, `python -m app.jobs.daily [--dry-run]` (`make jobs-daily`), runs every retention

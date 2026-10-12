@@ -13,7 +13,8 @@ Series (decided here, documented in docs/API.md):
   window source and value-weighted confidence over the whole history.
 - y: mean overall soreness / fatigue check-in of each week with at least one check-in
   (`reported`); sleep duration and resting heart rate per date from the imported recovery values
-  (`wearable`, confidence = the lowest confidence among the values used).
+  of the **selected source** (`recovery.select_source` as of today: one source app per metric,
+  never a mix; `wearable`, confidence = the lowest confidence among the values used).
 """
 
 import datetime as dt
@@ -90,7 +91,7 @@ def _weekly_wellness_means(
 def _recovery_series(
     db: Session, athlete: Athlete, metric: RecoveryMetric, first: dt.date, last: dt.date
 ) -> tuple[dict[dt.date, float], float | None]:
-    rows = recovery_service.daily_rows(db, athlete, metric, first, last)
+    rows = recovery_service.daily_rows(db, athlete, metric, last, first)
     values = {day: row.value for day, row in rows.items()}
     confidence = min((row.confidence for row in rows.values()), default=None)
     return values, confidence

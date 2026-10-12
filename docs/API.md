@@ -128,8 +128,8 @@ Two shapes, and only two:
 | `provider_unavailable` | 503 | `POST /connections/{provider}/sync` when the provider did not answer usefully after retries; `Retry-After: 60` | "We couldn't reach the app just now. Please try again later." |
 | `rate_limited` | 429 | More than `CONNECTION_START_RATE_LIMIT_ATTEMPTS` (10) connect starts or `CONNECTION_SYNC_RATE_LIMIT_ATTEMPTS` (6) syncs per hour by the same user | "Too many requests. Please try again later." |
 | `invalid_signature` | 401 | `POST /webhooks/whoop` with a missing or wrong signature, a timestamp more than 5 minutes off, or WHOOP not configured | "Invalid signature." (not shown to athletes) |
-| `payload_too_large` | 413 | `POST /webhooks/whoop` body over 64 KiB | "Payload too large." (not shown to athletes) |
-| `invalid_webhook` | 422 | `POST /webhooks/whoop`: correctly signed but malformed body | "Malformed webhook payload." (not shown to athletes) |
+| `payload_too_large` | 413 | `POST /webhooks/whoop` body over 64 KiB; `POST /webhooks/garmin/{secret}` body over 2 MiB | "Payload too large." (not shown to athletes) |
+| `invalid_webhook` | 422 | `POST /webhooks/whoop`: correctly signed but malformed body; `POST /webhooks/garmin/{secret}`: body not a JSON object | "Malformed webhook payload." (not shown to athletes) |
 
 `429` responses include a `Retry-After` header (whole seconds, at least 1); for
 `regenerate_limit` and `coach_qa_limit` it is the time until the next UTC midnight.
@@ -2398,8 +2398,9 @@ provider connections (`422` here):
   `max_hr` 20-250, `distance_m` 0-1 000 000, all optional. There is no energy / calorie field
   (data minimisation): sending `energy_kcal` is an unknown field -> `422`.
 - `recovery`: one value per metric and date (sleep dated by the wake-up date, minutes asleep);
-  `resting_hr` 20-200 bpm, `hrv_sdnn` 1-500 ms, `sleep_min` 1-1440. A date already stored for
-  that source app is unchanged.
+  `resting_hr` 20-200 bpm, `hrv_sdnn` 1-500 ms, `hrv_rmssd` 1-500 ms (J4: `health_connect`
+  only, whose HRV record is RMSSD; with `apple_health` the batch is a `422`), `sleep_min`
+  1-1440. A date already stored for that source app is unchanged.
 - Any validation error -> `422` (`{loc, msg, type}` only, nothing echoed, nothing stored).
   Rate limit: 60 batches per hour per user (`BATCH_IMPORT_RATE_LIMIT_*`) -> `429 rate_limited`.
 
@@ -2544,12 +2545,21 @@ Owner-only; not a grant category and no shared read path.
 }
 ```
 
-`metrics` is always the three metrics in the order `resting_hr`, `hrv_sdnn`, `sleep_min`.
+`metrics` is always the four metrics in the order `resting_hr`, `hrv_sdnn`, `hrv_rmssd`,
+`sleep_min` (`hrv_rmssd`: WHOOP, Garmin, Health Connect; never mixed with Apple's `hrv_sdnn`).
 `summary` is the engine's `RecoverySummary` (docs/LOAD_MODEL.md section 11.2: latest value vs
 the median and 25th-75th percentile of the 28 days before it, `not_enough_data` under 7 values,
 fixed descriptive sentences; no score, no verdict) over every stored value up to today.
 `series` holds the values of the 28 days ending today (athlete's timezone), oldest first. One
-value per date: when two source apps have one, `apple_health` is used, then `health_connect`.
+value per date, all from **one source app per metric** (integrations J4, docs/INTEGRATIONS.md
+section 13): the engine's `select_recovery_source` picks the source app with the most days in
+the 28 days ending today (ties: `whoop`, `garmin`, `apple_health`, `health_connect`); the
+summary, the series, the analyses and Ask Zamor all use it. Additive fields per metric (J4):
+`source_app` (the chosen source app, null without values), `selection_reason` (`only_source` |
+`most_days` | `tie_break_order`), `other_sources` (the other source apps holding values of
+this metric, in selection order: "also from") and `selected_source` (the engine's full
+`SourceSelection`: `metric`, `source_app`, `reason`, `days`, `window_start`, `window_end`,
+`other_sources`, `engine_version`; null without values).
 
 ### `DELETE /recovery?source_app=apple_health|health_connect|whoop|garmin` -> `204`
 Deletes the caller's imported recovery values of that source app, or all of them when
@@ -2571,7 +2581,8 @@ current week (`first_date` .. `last_date` = yesterday); weekly analyses use comp
 both sides; x = session-RPE totals of logged weeks / days (engine `window_load` /
 `daily_totals`), with `x_source` / `x_confidence` from the engine's window over the whole
 history; y = the week's mean overall soreness / fatigue check-in (`reported`), or the imported
-sleep / resting HR per date (`wearable`, confidence = the lowest of the values used).
+sleep / resting HR per date from the engine-selected source app only ("Recovery"; `wearable`,
+confidence = the lowest of the values used).
 Deterministic.
 
 ## Ask Zamor (Phase 6)
@@ -2642,7 +2653,7 @@ question is never echoed).
 
 ## Connections (integrations J2)
 
-Server-side provider connections (WHOOP now, Garmin from J3). The whole contract, including the
+Server-side provider connections (WHOOP; Garmin from J3, docs/INTEGRATIONS.md section 12). The whole contract, including the
 OAuth flow, the data mapping and webhooks, is docs/INTEGRATIONS.md; schemas in
 `backend/app/schemas/connections.py`. Every route except the callback and the webhook is the
 caller's own (cookie auth, `401` first) and is keyed by the provider name only (`whoop` |
@@ -2688,7 +2699,10 @@ backfill; if that failed, the redirect still says `connected` and the connection
 
 ### `POST /connections/{provider}/sync` -> `200 {connection: ConnectionOut, counts: ImportCounts}`
 Pulls from two days before `last_sync_at` to now (`counts` as in "Imports"; replaced provider
-recovery values count in `recovery_days`). `409 provider_disabled` / `not_connected` /
+recovery values count in `recovery_days`). **Garmin** (push model): asks Garmin to re-send that
+window (a backfill request); the data arrives as notifications shortly after, so `counts` are
+all zero and `last_sync_at` changes only when data arrives. A Garmin connection missing a
+required permission answers `409 reconnect_required`. `409 provider_disabled` / `not_connected` /
 `reconnect_required`; `429 rate_limited`; `503 provider_unavailable`.
 
 ### `DELETE /connections/{provider}?delete_data=false` -> `204`
@@ -2705,6 +2719,16 @@ but malformed body is `422 invalid_webhook`. Unknown `user_id`: `204`, ignored. 
 and their effects: docs/INTEGRATIONS.md section 5; always `204` once accepted, also when the
 follow-up provider call fails (the daily reconciliation covers it).
 
+### `POST /webhooks/garmin/{secret}` -> `200` (J3)
+For Garmin only (no cookie, no signature). `{secret}` must equal `GARMIN_WEBHOOK_PATH_SECRET`
+(constant-time) and Garmin must be enabled, else `404 not_found` before the body is read. Body:
+a JSON object (else `422 invalid_webhook`), at most 2 MiB (`413 payload_too_large`), keyed by
+`dailies` / `sleeps` / `hrv` / `activities` (push summaries or ping `callbackURL`s),
+`deregistrations` and `userPermissionsChange`; other keys are ignored. Items whose `userId`
+maps to no connection are ignored. Always an empty `200` once accepted; ping URLs (only on the
+configured Garmin API host over https) are fetched after the response. Details:
+docs/INTEGRATIONS.md section 12.5.
+
 ## Unauthenticated endpoints
 
 - `GET /health` -> `{"status": "ok", "kb_version": "0.2.0"}`
@@ -2715,6 +2739,10 @@ follow-up provider call fails (the daily reconciliation covers it).
   self-declaration only; rate limited per email, plus per client IP when it is known.
 - `POST /api/v1/webhooks/whoop` (integrations): authenticated by WHOOP's signature instead of
   a cookie ("Connections").
+- `POST /api/v1/webhooks/garmin/{secret}` (integrations J3): authenticated by the secret path
+  segment; every item's `userId` must map to a connection ("Connections").
+- `GET /api/v1/fake-providers/garmin/authorize`: like the WHOOP one below (PKCE: the fake code
+  is bound to the S256 challenge); `INTEGRATIONS_FAKE=1` only, not in the OpenAPI schema.
 - `GET /api/v1/fake-providers/whoop/authorize`: exists only with `INTEGRATIONS_FAKE=1`
   (development and test; refused elsewhere): a fake consent page (docs/INTEGRATIONS.md
   section 11). Not in the OpenAPI schema.

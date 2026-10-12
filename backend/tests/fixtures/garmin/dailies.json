@@ -1,0 +1,91 @@
+{
+  "dailies": [
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "x-daily-2026-10-09",
+      "calendarDate": "2026-10-09",
+      "startTimeInSeconds": 1791504000,
+      "startTimeOffsetInSeconds": 7200,
+      "activityType": "WALKING",
+      "durationInSeconds": 86400,
+      "steps": 12345.444,
+      "distanceInMeters": 9876.5,
+      "activeTimeInSeconds": 3600,
+      "activeKilocalories": 777.111,
+      "bmrKilocalories": 1666.777,
+      "moderateIntensityDurationInSeconds": 1201.5,
+      "vigorousIntensityDurationInSeconds": 601.5,
+      "floorsClimbed": 7,
+      "minHeartRateInBeatsPerMinute": 44,
+      "averageHeartRateInBeatsPerMinute": 66,
+      "maxHeartRateInBeatsPerMinute": 155,
+      "restingHeartRateInBeatsPerMinute": 55,
+      "averageStressLevel": 31.333,
+      "maxStressLevel": 88.999,
+      "stressDurationInSeconds": 4321.5,
+      "bodyBatteryChargedValue": 66.222,
+      "bodyBatteryDrainedValue": 55.444,
+      "timeOffsetHeartRateSamples": {
+        "15": 64.321
+      }
+    },
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "x-daily-2026-10-10",
+      "calendarDate": "2026-10-10",
+      "startTimeInSeconds": 1791590400,
+      "startTimeOffsetInSeconds": 7200,
+      "activityType": "WALKING",
+      "durationInSeconds": 86400,
+      "steps": 12345.444,
+      "distanceInMeters": 9876.5,
+      "activeTimeInSeconds": 3600,
+      "activeKilocalories": 777.111,
+      "bmrKilocalories": 1666.777,
+      "moderateIntensityDurationInSeconds": 1201.5,
+      "vigorousIntensityDurationInSeconds": 601.5,
+      "floorsClimbed": 7,
+      "minHeartRateInBeatsPerMinute": 44,
+      "averageHeartRateInBeatsPerMinute": 66,
+      "maxHeartRateInBeatsPerMinute": 155,
+      "restingHeartRateInBeatsPerMinute": 52,
+      "averageStressLevel": 31.333,
+      "maxStressLevel": 88.999,
+      "stressDurationInSeconds": 4321.5,
+      "bodyBatteryChargedValue": 66.222,
+      "bodyBatteryDrainedValue": 55.444,
+      "timeOffsetHeartRateSamples": {
+        "15": 64.321
+      }
+    },
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "x-daily-2026-10-11",
+      "calendarDate": "2026-10-11",
+      "startTimeInSeconds": 1791676800,
+      "startTimeOffsetInSeconds": 7200,
+      "activityType": "WALKING",
+      "durationInSeconds": 86400,
+      "steps": 12345.444,
+      "distanceInMeters": 9876.5,
+      "activeTimeInSeconds": 3600,
+      "activeKilocalories": 777.111,
+      "bmrKilocalories": 1666.777,
+      "moderateIntensityDurationInSeconds": 1201.5,
+      "vigorousIntensityDurationInSeconds": 601.5,
+      "floorsClimbed": 7,
+      "minHeartRateInBeatsPerMinute": 44,
+      "averageHeartRateInBeatsPerMinute": 66,
+      "maxHeartRateInBeatsPerMinute": 155,
+      "restingHeartRateInBeatsPerMinute": 50,
+      "averageStressLevel": 31.333,
+      "maxStressLevel": 88.999,
+      "stressDurationInSeconds": 4321.5,
+      "bodyBatteryChargedValue": 66.222,
+      "bodyBatteryDrainedValue": 55.444,
+      "timeOffsetHeartRateSamples": {
+        "15": 64.321
+      }
+    }
+  ]
+}

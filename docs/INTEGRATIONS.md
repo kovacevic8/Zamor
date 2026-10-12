@@ -1,4 +1,4 @@
-# Provider integrations (WHOOP; Garmin from J3)
+# Provider integrations (WHOOP, Garmin)
 
 Contract for server-side wearable integrations: binding defaults in docs/PROGRESS.md "WHOOP and
 Garmin integrations — plan" (defaults 1-7, AC I-1..I-6). Code: `backend/app/integrations/`
@@ -9,17 +9,19 @@ and `recovery_metrics` exactly like an Apple Health import, with `source_app` = 
 goes through the same review (nothing counts toward load until the athlete confirms a workout).
 
 Neither provider app can be registered from the repository: the code is built against the
-documented formats (fixtures in `backend/tests/fixtures/whoop/`), every provider URL is a
-setting, and live verification is on the pre-launch checklist.
+documented formats (fixtures in `backend/tests/fixtures/whoop/` and `.../garmin/`), every
+provider URL is a setting, and live verification is on the pre-launch checklist. Sections 3-6
+and 11 describe WHOOP; Garmin (push model) is section 12, which also lists what differs.
 
 ## 1. Provider model
 
 | Provider | Status | Auth | Data in | Enabled when |
 |---|---|---|---|---|
 | `whoop` | J2 (this contract) | OAuth 2.0 authorization code + refresh token (`offline` scope), `state` | backfill pull, signed webhooks, daily reconciliation pull | `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET` set (or `INTEGRATIONS_FAKE=1` in development/test) |
-| `garmin` | J3 | OAuth 2.0 + PKCE (`oauth_states.code_verifier_enc` is ready for it) | push/ping on a secret path, backfill | never in J2 (listed as unavailable) |
+| `garmin` | J3 (section 12) | OAuth 2.0 authorization code + PKCE (S256), `state`; refresh token | push / ping notifications on a secret path; backfill requested on connect and on sync (delivered the same way); no scheduled pull | `GARMIN_CLIENT_ID`, `GARMIN_CLIENT_SECRET` and `GARMIN_WEBHOOK_PATH_SECRET` set (or `INTEGRATIONS_FAKE=1`) |
 
-The adapter protocol (`app.integrations.base.Provider`) is what J3 implements for Garmin:
+The adapter protocol (`app.integrations.base.Provider`, WHOOP's pull adapter; Garmin implements
+the OAuth half and its own push methods, section 12):
 `enabled`, `uses_pkce`, `authorize_url(state, redirect_uri, code_challenge)`,
 `exchange_code(code, redirect_uri, code_verifier) -> TokenSet`, `refresh(refresh_token) ->
 TokenSet`, `revoke(auth)`, `fetch_user_id(auth)`, `fetch_window(auth, start, end, ...) ->
@@ -108,7 +110,7 @@ import: resting HR 20-200 bpm, HRV 1-500 ms, sleep 1-1440 min, heart rate 20-250
 0-1,000 km, a workout longer than 24 h or ending before it starts is skipped. Items older than
 `IMPORT_MAX_AGE_DAYS` or more than a day in the future are skipped. `hrv_rmssd` is never mixed
 with Apple's `hrv_sdnn` (default 2); which source's series the summaries use is the engine's
-`select_recovery_source` (default 3, J1/J4).
+`select_recovery_source` (default 3), section 13.
 
 **Updates.** A provider sync is idempotent like any import (`source_key` = the WHOOP record id),
 with two differences, both because the provider is the source of truth for data the athlete has
@@ -196,6 +198,7 @@ and `last_error_code`.
 | `POST /api/v1/connections/{provider}/sync` | `200 {connection, counts}`; `409 provider_disabled` / `not_connected` / `reconnect_required`; `429`; `503 provider_unavailable` |
 | `DELETE /api/v1/connections/{provider}?delete_data=false` | `204` (idempotent) |
 | `POST /api/v1/webhooks/whoop` | `204`; `401 invalid_signature`; `413`; `422` |
+| `POST /api/v1/webhooks/garmin/{GARMIN_WEBHOOK_PATH_SECRET}` | `200`; `404` (wrong secret or Garmin disabled); `413`; `422` (section 12.5) |
 
 `ConnectionOut`: `{provider, enabled, status: not_connected|active|error|revoked, connected_at,
 last_sync_at, last_error_code}`. Never a token, scope list or external user id.
@@ -240,7 +243,13 @@ backup restore) does not call providers: those tokens were already revoked.
 | `INTEGRATION_MAX_PAGES` | 20 | Per collection per fetch. |
 | `CONNECTION_START_RATE_LIMIT_ATTEMPTS` / `_WINDOW_SECONDS` | 10 / 3600 | Per user. |
 | `CONNECTION_SYNC_RATE_LIMIT_ATTEMPTS` / `_WINDOW_SECONDS` | 6 / 3600 | Per user. |
-| `INTEGRATIONS_FAKE` | false | Section 11. Refused unless `APP_ENV` is `development` or `test`. |
+| `GARMIN_CLIENT_ID`, `GARMIN_CLIENT_SECRET` | unset | Garmin client credentials (section 12). |
+| `GARMIN_WEBHOOK_PATH_SECRET` | unset | The last path segment of the Garmin notification URL; with the two above, enables Garmin. Deployed: at least 32 URL-safe characters, not a placeholder; credentials without it are refused at startup. |
+| `GARMIN_AUTHORIZE_URL` | `https://connect.garmin.com/oauth2Confirm` | |
+| `GARMIN_TOKEN_URL` | `https://diauth.garmin.com/di-oauth2-service/oauth/token` | Garmin's PDF also links `https://connectapi.garmin.com/di-oauth2-service/oauth/token` (unverified which is current). |
+| `GARMIN_API_BASE_URL` | `https://apis.garmin.com` | Every API path is `/wellness-api/rest/...`. Its host is the only host a ping `callbackURL` may name. Deployed: the three Garmin URLs must be https. |
+| `GARMIN_REQUIRED_PERMISSIONS` | `ACTIVITY_EXPORT,HEALTH_EXPORT` | Without all of them the connection is `error` / `reauthorize` (unverified names). |
+| `INTEGRATIONS_FAKE` | false | Sections 11 and 12.9. Refused unless `APP_ENV` is `development` or `test`. |
 
 ## 11. Fake provider (tests and e2e)
 
@@ -258,3 +267,192 @@ redirects to this app's own callback path with a fake code. Each consent creates
 user with a few days of generated workouts, sleeps and recoveries, so the frontend e2e runs the
 whole connect, sync and disconnect flow. Webhooks in fake mode are signed with the fake client
 secret `fake-whoop-client-secret`.
+
+## 12. Garmin (Connect Developer Program, Health API)
+
+Access needs Garmin's approval and a commercial licence (pre-launch checklist). Garmin's
+field-level specification could not be read from here: the adapter
+(`app/integrations/garmin.py`) is built against the commonly documented Health API shapes, every
+URL is a setting, and each item marked **(unverified)** below must be checked against the live
+API before launch. Fixtures: `backend/tests/fixtures/garmin/`.
+
+### 12.1 OAuth 2.0 with PKCE
+
+Same routes, state rules, redirects and error codes as WHOOP (section 3), plus PKCE:
+
+1. `POST /connections/garmin/start` creates a 256-bit `state` and a **code verifier** (64
+   random bytes, base64url: 86 characters). The verifier is stored only encrypted
+   (`oauth_states.code_verifier_enc`, the token key, never exported) and only its S256
+   challenge (`base64url(sha256(verifier))`, no padding) leaves the server:
+   `GARMIN_AUTHORIZE_URL?client_id&response_type=code&code_challenge&code_challenge_method=S256&redirect_uri&state`.
+2. Callback (`/api/v1/connections/garmin/callback`, register exactly
+   `{PUBLIC_BASE_URL}/api/v1/connections/garmin/callback`): the state is consumed as for WHOOP,
+   the verifier decrypted (unreadable -> `exchange_failed`), and the code exchanged at
+   `GARMIN_TOKEN_URL` with form fields `grant_type=authorization_code`, `client_id`,
+   `client_secret`, `code`, `code_verifier`, `redirect_uri` (client secret in the body:
+   **unverified**, Garmin may also accept HTTP Basic). Then `GET
+   /wellness-api/rest/user/id` -> `{userId}` (stored as `external_user_id`; one Garmin account,
+   one active Zamor account: `account_in_use`), `GET /wellness-api/rest/user/permissions` (a
+   JSON array of names; an object with a `permissions` array is accepted too, **unverified**
+   shape), then the backfill request (12.4). `last_sync_at` stays null until data arrives.
+3. Refresh: `grant_type=refresh_token`, `client_id`, `client_secret`, `refresh_token`, with
+   the same lock-and-recheck as WHOOP; a new refresh token in the response replaces the stored
+   one (Garmin's rotation behaviour is **unverified**; both cases work). Access tokens are
+   treated as expiring at `expires_in` (about 24 h, **unverified**).
+4. Missing permissions (any of `GARMIN_REQUIRED_PERMISSIONS` not granted, at connect, in the
+   daily check or by a permission-change notification): status `error`, `last_error_code
+   reauthorize`, no backfill requested and no data stored. A later notification granting them
+   all again sets the connection `active` (only when its `error` came from permissions, not
+   from authorization failures, and no other athlete's connection is active for that Garmin
+   user).
+
+### 12.2 Data mapping
+
+Only these fields are read (default 1). Recovery values are dated by `calendarDate` and kept
+when that date is inside the import window (`IMPORT_MAX_AGE_DAYS` back to tomorrow, athlete's
+timezone). Within one notification a later summary for the same metric and date replaces an
+earlier one (Garmin re-sends updated summaries); across notifications the newest value
+replaces the stored one (provider update rule, section 4 "Updates").
+
+| Garmin summary | Kept | Stored as | Dropped (never stored) |
+|---|---|---|---|
+| `activities` | `summaryId` -> `source_key` (`[A-Za-z0-9._:-]{1,64}`); `activityType` -> `workout_type` via the engine's `normalize_workout_type` (`TENNIS` -> `tennis`, unknown -> `other`); `startTimeInSeconds` -> `start_at` (UTC); `+ durationInSeconds` -> `end_at`; `averageHeartRateInBeatsPerMinute`, `maxHeartRateInBeatsPerMinute` (20-250), `distanceInMeters` (0-1,000 km) | `wearable_workouts`, `source_app=garmin`, confidence 0.9, `unreviewed`; `local_date` from the athlete's profile timezone (as WHOOP; `startTimeOffsetInSeconds` is read but not stored) | `activityId`, `activityName`, `activityDescription`, `deviceName`, calories, steps, speed/pace, elevation, `manual`, everything else |
+| `dailies` | `restingHeartRateInBeatsPerMinute` -> `resting_hr` (20-200) | `recovery_metrics`, confidence 0.9 | steps, distance, calories (active, BMR), intensity minutes, floors, min/avg/max HR, stress, Body Battery, heart-rate samples, everything else |
+| `sleeps` | `deepSleepDurationInSeconds + lightSleepDurationInSeconds + remSleepInSeconds` (a missing REM field counts as 0: older devices) / 60 -> `sleep_min` (1-1440, rounded to 0.1) | `recovery_metrics`, confidence 0.8; dated by `calendarDate`, which Garmin documents as the **wake-up date** (**unverified**); one sleep per date (the last one wins: naps are not summed, unlike WHOOP; **unverified** whether Garmin sends naps as separate sleeps) | awake/unmeasurable time, sleep scores, `validation`, respiration, SpO2, sleep level maps |
+| `hrv` | `lastNightAvg` -> `hrv_rmssd` (ms, 1-500, rounded to 0.1) | `recovery_metrics`, confidence 0.85 (RMSSD, never mixed with Apple's SDNN) | `lastNight5MinHigh`, `hrvValues`, baseline/status fields |
+| any other key (`epochs`, `stressDetails`, `bodyComps`, `pulseox`, `respiration`, `userMetrics`, `manuallyUpdatedActivities`, ...) | nothing | - | everything |
+
+A sentinel test posts the fixtures with unique values in every dropped field and checks that
+none reaches any table.
+
+### 12.3 Delivery: push and ping
+
+Garmin is configured (in its developer portal) to send notifications for `dailies`, `sleeps`,
+`hrv` and `activities`, plus `deregistrations` and `userPermissionsChange`, to
+`https://zamor.example/api/v1/webhooks/garmin/{GARMIN_WEBHOOK_PATH_SECRET}`. Either mode works,
+per summary type:
+
+- **Push**: the body carries the summaries: `{"dailies": [{"userId": ..., "summaryId": ...,
+  "calendarDate": ..., ...}]}`.
+- **Ping**: the body carries a URL per user: `{"dailies": [{"userId": ..., "callbackURL":
+  "https://apis.garmin.com/wellness-api/rest/dailies?uploadStartTimeInSeconds=...&uploadEndTimeInSeconds=...&token=..."}]}`;
+  we fetch it with that user's bearer token. The response is a JSON array of summaries (an
+  object keyed by the summary type is accepted too).
+
+### 12.4 Backfill and the daily job
+
+On connect (after the permission check) and on `POST /connections/garmin/sync`, the server asks
+Garmin to re-send a window: `GET /wellness-api/rest/backfill/{dailies|sleeps|hrv|activities}
+?summaryStartTimeInSeconds=&summaryEndTimeInSeconds=` (bearer token) for the last
+`INTEGRATION_BACKFILL_DAYS` (30) on connect, and from `last_sync_at - 2 days` (or the backfill
+window; never before the import window) on sync, split into windows of at most 90 days
+(Garmin's limit). `202` / `200` / `204` are success; `409` (a duplicate request for a window
+already backfilled, **unverified** status code) also counts as done. The data arrives
+asynchronously as notifications; the sync response therefore has zero counts and the UI should
+say the data will appear shortly. Same rate limit as WHOOP.
+
+There is **no scheduled pull** for Garmin (push model). The daily job step
+`provider_connections_synced` reads `user/permissions` for every active Garmin connection,
+which refreshes the access token when it has expired (keeping the refresh token in use) and
+applies 12.1 item 4; authorization failures count as for WHOOP (`error` / `reauthorize` after
+3).
+
+### 12.5 The notification route
+
+`POST /api/v1/webhooks/garmin/{secret}`, no cookie, no signature (Garmin does not sign
+notifications): the path secret is compared in constant time with
+`GARMIN_WEBHOOK_PATH_SECRET`; a different secret, or Garmin disabled, is `404` before the body
+is read. Then:
+
+- Body at most 2 MiB (`413`; the production proxy's default `/api` limit is the same 2 MiB),
+  JSON object (else `422`). Unknown keys and unreadable items are ignored (counted in the log).
+- Every item's `userId` must map to a Garmin connection; otherwise the item is ignored.
+  Summaries (push and ping) are stored only for an `active` connection.
+- `deregistrations`: every `active` or `error` connection of that Garmin user becomes
+  `revoked`, its tokens deleted (nothing is called at Garmin: access already ended). The
+  athlete sees "revoked" and can reconnect or disconnect; imported data stays until they
+  choose to delete it.
+- `userPermissionsChange`: 12.1 item 4.
+- Push summaries are mapped (12.2) and stored through the shared import path (one
+  `import_batches` row per notification and connection), `last_sync_at` set.
+- Ping URLs that pass the guard (12.7) are fetched **after** the `200` is sent (a background
+  task with its own database session), at most 50 per notification; a failure is recorded on
+  that connection (`last_error_code`) and the next sync or backfill re-requests the window.
+
+The response is `200` with an empty body once the secret is right and the body is readable,
+whether or not anything matched, so Garmin does not retry. Replays are harmless: activities are
+idempotent by `summaryId`, recovery values by metric and date.
+
+### 12.6 Disconnect and deletion
+
+As section 9; the revocation call is `DELETE /wellness-api/rest/user/registration` (`200` /
+`202` / `204`; best effort). A connection already `revoked` by Garmin has no tokens: nothing is
+called. Account deletion deregisters every Garmin connection the same way.
+
+### 12.7 Security
+
+- PKCE verifier and tokens encrypted at rest (section 7), never logged, returned or exported.
+- The path secret is the notification route's only authentication: at least 32 URL-safe
+  characters in deployed environments; it must never be logged. Production runs uvicorn with
+  `--no-access-log` and the proxy keeps no access log (docs/DEPLOYMENT.md); keep it that way, or
+  redact `/api/v1/webhooks/garmin/*` if access logs are ever enabled. Rotate it by changing the
+  setting and the URL in Garmin's portal together.
+- **SSRF guard** (`safe_callback_url`): a ping `callbackURL` is fetched only when it is `https`,
+  its host is exactly the host of `GARMIN_API_BASE_URL` (case-insensitive; no user info, no
+  port other than 443, no backslash, whitespace or control characters), its path is exactly
+  `/wellness-api/rest/{the summary type of that ping}`, its query has only URL-safe characters,
+  it has no fragment and is at most 2048 characters. The request goes to the URL rebuilt from
+  those validated parts, never the raw string; redirects are not followed. Anything else is
+  dropped without any outbound request (tests: other host, `http`, user info and `@` tricks,
+  look-alike host, port, other path, IP literal, scheme-relative, fragment).
+- The `httpx2` logger is raised to WARNING: its INFO request lines would contain a ping URL's
+  pull token.
+- Owner-only, like WHOOP (default 7).
+
+### 12.8 Unverified items (pre-launch checklist: verify with an approved Garmin app)
+
+1. Token endpoint host (`diauth.garmin.com` vs `connectapi.garmin.com`), client secret in the
+   form body, refresh-token rotation, access-token lifetime.
+2. `user/id` and `user/permissions` response shapes; permission names `ACTIVITY_EXPORT`,
+   `HEALTH_EXPORT`.
+3. Field names: `restingHeartRateInBeatsPerMinute`, `deepSleepDurationInSeconds`,
+   `lightSleepDurationInSeconds`, `remSleepInSeconds`, `lastNightAvg`, activity fields;
+   `summaryId` format.
+4. Sleep `calendarDate` is the wake-up date; how naps are delivered.
+5. Backfill: `202` on success, `409` for duplicates, the 90-day limit, which summary types
+   backfill supports for an OAuth 2.0 app.
+6. Ping response body shape (array vs object) and whether the bearer token is required on
+   callback URLs; whether Garmin requires a response within a fixed time.
+7. Notification payload size (our limit 2 MiB) and the exact deregistration /
+   permission-change bodies.
+8. `activityType` values beyond the engine's mapping table (unknown -> `other`).
+
+### 12.9 Fake Garmin (tests and e2e)
+
+`app.integrations.fake_garmin.FakeGarmin` is an in-memory Garmin behind an
+`httpx2.MockTransport`: token endpoint (authorization code **with PKCE verification**: the
+code is bound to the challenge and the exchange must present the matching verifier; rotating
+refresh tokens), `user/id`, `user/permissions`, `DELETE user/registration`, the backfill
+endpoints (a duplicate window answers `409`) and ping callback URLs, failure injection and a
+call log. A backfill request queues the matching summaries as notification bodies (push, or
+ping for the types in `ping_kinds`) in `outbox`. Tests post them to the real webhook route.
+
+`INTEGRATIONS_FAKE=1` also enables Garmin (path secret
+`fake-garmin-webhook-path-secret-0123456789`) and mounts
+`GET /api/v1/fake-providers/garmin/authorize` (Allow / Deny consent page; each consent creates
+a fake Garmin user with a week of dailies, sleeps, HRV and three activities). After the
+callback and after a sync, the routes deliver the queued notifications in-process through the
+same notification handler (`garmin_notifications.deliver_fake_garmin`): dailies arrive by
+ping, the rest by push, so the frontend e2e sees data right after connecting.
+
+## 13. Which source the summaries use (J4)
+
+When several source apps hold the same recovery metric (`resting_hr`, `hrv_sdnn`, `hrv_rmssd`,
+`sleep_min`), `GET /recovery`, the response analyses (`GET /insights/associations`) and the Ask
+Zamor facts (`r.*`) all use **one** source per metric: the engine's `select_recovery_source`
+over every stored value up to today, i.e. the source app with the most distinct days in the 28
+days ending today; ties in the fixed order `whoop`, `garmin`, `apple_health`,
+`health_connect`. The other sources stay stored and are listed in `GET /recovery` as
+`other_sources` ("also from"); their values never mix into the chosen series. `hrv_sdnn` and
+`hrv_rmssd` are separate metrics and never compete. Deterministic (docs/LOAD_MODEL.md section
+11.2, docs/API.md "Recovery").

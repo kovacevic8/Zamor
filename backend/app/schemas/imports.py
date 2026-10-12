@@ -53,7 +53,9 @@ class WorkoutStatus(StrEnum):
     IGNORED = "ignored"
 
 
-RecoveryMetricName = Literal["resting_hr", "hrv_sdnn", "sleep_min"]
+RecoveryMetricName = Literal["resting_hr", "hrv_sdnn", "hrv_rmssd", "sleep_min"]
+"""`hrv_rmssd` in a batch: `health_connect` only (Health Connect's HRV record is RMSSD; Apple
+Health reports SDNN, so `apple_health` + `hrv_rmssd` is a `422`)."""
 
 RECOVERY_BOUNDS: dict[str, tuple[float, float]] = {
     "resting_hr": (20.0, 200.0),
@@ -151,6 +153,10 @@ class ImportBatchIn(BaseModel):
     def _size(self) -> Self:
         if len(self.workouts) + len(self.recovery) > MAX_BATCH_ITEMS:
             raise ValueError(f"a batch holds at most {MAX_BATCH_ITEMS} items in total")
+        if self.source_app is BatchSourceApp.APPLE_HEALTH and any(
+            value.metric == "hrv_rmssd" for value in self.recovery
+        ):
+            raise ValueError("apple_health reports HRV as hrv_sdnn, not hrv_rmssd")
         return self
 
 

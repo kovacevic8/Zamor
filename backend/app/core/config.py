@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 from functools import lru_cache
 from typing import Annotated, Literal, Self
 
@@ -26,6 +27,11 @@ MIN_RATE_LIMIT_PEPPER_LENGTH = 32
 PLACEHOLDER_MARKER = "REPLACE_ME"
 """The marker of every placeholder secret in `deploy/env.production.example`: a deployed
 environment refuses to start with a secret that still contains it."""
+
+MIN_GARMIN_PATH_SECRET_LENGTH = 32
+"""`GARMIN_WEBHOOK_PATH_SECRET` length in deployed environments (it authenticates Garmin's
+push / ping notifications, which carry no signature)."""
+_URL_SAFE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class Settings(BaseSettings):
@@ -138,6 +144,19 @@ class Settings(BaseSettings):
     whoop_authorize_url: str = "https://api.prod.whoop.com/oauth/oauth2/auth"
     whoop_token_url: str = "https://api.prod.whoop.com/oauth/oauth2/token"
     whoop_api_base_url: str = "https://api.prod.whoop.com/developer"
+    garmin_client_id: str | None = None
+    garmin_client_secret: SecretStr | None = None
+    garmin_webhook_path_secret: SecretStr | None = None
+    """Garmin is enabled only when all three are set (or `INTEGRATIONS_FAKE`). Push / ping
+    notifications are accepted only on `/api/v1/webhooks/garmin/{GARMIN_WEBHOOK_PATH_SECRET}`
+    (at least 32 characters in deployed environments; docs/INTEGRATIONS.md section 12)."""
+    garmin_authorize_url: str = "https://connect.garmin.com/oauth2Confirm"
+    garmin_token_url: str = "https://diauth.garmin.com/di-oauth2-service/oauth/token"
+    garmin_api_base_url: str = "https://apis.garmin.com"
+    """Also the only host ping `callbackURL`s may point to (https, exact host)."""
+    garmin_required_permissions: str = "ACTIVITY_EXPORT,HEALTH_EXPORT"
+    """Comma-separated Garmin user permissions without which the connection needs a reconnect
+    (`error` / `reauthorize`)."""
     integration_http_timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 10.0
     integration_backfill_days: Annotated[int, Field(ge=1, le=180)] = 30
     integration_max_pages: Annotated[int, Field(ge=1, le=200)] = 20
@@ -170,7 +189,13 @@ class Settings(BaseSettings):
     def _empty_pepper_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
 
-    @field_validator("provider_token_key", "whoop_client_secret", mode="before")
+    @field_validator(
+        "provider_token_key",
+        "whoop_client_secret",
+        "garmin_client_secret",
+        "garmin_webhook_path_secret",
+        mode="before",
+    )
     @classmethod
     def _empty_secret_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
@@ -180,7 +205,7 @@ class Settings(BaseSettings):
     def _origin_without_slash(cls, value: str) -> str:
         return value.strip().rstrip("/")
 
-    @field_validator("whoop_client_id", mode="before")
+    @field_validator("whoop_client_id", "garmin_client_id", mode="before")
     @classmethod
     def _empty_client_id_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
@@ -194,8 +219,18 @@ class Settings(BaseSettings):
         )
 
     @property
+    def garmin_enabled(self) -> bool:
+        """Garmin client credentials and the webhook path secret are configured, or the fake
+        provider serves it (docs/INTEGRATIONS.md section 12)."""
+        return self.integrations_fake or (
+            self.garmin_client_id is not None
+            and self.garmin_client_secret is not None
+            and self.garmin_webhook_path_secret is not None
+        )
+
+    @property
     def any_provider_enabled(self) -> bool:
-        return self.whoop_enabled
+        return self.whoop_enabled or self.garmin_enabled
 
     @field_validator("jwt_secret", mode="before")
     @classmethod
@@ -249,6 +284,8 @@ class Settings(BaseSettings):
                 "PROVIDER_TOKEN_KEY must be one or more comma-separated Fernet keys "
                 "(urlsafe base64 of 32 bytes)"
             )
+        if env in DEPLOYED_ENVS:
+            problems.extend(self._garmin_problems(env))
         if env not in DEPLOYED_ENVS or not self.any_provider_enabled:
             return problems
         if key is None:
@@ -269,6 +306,40 @@ class Settings(BaseSettings):
                 f"PUBLIC_BASE_URL must be the public https origin when APP_ENV={env} and a "
                 "provider is enabled"
             )
+        return problems
+
+    def _garmin_problems(self, env: str) -> list[str]:
+        problems: list[str] = []
+        secret = self.garmin_client_secret
+        if secret is not None and PLACEHOLDER_MARKER in secret.get_secret_value():
+            problems.append(
+                f"GARMIN_CLIENT_SECRET must not be a placeholder value when APP_ENV={env}"
+            )
+        if self.garmin_client_id is not None and PLACEHOLDER_MARKER in self.garmin_client_id:
+            problems.append(f"GARMIN_CLIENT_ID must not be a placeholder value when APP_ENV={env}")
+        configured = self.garmin_client_id is not None or secret is not None
+        path_secret = self.garmin_webhook_path_secret
+        if configured and path_secret is None:
+            problems.append(
+                f"GARMIN_WEBHOOK_PATH_SECRET must be set when APP_ENV={env} and Garmin "
+                "credentials are configured"
+            )
+        elif path_secret is not None and (
+            PLACEHOLDER_MARKER in path_secret.get_secret_value()
+            or len(path_secret.get_secret_value()) < MIN_GARMIN_PATH_SECRET_LENGTH
+            or not _URL_SAFE.fullmatch(path_secret.get_secret_value())
+        ):
+            problems.append(
+                f"GARMIN_WEBHOOK_PATH_SECRET must be at least {MIN_GARMIN_PATH_SECRET_LENGTH} "
+                f"URL-safe characters (not a placeholder) when APP_ENV={env}"
+            )
+        for name, url in (
+            ("GARMIN_AUTHORIZE_URL", self.garmin_authorize_url),
+            ("GARMIN_TOKEN_URL", self.garmin_token_url),
+            ("GARMIN_API_BASE_URL", self.garmin_api_base_url),
+        ):
+            if self.garmin_enabled and not url.startswith("https://"):
+                problems.append(f"{name} must be an https URL when APP_ENV={env}")
         return problems
 
     @model_validator(mode="after")

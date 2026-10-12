@@ -1,0 +1,68 @@
+{
+  "sleeps": [
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "x-sleep-2026-10-10",
+      "calendarDate": "2026-10-10",
+      "startTimeInSeconds": 1791565200,
+      "startTimeOffsetInSeconds": 7200,
+      "durationInSeconds": 23400,
+      "unmeasurableSleepInSeconds": 0,
+      "deepSleepDurationInSeconds": 3600,
+      "lightSleepDurationInSeconds": 14400,
+      "remSleepInSeconds": 3600,
+      "awakeDurationInSeconds": 2222.666,
+      "validation": "ENHANCED_FINAL",
+      "overallSleepScore": {
+        "value": 81.234,
+        "qualifierKey": "GOOD"
+      },
+      "sleepScores": {
+        "totalDuration": {
+          "qualifierKey": "GOOD"
+        }
+      },
+      "averageRespirationValue": 14.567,
+      "sleepLevelsMap": {
+        "deep": [
+          {
+            "startTimeInSeconds": 1791586800,
+            "endTimeInSeconds": 1791590400
+          }
+        ]
+      }
+    },
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "x-sleep-2026-10-11",
+      "calendarDate": "2026-10-11",
+      "startTimeInSeconds": 1791651600,
+      "startTimeOffsetInSeconds": 7200,
+      "durationInSeconds": 25800,
+      "unmeasurableSleepInSeconds": 0,
+      "deepSleepDurationInSeconds": 5400,
+      "lightSleepDurationInSeconds": 14400,
+      "remSleepInSeconds": 4200,
+      "awakeDurationInSeconds": 2222.666,
+      "validation": "ENHANCED_FINAL",
+      "overallSleepScore": {
+        "value": 81.234,
+        "qualifierKey": "GOOD"
+      },
+      "sleepScores": {
+        "totalDuration": {
+          "qualifierKey": "GOOD"
+        }
+      },
+      "averageRespirationValue": 14.567,
+      "sleepLevelsMap": {
+        "deep": [
+          {
+            "startTimeInSeconds": 1791673200,
+            "endTimeInSeconds": 1791676800
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -15,6 +15,9 @@ from typing import Any
 import httpx2
 
 logger = logging.getLogger(__name__)
+logging.getLogger("httpx2").setLevel(logging.WARNING)
+"""httpx2 logs every request URL at INFO; a Garmin ping callback URL carries a pull token in
+its query string (docs/INTEGRATIONS.md section 12.7), so its request lines are never logged."""
 
 MAX_RETRIES = 2
 BASE_BACKOFF_SECONDS = 0.5

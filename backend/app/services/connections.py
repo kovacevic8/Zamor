@@ -39,12 +39,13 @@ from app.db.models import (
 )
 from app.integrations.base import PROVIDER_NAMES, ProviderName, TokenSet
 from app.integrations.crypto import TokenUnreadableError
+from app.integrations.garmin import GarminProvider, code_challenge, new_code_verifier
 from app.integrations.http import (
     ProviderAuthError,
     ProviderError,
     ProviderUnavailableError,
 )
-from app.integrations.registry import ProviderRegistry
+from app.integrations.registry import AnyProvider, ProviderRegistry
 from app.integrations.whoop import WebhookSignatureError, WhoopProvider, verify_webhook
 from app.schemas.connections import (
     ConnectionErrorCode,
@@ -56,7 +57,7 @@ from app.schemas.connections import (
     ConnectionSyncResponse,
     WhoopWebhookEvent,
 )
-from app.schemas.imports import ImportResult, SourceApp, WorkoutStatus
+from app.schemas.imports import ImportCounts, ImportResult, SourceApp, WorkoutStatus
 from app.services.imports import ProviderStoreOptions, import_window, store_import
 
 logger = logging.getLogger(__name__)
@@ -142,7 +143,7 @@ def _out(provider: ProviderName, enabled: bool, conn: ProviderConnection | None)
     )
 
 
-def _adapter(registry: ProviderRegistry, provider: ProviderName) -> WhoopProvider:
+def _adapter(registry: ProviderRegistry, provider: ProviderName) -> AnyProvider:
     adapter = registry.get(provider)
     if adapter is None or not adapter.enabled:
         raise errors.provider_disabled()
@@ -153,7 +154,8 @@ class ConnectionTokens:
     """A connection's access token for adapter calls (`app.integrations.base.TokenSource`).
 
     Refreshes when the token expires within `REFRESH_MARGIN`, and on demand after a `401`.
-    WHOOP rotates refresh tokens and invalidates the old one, so a refresh locks the connection
+    WHOOP (and possibly Garmin) rotate refresh tokens and invalidate the old one, so a refresh
+    locks the connection
     row (`FOR UPDATE` on Postgres), re-reads it and refreshes only when nobody else just did;
     the new tokens are committed at once (the old refresh token is already dead)."""
 
@@ -161,7 +163,7 @@ class ConnectionTokens:
         self,
         db: Session,
         conn: ProviderConnection,
-        adapter: WhoopProvider,
+        adapter: AnyProvider,
         registry: ProviderRegistry,
         now: dt.datetime,
     ) -> None:
@@ -262,6 +264,15 @@ def _store_tokens(
 
 def _record_success(db: Session, conn: ProviderConnection, now: dt.datetime) -> None:
     conn.last_sync_at = now
+    conn.last_error_code = None
+    conn.auth_failures = 0
+    conn.updated_at = now
+    db.commit()
+
+
+def _record_ok(db: Session, conn: ProviderConnection, now: dt.datetime) -> None:
+    """A provider call succeeded without new data (Garmin: backfill requested, permissions
+    read): clear the error state, keep `last_sync_at` (the time data last arrived)."""
     conn.last_error_code = None
     conn.auth_failures = 0
     conn.updated_at = now
@@ -387,12 +398,15 @@ def start(
     if retry_after is not None:
         raise errors.connection_rate_limited(retry_after)
     state = secrets.token_urlsafe(32)
+    verifier = new_code_verifier() if adapter.uses_pkce else None
     db.add(
         OAuthState(
             state_hash=state_hash(state),
             athlete_id=athlete.id,
             provider=provider,
-            code_verifier_enc=None,  # PKCE: Garmin (J3)
+            code_verifier_enc=(
+                registry.cipher.encrypt(verifier) if verifier is not None else None
+            ),  # PKCE (Garmin): only the S256 challenge leaves the server before the exchange
             redirect_after=payload.return_to,
             expires_at=now + STATE_TTL,
         )
@@ -401,7 +415,9 @@ def start(
     logger.info("connection started athlete_id=%s provider=%s", athlete.id, provider)
     return ConnectionStartResponse(
         authorize_url=adapter.authorize_url(
-            state=state, redirect_uri=redirect_uri(settings, provider), code_challenge=None
+            state=state,
+            redirect_uri=redirect_uri(settings, provider),
+            code_challenge=code_challenge(verifier) if verifier is not None else None,
         )
     )
 
@@ -469,9 +485,24 @@ def callback(
         return _location(back, provider, "access_denied")
     if not code or len(code) > 2048:
         return _location(back, provider, "exchange_failed")
+    verifier: str | None = None
+    if adapter.uses_pkce:
+        try:
+            verifier = (
+                registry.cipher.decrypt(row.code_verifier_enc)
+                if row.code_verifier_enc is not None
+                else None
+            )
+        except TokenUnreadableError:
+            verifier = None
+        if verifier is None:
+            return _location(back, provider, "exchange_failed")
     try:
         tokens = adapter.exchange_code(
-            code=code, redirect_uri=redirect_uri(settings, provider), code_verifier=None, now=now
+            code=code,
+            redirect_uri=redirect_uri(settings, provider),
+            code_verifier=verifier,
+            now=now,
         )
         external_id = adapter.fetch_user_id(_StaticTokens(tokens))
     except ProviderUnavailableError:
@@ -508,21 +539,121 @@ def callback(
         conn.id,
     )
 
+    backfill_start = now - dt.timedelta(days=settings.integration_backfill_days)
     try:
-        _sync_window(
-            db,
-            athlete,
-            conn,
-            adapter,
-            registry,
-            settings,
-            now,
-            start=now - dt.timedelta(days=settings.integration_backfill_days),
-            kind="backfill",
-        )
+        if isinstance(adapter, GarminProvider):
+            _garmin_backfill(db, conn, adapter, registry, now, start=backfill_start)
+        else:
+            _sync_window(
+                db,
+                athlete,
+                conn,
+                adapter,
+                registry,
+                settings,
+                now,
+                start=backfill_start,
+                kind="backfill",
+            )
     except (ProviderError, TokenUnreadableError) as exc:
         _record_failure(db, conn.id, exc, now)
     return _location(back, provider, None)
+
+
+# --- Garmin: permissions and backfill (docs/INTEGRATIONS.md section 12) -----------------------
+
+
+def apply_garmin_permissions(
+    db: Session,
+    conn: ProviderConnection,
+    adapter: GarminProvider,
+    granted: frozenset[str],
+    now: dt.datetime,
+) -> bool:
+    """Apply the user's current Garmin permissions to the connection (no commit). A required
+    permission missing -> `error` / `reauthorize` (nothing more is stored until the athlete
+    grants it again or reconnects). All present again -> a connection that is in `error` only
+    because of permissions (no authorization failures) becomes `active`, unless another
+    athlete's connection is active for the same Garmin user. Returns True when the required
+    permissions are all granted."""
+    missing = adapter.missing_permissions(granted)
+    if missing:
+        if conn.status != STATUS_REVOKED:
+            conn.status = STATUS_ERROR
+            conn.last_error_code = "reauthorize"
+            conn.updated_at = now
+        logger.info("garmin permissions missing connection_id=%s missing=%d", conn.id, len(missing))
+        return False
+    if (
+        conn.status == STATUS_ERROR
+        and conn.last_error_code == "reauthorize"
+        and conn.auth_failures < AUTH_FAILURES_BEFORE_ERROR
+        and conn.access_token_enc is not None
+    ):
+        other = db.scalar(
+            select(ProviderConnection.id).where(
+                ProviderConnection.provider == conn.provider,
+                ProviderConnection.external_user_id == conn.external_user_id,
+                ProviderConnection.status == STATUS_ACTIVE,
+                ProviderConnection.id != conn.id,
+            )
+        )
+        if other is None:
+            conn.status = STATUS_ACTIVE
+            conn.last_error_code = None
+            conn.updated_at = now
+            logger.info("garmin permissions restored connection_id=%s", conn.id)
+    return True
+
+
+def _garmin_check_permissions(
+    db: Session,
+    conn: ProviderConnection,
+    adapter: GarminProvider,
+    registry: ProviderRegistry,
+    now: dt.datetime,
+) -> bool:
+    """Read the user's permissions (refreshing the token when needed) and apply them; commits.
+    Provider errors propagate."""
+    tokens = ConnectionTokens(db, conn, adapter, registry, now)
+    granted = adapter.fetch_permissions(tokens)
+    stored = db.get(ProviderConnection, conn.id)
+    if stored is None:
+        return False
+    ok = apply_garmin_permissions(db, stored, adapter, granted, now)
+    if ok:
+        stored.auth_failures = 0
+        if stored.status == STATUS_ACTIVE:
+            stored.last_error_code = None
+    db.commit()
+    return ok
+
+
+def _garmin_backfill(
+    db: Session,
+    conn: ProviderConnection,
+    adapter: GarminProvider,
+    registry: ProviderRegistry,
+    now: dt.datetime,
+    *,
+    start: dt.datetime,
+) -> bool:
+    """Check permissions, then ask Garmin to send [start, now) (asynchronous: the data arrives
+    as push / ping notifications). False when a required permission is missing (nothing is
+    requested)."""
+    if not _garmin_check_permissions(db, conn, adapter, registry, now):
+        return False
+    stored = db.get(ProviderConnection, conn.id)
+    if stored is None:
+        return False
+    requests = adapter.request_backfill(
+        ConnectionTokens(db, stored, adapter, registry, now), start=start, end=now
+    )
+    stored = db.get(ProviderConnection, conn.id)
+    if stored is not None:
+        _record_ok(db, stored, now)
+    logger.info("garmin backfill requested connection_id=%s requests=%d", conn.id, requests)
+    return True
 
 
 # --- sync and disconnect ----------------------------------------------------------------------
@@ -552,6 +683,23 @@ def sync(
         else now - dt.timedelta(days=settings.integration_backfill_days)
     )
     try:
+        if isinstance(adapter, GarminProvider):
+            # Garmin pushes data to us: a sync asks for a backfill of the window (it arrives
+            # as notifications shortly after); nothing is stored by this request itself.
+            start_at = max(since, import_window(now, settings)[0])
+            if not _garmin_backfill(db, conn, adapter, registry, now, start=start_at):
+                raise errors.reconnect_required()
+            stored = _connection(db, athlete.id, provider)
+            return ConnectionSyncResponse(
+                connection=_out(provider, True, stored),
+                counts=ImportCounts(
+                    workouts_new=0,
+                    workouts_existing=0,
+                    recovery_days=0,
+                    recovery_existing=0,
+                    skipped=0,
+                ),
+            )
         result = _sync_window(
             db, athlete, conn, adapter, registry, settings, now, start=since, kind="sync"
         )
@@ -841,9 +989,10 @@ def reconcile_connections(
     *,
     dry_run: bool = False,
 ) -> int:
-    """The daily job's reconciliation pull: the last 3 days for every `active` connection of
-    an enabled provider, each in its own session; a failure is recorded on that connection and
-    the others still run. Returns the number synced (with `dry_run`, the number that would be
+    """The daily job's reconciliation: the last 3 days for every `active` WHOOP connection; for
+    Garmin (push model, no pull) a token refresh when due and a permissions check. Each
+    connection in its own session; a failure is recorded on that connection and the others
+    still run. Returns the number synced (with `dry_run`, the number that would be
     attempted; no network, nothing changes)."""
     enabled = [name for name in PROVIDER_NAMES if registry.enabled(name)]
     if not enabled:
@@ -870,6 +1019,11 @@ def reconcile_connections(
             if athlete is None or adapter is None:
                 continue
             try:
+                if isinstance(adapter, GarminProvider):
+                    # Push model: no pull. Keep the token fresh and the permissions current.
+                    if _garmin_check_permissions(db, conn, adapter, registry, now):
+                        synced += 1
+                    continue
                 _sync_window(
                     db,
                     athlete,

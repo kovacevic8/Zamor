@@ -430,7 +430,7 @@ the two athlete columns). Every table has `id`, `created_at`, `updated_at` and a
 |---|---|
 | `import_batches` | athlete_id, source_app (`apple_health` \| `health_connect`), kind (`file` \| `batch`), counts (JSON `ImportCounts`: workouts_new, workouts_existing, recovery_days, recovery_existing, skipped). **No file name and no file content.** |
 | `wearable_workouts` | athlete_id, source_app, source_key (String(64): the source's UUID when the export has one, else the SHA-256 hex of `type|start|end|duration`; companion apps send their record id; for `apple_health` a UUID-shaped key is lowercased so it dedupes with a file import), workout_type (the engine-normalized type, `normalize_workout_type`, when it is in the engine's `WORKOUT_TYPE_FAMILY`, else `other`: never free text), family (engine family), start_at / end_at (UTC, aware), local_date (date of `start_at` in the athlete's timezone), duration_min (`end_at - start_at`, the engine's workout duration; Apple's own `duration` attribute, which excludes pauses, is used only in the content hash), avg_hr?, max_hr?, distance_m? (no energy / calories: never read or stored, data minimisation), source (`wearable`), confidence (0.9, the engine's `WEARABLE_SESSION_CONFIDENCE`), status (`unreviewed` \| `linked` \| `added` \| `ignored`), linked_session_id? (FK sessions, SET NULL, **unique**), created_session_id? (FK sessions, SET NULL, **unique**), duration_replaced, previous_duration_min?, previous_session_source?, import_batch_id? (FK import_batches, SET NULL). Unique (athlete_id, source_app, source_key); index (athlete_id, local_date). |
-| `recovery_metrics` | athlete_id, metric (`resting_hr` bpm \| `hrv_sdnn` ms \| `sleep_min` minutes), date (sleep: the wake-up date), value, source_app, source (`wearable`), confidence, import_batch_id? (SET NULL). Unique (athlete_id, metric, date, source_app). |
+| `recovery_metrics` | athlete_id, metric (`resting_hr` bpm \| `hrv_sdnn` ms \| `hrv_rmssd` ms (integrations: WHOOP, Garmin, Health Connect batch) \| `sleep_min` minutes), date (sleep: the wake-up date), value, source_app, source (`wearable`), confidence, import_batch_id? (SET NULL). Unique (athlete_id, metric, date, source_app). |
 | `coach_qa_audit` | athlete_id, status (`answered` \| `not_in_data` \| `redirected` \| `fallback` \| `unavailable` \| `pending`: a reservation written under a lock on the athlete row before the model call and then filled in; a failure after the reservation marks it `unavailable`), redirect_kind? (only `health` or `injury_prediction`; a `crisis` or `wellbeing` redirect, or any other kind, is stored as `redirected` with redirect_kind NULL so the audit never records that an athlete triggered a crisis or wellbeing redirect; protective decision, Phase 6 review), prompt_version, model?, n_facts, n_citations, latency_ms, attempts. **Never the question, the answer, the facts or a model error.** Index (athlete_id, created_at). |
 | `athletes` (new columns) | ai_coach_opt_in (bool, NOT NULL, server default false: existing athletes start opted out), ai_coach_opt_in_at? (when it was last turned on). |
 
@@ -483,7 +483,8 @@ are in `OWNER_ONLY_TABLES` (no data category, no grant).
 - Provider data is stored in the Phase 6 tables with `source_app` = the provider (`whoop`,
   `garmin`) through the same import path (`app.services.imports.store_import`): `source_key` is
   the provider's record id; `import_batches.kind` is `backfill`, `sync`, `webhook` or `daily`.
-  Mapping, kept and dropped fields: docs/INTEGRATIONS.md section 4. Only resting HR, HRV
+  Mapping, kept and dropped fields: docs/INTEGRATIONS.md sections 4 (WHOOP) and 12.2
+  (Garmin; `source_key` = Garmin `summaryId`, recovery dated by `calendarDate`). Only resting HR, HRV
   (`hrv_rmssd`, ms, never mixed with Apple's `hrv_sdnn`) and sleep minutes reach
   `recovery_metrics`; nothing else of a provider record is stored.
 - Provider syncs differ from file and batch imports in two rules (`ProviderStoreOptions`): an
@@ -491,7 +492,12 @@ are in `OWNER_ONLY_TABLES` (no data category, no grant).
   values replace the stored value of that metric and date; within a complete fetch window the
   provider's values it no longer reports are deleted. Reviewed workouts never change.
 - `SourceApp` gains `whoop` and `garmin`; `POST /imports/batch` accepts `apple_health` and
-  `health_connect` only (`BatchSourceApp`).
+  `health_connect` only (`BatchSourceApp`). J4: `RecoveryMetricName` gains `hrv_rmssd`
+  (`health_connect` batches only; confidence 0.8 like `hrv_sdnn`).
+- Summaries read one source app per metric (the engine's `select_recovery_source`); the other
+  sources' rows stay stored (docs/INTEGRATIONS.md section 13).
+- Garmin (J3) needs no schema change: PKCE uses `oauth_states.code_verifier_enc`; a Garmin
+  deregistration sets `status = revoked` and nulls both token columns.
 - Export: both tables are exported (`provider_connections` without `access_token_enc` and
   `refresh_token_enc`; `oauth_states` without `state_hash` and `code_verifier_enc`:
   `DROPPED_COLUMNS`). Deletion: account deletion first revokes every connection at its provider
