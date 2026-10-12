@@ -46,6 +46,12 @@ describe("account copy", () => {
     expect(copy.DELETE_INTRO).toMatch(/straight away and can't be undone/);
   });
 
+  it("says backup copies are removed within 14 days wherever deletion timing is explained", () => {
+    expect(copy.DELETE_BACKUPS_LINE).toBe("Backup copies are removed within 14 days.");
+    expect(copy.DELETE_SECTION_TEXT).toMatch(/straight away\. It can't be undone\. Backup copies are removed within 14 days\.$/);
+    expect(copy.FINAL_TEXT).toMatch(/You can't get it back\. Backup copies are removed within 14 days\.$/);
+  });
+
   it("export and deletion lists name the Apple Health data and the Ask Zamor setting", () => {
     const appleHealth = "Data you imported from Apple Health: workouts, heart rate, heart rate variability and sleep.";
     expect(copy.IMPORTED_DATA_LINE).toBe(appleHealth);

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from alembic import command
 from app.api.errors import ApiError
 from app.core.config import get_settings
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter
 from app.db.models import (
     Activity,
     Athlete,
@@ -328,7 +328,7 @@ def test_the_same_batch_imported_concurrently_is_stored_once(
     settings = get_settings()
 
     def run(db: Session, athlete: Athlete) -> None:
-        limiter = SlidingWindowRateLimiter(100, 3600)
+        limiter = DatabaseRateLimiter.single("batch_import", 100, 3600, pepper=uuid.uuid4().bytes)
         results.append(import_service.import_batch(db, athlete, payload, limiter, settings, NOW))
 
     try:

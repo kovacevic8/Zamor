@@ -6,7 +6,10 @@ from typing import Any
 import pytest
 
 from app.parser.client import (
+    COACH_QA_TOOL_DESCRIPTION,
+    COACH_QA_TOOL_NAME,
     MAX_OUTPUT_TOKENS,
+    NARRATIVE_TOOL_DESCRIPTION,
     NARRATIVE_TOOL_NAME,
     TOOL_DESCRIPTION,
     AnthropicClient,
@@ -19,6 +22,7 @@ from app.parser.client import (
 )
 from app.parser.extras import split_tool_output, tool_json_schema
 from app.parser.prompt import build_user_message
+from app.safety.language import find_violations
 from app.schemas.parsed_session import ParsedSession
 
 KWARGS: dict[str, Any] = {"system": "s", "user": "u", "tool_name": "t", "json_schema": {}}
@@ -192,6 +196,47 @@ def test_build_request_kwargs_uses_primary_model_by_default() -> None:
             "input_schema": {"type": "object", "properties": {"x": {"type": "integer"}}},
         }
     ]
+
+
+def test_each_tool_name_gets_its_own_description() -> None:
+    """LR4: the narrative call sends its own description, not the parser's."""
+
+    def tool(name: str) -> dict[str, Any]:
+        tools = _request(tool_name=name)["tools"]
+        assert len(tools) == 1
+        return dict(tools[0])
+
+    assert tool("record_parsed_session")["description"] == TOOL_DESCRIPTION
+    assert tool(NARRATIVE_TOOL_NAME)["description"] == NARRATIVE_TOOL_DESCRIPTION
+    assert tool(COACH_QA_TOOL_NAME)["description"] == COACH_QA_TOOL_DESCRIPTION
+    descriptions = {TOOL_DESCRIPTION, NARRATIVE_TOOL_DESCRIPTION, COACH_QA_TOOL_DESCRIPTION}
+    assert len(descriptions) == 3
+    # Unknown tools keep the parser default (unchanged behaviour).
+    assert tool("some_other_tool")["description"] == TOOL_DESCRIPTION
+
+
+def test_parse_tool_kwargs_unchanged_by_per_tool_descriptions() -> None:
+    kwargs = _request(tool_name="record_parsed_session")
+    assert kwargs == {
+        "model": "primary-model",
+        "max_tokens": MAX_OUTPUT_TOKENS,
+        "system": "SYSTEM PROMPT",
+        "messages": [{"role": "user", "content": "USER MESSAGE"}],
+        "tools": [
+            {
+                "name": "record_parsed_session",
+                "description": TOOL_DESCRIPTION,
+                "input_schema": {"type": "object", "properties": {"x": {"type": "integer"}}},
+            }
+        ],
+        "tool_choice": {"type": "tool", "name": "record_parsed_session"},
+    }
+
+
+def test_narrative_tool_description_wording_is_safe() -> None:
+    assert find_violations(NARRATIVE_TOOL_DESCRIPTION) == []
+    assert "cites the session ids" in NARRATIVE_TOOL_DESCRIPTION
+    assert "no advice" in NARRATIVE_TOOL_DESCRIPTION
 
 
 def test_build_request_kwargs_switches_to_fallback_model() -> None:

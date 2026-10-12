@@ -12,14 +12,16 @@ every figure it may mention is in the facts.
 - Every paragraph cites session ids of this athlete's week; a defensive check before
   returning replaces anything else (or any text the safety checker rejects) with the
   `SAFE_FALLBACK` paragraph.
-- `regenerate` forces a new narrative, at most `REGENERATE_PER_DAY` times per athlete per UTC
-  day (an in-memory, per-process counter, like the login limiter; it resets on restart).
+- `regenerate` forces a new narrative, at most `REGENERATE_PER_DAY` (3) times per athlete per
+  UTC day (a database-backed daily quota shared by every process; the constants live in
+  `app.core.rate_limit`).
 - Automatic rewrites on `GET` of a week that already has a stored narrative are limited to
-  `AUTO_REGENERATE_PER_DAY` per athlete per UTC day (same kind of counter); once spent, the
+  `AUTO_REGENERATE_PER_DAY` (10) per athlete per UTC day (same kind of quota); once spent, the
   stored narrative is served with `stale: true` and the model is not called.
 - Every narrative model call (first narrative of a week, automatic rewrite, manual
-  regeneration) also draws on `TOTAL_NARRATIVE_CALLS_PER_DAY` per athlete per UTC day; once
-  spent, no model call: a stored row is served `stale: true` (guarded), else `unavailable`.
+  regeneration) also draws on `Settings.narrative_daily_limit` (default 20) per athlete per UTC
+  day; once spent, no model call: a stored row is served `stale: true` (guarded), else
+  `unavailable`. Cached narratives never count.
 
 Log lines carry ids, dates, statuses and counts only, never the narrative text or the facts.
 """
@@ -27,7 +29,6 @@ Log lines carry ids, dates, statuses and counts only, never the narrative text o
 import hashlib
 import logging
 import re
-import threading
 import uuid
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
@@ -38,6 +39,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api import errors
+from app.core.rate_limit import DatabaseDailyQuota
 from app.db.base import utcnow
 from app.db.models import Athlete, WeeklyReport
 from app.knowledge.models import KnowledgeBase
@@ -64,61 +66,14 @@ from app.services import wellness as wellness_service
 logger = logging.getLogger(__name__)
 
 WEEK_DAYS = 7
-REGENERATE_PER_DAY = 3
-"""Manual regenerations allowed per athlete per UTC day."""
-AUTO_REGENERATE_PER_DAY = 10
-"""Automatic rewrites (on `GET`, after the inputs changed) of an already stored week allowed per
-athlete per UTC day; the first narrative of a week does not count."""
-TOTAL_NARRATIVE_CALLS_PER_DAY = 30
-"""All narrative model calls (first narratives, automatic rewrites and manual regenerations
-together) allowed per athlete per UTC day: varying `start` or deleting and re-adding a check-in
-cannot buy unlimited "first" narratives."""
 WELLNESS_ROUND = 2
 
 
-# --- regeneration quota ------------------------------------------------------------------------
-
-
-class DailyQuota:
-    """Per-key counter that resets at each UTC day (in memory, per process).
-
-    Limitation: a restart or a second instance resets / splits the count; replace with a
-    shared store with the other in-memory limiters (docs/PROGRESS.md).
-    """
-
-    def __init__(self, limit: int) -> None:
-        if limit < 1:
-            raise ValueError("limit must be >= 1")
-        self.limit = limit
-        self._counts: dict[tuple[str, date], int] = {}
-        self._lock = threading.Lock()
-
-    def _purge(self, day: date) -> None:
-        for key in [k for k in self._counts if k[1] != day]:
-            del self._counts[key]
-
-    def remaining(self, key: str, day: date) -> int:
-        with self._lock:
-            self._purge(day)
-            return max(0, self.limit - self._counts.get((key, day), 0))
-
-    def consume(self, key: str, day: date) -> bool:
-        """Count one use; False (and nothing counted) when the day's quota is spent."""
-        with self._lock:
-            self._purge(day)
-            used = self._counts.get((key, day), 0)
-            if used >= self.limit:
-                return False
-            self._counts[(key, day)] = used + 1
-            return True
-
-    def release(self, key: str, day: date) -> None:
-        """Give back one use taken by `consume` (a provider failure does not count)."""
-        with self._lock:
-            self._purge(day)
-            used = self._counts.get((key, day), 0)
-            if used > 0:
-                self._counts[(key, day)] = used - 1
+# --- narrative budgets -------------------------------------------------------------------------
+# Daily quotas over the shared `rate_limit_events` store (`app.core.rate_limit`): manual
+# regenerations (`REGENERATE_PER_DAY`), automatic rewrites (`AUTO_REGENERATE_PER_DAY`) and
+# every narrative model call together (`Settings.narrative_daily_limit`), per athlete per UTC
+# day.
 
 
 def seconds_until_next_utc_day(now: datetime) -> int:
@@ -377,8 +332,8 @@ def _report(
     *,
     now: datetime,
     force: bool,
-    quota: DailyQuota | None,
-    total_quota: DailyQuota | None,
+    quota: DatabaseDailyQuota | None,
+    total_quota: DatabaseDailyQuota | None,
 ) -> WeeklyReportResponse:
     """Shared by `get_report` (`force=False`, `quota` = the automatic budget) and `regenerate`
     (`force=True`, `quota` = the manual one); `total_quota` caps every model call of both.
@@ -422,19 +377,19 @@ def _report(
         return unavailable(start)
 
     key, day = str(athlete.id), now.date()
-    reserved: list[DailyQuota] = []
+    reserved: list[DatabaseDailyQuota] = []
 
     def release_all() -> None:
         for used in reserved:
-            used.release(key, day)
+            used.release(db, key, day)
 
     if force:
         if quota is not None:
-            if not quota.consume(key, day):  # spent by a concurrent request since the check
+            if not quota.consume(db, key, day):  # spent by a concurrent request since the check
                 raise errors.regenerate_limit(seconds_until_next_utc_day(now))
             reserved.append(quota)
     elif row is not None and quota is not None:
-        if not quota.consume(key, day):
+        if not quota.consume(db, key, day):
             logger.info(
                 "weekly report athlete_id=%s start=%s stale=1 reason=auto_limit",
                 athlete.id,
@@ -443,7 +398,7 @@ def _report(
             return _stale(row, facts, start)
         reserved.append(quota)
     if total_quota is not None:
-        if not total_quota.consume(key, day):
+        if not total_quota.consume(db, key, day):
             release_all()  # no model call: nothing counts
             logger.info(
                 "weekly report athlete_id=%s start=%s reason=total_limit stored=%d",
@@ -503,8 +458,8 @@ def get_report(
     client: LLMClient | None,
     kb: KnowledgeBase,
     *,
-    auto_quota: DailyQuota | None = None,
-    total_quota: DailyQuota | None = None,
+    auto_quota: DatabaseDailyQuota | None = None,
+    total_quota: DatabaseDailyQuota | None = None,
     now: datetime | None = None,
 ) -> WeeklyReportResponse:
     """`GET /reports/weekly`: the cached narrative when the facts are unchanged, else a new
@@ -513,7 +468,7 @@ def get_report(
     Rewriting a week that already has a stored narrative uses one of `auto_quota`'s daily uses
     (`AUTO_REGENERATE_PER_DAY`); once spent, the stored narrative is served with `stale: true`
     until the next UTC day. Every model call (first narrative included) also uses one of
-    `total_quota`'s (`TOTAL_NARRATIVE_CALLS_PER_DAY`); once spent, the stored narrative is
+    `total_quota`'s (`Settings.narrative_daily_limit`); once spent, the stored narrative is
     served `stale: true`, or `unavailable` without one. `None` disables a budget (direct
     service callers).
     """
@@ -537,9 +492,9 @@ def regenerate(
     start: date,
     client: LLMClient | None,
     kb: KnowledgeBase,
-    quota: DailyQuota,
+    quota: DatabaseDailyQuota,
     *,
-    total_quota: DailyQuota | None = None,
+    total_quota: DatabaseDailyQuota | None = None,
     now: datetime | None = None,
 ) -> WeeklyReportResponse:
     """`POST /reports/weekly/regenerate`: a new narrative even when the inputs are unchanged.
@@ -554,7 +509,7 @@ def regenerate(
     returned (`stale: true` when its inputs changed), else `unavailable`.
     """
     instant = now if now is not None else utcnow()
-    if quota.remaining(str(athlete.id), instant.date()) == 0:
+    if quota.remaining(db, str(athlete.id), instant.date()) == 0:
         logger.info("weekly report regenerate limited athlete_id=%s start=%s", athlete.id, start)
         raise errors.regenerate_limit(seconds_until_next_utc_day(instant))
     return _report(

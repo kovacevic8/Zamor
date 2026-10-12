@@ -3,13 +3,13 @@
 The model sees structured facts only (`app.parser.narrative.NarrativeFacts`, rendered as JSON
 between `<week_facts>` tags) and answers through the `write_weekly_narrative` tool. It never
 computes load: every number it may mention is in the facts. Bump `NARRATIVE_PROMPT_VERSION`
-whenever the wording here changes.
+whenever the wording here or `app.parser.client.NARRATIVE_TOOL_DESCRIPTION` changes.
 """
 
 from app.parser.client import NARRATIVE_TOOL_NAME
 from app.parser.prompt import delimit_previous_output, sanitize_athlete_text
 
-NARRATIVE_PROMPT_VERSION = "1.1.0"
+NARRATIVE_PROMPT_VERSION = "1.1.1"
 FACTS_OPEN_TAG = "<week_facts>"
 FACTS_CLOSE_TAG = "</week_facts>"
 MAX_PARAGRAPHS = 4

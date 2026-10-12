@@ -6,6 +6,8 @@ type ComposerChipsProps = {
   onSameAsLastTime: () => void;
   onInsertPhrase: (phrase: string) => void;
   disabled?: boolean;
+  /** Disables only "Same as last time" (it sends); phrase chips just insert text. */
+  sendDisabled?: boolean;
 };
 
 /** The text "Same as last time" sends; the backend replays the athlete's last saved session. */
@@ -18,10 +20,16 @@ export const QUICK_LOG_LABEL = "Quick log";
  * most recent saved phrases (each appends its words to the text, where the athlete can keep
  * typing). Horizontal scroll on narrow screens; every chip is a 44px target.
  */
-export function ComposerChips({ phrases, onSameAsLastTime, onInsertPhrase, disabled = false }: ComposerChipsProps) {
+export function ComposerChips({
+  phrases,
+  onSameAsLastTime,
+  onInsertPhrase,
+  disabled = false,
+  sendDisabled = false,
+}: ComposerChipsProps) {
   return (
     <div role="group" aria-label={QUICK_LOG_LABEL} className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4">
-      <Chip onClick={onSameAsLastTime} disabled={disabled} className="shrink-0" data-testid="chip-same-as-last-time">
+      <Chip onClick={onSameAsLastTime} disabled={disabled || sendDisabled} className="shrink-0" data-testid="chip-same-as-last-time">
         {SAME_AS_LAST_TIME_LABEL}
       </Chip>
       {phrases.map((phrase) => (

@@ -7,6 +7,7 @@ entry: FastAPI's default handler also echoes `input` (the submitted value, e.g. 
 athlete's text) and `ctx`; ours never does, and never logs the request body.
 """
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -84,6 +85,7 @@ INVALID_WORKOUT = "invalid_workout"
 COACH_QA_NOT_ENABLED = "coach_qa_not_enabled"
 COACH_QA_LIMIT = "coach_qa_limit"
 COACH_QA_UNAVAILABLE = "coach_qa_unavailable"
+RATE_LIMIT_UNAVAILABLE = "rate_limit_unavailable"
 
 
 def not_authenticated() -> ApiError:
@@ -109,6 +111,58 @@ def waitlist_rate_limited(retry_after_seconds: int) -> ApiError:
         RATE_LIMITED,
         "Too many requests. Please try again later.",
         headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def signup_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`POST /auth/signup` beyond the per-email or per-IP signups of the window."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many sign-up attempts. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def about(seconds: int) -> str:
+    """A rounded, plain-language wait ("about 5 minutes", "about 3 hours")."""
+    minutes = max(1, math.ceil(seconds / 60))
+    if minutes == 1:
+        return "about a minute"
+    if minutes < 90:
+        return f"about {minutes} minutes"
+    return f"about {max(2, round(seconds / 3600))} hours"
+
+
+def parse_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`POST /sessions/parse` beyond the athlete's hourly or daily parses. One neutral wording
+    for both windows; only the wait differs."""
+    wait = max(1, int(retry_after_seconds))
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        f"You've reached the limit for reading sessions for now. Try again in {about(wait)}.",
+        headers={"Retry-After": str(wait)},
+    )
+
+
+def rate_limit_unavailable(retry_after_seconds: int) -> ApiError:
+    """A rate-limited request whose limiter could not get a database connection in time
+    (`app.core.rate_limit.RateLimitUnavailableError`). Fail closed: the request is refused."""
+    return ApiError(
+        503,
+        RATE_LIMIT_UNAVAILABLE,
+        "We're busy right now. Please try again in a few seconds.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+async def rate_limit_unavailable_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """Exception handler for `RateLimitUnavailableError` (registered in `create_app`)."""
+    retry_after = int(getattr(exc, "retry_after_seconds", 5))
+    error = rate_limit_unavailable(retry_after)
+    return JSONResponse(
+        status_code=error.status_code, content={"detail": error.detail}, headers=error.headers
     )
 
 

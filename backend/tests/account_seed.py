@@ -55,8 +55,12 @@ OTHER_INVITE_CODE_HASH = "beef" * 16
 FORMULA_NOTE = '=HYPERLINK("http://evil.example","x")'
 TARGET_TEXT = "Target's own words: 45 min crosscourt"
 
-UNSEEDED_TABLES: frozenset[str] = frozenset()
-"""Tables `seed_world` deliberately leaves empty (none today)."""
+UNSEEDED_TABLES: frozenset[str] = frozenset({"rate_limit_events", "job_runs", "account_deletions"})
+"""Tables `seed_world` deliberately leaves empty: `rate_limit_events` holds keyed-hash counters
+with no user or athlete reference (docs/DATA_MODEL.md "rate_limit_events"), filled by the
+limiters themselves; `job_runs` holds the daily job's run markers (times, status, counts),
+written by the job itself; `account_deletions` (the deletion ledger) is written by the
+deletion itself."""
 
 
 @dataclass

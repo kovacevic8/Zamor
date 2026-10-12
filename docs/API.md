@@ -9,7 +9,8 @@ FastAPI publishes them at `/openapi.json`,
 which the frontend uses to generate its types.
 If this document and the code disagree, fix the code or update this document in the same change.
 
-- Base path: `/api/v1` (except `GET /health`). JSON in, JSON out, UTF-8.
+- Base path: `/api/v1` (except `GET /health`, also served as `GET /api/v1/health`, the path the
+  production proxy exposes). JSON in, JSON out, UTF-8.
 - Dates are ISO `YYYY-MM-DD`; timestamps are ISO 8601 in UTC (`2026-09-28T10:05:00Z`).
 - Ids are UUIDs (strings in JSON).
 - Enum values are the lowercase strings from `backend/app/schemas/common.py`.
@@ -53,7 +54,9 @@ itself appended). Verified 2026-09-28 against Next.js 16.3: the rewrite does **n
   through unchanged and any caller could fill or evade another address's bucket. Leave
   `TRUSTED_PROXY_IPS` empty; the backend then keys on the peer address, which behind the rewrite
   is one shared bucket for everyone, so production requires the reverse proxy above. The backend
-  logs a warning at startup when `APP_ENV=production` and `TRUSTED_PROXY_IPS` is empty.
+  refuses to start when `APP_ENV` is `production` or `staging` and `TRUSTED_PROXY_IPS` is empty
+  (docs/DEPLOYMENT.md "Client IP and the proxy": the production stack's Caddy replaces any
+  client-supplied header and is the one trusted peer).
 - The Playwright/dev recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only:
   there the header is spoofable and the per-email limit is the effective protection.
 Nothing else keys on the client address.
@@ -71,7 +74,9 @@ Two shapes, and only two:
 |---|---|---|---|
 | `not_authenticated` | 401 | No/invalid/expired cookie, inactive user, `tv` mismatch | "Please log in to continue." |
 | `invalid_credentials` | 401 | Unknown email **or** wrong password (identical response for both) | "Email or password is incorrect." |
-| `rate_limited` | 429 | More than `LOGIN_RATE_LIMIT_ATTEMPTS` failed logins for the same email **or** (when it is known) the same client IP within `LOGIN_RATE_LIMIT_WINDOW_SECONDS`; or more than `WAITLIST_RATE_LIMIT_ATTEMPTS` `POST /waitlist` requests that pass body validation (per email, plus per client IP when known) within `WAITLIST_RATE_LIMIT_WINDOW_SECONDS` | "Too many login attempts. Please try again in a few minutes." (login) / "Too many requests. Please try again later." (waitlist) |
+| `rate_limited` | 429 | More than `LOGIN_RATE_LIMIT_ATTEMPTS` failed logins for the same email **or** (when it is known) the same client IP within `LOGIN_RATE_LIMIT_WINDOW_SECONDS`; or more than `WAITLIST_RATE_LIMIT_ATTEMPTS` `POST /waitlist` requests that pass body validation (per email, plus per client IP when known) within `WAITLIST_RATE_LIMIT_WINDOW_SECONDS` (see "Rate limits") | "Too many login attempts. Please try again in a few minutes." (login) / "Too many requests. Please try again later." (waitlist) |
+| `rate_limited` | 429 | More than `SIGNUP_EMAIL_RATE_LIMIT_ATTEMPTS` (3) `POST /auth/signup` requests for the same email, or `SIGNUP_IP_RATE_LIMIT_ATTEMPTS` (10) from the same client IP when it is known, per hour, any outcome | "Too many sign-up attempts. Please try again later." |
+| `rate_limited` | 429 | More than `PARSE_RATE_LIMIT_PER_HOUR` (60) `POST /sessions/parse` requests by the same athlete in any rolling hour, or `PARSE_RATE_LIMIT_PER_DAY` (300) in any rolling 24 hours, any outcome | "You've reached the limit for reading sessions for now. Try again in {wait}." (one neutral wording for both windows; the client shows it verbatim; {wait} from `Retry-After`, rounded: "about a minute", "about N minutes" under 90 minutes, else "about N hours") |
 | `email_taken` | 409 | Signup with an email that already exists (compared lowercased) | "An account with this email already exists." |
 | `signup_under_13` | 403 | Age < 13 at signup | "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join." |
 | `not_found` | 404 | Resource does not exist **or belongs to another athlete** (never 403) | "Not found." |
@@ -114,9 +119,54 @@ Two shapes, and only two:
 | `coach_qa_not_enabled` | 409 | `POST /coach-qa/ask` while Ask Zamor is off | "Ask Zamor is off. Turn it on in settings to ask questions about your logged training." |
 | `coach_qa_limit` | 429 | More than `COACH_QA_DAILY_LIMIT` (20) questions reached the model this UTC day | "You can ask Zamor {n} questions a day. Please try again tomorrow." |
 | `coach_qa_unavailable` | 503 | Model provider error or no provider configured | "Ask Zamor is temporarily unavailable. Please try again shortly." |
+| `rate_limit_unavailable` | 503 | A rate-limited request whose limiter could not get a database connection within `RATE_LIMIT_POOL_TIMEOUT_SECONDS` (fail closed, "Rate limits"); `Retry-After: 5` | "We're busy right now. Please try again in a few seconds." |
 
-`429` responses include a `Retry-After` header (seconds); for `regenerate_limit` it is the time
-until the next UTC midnight.
+`429` responses include a `Retry-After` header (whole seconds, at least 1); for
+`regenerate_limit` and `coach_qa_limit` it is the time until the next UTC midnight.
+
+### Rate limits
+
+Every limit below is **database-backed** (`rate_limit_events`, `app.core.rate_limit`): it is
+shared by every API process and survives restarts. Each counted request is one row whose
+`bucket` is an HMAC-SHA256, keyed by a server pepper (`RATE_LIMIT_PEPPER`, else derived from
+`JWT_SECRET`), of the limiter's scope and key: no raw email, IP address or id is stored
+(docs/DATA_MODEL.md "rate_limit_events"). A request is refused (`429`, nothing counted) while
+any of its buckets is full; `Retry-After` is the time until enough of that bucket's events
+leave the window (sliding windows) or until the next UTC midnight (daily quotas). Counting and
+refusing are atomic per bucket (a Postgres advisory transaction lock), so concurrent requests
+never pass a limit together, and a counted attempt stays counted when the request later fails.
+Rows become prunable once older than the longest window (at least a day) and are deleted by
+`app.core.rate_limit.prune_rate_limit_events` (the daily job, `python -m app.jobs.daily`, once a
+day, so a row lives up to about 48 hours).
+
+**Fail closed.** On Postgres the limiter runs on its own small connection pool, never on the
+request's (`RATE_LIMIT_POOL_SIZE` 5, `RATE_LIMIT_MAX_OVERFLOW` 5,
+`RATE_LIMIT_POOL_TIMEOUT_SECONDS` 5 per API process; docs/DEPLOYMENT.md "Database
+connections"). When no limiter connection frees up within the timeout, every limited request
+(login, signup, waitlist, guardian redeem, export, imports, parse, the narrative quotas) is
+refused with `503 rate_limit_unavailable`, `Retry-After: 5` and "We're busy right now. Please
+try again in a few seconds." It is never let through uncounted. Per-IP buckets use the client IP
+resolution of `POST /auth/login` ("Trusted proxies"); when the IP is unknown only the other
+bucket applies.
+
+| Limit | Key(s) | Default | Counts | Setting(s) | Error |
+|---|---|---|---|---|---|
+| Login (and the password of `POST /account/delete`) | email; client IP | 10 per 15 min | failures (an attempt is reserved first; a success clears the email bucket and gives the IP reservation back) | `LOGIN_RATE_LIMIT_ATTEMPTS`, `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Signup | email | 3 per hour | every request past body validation | `SIGNUP_EMAIL_RATE_LIMIT_ATTEMPTS`, `SIGNUP_EMAIL_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Signup | client IP | 10 per hour | every request past body validation | `SIGNUP_IP_RATE_LIMIT_ATTEMPTS`, `SIGNUP_IP_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Waitlist | email; client IP | 5 per hour | every request past body validation | `WAITLIST_RATE_LIMIT_ATTEMPTS`, `WAITLIST_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Guardian invite redeem | user; client IP | 10 per hour | every attempt | `GUARDIAN_REDEEM_RATE_LIMIT_ATTEMPTS`, `GUARDIAN_REDEEM_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Account export | user | 5 per hour | every request | `EXPORT_RATE_LIMIT_ATTEMPTS`, `EXPORT_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Apple Health file import | user | 5 per hour | every request | `IMPORT_RATE_LIMIT_ATTEMPTS`, `IMPORT_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Batch import | user | 60 per hour | every request | `BATCH_IMPORT_RATE_LIMIT_ATTEMPTS`, `BATCH_IMPORT_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Session parse | athlete | 60 per rolling hour and 300 per rolling 24 h | every request, whatever path (`llm`, `vocabulary`, `repeat`) or outcome (a `503` counts) | `PARSE_RATE_LIMIT_PER_HOUR`, `PARSE_RATE_LIMIT_PER_DAY` | `429 rate_limited` |
+| Weekly narrative, all model calls | athlete | 20 per UTC day | model calls only (cached narratives never count; a provider failure gives the use back) | `NARRATIVE_DAILY_LIMIT` | none: the stored narrative `stale: true`, else `unavailable` |
+| Weekly narrative, manual regenerations | athlete | 3 per UTC day | regenerations that reached the narrator | - | `429 regenerate_limit` |
+| Weekly narrative, automatic rewrites | athlete | 10 per UTC day | rewrites of a stored week | - | none: the stored narrative `stale: true` |
+| Ask Zamor | athlete | 20 per UTC day | questions that reach the model | `COACH_QA_DAILY_LIMIT` | `429 coach_qa_limit` |
+
+Ask Zamor counts its own `coach_qa_audit` rows under a lock on the athlete row (docs/API.md
+"Ask Zamor"), also in the database, so it too holds across processes and restarts.
 
 A `422` entry's `msg` may quote a fragment of the offending **non-secret** input (Pydantic's UUID
 and email parsing messages do, e.g. for a malformed `parse_run_id`). Submitted passwords are never
@@ -187,6 +237,10 @@ Rules:
 - `timezone` must be an IANA name (`zoneinfo.available_timezones()`), default `"UTC"`.
 - `handedness` may be null (unknown). `units` only affects display; stored values are metric.
 - On success the response sets the auth cookie; the client is logged in immediately.
+- Rate limited before anything else (launch readiness): 3 requests per hour per email and 10
+  per hour per client IP when it is known, every request past body validation whatever its
+  outcome (`201`, `403`, `409`) -> `429 rate_limited` ("Too many sign-up attempts. Please try
+  again later.") with `Retry-After`; nothing is stored. See "Rate limits".
 
 Response (`AuthResponse`):
 
@@ -213,8 +267,8 @@ Body: `LoginRequest` (`{"email": "...", "password": "..."}`; email lowercased).
   comparable timing (hash verification runs even for unknown emails).
 - After `LOGIN_RATE_LIMIT_ATTEMPTS` (default 10) failures within `LOGIN_RATE_LIMIT_WINDOW_SECONDS`
   (default 900) for the same email **or** the same client IP -> `429 rate_limited` until the
-  window passes. A successful login clears the counter for that email. The Phase 1 limiter is
-  in-memory (per process).
+  window passes. A successful login clears the counter for that email and does not count
+  against the IP. Database-backed and shared by every process (see "Rate limits").
 - The client IP is the peer address of the connection, unless that peer is listed in
   `TRUSTED_PROXY_IPS` (see "Trusted proxies" above for when that is safe): then it is the **rightmost**
   entry of `X-Forwarded-For`, the one that proxy appended. Entries to its left are
@@ -271,6 +325,12 @@ Body: `ParseRequest`:
 ```
 
 - `text` 1..4000 chars, whitespace-stripped.
+- Rate limited per athlete before anything else (launch readiness, the LLM-cost surface): 60
+  requests per rolling hour and 300 per rolling 24 hours, every request whatever its path or
+  outcome -> `429 rate_limited` with `Retry-After` and a plain message, the same for the hourly
+  and the daily window ("You've reached the limit for reading sessions for now. Try again in
+  about 12 minutes." / "... Try again in about 5 hours."); no `parse_runs` row. See
+  "Rate limits".
 - `AthleteContext(primary_sport, handedness, today, timezone, vocabulary, recent_activities)` is
   built from the athlete row (today in the athlete's timezone), the athlete's confirmed
   vocabulary (entries whose id the current knowledge base still has) and, only when the text
@@ -667,7 +727,7 @@ session (activity-level and session-level). The linked `parse_runs` row (if any)
 `raw_output`, `errors` -> null, `scrubbed_at` set; `model`, `prompt_version`, `kb_version`,
 `status`, `latency_ms`, `attempts` are kept for parser-quality metrics. Test proves the athlete's
 text is gone. Unknown or not-owned -> `404`. Parse runs no session references are scrubbed by the
-retention job instead (docs/DATA_MODEL.md "Deletion and retention").
+daily job after 30 days instead (docs/DATA_MODEL.md "Retention windows").
 
 ## Load endpoints (Phase 2)
 
@@ -1206,8 +1266,8 @@ included). Keys: the per-email bucket plus, when it is known, the per-client-IP 
 same client-IP resolution as `POST /auth/login` (`TRUSTED_PROXY_IPS`, rightmost
 `X-Forwarded-For` entry); when the IP is unknown only the per-email bucket applies, and there
 is no shared "unknown" bucket. `WAITLIST_RATE_LIMIT_ATTEMPTS` (default 5) requests per
-`WAITLIST_RATE_LIMIT_WINDOW_SECONDS` (default 3600). The limiter is login's in-memory
-`SlidingWindowRateLimiter` in its own instance (per process; see docs/PROGRESS.md).
+`WAITLIST_RATE_LIMIT_WINDOW_SECONDS` (default 3600). Database-backed and shared by every
+process (see "Rate limits").
 
 No cookie is read or set. Logging: row ids only; the email and the source are never logged
 (test-guarded), and the SQLAlchemy engine hides bound parameters (see "Logging" below).
@@ -1457,16 +1517,16 @@ so a paragraph citing a session no longer in the week becomes the fallback); an 
 stored row is `unavailable` instead. `stale` is `false` everywhere else. A manual regeneration
 (own quota) or the next UTC day clears it; the week's numbers on `GET /load/weekly` are always
 current. A provider failure (`unavailable`) or any other narrator error (`500`) gives the
-reserved use back. Same in-memory, per-process limitation as the regenerate counter.
+reserved use back. Database-backed like every limit (see "Rate limits").
 
 **Total cap.** Every narrative model call (first narrative of a week, automatic rewrite and
-manual regeneration together) also counts against **30 narrative model calls per athlete per
-UTC day**, so varying `start` or deleting and re-adding a check-in cannot buy unlimited "first"
+manual regeneration together) also counts against **20 narrative model calls per athlete per
+UTC day** (`NARRATIVE_DAILY_LIMIT`; 30 before launch readiness), so varying `start` or deleting and re-adding a check-in cannot buy unlimited "first"
 narratives. A use is reserved before the call and given back on a provider failure or any other
 narrator error. Once spent, there is no model call: a week with a stored row returns it with
 `stale: true` (guarded as above; as-is with `stale: false` when its inputs are unchanged), a
 week without one is `unavailable`. A regeneration refused by this cap does not count against
-the 3/day manual quota. Same in-memory, per-process limitation.
+the 3/day manual quota. Database-backed (see "Rate limits").
 
 A stored row served with `stale: true` may have been written under an older narrative prompt
 version (its `prompt_version` says which); it still passes the citation and safety guard.
@@ -1487,7 +1547,7 @@ that every paragraph passes the safety checker, and otherwise returns the fallba
      "session_ids": ["3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19", "8d1f0a2b-1c3d-4e5f-8a9b-0c1d2e3f4a5b"]}
   ],
   "model": "claude-...",
-  "prompt_version": "1.1.0",
+  "prompt_version": "1.1.1",
   "generated_at": "2026-10-01T12:00:00Z",
   "errors": [],
   "label": "Written by AI from your logged sessions and check-ins",
@@ -1517,12 +1577,10 @@ statuses as `GET`). At most **3 per athlete per UTC day**; the 4th is `429 regen
 `Retry-After` until the next UTC midnight. Only a regeneration where the narrator returned (status
 `ok` or `fallback`) counts; an empty week, a missing narrator or a provider failure returns
 `unavailable` without counting, and any other exception from the narrator (`500`) gives the
-reserved use back too. A regeneration also counts against the 30/day total cap (see
+reserved use back too. A regeneration also counts against the 20/day total cap (see
 "Caching"); once that is spent it makes no model call and returns the stored narrative
 (`stale: true` when its inputs changed) or `unavailable`, without counting against the 3/day
-quota. Limitation: the counter
-is in memory per process (like the login limiter), so a restart resets it and several instances
-each count separately.
+quota. Both counters are database-backed and shared by every process (see "Rate limits").
 
 ## Session extras and weather context (Phase 4)
 
@@ -1845,8 +1903,8 @@ unused (cancelled and ended links do not count). Rate limited (Phase 5 T3): at m
 per hour per user, plus per client IP when it is known (`app.api.deps.get_client_ip`, as for
 login), counting every attempt whatever its outcome and checked before anything else (before
 the age check): `429 rate_limited` with `Retry-After` and "Too many attempts. Please try again
-later." In memory, per process (`GUARDIAN_REDEEM_RATE_LIMIT_ATTEMPTS`,
-`GUARDIAN_REDEEM_RATE_LIMIT_WINDOW_SECONDS`). Creates a `pending_acceptance` link and returns it
+later." Database-backed (`GUARDIAN_REDEEM_RATE_LIMIT_ATTEMPTS`,
+`GUARDIAN_REDEEM_RATE_LIMIT_WINDOW_SECONDS`; see "Rate limits"). Creates a `pending_acceptance` link and returns it
 with the minor's display name.
 
 ### `GET /guardian/minors` -> `200 GuardianMinorsResponse`
@@ -2141,8 +2199,7 @@ filename="zamor-export-YYYY-MM-DD.<ext>"` (the date in the athlete's timezone) a
   a medical measurement). Text outside latin-1 is transliterated or shown as `?`.
 - Rate limit: 5 exports per hour per user (`EXPORT_RATE_LIMIT_ATTEMPTS`,
   `EXPORT_RATE_LIMIT_WINDOW_SECONDS`), any format; beyond it `429 rate_limited` with
-  `Retry-After`. In memory, per process, like the login limiter (replace with a shared store
-  before running more than one instance).
+  `Retry-After`. Database-backed (see "Rate limits").
 - Logs record the user id, format and byte size only, never content.
 
 ### `POST /account/delete` -> `204` + cookie cleared
@@ -2152,7 +2209,8 @@ Body `AccountDeleteRequest`: `{password, confirm}`; `confirm` must be exactly `"
 
 - Re-authentication: a wrong password is `401 invalid_credentials` ("Password is incorrect.")
   and counts as a failed login in the login limiter's buckets for this account's email and the
-  client IP; while either bucket is full the response is `429 rate_limited` with `Retry-After`
+  client IP (the attempt is reserved before the password is checked); while either bucket is
+  full the response is `429 rate_limited` with `Retry-After`
   (and logging in to the account is limited by the same buckets).
 - On success the account and every row about it are deleted at once, irreversibly, in one
   transaction (docs/DATA_MODEL.md "Account export and deletion"), the auth cookie is cleared
@@ -2165,6 +2223,10 @@ Body `AccountDeleteRequest`: `{password, confirm}`; `confirm` must be exactly `"
   was the viewer stay with `viewer_display_name` null ("a deleted account").
 - A pre-launch waitlist row whose email equals the account's email (case-insensitive) is
   deleted too (decision 2026-10-11, the protective option).
+- The same transaction adds the account's random user id and the time (nothing else) to the
+  deletion ledger (`account_deletions`, kept 35 days), so restoring a backup re-applies the
+  deletion (docs/DATA_MODEL.md "Operational: deletion ledger", docs/DEPLOYMENT.md "Restore").
+- Backups: the account stays in existing `pg_dump` backups until they expire (14 days).
 
 ## Imports (Phase 6)
 
@@ -2240,8 +2302,8 @@ and must match its `.zip` / `.xml` extension.
 - Wrong type (not multipart, not `.zip` / `.xml`, content not a zip or XML) ->
   `415 unsupported_import_file`; no `file` field -> `422 invalid_import`.
 - Rate limit: 5 file imports per hour per user (`IMPORT_RATE_LIMIT_ATTEMPTS`,
-  `IMPORT_RATE_LIMIT_WINDOW_SECONDS`), any outcome -> `429 rate_limited` with `Retry-After`. In
-  memory, per process (replace with a shared store before running more than one instance).
+  `IMPORT_RATE_LIMIT_WINDOW_SECONDS`), any outcome -> `429 rate_limited` with `Retry-After`.
+  Database-backed (see "Rate limits").
 - Synchronous: the response arrives when the file is parsed and stored.
 
 ### `POST /imports/batch` -> `201 ImportResult`

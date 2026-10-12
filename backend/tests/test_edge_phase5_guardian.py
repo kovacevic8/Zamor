@@ -24,7 +24,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.api.deps import get_client_ip, get_now
 from app.core import permissions
 from app.core.config import get_settings
-from app.core.rate_limit import SlidingWindowRateLimiter
 from app.core.sharing import DataCategory
 from app.db.models import AccessLogEntry, Athlete, Grant, GuardianInvite, GuardianLink
 from app.services.sharing import hash_code
@@ -286,11 +285,15 @@ def test_18th_birthday_at_local_midnight_flips_every_guardian_rule_at_once(
 
 
 class FakeMonotonic:
+    """Seconds `t` since a fixed instant, as the UTC datetimes the database limiter stamps."""
+
+    BASE = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+
     def __init__(self) -> None:
         self.t = 1000.0
 
-    def __call__(self) -> float:
-        return self.t
+    def __call__(self) -> datetime:
+        return self.BASE + timedelta(seconds=self.t)
 
 
 def test_redeem_rate_limit_window_with_an_injected_clock(world: World) -> None:
@@ -303,7 +306,8 @@ def test_redeem_rate_limit_window_with_an_injected_clock(world: World) -> None:
     assert settings.guardian_redeem_rate_limit_attempts == 10
     assert settings.guardian_redeem_rate_limit_window_seconds == 3600
     fake = FakeMonotonic()
-    world.app.state.guardian_redeem_rate_limiter = SlidingWindowRateLimiter(10, 3600, clock=fake)
+    limiters = world.app.state.rate_limiters
+    limiters.guardian_redeem = limiters.guardian_redeem.replace(clock=fake)
     world.app.dependency_overrides[get_client_ip] = lambda: None  # per-user bucket only
     parent = world.person("Parent")
     teen = world.person("Teen", MINOR_DOB)
@@ -332,7 +336,8 @@ def test_redeem_rate_limit_window_with_an_injected_clock(world: World) -> None:
 
 def test_redeem_rate_limit_buckets_are_per_user(world: World) -> None:
     fake = FakeMonotonic()
-    world.app.state.guardian_redeem_rate_limiter = SlidingWindowRateLimiter(10, 3600, clock=fake)
+    limiters = world.app.state.rate_limiters
+    limiters.guardian_redeem = limiters.guardian_redeem.replace(clock=fake)
     world.app.dependency_overrides[get_client_ip] = lambda: None
     first = world.person("First")
     second = world.person("Second")

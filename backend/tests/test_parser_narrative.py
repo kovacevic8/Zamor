@@ -142,7 +142,7 @@ def test_valid_draft_is_returned_with_citations() -> None:
     assert [p.text for p in report.paragraphs] == [p["text"] for p in _ok_draft()["paragraphs"]]
     assert [p.session_ids for p in report.paragraphs] == [[S1, S2, S3], [S1, S3]]
     assert report.model == "fake"
-    assert report.prompt_version == NARRATIVE_PROMPT_VERSION == "1.1.0"
+    assert report.prompt_version == NARRATIVE_PROMPT_VERSION == "1.1.1"
     assert report.generated_at is None
     assert report.errors == []
 

@@ -9,6 +9,8 @@ logged.
 """
 
 import os
+import re
+import stat
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,13 +25,62 @@ from app.api import errors
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 """Allowance for boundaries, part headers and small extra fields on top of the file cap."""
 FILE_FIELD = b"file"
+TEMP_PREFIX = "zamor-import-"
+TEMP_SUFFIX = ".upload"
+TEMP_NAME_PATTERN = re.compile(r"zamor-import-[A-Za-z0-9_]{1,64}\.upload")
+"""Names `new_temp_path` creates (`tempfile.mkstemp` adds 8 random `[a-z0-9_]` characters).
+The stale-upload cleanup removes only names that match this in full."""
+
+
+def temp_dir(directory: str | None) -> Path:
+    """Where upload temp files go: `IMPORT_TMP_DIR`, or the system temporary directory."""
+    return Path(directory if directory else tempfile.gettempdir())
 
 
 def new_temp_path(directory: str | None) -> Path:
     """A fresh, empty temporary file (mode 0600) the caller must delete."""
-    fd, name = tempfile.mkstemp(prefix="zamor-import-", suffix=".upload", dir=directory)
+    fd, name = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=TEMP_SUFFIX, dir=directory)
     os.close(fd)
     return Path(name)
+
+
+def remove_stale_temp_files(
+    directory: Path, *, now_timestamp: float, max_age_seconds: float, dry_run: bool = False
+) -> int:
+    """Delete upload temp files left behind (a crashed or killed worker) in `directory`: regular
+    files directly inside it whose whole name matches `TEMP_NAME_PATTERN` and whose mtime is
+    more than `max_age_seconds` before `now_timestamp`. Never follows a symlink (a link is
+    neither counted nor removed, nor is its target), never descends into a subdirectory and
+    never touches any other name. A missing directory is 0. Returns the number removed (with
+    `dry_run`, the number that would be); a file that vanishes meanwhile is not counted."""
+    try:
+        entries = list(os.scandir(directory))
+    except FileNotFoundError:
+        return 0
+    removed = 0
+    for entry in entries:
+        if TEMP_NAME_PATTERN.fullmatch(entry.name) is None:
+            continue
+        try:
+            info = entry.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            continue  # a symlink, directory, fifo, ... with our name: leave it alone
+        if now_timestamp - info.st_mtime <= max_age_seconds:
+            continue
+        if dry_run:
+            removed += 1
+            continue
+        try:
+            # The name has no separator (pattern), so this path stays inside `directory`; and
+            # if the entry was swapped for a symlink since the check, unlink removes only the
+            # link, never its target.
+            os.unlink(os.path.join(directory, entry.name))
+        except FileNotFoundError:
+            continue
+        removed += 1
+    return removed
 
 
 def remove_quietly(path: Path) -> None:

@@ -5,9 +5,16 @@ import { UNDER_13_MESSAGE, type SubmitError } from "./validation";
 // The under-13 copy lives in validation.ts so the client-side pre-check shows the same text.
 export { UNDER_13_MESSAGE };
 
-/** "try again in about 2 minutes" / "about 45 seconds"; nothing when the wait is unknown. */
+/**
+ * "try again in about 45 seconds" / "about 2 minutes" / "about 2 hours" (hours from 90 minutes,
+ * like the API's own rate-limit wording); nothing when the wait is unknown.
+ */
 export function retryHint(retryAfter: number | undefined): string | null {
   if (retryAfter === undefined || retryAfter <= 0) return null;
+  if (retryAfter >= 90 * 60) {
+    const hours = Math.round(retryAfter / 3600);
+    return `You can try again in about ${String(hours)} hours.`;
+  }
   if (retryAfter >= 90) {
     const minutes = Math.round(retryAfter / 60);
     return `You can try again in about ${String(minutes)} minutes.`;

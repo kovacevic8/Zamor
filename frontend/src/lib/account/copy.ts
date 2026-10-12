@@ -74,7 +74,9 @@ export function exportRateLimited(retryAfter: number | undefined): string {
 }
 
 export const DELETE_SECTION_HEADING = "Delete your account";
-export const DELETE_SECTION_TEXT = "This deletes your account and everything you've logged, straight away. It can't be undone.";
+/** Deletion in the app is immediate; backup copies age out on their own schedule (docs/API.md "Account (Phase 6)"). */
+export const DELETE_BACKUPS_LINE = "Backup copies are removed within 14 days.";
+export const DELETE_SECTION_TEXT = `This deletes your account and everything you've logged, straight away. It can't be undone. ${DELETE_BACKUPS_LINE}`;
 export const DELETE_SECTION_LINK = "Delete my account";
 
 // --- /you/data/delete --------------------------------------------------------------------------
@@ -114,7 +116,7 @@ export const CONFIRM_HINT = `In capital letters, exactly as shown: ${CONFIRM_WOR
 export const CONTINUE_LABEL = "Continue";
 
 export const FINAL_HEADING = "Delete your account now?";
-export const FINAL_TEXT = "Your account and everything in it will be deleted straight away. You can't get it back.";
+export const FINAL_TEXT = `Your account and everything in it will be deleted straight away. You can't get it back. ${DELETE_BACKUPS_LINE}`;
 export const FINAL_CONFIRM_LABEL = "Yes, delete my account";
 export const FINAL_BACK_LABEL = "No, go back";
 

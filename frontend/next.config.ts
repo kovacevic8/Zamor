@@ -11,6 +11,8 @@ import { backendOrigin } from "./src/lib/server/backend";
  * (`src/app/api/v1/imports/apple-health/route.ts`), which takes precedence over this rewrite.
  */
 const nextConfig: NextConfig = {
+  // A self-contained server (`.next/standalone/server.js`) for the production image (Dockerfile).
+  output: "standalone",
   async rewrites() {
     return [
       {

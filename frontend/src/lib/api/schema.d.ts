@@ -113,7 +113,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Signup */
+        /**
+         * Signup
+         * @description Rate limited per email and per client IP, any outcome (`429 rate_limited`).
+         */
         post: operations["signup_api_v1_auth_signup_post"];
         delete?: never;
         options?: never;
@@ -243,7 +246,8 @@ export interface paths {
         put?: never;
         /**
          * Parse Session Text
-         * @description Turn free text into a draft. Saves nothing except a `parse_runs` row.
+         * @description Turn free text into a draft. Saves nothing except a `parse_runs` row. Rate limited per
+         *     athlete per hour and per day, every request (`429 rate_limited`).
          */
         post: operations["parse_session_text_api_v1_sessions_parse_post"];
         delete?: never;
@@ -355,8 +359,8 @@ export interface paths {
         /**
          * Join Waitlist
          * @description Stores an email, a 13-or-older self-declaration, the time and an allowlisted entry-point
-         *     tag, nothing else. Returns 202 for a new
-         *     email and for one already on the list. Rate limited per client IP (every request counts).
+         *     tag, nothing else. Returns 202 for a new email and for one already on the list. Rate
+         *     limited per email and per client IP (every request counts).
          */
         post: operations["join_waitlist_api_v1_waitlist_post"];
         delete?: never;
@@ -514,9 +518,9 @@ export interface paths {
          * Get Weekly Report
          * @description The week's narrative: cached while its facts are unchanged, written on first view and
          *     whenever they change (rewrites of a stored week: at most 10 per athlete per UTC day, then
-         *     the stored narrative with `stale: true`). At most 30 narrative model calls per athlete per
-         *     UTC day in total; after that the stored narrative (`stale: true`) or `unavailable`.
-         *     `unavailable` for an empty week or without a narrator.
+         *     the stored narrative with `stale: true`). At most `NARRATIVE_DAILY_LIMIT` (default 20)
+         *     narrative model calls per athlete per UTC day in total; after that the stored narrative
+         *     (`stale: true`) or `unavailable`. `unavailable` for an empty week or without a narrator.
          */
         get: operations["get_weekly_report_api_v1_reports_weekly_get"];
         put?: never;
@@ -539,8 +543,9 @@ export interface paths {
         /**
          * Regenerate Weekly Report
          * @description Write a new narrative for the week, at most 3 times per athlete per UTC day
-         *     (`429 regenerate_limit`). Also counts against the 30 narrative model calls per athlete per
-         *     UTC day; once those are spent, the stored narrative (or `unavailable`) without a model call.
+         *     (`429 regenerate_limit`). Also counts against the daily narrative model calls per athlete
+         *     (default 20); once those are spent, the stored narrative (or `unavailable`) without a model
+         *     call.
          */
         post: operations["regenerate_weekly_report_api_v1_reports_weekly_regenerate_post"];
         delete?: never;
@@ -5590,6 +5595,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     login_api_v1_auth_login_post: {
@@ -5848,6 +5862,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Service Unavailable */

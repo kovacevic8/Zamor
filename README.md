@@ -13,6 +13,11 @@ make check                  # should print "All checks passed."
 make dev                    # API at http://localhost:8000/docs
 ```
 
+## Deployment
+Production runs as one Docker Compose stack (Caddy proxy, Next.js, FastAPI, migrations, jobs,
+Postgres): see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). `make prod-smoke` builds and checks it
+locally with throwaway secrets.
+
 ## Building with Claude Code
 1. Open this folder in Claude Code (`claude` from the repo root) and accept the workspace-trust prompt
    (required for the project hook and agents).

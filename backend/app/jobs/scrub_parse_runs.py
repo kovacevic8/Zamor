@@ -5,8 +5,8 @@ retention").
 
 `--days` defaults to `PARSE_RUN_RETENTION_DAYS` (30). Prints one summary line
 (`scrubbed=<n> dry_run=<bool> retention_days=<n>`) and exits 0. Run it from `make
-scrub-parse-runs`; schedule it (daily is plenty) in the deployment, see the pre-launch
-checklist in docs/PROGRESS.md.
+scrub-parse-runs`. This is step 1 of the daily job (`python -m app.jobs.daily`), which is what
+gets scheduled; this entry point runs the step alone (e.g. with another `--days`).
 """
 
 import argparse

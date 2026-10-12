@@ -9,6 +9,24 @@ def make_settings() -> Settings:
     return Settings(_env_file=None)  # type: ignore[call-arg]
 
 
+REAL_SECRET = "a-real-secret-set-by-ops-0123456789"  # >= 32 bytes
+REAL_PEPPER = "a-real-pepper-set-by-ops-0123456789"  # >= 32 bytes, differs from REAL_SECRET
+
+
+def deployed_env(monkeypatch: pytest.MonkeyPatch, app_env: str = "production") -> None:
+    """A deployed environment that passes every safety check; tests then break one thing."""
+    monkeypatch.setenv("APP_ENV", app_env)
+    monkeypatch.setenv("JWT_SECRET", REAL_SECRET)
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", REAL_PEPPER)
+    monkeypatch.setenv("DB_AUTO_CREATE", "false")
+    monkeypatch.setenv("COOKIE_SECURE", "true")
+    monkeypatch.setenv("CORS_ORIGINS", '["https://zamor.example"]')
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "172.30.57.10")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@db:5432/athleteos")
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-a-real-key")
+
+
 def test_empty_api_key_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     assert make_settings().anthropic_api_key is None
@@ -40,32 +58,31 @@ def test_phase1_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_production_with_default_jwt_secret_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("APP_ENV", "production")
+    deployed_env(monkeypatch)
     monkeypatch.delenv("JWT_SECRET", raising=False)
     with pytest.raises(ValidationError, match="JWT_SECRET must be set to a non-default value"):
         make_settings()
 
 
 def test_production_with_explicit_dev_secret_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("APP_ENV", "production")
+    deployed_env(monkeypatch)
     monkeypatch.setenv("JWT_SECRET", DEV_JWT_SECRET.get_secret_value())
     with pytest.raises(ValidationError, match="JWT_SECRET must be set to a non-default value"):
         make_settings()
 
 
 def test_production_with_empty_jwt_secret_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("APP_ENV", "production")
+    deployed_env(monkeypatch)
     monkeypatch.setenv("JWT_SECRET", "")
     with pytest.raises(ValidationError, match="JWT_SECRET must be set to a non-default value"):
         make_settings()
 
 
 def test_production_with_custom_jwt_secret_ok(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("JWT_SECRET", "a-real-secret-set-by-ops")
+    deployed_env(monkeypatch)
     settings = make_settings()
     assert settings.app_env == "production"
-    assert settings.jwt_secret.get_secret_value() == "a-real-secret-set-by-ops"
+    assert settings.jwt_secret.get_secret_value() == REAL_SECRET
 
 
 def test_development_with_default_jwt_secret_ok(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -92,8 +109,7 @@ def test_llm_provider_rejects_unknown_value(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_production_with_db_auto_create_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """Production schemas come from Alembic; `create_all` at startup must never run there."""
-    monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("JWT_SECRET", "a-real-secret-set-by-ops")
+    deployed_env(monkeypatch)
     monkeypatch.setenv("DB_AUTO_CREATE", "true")
     with pytest.raises(
         ValidationError, match="DB_AUTO_CREATE must be false when APP_ENV=production"
@@ -102,8 +118,7 @@ def test_production_with_db_auto_create_raises(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_production_with_db_auto_create_false_ok(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("JWT_SECRET", "a-real-secret-set-by-ops")
+    deployed_env(monkeypatch)
     monkeypatch.setenv("DB_AUTO_CREATE", "false")
     assert make_settings().db_auto_create is False
 
@@ -164,3 +179,134 @@ def test_trusted_proxy_ips_addresses_and_json_lists_still_parse(
 ) -> None:
     monkeypatch.setenv("TRUSTED_PROXY_IPS", raw)
     assert make_settings().trusted_proxy_ips == expected
+
+
+# --- deployed environments (staging, production) refuse unsafe settings (LR3) ------------------
+
+
+@pytest.mark.parametrize("app_env", ["staging", "production"])
+def test_valid_deployed_env_starts(monkeypatch: pytest.MonkeyPatch, app_env: str) -> None:
+    deployed_env(monkeypatch, app_env)
+    settings = make_settings()
+    assert settings.app_env == app_env
+
+
+@pytest.mark.parametrize("app_env", ["staging", "production"])
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("JWT_SECRET", "x" * 31, "JWT_SECRET must be at least 32"),
+        ("JWT_SECRET", "", "JWT_SECRET must be set to a non-default value"),
+        ("DB_AUTO_CREATE", "true", "DB_AUTO_CREATE must be false"),
+        ("COOKIE_SECURE", "false", "COOKIE_SECURE must be true"),
+        ("CORS_ORIGINS", '["*"]', "CORS_ORIGINS must not contain"),
+        ("CORS_ORIGINS", '["https://zamor.example", "*"]', "CORS_ORIGINS must not contain"),
+        ("TRUSTED_PROXY_IPS", "", "TRUSTED_PROXY_IPS must list"),
+        ("DATABASE_URL", "sqlite+pysqlite:///:memory:", "DATABASE_URL must be a PostgreSQL"),
+        # Placeholders from deploy/env.production.example are never accepted as secrets.
+        ("JWT_SECRET", "REPLACE_ME", "JWT_SECRET must be at least 32"),
+        ("JWT_SECRET", "REPLACE_ME_" + "x" * 32, "JWT_SECRET must not be a placeholder"),
+        ("RATE_LIMIT_PEPPER", "REPLACE_ME", "RATE_LIMIT_PEPPER must not be a placeholder"),
+        (
+            "RATE_LIMIT_PEPPER",
+            "x" * 32 + "REPLACE_ME",
+            "RATE_LIMIT_PEPPER must not be a placeholder",
+        ),
+        ("RATE_LIMIT_PEPPER", "p" * 31, "RATE_LIMIT_PEPPER must be at least 32"),
+        ("RATE_LIMIT_PEPPER", REAL_SECRET, "RATE_LIMIT_PEPPER must differ from JWT_SECRET"),
+        ("ANTHROPIC_API_KEY", "REPLACE_ME", "ANTHROPIC_API_KEY must not be a placeholder"),
+    ],
+)
+def test_deployed_env_refuses_unsafe_setting(
+    monkeypatch: pytest.MonkeyPatch, app_env: str, name: str, value: str, message: str
+) -> None:
+    deployed_env(monkeypatch, app_env)
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError, match=message):
+        make_settings()
+
+
+def test_deployed_env_reports_every_problem_without_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deployed_env(monkeypatch)
+    monkeypatch.setenv("JWT_SECRET", "tooshort-secret-value")
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "")
+    with pytest.raises(ValidationError) as excinfo:
+        make_settings()
+    text = str(excinfo.value)
+    for fragment in ("JWT_SECRET must be at least", "COOKIE_SECURE", "TRUSTED_PROXY_IPS"):
+        assert fragment in text
+    assert "tooshort-secret-value" not in text
+
+
+def test_production_refuses_stub_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    deployed_env(monkeypatch)
+    monkeypatch.setenv("LLM_PROVIDER", "stub")
+    with pytest.raises(ValidationError, match="LLM_PROVIDER=stub is not allowed"):
+        make_settings()
+
+
+def test_production_requires_anthropic_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    deployed_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    with pytest.raises(ValidationError, match="ANTHROPIC_API_KEY must be set"):
+        make_settings()
+
+
+def test_production_requires_rate_limit_pepper(monkeypatch: pytest.MonkeyPatch) -> None:
+    deployed_env(monkeypatch)
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", "")
+    with pytest.raises(ValidationError, match="RATE_LIMIT_PEPPER must be set"):
+        make_settings()
+
+
+def test_staging_may_derive_the_pepper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Staging may leave RATE_LIMIT_PEPPER unset (derived from JWT_SECRET, with a startup
+    warning: test_client_ip.py)."""
+    deployed_env(monkeypatch, "staging")
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", "")
+    assert make_settings().rate_limit_pepper is None
+
+
+def test_placeholder_problems_never_echo_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    deployed_env(monkeypatch)
+    monkeypatch.setenv("JWT_SECRET", "REPLACE_ME-jwt-0123456789abcdef0123456789")
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", "REPLACE_ME-pepper-0123456789abcdef01234")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "REPLACE_ME-key")
+    with pytest.raises(ValidationError) as excinfo:
+        make_settings()
+    text = str(excinfo.value)
+    for name in ("JWT_SECRET", "RATE_LIMIT_PEPPER", "ANTHROPIC_API_KEY"):
+        assert f"{name} must not be a placeholder" in text
+    for value in ("0123456789abcdef0123456789", "REPLACE_ME-key", "pepper-0123"):
+        assert value not in text
+
+
+@pytest.mark.parametrize("app_env", ["development", "test"])
+def test_local_envs_ignore_placeholders(monkeypatch: pytest.MonkeyPatch, app_env: str) -> None:
+    monkeypatch.setenv("APP_ENV", app_env)
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", "REPLACE_ME")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "REPLACE_ME")
+    assert make_settings().app_env == app_env
+
+
+def test_staging_allows_stub_llm_without_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The local production smoke test (deploy/smoke.sh) runs APP_ENV=staging with the stub."""
+    deployed_env(monkeypatch, "staging")
+    monkeypatch.setenv("LLM_PROVIDER", "stub")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    settings = make_settings()
+    assert settings.llm_provider == "stub"
+
+
+@pytest.mark.parametrize("app_env", ["development", "test"])
+def test_local_envs_keep_permissive_defaults(monkeypatch: pytest.MonkeyPatch, app_env: str) -> None:
+    monkeypatch.setenv("APP_ENV", app_env)
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "")
+    monkeypatch.setenv("LLM_PROVIDER", "stub")
+    monkeypatch.setenv("DATABASE_URL", "sqlite+pysqlite:///:memory:")
+    assert make_settings().app_env == app_env

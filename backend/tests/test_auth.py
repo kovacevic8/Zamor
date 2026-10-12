@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter, Window
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -23,7 +23,7 @@ from app.core.security import (
 )
 from app.db.models import Athlete, User
 from app.services.auth import compute_age, today_in_timezone
-from tests.conftest import DEFAULT_PASSWORD, make_client, signup
+from tests.conftest import DEFAULT_PASSWORD, FakeClock, make_client, rate_limiters, signup
 
 SIGNUP = "/api/v1/auth/signup"
 LOGIN = "/api/v1/auth/login"
@@ -445,23 +445,11 @@ def test_hash_password_is_argon2id_and_salted() -> None:
 # --- login rate limiting ---------------------------------------------------------------------
 
 
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 1_000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
 @pytest.fixture()
 def limited(fastapi_app: FastAPI) -> Iterator[tuple[TestClient, FakeClock]]:
     clock = FakeClock()
-    fastapi_app.state.login_rate_limiter = SlidingWindowRateLimiter(
-        max_attempts=3, window_seconds=60, clock=clock
-    )
+    limiters = rate_limiters(fastapi_app)
+    limiters.login = limiters.login.replace(max_attempts=3, window_seconds=60, clock=clock)
     with make_client(fastapi_app) as c:
         signup(c)
         c.post(LOGOUT)
@@ -504,19 +492,20 @@ def test_login_is_rate_limited_after_max_failures_then_recovers(
 
 
 def test_successful_login_resets_the_email_counter(
-    limited: tuple[TestClient, FakeClock], fastapi_app: FastAPI
+    limited: tuple[TestClient, FakeClock], fastapi_app: FastAPI, db_session: Session
 ) -> None:
     client, _clock = limited
-    limiter: SlidingWindowRateLimiter = fastapi_app.state.login_rate_limiter
+    limiter = rate_limiters(fastapi_app).login
     for _ in range(2):
         assert _login(client).status_code == 401  # email=2, ip=2
     ok = client.post(LOGIN, json={"email": "ana@example.com", "password": DEFAULT_PASSWORD})
     assert ok.status_code == 200  # email counter cleared, ip counter untouched
-    assert limiter.check("email:ana@example.com") is None
-    assert limiter.check("ip:testclient") is None  # two failures: not yet blocked
+    assert limiter.count(db_session, "email:ana@example.com") == 0
+    assert limiter.count(db_session, "ip:testclient") == 2  # the success gave its slot back
+    assert limiter.check(db_session, "ip:testclient") is None  # two failures: not yet blocked
 
     # Isolate the email counter from the IP counter for the rest of the test.
-    limiter.reset("ip:testclient")
+    limiter.reset(db_session, "ip:testclient")
     # Without the reset on success this third failure would already be blocked (2 + 1 >= 3).
     assert _login(client).status_code == 401
     assert _login(client).status_code == 401
@@ -560,21 +549,23 @@ def test_rate_limit_applies_per_email_and_per_client_ip(
     )
 
 
-def test_sliding_window_rate_limiter_unit() -> None:
+def test_database_rate_limiter_sliding_window_unit(db_session: Session) -> None:
     clock = FakeClock()
-    limiter = SlidingWindowRateLimiter(max_attempts=2, window_seconds=10, clock=clock)
-    assert limiter.check("k") is None
-    limiter.record_failure("k")
-    assert limiter.check("k") is None
+    limiter = DatabaseRateLimiter.single("unit", 2, 10, pepper=b"unit-test-pepper", clock=clock)
+    assert limiter.check(db_session, "k") is None
+    limiter.hit(db_session, "k")
+    assert limiter.check(db_session, "k") is None
     clock.advance(4)
-    limiter.record_failure("k")
-    assert limiter.check("k") == 6  # oldest failure at t=0 expires at t=10; now t=4
-    assert limiter.check("other") is None
+    limiter.hit(db_session, "k")
+    assert limiter.check(db_session, "k") == 6  # oldest at t=0 expires at t=10; now t=4
+    assert limiter.check(db_session, "other") is None
     clock.advance(6)
-    assert limiter.check("k") is None  # first failure aged out of the window
-    limiter.record_failure("k")
-    assert limiter.check("k") == 4
-    limiter.reset("k")
-    assert limiter.check("k") is None
+    assert limiter.check(db_session, "k") is None  # first event aged out of the window
+    limiter.hit(db_session, "k")
+    assert limiter.check(db_session, "k") == 4
+    limiter.reset(db_session, "k")
+    assert limiter.check(db_session, "k") is None
     with pytest.raises(ValueError, match="max_attempts"):
-        SlidingWindowRateLimiter(max_attempts=0, window_seconds=10)
+        DatabaseRateLimiter.single("unit", 0, 10, pepper=b"p")
+    with pytest.raises(ValueError, match="window"):
+        DatabaseRateLimiter("unit", [Window(1, 0)], pepper=b"p")

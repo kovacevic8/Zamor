@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.config import Settings
+from app.core.rate_limit import DatabaseRateLimiter
 from app.db.base import utcnow
 from app.db.models import Athlete, ParseRun
 from app.knowledge.models import KnowledgeBase
@@ -207,11 +208,20 @@ def parse_text(
     settings: Settings,
     *,
     now: datetime | None = None,
+    limiter: DatabaseRateLimiter | None = None,
 ) -> ParseResponse:
     """Parse the athlete's text into a draft and persist the parse run.
 
-    Raises `503 parser_unavailable` (no row) when the provider fails before producing output.
+    With `limiter` (the route always passes the parse limiter) every request counts against
+    the athlete's hourly and daily parses first, whatever path or outcome follows, and a full
+    window is `429 rate_limited` before anything else runs. Raises `503 parser_unavailable`
+    (no row) when the provider fails before producing output.
     """
+    if limiter is not None:
+        retry_after = limiter.consume(db, f"athlete:{athlete.id}")
+        if retry_after is not None:
+            logger.info("parse rate limited athlete_id=%s", athlete.id)
+            raise errors.parse_rate_limited(retry_after)
     instant = now if now is not None else utcnow()
     context = build_athlete_context(athlete, instant, athlete_vocabulary(db, athlete, kb))
 

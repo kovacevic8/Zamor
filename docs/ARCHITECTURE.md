@@ -9,6 +9,7 @@ frontend/ (Next.js PWA)  --HTTPS/JSON-->  backend/app (FastAPI)
                                              |-- knowledge/      loads + validates knowledge_base/*.yaml
                                              |-- safety/         language checker for AI text
                                              |-- db/             SQLAlchemy models, session (Phase 1)
+                                             |-- jobs/           daily retention job + scheduler (python -m)
                                           PostgreSQL (docker compose locally)
 ```
 
@@ -42,7 +43,9 @@ app may query. Phase 6 therefore has two entry points into the same storage
    requirement:** a reverse proxy routes `/api/*` straight to the backend (bypassing Next.js)
    and raises the request body limit (to `IMPORT_MAX_UPLOAD_BYTES` plus multipart overhead)
    **only** on `/api/v1/imports/apple-health`, keeping a small limit everywhere else, with
-   request buffering off on that path so the body streams to the backend.
+   request buffering off on that path so the body streams to the backend. The production stack does
+   exactly this (`deploy/Caddyfile`: 513 MiB streamed on that path, 2 MiB on every other `/api`
+   route; see "Deployment" below).
 2. **Batch endpoint** (`POST /imports/batch`): the normalized contract (`ImportBatchIn`) for a
    future native companion app (for example a Capacitor shell) that reads HealthKit / Health
    Connect on the phone and posts what it read. Health Connect has no usable file export, so its
@@ -57,6 +60,54 @@ response analyses are engine outputs (`load_engine/recovery.py`, `associations.p
 rows. Ask Zamor (`app/services/coach_qa.py`) builds a fact pack from engine outputs only
 (`app/services/coach_facts.py`) and calls `app.parser.coach_qa.run_coach_qa`; only an audit row
 without text is stored. All of it is owner-only: none of these tables has a sharing category.
+
+## Scheduled jobs (launch readiness R3)
+One daily job, `python -m app.jobs.daily [--dry-run]` (`make jobs-daily`), runs every retention
+and cleanup step, each in its own database session and transaction with its own error handling:
+(1) scrub parse runs no session references after 30 days (this includes runs that never led to a
+saved session), (2) prune `rate_limit_events`, (3) delete upload temp files
+(`zamor-import-*.upload` directly in `IMPORT_TMP_DIR`, regular files only, never following a
+symlink) older than one hour, (4) turn Ask Zamor audit rows stuck `pending` for over an hour into
+`unavailable`, (5) prune `job_runs` after 90 days, (6) prune the deletion ledger
+(`account_deletions`) after 35 days. Windows: docs/DATA_MODEL.md "Retention
+windows". A failing step is logged with its exception type only and the others still run; the
+exit code is 1 when any step failed. Every step is idempotent. Each step logs one line and the
+run one summary line (`status=... <step>=<count> ...`), counts only, never content.
+`--dry-run` changes nothing and prints the counts a real run would affect.
+
+A real run first takes a session-level Postgres advisory lock (`pg_try_advisory_lock` with a
+two-key id, a key space separate from the rate limiter's one-key locks) on a dedicated
+autocommit connection; if another run holds it, the run logs `status=skipped` and exits 0, so
+two schedulers, or a scheduler and an operator, never overlap. It records itself in `job_runs`
+(docs/DATA_MODEL.md "Operational: job runs"). SQLite (tests, local dev) has no cross-process
+lock.
+
+`python -m app.jobs.scheduler` (`make jobs-scheduler`) is the long-running process for a
+deployment (the production compose service runs exactly this command, one replica): it
+runs the daily job at `JOBS_DAILY_HOUR_UTC`:00 UTC (default 3) every day, sleeping in slices of
+at most five minutes, and once at start when the latest `success` row in `job_runs` started 24
+hours or more ago (or there is none, or it cannot be read). A failed or crashed run is logged and
+the loop continues; SIGTERM/SIGINT stop it between runs. Running more than one scheduler is
+safe (the lock), but one is enough.
+
+After a backup restore, `python -m app.jobs.reapply_deletions` (`make reapply-deletions`) erases
+again every account listed in the deletion ledger that the restored database still holds, with
+the same erasure as a user-initiated deletion; idempotent, counts only in its output
+(docs/DEPLOYMENT.md "Restore").
+
+## Deployment (launch readiness R5)
+`docker-compose.prod.yml` (details: docs/DEPLOYMENT.md): a Caddy reverse proxy (`deploy/Caddyfile`,
+the only published ports, automatic HTTPS) routes `/api/*` straight to FastAPI and everything
+else to the Next.js standalone server; a one-shot `migrate` service (`alembic upgrade head`) must
+exit 0 before `backend` and `jobs` (the scheduler, one replica) start; Postgres sits on an
+internal network with no published port. Backend, migrate and jobs share one image
+(`backend/Dockerfile`: locked runtime dependencies only, non-root, read-only filesystem, uvicorn
+with `--no-proxy-headers` so only the app interprets `X-Forwarded-For`). Caddy trusts no upstream
+proxy and so replaces any client-supplied `X-Forwarded-For` with the peer address; the backend's
+`TRUSTED_PROXY_IPS` is the proxy's fixed address on a fixed-subnet compose network. Settings
+validation refuses to start a deployed environment (`APP_ENV=production`, or `staging`, which
+exists only for the local smoke test `deploy/smoke.sh` and additionally allows the stub LLM)
+with unsafe values (`app/core/config.py`, docs/DEPLOYMENT.md "Configuration").
 
 ## Boundaries (enforced by review)
 - `load_engine/` imports only `schemas/` and `knowledge/models`. No DB, no HTTP, no LLM, no clock.
@@ -82,11 +133,29 @@ Default `PARSER_MODEL` (fast, cheap) for routine logs; retry or low-confidence c
 ## Security baseline
 Server-side authorization on every query (filter by owner), argon2id password hashing, httpOnly
 cookies, CORS allowlist from settings, no PII in logs (log ids, not text), secrets only via env.
-Login rate limiting keys on the email and, when known, the client IP. The backend believes
+Rate limiting (launch readiness R1, `app.core.rate_limit`): every limiter (login and the
+account-deletion password, signup, waitlist, guardian redeem, export, file and batch imports,
+session parse, the weekly-narrative budgets) counts rows in one Postgres table,
+`rate_limit_events`, so limits hold across API processes and restarts; Ask Zamor counts its own
+audit rows in the database. A limiter works in its own short transaction on its own small
+connection pool (one per API process, `RATE_LIMIT_POOL_SIZE`/`RATE_LIMIT_MAX_OVERFLOW`, never the
+request's pool, so a request holding its one connection never waits for a second one from the
+same pool), serialised per bucket with `pg_advisory_xact_lock`; a counted attempt commits even if
+the request then fails. When no limiter connection frees up within
+`RATE_LIMIT_POOL_TIMEOUT_SECONDS` the request is refused, `503 rate_limit_unavailable` (fail
+closed). Buckets are HMAC-SHA256 of scope and key with a
+server pepper (`RATE_LIMIT_PEPPER`, else derived from `JWT_SECRET`): no raw email or IP is
+stored. Rows are pruned after the longest window by the daily job. SQLite (tests, local dev)
+uses a process-wide lock instead of the advisory lock and the request's own bind (the in-memory
+pool has one connection), so the Postgres tests (`make test-db`) are the guard for pool
+behaviour. Limits and errors: docs/API.md "Rate
+limits".
+Per-IP limits key on the client IP when it is known. The backend believes
 `X-Forwarded-For` only from peers listed in `TRUSTED_PROXY_IPS`, and then uses its rightmost entry
 (the one that proxy appended); an unknown IP falls back to the per-email limit alone. The Next.js
 rewrite does not append to `X-Forwarded-For` (it passes a client-supplied header through
-unchanged), so list its address only when an appending reverse proxy sits in front of it;
-otherwise leave the list empty and put such a proxy in place before production. Database engines
+unchanged), so list its address only when an appending reverse proxy sits in front of it.
+Production uses the Caddy proxy in "Deployment" above, and a deployed environment with an
+empty list refuses to start. Database engines
 are created with `hide_parameters=True`, so SQL errors never carry athlete text, emails or hashes
 into logs.

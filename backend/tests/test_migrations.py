@@ -1563,7 +1563,11 @@ def test_migration_0011_creates_the_phase6_tables_and_is_reversible(postgres_url
         assert _tables(postgres_url).isdisjoint(PHASE6_TABLES)
         command.upgrade(cfg, "0011")
         assert _tables(postgres_url) >= PHASE6_TABLES | PLANNING_TABLES | PHASE5_TABLES
+        # The ORM models are the head schema: compare there (0012 later added
+        # `rate_limit_events`, 0013 `job_runs`), and come back to 0011 for the rest of this test.
+        command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0011")
         with engine.connect() as conn:
             opt_in = conn.execute(
                 text("SELECT ai_coach_opt_in, ai_coach_opt_in_at FROM athletes WHERE id = :id"),
@@ -1635,6 +1639,140 @@ def test_migration_0011_creates_the_phase6_tables_and_is_reversible(postgres_url
         assert {"ai_coach_opt_in", "ai_coach_opt_in_at"}.isdisjoint(
             _columns(postgres_url, "athletes")
         )
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0012: the shared rate-limit store (launch readiness R1) ------------------------------------
+
+
+def test_migration_0012_creates_rate_limit_events_and_is_reversible(postgres_url: str) -> None:
+    """0011 -> 0012 adds `rate_limit_events` exactly as the ORM declares it (no drift): a hashed
+    bucket, a scope and a time, no owner or identifier column, with the (bucket, created_at)
+    and created_at indexes; 0012 -> 0011 drops it."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0011")
+        assert "rate_limit_events" not in _tables(postgres_url)
+        command.upgrade(cfg, "0012")
+        # The ORM models are the head schema: compare there (0013 later added `job_runs`),
+        # and come back to 0012 for the rest of this test.
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0012")
+        columns = _columns(postgres_url, "rate_limit_events")
+        assert set(columns) == {"id", "bucket", "scope", "created_at"}
+        assert all(not column["nullable"] for column in columns.values())
+        assert _index_names(postgres_url, "rate_limit_events") >= {
+            "ix_rate_limit_events_bucket_created_at",
+            "ix_rate_limit_events_created_at",
+        }
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO rate_limit_events (id, bucket, scope, created_at) "
+                    "VALUES (:id, :bucket, 'login', now())"
+                ),
+                {"id": uuid.uuid4(), "bucket": "0" * 64},
+            )
+        assert _count(engine, "rate_limit_events") == 1
+
+        command.downgrade(cfg, "0011")
+        assert "rate_limit_events" not in _tables(postgres_url)
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0013: the daily job's run marker (launch readiness R3) -------------------------------------
+
+
+def test_migration_0013_creates_job_runs_and_is_reversible(postgres_url: str) -> None:
+    """0012 -> 0013 adds `job_runs` exactly as the ORM declares it (no drift): name, times,
+    status and JSONB counts, no owner or text column, with the (name, started_at) index;
+    0013 -> 0012 drops it."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0012")
+        assert "job_runs" not in _tables(postgres_url)
+        command.upgrade(cfg, "0013")
+        # The ORM models are the head schema: compare there (0014 later added
+        # `account_deletions`), and come back to 0013 for the rest of this test.
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0013")
+        columns = _columns(postgres_url, "job_runs")
+        assert set(columns) == {"id", "name", "started_at", "finished_at", "status", "counts"}
+        nullable = {name for name, column in columns.items() if column["nullable"]}
+        assert nullable == {"finished_at", "counts"}
+        assert "ix_job_runs_name_started_at" in _index_names(postgres_url, "job_runs")
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO job_runs (id, name, started_at, status, counts) "
+                    "VALUES (:id, 'daily', now(), 'success', CAST(:counts AS jsonb))"
+                ),
+                {"id": uuid.uuid4(), "counts": '{"parse_runs_scrubbed": 0}'},
+            )
+        assert _count(engine, "job_runs") == 1
+
+        command.downgrade(cfg, "0012")
+        assert "job_runs" not in _tables(postgres_url)
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0014: the deletion ledger (launch readiness, backups and deletion) ------------------------
+
+
+def test_migration_0014_creates_account_deletions_and_is_reversible(postgres_url: str) -> None:
+    """0013 -> 0014 adds `account_deletions` exactly as the ORM declares it (no drift): an id,
+    the deleted user's id (no foreign key, no email or name) and the time, with the user_id
+    and deleted_at indexes; 0014 -> 0013 drops it."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0013")
+        assert "account_deletions" not in _tables(postgres_url)
+        command.upgrade(cfg, "0014")
+        assert _schema_drift(postgres_url) == []
+        columns = _columns(postgres_url, "account_deletions")
+        assert set(columns) == {"id", "user_id", "deleted_at"}
+        assert all(not column["nullable"] for column in columns.values())
+        assert _index_names(postgres_url, "account_deletions") >= {
+            "ix_account_deletions_user_id",
+            "ix_account_deletions_deleted_at",
+        }
+        inspector_engine = create_engine(postgres_url)
+        try:
+            assert inspect(inspector_engine).get_foreign_keys("account_deletions") == []
+        finally:
+            inspector_engine.dispose()
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO account_deletions (id, user_id, deleted_at) "
+                    "VALUES (:id, :user_id, now())"
+                ),
+                {"id": uuid.uuid4(), "user_id": uuid.uuid4()},
+            )
+        assert _count(engine, "account_deletions") == 1
+
+        command.downgrade(cfg, "0013")
+        assert "account_deletions" not in _tables(postgres_url)
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
     finally:

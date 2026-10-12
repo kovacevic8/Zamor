@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Response
 
-from app.api.deps import ClientIpDep, CurrentUser, DbDep, LoginRateLimiterDep, SettingsDep
+from app.api.deps import ClientIpDep, CurrentUser, DbDep, RateLimitersDep, SettingsDep
 from app.api.errors import error_responses
 from app.core.config import Settings
 from app.core.security import clear_auth_cookie, create_access_token, set_auth_cookie
@@ -36,12 +36,20 @@ def _log_in(response: Response, user: User, settings: Settings) -> None:
     "/signup",
     status_code=201,
     response_model=AuthResponse,
-    responses=error_responses(403, 409),
+    responses=error_responses(403, 409, 429),
 )
 def signup(
-    payload: SignupRequest, response: Response, db: DbDep, settings: SettingsDep
+    payload: SignupRequest,
+    response: Response,
+    db: DbDep,
+    settings: SettingsDep,
+    limiters: RateLimitersDep,
+    client_ip: ClientIpDep,
 ) -> AuthResponse:
-    user, athlete = auth_service.signup(db, payload, settings)
+    """Rate limited per email and per client IP, any outcome (`429 rate_limited`)."""
+    user, athlete = auth_service.signup(
+        db, payload, settings, limiters=limiters, client_ip=client_ip
+    )
     _log_in(response, user, settings)
     return _auth_response(user, athlete)
 
@@ -52,10 +60,10 @@ def login(
     response: Response,
     db: DbDep,
     settings: SettingsDep,
-    limiter: LoginRateLimiterDep,
+    limiters: RateLimitersDep,
     client_ip: ClientIpDep,
 ) -> AuthResponse:
-    user, athlete = auth_service.login(db, payload, limiter, client_ip, settings)
+    user, athlete = auth_service.login(db, payload, limiters.login, client_ip, settings)
     _log_in(response, user, settings)
     return _auth_response(user, athlete)
 

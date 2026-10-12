@@ -1,8 +1,16 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import type { ParseResponse, ParsedSession } from "@/lib/api/types";
+import { runAxe } from "@/test/axe";
+import {
+  PARSE_DAILY_LIMIT_MESSAGE,
+  PARSE_HOURLY_LIMIT_MESSAGE,
+  parseDailyLimited,
+  parseHourlyLimited,
+} from "@/test/rateLimitFixtures";
+import { BANNED_WORDING } from "@/test/wording";
 import { LOG_MAX_CHARS } from "./LogComposer";
 
 const parseSession = vi.fn();
@@ -32,6 +40,7 @@ import { LOG_TEXT_ID } from "./LogComposer";
 import {
   CLARIFICATION_TOO_LONG_MESSAGE,
   PARSE_FAILURE_MESSAGE,
+  PARSE_PAUSED_NOTE,
   PARSE_RETRY_MESSAGE,
   ParseProblem,
   TODAY_TITLE,
@@ -142,6 +151,21 @@ describe("problemFrom", () => {
     expect(problemFrom(undefined).message).toBe(PARSE_RETRY_MESSAGE);
   });
 
+  it("shows the parse limit's message and carries its Retry-After", () => {
+    const hourly = problemFrom(parseHourlyLimited(720));
+    expect(hourly.message).toBe(PARSE_HOURLY_LIMIT_MESSAGE);
+    expect(hourly.retryAfter).toBe(720);
+    expect(hourly.rateLimited).toBe(true);
+
+    const noHeader = problemFrom(parseDailyLimited(null));
+    expect(noHeader.message).toBe(PARSE_DAILY_LIMIT_MESSAGE);
+    expect(noHeader.rateLimited).toBe(false);
+
+    expect(problemFrom(new ApiError({ status: 503, code: "parser_unavailable", message: "x", retryAfter: 30 })).rateLimited).toBe(
+      false,
+    );
+  });
+
   it("passes our own ParseProblem through with its details", () => {
     const problem = new ParseProblem(PARSE_FAILURE_MESSAGE, ["activities: List should have at least 1 item"]);
     expect(problemFrom(problem)).toBe(problem);
@@ -244,6 +268,66 @@ describe("TodayScreen", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("The session parser is temporarily unavailable.");
     expect(textarea()).toHaveValue("45 min rallying");
+  });
+
+  it("on the parse limit: shows the API message calmly, keeps the text and pauses Parse until Retry-After passes", async () => {
+    parseSession.mockRejectedValueOnce(parseHourlyLimited(1)).mockResolvedValueOnce(success("run-after-wait"));
+    const { container } = render(<TodayScreen />);
+
+    await typeAndParse("45 min rallying");
+
+    const note = await screen.findByText(PARSE_HOURLY_LIMIT_MESSAGE);
+    expect(note).toHaveAttribute("role", "status");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(textarea()).toHaveValue("45 min rallying");
+    const parse = screen.getByRole("button", { name: "Parse" });
+    expect(parse).toBeDisabled();
+    expect(parse).toHaveAccessibleDescription(PARSE_PAUSED_NOTE);
+    // The text lives in React state only, so the note promises nothing beyond this open page.
+    expect(PARSE_PAUSED_NOTE).toBe(
+      "Your text stays in this box while this page is open. Parse turns back on by itself once the wait is over.",
+    );
+    expect(screen.getByRole("button", { name: SAME_AS_LAST_TIME_LABEL })).toBeDisabled();
+    // The box stays editable while Parse waits.
+    fireEvent.change(textarea(), { target: { value: "45 min rallying, then 20 min serves" } });
+    expect(textarea()).toHaveValue("45 min rallying, then 20 min serves");
+    expect(container.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Parse" })).toBeEnabled(), { timeout: 3000 });
+    expect(screen.queryByText(PARSE_HOURLY_LIMIT_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.queryByText(PARSE_PAUSED_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: SAME_AS_LAST_TIME_LABEL })).toBeEnabled();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Parse" }));
+    expect(await screen.findByRole("heading", { level: 1, name: DECODE_TITLE })).toBeInTheDocument();
+    expect(parseSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "45 min rallying, then 20 min serves" }),
+    );
+  });
+
+  it("on the parse limit without Retry-After: shows the message and leaves Parse on", async () => {
+    parseSession.mockRejectedValueOnce(parseDailyLimited(null));
+    render(<TodayScreen />);
+
+    await typeAndParse("45 min rallying");
+
+    expect(await screen.findByText(PARSE_DAILY_LIMIT_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByText(PARSE_PAUSED_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Parse" })).toBeEnabled();
+    expect(textarea()).toHaveValue("45 min rallying");
+  });
+
+  it("a parse limit hit while answering a clarification keeps the draft saveable and pauses Parse", async () => {
+    parseSession.mockResolvedValueOnce(success("run-1")).mockRejectedValueOnce(parseHourlyLimited(600));
+    render(<TodayScreen />);
+
+    const user = await typeAndParse("45 min rallying");
+    await screen.findByRole("heading", { level: 1, name: DECODE_TITLE });
+    await user.click(screen.getByRole("button", { name: "Hitting" }));
+
+    expect(await screen.findByText(PARSE_HOURLY_LIMIT_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: ADD_TO_BODY_LOAD })).toBeEnabled();
   });
 
   it("shows the structure message with details for a failure parse and never the raw output", async () => {

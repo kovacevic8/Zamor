@@ -415,7 +415,11 @@ def test_delete_with_wrong_password_is_401_and_deletes_nothing(
     assert res.status_code == 401
     assert res.json()["detail"]["code"] == "invalid_credentials"
     with session_factory() as db:
-        assert _counts(db) == before
+        after = _counts(db)
+    # The failed attempt is counted against the login limiter (per email and per IP); nothing
+    # else changes.
+    assert after.pop("rate_limit_events") == before.pop("rate_limit_events") + 2
+    assert after == before
     assert client.get(ME).status_code == 200
 
 

@@ -10,7 +10,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
 
-from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep, LLMClientDep, SettingsDep
+from app.api.deps import (
+    CurrentAthlete,
+    DbDep,
+    KnowledgeBaseDep,
+    LLMClientDep,
+    RateLimitersDep,
+    SettingsDep,
+)
 from app.api.errors import error_responses
 from app.schemas.session import (
     ActivityPatch,
@@ -27,7 +34,7 @@ from app.services import sessions as session_service
 router = APIRouter(prefix="/api/v1/sessions", tags=["sessions"])
 
 
-@router.post("/parse", response_model=ParseResponse, responses=error_responses(401, 503))
+@router.post("/parse", response_model=ParseResponse, responses=error_responses(401, 429, 503))
 def parse_session_text(
     payload: ParseRequest,
     athlete: CurrentAthlete,
@@ -35,9 +42,13 @@ def parse_session_text(
     client: LLMClientDep,
     kb: KnowledgeBaseDep,
     settings: SettingsDep,
+    limiters: RateLimitersDep,
 ) -> ParseResponse:
-    """Turn free text into a draft. Saves nothing except a `parse_runs` row."""
-    return parse_service.parse_text(db, athlete, payload, client, kb, settings)
+    """Turn free text into a draft. Saves nothing except a `parse_runs` row. Rate limited per
+    athlete per hour and per day, every request (`429 rate_limited`)."""
+    return parse_service.parse_text(
+        db, athlete, payload, client, kb, settings, limiter=limiters.parse
+    )
 
 
 @router.post(

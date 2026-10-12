@@ -1,4 +1,7 @@
-"""Parse-run retention (docs/DATA_MODEL.md "Deletion and retention").
+"""Retention and cleanup steps of the daily job (`app.jobs.daily`; docs/DATA_MODEL.md
+"Retention windows").
+
+Parse runs:
 
 A `parse_runs` row keeps the athlete's text (`input_text`) and the model's raw output
 (`raw_output`, `errors`) for parser review. Rows that no saved session references (abandoned
@@ -10,18 +13,40 @@ parser-quality metrics, exactly as on session deletion.
 Rows a session references are never touched here: they are scrubbed when the session is deleted
 (`app.services.sessions.delete_session`). The job is global (every athlete) and idempotent.
 Log lines carry counts only, never text.
+
+This one scrub is also the retention window for parse runs that never led to a saved session
+(abandoned drafts, failed parses, the earlier run of a clarification re-parse): "referenced by no
+session" is exactly that set plus runs whose session was deleted, which are already scrubbed.
+
+Ask Zamor reservations: a `coach_qa_audit` row is written `pending` before the model call and
+filled in afterwards; a worker that dies in between leaves it `pending`. After
+`PENDING_COACH_QA_MAX_AGE` it is marked `unavailable` (its one attempt still counts toward the
+daily limit, like a provider error). Only `status` and `updated_at` change.
+
+Job runs: `job_runs` rows (the daily job's own marker) older than `JOB_RUNS_RETENTION_DAYS`
+are deleted.
+
+Deletion ledger: `account_deletions` rows older than `ACCOUNT_DELETIONS_RETENTION_DAYS` (35,
+longer than the 14-day backup window, so every backup that could still be restored predates no
+pruned row) are deleted.
 """
 
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, and_, exists, func, null, select, update
+from sqlalchemy import ColumnElement, and_, delete, exists, func, null, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
-from app.db.models import ParseRun, TrainingSession
+from app.db.models import AccountDeletion, CoachQAAudit, JobRun, ParseRun, TrainingSession
+from app.services.coach_qa import STATUS_PENDING, STATUS_UNAVAILABLE
 
 logger = logging.getLogger(__name__)
+
+PENDING_COACH_QA_MAX_AGE = timedelta(hours=1)
+"""An Ask Zamor reservation still `pending` after this long belongs to a request that died."""
+JOB_RUNS_RETENTION_DAYS = 90
+"""`job_runs` rows (counts only) are kept this long for operations."""
 
 
 def _stale_unlinked(cutoff: datetime) -> ColumnElement[bool]:
@@ -80,4 +105,83 @@ def scrub_stale_parse_runs(
         retention_days,
         dry_run,
     )
+    return count
+
+
+def _rowcount(result: object) -> int:
+    if not isinstance(result, CursorResult):  # pragma: no cover - UPDATE/DELETE always yield one
+        raise TypeError("expected a CursorResult")
+    return int(result.rowcount)
+
+
+def release_stale_coach_qa_reservations(
+    db: Session,
+    *,
+    now: datetime,
+    max_age: timedelta = PENDING_COACH_QA_MAX_AGE,
+    dry_run: bool = False,
+) -> int:
+    """Mark every `coach_qa_audit` row still `pending` and created more than `max_age` before
+    `now` as `unavailable` (status and `updated_at` only; nothing else is read or written).
+    Returns the number of rows (with `dry_run`, that would be). Commits unless `dry_run`."""
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    criteria = and_(
+        CoachQAAudit.status == STATUS_PENDING,
+        CoachQAAudit.created_at < now - max_age,
+    )
+    if dry_run:
+        count = int(db.scalar(select(func.count()).select_from(CoachQAAudit).where(criteria)) or 0)
+    else:
+        count = _rowcount(
+            db.execute(
+                update(CoachQAAudit)
+                .where(criteria)
+                .values(status=STATUS_UNAVAILABLE, updated_at=now)
+                .execution_options(synchronize_session=False)
+            )
+        )
+        db.commit()
+    logger.info("coach qa reservations released count=%d dry_run=%s", count, dry_run)
+    return count
+
+
+def prune_job_runs(
+    db: Session,
+    *,
+    now: datetime,
+    retention_days: int = JOB_RUNS_RETENTION_DAYS,
+    dry_run: bool = False,
+) -> int:
+    """Delete `job_runs` rows started more than `retention_days` before `now`. Returns the
+    number of rows (with `dry_run`, that would be). Commits unless `dry_run`."""
+    criteria = JobRun.started_at < now - timedelta(days=retention_days)
+    if dry_run:
+        return int(db.scalar(select(func.count()).select_from(JobRun).where(criteria)) or 0)
+    count = _rowcount(db.execute(delete(JobRun).where(criteria)))
+    db.commit()
+    return count
+
+
+ACCOUNT_DELETIONS_RETENTION_DAYS = 35
+"""Days a deletion-ledger row is kept: longer than the 14-day backup retention
+(docs/DEPLOYMENT.md "Backups"), so a restore of any kept backup can be re-applied."""
+
+
+def prune_account_deletions(
+    db: Session,
+    *,
+    now: datetime,
+    retention_days: int = ACCOUNT_DELETIONS_RETENTION_DAYS,
+    dry_run: bool = False,
+) -> int:
+    """Delete `account_deletions` rows recorded more than `retention_days` before `now`.
+    Returns the number of rows (with `dry_run`, that would be). Commits unless `dry_run`."""
+    criteria = AccountDeletion.deleted_at < now - timedelta(days=retention_days)
+    if dry_run:
+        return int(
+            db.scalar(select(func.count()).select_from(AccountDeletion).where(criteria)) or 0
+        )
+    count = _rowcount(db.execute(delete(AccountDeletion).where(criteria)))
+    db.commit()
     return count

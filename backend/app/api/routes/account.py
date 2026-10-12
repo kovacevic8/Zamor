@@ -7,7 +7,7 @@ person's account.
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Query, Response
 
 from app.api.deps import (
     ClientIpDep,
@@ -15,25 +15,17 @@ from app.api.deps import (
     CurrentUser,
     DbDep,
     KnowledgeBaseDep,
-    LoginRateLimiterDep,
     NowDep,
+    RateLimitersDep,
     SettingsDep,
 )
 from app.api.errors import error_responses
-from app.core.rate_limit import SlidingWindowRateLimiter
 from app.core.security import clear_auth_cookie
 from app.schemas.account import AccountDeleteRequest, ExportFormat
 from app.services import account_deletion, account_export
 
 router = APIRouter(prefix="/api/v1/account", tags=["account"])
 
-
-def get_export_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
-    limiter: SlidingWindowRateLimiter = request.app.state.export_rate_limiter
-    return limiter
-
-
-ExportRateLimiterDep = Annotated[SlidingWindowRateLimiter, Depends(get_export_rate_limiter)]
 
 _EXPORT_CONTENT: dict[int | str, dict[str, object]] = {
     200: {
@@ -54,12 +46,14 @@ def export_account(
     athlete: CurrentAthlete,
     db: DbDep,
     kb: KnowledgeBaseDep,
-    limiter: ExportRateLimiterDep,
+    limiters: RateLimitersDep,
     now: NowDep,
     export_format: Annotated[ExportFormat, Query(alias="format")] = ExportFormat.JSON,
 ) -> Response:
     """Everything about the signed-in user as JSON, a zip of CSV files, or a PDF summary."""
-    exported = account_export.export_account(db, user, athlete, export_format, kb, limiter, now)
+    exported = account_export.export_account(
+        db, user, athlete, export_format, kb, limiters.export, now
+    )
     return Response(
         content=exported.content,
         media_type=exported.media_type,
@@ -82,11 +76,11 @@ def delete_account(
     user: CurrentUser,
     db: DbDep,
     settings: SettingsDep,
-    limiter: LoginRateLimiterDep,
+    limiters: RateLimitersDep,
     client_ip: ClientIpDep,
     now: NowDep,
 ) -> None:
     """Delete the signed-in user's account and everything about them, immediately and
     irreversibly, after the password is re-entered and `confirm` is exactly `DELETE`."""
-    account_deletion.delete_account(db, user, payload, limiter, client_ip, now)
+    account_deletion.delete_account(db, user, payload, limiters.login, client_ip, now)
     clear_auth_cookie(response, settings)

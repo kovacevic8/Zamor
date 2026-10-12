@@ -9,11 +9,17 @@ or session is a 404.
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 
-from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep, NowDep, SettingsDep
+from app.api.deps import (
+    CurrentAthlete,
+    DbDep,
+    KnowledgeBaseDep,
+    NowDep,
+    RateLimitersDep,
+    SettingsDep,
+)
 from app.api.errors import error_responses
-from app.core.rate_limit import SlidingWindowRateLimiter
 from app.schemas.imports import (
     AddAsSessionRequest,
     ImportBatchIn,
@@ -27,21 +33,6 @@ from app.services import imports as import_service
 
 router = APIRouter(prefix="/api/v1/imports", tags=["imports"])
 
-
-def get_import_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
-    limiter: SlidingWindowRateLimiter = request.app.state.import_rate_limiter
-    return limiter
-
-
-def get_batch_import_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
-    limiter: SlidingWindowRateLimiter = request.app.state.batch_import_rate_limiter
-    return limiter
-
-
-ImportRateLimiterDep = Annotated[SlidingWindowRateLimiter, Depends(get_import_rate_limiter)]
-BatchImportRateLimiterDep = Annotated[
-    SlidingWindowRateLimiter, Depends(get_batch_import_rate_limiter)
-]
 
 _UPLOAD_BODY: dict[str, Any] = {
     "requestBody": {
@@ -77,14 +68,14 @@ async def import_apple_health(
     athlete: CurrentAthlete,
     db: DbDep,
     settings: SettingsDep,
-    limiter: ImportRateLimiterDep,
+    limiters: RateLimitersDep,
     now: NowDep,
 ) -> ImportResult:
     """Import an Apple Health export (`.zip` or `export.xml`, multipart field `file`). Keeps
     workouts, resting heart rate, HRV (SDNN) and sleep duration from the last 180 days; the
     upload is deleted right after parsing. Re-importing the same export adds nothing."""
     return await import_service.import_apple_health_upload(
-        request, db, athlete, settings, limiter, now
+        request, db, athlete, settings, limiters.file_import, now
     )
 
 
@@ -99,11 +90,11 @@ def import_batch(
     athlete: CurrentAthlete,
     db: DbDep,
     settings: SettingsDep,
-    limiter: BatchImportRateLimiterDep,
+    limiters: RateLimitersDep,
     now: NowDep,
 ) -> ImportResult:
     """The normalized import contract for a native companion app (HealthKit, Health Connect)."""
-    return import_service.import_batch(db, athlete, payload, limiter, settings, now)
+    return import_service.import_batch(db, athlete, payload, limiters.batch_import, settings, now)
 
 
 @router.get("/workouts", response_model=WorkoutListResponse, responses=error_responses(401))

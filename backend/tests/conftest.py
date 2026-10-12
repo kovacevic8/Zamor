@@ -8,6 +8,7 @@ kept in `POSTGRES_URL_FROM_ENV` for the `postgres`-marked tests (`make test-db`)
 
 import os
 from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_llm_client
 from app.core.config import get_settings
+from app.core.rate_limit import RateLimiters
 from app.db.session import build_engine, create_all, get_db
 from app.knowledge.loader import load_knowledge_base
 from app.knowledge.models import KnowledgeBase
@@ -124,6 +126,30 @@ def other_client(fastapi_app: FastAPI) -> Iterator[TestClient]:
         res = signup(c, email="bo@example.com", display_name="Bo")
         assert res.status_code == 201, res.text
         yield c
+
+
+# --- rate limiters (database-backed, app.core.rate_limit) -------------------------------------
+
+
+class FakeClock:
+    """A settable UTC clock for `DatabaseRateLimiter.replace(clock=...)`: rows are stamped with
+    it and windows are measured against it."""
+
+    def __init__(self, now: datetime | None = None) -> None:
+        self.now = now if now is not None else datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+
+
+def rate_limiters(application: FastAPI) -> RateLimiters:
+    """The app's limiters; a test swaps one with `limiters.login = limiters.login.replace(...)`.
+    Every count lives in the test's database, so a fresh database is a fresh limiter."""
+    limiters: RateLimiters = application.state.rate_limiters
+    return limiters
 
 
 # --- LLM client override --------------------------------------------------------------------

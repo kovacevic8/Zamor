@@ -13,8 +13,36 @@ The orchestrator updates this file at the end of every task and phase.
 | 4 — Tennis depth | 🟡 built, review-approved, live eval PASS, merged to main (2026-10-10); complete after the sport-scientist review | phase-4 -> main | 2154 backend + 7 Postgres tests, 613 frontend unit, 36 Playwright; engine 0.3.1; KB 0.2.0; parse prompt 1.2.1; migration 0007 |
 | 5 — Coach, guardian, planning | ✅ built, review-approved, merged to main (2026-10-11); counsel and safeguarding-lead reviews pending (pre-launch checklist) | phase-5 -> main | 2735 backend + 11 Postgres tests, 734 frontend unit, 41 Playwright; engine 0.3.2; KB 0.3.0; parse prompt 1.2.2; migrations 0008-0010 |
 | 6 — Integrations & twin | ✅ built, review-approved, live eval PASS, merged to main (2026-10-11); counsel, safeguarding-lead and sport-scientist reviews pending (pre-launch checklist); native companion app not built | phase-6 -> main | 3757 backend + 18 Postgres tests, 872 frontend unit, 47 Playwright; engine 0.4.0; coach Q&A prompt 1.1.1; migration 0011 |
+| L — Launch readiness | ✅ built, review-approved, merged to main (2026-10-11); ops trial runs (backup, restore) and counsel items pending | launch-readiness -> main | 3897 backend + 37 Postgres tests, 879 frontend unit, 48 Playwright, prod smoke 34/34; migrations 0012-0014; narrative prompt 1.1.1 |
 
 ## Decisions
+- 2026-10-11 (launch readiness review round 1, orchestrator under delegated authority, protective):
+  account deletion writes a minimal ledger row (the deleted user's random id and time only), kept 35
+  days (longer than the 14-day backup window) and pruned by the daily job; after any restore,
+  `reapply-deletions` erases those accounts again before traffic reopens. The rate limiter gets its
+  own small connection pool (no second connection from the request's pool) and fails closed
+  (503 `rate_limit_unavailable`, Retry-After 5) when that pool is exhausted. Caddy 2.11.7 has no
+  per-route body-read timeout: server-wide `read_body 1h` (sized for the import) plus
+  `request_buffers` on non-import routes, so slow small bodies stall only the proxy. The production pepper
+  is required and placeholders are refused. Dictation stays enabled (`microphone=(self)`).
+- 2026-10-11 (launch readiness R5, orchestrator, easy to reverse): Caddy 2.11.7 as the reverse
+  proxy; it replaces any client `X-Forwarded-For` with the peer address and the backend trusts only
+  the proxy's fixed address; uvicorn runs with `--no-proxy-headers`; body limits 513 MiB on the
+  import path, 2 MiB on other `/api/*`, 1 MiB for the frontend; CSP allows `'unsafe-inline'` for
+  Next.js bootstrap scripts (nonces would need frontend work); no access logs; `APP_ENV=staging`
+  exists for the smoke test only (stub LLM allowed, every other production check kept);
+  `/api/v1/health` added; missing `TRUSTED_PROXY_IPS` in production is now an error.
+- 2026-10-11 (launch readiness R1, orchestrator, easy to reverse): one database-backed limiter
+  (`rate_limit_events`, HMAC-hashed buckets with `RATE_LIMIT_PEPPER`, Postgres advisory locks) for
+  every limit; rows hold no raw identifier and are pruned after the longest window (~24 h), so they
+  are neither exported nor deleted with an account. New: signup 3/h per email and 10/h per IP;
+  parse 60/h and 300/24 h per athlete, counting every request (repeat and vocabulary paths too,
+  simplest); narrative model calls 20 per UTC day (was 30) as a soft cap (stale or unavailable
+  narrative, no 429). Login and the delete-account password reserve the attempt before checking
+  (race-safe); only failures stay counted.
+- 2026-10-11 (launch readiness R2, orchestrator): narrative prompt 1.1.0 -> 1.1.1; the narrative call
+  now sends its own tool description (descriptive only, citations, numbers copied from the facts).
+  No narrative live eval exists; offline narrative tests and the safety checker pass.
 - 2026-10-11 (Phase 6 build, orchestrator under delegated authority; expert defaults flagged for
   the sport-scientist review): engine 0.4.0. Reconciliation family table, 90-min start window,
   +/-30% duration reason; sessions have no start time so suggestions score at most 0.6. A session
@@ -368,8 +396,7 @@ The orchestrator updates this file at the end of every task and phase.
 ## Known limitations
 - Phase 6 (2026-10-11): Apple Health import is synchronous and capped (512 MB upload); very large
   exports may time out; import, export and Ask Zamor rate limiters are in memory per process;
-  Health Connect needs the native companion app; the narrative call still sends the parser's tool
-  description (`NARRATIVE_TOOL_DESCRIPTION` unused; fix with a narrative prompt-version bump);
+  Health Connect needs the native companion app;
   Ask Zamor redirects some ordinary stress questions to the health text (fails safe).
 - Phase 5 (2026-10-11): any athlete can learn whether an email has an adult account by creating
   and revoking a grant (grantees do not accept grants); display names are free text set at signup
@@ -383,9 +410,8 @@ The orchestrator updates this file at the end of every task and phase.
   submit), and deleting either scrubs the run for both. A parse run whose status is `failure` can
   also be referenced on save. Both are documented by tests in `tests/test_edge_sessions.py`;
   revisit when idempotent saves are designed.
-- Parse runs that never led to a saved session (abandoned drafts, failed parses, and the earlier
-  run of every clarification re-parse) keep `input_text`/`raw_output` until account deletion
-  (Phase 6, DB-level cascade). No retention window yet.
+- Parse runs that never led to a saved session are scrubbed after 30 days by the daily job (launch
+  readiness R3); until then they keep `input_text`/`raw_output`.
 - `parse_runs.raw_output` intentionally keeps model text the safety scrub removed, for
   parser-quality review only. It is internal: never rendered to any user, coach or guardian, never
   logged, exported, used for evals or training. Operator access only.
@@ -493,10 +519,10 @@ The orchestrator updates this file at the end of every task and phase.
 - Superseded questions from earlier phases are answered in "Decisions" (2026-10-11).
 
 ## Pre-launch checklist (does not block development)
-- [ ] Schedule `make scrub-parse-runs` daily (30-day parse-run retention; the repo ships the job,
-      not the scheduler).
-- [ ] Put an appending reverse proxy in front of Next.js and set `TRUSTED_PROXY_IPS` to the peer
-      the backend sees, so the per-IP login limit is effective (see Decisions, 2026-09-28).
+- [ ] Run the `jobs` scheduler service (`python -m app.jobs.scheduler`, one replica) in production;
+      it runs the 30-day parse-run scrub and the other retention steps daily (launch readiness R3).
+- [ ] Deploy with `docker-compose.prod.yml` (Caddy proxy, `TRUSTED_PROXY_IPS` fixed by compose);
+      follow docs/DEPLOYMENT.md and run `make prod-smoke` before the first real deploy.
 - [ ] Disclose in the privacy notice that weekly check-in averages are sent to the model provider
       (name the provider processing explicitly, not only "help write")
       for "Your week in words"; counsel to review the provider's data terms (minors).
@@ -528,16 +554,29 @@ The orchestrator updates this file at the end of every task and phase.
       imports; the AI provider's DPA and zero-retention terms; minimum age / guardian involvement for
       minors opting in or importing; `coach_qa_audit` retention; FDA general-wellness positioning of
       the recovery screens.
-- [ ] Production: route `/api/*` straight to the backend through a reverse proxy (larger body limit
-      only on the Apple Health import path); the Next.js import handler is for dev/single host.
+- [ ] Production: real domain in the Caddy site address with `HSTS=on`; the import path limit is
+      513 MiB, other `/api/*` 2 MiB (docs/DEPLOYMENT.md). Do not put a CDN in front without revisiting
+      the client-IP rule.
+- [ ] Counsel (launch readiness): the privacy notice covers pseudonymised rate-limit records (up to
+      ~48 h, not exported or deleted with the account, legitimate interest), the 14-day backup
+      window (deleted data lasts until backups expire) and the 35-day deletion ledger.
+- [ ] Ops: install `deploy/backup.sh` in root's crontab and do a first trial run (the script is
+      shellcheck-clean but has not been run end to end); off-host, encrypted, access-controlled backups; a first restore test using the documented
+      restore + `make reapply-deletions` procedure, recorded here.
+- [ ] Ops: confirm `.env.production` has no `REPLACE_ME` values and a distinct `RATE_LIMIT_PEPPER`.
+- [ ] Ops: if access logging or a CDN is ever added, treat client IPs as personal data with a set
+      retention and re-review the client-IP rule.
+- [ ] Product: check the parse (60/h, 300/24 h) and narrative (20/day) limits against real use; an
+      athlete who leaves the page during a pause loses the unparsed text.
 - [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
 - [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
       (GDPR/UK GDPR, FERPA/NCAA, HIPAA applicability, FDA general-wellness positioning).
 - [ ] Sport-scientist review of the tennis knowledge-base entries before any load feature reaches
       real athletes (KB v0.1.0 weights are unvalidated expert estimates).
-- [ ] Production settings: real `JWT_SECRET`, `APP_ENV=production`, `DB_AUTO_CREATE=false`
-      (the app refuses to start otherwise), `COOKIE_SECURE=true`, CORS allowlist.
+- [ ] Production settings in `.env.production` from `deploy/env.production.example` (real
+      `JWT_SECRET` >= 32 bytes, `RATE_LIMIT_PEPPER`, Anthropic key, Postgres credentials); the app
+      refuses unsafe values. Schedule `pg_dump` backups and a restore test (docs/DEPLOYMENT.md).
 
 - Landing page / waitlist (2026-10-10): set `PRIVACY_CONTACT_EMAIL` in
   `frontend/src/components/landing/copy.ts` so the small print offers a deletion address; counsel
@@ -625,6 +664,64 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Launch readiness — plan (2026-10-11)
+
+Branch `launch-readiness`. All roadmap phases are merged; this pass builds the engineering items
+from the pre-launch checklist and known limitations that need no human sign-off. Not in scope:
+anything awaiting counsel, the safeguarding lead or the sport scientist; real email delivery
+(needs a provider decision and account); the native companion app (needs developer accounts and
+devices).
+
+### Acceptance criteria
+- LR1 Shared rate limiting: every limiter (login, delete-account password, waitlist, export, file
+  and batch import, Ask Zamor) uses one database-backed store that holds across processes and
+  restarts; new limits on signup (per IP and per email) and on parse and narrative calls (per
+  athlete per hour and per day, the LLM-cost surface); 429 with Retry-After everywhere; old counter
+  rows pruned (tests incl. Postgres, two app instances sharing a database).
+- LR2 Scheduled retention: one daily job entry point runs the parse-run scrub (30 days), a new
+  30-day window for parse runs never attached to a session, pruning of rate-limit rows, and
+  stale-upload temp-file cleanup; idempotent; a production compose service runs it daily (tests).
+- LR3 Production deployment: backend and frontend Dockerfiles (non-root, no secrets baked in),
+  `docker-compose.prod.yml` with a reverse proxy that appends X-Forwarded-For, routes `/api/*`
+  straight to the backend with the larger body limit only on the Apple Health import path, serves
+  the frontend otherwise, and sets `TRUSTED_PROXY_IPS`; migrations run before the API starts; the
+  app refuses unsafe production settings; `docs/DEPLOYMENT.md` (images build, config validates,
+  a smoke test passes locally).
+- LR4 Narrative tool description: the narrative call sends its own tool description, with a
+  narrative prompt-version bump and unchanged safety tests.
+- LR5 code-reviewer APPROVE; safety-reviewer APPROVE on the rate-limit copy, retention and deployment
+  privacy settings.
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| R1 | Shared rate limiter (migration 0012), new signup/parse/narrative limits | backend-engineer | - | R2 |
+| R2 | Narrative tool description + prompt bump | parser-engineer | - | R1 |
+| R3 | Daily jobs entry point + retention windows | backend-engineer | R1 | R4 |
+| R4 | Frontend Dockerfile (standalone output), 429 copy for signup/parse limits | frontend-engineer | R1 | R3 |
+| R5 | Backend Dockerfile, prod compose, reverse proxy, DEPLOYMENT.md, smoke test | backend-engineer | R3, R4 | - |
+| R6 | Reviews, evidence, merge | orchestrator, reviewers | all | - |
+
+### Launch readiness — acceptance evidence (2026-10-11)
+| AC | Evidence |
+|---|---|
+| LR1 | `test_rate_limit.py`, `test_rate_limit_postgres.py`: one DB-backed limiter (`rate_limit_events`, HMAC buckets, no raw identifiers) for login, delete-account password, signup (IP and email), waitlist, guardian redeem, export, file and batch import, parse (hour and 24 h) and narrative quotas; two apps share counts and survive restart; 16 threads never exceed the limit; own connection pool (request pool of 1 and 10 parallel parses on a pool of 2 succeed); fail closed with 503 when the limiter pool is exhausted; best-effort release after a correct login or a committed deletion; pruning. |
+| LR2 | `test_daily_job.py`, `test_daily_job_postgres.py`: one daily job (30-day parse-run scrub incl. unattached runs, rate-limit pruning, stale upload temp files, stuck Ask Zamor reservations, job-run and deletion-ledger pruning), idempotent, dry run, failure isolation, advisory lock (one runner), scheduler next-run and catch-up. |
+| LR3 | `make prod-config`, `make prod-smoke` (34 checks: HTTPS, headers incl. `microphone=(self)`, cookie flags, spoofed X-Forwarded-For ignored, 413 on large non-import bodies vs import reaching the backend, migrate exit 0, jobs running, non-root uids, read-only proxy, db capabilities, unsafe production settings refused); `test_config.py`, `test_client_ip.py`; docs/DEPLOYMENT.md (configuration, connections, backups via `deploy/backup.sh`, restore with `reapply-deletions`). |
+| LR4 | `test_parser_client.py`: each tool name gets its own description; parse kwargs unchanged; narrative description passes the safety checker; narrative prompt 1.1.1. |
+| LR5 | code-reviewer APPROVE (round 3, 13a3e3b); safety-reviewer APPROVE (round 2 confirmation, bdaa817). |
+
+### Launch readiness — review log
+- Round 1: code-reviewer REQUEST CHANGES (limiter took a second connection from the request pool:
+  pool deadlock). safety-reviewer CHANGES REQUIRED (placeholder pepper accepted; deleted accounts in
+  backups undisclosed and restorable; world-readable dump example). Fixed in 3f76aa0.
+- Round 2: safety-reviewer: backup expiry vs the 14-day promise (fixed in bdaa817), then APPROVE.
+  code-reviewer: post-commit release could turn a completed deletion into a 503 (fixed in 13a3e3b),
+  then APPROVE.
+- Note: commit 696aecf accidentally truncated this file (an orchestrator edit script removed the
+  design section and the Phase 1-6 plans/evidence); restored from 794836c in the next commit with
+  all later edits kept.
 
 ## Phase 6 — plan (2026-10-11)
 

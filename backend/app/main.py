@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.errors import request_validation_error_handler
+from app.api.errors import rate_limit_unavailable_handler, request_validation_error_handler
 from app.api.routes import (
     account,
     auth,
@@ -31,13 +31,11 @@ from app.api.routes import (
     waitlist,
     wellness,
 )
-from app.core.config import get_settings
-from app.core.rate_limit import SlidingWindowRateLimiter
-from app.services.reports import (
-    AUTO_REGENERATE_PER_DAY,
-    REGENERATE_PER_DAY,
-    TOTAL_NARRATIVE_CALLS_PER_DAY,
-    DailyQuota,
+from app.core.config import DEPLOYED_ENVS, get_settings
+from app.core.rate_limit import (
+    RateLimitUnavailableError,
+    build_rate_limiters,
+    dispose_limiter_engines,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,12 +44,11 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    if settings.app_env == "production" and not settings.trusted_proxy_ips:
-        # Every request then arrives from the reverse proxy's address (docs/API.md "Trusted
-        # proxies"); the per-IP login limit degrades to one bucket shared by all clients.
+    if settings.app_env in DEPLOYED_ENVS and settings.rate_limit_pepper is None:
+        # Allowed (the pepper is then derived from JWT_SECRET), but rotating JWT_SECRET then
+        # also resets every rate-limit count (docs/DEPLOYMENT.md "Configuration").
         logger.warning(
-            "login IP rate limit keys on the peer address; behind a reverse proxy this is one "
-            "shared bucket. Set TRUSTED_PROXY_IPS."
+            "RATE_LIMIT_PEPPER is not set; rate-limit buckets use a key derived from JWT_SECRET"
         )
     if settings.db_auto_create:
         # Local SQLite dev / e2e only; production schemas come from Alembic migrations.
@@ -59,6 +56,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         create_all(get_engine())
     yield
+    dispose_limiter_engines()  # close the limiter's own pool (app.core.rate_limit)
 
 
 def create_app() -> FastAPI:
@@ -71,6 +69,9 @@ def create_app() -> FastAPI:
     )
     # 422 entries are `{loc, msg, type}` only: never echo submitted passwords or athlete text.
     app.add_exception_handler(RequestValidationError, request_validation_error_handler)
+    # A limiter that cannot reach its own connection pool in time refuses the request (fail
+    # closed): 503 rate_limit_unavailable with Retry-After (app.core.rate_limit).
+    app.add_exception_handler(RateLimitUnavailableError, rate_limit_unavailable_handler)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -78,39 +79,9 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.state.login_rate_limiter = SlidingWindowRateLimiter(
-        max_attempts=settings.login_rate_limit_attempts,
-        window_seconds=settings.login_rate_limit_window_seconds,
-    )
-    app.state.waitlist_rate_limiter = SlidingWindowRateLimiter(
-        max_attempts=settings.waitlist_rate_limit_attempts,
-        window_seconds=settings.waitlist_rate_limit_window_seconds,
-    )
-    # Guardian invite-code redemptions, per user and per client IP (in memory, per process).
-    app.state.guardian_redeem_rate_limiter = SlidingWindowRateLimiter(
-        max_attempts=settings.guardian_redeem_rate_limit_attempts,
-        window_seconds=settings.guardian_redeem_rate_limit_window_seconds,
-    )
-    # Account exports per user (in memory, per process; docs/API.md "Account").
-    app.state.export_rate_limiter = SlidingWindowRateLimiter(
-        max_attempts=settings.export_rate_limit_attempts,
-        window_seconds=settings.export_rate_limit_window_seconds,
-    )
-    # Apple Health file imports and companion-app batches per user (in memory, per process).
-    app.state.import_rate_limiter = SlidingWindowRateLimiter(
-        max_attempts=settings.import_rate_limit_attempts,
-        window_seconds=settings.import_rate_limit_window_seconds,
-    )
-    app.state.batch_import_rate_limiter = SlidingWindowRateLimiter(
-        max_attempts=settings.batch_import_rate_limit_attempts,
-        window_seconds=settings.batch_import_rate_limit_window_seconds,
-    )
-    # Weekly narrative regenerations per athlete per UTC day (in memory, per process).
-    app.state.report_regenerate_quota = DailyQuota(REGENERATE_PER_DAY)
-    # Automatic narrative rewrites of an already stored week, per athlete per UTC day.
-    app.state.report_auto_quota = DailyQuota(AUTO_REGENERATE_PER_DAY)
-    # Every narrative model call (first, automatic and manual), per athlete per UTC day.
-    app.state.report_total_quota = DailyQuota(TOTAL_NARRATIVE_CALLS_PER_DAY)
+    # Every limiter and narrative quota, database-backed and shared by every process
+    # (app.core.rate_limit, docs/API.md "Rate limits").
+    app.state.rate_limiters = build_rate_limiters(settings)
     app.include_router(health.router)
     app.include_router(load.router)
     app.include_router(auth.router)

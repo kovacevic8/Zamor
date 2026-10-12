@@ -898,3 +898,70 @@ def anonymise_access_log_viewer(db: OrmSession, user_id: uuid.UUID) -> int:
         .execution_options(**{_ACCESS_LOG_ANONYMISE_VIEWER: True, "synchronize_session": False})
     )
     return int(getattr(result, "rowcount", 0) or 0)
+
+
+class RateLimitEvent(UUIDPrimaryKeyMixin, Base):
+    """One counted request of one rate limiter (docs/DATA_MODEL.md "rate_limit_events",
+    `app.core.rate_limit`). Every limiter of every process shares this table, so limits hold
+    across instances and restarts.
+
+    Holds no identifier and no athlete data: `bucket` is an HMAC-SHA256 (keyed by a server
+    pepper, never stored) of the limiter scope and its key (an email, IP address, user or
+    athlete id), so a raw email or IP address never reaches the database and a bucket cannot
+    be linked back to a person without the pepper. `scope` names the limiter (`login`,
+    `signup_ip`, ...) for operations only. Rows are append-only counters, pruned once older
+    than the longest window (`prune_rate_limit_events`); there is no owner and no
+    `updated_at`."""
+
+    __tablename__ = "rate_limit_events"
+    __table_args__ = (
+        Index("ix_rate_limit_events_bucket_created_at", "bucket", "created_at"),
+        Index("ix_rate_limit_events_created_at", "created_at"),
+    )
+
+    bucket: Mapped[str] = mapped_column(String(64), nullable=False)
+    scope: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+
+class JobRun(UUIDPrimaryKeyMixin, Base):
+    """One run of a scheduled job (`app.jobs.daily`), the scheduler's "last run" marker
+    (docs/DATA_MODEL.md "job_runs", docs/ARCHITECTURE.md "Scheduled jobs").
+
+    Operational, not athlete data: no owner, no text, only the job name, its times, its outcome
+    (`running`, `success`, `failed`) and `counts` (step name -> rows or files affected, `-1` for
+    a step that failed). Written once at the start of a run and finished at its end; rows older
+    than `JOB_RUNS_RETENTION_DAYS` are deleted by the daily job itself."""
+
+    __tablename__ = "job_runs"
+    __table_args__ = (Index("ix_job_runs_name_started_at", "name", "started_at"),)
+
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    counts: Mapped[dict[str, int] | None] = mapped_column(
+        json_type(none_as_null=True), nullable=True
+    )
+
+
+class AccountDeletion(UUIDPrimaryKeyMixin, Base):
+    """The deletion ledger (docs/DATA_MODEL.md "account_deletions", docs/DEPLOYMENT.md
+    "Restore"): one row per erased account, written in the same transaction as the erasure
+    (`app.services.account_deletion.erase_account`).
+
+    After a backup is restored, `python -m app.jobs.reapply_deletions` erases again every user
+    whose id is listed here, so an account deleted after the dump was taken does not come back.
+    Holds only the deleted user's random id and the time: no email, name or any other data,
+    and no foreign key (the user row is gone). Rows older than
+    `ACCOUNT_DELETIONS_RETENTION_DAYS` (35, longer than the 14-day backup window) are deleted
+    by the daily job."""
+
+    __tablename__ = "account_deletions"
+    __table_args__ = (
+        Index("ix_account_deletions_user_id", "user_id"),
+        Index("ix_account_deletions_deleted_at", "deleted_at"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    deleted_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)

@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 
 from app.api import errors
 from app.api.errors import ApiError
-from app.core.rate_limit import SlidingWindowRateLimiter
 from app.parser.client import StubLLMClient
 from app.parser.prompt import IGNORED_INSTRUCTIONS_NOTE, build_user_message
 from app.parser.service import apply_kb_constraint
@@ -23,12 +22,14 @@ from app.safety.language import SAFE_FALLBACK, find_violations
 from app.schemas.parsed_session import ParsedSession
 from tests.conftest import (
     SESSIONS_URL,
+    FakeClock,
     api_create_session,
     api_patch_activity,
     collect_strings,
     load_gold_cases,
     make_activity,
     make_session,
+    rate_limiters,
 )
 
 ERROR_FACTORIES: list[tuple[str, Any]] = [
@@ -90,6 +91,10 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("coach_qa_not_enabled", errors.coach_qa_not_enabled),
     ("coach_qa_limit", lambda: errors.coach_qa_limit(20, 3600)),
     ("coach_qa_unavailable", errors.coach_qa_unavailable),
+    # Launch readiness (docs/API.md "Rate limits"): parse 429 wording, limiter fail-closed 503.
+    ("rate_limited", lambda: errors.parse_rate_limited(600)),
+    ("rate_limited", lambda: errors.parse_rate_limited(5 * 3600)),
+    ("rate_limit_unavailable", lambda: errors.rate_limit_unavailable(5)),
 ]
 
 
@@ -127,6 +132,8 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "invalid_import", "import_too_large", "unsupported_import_file", "invalid_workout_state",
         "session_already_linked", "invalid_workout", "coach_qa_not_enabled", "coach_qa_limit",
         "coach_qa_unavailable",
+        # Launch readiness (docs/API.md "Rate limits").
+        "rate_limit_unavailable",
     }  # fmt: skip
     constants = {
         value
@@ -293,8 +300,8 @@ def test_waitlist_error_responses_pass_the_safety_checker_and_never_echo_the_add
     """Both 422 shapes (request validation and the business age gate) and the 429 the waitlist
     returns are user-facing copy (docs/API.md "Waitlist"): every string in them passes the
     checker, and none echoes the submitted address."""
-    fastapi_app.state.waitlist_rate_limiter = SlidingWindowRateLimiter(
-        max_attempts=1, window_seconds=60, clock=lambda: 1_000.0
+    rate_limiters(fastapi_app).waitlist = rate_limiters(fastapi_app).waitlist.replace(
+        max_attempts=1, window_seconds=60, clock=FakeClock()
     )
     address = "Someone.Private@example.com"
     responses = [

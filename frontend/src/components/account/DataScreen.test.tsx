@@ -53,6 +53,7 @@ describe("DataScreen", () => {
     const includes = screen.getByRole("list", { name: "What's in your export" });
     expect(within(includes).getAllByRole("listitem").map((item) => item.textContent)).toEqual([...EXPORT_INCLUDES]);
     expect(screen.getByRole("link", { name: /Delete my account/ })).toHaveAttribute("href", "/you/data/delete");
+    expect(screen.getByText(/straight away\. It can't be undone\. Backup copies are removed within 14 days\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Back to You/ })).toHaveAttribute("href", "/you");
     expect(container.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();

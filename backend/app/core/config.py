@@ -9,7 +9,22 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEV_JWT_SECRET = SecretStr("dev-only-insecure-jwt-secret-change-me-0000")
 """Development-only fallback (>= 32 bytes so PyJWT does not warn about a short HS256 key).
-The app refuses to start with it when APP_ENV=production."""
+The app refuses to start with it when APP_ENV is a deployed environment (`DEPLOYED_ENVS`)."""
+
+DEPLOYED_ENVS = frozenset({"staging", "production"})
+"""Environments that run behind the production reverse proxy (docs/DEPLOYMENT.md). Every
+safety check below applies to both; `staging` differs from `production` only in allowing
+`LLM_PROVIDER=stub` (the local smoke test, `deploy/smoke.sh`) and a missing Anthropic key."""
+
+MIN_JWT_SECRET_LENGTH = 32
+"""HS256 keys shorter than 32 bytes are refused in deployed environments."""
+
+MIN_RATE_LIMIT_PEPPER_LENGTH = 32
+"""A `RATE_LIMIT_PEPPER` shorter than 32 bytes is refused in deployed environments."""
+
+PLACEHOLDER_MARKER = "REPLACE_ME"
+"""The marker of every placeholder secret in `deploy/env.production.example`: a deployed
+environment refuses to start with a secret that still contains it."""
 
 
 class Settings(BaseSettings):
@@ -17,7 +32,7 @@ class Settings(BaseSettings):
         env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore"
     )
 
-    app_env: Literal["development", "test", "production"] = "development"
+    app_env: Literal["development", "test", "staging", "production"] = "development"
     database_url: str = "postgresql+psycopg://athleteos:athleteos@localhost:5432/athleteos"
     db_auto_create: bool = False
     """When true the app runs `Base.metadata.create_all` at startup (SQLite local dev, e2e).
@@ -30,28 +45,61 @@ class Settings(BaseSettings):
     parser_timeout_seconds: float = 30.0
     cors_origins: list[str] = ["http://localhost:3000"]
     parse_run_retention_days: Annotated[int, Field(ge=1)] = 30
-    """Age in days after which `python -m app.jobs.scrub_parse_runs` scrubs the text columns of
-    a `parse_runs` row that no saved session references (docs/DATA_MODEL.md "Deletion and
-    retention"). Rows linked to a session are scrubbed when that session is deleted instead."""
+    """Age in days after which the daily job (`python -m app.jobs.daily`, or
+    `python -m app.jobs.scrub_parse_runs` alone) scrubs the text columns of a `parse_runs` row
+    that no saved session references (docs/DATA_MODEL.md "Retention windows"). Rows linked to a
+    session are scrubbed when that session is deleted instead."""
+    jobs_daily_hour_utc: Annotated[int, Field(ge=0, le=23)] = 3
+    """UTC hour at which `python -m app.jobs.scheduler` starts the daily job
+    (`app.jobs.daily`: retention and cleanup, docs/ARCHITECTURE.md "Scheduled jobs")."""
 
     jwt_secret: SecretStr = DEV_JWT_SECRET
     jwt_expire_minutes: int = 10080  # 7 days
     cookie_name: str = "athleteos_access"
     cookie_secure: bool = True
-    login_rate_limit_attempts: int = 10
-    login_rate_limit_window_seconds: int = 900
-    waitlist_rate_limit_attempts: int = 5
-    waitlist_rate_limit_window_seconds: int = 3600
+    rate_limit_pepper: SecretStr | None = None
+    """Key of the HMAC that turns a rate-limit key (email, IP address, id) into the stored
+    `rate_limit_events.bucket`, so no raw identifier is stored. Unset (or empty): derived from
+    `JWT_SECRET`. Changing it (or JWT_SECRET while it is unset) restarts every limiter's
+    count (docs/API.md "Rate limits")."""
+    rate_limit_pool_size: Annotated[int, Field(ge=1)] = 5
+    rate_limit_max_overflow: Annotated[int, Field(ge=0)] = 5
+    rate_limit_pool_timeout_seconds: Annotated[float, Field(gt=0)] = 5.0
+    """The rate limiter's own Postgres pool, separate from the request pool, one per process
+    (`app.core.rate_limit.limiter_engine`). When no limiter connection frees up within the
+    timeout the limited request is refused with `503 rate_limit_unavailable` (fail closed;
+    docs/DEPLOYMENT.md "Database connections")."""
+    login_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
+    login_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 900
+    """Failed logins (and failed account-deletion passwords) per email, plus per client IP when
+    it is known, within the window. Every limiter below is database-backed and shared by every
+    process (`app.core.rate_limit`)."""
+    signup_ip_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
+    signup_ip_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`POST /api/v1/auth/signup` requests that pass body validation per client IP (when it is
+    known) within the window, any outcome."""
+    signup_email_rate_limit_attempts: Annotated[int, Field(ge=1)] = 3
+    signup_email_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`POST /api/v1/auth/signup` requests per email within the window, any outcome."""
+    parse_rate_limit_per_hour: Annotated[int, Field(ge=1)] = 60
+    parse_rate_limit_per_day: Annotated[int, Field(ge=1)] = 300
+    """`POST /api/v1/sessions/parse` requests per athlete in any rolling hour / rolling 24 hours
+    (the LLM-cost surface), any outcome."""
+    narrative_daily_limit: Annotated[int, Field(ge=1)] = 20
+    """Weekly-report narrative model calls per athlete per UTC day (first narratives, automatic
+    rewrites and manual regenerations together); cached narratives never count."""
+    waitlist_rate_limit_attempts: Annotated[int, Field(ge=1)] = 5
+    waitlist_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
     """`POST /api/v1/waitlist` requests that pass body validation (not only failures) allowed
     per email, plus per client IP when it is known, within the window (docs/API.md "Waitlist")."""
-    guardian_redeem_rate_limit_attempts: int = 10
-    guardian_redeem_rate_limit_window_seconds: int = 3600
+    guardian_redeem_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
+    guardian_redeem_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
     """`POST /api/v1/guardian/redeem` attempts (any outcome) allowed per user, plus per client IP
     when it is known, within the window (docs/API.md "POST /guardian/redeem")."""
-    export_rate_limit_attempts: int = 5
-    export_rate_limit_window_seconds: int = 3600
+    export_rate_limit_attempts: Annotated[int, Field(ge=1)] = 5
+    export_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
     """`GET /api/v1/account/export` requests (any format, any outcome past authentication)
-    allowed per user within the window (docs/API.md "Account"). In memory, per process."""
+    allowed per user within the window (docs/API.md "Account")."""
     import_max_upload_bytes: Annotated[int, Field(ge=1)] = 512 * 1024 * 1024
     """`POST /api/v1/imports/apple-health`: the largest upload accepted (the multipart body is
     streamed to a temporary file and cut off with a 413 above this)."""
@@ -64,12 +112,12 @@ class Settings(BaseSettings):
     import_tmp_dir: str | None = None
     """Directory for the upload's temporary file (deleted right after parsing); None = the
     system temporary directory."""
-    import_rate_limit_attempts: int = 5
-    import_rate_limit_window_seconds: int = 3600
-    """Apple Health file imports per user within the window (in memory, per process)."""
-    batch_import_rate_limit_attempts: int = 60
-    batch_import_rate_limit_window_seconds: int = 3600
-    """Companion-app batch imports per user within the window (in memory, per process)."""
+    import_rate_limit_attempts: Annotated[int, Field(ge=1)] = 5
+    import_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """Apple Health file imports per user within the window."""
+    batch_import_rate_limit_attempts: Annotated[int, Field(ge=1)] = 60
+    batch_import_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """Companion-app batch imports per user within the window."""
     coach_qa_daily_limit: Annotated[int, Field(ge=1)] = 20
     """Ask Zamor questions per athlete per UTC day that reach the model (redirects to the
     fixed safety texts are always answered and not counted)."""
@@ -84,6 +132,11 @@ class Settings(BaseSettings):
     @field_validator("anthropic_api_key", mode="before")
     @classmethod
     def _empty_key_is_none(cls, value: object) -> object:
+        return None if value in ("", None) else value
+
+    @field_validator("rate_limit_pepper", mode="before")
+    @classmethod
+    def _empty_pepper_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
 
     @field_validator("jwt_secret", mode="before")
@@ -122,21 +175,72 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _production_requires_real_jwt_secret(self) -> Self:
-        if self.app_env == "production":
-            secret = self.jwt_secret.get_secret_value()
-            if not secret or secret == DEV_JWT_SECRET.get_secret_value():
-                raise ValueError(
-                    "JWT_SECRET must be set to a non-default value when APP_ENV=production"
-                )
-        return self
+    def _deployed_settings_are_safe(self) -> Self:
+        """Refuse to start a deployed environment (`DEPLOYED_ENVS`) with unsafe settings.
 
-    @model_validator(mode="after")
-    def _production_never_auto_creates_tables(self) -> Self:
-        if self.app_env == "production" and self.db_auto_create:
-            raise ValueError(
-                "DB_AUTO_CREATE must be false when APP_ENV=production; use Alembic migrations"
+        Every problem is reported at once so an operator fixes the env file in one pass. Values
+        are never echoed (only setting names). docs/DEPLOYMENT.md "Configuration".
+        """
+        if self.app_env not in DEPLOYED_ENVS:
+            return self
+        env = self.app_env
+        problems: list[str] = []
+        secret = self.jwt_secret.get_secret_value()
+        if not secret or secret == DEV_JWT_SECRET.get_secret_value():
+            problems.append(f"JWT_SECRET must be set to a non-default value when APP_ENV={env}")
+        elif len(secret.encode()) < MIN_JWT_SECRET_LENGTH:
+            problems.append(
+                f"JWT_SECRET must be at least {MIN_JWT_SECRET_LENGTH} bytes when APP_ENV={env}"
             )
+        elif PLACEHOLDER_MARKER in secret:
+            problems.append(f"JWT_SECRET must not be a placeholder value when APP_ENV={env}")
+        pepper = (
+            self.rate_limit_pepper.get_secret_value()
+            if self.rate_limit_pepper is not None
+            else None
+        )
+        if pepper is None:
+            if env == "production":
+                problems.append("RATE_LIMIT_PEPPER must be set when APP_ENV=production")
+        elif PLACEHOLDER_MARKER in pepper:
+            problems.append(f"RATE_LIMIT_PEPPER must not be a placeholder value when APP_ENV={env}")
+        elif len(pepper.encode()) < MIN_RATE_LIMIT_PEPPER_LENGTH:
+            problems.append(
+                f"RATE_LIMIT_PEPPER must be at least {MIN_RATE_LIMIT_PEPPER_LENGTH} bytes "
+                f"when APP_ENV={env}"
+            )
+        elif pepper == secret:
+            problems.append(f"RATE_LIMIT_PEPPER must differ from JWT_SECRET when APP_ENV={env}")
+        if (
+            self.anthropic_api_key is not None
+            and PLACEHOLDER_MARKER in self.anthropic_api_key.get_secret_value()
+        ):
+            problems.append(f"ANTHROPIC_API_KEY must not be a placeholder value when APP_ENV={env}")
+        if self.db_auto_create:
+            problems.append(
+                f"DB_AUTO_CREATE must be false when APP_ENV={env}; use Alembic migrations"
+            )
+        if not self.cookie_secure:
+            problems.append(f"COOKIE_SECURE must be true when APP_ENV={env}")
+        if any(origin.strip() == "*" for origin in self.cors_origins):
+            problems.append(f"CORS_ORIGINS must not contain '*' when APP_ENV={env}")
+        if not self.trusted_proxy_ips:
+            problems.append(
+                f"TRUSTED_PROXY_IPS must list the reverse proxy's address when APP_ENV={env}; "
+                "otherwise every per-IP rate limit is one bucket shared by all clients"
+            )
+        if not self.database_url.startswith("postgresql"):
+            problems.append(f"DATABASE_URL must be a PostgreSQL URL when APP_ENV={env}")
+        if env == "production":
+            if self.llm_provider == "stub":
+                problems.append("LLM_PROVIDER=stub is not allowed when APP_ENV=production")
+            elif self.anthropic_api_key is None:
+                problems.append(
+                    "ANTHROPIC_API_KEY must be set when APP_ENV=production and "
+                    "LLM_PROVIDER=anthropic"
+                )
+        if problems:
+            raise ValueError("; ".join(problems))
         return self
 
 

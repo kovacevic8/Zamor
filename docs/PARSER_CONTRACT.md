@@ -413,7 +413,7 @@ request with that flag goes to) and `complete_structured(...)`.
 ## Versioning
 `PROMPT_VERSION` constant in `parser/service.py` (parse prompt) and `NARRATIVE_PROMPT_VERSION` in
 `parser/narrative_prompt.py`; bump on any prompt change and note it in PROGRESS.md. Eval results
-are compared per prompt version. Current: parse `1.2.1`, narrative `1.1.0`.
+are compared per prompt version. Current: parse `1.2.2`, narrative `1.1.1`.
 
 | prompt | version | change |
 |---|---|---|
@@ -426,3 +426,4 @@ are compared per prompt version. Current: parse `1.2.1`, narrative `1.1.0`.
 | parse | `1.2.2` | Phase 5 T0 (decisions 2026-10-11 items 1-2). Extras section only: a result without a score gets a match entry with `score` null ("lost in three" -> `{"score": null, "result": "lost"}`) instead of no entry; new `retired_by` rule (self / opponent only from explicit words, otherwise null). Tool schema: parser-facing descriptions for `MatchIn.score` and `MatchIn.retired_by`. 1.1.1 session rules, checklist and tool shape unchanged. Validation: scoreless matches grounded by a result word, `retired_by` grounded by explicit words (see "Session extras"). Eval: `extras_retired_by` metric; a null gold score needs a present match with a null score. |
 | narrative | `1.0.0` | Initial Phase 3 weekly narrative prompt. |
 | narrative | `1.1.0` | Phase 3 review: `wellness.vs_usual` holds the API descriptors instead of differences; the prompt compares with the usual only through those descriptors; the Security section says the facts hold knowledge-base names only. |
+| narrative | `1.1.1` | Launch readiness (LR4): the `write_weekly_narrative` tool is sent with its own description (`NARRATIVE_TOOL_DESCRIPTION`: second person, cite session ids, numbers copied from the facts, descriptive only) instead of the parser's `TOOL_DESCRIPTION`. System prompt and user message unchanged; parse and coach Q&A tool descriptions unchanged. |

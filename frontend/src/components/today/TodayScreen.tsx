@@ -36,8 +36,15 @@ export const PARSE_FAILURE_MESSAGE =
 export const CLARIFICATION_TOO_LONG_MESSAGE =
   "Your log is at the length limit, so the answer could not be added. You can still save this draft.";
 
+/**
+ * Shown under the disabled Parse button while the parse limit is reached (429 `rate_limited`).
+ * The server's message says how long; this says nothing is lost and nothing needs doing.
+ */
+export const PARSE_PAUSED_NOTE =
+  "Your text stays in this box while this page is open. Parse turns back on by itself once the wait is over.";
+
 /** API error codes whose `message` is written for the athlete and may be shown verbatim. */
-const SHOWABLE_API_ERROR_CODES = new Set(["parser_unavailable", "validation_error"]);
+const SHOWABLE_API_ERROR_CODES = new Set(["parser_unavailable", "validation_error", "rate_limited"]);
 
 type Stage =
   | { kind: "compose" }
@@ -60,11 +67,19 @@ export const COMPOSER_PHRASE_CHIPS = 3;
  */
 export class ParseProblem extends Error {
   readonly details: string[] | undefined;
+  /** Seconds until parsing is allowed again (429 `rate_limited` with `Retry-After`). */
+  readonly retryAfter: number | undefined;
 
-  constructor(message: string, details?: string[]) {
+  constructor(message: string, details?: string[], retryAfter?: number) {
     super(message);
     this.name = "ParseProblem";
     this.details = details;
+    this.retryAfter = retryAfter;
+  }
+
+  /** True for the parse limit: shown as a calm note rather than an error. */
+  get rateLimited(): boolean {
+    return this.retryAfter !== undefined;
   }
 }
 
@@ -81,9 +96,29 @@ export function clarificationLine(question: string, answer: string): string {
 export function problemFrom(error: unknown): ParseProblem {
   if (error instanceof ParseProblem) return error;
   if (isApiError(error) && SHOWABLE_API_ERROR_CODES.has(error.code)) {
-    return new ParseProblem(error.message);
+    const retryAfter = error.code === "rate_limited" && error.retryAfter !== undefined && error.retryAfter > 0
+      ? error.retryAfter
+      : undefined;
+    return new ParseProblem(error.message, undefined, retryAfter);
   }
   return new ParseProblem(PARSE_RETRY_MESSAGE);
+}
+
+/**
+ * While the parse limit is reached: the time (ms since epoch) Parse comes back, cleared by a
+ * timer when it passes. `pause(seconds)` starts or extends the wait.
+ */
+function useParsePause(): { paused: boolean; pause: (seconds: number) => void } {
+  const [resumeAt, setResumeAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (resumeAt === null) return;
+    const timer = window.setTimeout(() => setResumeAt(null), Math.max(0, resumeAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [resumeAt]);
+  return {
+    paused: resumeAt !== null,
+    pause: (seconds) => setResumeAt(Date.now() + seconds * 1000),
+  };
 }
 
 /**
@@ -116,10 +151,11 @@ export function TodayScreen() {
   const [sessionDate, setSessionDate] = useState(() => todayIso());
   const [stage, setStage] = useState<Stage>({ kind: "compose" });
   const [parsing, setParsing] = useState(false);
-  const [problem, setProblem] = useState<ParseProblem | null>(null);
+  const [storedProblem, setProblem] = useState<ParseProblem | null>(null);
   const [clarificationAnswer, setClarificationAnswer] = useState<string | null>(null);
   const [reparsing, setReparsing] = useState(false);
   const [reparseError, setReparseError] = useState<string | null>(null);
+  const parsePause = useParsePause();
   // The saved phrases behind the composer chips; a failure here only hides the chips.
   const vocabulary = useVocabulary();
   const phrases = [...(vocabulary.data?.items ?? [])]
@@ -127,6 +163,17 @@ export function TodayScreen() {
     .slice(0, COMPOSER_PHRASE_CHIPS)
     .map((item) => item.phrase_normalized);
   useFocusComposerOnHash(stage.kind === "compose");
+
+  /** Shows a parse problem; the parse limit also pauses Parse until `Retry-After` has passed. */
+  function reportProblem(error: unknown): ParseProblem {
+    const next = problemFrom(error);
+    if (next.retryAfter !== undefined) parsePause.pause(next.retryAfter);
+    return next;
+  }
+
+  // When the wait is over, the "limit reached" note goes with it; other messages stay.
+  const { paused } = parsePause;
+  const problem = storedProblem?.rateLimited && !paused ? null : storedProblem;
 
   function describeFailure(failure: ParseFailure | null | undefined): ParseProblem {
     return new ParseProblem(PARSE_FAILURE_MESSAGE, failure?.errors);
@@ -161,7 +208,7 @@ export function TodayScreen() {
         setStage(next);
       }
     } catch (error) {
-      if (!redirectIfUnauthorized(error)) setProblem(problemFrom(error));
+      if (!redirectIfUnauthorized(error)) setProblem(reportProblem(error));
     } finally {
       setParsing(false);
     }
@@ -183,7 +230,7 @@ export function TodayScreen() {
       const next = await runParse(nextText);
       if (next) setStage(next);
     } catch (error) {
-      if (!redirectIfUnauthorized(error)) setReparseError(problemFrom(error).message);
+      if (!redirectIfUnauthorized(error)) setReparseError(reportProblem(error).message);
     } finally {
       setReparsing(false);
     }
@@ -250,8 +297,17 @@ export function TodayScreen() {
           sessionDate={sessionDate}
           onSessionDateChange={setSessionDate}
           parsing={parsing}
+          parsePaused={paused}
+          pausedNote={PARSE_PAUSED_NOTE}
           error={
-            problem ? (
+            problem?.rateLimited ? (
+              <p
+                role="status"
+                className="rounded-lg border border-border bg-surface-muted px-4 py-3 text-sm text-foreground"
+              >
+                {problem.message}
+              </p>
+            ) : problem ? (
               <ErrorMessage>
                 <p>{problem.message}</p>
                 {problem.details && problem.details.length > 0 ? (

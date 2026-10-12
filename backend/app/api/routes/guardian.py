@@ -16,8 +16,8 @@ from app.api.deps import (
     ClientIpDep,
     CurrentUser,
     DbDep,
-    GuardianRedeemRateLimiterDep,
     NowDep,
+    RateLimitersDep,
     SettingsDep,
 )
 from app.api.errors import error_responses
@@ -47,13 +47,13 @@ def redeem_invite(
     db: DbDep,
     settings: SettingsDep,
     now: NowDep,
-    limiter: GuardianRedeemRateLimiterDep,
+    limiters: RateLimitersDep,
     client_ip: ClientIpDep,
 ) -> GuardianMinorOut:
     """Redeem a minor's invite code (adults only). The link waits for the minor to accept.
     Rate limited per user and per client IP (`429 rate_limited`); a minor has at most 2
     guardians linked or waiting (`409 guardian_limit`)."""
-    guardian_service.check_redeem_rate(limiter, user.id, client_ip)
+    guardian_service.check_redeem_rate(db, limiters.guardian_redeem, user.id, client_ip)
     return guardian_service.redeem(db, user, payload.code, settings, now)
 
 

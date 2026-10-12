@@ -77,3 +77,32 @@ test("a failure parse shows the structure message, keeps the text and hides raw 
   expect(html).not.toContain(RAW_TEXT);
   await checkLoadScreen(page);
 });
+
+test("a 429 rate_limited shows the server message, keeps the text and pauses Parse until Retry-After", async ({
+  page,
+}) => {
+  const LIMIT_MESSAGE = "You've reached the limit for reading sessions for now. Try again in about a minute.";
+  await signUpViaApi(page);
+  let calls = 0;
+  await page.route("**/api/v1/sessions/parse", (route) => {
+    calls += 1;
+    return route.fulfill({
+      status: 429,
+      contentType: "application/json",
+      headers: { "Retry-After": "2" },
+      body: JSON.stringify({ detail: { code: "rate_limited", message: LIMIT_MESSAGE } }),
+    });
+  });
+
+  await typeAndParse(page);
+
+  await expect(page.getByRole("status").filter({ hasText: LIMIT_MESSAGE })).toBeVisible();
+  await expect(page.getByLabel("What did you do today?")).toHaveValue(ATHLETE_TEXT);
+  await expect(page.getByRole("button", { name: "Parse" })).toBeDisabled();
+  await expect(page.getByText("Parse turns back on by itself")).toBeVisible();
+  await checkLoadScreen(page);
+
+  await expect(page.getByRole("button", { name: "Parse" })).toBeEnabled({ timeout: 5_000 });
+  await expect(page.getByText(LIMIT_MESSAGE)).toHaveCount(0);
+  expect(calls).toBe(1);
+});

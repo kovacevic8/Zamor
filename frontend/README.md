@@ -85,8 +85,8 @@ unit scan of `copy.test.tsx`: the backend's exact `SAFE_FALLBACK` string (its sa
 primary button is "Add to my body load" from the Zamor design on (`docs/DESIGN.md`), which is
 why those two screens moved from `checkScreen` to `checkLoadScreen`. The Playwright
 project pins `locale: "en-GB"` because the UI formats for the device locale. The backend is
-started with `LOGIN_RATE_LIMIT_ATTEMPTS=1000` (parallel specs share
-one login bucket) and `TRUSTED_PROXY_IPS=127.0.0.1,::1` (a local convenience only: Next.js passes
+started with `LOGIN_RATE_LIMIT_ATTEMPTS=1000` and `SIGNUP_IP_RATE_LIMIT_ATTEMPTS=1000` (parallel
+specs share one login and one signup bucket per IP) and `TRUSTED_PROXY_IPS=127.0.0.1,::1` (a local convenience only: Next.js passes
 a client-supplied `X-Forwarded-For` through unchanged, so this makes the header spoofable in
 dev; in production list the Next.js address only behind an appending reverse proxy, see
 `docs/API.md` "Trusted proxies").
@@ -95,7 +95,20 @@ Backend connection: the browser only ever calls this origin. `next.config.ts` re
 `/api/:path*` to `${API_URL}/api/:path*` (default `http://localhost:8000`), so the httpOnly
 auth cookie set by FastAPI is first-party. `API_URL` is read on the Next.js server only
 (`src/lib/server/backend.ts`, shared with the upload route below); it is never exposed to the
-client. The rewrite keeps Next's default proxy limits (10 MB body, 30 s).
+client. The rewrite keeps Next's default proxy limits (10 MB body, 30 s). The rewrite's
+destination is resolved at **build** time (`next build` writes it into
+`.next/routes-manifest.json` and the standalone `server.js`; verified on Next 16.3), so a
+production build must be made with the right `API_URL`; the upload route reads `API_URL` per
+request at runtime.
+
+Production image: `frontend/Dockerfile` (multi-stage, `node:24.13.0-alpine3.23`; `npm ci`,
+`next build` with `output: "standalone"`; the runtime stage holds only `.next/standalone`,
+`.next/static` and `public/`, runs as the non-root `node` user on `HOSTNAME=0.0.0.0`, `PORT=3000`,
+with a `wget` healthcheck on `/`). Build it with the backend origin as a build argument, e.g.
+`docker build -t zamor-frontend --build-arg API_URL=http://backend:8000 frontend` (default
+`http://backend:8000`); the same value becomes the runtime `API_URL`, so do not override it with
+`docker run -e` (that would move the upload route only). `frontend/.dockerignore` keeps `.env*`,
+`node_modules`, `.next` and test artefacts out of the build context; the image holds no secrets.
 
 Large upload: `POST /api/v1/imports/apple-health` (Apple Health exports, often hundreds of MB)
 has its own route handler, `src/app/api/v1/imports/apple-health/route.ts`. Filesystem routes
@@ -340,9 +353,15 @@ provider; only the text in the box reaches AthleteOS, and only on Parse), date (
 today, sent as `session_date`), "Parse" button, recent sessions below.
 Keyboard-friendly. A successful parse switches the same route to Session Review; "Back to text"
 returns with the text intact. `parser_unavailable` shows the server's message; a `failure`
-parse shows "we couldn't structure that" and keeps the text. Only `parser_unavailable` and
-`validation_error` messages are shown verbatim; every other error (including runtime errors)
-becomes the generic retry copy.
+parse shows "we couldn't structure that" and keeps the text. A `429 rate_limited` (the parse
+limit, docs/API.md "Rate limits") shows the server's message as a neutral `role="status"` note
+(not a red alert), keeps the text editable, and disables Parse and "Same as last time" until
+`Retry-After` has passed (a timer turns them back on and removes the note; without the header
+Parse stays on); the disabled button is described by "Your text is kept here. Parse turns back
+on by itself...". A limit hit while answering a clarification shows the message on the review
+and the draft stays saveable. There is no parse-free manual log path yet. Only
+`parser_unavailable`, `rate_limited` and `validation_error` messages are shown verbatim; every
+other error (including runtime errors) becomes the generic retry copy.
 **Decode session** (the review) — h1 "Decode session", the athlete's text in a primary speech
 bubble, a decorative "Activity -> Movements -> Body parts -> Load" breadcrumb (`aria-hidden`),
 then the clarification question (if any) as tappable options: tapping one

@@ -27,9 +27,9 @@ from sqlalchemy.orm import Session
 from app.api import errors
 from app.api.deps import get_settings_dep
 from app.core.config import get_settings
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import DatabaseRateLimiter
 from app.db.models import WaitlistSignup
-from tests.conftest import make_client
+from tests.conftest import FakeClock, make_client, rate_limiters
 
 URL = "/api/v1/waitlist"
 PROXY = "testclient"  # the TestClient's peer host
@@ -87,25 +87,15 @@ def validation_entries(res: Any, field: str) -> list[dict[str, Any]]:
     return matching
 
 
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 1_000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
 @pytest.fixture()
 def limited(
     fastapi_app: FastAPI,
-) -> Iterator[tuple[TestClient, FakeClock, SlidingWindowRateLimiter]]:
+) -> Iterator[tuple[TestClient, FakeClock, DatabaseRateLimiter]]:
     """A client against a 3-request, 60-second waitlist limiter with a frozen clock."""
     clock = FakeClock()
-    limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=60, clock=clock)
-    fastapi_app.state.waitlist_rate_limiter = limiter
+    limiters = rate_limiters(fastapi_app)
+    limiter = limiters.waitlist.replace(max_attempts=3, window_seconds=60, clock=clock)
+    limiters.waitlist = limiter
     with make_client(fastapi_app) as c:
         yield c, clock, limiter
 
@@ -300,7 +290,7 @@ def test_openapi_documents_the_source_allowlist_and_nullability(client: TestClie
 
 
 def test_age_confirmed_false_stores_nothing_and_still_counts_toward_the_limit(
-    limited: tuple[TestClient, FakeClock, SlidingWindowRateLimiter], db_session: Session
+    limited: tuple[TestClient, FakeClock, DatabaseRateLimiter], db_session: Session
 ) -> None:
     client, _clock, limiter = limited
     for _ in range(3):
@@ -309,12 +299,12 @@ def test_age_confirmed_false_stores_nothing_and_still_counts_toward_the_limit(
     blocked = join(client)  # the box ticked this time, but the budget is spent
     assert blocked.status_code == 429 and blocked.json() == RATE_LIMITED
     assert rows(db_session) == []
-    assert limiter.check(f"email:{EMAIL}") is not None
-    assert limiter.check(f"ip:{PROXY}") is not None
+    assert limiter.check(db_session, f"email:{EMAIL}") is not None
+    assert limiter.check(db_session, f"ip:{PROXY}") is not None
 
 
 def test_per_email_bucket_applies_even_when_every_ip_bucket_is_fresh(
-    limited: tuple[TestClient, FakeClock, SlidingWindowRateLimiter],
+    limited: tuple[TestClient, FakeClock, DatabaseRateLimiter],
     fastapi_app: FastAPI,
     db_session: Session,
 ) -> None:
@@ -328,14 +318,16 @@ def test_per_email_bucket_applies_even_when_every_ip_bucket_is_fresh(
         blocked = join_from(client, "10.0.0.9", email="same@example.com")
         assert blocked.status_code == 429 and blocked.json() == RATE_LIMITED
         assert join_from(client, "10.0.0.9", email="other@example.com").status_code == 202
-    assert limiter.check("email:same@example.com") is not None
+    assert limiter.check(db_session, "email:same@example.com") is not None
     for i in (1, 2, 3, 9):
-        assert limiter.check(f"ip:10.0.0.{i}") is None
+        assert limiter.check(db_session, f"ip:10.0.0.{i}") is None
     assert emails(db_session) == ["other@example.com", "same@example.com"]
 
 
 def test_email_bucket_is_keyed_on_the_normalised_address(
-    limited: tuple[TestClient, FakeClock, SlidingWindowRateLimiter], fastapi_app: FastAPI
+    limited: tuple[TestClient, FakeClock, DatabaseRateLimiter],
+    fastapi_app: FastAPI,
+    db_session: Session,
 ) -> None:
     client, _clock, limiter = limited
     with trusting(fastapi_app, PROXY):  # no header: the IP is unknown, only the email counts
@@ -343,26 +335,30 @@ def test_email_bucket_is_keyed_on_the_normalised_address(
             assert join(client, email=raw).status_code == 202
         assert join(client, email="same@example.com").status_code == 429
         assert join(client, email="different@example.com").status_code == 202
-    assert limiter.check("email:same@example.com") is not None
+    assert limiter.check(db_session, "email:same@example.com") is not None
     for key in ("email:Same@Example.com", "email: same@example.com ", "email:SAME@EXAMPLE.COM"):
-        assert limiter.check(key) is None
+        assert limiter.check(db_session, key) is None
 
 
 def test_forwarded_header_from_an_untrusted_peer_cannot_split_the_bucket(
-    limited: tuple[TestClient, FakeClock, SlidingWindowRateLimiter], fastapi_app: FastAPI
+    limited: tuple[TestClient, FakeClock, DatabaseRateLimiter],
+    fastapi_app: FastAPI,
+    db_session: Session,
 ) -> None:
     client, _clock, limiter = limited
     with trusting(fastapi_app):  # explicitly no trusted proxies, whatever the environment says
         for i in range(3):
             assert join_from(client, f"10.0.0.{i}", email=f"u{i}@example.com").status_code == 202
         assert join_from(client, "10.0.0.99", email="u9@example.com").status_code == 429
-    assert limiter.check(f"ip:{PROXY}") is not None
+    assert limiter.check(db_session, f"ip:{PROXY}") is not None
     for i in (0, 1, 2, 99):
-        assert limiter.check(f"ip:10.0.0.{i}") is None
+        assert limiter.check(db_session, f"ip:10.0.0.{i}") is None
 
 
 def test_rightmost_forwarded_entry_is_the_bucket_behind_a_trusted_proxy(
-    limited: tuple[TestClient, FakeClock, SlidingWindowRateLimiter], fastapi_app: FastAPI
+    limited: tuple[TestClient, FakeClock, DatabaseRateLimiter],
+    fastapi_app: FastAPI,
+    db_session: Session,
 ) -> None:
     client, _clock, limiter = limited
     with trusting(fastapi_app, PROXY):
@@ -370,16 +366,19 @@ def test_rightmost_forwarded_entry_is_the_bucket_behind_a_trusted_proxy(
             assert (
                 join_from(client, "1.1.1.1, 2.2.2.2", email=f"u{i}@example.com").status_code == 202
             )
-        assert limiter.check("ip:2.2.2.2") is not None and limiter.check("ip:1.1.1.1") is None
+        assert limiter.check(db_session, "ip:2.2.2.2") is not None
+        assert limiter.check(db_session, "ip:1.1.1.1") is None
         # a client-supplied entry on the left buys nothing: the proxy's own entry decides
         assert join_from(client, "9.9.9.9, 2.2.2.2", email="u9@example.com").status_code == 429
         assert join_from(client, "2.2.2.2, 1.1.1.1", email="u9@example.com").status_code == 202
-    assert limiter.check("ip:1.1.1.1") is None and limiter.check("ip:9.9.9.9") is None
-    assert limiter.check(f"ip:{PROXY}") is None  # the proxy's own address is never a bucket
+    assert limiter.check(db_session, "ip:1.1.1.1") is None
+    assert limiter.check(db_session, "ip:9.9.9.9") is None
+    # the proxy's own address is never a bucket
+    assert limiter.check(db_session, f"ip:{PROXY}") is None
 
 
 def test_retry_after_is_a_positive_whole_number_of_seconds(
-    limited: tuple[TestClient, FakeClock, SlidingWindowRateLimiter],
+    limited: tuple[TestClient, FakeClock, DatabaseRateLimiter],
 ) -> None:
     client, clock, _limiter = limited
     for i in range(3):
@@ -399,15 +398,17 @@ def test_retry_after_is_a_positive_whole_number_of_seconds(
     assert join(client, email="u9@example.com").status_code == 202
 
 
-def test_retry_after_is_at_least_one_second_even_for_a_sub_second_window() -> None:
+def test_retry_after_is_at_least_one_second_even_for_a_sub_second_window(
+    db_session: Session,
+) -> None:
     clock = FakeClock()
-    limiter = SlidingWindowRateLimiter(max_attempts=1, window_seconds=0.25, clock=clock)
-    limiter.record_attempt("k")
-    assert limiter.check("k") == 1
+    limiter = DatabaseRateLimiter.single("unit", 1, 0.25, pepper=b"unit-pepper", clock=clock)
+    limiter.hit(db_session, "k")
+    assert limiter.check(db_session, "k") == 1
     clock.advance(0.2)
-    assert limiter.check("k") == 1
+    assert limiter.check(db_session, "k") == 1
     clock.advance(0.06)
-    assert limiter.check("k") is None
+    assert limiter.check(db_session, "k") is None
     assert errors.waitlist_rate_limited(0).headers == {"Retry-After": "1"}
     assert errors.waitlist_rate_limited(2).headers == {"Retry-After": "2"}
 
@@ -454,7 +455,7 @@ def test_integrity_error_on_commit_is_a_duplicate_response_and_leaks_nothing(
 
 
 def test_no_response_sets_a_cookie(
-    limited: tuple[TestClient, FakeClock, SlidingWindowRateLimiter],
+    limited: tuple[TestClient, FakeClock, DatabaseRateLimiter],
 ) -> None:
     client, _clock, _limiter = limited
     responses = [

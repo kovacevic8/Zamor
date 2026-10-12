@@ -99,8 +99,11 @@ def test_every_athlete_owned_table_maps_to_exactly_one_category() -> None:
     assert set(tables) >= ACCOUNT_METADATA_TABLES
     assert ACCOUNT_METADATA_TABLES.isdisjoint(CATEGORY_OF_TABLE)
     # The non-category tables: identity, profile, the pre-launch waitlist, the metadata and
-    # (Phase 5 T3) rows a grantee authors about their own work, with no athlete reference.
-    assert set(tables) - owned == {"users", "athletes", "waitlist_signups"} | (
+    # (Phase 5 T3) rows a grantee authors about their own work, with no athlete reference, and
+    # the rate-limit counters (keyed hashes, no reference to anyone) and the daily job's run
+    # markers (times, status, counts) and the deletion ledger (ids of erased accounts).
+    operational = {"rate_limit_events", "job_runs", "account_deletions"}
+    assert set(tables) - owned == {"users", "athletes", "waitlist_signups"} | operational | (
         ACCOUNT_METADATA_TABLES | GRANTEE_AUTHORED_TABLES
     )
     assert set(tables) >= GRANTEE_AUTHORED_TABLES
