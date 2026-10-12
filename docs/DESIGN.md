@@ -487,9 +487,12 @@ As built 2026-10-12; copy in `frontend/src/lib/integrations/copy.ts`.
   a status pill (Not connected, Connected, Reconnect needed, Access ended, Not available yet),
   "Connected on" and "Last updated" lines, the provider's what-we-use line, and Connect / Sync now /
   Disconnect buttons. The Apple Health file import follows below it.
-- Connecting starts with an inline consent step: what Zamor reads and does not read (no WHOOP
-  Recovery or Strain, no Garmin Body Battery, stress or readiness), "Workouts don't count toward
-  your load until you confirm them.", the last-30-days line and the under-18 line.
-- Disconnecting is an inline step with "Keep the data already added" selected by default.
+- Connecting starts with an inline consent step: what Zamor keeps, and what the provider also sends
+  that Zamor doesn't keep or show (WHOOP Recovery and Strain; Garmin Body Battery, stress and
+  readiness), "Workouts don't count toward
+  your load until you confirm them.", the last-N-days line (from `backfill_days`) and the under-18 line.
+- Disconnecting is an inline step with "Keep the data already added" selected by default; each
+  provider card also offers "Delete <provider> heart rate and sleep values" whenever that source has
+  stored values, even after disconnecting.
 - Sources appear as "From WHOOP" / "From Garmin" / "From Apple Health" on workout and recovery
   cards; the two HRV cards are titled "(RMSSD)" and "(SDNN)" and are never combined.
