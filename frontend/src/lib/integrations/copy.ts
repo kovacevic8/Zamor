@@ -287,8 +287,20 @@ export function lastUpdated(dateTimeText: string): string {
 }
 export const NOT_UPDATED_YET = "Not updated yet";
 
-/** The connection's own state in plain words (status `error` / `revoked`, `last_error_code`). */
-export function connectionProblem(name: string, status: ConnectionStatus, code: ConnectionErrorCode | null): string | null {
+/** Garmin ended access (a deregistration notification: status `revoked`, docs/INTEGRATIONS.md 12.5). */
+export const GARMIN_ACCESS_ENDED = "Garmin access ended. Connect again to keep getting data.";
+/** Garmin connection missing a required permission (status `error`, `reauthorize`, section 12.1 item 4). */
+export const GARMIN_PERMISSIONS_NEEDED = "Zamor needs permission to read activities and health data. Connect again and allow both.";
+
+/**
+ * The connection's own state in plain words (status `error` / `revoked`, `last_error_code`).
+ * `provider` picks the provider-specific lines (Garmin's deregistration and missing permissions).
+ */
+export function connectionProblem(name: string, status: ConnectionStatus, code: ConnectionErrorCode | null, provider?: Provider): string | null {
+  if (provider === "garmin") {
+    if (status === "revoked") return GARMIN_ACCESS_ENDED;
+    if (status === "error" && code === "reauthorize") return GARMIN_PERMISSIONS_NEEDED;
+  }
   if (status === "error" || code === "reauthorize" || code === "token_unreadable") {
     return `${name} needs you to connect again before new data can come in.`;
   }
@@ -360,7 +372,10 @@ export const DISMISS = "Dismiss";
 export function syncingStatus(name: string): string {
   return `Fetching new data from ${name}…`;
 }
-export function syncDone(name: string, counts: Pick<ImportCounts, "workouts_new" | "recovery_days">): string {
+/** Garmin's Sync now only asks Garmin to re-send data (counts are always zero, docs/API.md "Connections"). */
+export const GARMIN_SYNC_REQUESTED = "Garmin will send your data shortly. Check back in a few minutes.";
+export function syncDone(name: string, counts: Pick<ImportCounts, "workouts_new" | "recovery_days">, provider?: Provider): string {
+  if (provider === "garmin") return GARMIN_SYNC_REQUESTED;
   const workouts = counts.workouts_new === 0 ? "no new workouts" : `${plural(counts.workouts_new, "new workout", "new workouts")} to review`;
   const values =
     counts.recovery_days === 0 ? "no new heart rate or sleep values" : plural(counts.recovery_days, "new heart rate or sleep value", "new heart rate and sleep values");

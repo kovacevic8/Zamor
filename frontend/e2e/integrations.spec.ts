@@ -5,7 +5,8 @@ import { expectFitsViewport, expectNoAlarmWording, expectNoSeriousAxeViolations,
  * Integrations (AC I-5) end to end against the stub backend with the in-process fake WHOOP
  * (`INTEGRATIONS_FAKE=1`, `PUBLIC_BASE_URL` = this frontend's origin; playwright.config.ts). The
  * fake consent page creates a WHOOP user with three workouts and a week of sleeps and recoveries
- * ending today. Garmin is only checked for its card (its availability depends on the server).
+ * ending today. The fake Garmin consent page creates a Garmin user with three activities and a
+ * week of dailies, sleeps and HRV ending today, delivered in-process as notifications.
  */
 
 async function startWhoopConsent(page: Page): Promise<void> {
@@ -83,6 +84,93 @@ test("connect WHOOP, review its workouts and recovery values, sync now, then dis
   await expect(page.getByText("Nothing to review")).toBeVisible();
   await page.goto("/recovery");
   await expect(page.getByText("Nothing imported yet")).toBeVisible();
+});
+
+async function connectViaFake(page: Page, provider: "whoop" | "garmin", name: string): Promise<void> {
+  await page.goto("/you/connections");
+  const card = page.getByTestId(`provider-${provider}`);
+  await expect(card.getByTestId("provider-status")).toHaveText("Not connected");
+  await card.getByRole("button", { name: `Connect ${name}` }).click();
+  await page.getByTestId("consent-step").getByRole("button", { name: `Continue to ${name}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/api/v1/fake-providers/${provider}/authorize\\?`));
+  await page.locator("#allow").click();
+  await expect(page).toHaveURL(/\/you\/connections$/);
+  await expect(card.getByTestId("provider-status")).toHaveText("Connected");
+}
+
+test("connect Garmin, review its workouts and RMSSD, sync now, then disconnect and delete its data", async ({ page }) => {
+  await signUpViaApi(page, { display_name: "Garmin Gale", timezone: "UTC" });
+  await page.goto("/you/connections");
+  const garmin = page.getByTestId("provider-garmin");
+  await expect(garmin.getByTestId("provider-status")).toHaveText("Not connected");
+  await garmin.getByRole("button", { name: "Connect Garmin" }).click();
+  const consent = page.getByTestId("consent-step");
+  await expect(consent.getByRole("heading", { name: "Before you connect Garmin" })).toBeVisible();
+  await expect(consent).toContainText("It doesn't read Body Battery, stress or readiness scores.");
+  await expect(consent).toContainText("Workouts don't count toward your load until you confirm them.");
+  await expect(consent).toContainText("If you're under 18, check with a parent or guardian first.");
+  await expectNoSeriousAxeViolations(page);
+  await consent.getByRole("button", { name: "Continue to Garmin" }).click();
+  await expect(page).toHaveURL(/\/api\/v1\/fake-providers\/garmin\/authorize\?/);
+  await page.locator("#allow").click();
+
+  await expect(page.getByText("Garmin is connected. Garmin will send your last 30 days shortly.")).toBeVisible();
+  await expect(page).toHaveURL(/\/you\/connections$/);
+  await expect(garmin.getByTestId("provider-status")).toHaveText("Connected");
+  await expect(garmin.getByTestId("provider-dates")).toContainText("Connected on");
+  await expectFitsViewport(page);
+  await expectNoAlarmWording(page);
+  await expectNoSeriousAxeViolations(page);
+
+  // The activities wait in review, named by source; nothing counts yet.
+  await page.goto("/you/connections/workouts");
+  const toReview = page.getByRole("list", { name: "To review" });
+  await expect(toReview.getByTestId("workout-card")).toHaveCount(3);
+  await expect(toReview.getByTestId("workout-source")).toHaveText(["From Garmin", "From Garmin", "From Garmin"]);
+  await expect(page.getByTestId("not-counted-line")).toHaveText("Imported workouts don't count until you confirm them.");
+  await expectNoSeriousAxeViolations(page);
+
+  // Garmin is the only source: its HRV is RMSSD, and resting heart rate and sleep come from it too.
+  await page.goto("/recovery");
+  const rmssd = page.getByRole("region", { name: "Heart rate variability (RMSSD)" });
+  await expect(rmssd).toContainText("From Garmin");
+  await expect(rmssd).not.toContainText("also from");
+  await expect(rmssd.getByTestId("measured-label")).toHaveText("Measured");
+  await expect(page.getByRole("region", { name: "Resting heart rate" })).toContainText("From Garmin");
+  await expect(page.getByRole("region", { name: "Sleep time" })).toContainText("From Garmin");
+  await expectFitsViewport(page);
+  await expectNoAlarmWording(page);
+  await expectNoSeriousAxeViolations(page);
+
+  // Sync now asks Garmin to send the data again: no counts, a plain "shortly" line.
+  await page.goto("/you/connections");
+  await garmin.getByRole("button", { name: "Sync now Garmin" }).click();
+  await expect(garmin.getByTestId("provider-result")).toHaveText("Garmin will send your data shortly. Check back in a few minutes.");
+  await expectNoAlarmWording(page);
+  await expectNoSeriousAxeViolations(page);
+
+  // WHOOP too: both have RMSSD on the same 7 days, so the engine's tie order picks WHOOP and
+  // Garmin is listed as "also from" (one source per metric, docs/LOAD_MODEL.md section 11.2).
+  await connectViaFake(page, "whoop", "WHOOP");
+  await page.goto("/recovery");
+  await expect(rmssd).toContainText("From WHOOP · also from Garmin");
+  await expectNoSeriousAxeViolations(page);
+
+  // Disconnect Garmin and delete the data that wasn't added to a session.
+  await page.goto("/you/connections");
+  await garmin.getByRole("button", { name: "Disconnect Garmin" }).click();
+  const step = page.getByTestId("disconnect-step");
+  await expect(step.getByRole("radio", { name: "Keep the data already added" })).toBeChecked();
+  await step.getByRole("radio", { name: /Also delete data from Garmin/ }).check();
+  await step.getByRole("button", { name: "Disconnect Garmin" }).click();
+  await expect(page.getByText("Garmin is disconnected. Its data that wasn't part of a session was deleted.")).toBeVisible();
+  await expect(garmin.getByTestId("provider-status")).toHaveText("Not connected");
+
+  await page.goto("/you/connections/workouts");
+  await expect(page.getByRole("list", { name: "To review" }).getByTestId("workout-source")).toHaveText(["From WHOOP", "From WHOOP", "From WHOOP"]);
+  await page.goto("/recovery");
+  await expect(rmssd).toContainText("From WHOOP");
+  await expect(rmssd).not.toContainText("Garmin");
 });
 
 test("denying access at WHOOP comes back with a plain message and nothing connected", async ({ page }) => {

@@ -183,6 +183,39 @@ describe("Connected apps", () => {
     expect(screen.getByTestId("consent-step")).toBeInTheDocument();
   });
 
+  it("says Garmin will send the data shortly after Sync now, instead of zero counts", async () => {
+    const user = userEvent.setup();
+    setFixtureConnection("garmin", activeConnection("garmin"));
+    const { container } = renderScreen();
+    const garmin = await card("garmin");
+    await user.click(within(garmin).getByRole("button", { name: "Sync now Garmin" }));
+    await waitFor(() => expect(within(garmin).getByTestId("provider-result")).toHaveTextContent("Garmin will send your data shortly. Check back in a few minutes."));
+    expect(syncConnection).toHaveBeenCalledWith("garmin");
+    expect(within(garmin).getByTestId("provider-result")).not.toHaveTextContent(/no new|0 /);
+    expect(within(garmin).queryByRole("link", { name: /Review/ })).toBeNull();
+    expect(container.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it.each([
+    ["revoked", null, "Access ended", "Garmin access ended. Connect again to keep getting data."],
+    ["error", "reauthorize", "Reconnect needed", "Zamor needs permission to read activities and health data. Connect again and allow both."],
+    ["error", "token_unreadable", "Reconnect needed", "Garmin needs you to connect again before new data can come in."],
+  ] as const)("shows Garmin status %s (%s) in Garmin's own words", async (status, code, label, problem) => {
+    const user = userEvent.setup();
+    setFixtureConnection("garmin", activeConnection("garmin", { status, last_error_code: code }));
+    const { container } = renderScreen();
+    const garmin = await card("garmin");
+    expect(within(garmin).getByTestId("provider-status")).toHaveTextContent(label);
+    expect(within(garmin).getByTestId("provider-problem")).toHaveTextContent(problem);
+    expect(within(garmin).queryByRole("button", { name: /Sync now/ })).toBeNull();
+    expect(within(garmin).getByRole("button", { name: "Disconnect Garmin" })).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+    await user.click(within(garmin).getByRole("button", { name: "Connect again Garmin" }));
+    expect(screen.getByTestId("consent-step")).toHaveTextContent("Before you connect Garmin");
+  });
+
   it("disconnects and keeps the data by default", async () => {
     const user = userEvent.setup();
     setFixtureConnection("whoop", activeConnection("whoop"));

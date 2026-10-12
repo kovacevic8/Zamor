@@ -1773,7 +1773,8 @@ export interface paths {
         put?: never;
         /**
          * Sync Connection
-         * @description Pull new data now (from two days before the last sync).
+         * @description Pull new data now (from two days before the last sync). Garmin: request a backfill of
+         *     that window; the data arrives as notifications shortly after (counts are zero).
          */
         post: operations["sync_connection_api_v1_connections__provider__sync_post"];
         delete?: never;
@@ -1818,6 +1819,28 @@ export interface paths {
          * @description WHOOP webhook (v2 model). Signed with the app's client secret; no cookie.
          */
         post: operations["whoop_webhook_api_v1_webhooks_whoop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/garmin/{secret}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Garmin Webhook
+         * @description Garmin push / ping notifications. No cookie, no signature: the secret path
+         *     (`GARMIN_WEBHOOK_PATH_SECRET`) authenticates Garmin; anything else is a 404. Answers 200
+         *     once pushed summaries are stored; ping callback URLs are fetched after the response.
+         */
+        post: operations["garmin_webhook_api_v1_webhooks_garmin__secret__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2219,7 +2242,7 @@ export interface components {
              * Metric
              * @enum {string}
              */
-            metric: "resting_hr" | "hrv_sdnn" | "sleep_min";
+            metric: "resting_hr" | "hrv_sdnn" | "hrv_rmssd" | "sleep_min";
             /**
              * Date
              * Format: date
@@ -3924,9 +3947,23 @@ export interface components {
             summary: components["schemas"]["RecoverySummary"];
             /**
              * Series
-             * @description The metric's values in the 28 days ending today (athlete's timezone), oldest first; one value per date.
+             * @description The metric's values in the 28 days ending today (athlete's timezone), oldest first; one value per date, all from `source_app`.
              */
             series: components["schemas"]["RecoveryPoint"][];
+            /** @description The source app whose values the summary and series use (the engine's `select_recovery_source`: most days in the 28 days ending today; ties whoop, garmin, apple_health, health_connect). Null when the metric has no value. */
+            source_app?: components["schemas"]["SourceApp"] | null;
+            /** @description The engine's full `SourceSelection` (source_app, reason, days in the window, window_start/end, other_sources); null when the metric has no value. `source_app`, `selection_reason` and `other_sources` repeat its fields for convenience. */
+            selected_source?: components["schemas"]["SourceSelection"] | null;
+            /**
+             * Selection Reason
+             * @description `only_source`, `most_days` or `tie_break_order`.
+             */
+            selection_reason?: ("only_source" | "most_days" | "tie_break_order") | null;
+            /**
+             * Other Sources
+             * @description Other source apps holding values of this metric (stored, not used in the summary): shown as "also from".
+             */
+            other_sources?: components["schemas"]["SourceApp"][];
         };
         /** RecoveryPoint */
         RecoveryPoint: {
@@ -4778,6 +4815,53 @@ export interface components {
          * @enum {string}
          */
         SourceApp: "apple_health" | "health_connect" | "whoop" | "garmin";
+        /**
+         * SourceSelection
+         * @description The source app whose series is used for one metric (section 11.2). The other sources
+         *     stay stored and are listed so the UI can show them as "also from".
+         */
+        SourceSelection: {
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "resting_hr" | "hrv_sdnn" | "hrv_rmssd" | "sleep_min";
+            /** Source App */
+            source_app: string;
+            /**
+             * Reason
+             * @description `only_source`: no other source has values; `most_days`: strictly the most days in the window; `tie_break_order`: tied on days, chosen by the fixed order.
+             * @enum {string}
+             */
+            reason: "only_source" | "most_days" | "tie_break_order";
+            /**
+             * Days
+             * @description Distinct dates of the chosen source in the window.
+             */
+            days: number;
+            /**
+             * Window Start
+             * Format: date
+             * @description latest_date - 27.
+             */
+            window_start: string;
+            /**
+             * Window End
+             * Format: date
+             * @description latest_date.
+             */
+            window_end: string;
+            /**
+             * Other Sources
+             * @description Every other source app with at least one value, in selection order.
+             */
+            other_sources: string[];
+            /**
+             * Engine Version
+             * @default 0.5.0
+             */
+            engine_version: string;
+        };
         /**
          * Sport
          * @enum {string}
@@ -10314,6 +10398,53 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    garmin_webhook_api_v1_webhooks_garmin__secret__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                secret: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -168,7 +168,7 @@ function ProviderCard({ connection, onChanged }: ProviderCardProps) {
   const { enabled, status } = connection;
   const connected = status === "active";
   const needsReconnect = status === "error" || status === "revoked";
-  const problem = enabled ? connectionProblem(name, status, connection.last_error_code) : null;
+  const problem = enabled ? connectionProblem(name, status, connection.last_error_code, provider) : null;
 
   useEffect(() => {
     if (panel !== null) panelHeading.current?.focus();
@@ -200,7 +200,7 @@ function ProviderCard({ connection, onChanged }: ProviderCardProps) {
     setResult({ kind: "status", text: syncingStatus(name) });
     try {
       const response = await syncConnection(provider);
-      setResult({ kind: "status", text: syncDone(name, response.counts), counts: response.counts });
+      setResult({ kind: "status", text: syncDone(name, response.counts, provider), counts: response.counts });
       onChanged();
     } catch (error) {
       if (redirectIfUnauthorized(error)) return;

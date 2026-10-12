@@ -69,7 +69,7 @@ describe("provider sources", () => {
       </main>,
     );
     const rmssd = await screen.findByRole("region", { name: "Heart rate variability (RMSSD)" });
-    expect(within(rmssd).getByText("From WHOOP")).toBeInTheDocument();
+    expect(within(rmssd).getByText("From WHOOP · also from Garmin")).toBeInTheDocument();
     expect(within(rmssd).getByTestId("recovery-latest")).toHaveTextContent("62 ms");
     expect(within(rmssd).getByTestId("measured-label")).toHaveTextContent("Measured");
     const sdnn = screen.getByRole("region", { name: "Heart rate variability (SDNN)" });

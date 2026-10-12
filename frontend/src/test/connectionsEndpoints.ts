@@ -6,7 +6,8 @@
  * `enabled: false`. `setFixtureConnection(provider, change)` puts a provider in any state.
  * `startConnection` answers a consent URL (`FIXTURE_AUTHORIZE_URL`) or 409 `provider_disabled`;
  * `queueConnectionError(fn, status, code)` makes the next call of one function fail. Sync moves
- * `last_sync_at` to `FIXTURE_SYNC_AT` and answers `FIXTURE_SYNC_COUNTS`; `disconnectConnection`
+ * `last_sync_at` to `FIXTURE_SYNC_AT` and answers `FIXTURE_SYNC_COUNTS` (Garmin, a push model,
+ * answers zero counts and keeps `last_sync_at`: its data arrives later as notifications); `disconnectConnection`
  * resets the provider to `not_connected` (204, idempotent).
  */
 import { vi } from "vitest";
@@ -18,6 +19,8 @@ export const FIXTURE_CONNECTED_AT = "2026-10-01T09:00:00Z";
 export const FIXTURE_LAST_SYNC_AT = "2026-10-11T08:15:00Z";
 export const FIXTURE_SYNC_AT = "2026-10-11T10:30:00Z";
 export const FIXTURE_SYNC_COUNTS: ImportCounts = { workouts_new: 2, workouts_existing: 1, recovery_days: 3, recovery_existing: 0, skipped: 0 };
+
+const ZERO_COUNTS: ImportCounts = { workouts_new: 0, workouts_existing: 0, recovery_days: 0, recovery_existing: 0, skipped: 0 };
 
 function notConnected(provider: Provider, enabled: boolean): ConnectionOut {
   return { provider, enabled, status: "not_connected", connected_at: null, last_sync_at: null, last_error_code: null };
@@ -103,6 +106,10 @@ export const syncConnection = vi.fn((provider: Provider): Promise<ConnectionSync
   if (!current.enabled) return fail(409, "provider_disabled");
   if (current.status === "not_connected") return fail(409, "not_connected");
   if (current.status === "error" || current.status === "revoked") return fail(409, "reconnect_required");
+  if (provider === "garmin") {
+    connections = { ...connections, garmin: { ...current, last_error_code: null } };
+    return settle({ connection: { ...connections.garmin }, counts: { ...ZERO_COUNTS } });
+  }
   connections = { ...connections, [provider]: { ...current, last_sync_at: FIXTURE_SYNC_AT, last_error_code: null } };
   return settle({ connection: { ...connections[provider] }, counts: { ...FIXTURE_SYNC_COUNTS } });
 });

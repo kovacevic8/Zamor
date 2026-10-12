@@ -90,7 +90,7 @@ fixed address), `DATABASE_URL`, `IMPORT_TMP_DIR` (`/var/lib/zamor/imports`, volu
 `imports_tmp`, shared by `backend` and `jobs`), `DB_AUTO_CREATE=false`.
 
 **The API refuses to start with unsafe settings.** With `APP_ENV=production` (or `staging`)
-`Settings` validation fails, listing every problem by setting name and never by value, when:
+`Settings` validation fails, listing every problem by setting name and never by value (`hide_input_in_errors`: no validation error, in any environment, echoes an input value, so a startup error in the logs never carries a secret or the `DATABASE_URL` password; code that serialises a `ValidationError` itself must use `errors(include_input=False)`), when:
 `JWT_SECRET` is missing, the development default, shorter than 32 bytes or still contains
 `REPLACE_ME`; `RATE_LIMIT_PEPPER` (when set) contains `REPLACE_ME`, is shorter than 32 bytes or
 equals `JWT_SECRET`; `ANTHROPIC_API_KEY` (when set) contains `REPLACE_ME`; `DB_AUTO_CREATE` is

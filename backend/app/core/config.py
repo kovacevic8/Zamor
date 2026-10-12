@@ -36,7 +36,13 @@ _URL_SAFE = re.compile(r"[A-Za-z0-9_-]+")
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore"
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        # A validation error must never echo a value: the model-level refusal's `input_value`
+        # is the whole settings dict (secrets, DATABASE_URL password), and startup errors land
+        # in logs. Messages name settings only (docs/DEPLOYMENT.md "Configuration").
+        hide_input_in_errors=True,
     )
 
     app_env: Literal["development", "test", "staging", "production"] = "development"

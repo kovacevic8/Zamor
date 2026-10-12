@@ -4,7 +4,7 @@ import { BANNED_WORDING } from "@/test/wording";
 import { callbackNotice, hasCallbackQuery } from "./callback";
 import * as copy from "./copy";
 import { SOURCE_APP_LABELS } from "./format";
-import { METRIC_TITLES, fromSourceApps } from "@/lib/recovery/copy";
+import { METRIC_TITLES, sourceLine } from "@/lib/recovery/copy";
 
 const CALLBACK_CODES = ["invalid_state", "access_denied", "not_signed_in", "provider_disabled", "exchange_failed", "provider_unavailable", "account_in_use", "something_new"];
 const STATUSES: ConnectionStatus[] = ["not_connected", "active", "error", "revoked"];
@@ -15,7 +15,11 @@ function connectionStrings(): string[] {
   const out: string[] = [];
   for (const name of ["WHOOP", "Garmin", "the app"]) {
     for (const code of CALLBACK_CODES) out.push(copy.callbackError(code, name));
-    for (const status of STATUSES) for (const code of ERROR_CODES) out.push(copy.connectionProblem(name, status, code) ?? "");
+    for (const status of STATUSES) {
+      for (const code of ERROR_CODES) {
+        out.push(copy.connectionProblem(name, status, code) ?? "", copy.connectionProblem(name, status, code, "garmin") ?? "", copy.connectionProblem(name, status, code, "whoop") ?? "");
+      }
+    }
     for (const [status, code] of [
       [409, "provider_disabled"],
       [409, "not_connected"],
@@ -40,6 +44,7 @@ function connectionStrings(): string[] {
       copy.syncDone(name, { workouts_new: 0, recovery_days: 0 }),
       copy.syncDone(name, { workouts_new: 1, recovery_days: 1 }),
       copy.syncDone(name, { workouts_new: 3, recovery_days: 9 }),
+      copy.syncDone(name, { workouts_new: 0, recovery_days: 0 }, "garmin"),
       copy.sourceDeletedNote(name),
     );
   }
@@ -74,8 +79,14 @@ describe("connected apps copy (integrations)", () => {
     });
     expect(METRIC_TITLES.hrv_rmssd).toBe("Heart rate variability (RMSSD)");
     expect(METRIC_TITLES.hrv_sdnn).toBe("Heart rate variability (SDNN)");
-    expect(fromSourceApps(["apple_health", "whoop", "whoop"])).toBe("From WHOOP and Apple Health");
-    expect(fromSourceApps(["garmin"])).toBe("From Garmin");
+    expect(sourceLine("garmin", [])).toBe("From Garmin");
+    expect(sourceLine("whoop", ["apple_health"])).toBe("From WHOOP · also from Apple Health");
+    // Fixed order, each name once, never the selected source again.
+    expect(sourceLine("apple_health", ["health_connect", "garmin", "garmin", "apple_health"])).toBe(
+      "From Apple Health · also from Garmin and Health Connect",
+    );
+    expect(sourceLine(null, ["whoop"])).toBeNull();
+    expect(sourceLine(undefined, undefined)).toBeNull();
   });
 
   it("has no banned, energy or verdict wording, and never an empty message", () => {
@@ -98,6 +109,14 @@ describe("connected apps copy (integrations)", () => {
     expect(copy.connectionProblem("WHOOP", "active", "provider_unavailable")).toMatch(/couldn't be reached/);
     expect(copy.syncError("WHOOP", 429, "rate_limited", 1800)).toBe("You've synced several times in the last hour. You can try again in about 30 minutes.");
     expect(copy.syncError("WHOOP", 503, "provider_unavailable", undefined)).toBe("WHOOP isn't answering right now. Please try again later.");
+    expect(copy.connectionProblem("Garmin", "revoked", null, "garmin")).toBe("Garmin access ended. Connect again to keep getting data.");
+    expect(copy.connectionProblem("Garmin", "error", "reauthorize", "garmin")).toBe(
+      "Zamor needs permission to read activities and health data. Connect again and allow both.",
+    );
+    expect(copy.connectionProblem("WHOOP", "revoked", null, "whoop")).toMatch(/ended Zamor's access/);
+    expect(copy.connectionProblem("Garmin", "active", null, "garmin")).toBeNull();
+    expect(copy.syncDone("Garmin", { workouts_new: 0, recovery_days: 0 }, "garmin")).toBe("Garmin will send your data shortly. Check back in a few minutes.");
+    expect(copy.syncDone("WHOOP", { workouts_new: 0, recovery_days: 0 }, "whoop")).toBe("WHOOP is up to date: no new workouts, no new heart rate or sleep values.");
     expect(copy.syncDone("WHOOP", { workouts_new: 2, recovery_days: 3 })).toBe("WHOOP is up to date: 2 new workouts to review, 3 new heart rate and sleep values.");
   });
 });

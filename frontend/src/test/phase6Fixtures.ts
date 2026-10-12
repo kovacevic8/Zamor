@@ -164,6 +164,9 @@ export function seededRecoveryMetrics(): RecoveryMetricOut[] {
         label: "Measured",
         engine_version: ENGINE_VERSION,
       },
+      source_app: "apple_health",
+      selection_reason: "only_source",
+      other_sources: [],
       series: series([
         [20, 50],
         [18, 51],
@@ -205,6 +208,9 @@ export function seededRecoveryMetrics(): RecoveryMetricOut[] {
         label: "Measured",
         engine_version: ENGINE_VERSION,
       },
+      source_app: "apple_health",
+      selection_reason: "only_source",
+      other_sources: [],
       series: series([
         [4, 60],
         [3, 58],
@@ -248,6 +254,10 @@ export function emptyMetric(metric: RecoveryMetricOut["metric"]): RecoveryMetric
       engine_version: ENGINE_VERSION,
     },
     series: [],
+    source_app: null,
+    selected_source: null,
+    selection_reason: null,
+    other_sources: [],
   };
 }
 
@@ -433,5 +443,8 @@ export function rmssdMetric(): RecoveryMetricOut {
       engine_version: ENGINE_VERSION,
     },
     series: [4, 3, 2, 1, 0].map((daysAgo) => ({ date: addDays(PHASE6_TODAY, -daysAgo), value: 60 + daysAgo, source_app: "whoop" as const })),
+    source_app: "whoop",
+    selection_reason: "most_days",
+    other_sources: ["garmin"],
   };
 }

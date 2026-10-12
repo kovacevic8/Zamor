@@ -558,5 +558,39 @@
     ],
     "engine_version": "0.3.2",
     "kb_version": "0.4.0"
+  },
+  "recovery_rmssd": {
+    "generated_at": "2026-10-11T18:00:00Z",
+    "today": "2026-10-11",
+    "engine_version": "0.5.0",
+    "kb_version": "0.3.0",
+    "facts": [
+      {
+        "id": "r.resting_hr",
+        "kind": "recovery",
+        "date": "2026-10-11",
+        "label": "Resting heart rate (bpm) vs your 28-day median",
+        "values": {
+          "latest_bpm": 49,
+          "median_28d_bpm": 51,
+          "vs_usual": "within your usual range"
+        },
+        "source": "wearable",
+        "confidence": 0.9
+      },
+      {
+        "id": "r.hrv_rmssd",
+        "kind": "recovery",
+        "date": "2026-10-11",
+        "label": "HRV (RMSSD, ms) vs your 28-day median",
+        "values": {
+          "latest_ms": 54,
+          "median_28d_ms": 61,
+          "vs_usual": "below your usual range"
+        },
+        "source": "wearable",
+        "confidence": 0.85
+      }
+    ]
   }
 }

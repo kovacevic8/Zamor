@@ -30,12 +30,18 @@ export const SOURCE_APP_NAMES: Record<SourceApp, string> = {
 /** Fixed display order (the engine's tie order, then the file imports). */
 const SOURCE_ORDER: readonly SourceApp[] = ["whoop", "garmin", "apple_health", "health_connect"];
 
-/** "From WHOOP", "From Apple Health and Health Connect" (fixed order, each name once). */
-export function fromSourceApps(apps: readonly SourceApp[]): string | null {
-  const present = new Set(apps);
-  const unique = SOURCE_ORDER.filter((app) => present.has(app));
-  if (unique.length === 0) return null;
-  return `From ${unique.map((app) => SOURCE_APP_NAMES[app]).join(" and ")}`;
+/**
+ * The recovery card's source line from the API's selection (`source_app`, `other_sources`):
+ * "From WHOOP", "From WHOOP · also from Apple Health and Garmin". The other sources are stored
+ * but not used in the summary or series.
+ */
+export function sourceLine(sourceApp: SourceApp | null | undefined, otherSources: readonly SourceApp[] | undefined): string | null {
+  if (!sourceApp) return null;
+  const main = `From ${SOURCE_APP_NAMES[sourceApp]}`;
+  const present = new Set((otherSources ?? []).filter((app) => app !== sourceApp));
+  const others = SOURCE_ORDER.filter((app) => present.has(app));
+  if (others.length === 0) return main;
+  return `${main} · also from ${others.map((app) => SOURCE_APP_NAMES[app]).join(" and ")}`;
 }
 
 export function usualRangeLine(range: string): string {
