@@ -47,10 +47,12 @@
 		# origin; every other origin (and every frame, as none may embed us) stays denied.
 		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
 		Cross-Origin-Opener-Policy "same-origin"
-		# Next.js (App Router) inlines its bootstrap and flight-data scripts and some styles, so
-		# 'unsafe-inline' is needed for script-src/style-src without per-request nonces. Everything
-		# else is same-origin only; no third-party origins are allowed.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# Content-Security-Policy for pages is set by the Next.js app itself (frontend/src/proxy.ts):
+		# a per-request nonce with 'strict-dynamic', no 'unsafe-inline' for scripts. Caddy must not add
+		# a second policy there: browsers enforce every policy present, so a static one would cancel the
+		# nonce. The "?" sets this lockdown policy only when the upstream sent none, i.e. on /api JSON
+		# responses, static files and anything else without its own policy.
+		?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 		-Server
 		-X-Powered-By
 	}

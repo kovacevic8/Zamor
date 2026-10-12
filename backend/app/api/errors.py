@@ -52,6 +52,8 @@ SIGNUP_UNDER_13 = "signup_under_13"
 NOT_FOUND = "not_found"
 PARSER_UNAVAILABLE = "parser_unavailable"
 PARSE_RUN_NOT_FOUND = "parse_run_not_found"
+PARSE_RUN_ALREADY_USED = "parse_run_already_used"
+PARSE_RUN_FAILED = "parse_run_failed"
 INVALID_ACTIVITY = "invalid_activity"
 WRONG_PASSWORD = "wrong_password"
 AGE_CONFIRMATION_REQUIRED = "age_confirmation_required"
@@ -196,6 +198,22 @@ def parse_run_not_found() -> ApiError:
     return ApiError(404, PARSE_RUN_NOT_FOUND, "Not found.")
 
 
+def parse_run_already_used() -> ApiError:
+    """`POST /sessions` with a `parse_run_id` another session already references (a repeated
+    save of the same draft); nothing is stored, so the session is never counted twice."""
+    return ApiError(409, PARSE_RUN_ALREADY_USED, "This session has already been saved.")
+
+
+def parse_run_failed() -> ApiError:
+    """`POST /sessions` with the id of a parse run whose `status` is `failure`."""
+    return ApiError(
+        422,
+        PARSE_RUN_FAILED,
+        "That text couldn't be read into a session, so it can't be saved from it. "
+        "Please try again.",
+    )
+
+
 def invalid_activity(message: str) -> ApiError:
     return ApiError(422, INVALID_ACTIVITY, message)
 
@@ -250,7 +268,7 @@ def invalid_range(max_days: int) -> ApiError:
     return ApiError(
         422,
         INVALID_RANGE,
-        f"The range must run from start to end and cover at most {max_days} days.",
+        f"The date range must run forwards and cover at most {max_days} days.",
     )
 
 

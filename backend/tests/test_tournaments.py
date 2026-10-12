@@ -151,7 +151,7 @@ def test_patch_rechecks_merged_dates(auth_client: TestClient, patch: dict[str, A
     assert res.json() == {
         "detail": {
             "code": "invalid_range",
-            "message": "The range must run from start to end and cover at most 31 days.",
+            "message": "The date range must run forwards and cover at most 31 days.",
         }
     }
     assert _get(auth_client, created["id"])["start_date"] == "2026-10-20"

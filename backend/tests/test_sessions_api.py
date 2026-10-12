@@ -227,7 +227,9 @@ def test_list_sessions_orders_and_paginates(auth_client: TestClient) -> None:
     assert set(summary) == {
         "id", "session_date", "sport", "duration_min", "session_rpe", "surface",
         "activity_count", "match_count", "overall_confidence", "source", "created_at",
+        "wearable_linked",  # hardening H2: added to the documented SessionSummary
     }  # fmt: skip
+    assert summary["wearable_linked"] is False
     assert summary["activity_count"] == 1
     assert summary["match_count"] == 0
     assert "original_text" not in summary and "activities" not in summary

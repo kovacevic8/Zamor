@@ -36,7 +36,8 @@ End-to-end tests: `npm run test:e2e` (or `make e2e`) starts **both** servers its
 every run begins with an empty database, and `npm run dev`. If a server is already listening on
 its port it is reused (`reuseExistingServer`, off in CI), so you can keep your own dev servers
 running. To run next to other servers, set `E2E_API_PORT` / `E2E_WEB_PORT` (defaults 8000 / 3000;
-a non-default backend port uses its own `e2e-<port>.db`). Specs: `e2e/smoke.spec.ts` (shell, floating nav with the + button, 44px targets, Trends/Body
+a non-default backend port uses its own `e2e-<port>.db`). To run against an already running stack instead,
+set `E2E_BASE_URL` (no servers are started; see "e2e/csp.spec.ts" below). Specs: `e2e/smoke.spec.ts` (shell, floating nav with the + button, 44px targets, Trends/Body
 default week, the Simple / Detailed memory, the `/week` -> `/trends` redirect),
 `e2e/auth.spec.ts` (gating, wrong password, log out), `e2e/log-flow.spec.ts` (AC1.10: log ->
 review -> correct -> save -> history -> correct again -> corrections list; clarification
@@ -270,7 +271,10 @@ proxy sends it to `/today`.
   `ActivityPicker`, whose pick sets `canonical_id`; one reserved row while the list loads),
   assumptions as "Tap to change" buttons that open the fields and focus the field they are
   about, fields folded for confident matched activities and open for anything the parser
-  flagged, primary button "Add to my body load"), `SessionFields`
+  flagged, primary button "Add to my body load"; a repeated save of the same draft, `409
+  parse_run_already_used`, shows the API's "This session has already been saved." as a status
+  note and, via `onAlreadySaved` / `src/lib/session/alreadySaved.ts`, opens the stored session
+  found by its `parse_run_id` (else `/history`), never saving twice), `SessionFields`
   (`fields="all"` on review, `"patchable"` on the detail edit), `ActivityCard` (eyebrow
   "Activity N" as the accessible name, title + `summary`, lime assumptions banner),
   `ActivityFields` (shared by review and detail edit), `ActivitySummary`, `ClarificationCard`,
@@ -671,8 +675,8 @@ Connect note, deleting imported heart rate and sleep values), `/you/connections/
 (`WorkoutsReviewScreen` + `WorkoutCard`: tabs To review / Linked / Added / Ignored; Link to the
 engine's suggested session with "Use the watch's duration" off by default, or to a session the
 athlete picks (`SessionPicker`: their sessions from the day before to the day after the
-workout's local date, already-linked ones left out, `src/lib/integrations/candidates.ts` pages
-`GET /sessions` and `GET /imports/workouts?status=all`), Add as session with a
+workout's local date, already-linked ones left out, `src/lib/integrations/candidates.ts` asks
+`GET /sessions?from=<day-1>&to=<day+1>&limit=100` once and drops `wearable_linked` sessions), Add as session with a
 required 0-10 RPE, Ignore, Unlink, Move back to review, Delete), `/recovery` (`RecoveryScreen`:
 three neutral cards with the engine's sentence verbatim, usual range or "Not enough data yet",
 Measured + source app + confidence, an `aria-hidden` sparkline with a text list of values),
@@ -694,6 +698,57 @@ fixtures in `src/test/phase6Endpoints.ts` (re-exported by `fixtureEndpoints.ts`)
 guards exempt exactly one more API string, the health redirect (`HEALTH_REDIRECT_TEXT`,
 `withoutApprovedApiText`). E2E: `e2e/phase6.spec.ts` (imports `e2e/fixtures/apple_health/export.xml`,
 a copy of the backend fixture).
+
+## Content-Security-Policy (hardening H4)
+
+`src/proxy.ts` sets the page policy, with a fresh 128-bit nonce per request, on the response
+and on the request header Next renders with (Next reads the `'nonce-…'` from it and stamps its
+bootstrap, flight-data and chunk scripts):
+
+```
+default-src 'self'; script-src 'self' 'nonce-<n>' 'strict-dynamic'; style-src 'self' 'nonce-<n>';
+style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self';
+manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';
+frame-ancestors 'none'
+```
+
+- No `'unsafe-inline'` for scripts or `<style>` elements. Inline style *attributes* stay allowed
+  (`style-src-attr`): data-driven bar widths and heights use `style={...}`, nonces cannot cover
+  attributes, and an attribute cannot run script. Do not add inline `<style>` elements; put the
+  rules in `src/app/globals.css` (the body map's rules live there for this reason).
+- `next dev` only: `'unsafe-eval'` in `script-src` (React's dev error stacks) and
+  `style-src 'self' 'unsafe-inline'` (the devtools overlay injects un-nonced styles).
+- Nonces need per-request rendering, so the root layout calls `connection()` and every page,
+  the landing page included, is dynamic (`ƒ` in the build output). Hash-based CSP cannot cover
+  Next's streamed inline flight data, and experimental SRI only covers external files. The
+  landing page is small and calls no API on the server, so rendering it per request is cheap.
+- The proxy matcher covers every page and unknown path (their 404 page needs the nonce too), and
+  prefetches (auth gating applies to them); it skips `/api`, `/_next/static`, `/_next/image` and
+  file-like paths (`/icon.svg`, `/manifest.webmanifest`, ...).
+- `e2e/csp.spec.ts` walks landing, signup, Today, log and parse, history, Trends, Body, You,
+  Sharing and Ask Zamor and fails on any `securitypolicyviolation`, CSP console message, page
+  error or failed page/router request. It runs against `next dev`; to check the production
+  policy, run it against `next start` (or the standalone server) with `E2E_WEB_PORT`, or against
+  the production smoke stack (Caddy, TLS, the standalone server, Postgres) with `E2E_BASE_URL`:
+
+  ```bash
+  KEEP=1 make prod-smoke     # from the repo root; leaves the stack up and prints its `down -v` command
+  E2E_BASE_URL=https://localhost:18443 npx playwright test e2e/csp.spec.ts   # inside frontend/
+  # then run the `... down -v` command prod-smoke printed
+  ```
+
+  With `E2E_BASE_URL` set, `playwright.config.ts` uses it as `baseURL`, starts no servers and
+  (only then) sets `ignoreHTTPSErrors: true` for the stack's self-signed certificate.
+- Caddy must not set its own `Content-Security-Policy` on pages: two policies are both enforced,
+  so a second header would undo the nonce. See `docs/DEPLOYMENT.md`, "Security headers".
+
+Segment prefetches across an auth redirect (H5): a segment prefetch names a segment of the URL
+it was made for (e.g. `/(auth)/login/__PAGE__`); redirected to `/today`, it asked `/today` for a
+segment it does not have and got a 404. That happened after signup, when the router reused the
+`/login` route tree it had prefetched while signed out. The proxy now answers a segment prefetch
+that it would redirect with an empty `204` (the router treats it as a prefetch miss; the real
+navigation is still redirected). With every page dynamic, Next no longer makes per-segment
+prefetches for these routes, so the 204 is a guard for any page that becomes static again.
 
 ## UX rules
 Mobile-first (375px), tap targets ≥ 44px, no medical language, never color-only meaning,

@@ -30,6 +30,7 @@ from sqlalchemy import (
     case,
     event,
     false,
+    text,
     update,
 )
 from sqlalchemy.orm import Mapped, ORMExecuteState, mapped_column, relationship
@@ -153,6 +154,16 @@ class TrainingSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     SQLAlchemy `Session`."""
 
     __tablename__ = "sessions"
+    __table_args__ = (
+        # One parse run backs at most one session (hardening H1, migration 0015).
+        Index(
+            "uq_sessions_parse_run_id",
+            "parse_run_id",
+            unique=True,
+            postgresql_where=text("parse_run_id IS NOT NULL"),
+            sqlite_where=text("parse_run_id IS NOT NULL"),
+        ),
+    )
 
     athlete_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
@@ -201,6 +212,21 @@ class TrainingSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         cascade="all, delete-orphan",
     )
     """Phase 4: matches played in this session, in `position` order."""
+    linked_workout: Mapped["WearableWorkout | None"] = relationship(
+        foreign_keys="WearableWorkout.linked_session_id", viewonly=True, uselist=False
+    )
+    """Phase 6: the imported workout linked to this session (read-only view; the workout owns
+    the link)."""
+    origin_workout: Mapped["WearableWorkout | None"] = relationship(
+        foreign_keys="WearableWorkout.created_session_id", viewonly=True, uselist=False
+    )
+    """Phase 6: the imported workout this session was added from (read-only view)."""
+
+    @property
+    def wearable_linked(self) -> bool:
+        """True when an imported workout is linked to this session or created it (hardening
+        H2, `SessionSummary.wearable_linked`)."""
+        return self.linked_workout is not None or self.origin_workout is not None
 
     @property
     def activity_count(self) -> int:

@@ -46,6 +46,7 @@ function summary(id: string, session_date: string, overrides: Partial<SessionSum
     overall_confidence: 0.8,
     source: "reported",
     created_at: `${session_date}T18:00:00Z`,
+    wearable_linked: false,
     ...overrides,
   };
 }

@@ -34,6 +34,7 @@ function summary(index: number): SessionSummary {
     overall_confidence: 0.4,
     source: "reported",
     created_at: "2026-09-28T10:00:00Z",
+    wearable_linked: false,
   };
 }
 

@@ -15,6 +15,7 @@ never a 403). Log lines carry ids, counts and versions only, never athlete text.
 
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import Select, select
@@ -26,6 +27,7 @@ from app.db.models import ACTIVITY_FIELD_ORDER, Athlete, LoadEstimateRow, Traini
 from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
 from app.load_engine.aggregate import (
+    COMPARISON_WEEKS,
     estimate_source,
     is_stale,
     session_estimate_confidence,
@@ -238,20 +240,126 @@ def athlete_handedness(athlete: Athlete) -> Handedness | None:
 # --- endpoints' services -----------------------------------------------------------------------
 
 
+FULL_HISTORY_DAYS = WEEK_DAYS * (COMPARISON_WEEKS + 1)
+"""Days before a week's `start` read in full for `GET /load/weekly` (hardening H3).
+
+`weekly_summary` looks back at most `WEEK_DAYS * COMPARISON_WEEKS` = 28 days for everything
+except the EWMA: the previous-week and 4-week-average deltas (total, per region, per load
+type) and the serve deltas use the windows starting `start - 7k`, k = 1..4 (docs/LOAD_MODEL.md
+sections 6.7, 6.9, 9.2); monotony, strain, sport mix, side split, completeness and the weekly
+confidence and source use the week only. One extra week is the margin: 35 days."""
+
+
+@dataclass(frozen=True)
+class _StoredScalars:
+    """The scalar columns of a stored estimate that an EWMA-only input needs (no JSON)."""
+
+    session_rpe_load: float | None
+    kb_version: str
+    engine_version: str
+    confidence: float | None
+    source: str
+
+    @classmethod
+    def of(cls, row: LoadEstimateRow) -> "_StoredScalars":
+        return cls(row.session_rpe_load, row.kb_version, row.engine_version, row.confidence,
+                   row.source)  # fmt: skip
+
+
+def _ewma_only_input(
+    session_id: uuid.UUID,
+    session_date: date,
+    sport: str,
+    stored: _StoredScalars,
+    kb: KnowledgeBase,
+) -> SessionLoadInput:
+    """A history session older than `FULL_HISTORY_DAYS` as the engine sees it: only its date
+    and stored session-RPE load reach the output (the EWMA series of LOAD_MODEL.md section 6.6,
+    seeded at the athlete's earliest logged day). Its exposures are left empty because no
+    comparison window reaches that far; the stored confidence, source and staleness are kept.
+    """
+    return SessionLoadInput(
+        session_id=session_id,
+        session_date=session_date,
+        sport=Sport(sport),
+        session_rpe_load=stored.session_rpe_load,
+        regional=RegionalLoadResult(
+            kb_version=stored.kb_version, exposures=[], region_totals={}, unmapped=[]
+        ),
+        confidence=stored.confidence,
+        source=Source(stored.source),
+        stale=is_stale(stored.kb_version, stored.engine_version, kb.version, ENGINE_VERSION),
+    )
+
+
+def _older_history(
+    db: Session, athlete: Athlete, before: date, kb: KnowledgeBase
+) -> tuple[list[SessionLoadInput], int]:
+    """The athlete's sessions dated before `before` as EWMA-only inputs (`_ewma_only_input`),
+    reading only the session's id, date and sport and its stored row's scalar columns (no
+    activities, no regional JSON). A session without a stored row gets one first, exactly as on
+    the full path. Returns the inputs and the number of rows computed (not yet committed)."""
+    rows = db.execute(
+        select(
+            TrainingSession.id,
+            TrainingSession.session_date,
+            TrainingSession.sport,
+            LoadEstimateRow.id,
+            LoadEstimateRow.session_rpe_load,
+            LoadEstimateRow.kb_version,
+            LoadEstimateRow.engine_version,
+            LoadEstimateRow.confidence,
+            LoadEstimateRow.source,
+        )
+        .outerjoin(
+            LoadEstimateRow,
+            (LoadEstimateRow.session_id == TrainingSession.id)
+            & (LoadEstimateRow.athlete_id == athlete.id),
+        )
+        .where(TrainingSession.athlete_id == athlete.id, TrainingSession.session_date < before)
+    ).all()
+    missing = [row[0] for row in rows if row[3] is None]
+    computed: dict[uuid.UUID, _StoredScalars] = {}
+    if missing:
+        for session in db.scalars(
+            _owned_sessions_query(athlete).where(TrainingSession.id.in_(missing))
+        ):
+            computed[session.id] = _StoredScalars.of(_apply_estimate(session, kb, now=None))
+    inputs: list[SessionLoadInput] = []
+    for session_id, session_date, sport, row_id, srpe, kb_version, engine, conf, source in rows:
+        stored = (
+            computed[session_id]
+            if row_id is None
+            else _StoredScalars(srpe, kb_version, engine, conf, source)
+        )
+        inputs.append(_ewma_only_input(session_id, session_date, sport, stored, kb))
+    return inputs, len(computed)
+
+
 def weekly(db: Session, athlete: Athlete, start: date, kb: KnowledgeBase) -> WeeklySummary:
     """`GET /load/weekly`: the athlete's week `start..start+6` aggregated by the engine.
 
     The week's sessions are the inputs; every session of the athlete dated before `start` is
     the history (EWMA and the week-over-week descriptors). Missing rows are computed and stored
     first; stale rows are used as they are and counted in `stale_estimates`.
+
+    Bounded reads (hardening H3): sessions dated in the `FULL_HISTORY_DAYS` before `start` are
+    read in full (activities and stored exposures); older ones only as EWMA-only inputs
+    (`_older_history`). The EWMA is seeded at the earliest logged day, so every session still
+    counts there and the summary is identical to the one built from full history
+    (`tests/test_load_weekly_window.py` compares both).
     """
     end = start + timedelta(days=WEEK_DAYS - 1)
+    window_first = start - timedelta(days=min(FULL_HISTORY_DAYS, (start - date.min).days))
     sessions = list(
-        db.scalars(_owned_sessions_query(athlete).where(TrainingSession.session_date <= end))
+        db.scalars(
+            _owned_sessions_query(athlete).where(
+                TrainingSession.session_date >= window_first, TrainingSession.session_date <= end
+            )
+        )
     )
     week: list[SessionLoadInput] = []
-    history: list[SessionLoadInput] = []
-    computed = 0
+    history, computed = _older_history(db, athlete, window_first, kb)
     for session in sessions:
         row = session.load_estimate
         if row is None:  # saved before Phase 2 (or the hook was skipped): compute on first read

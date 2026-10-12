@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/api/v1/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Health
+         * @description Liveness. `/api/v1/health` is the same check under the API base path, the one the
+         *     production reverse proxy routes to the backend (docs/DEPLOYMENT.md).
+         */
+        get: operations["health_api_v1_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -11,7 +32,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
+        /**
+         * Health
+         * @description Liveness. `/api/v1/health` is the same check under the API base path, the one the
+         *     production reverse proxy routes to the backend (docs/DEPLOYMENT.md).
+         */
         get: operations["health_health_get"];
         put?: never;
         post?: never;
@@ -265,13 +290,17 @@ export interface paths {
         };
         /**
          * List Sessions
-         * @description Own sessions, newest `session_date` first.
+         * @description Own sessions, newest `session_date` first, optionally dated `from..to` (both inclusive;
+         *     with both, `to >= from` and at most 366 days, else `422 invalid_range`). Each item says
+         *     whether an imported wearable workout is linked to it (`wearable_linked`).
          */
         get: operations["list_sessions_api_v1_sessions_get"];
         put?: never;
         /**
          * Create Session
-         * @description Save a confirmed (possibly edited) draft with the athlete's original text.
+         * @description Save a confirmed (possibly edited) draft with the athlete's original text. A
+         *     `parse_run_id` backs at most one session (`409 parse_run_already_used` on a repeated save)
+         *     and must be a successful parse (`422 parse_run_failed`).
          */
         post: operations["create_session_api_v1_sessions_post"];
         delete?: never;
@@ -4075,6 +4104,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Wearable Linked
+             * @description Hardening H2: true when an imported wearable workout is linked to this session or the session was added from one.
+             */
+            wearable_linked: boolean;
             /** Notes */
             notes: string | null;
             /** Original Text */
@@ -4225,6 +4259,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Wearable Linked
+             * @description Hardening H2: true when an imported wearable workout is linked to this session or the session was added from one.
+             */
+            wearable_linked: boolean;
         };
         /**
          * SharedAthleteOut
@@ -5362,6 +5401,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    health_api_v1_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
     health_health_get: {
         parameters: {
             query?: never;
@@ -5889,6 +5948,10 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                /** @description YYYY-MM-DD, inclusive: sessions dated on or after. */
+                from?: string | null;
+                /** @description YYYY-MM-DD, inclusive: sessions dated on or before. */
+                to?: string | null;
             };
             header?: never;
             path?: never;
@@ -5914,13 +5977,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -5965,13 +6028,22 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

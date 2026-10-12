@@ -130,8 +130,14 @@ def to_grant_out(
     )
 
 
-def _owned_grant(db: Session, owner: Athlete, grant_id: uuid.UUID) -> Grant:
-    grant = db.scalar(select(Grant).where(Grant.id == grant_id, Grant.owner_athlete_id == owner.id))
+def _owned_grant(db: Session, owner: Athlete, grant_id: uuid.UUID, *, lock: bool = False) -> Grant:
+    """The owner's grant, else 404. `lock` takes the row lock (Postgres `FOR UPDATE`) and
+    re-reads the row, so a concurrent guardian approval (`guardian.approve_grant`, which locks
+    the same row) is either fully seen or waits for this transaction."""
+    query = select(Grant).where(Grant.id == grant_id, Grant.owner_athlete_id == owner.id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    grant = db.scalar(query)
     if grant is None:
         raise errors.not_found()
     return grant
@@ -248,9 +254,14 @@ def patch_grant(
     that widens a coach / S&C / physio grant (a new category, digest on, a later end date)
     sends it back to `pending_guardian` and clears the approval. Once the owner is 18, their
     PATCH (their own review) activates a grant left `pending_guardian` from their minority.
+    The grant row is locked while this is decided and written.
     """
-    grant = _owned_grant(db, owner, grant_id)
+    # Locked: without it, an approval committed between this read and the write would survive
+    # a widening edit (the write would not touch status or approver, unchanged from the stale
+    # read), leaving the widened grant approved (hardening H6, test_hardening_postgres.py).
+    grant = _owned_grant(db, owner, grant_id, lock=True)
     if not is_live(grant, owner, now):
+        db.rollback()
         raise errors.invalid_grant_state()
     widened = False
     if payload.categories is not None:
@@ -258,7 +269,12 @@ def patch_grant(
         widened = widened or not set(new) <= set(grant.categories)
         grant.categories = new
     if payload.ends_at is not None:
-        _check_period(grant.starts_at, payload.ends_at, now)
+        try:
+            _check_period(grant.starts_at, payload.ends_at, now)
+        except errors.ApiError:
+            # Release the row lock now (and drop the category edit above), as approve_grant does.
+            db.rollback()
+            raise
         widened = widened or payload.ends_at > grant.ends_at
         grant.ends_at = payload.ends_at
     if payload.purpose is not None:

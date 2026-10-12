@@ -82,6 +82,8 @@ Two shapes, and only two:
 | `not_found` | 404 | Resource does not exist **or belongs to another athlete** (never 403) | "Not found." |
 | `parser_unavailable` | 503 | Text that takes the `llm` parse path while `LLM_PROVIDER=anthropic` has no `ANTHROPIC_API_KEY`, or the provider call failed before producing any output (the `repeat` and `vocabulary` paths never need a key) | "The session parser is temporarily unavailable. Your text was not saved; please try again shortly." |
 | `parse_run_not_found` | 404 | `parse_run_id` on save is unknown or belongs to another athlete | "Not found." |
+| `parse_run_already_used` | 409 | `POST /sessions` with a `parse_run_id` another session already references (a repeated or concurrent save of the same draft); nothing is stored | "This session has already been saved." |
+| `parse_run_failed` | 422 | `POST /sessions` with the id of a parse run whose `status` is `failure`; nothing is stored | "That text couldn't be read into a session, so it can't be saved from it. Please try again." |
 | `invalid_activity` | 422 | The merged activity after a PATCH fails `ParsedActivity` validation | The Pydantic error summary, e.g. "sets and reps must be provided together" |
 | `wrong_password` | 400 | `current_password` on change-password does not match | "Current password is incorrect." |
 | `age_confirmation_required` | 422 | `POST /waitlist` with `age_confirmed` not `true`; nothing is stored | "You need to be 13 or older to join the waitlist." |
@@ -90,7 +92,7 @@ Two shapes, and only two:
 | `invalid_phrase` | 422 | A vocabulary phrase that is empty once normalised (the DTO rejects it first as a validation error; the service refuses it too) | "The phrase needs at least one letter or number." |
 | `reserved_phrase` | 422 | `POST /vocabulary` with a phrase the parser treats as a repeat phrase ("the usual", "same as last time"); nothing is stored | "That phrase is used for repeating a session, so it can't be saved." |
 | `date_in_future` | 422 | `PUT /wellness/{date}`, `POST /soreness` or `POST /equipment/{id}/events` dated after today in the athlete's timezone | "That date hasn't happened yet." |
-| `invalid_range` | 422 | `GET /wellness` / `GET /soreness` with `start > end` or `end - start > 90` days (`GET /planning/plans`: 92 days); `PATCH /tournaments/{id}` whose merged dates have `end_date < start_date` or span more than 31 days | "The range must run from start to end and cover at most 90 days." (31 for tournaments) |
+| `invalid_range` | 422 | `GET /wellness` / `GET /soreness` with `start > end` or `end - start > 90` days (`GET /planning/plans`: 92 days; `GET /sessions` with both `from` and `to`: `to` before `from` or more than 366 days inclusive); `PATCH /tournaments/{id}` whose merged dates have `end_date < start_date` or span more than 31 days | "The date range must run forwards and cover at most 90 days." (31 for tournaments) |
 | `regenerate_limit` | 429 | A 4th `POST /reports/weekly/regenerate` by the same athlete in one UTC day | "You can refresh this summary 3 times a day. Please try again tomorrow." |
 | `too_many_matches` | 422 | `POST /sessions/{id}/matches` on a session that already holds 10 matches; nothing is stored | "A session can hold at most 10 matches." |
 | `invalid_match` | 422 | `PATCH /matches/{id}` whose merged match fails validation (score `w/o` and result `walkover` go together); nothing is stored | The validation message, e.g. "score 'w/o' and result 'walkover' go together" |
@@ -516,7 +518,16 @@ Saves a confirmed (possibly edited) draft. Body: `SessionCreateRequest`:
 - `session` is a full `ParsedSession` (the frontend sends the edited draft; server re-validates).
 - `original_text` 1..4000, stored on the session verbatim (stripped).
 - `parse_run_id` is optional (manual entry without parsing is allowed). If given, it must belong
-  to the calling athlete, else `404 parse_run_not_found`.
+  to the calling athlete, else `404 parse_run_not_found`; it must be a successful parse (a run
+  whose `status` is `failure` -> `422 parse_run_failed`); and **one parse run backs at most one
+  session** (hardening H1): a second save with the same `parse_run_id` while a session
+  references it -> `409 parse_run_already_used`, nothing stored, so the same training is never
+  counted twice. The unique index `uq_sessions_parse_run_id` (migration 0015) enforces this for
+  concurrent saves too (the losing request gets the same 409). Once that session is deleted,
+  the (scrubbed) run is unreferenced and may back one new save. The client treats the 409 as
+  "already saved" (the draft was saved by an earlier request). The `repeat` and `vocabulary`
+  parse paths write a new run per request, and accepting a planned session saves with no
+  `parse_run_id`, so none of them can collide.
 - `session.session_date` null -> today in the athlete's timezone.
 - `session.clarification` is ignored (not stored).
 - `sessions.source` is `"reported"` for every Phase 1 session; each activity keeps its own `source`.
@@ -526,10 +537,22 @@ Saves a confirmed (possibly edited) draft. Body: `SessionCreateRequest`:
   match `tournament_id` that is unknown or another athlete's -> `404 not_found` and nothing is
   saved. Absent or `null` extras save no matches and no weather. See "Session extras" below.
 
-### `GET /sessions?limit=20&offset=0` -> `200 SessionListResponse`
+### `GET /sessions?limit=20&offset=0[&from=YYYY-MM-DD][&to=YYYY-MM-DD]` -> `200 SessionListResponse`
 
 Own sessions only, ordered by `session_date` desc, then `created_at` desc.
 `limit` 1..100 (default 20), `offset` >= 0 (default 0); out-of-range values -> FastAPI `422`.
+
+Hardening H2: optional `from` / `to` (local `session_date`s, both inclusive) filter the list
+before paging; `total` counts the filtered sessions. Either may be given alone (an open-ended
+filter). With both, `to` must not be before `from` and the range may cover at most 366 days
+(inclusive), else `422 invalid_range` ("... cover at most 366 days."); a malformed date is a
+request-validation `422`. The workout-review picker asks for the days around a workout in one
+request (e.g. `from=<day-1>&to=<day+1>&limit=100`).
+
+Each item has `wearable_linked` (bool, hardening H2): true when an imported wearable workout is
+linked to the session or the session was added from one (`wearable_workouts.linked_session_id`
+or `created_session_id`); `SessionDetail` carries it too. No workout data (heart rate,
+distance) is included.
 
 ```json
 {
@@ -545,7 +568,8 @@ Own sessions only, ordered by `session_date` desc, then `created_at` desc.
       "match_count": 0,
       "overall_confidence": 0.75,
       "source": "reported",
-      "created_at": "2026-09-28T10:03:00Z"
+      "created_at": "2026-09-28T10:03:00Z",
+      "wearable_linked": false
     }
   ],
   "total": 1,
@@ -583,6 +607,7 @@ activity rows precede session rows that share a timestamp.
   "overall_confidence": 0.75,
   "source": "reported",
   "created_at": "2026-09-28T10:03:00Z",
+  "wearable_linked": false,
   "updated_at": "2026-09-28T10:05:00Z",
   "notes": null,
   "original_text": "90 min on clay, mostly side to side drills, then 3x8 squats at 60kg",
@@ -723,7 +748,8 @@ Response: the full `SessionDetail`. After `{"session_rpe": 7.5}` on a session th
 ### `DELETE /sessions/{id}` -> `204`
 
 Hard-deletes the session, its activities, its matches (Phase 4) and every correction of the
-session (activity-level and session-level). The linked `parse_runs` row (if any) is **scrubbed**, not deleted: `input_text`,
+session (activity-level and session-level). The session's own `parse_runs` row (if any; no other
+session can reference it, see `POST /sessions`) is **scrubbed**, not deleted: `input_text`,
 `raw_output`, `errors` -> null, `scrubbed_at` set; `model`, `prompt_version`, `kb_version`,
 `status`, `latency_ms`, `attempts` are kept for parser-quality metrics. Test proves the athlete's
 text is gone. Unknown or not-owned -> `404`. Parse runs no session references are scrubbed by the
@@ -807,9 +833,22 @@ athlete's timezone. The response is `WeeklySummary` (docs/LOAD_MODEL.md section 
 to as `WeeklyLoadResponse`).
 
 Inputs: the athlete's sessions dated inside the week are the week; **every** session of the
-athlete dated before `start` is the history, which feeds only `ewma_7` / `ewma_28` and the two
-change descriptors (Phase 2 volumes are small; a bounded history window is a later optimisation).
-Missing rows are computed first (one commit); stale rows are used as stored and counted.
+athlete dated before `start` is the history, which feeds only `ewma_7` / `ewma_28` and the
+change descriptors. Missing rows are computed first (one commit); stale rows are used as stored
+and counted.
+
+History window (hardening H3): the longest lookback of everything except the EWMA is 28 days
+(`COMPARISON_WEEKS` x 7: the previous-week and 4-week-average deltas of the total, regions,
+load types and serves, docs/LOAD_MODEL.md 6.7, 6.9, 9.2). The EWMA (section 6.6) is seeded at
+the athlete's earliest logged day, so it has no finite lookback: truncating history would change
+`ewma_7` / `ewma_28`. The service therefore reads sessions dated `start - 35 .. start + 6` in full
+(28 days plus one week of margin, `FULL_HISTORY_DAYS`; clamped at `date.min`) and older sessions
+as scalars only (id, date, sport and the stored row's `session_rpe_load`, versions, confidence
+and source; no activities, no exposure JSON), passed to the engine with empty exposures. The
+output is identical to the unbounded read (property test `tests/test_load_weekly_window.py`).
+The same applies to every caller of the weekly summary (weekly report, Ask Zamor facts, shared
+reads, coach digest). A truly bounded read would need an engine change (e.g. an EWMA warm-up
+window), which is a load-model decision.
 
 ```json
 {
@@ -1852,7 +1891,11 @@ Any of `categories`, `ends_at`, `purpose`, `digest` (none may be null). `ends_at
 `starts_at + 365 days`. While the athlete is a minor, a change that widens a coach / S&C /
 physio grant (a new category, `digest` turned on, a later `ends_at`) sends it back to
 `pending_guardian` and clears the approval; narrowing keeps it active. A revoked or expired
-grant (including a guardian-role grant ended at 18) is `409 invalid_grant_state`.
+grant (including a guardian-role grant ended at 18) is `409 invalid_grant_state`. The grant row
+is locked (Postgres `FOR UPDATE`) while the PATCH is decided and written, like a guardian
+approval, so an approval racing a widening PATCH either lands first and is then cleared by the
+PATCH, or waits and is refused as changed: a widened grant is never left approved (hardening
+H6, `tests/test_hardening_postgres.py`).
 
 ### `POST /sharing/grants/{id}/revoke` -> `200 GrantOut`
 Stops sharing; the grantee is denied on the next request. Idempotent.

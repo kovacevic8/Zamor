@@ -18,7 +18,9 @@ frontend/ (Next.js PWA)  --HTTPS/JSON-->  backend/app (FastAPI)
    the `ParsedSession` JSON schema) -> Pydantic validation -> KB id check -> draft returned (not saved).
 2. Athlete reviews/corrects -> `POST /sessions` -> saved with original text and `parse_run_id`.
 3. Load engine computes estimates from the saved structure + current KB version (Phase 2).
-4. Aggregations (daily, weekly, EWMA, monotony) are computed from stored estimates.
+4. Aggregations (daily, weekly, EWMA, monotony) are computed from stored estimates. The weekly
+   summary reads the 35 days before the week in full and older history as scalars only (the
+   EWMA needs every logged day's session-RPE load; docs/API.md "GET /load/weekly", hardening H3).
 
 ## Wearable integrations (Phase 6)
 A web app cannot read HealthKit or Health Connect: both are on-device stores that only a native

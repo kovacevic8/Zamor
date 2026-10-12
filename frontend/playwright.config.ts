@@ -17,6 +17,13 @@ const WEB_PORT = process.env.E2E_WEB_PORT ?? "3000";
 /** One SQLite file per backend port, so two runs never share (or delete) each other's database. */
 const E2E_DB = API_PORT === "8000" ? "e2e.db" : `e2e-${API_PORT}.db`;
 
+/**
+ * `E2E_BASE_URL`: run against an already running stack (e.g. the production smoke stack,
+ * `KEEP=1 make prod-smoke`, then `E2E_BASE_URL=https://localhost:18443`). No servers are started,
+ * and only then are HTTPS errors ignored (that stack uses a self-signed certificate).
+ */
+const EXTERNAL_BASE_URL = process.env.E2E_BASE_URL;
+
 const BACKEND_COMMAND = [
   "cd ../backend",
   `rm -f ${E2E_DB}`,
@@ -36,7 +43,8 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: `http://localhost:${WEB_PORT}`,
+    baseURL: EXTERNAL_BASE_URL ?? `http://localhost:${WEB_PORT}`,
+    ...(EXTERNAL_BASE_URL ? { ignoreHTTPSErrors: true } : {}),
     trace: "retain-on-failure",
     // The UI formats dates and numbers for the device locale; pin it so the specs can assert on text.
     locale: "en-GB",
@@ -53,7 +61,7 @@ export default defineConfig({
       },
     },
   ],
-  webServer: [
+  webServer: EXTERNAL_BASE_URL ? [] : [
     {
       command: BACKEND_COMMAND,
       url: `http://localhost:${API_PORT}/health`,

@@ -5,6 +5,7 @@ other dependency (including the LLM client) or service runs; the services filter
 that athlete.
 """
 
+import datetime as dt
 import uuid
 from typing import Annotated
 
@@ -55,25 +56,39 @@ def parse_session_text(
     "",
     status_code=201,
     response_model=SessionDetail,
-    responses=error_responses(401, 404),
+    responses=error_responses(401, 404, 409, 422),
 )
 def create_session(
     payload: SessionCreateRequest, athlete: CurrentAthlete, db: DbDep
 ) -> SessionDetail:
-    """Save a confirmed (possibly edited) draft with the athlete's original text."""
+    """Save a confirmed (possibly edited) draft with the athlete's original text. A
+    `parse_run_id` backs at most one session (`409 parse_run_already_used` on a repeated save)
+    and must be a successful parse (`422 parse_run_failed`)."""
     session = session_service.create_session(db, athlete, payload)
     return session_service.to_detail(session)
 
 
-@router.get("", response_model=SessionListResponse, responses=error_responses(401))
+@router.get("", response_model=SessionListResponse, responses=error_responses(401, 422))
 def list_sessions(
     athlete: CurrentAthlete,
     db: DbDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    from_: Annotated[
+        dt.date | None,
+        Query(alias="from", description="YYYY-MM-DD, inclusive: sessions dated on or after."),
+    ] = None,
+    to: Annotated[
+        dt.date | None,
+        Query(description="YYYY-MM-DD, inclusive: sessions dated on or before."),
+    ] = None,
 ) -> SessionListResponse:
-    """Own sessions, newest `session_date` first."""
-    return session_service.list_sessions(db, athlete, limit=limit, offset=offset)
+    """Own sessions, newest `session_date` first, optionally dated `from..to` (both inclusive;
+    with both, `to >= from` and at most 366 days, else `422 invalid_range`). Each item says
+    whether an imported wearable workout is linked to it (`wearable_linked`)."""
+    return session_service.list_sessions(
+        db, athlete, limit=limit, offset=offset, first=from_, last=to
+    )
 
 
 @router.get("/{session_id}", response_model=SessionDetail, responses=error_responses(401, 404))

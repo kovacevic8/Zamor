@@ -16,6 +16,7 @@ import { LOG_MAX_CHARS } from "./LogComposer";
 const parseSession = vi.fn();
 const createSession = vi.fn();
 const listSessions = vi.fn();
+const getSession = vi.fn();
 const router = { replace: vi.fn(), push: vi.fn(), refresh: vi.fn() };
 
 vi.mock("@/lib/api/endpoints", async () => ({
@@ -24,6 +25,7 @@ vi.mock("@/lib/api/endpoints", async () => ({
   parseSession: (...args: unknown[]) => parseSession(...args),
   createSession: (...args: unknown[]) => createSession(...args),
   listSessions: (...args: unknown[]) => listSessions(...args),
+  getSession: (...args: unknown[]) => getSession(...args),
   logout: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -178,6 +180,7 @@ describe("TodayScreen", () => {
     parseSession.mockReset();
     createSession.mockReset();
     listSessions.mockReset().mockResolvedValue({ items: [], total: 0, limit: 5, offset: 0 });
+    getSession.mockReset();
     router.push.mockReset();
     window.location.hash = "";
   });
@@ -383,5 +386,80 @@ describe("TodayScreen", () => {
       parse_run_id: "run-1",
     });
     expect(router.push).toHaveBeenCalledWith("/sessions/session-1");
+  });
+
+  describe("a repeated save (409 parse_run_already_used)", () => {
+    const alreadyUsed = () =>
+      new ApiError({ status: 409, code: "parse_run_already_used", message: "This session has already been saved." });
+    const stored = (id: string, created_at: string) => ({
+      id,
+      session_date: "2026-09-28",
+      sport: "tennis",
+      duration_min: 45,
+      session_rpe: null,
+      surface: null,
+      activity_count: 1,
+      match_count: 0,
+      overall_confidence: 0.4,
+      source: "reported",
+      created_at,
+      wearable_linked: false,
+    });
+
+    it("says it was already saved and opens the stored session, without saving again", async () => {
+      parseSession.mockResolvedValueOnce(success("run-1"));
+      createSession.mockRejectedValueOnce(alreadyUsed());
+      const sessions = [stored("other", "2026-09-28T12:00:00Z"), stored("saved-before", "2026-09-28T10:00:00Z")];
+      // RecentSessions reads the list too; the lookup asks for the draft's day.
+      listSessions.mockImplementation((_limit: number, _offset: number, range?: { from?: string }) =>
+        Promise.resolve(range?.from ? { items: sessions, total: 2, limit: 20, offset: 0 } : { items: [], total: 0, limit: 5, offset: 0 }),
+      );
+      getSession.mockImplementation((id: string) => Promise.resolve({ id, parse_run_id: id === "saved-before" ? "run-1" : "run-0" }));
+      render(<TodayScreen />);
+
+      const user = await typeAndParse("45 min rallying");
+      await screen.findByRole("heading", { level: 1, name: DECODE_TITLE });
+      await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+
+      expect(await screen.findByTestId("already-saved")).toHaveTextContent("This session has already been saved.");
+      expect(screen.getByTestId("already-saved")).toHaveAttribute("role", "status");
+      expect(screen.queryByRole("alert")).toBeNull();
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith("/sessions/saved-before"));
+      expect(listSessions).toHaveBeenCalledWith(20, 0, { from: "2026-09-28", to: "2026-09-28" });
+      expect(createSession).toHaveBeenCalledTimes(1);
+    });
+
+    it("goes to the history when the stored session can't be found", async () => {
+      parseSession.mockResolvedValueOnce(success("run-1"));
+      createSession.mockRejectedValueOnce(alreadyUsed());
+      render(<TodayScreen />);
+
+      const user = await typeAndParse("45 min rallying");
+      await screen.findByRole("heading", { level: 1, name: DECODE_TITLE });
+      await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith("/history"));
+      expect(screen.getByTestId("already-saved")).toHaveTextContent("This session has already been saved.");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(createSession).toHaveBeenCalledTimes(1);
+      // Still busy: the draft can't be sent a third time while the history opens.
+      expect(screen.getByRole("button", { name: new RegExp(ADD_TO_BODY_LOAD) })).toBeDisabled();
+    });
+
+    it("shows parse_run_failed as a save error and stays on the draft", async () => {
+      parseSession.mockResolvedValueOnce(success("run-1"));
+      createSession.mockRejectedValueOnce(
+        new ApiError({ status: 422, code: "parse_run_failed", message: "That text couldn't be read into a session, so it can't be saved from it. Please try again." }),
+      );
+      render(<TodayScreen />);
+
+      const user = await typeAndParse("45 min rallying");
+      await screen.findByRole("heading", { level: 1, name: DECODE_TITLE });
+      await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("That text couldn't be read into a session");
+      expect(router.push).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("already-saved")).toBeNull();
+    });
   });
 });

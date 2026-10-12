@@ -181,15 +181,20 @@ def test_create_keeps_name_raw_at_300_chars_and_confidence_bounds(
     assert body["overall_confidence"] == 0.0
 
 
-# --- create: parse_run_id behaviours the contract leaves open (documented, not endorsed) --------
+# --- create: parse_run_id is single-use and must be a success (hardening H1) ---------------------
+#
+# RULE CHANGED (hardening H1, 2026-10-12), not weakened: these two tests used to document that a
+# `failure` run could be saved and that one run could back two sessions (deleting either then
+# scrubbed the run for both). docs/API.md "POST /sessions" now forbids both; the tests below
+# assert the new, stricter contract (422 `parse_run_failed`, 409 `parse_run_already_used`).
+# The concurrent case is in `test_hardening_postgres.py`.
 
 
-def test_saving_a_failed_parse_run_is_currently_allowed(
+def test_saving_a_failed_parse_run_is_refused_and_stores_nothing(
     auth_client: TestClient, db_session: Session
 ) -> None:
-    """docs/API.md only requires `parse_run_id` to belong to the caller. A run whose `status`
-    is `failure` (the athlete edited the text by hand after a failed parse) is accepted today.
-    This test documents that behaviour; see the T5a report question."""
+    """A run whose `status` is `failure` produced no draft, so it cannot back a session: 422
+    `parse_run_failed`, no session, and the run is left untouched (not scrubbed)."""
     run_id = seed_parse_run(
         db_session,
         athlete_id_of(auth_client),
@@ -197,32 +202,80 @@ def test_saving_a_failed_parse_run_is_currently_allowed(
         status="failure",
         errors=["activities: List should have at least 1 item"],
     )
-    body = api_create_session(auth_client, parse_run_id=run_id)
-    assert body["parse_run_id"] == run_id
-    assert auth_client.get(f"{SESSIONS_URL}/{body['id']}").json()["parse_run_id"] == run_id
+    res = auth_client.post(SESSIONS_URL, json=make_create_payload(parse_run_id=run_id))
+    assert res.status_code == 422
+    assert res.json()["detail"]["code"] == "parse_run_failed"
+    assert _count(db_session, TrainingSession) == 0
+    run = db_session.get(ParseRun, uuid.UUID(run_id))
+    assert run is not None and run.input_text == "unparseable text" and run.scrubbed_at is None
+    # Saving the same content without the failed run is still allowed (manual entry).
+    assert api_create_session(auth_client)["parse_run_id"] is None
 
 
-def test_same_parse_run_can_currently_be_saved_twice_and_one_delete_scrubs_it_for_both(
+def test_same_parse_run_cannot_be_saved_twice_and_delete_scrubs_only_its_own_run(
     auth_client: TestClient, db_session: Session
 ) -> None:
-    """Nothing in docs/API.md makes `parse_run_id` single-use. Today a second save with the
-    same run succeeds, and deleting either session scrubs the shared run while the other
-    session keeps pointing at it. Documented here; flagged as a question in the T5a report."""
-    run_id = seed_parse_run(db_session, athlete_id_of(auth_client), "hit for an hour")
+    """A second save with the same run is 409 `parse_run_already_used` and stores nothing, so
+    the training is never counted twice. Deleting the session scrubs its run and no other."""
+    athlete_id = athlete_id_of(auth_client)
+    run_id = seed_parse_run(db_session, athlete_id, "hit for an hour")
+    other_run_id = seed_parse_run(db_session, athlete_id, "gym 45 min")
     first = api_create_session(auth_client, parse_run_id=run_id)
-    second = api_create_session(auth_client, parse_run_id=run_id)
-    assert first["id"] != second["id"]
-    assert first["parse_run_id"] == second["parse_run_id"] == run_id
+    other = api_create_session(auth_client, parse_run_id=other_run_id)
+
+    second = auth_client.post(SESSIONS_URL, json=make_create_payload(parse_run_id=run_id))
+    assert second.status_code == 409
+    assert second.json() == {
+        "detail": {
+            "code": "parse_run_already_used",
+            "message": "This session has already been saved.",
+        }
+    }
     assert auth_client.get(SESSIONS_URL).json()["total"] == 2
+    db_session.expire_all()
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(TrainingSession)
+            .where(TrainingSession.parse_run_id == uuid.UUID(run_id))
+        )
+        == 1
+    )
 
     assert auth_client.delete(f"{SESSIONS_URL}/{first['id']}").status_code == 204
     db_session.expire_all()
     run = db_session.get(ParseRun, uuid.UUID(run_id))
     assert run is not None
     assert run.input_text is None and run.scrubbed_at is not None
-    remaining = auth_client.get(f"{SESSIONS_URL}/{second['id']}")
-    assert remaining.status_code == 200
-    assert remaining.json()["parse_run_id"] == run_id
+    kept = db_session.get(ParseRun, uuid.UUID(other_run_id))
+    assert kept is not None and kept.input_text == "gym 45 min" and kept.scrubbed_at is None
+    assert auth_client.get(f"{SESSIONS_URL}/{other['id']}").json()["parse_run_id"] == other_run_id
+
+
+def test_a_deleted_sessions_run_can_back_one_new_save_and_stays_scrubbed(
+    auth_client: TestClient, db_session: Session
+) -> None:
+    """After the session is deleted its run is scrubbed and unreferenced. Saving it again is
+    allowed by the single-use rule (no session references it), and the draft text was already
+    the athlete's to resend; the run stays scrubbed."""
+    run_id = seed_parse_run(db_session, athlete_id_of(auth_client), "hit for an hour")
+    first = api_create_session(auth_client, parse_run_id=run_id)
+    assert auth_client.delete(f"{SESSIONS_URL}/{first['id']}").status_code == 204
+    again = api_create_session(auth_client, parse_run_id=run_id)
+    assert again["parse_run_id"] == run_id
+    db_session.expire_all()
+    run = db_session.get(ParseRun, uuid.UUID(run_id))
+    assert run is not None and run.input_text is None and run.scrubbed_at is not None
+
+
+def test_another_athletes_parse_run_is_404_even_when_unused(
+    auth_client: TestClient, other_client: TestClient, db_session: Session
+) -> None:
+    run_id = seed_parse_run(db_session, athlete_id_of(other_client), "their text")
+    res = auth_client.post(SESSIONS_URL, json=make_create_payload(parse_run_id=run_id))
+    assert res.status_code == 404
+    assert res.json()["detail"]["code"] == "parse_run_not_found"
+    assert _count(db_session, TrainingSession) == 0
 
 
 # --- patch: authorization, validation, unchanged values ------------------------------------------

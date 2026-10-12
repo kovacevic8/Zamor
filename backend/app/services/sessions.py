@@ -8,12 +8,13 @@ indistinguishable from a missing one (404, never 403). No load numbers are compu
 import logging
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import Select, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.api import errors
@@ -48,6 +49,9 @@ from app.services import matches as match_service
 from app.services.auth import today_in_timezone
 
 logger = logging.getLogger(__name__)
+
+PARSE_RUN_SUCCESS = "success"
+"""`parse_runs.status` of a run that produced a draft; only these can back a saved session."""
 
 
 def on_session_changed(db: Session, session: TrainingSession) -> None:
@@ -109,6 +113,8 @@ def _owned_session_query(athlete: Athlete, session_id: uuid.UUID) -> Select[Trai
             selectinload(TrainingSession.activities),
             selectinload(TrainingSession.corrections),
             selectinload(TrainingSession.matches),
+            selectinload(TrainingSession.linked_workout),
+            selectinload(TrainingSession.origin_workout),
         )
     )
 
@@ -139,6 +145,35 @@ def _validation_summary(exc: ValidationError) -> str:
     return "; ".join(parts) or "invalid activity"
 
 
+def _parse_run_in_use(db: Session, parse_run_id: uuid.UUID) -> bool:
+    return (
+        db.scalar(
+            select(TrainingSession.id).where(TrainingSession.parse_run_id == parse_run_id).limit(1)
+        )
+        is not None
+    )
+
+
+def _check_parse_run_usable(db: Session, athlete: Athlete, parse_run_id: uuid.UUID) -> None:
+    """A save may reference a parse run only when it is the caller's (else 404), succeeded
+    (else 422 `parse_run_failed`) and no session references it yet (else 409
+    `parse_run_already_used`): one parse run, at most one session, so a repeated save never
+    counts the same training twice. The unique index on `sessions.parse_run_id` (migration
+    0015) enforces the last rule under concurrency; `create_session` maps its violation to the
+    same 409."""
+    status = db.scalar(
+        select(ParseRun.status).where(
+            ParseRun.id == parse_run_id, ParseRun.athlete_id == athlete.id
+        )
+    )
+    if status is None:
+        raise errors.parse_run_not_found()
+    if status != PARSE_RUN_SUCCESS:
+        raise errors.parse_run_failed()
+    if _parse_run_in_use(db, parse_run_id):
+        raise errors.parse_run_already_used()
+
+
 def create_session(
     db: Session,
     athlete: Athlete,
@@ -148,17 +183,13 @@ def create_session(
 ) -> TrainingSession:
     """Persist a confirmed draft. `clarification` is ignored; `source` is always `reported`.
 
+    A `parse_run_id` must pass `_check_parse_run_usable` (owned, succeeded, not used yet).
+
     `before_commit`, when given, is called with the flushed session (its id assigned) inside the
     same transaction, so a caller can write a row that references it atomically (accepting a
     planned session links it here)."""
     if payload.parse_run_id is not None:
-        run = db.scalar(
-            select(ParseRun.id).where(
-                ParseRun.id == payload.parse_run_id, ParseRun.athlete_id == athlete.id
-            )
-        )
-        if run is None:
-            raise errors.parse_run_not_found()
+        _check_parse_run_usable(db, athlete, payload.parse_run_id)
 
     extras = payload.extras
     if extras is not None:
@@ -194,10 +225,23 @@ def create_session(
         for position, match in enumerate(extras.matches):
             session.matches.append(match_service.match_row(athlete, match, position))
     db.add(session)
-    if before_commit is not None:
-        db.flush()
-        before_commit(session)
-    db.commit()
+    try:
+        if before_commit is not None:
+            db.flush()
+            before_commit(session)
+        db.commit()
+    except IntegrityError:
+        # A concurrent save of the same draft committed first: the unique index on
+        # `sessions.parse_run_id` refused this one (the check above could not see it yet).
+        db.rollback()
+        if payload.parse_run_id is not None and _parse_run_in_use(db, payload.parse_run_id):
+            logger.info(
+                "session save refused (parse run already used) athlete_id=%s parse_run_id=%s",
+                athlete.id,
+                payload.parse_run_id,
+            )
+            raise errors.parse_run_already_used() from None
+        raise
     logger.info(
         "session created athlete_id=%s session_id=%s activities=%d matches=%d parse_run_id=%s",
         athlete.id,
@@ -211,12 +255,43 @@ def create_session(
     return session
 
 
-def list_sessions(db: Session, athlete: Athlete, limit: int, offset: int) -> SessionListResponse:
+MAX_LIST_RANGE_DAYS = 366
+"""`GET /sessions?from&to`: the longest date range, in days, both ends inclusive."""
+
+
+def check_list_range(first: date | None, last: date | None) -> None:
+    """With both bounds: `from <= to` and at most `MAX_LIST_RANGE_DAYS` days inclusive, else 422
+    `invalid_range`. A single bound is an open-ended filter (paging still bounds the page)."""
+    if first is None or last is None:
+        return
+    if first > last or (last - first).days + 1 > MAX_LIST_RANGE_DAYS:
+        raise errors.invalid_range(MAX_LIST_RANGE_DAYS)
+
+
+def list_sessions(
+    db: Session,
+    athlete: Athlete,
+    limit: int,
+    offset: int,
+    *,
+    first: date | None = None,
+    last: date | None = None,
+) -> SessionListResponse:
+    """The athlete's sessions, newest first, optionally only those dated `first..last`
+    (inclusive local dates; `check_list_range`). `total` counts the filtered sessions."""
+    check_list_range(first, last)
     base = select(TrainingSession).where(TrainingSession.athlete_id == athlete.id)
+    if first is not None:
+        base = base.where(TrainingSession.session_date >= first)
+    if last is not None:
+        base = base.where(TrainingSession.session_date <= last)
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
     rows = db.scalars(
         base.options(
-            selectinload(TrainingSession.activities), selectinload(TrainingSession.matches)
+            selectinload(TrainingSession.activities),
+            selectinload(TrainingSession.matches),
+            selectinload(TrainingSession.linked_workout),
+            selectinload(TrainingSession.origin_workout),
         )
         .order_by(TrainingSession.session_date.desc(), TrainingSession.created_at.desc())
         .limit(limit)
@@ -354,7 +429,8 @@ def delete_session(
     now: datetime | None = None,
 ) -> None:
     """Hard-delete the session (activities, corrections and matches cascade); scrub its parse
-    run."""
+    run. A parse run backs at most one session (`_check_parse_run_usable`, unique index), so
+    the scrub never touches a run another session still uses."""
     session = _get_owned_session(db, athlete, session_id)
     if session.parse_run_id is not None:
         run = db.scalar(
@@ -420,6 +496,7 @@ def to_detail(session: TrainingSession) -> SessionDetail:
         overall_confidence=session.overall_confidence,
         source=Source(session.source),
         created_at=session.created_at,
+        wearable_linked=session.wearable_linked,
         updated_at=session.updated_at,
         matches=[match_service.to_out(match, session.session_date) for match in session.matches],
         temperature_band=(

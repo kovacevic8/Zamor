@@ -95,7 +95,7 @@ check "GET /api/v1/health via proxy" 200 "$(code "$BASE/api/v1/health")"
 check "http redirects to https" 308 "$(code "http://localhost:$HTTP_PORT/")"
 
 headers="$(curl -sk -D - -o /dev/null "$BASE/")"
-for h in "content-security-policy: default-src 'self'" "x-content-type-options: nosniff" \
+for h in "x-content-type-options: nosniff" \
          "x-frame-options: DENY" "referrer-policy: strict-origin-when-cross-origin" \
          "permissions-policy: camera=(), microphone=(self)"; do
   if grep -qi "^$h" <<<"$headers"; then pass "header ${h%%:*}"; else fail "header ${h%%:*}"; fi
@@ -103,6 +103,31 @@ done
 if grep -qi '^strict-transport-security' <<<"$headers"; then fail "no HSTS on localhost"; else
   pass "no HSTS on localhost (HSTS=off)"; fi
 if grep -qi '^server:' <<<"$headers"; then fail "Server header removed"; else pass "Server header removed"; fi
+
+# Content-Security-Policy: pages carry exactly one policy, the frontend's per-request nonce policy
+# (Caddy's fallback must not be added on top); /api responses get Caddy's lockdown fallback.
+csp_of() { grep -i '^content-security-policy:' <<<"$1" | sed 's/^[^:]*: *//' | tr -d '\r'; }
+page_csp="$(csp_of "$headers")"
+check "page has exactly one Content-Security-Policy header" 1 \
+  "$(grep -ci '^content-security-policy:' <<<"$headers" || true)"
+script_src="$(tr ';' '\n' <<<"$page_csp" | sed 's/^ *//' | grep '^script-src' || true)"
+if grep -q "'nonce-" <<<"$script_src" && grep -q "'strict-dynamic'" <<<"$script_src"; then
+  pass "page script-src has a nonce and 'strict-dynamic'"; else fail "page script-src has a nonce and 'strict-dynamic' ($script_src)"; fi
+if grep -q "'unsafe-inline'" <<<"$script_src"; then fail "page script-src has no 'unsafe-inline'"; else
+  pass "page script-src has no 'unsafe-inline'"; fi
+nonce1="$(grep -o "'nonce-[^']*'" <<<"$script_src" | head -n1)"
+nonce2="$(csp_of "$(curl -sk -D - -o /dev/null "$BASE/")" | grep -o "'nonce-[^']*'" | head -n1)"
+if [[ -n "$nonce1" && -n "$nonce2" && "$nonce1" != "$nonce2" ]]; then
+  pass "nonce differs between two page requests"; else fail "nonce differs between two page requests"; fi
+api_headers="$(curl -sk -D - -o /dev/null "$BASE/api/v1/health")"
+check "/api response has exactly one Content-Security-Policy header" 1 \
+  "$(grep -ci '^content-security-policy:' <<<"$api_headers" || true)"
+check "/api response gets the proxy's fallback policy" \
+  "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" "$(csp_of "$api_headers")"
+
+icon_headers="$(curl -sk -D - -o /dev/null "$BASE/icon.svg")"
+check "static file (/icon.svg) gets the proxy's fallback policy" \
+  "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" "$(csp_of "$icon_headers")"
 
 check "FastAPI docs not exposed (/docs is the frontend's 404)" 404 "$(code "$BASE/docs")"
 
@@ -193,6 +218,18 @@ fi
 check "proxy root filesystem is read-only" true "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$(compose ps -q proxy)")"
 check "db drops every capability it does not add back" "[ALL]" \
   "$(docker inspect -f '{{.HostConfig.CapDrop}}' "$(compose ps -q db)")"
+
+# KEEP=1: the stack stays up for follow-up runs (e.g. `E2E_BASE_URL=https://localhost:18443
+# npx playwright test e2e/csp.spec.ts`), which sign up. The signup-limit checks above used up this
+# client's per-IP signup bucket, so clear the smoke DB's rate-limit counters. Only a row count is
+# printed (psql over the container's local socket; no password is passed or shown).
+if [[ "${KEEP:-0}" == 1 ]]; then
+  cleared="$(compose exec -T db sh -c \
+    'psql -qtA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "WITH d AS (DELETE FROM rate_limit_events RETURNING 1) SELECT count(*) FROM d"' \
+    2>/dev/null | tr -d '\r' || true)"
+  if [[ "$cleared" =~ ^[0-9]+$ ]]; then pass "KEEP=1: cleared rate_limit_events ($cleared rows)"; else
+    fail "KEEP=1: cleared rate_limit_events"; fi
+fi
 
 if [[ "$FAILED" != 0 ]]; then echo "SMOKE TEST FAILED"; exit 1; fi
 echo "SMOKE TEST PASSED"

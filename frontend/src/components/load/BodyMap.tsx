@@ -260,15 +260,6 @@ export function BodyMap({
         role="group"
         aria-labelledby={headingId}
       >
-        <style>{`
-          .body-region, .body-region-mirror { cursor: pointer; }
-          .body-region-shape { stroke: var(--border); stroke-width: 1; transition: stroke-width 120ms, fill 200ms; }
-          .body-region-group[data-selected="true"] .body-region-shape { stroke: var(--primary); stroke-width: 2.5; }
-          .body-region:focus-visible { outline: none; }
-          .body-region:focus-visible .body-region-shape { stroke: var(--focus); stroke-width: 3; }
-          .body-region-label { font-size: 11px; font-weight: 700; fill: var(--foreground); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
-          .body-region-marker { font-size: 10px; font-weight: 900; fill: var(--primary-foreground); pointer-events: none; }
-        `}</style>
         {(["front", "back"] as const).map((view) => {
           const cx = view === "front" ? FRONT_CX : BACK_CX;
           return (

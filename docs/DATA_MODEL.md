@@ -47,7 +47,9 @@ are documented in `docs/API.md`.
 - Indexes / constraints: `users.email` unique; `athletes.user_id` unique; `sessions.athlete_id`,
   `parse_runs.athlete_id`, `activities.session_id`, `corrections.athlete_id`,
   `corrections.session_id`, `corrections.activity_id` indexed; `activities (session_id, position)`
-  unique.
+  unique; `sessions.parse_run_id` unique where not null (`uq_sessions_parse_run_id`, a partial
+  unique index, migration 0015, hardening H1: one parse run backs at most one session, so a
+  repeated save cannot double count and deleting a session scrubs only its own run).
 - Foreign keys: `athletes -> users`, `sessions/parse_runs/corrections -> athletes`,
   `activities -> sessions`, `corrections -> sessions`, `corrections -> activities` are
   `ON DELETE CASCADE`; `sessions.parse_run_id -> parse_runs` is `ON DELETE SET NULL`.
@@ -67,14 +69,18 @@ are documented in `docs/API.md`.
   `0008_match_score_optional_retired_by.py` (Phase 5 T0, below), `0009_phase5_sharing.py`
   (Phase 5 T1, below), `0010_phase5_planning.py` (Phase 5 T3) and
   `0011_phase6_integrations.py` (Phase 6, below), `0012_rate_limit_events.py`,
-  `0013_job_runs.py` and `0014_account_deletions.py` (launch readiness, below); the ORM
+  `0013_job_runs.py` and `0014_account_deletions.py` (launch readiness, below) and
+  `0015_sessions_parse_run_unique.py` (hardening H1: before creating the unique index it keeps,
+  per parse run, the earliest session's reference (`created_at`, then `id`) and sets the later
+  duplicates' `parse_run_id` to NULL, deleting nothing; downgrade drops the index and does not
+  restore the cleared references); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
 ### Deletion and retention
 `DELETE /api/v1/sessions/{id}` hard-deletes the session row, its `activities` and every
-`corrections` row of the session, activity-level and session-level (cascade). The linked
-`parse_runs` row is **scrubbed**, not deleted: `input_text`, `raw_output` and `errors` are set to
+`corrections` row of the session, activity-level and session-level (cascade). The session's own
+`parse_runs` row (no other session can reference it: `uq_sessions_parse_run_id`) is **scrubbed**, not deleted: `input_text`, `raw_output` and `errors` are set to
 null and `scrubbed_at` is set; `model`, `prompt_version`, `kb_version`, `status`, `latency_ms` and
 `attempts` are kept for parser-quality metrics. A test proves the athlete's text is gone after
 deletion.
@@ -102,7 +108,7 @@ idempotent (a second run changes nothing) and logs counts only.
 | Data | Window | What happens | Enforced by |
 |---|---|---|---|
 | `parse_runs` not referenced by any session (never saved, failed, superseded) | 30 days (`PARSE_RUN_RETENTION_DAYS`) after `created_at`, inclusive | `input_text`, `raw_output`, `errors` set to NULL, `scrubbed_at` set; metadata kept | daily job step 1 (`app.services.retention.scrub_stale_parse_runs`) |
-| `parse_runs` referenced by a session | none while the session exists | scrubbed when the (last) session goes | `DELETE /sessions/{id}` |
+| `parse_runs` referenced by a session (at most one, `uq_sessions_parse_run_id`) | none while the session exists | scrubbed when the session goes | `DELETE /sessions/{id}` |
 | `rate_limit_events` | eligible for deletion once older than the longest configured limiter window (at least 24 h); the job runs once a day, so a row lives up to about 48 h | rows deleted | daily job step 2 (`app.core.rate_limit.prune_rate_limit_events`) |
 | Upload temp files `zamor-import-*.upload` in `IMPORT_TMP_DIR` (else the system temp dir) | more than 1 hour since last write | file deleted (normally already deleted in `finally` right after parsing; this catches a killed worker). Only regular files directly in the directory whose whole name matches; never a symlink, a directory or another name | daily job step 3 (`app.core.uploads.remove_stale_temp_files`) |
 | `coach_qa_audit` rows still `pending` | more than 1 hour after `created_at` | `status` -> `unavailable` (the attempt keeps counting toward the daily limit); nothing else changes | daily job step 4 (`app.services.retention.release_stale_coach_qa_reservations`) |
