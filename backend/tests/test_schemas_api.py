@@ -369,6 +369,7 @@ def _summary(**overrides: Any) -> dict[str, Any]:
         "overall_confidence": 0.8,
         "source": "reported",
         "created_at": "2026-09-28T10:00:00Z",
+        "wearable_linked": False,  # hardening H2
     }
     base.update(overrides)
     return base

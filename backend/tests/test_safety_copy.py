@@ -41,6 +41,8 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("not_found", errors.not_found),
     ("parser_unavailable", errors.parser_unavailable),
     ("parse_run_not_found", errors.parse_run_not_found),
+    ("parse_run_already_used", errors.parse_run_already_used),
+    ("parse_run_failed", errors.parse_run_failed),
     ("wrong_password", errors.wrong_password),
     # Pre-launch waitlist (docs/API.md "Waitlist"): its own 429 wording and the age gate.
     ("rate_limited", lambda: errors.waitlist_rate_limited(30)),
@@ -134,6 +136,8 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "coach_qa_unavailable",
         # Launch readiness (docs/API.md "Rate limits").
         "rate_limit_unavailable",
+        # Hardening H1 (docs/API.md "POST /sessions").
+        "parse_run_already_used", "parse_run_failed",
     }  # fmt: skip
     constants = {
         value

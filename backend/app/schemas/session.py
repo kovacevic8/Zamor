@@ -231,6 +231,10 @@ class SessionSummary(BaseModel):
     overall_confidence: Confidence
     source: Source
     created_at: datetime
+    wearable_linked: bool = Field(
+        description="Hardening H2: true when an imported wearable workout is linked to this "
+        "session or the session was added from one."
+    )
 
 
 class SessionDetail(SessionSummary):

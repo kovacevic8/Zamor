@@ -1748,7 +1748,11 @@ def test_migration_0014_creates_account_deletions_and_is_reversible(postgres_url
         command.upgrade(cfg, "0013")
         assert "account_deletions" not in _tables(postgres_url)
         command.upgrade(cfg, "0014")
+        # The ORM models are the head schema: compare there (0015 later added the unique
+        # `sessions.parse_run_id` index), and come back to 0014 for the rest of this test.
+        command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0014")
         columns = _columns(postgres_url, "account_deletions")
         assert set(columns) == {"id", "user_id", "deleted_at"}
         assert all(not column["nullable"] for column in columns.values())
@@ -1773,6 +1777,94 @@ def test_migration_0014_creates_account_deletions_and_is_reversible(postgres_url
 
         command.downgrade(cfg, "0013")
         assert "account_deletions" not in _tables(postgres_url)
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0015: one parse run backs at most one session (hardening H1) --------------------------------
+
+
+def test_migration_0015_detaches_duplicates_adds_the_unique_index_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0014 -> 0015 keeps, per parse run, the earliest session's reference (`created_at`, then
+    `id`) and clears the later duplicates' `parse_run_id` (no row deleted), then adds the
+    partial unique index (no drift); a second session on the same run is then refused while
+    sessions without a run stay unlimited. 0015 -> 0014 drops the index."""
+    from app.db.models import ParseRun
+
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0014")
+        assert "uq_sessions_parse_run_id" not in _index_names(postgres_url, "sessions")
+        early = datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
+        later = datetime(2026, 10, 2, 8, 0, tzinfo=UTC)
+        with Session(engine) as db:
+            user = User(email="mig15@example.com", password_hash="x", is_active=True)
+            athlete = Athlete(
+                user=user, display_name="Mig", date_of_birth=date(2000, 1, 1), is_minor=False,
+                primary_sport="tennis", handedness=None, timezone="UTC", units="metric",
+            )  # fmt: skip
+            db.add_all([user, athlete])
+            db.flush()
+            runs = [
+                ParseRun(athlete_id=athlete.id, input_text=f"run {n}", model="fake",
+                         prompt_version="1", kb_version="1", status="success", latency_ms=1,
+                         attempts=1)
+                for n in range(2)
+            ]  # fmt: skip
+            db.add_all(runs)
+            db.flush()
+
+            def session(run: ParseRun | None, created: datetime) -> TrainingSession:
+                return TrainingSession(
+                    athlete_id=athlete.id, session_date=date(2026, 10, 1), sport="tennis",
+                    original_text="t", parse_run_id=None if run is None else run.id,
+                    overall_confidence=0.8, source="reported", created_at=created,
+                    updated_at=created,
+                )  # fmt: skip
+
+            kept = session(runs[0], early)
+            duplicate_a = session(runs[0], later)
+            duplicate_b = session(runs[0], later)
+            single = session(runs[1], later)
+            no_run = [session(None, early), session(None, early)]
+            db.add_all([duplicate_a, kept, duplicate_b, single, *no_run])
+            db.commit()
+            ids = {
+                "kept": kept.id, "a": duplicate_a.id, "b": duplicate_b.id,
+                "single": single.id, "run0": runs[0].id, "run1": runs[1].id,
+            }  # fmt: skip
+
+        command.upgrade(cfg, "0015")
+        assert _schema_drift(postgres_url) == []
+        assert "uq_sessions_parse_run_id" in _index_names(postgres_url, "sessions")
+        assert _count(engine, "sessions") == 6
+        with Session(engine) as db:
+            refs = dict(db.execute(select(TrainingSession.id, TrainingSession.parse_run_id)).all())
+        assert refs[ids["kept"]] == ids["run0"]
+        assert refs[ids["single"]] == ids["run1"]
+        assert refs[ids["a"]] is None and refs[ids["b"]] is None
+        assert _count(engine, "parse_runs", "WHERE input_text IS NOT NULL") == 2
+
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                text("UPDATE sessions SET parse_run_id = :run WHERE id = :id"),
+                {"run": ids["run0"], "id": ids["a"]},
+            )
+
+        command.downgrade(cfg, "0014")
+        assert "uq_sessions_parse_run_id" not in _index_names(postgres_url, "sessions")
+        with engine.begin() as conn:  # duplicates are allowed again below 0015
+            conn.execute(
+                text("UPDATE sessions SET parse_run_id = :run WHERE id = :id"),
+                {"run": ids["run0"], "id": ids["a"]},
+            )
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
     finally:
