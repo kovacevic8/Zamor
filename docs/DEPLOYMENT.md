@@ -216,7 +216,8 @@ need the frontend to render a per-request nonce.
 The only state worth backing up is the `pgdata` database (`caddy_data` holds the certificates
 and ACME account; it can be regenerated, but keeping it avoids issuance rate limits).
 
-Retention: **14 days** (docs/DATA_MODEL.md "Retention windows"). A dump holds everything in the
+Retention: **no copy older than 14 days** (docs/DATA_MODEL.md "Retention windows"); the app tells
+athletes "Backup copies are removed within 14 days", so the schedule below deletes early on purpose. A dump holds everything in the
 database at dump time, including accounts deleted since, until it expires; a restore re-applies
 those deletions from the deletion ledger ("Restore" below), which is kept 35 days, longer than
 any backup.
@@ -229,10 +230,11 @@ sudo install -d -m 700 -o root -g root /srv/backups
 
 Nightly logical backup (root's crontab on the host). `umask 077` makes every file private; the
 dump is written to a temporary name and renamed only when `pg_dump` succeeded, so a failed run
-never leaves a truncated file that looks like a backup; files older than 14 days are deleted:
+never leaves a truncated file that looks like a backup; `find -mtime +12` deletes a dump once it is 13 whole days old, so no host copy lives past 14 days
+(`-mtime +N` only matches files older than N+1 whole days):
 
 ```cron
-15 2 * * * umask 077; cd /srv/zamor && f=/srv/backups/zamor-$(date +\%F).dump && docker compose --env-file .env.production -f docker-compose.prod.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f.partial" && mv "$f.partial" "$f"; rm -f /srv/backups/*.partial; find /srv/backups -name 'zamor-*.dump*' -mtime +14 -delete
+15 2 * * * umask 077; cd /srv/zamor && f=/srv/backups/zamor-$(date +\%F).dump && docker compose --env-file .env.production -f docker-compose.prod.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f.partial" && mv "$f.partial" "$f"; rm -f /srv/backups/*.partial; find /srv/backups -name 'zamor-*' -mtime +12 -delete
 ```
 
 **Encrypt before the dump leaves the host, and keep a copy off the host.** With
@@ -246,9 +248,9 @@ age -r age1...recipient... -o "$f.age" "$f" && rclone copy "$f.age" offsite:zamo
 # restore side: age -d -i zamor-backup.key -o zamor-YYYY-MM-DD.dump zamor-YYYY-MM-DD.dump.age
 ```
 
-(`gpg --encrypt --recipient <key-id>` works the same way.) Give the off-host store the same
-14-day expiry (a bucket lifecycle rule), so a deleted account does not outlive the documented
-window there either.
+(`gpg --encrypt --recipient <key-id>` works the same way.) Give the off-host store a
+13-day expiry (a bucket lifecycle rule; providers usually round up to the next midnight), so no
+off-host copy outlives the 14 days the app promises.
 
 Test a restore at least monthly, into a scratch container, never the live database:
 
@@ -275,7 +277,7 @@ dump. In order:
    re-applied):
 
    ```bash
-   zc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --data-only --table=public.account_deletions --inserts --on-conflict-do-nothing' > /srv/backups/ledger-$(date +%F-%H%M).sql
+   zc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --data-only --table=public.account_deletions --inserts --on-conflict-do-nothing' > /srv/backups/zamor-ledger-$(date +%F-%H%M).sql
    ```
 
    `--inserts --on-conflict-do-nothing` makes the file safe to load into a database that
@@ -291,7 +293,7 @@ dump. In order:
 4. **Run migrations** (a dump older than 0014 gets the ledger table here):
    `zc run --rm migrate`.
 5. **Load the saved ledger**:
-   `zc exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < /srv/backups/ledger-....sql`.
+   `zc exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < /srv/backups/zamor-ledger-....sql`.
 6. **Re-apply deletions**: `zc run --rm migrate python -m app.jobs.reapply_deletions --dry-run`
    (prints how many accounts would be erased), then without `--dry-run`. Idempotent; output and
    logs carry counts only (`make reapply-deletions` runs the same against a local database).
