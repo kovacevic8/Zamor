@@ -246,8 +246,8 @@ export function workoutsToReviewLabel(count: number): string {
 export const WORKOUTS_TO_REVIEW_HINT = "From your apps and imports. They don't count until you confirm them.";
 
 // --- Connected apps (integrations, docs/INTEGRATIONS.md, docs/API.md "Connections") -----------
-// Plain provider names, no logos. What Zamor reads is listed exactly (plan default 1); readiness
-// scores are never read or shown.
+// Plain provider names, no logos. What Zamor keeps is listed exactly (plan default 1); readiness
+// scores the providers send are discarded, never stored or shown.
 
 export const PROVIDER_NAMES: Record<Provider, string> = {
   whoop: "WHOOP",
@@ -262,12 +262,15 @@ export function providerName(value: string | null | undefined): string {
 export const CONNECTED_APPS_HEADING = "Connected apps";
 export const CONNECTED_APPS_INTRO = "Connect an account once and new workouts, heart rate and sleep come in on their own.";
 
-/** What Zamor reads from each provider, verbatim (plan default 1). */
+/**
+ * What Zamor keeps from each provider, verbatim. The providers also send their own readiness-style
+ * scores; Zamor receives and discards them (never stored or shown), and says so plainly.
+ */
 export const PROVIDER_READS: Record<Provider, string> = {
   whoop:
-    "Zamor reads your workouts, resting heart rate, heart rate variability and sleep time. It doesn't read WHOOP Recovery or Strain scores.",
+    "Zamor keeps your workouts, resting heart rate, heart rate variability and sleep time. WHOOP also sends its Recovery and Strain scores; Zamor doesn't keep or show them.",
   garmin:
-    "Zamor reads your workouts, resting heart rate, heart rate variability and sleep time. It doesn't read Body Battery, stress or readiness scores.",
+    "Zamor keeps your workouts, resting heart rate, heart rate variability and sleep time. Garmin also sends Body Battery, stress and readiness; Zamor doesn't keep or show them.",
 };
 
 export const STATUS_LABELS: Record<ConnectionStatus, string> = {
@@ -323,7 +326,14 @@ export function consentHeading(name: string): string {
   return `Before you connect ${name}`;
 }
 export const CONSENT_NOT_COUNTED = "Workouts don't count toward your load until you confirm them.";
-export const CONSENT_LAST_30_DAYS = "Zamor adds your last 30 days, then keeps up to date. You can disconnect any time.";
+/** Days of history added on connect when the API doesn't say (`GET /connections` `backfill_days`). */
+export const DEFAULT_BACKFILL_DAYS = 30;
+function daysText(days: number): string {
+  return days === 1 ? "day" : `${String(days)} days`;
+}
+export function consentLastDays(days: number = DEFAULT_BACKFILL_DAYS): string {
+  return `Zamor adds your last ${daysText(days)}, then keeps up to date. You can disconnect any time.`;
+}
 export const CONSENT_MINOR_LINE = "If you're under 18, check with a parent or guardian first.";
 export function continueTo(name: string): string {
   return `Continue to ${name}`;
@@ -343,10 +353,11 @@ export function startError(name: string, status: number, code: string, retryAfte
 }
 
 // Coming back from the provider (`?connected=` / `?error=&provider=`).
-export const CONNECTED_MESSAGES: Record<Provider, string> = {
-  whoop: "WHOOP is connected. Your last 30 days are being added.",
-  garmin: "Garmin is connected. Garmin will send your last 30 days shortly.",
-};
+export function connectedMessage(provider: Provider, days: number = DEFAULT_BACKFILL_DAYS): string {
+  return provider === "garmin"
+    ? `Garmin is connected. Garmin will send your last ${daysText(days)} shortly.`
+    : `WHOOP is connected. Your last ${daysText(days)} ${days === 1 ? "is" : "are"} being added.`;
+}
 
 export function callbackError(code: string, name: string): string {
   switch (code) {
@@ -376,11 +387,12 @@ export function syncingStatus(name: string): string {
 }
 /** Garmin's Sync now only asks Garmin to re-send data (counts are always zero, docs/API.md "Connections"). */
 export const GARMIN_SYNC_REQUESTED = "Garmin will send your data shortly. Check back in a few minutes.";
-export function syncDone(name: string, counts: Pick<ImportCounts, "workouts_new" | "recovery_days">, provider?: Provider): string {
+export function syncDone(name: string, counts: Pick<ImportCounts, "workouts_new" | "recovery_days">, provider?: Provider, complete: boolean = true): string {
   if (provider === "garmin") return GARMIN_SYNC_REQUESTED;
   const workouts = counts.workouts_new === 0 ? "no new workouts" : `${plural(counts.workouts_new, "new workout", "new workouts")} to review`;
   const values =
     counts.recovery_days === 0 ? "no new heart rate or sleep values" : plural(counts.recovery_days, "new heart rate or sleep value", "new heart rate and sleep values");
+  if (!complete) return `Fetched part of your ${name} data: ${workouts}, ${values}. The rest comes in with the next update.`;
   return `${name} is up to date: ${workouts}, ${values}.`;
 }
 export function syncError(name: string, status: number, code: string, retryAfter: number | undefined): string {
@@ -405,17 +417,36 @@ export function disconnectText(name: string): string {
 export const DISCONNECT_CHOICE_LEGEND = "What about the data already added?";
 export const KEEP_DATA_OPTION = "Keep the data already added";
 export function deleteDataOption(name: string): string {
-  return `Also delete data from ${name} that you haven't added to a session`;
+  return `Also delete ${name} heart rate and sleep values, and workouts you haven't linked or added`;
 }
 export const DELETE_DATA_HINT = "Workouts you linked or added as sessions stay, and so do your sessions.";
 export const CONFIRM_DISCONNECT = "Disconnect";
 export function disconnected(name: string, deletedData: boolean): string {
   return deletedData
-    ? `${name} is disconnected. Its data that wasn't part of a session was deleted.`
+    ? `${name} is disconnected. Its heart rate and sleep values and unreviewed workouts were deleted.`
     : `${name} is disconnected. The data already added stays.`;
 }
 export function disconnectError(name: string): string {
   return `Couldn't disconnect ${name}. Please try again.`;
+}
+
+// Deleting one provider's stored heart rate and sleep values (DELETE /recovery?source_app=), also
+// after disconnecting or while the connection isn't available.
+export function deleteValuesAction(name: string): string {
+  return `Delete ${name} heart rate and sleep values`;
+}
+export function deleteValuesHeading(name: string): string {
+  return `Delete ${name} heart rate and sleep values?`;
+}
+export function deleteValuesText(name: string): string {
+  return `Deletes the resting heart rate, heart rate variability and sleep values from ${name}. Your workouts and logged sessions stay. They can't be brought back.`;
+}
+export const DELETE_VALUES_CONFIRM = "Yes, delete them";
+export function deleteValuesDone(name: string): string {
+  return `Deleted your ${name} heart rate and sleep values.`;
+}
+export function deleteValuesError(name: string): string {
+  return `Couldn't delete the ${name} values. Please try again.`;
 }
 
 export const CONNECTIONS_FETCH_ERROR = "Couldn't fetch your connected apps. Please try again.";

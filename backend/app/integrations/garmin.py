@@ -132,9 +132,9 @@ def map_activity(
     """An activity summary as a `NormalizedWorkout`, or None when it is not kept (unreadable,
     implausible or outside the import window). Copies only `summaryId`, `activityType`,
     `startTimeInSeconds`, `durationInSeconds`, `averageHeartRateInBeatsPerMinute`,
-    `maxHeartRateInBeatsPerMinute` and `distanceInMeters` (`startTimeOffsetInSeconds` is
-    validated but not stored: the local date comes from the athlete's profile timezone, the
-    shared reconciliation path)."""
+    `maxHeartRateInBeatsPerMinute` and `distanceInMeters`. `startTimeOffsetInSeconds` is not
+    read: the local date comes from the athlete's profile timezone (the shared reconciliation
+    path, as for WHOOP)."""
     key = record.get("summaryId")
     start_s = _number(record.get("startTimeInSeconds"))
     duration_s = _number(record.get("durationInSeconds"))

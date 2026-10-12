@@ -17,11 +17,12 @@ import logging
 import secrets
 import uuid
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -40,6 +41,7 @@ from app.integrations.base import PROVIDER_NAMES, ProviderName, TokenSet
 from app.integrations.crypto import TokenUnreadableError
 from app.integrations.garmin import GarminProvider, code_challenge, new_code_verifier
 from app.integrations.http import (
+    FetchBudget,
     ProviderAuthError,
     ProviderError,
     ProviderUnavailableError,
@@ -168,7 +170,8 @@ class ConnectionTokens:
     WHOOP (and possibly Garmin) rotate refresh tokens and invalidate the old one, so a refresh
     locks the connection
     row (`FOR UPDATE` on Postgres), re-reads it and refreshes only when nobody else just did;
-    the new tokens are committed at once (the old refresh token is already dead)."""
+    the new tokens are committed at once (the old refresh token is already dead). A row that
+    vanished meanwhile (disconnect) raises `ConnectionGoneError`."""
 
     def __init__(
         self,
@@ -208,8 +211,10 @@ class ConnectionTokens:
             .execution_options(populate_existing=True)
         )
         if conn is None:
+            # Disconnected while this request ran: the athlete's own action, not a provider
+            # failure (callers answer `not_connected` / store nothing).
             db.rollback()
-            raise ProviderAuthError()
+            raise ConnectionGoneError()
         fresh = (
             conn.access_token_enc is not None
             and conn.access_token_enc != seen
@@ -341,10 +346,14 @@ def _sync_window(
     kind: str,
     include_workouts: bool = True,
     include_recovery: bool = True,
-) -> ImportResult:
+    budget: FetchBudget | None = None,
+) -> tuple[ImportResult, bool]:
     """Fetch [start, now + 1 day) from the provider (all network first), then store it in one
-    transaction and mark the connection synced. Provider errors propagate to the caller;
-    `ConnectionGoneError` when the connection was deleted or deactivated meanwhile."""
+    transaction and mark the connection synced. Returns the result and whether the whole window
+    was fetched: when the `budget` ran out, what was fetched is stored, the error state is
+    cleared but `last_sync_at` is not advanced (the next sync or the daily job fetches the
+    rest). Provider errors propagate to the caller; `ConnectionGoneError` when the connection
+    was deleted or deactivated meanwhile."""
     connection_id = conn.id
     tokens = ConnectionTokens(db, conn, adapter, registry, now)
     not_before, not_after = import_window(now, settings)
@@ -357,6 +366,7 @@ def _sync_window(
         include_workouts=include_workouts,
         include_recovery=include_recovery,
         fallback_tz=ZoneInfo(athlete.timezone),
+        budget=budget,
     )
     result = store_import(
         db,
@@ -375,15 +385,37 @@ def _sync_window(
     )
     stored = db.get(ProviderConnection, connection_id)
     if stored is not None:
-        _record_success(db, stored, now)
-    return result
+        if data.budget_exhausted:
+            _record_ok(db, stored, now)
+            logger.info(
+                "provider fetch incomplete connection_id=%s kind=%s reason=budget",
+                connection_id,
+                kind,
+            )
+        else:
+            _record_success(db, stored, now)
+    return result, not data.budget_exhausted
+
+
+def _request_budget(adapter: WhoopProvider, settings: Settings) -> FetchBudget:
+    """The time budget of a fetch made inside an HTTP request (docs/INTEGRATIONS.md
+    section 6)."""
+    return adapter.http.budget(settings.integration_request_budget_seconds)
+
+
+def sync_since(conn: ProviderConnection, settings: Settings, now: dt.datetime) -> dt.datetime:
+    """Where a sync starts: `SYNC_OVERLAP` before the last successful sync, or the backfill
+    window when the connection never completed one."""
+    if conn.last_sync_at is not None:
+        return conn.last_sync_at - SYNC_OVERLAP
+    return now - dt.timedelta(days=settings.integration_backfill_days)
 
 
 # --- listing ----------------------------------------------------------------------------------
 
 
 def list_connections(
-    db: Session, athlete: Athlete, registry: ProviderRegistry
+    db: Session, athlete: Athlete, registry: ProviderRegistry, settings: Settings
 ) -> ConnectionsResponse:
     rows = {
         row.provider: row
@@ -392,7 +424,8 @@ def list_connections(
         )
     }
     return ConnectionsResponse(
-        providers=[_out(name, registry.enabled(name), rows.get(name)) for name in PROVIDER_NAMES]
+        providers=[_out(name, registry.enabled(name), rows.get(name)) for name in PROVIDER_NAMES],
+        backfill_days=settings.integration_backfill_days,
     )
 
 
@@ -575,6 +608,7 @@ def callback(
                 now,
                 start=backfill_start,
                 kind="backfill",
+                budget=_request_budget(adapter, settings),
             )
     except ConnectionGoneError:
         pass  # disconnected while the backfill ran: nothing stored
@@ -700,11 +734,7 @@ def sync(
     retry_after = limiter.consume(db, f"user:{athlete.user_id}")
     if retry_after is not None:
         raise errors.connection_rate_limited(retry_after)
-    since = (
-        conn.last_sync_at - SYNC_OVERLAP
-        if conn.last_sync_at is not None
-        else now - dt.timedelta(days=settings.integration_backfill_days)
-    )
+    since = sync_since(conn, settings, now)
     try:
         if isinstance(adapter, GarminProvider):
             # Garmin pushes data to us: a sync asks for a backfill of the window (it arrives
@@ -723,8 +753,17 @@ def sync(
                     skipped=0,
                 ),
             )
-        result = _sync_window(
-            db, athlete, conn, adapter, registry, settings, now, start=since, kind="sync"
+        result, complete = _sync_window(
+            db,
+            athlete,
+            conn,
+            adapter,
+            registry,
+            settings,
+            now,
+            start=since,
+            kind="sync",
+            budget=_request_budget(adapter, settings),
         )
     except ConnectionGoneError:
         raise errors.not_connected() from None
@@ -736,7 +775,9 @@ def sync(
             raise errors.reconnect_required() from None
         raise errors.provider_unavailable() from None
     stored = _connection(db, athlete.id, provider)
-    return ConnectionSyncResponse(connection=_out(provider, True, stored), counts=result.counts)
+    return ConnectionSyncResponse(
+        connection=_out(provider, True, stored), counts=result.counts, complete=complete
+    )
 
 
 def _revoke_quietly(
@@ -929,6 +970,24 @@ def revoke_all_for_athlete(
 # --- webhooks ---------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class WhoopResync:
+    """A recovery resync a sleep / recovery webhook asked for, run after the `204`
+    (`run_whoop_resync`, a background task with its own session)."""
+
+    connection_id: uuid.UUID
+    external_user_id: str
+    sleep_id: str | None
+    """`*.updated` events: the sleep whose wake-up date widens the window, else None."""
+
+
+@dataclass(frozen=True)
+class WhoopWebhookResult:
+    outcome: str
+    """For the log: `ignored`, `stored`, `deleted`, `flagged`, `deferred` or `failed`."""
+    resync: WhoopResync | None = None
+
+
 def handle_whoop_webhook(
     db: Session,
     *,
@@ -938,9 +997,10 @@ def handle_whoop_webhook(
     registry: ProviderRegistry,
     settings: Settings,
     now: dt.datetime,
-) -> str:
-    """Verify, route and apply one WHOOP webhook (docs/INTEGRATIONS.md section 5). Returns the
-    outcome for the log (`ignored`, `stored`, `deleted`, `flagged`, `resynced`, `failed`)."""
+) -> WhoopWebhookResult:
+    """Verify, route and apply one WHOOP webhook (docs/INTEGRATIONS.md section 5). Workout
+    events are applied now (one call at most); sleep and recovery events return a
+    `WhoopResync` for the caller to run after answering (a 7-day fetch can take a while)."""
     adapter = registry.whoop
     secret = adapter.webhook_secret
     if not adapter.enabled or secret is None:
@@ -965,57 +1025,110 @@ def handle_whoop_webhook(
     )
     if conn is None:
         logger.info("whoop webhook ignored reason=unknown_user type=%s", event.type[:32])
-        return "ignored"
+        return WhoopWebhookResult("ignored")
     athlete = db.get(Athlete, conn.athlete_id)
     if athlete is None:
-        return "ignored"
+        return WhoopWebhookResult("ignored")
     record_id = str(event.id).lower()
     connection_id = conn.id
-    outcome = "ignored"
+    result = WhoopWebhookResult("ignored")
     try:
         if event.type == "workout.updated":
-            outcome = _webhook_workout_updated(
-                db, athlete, conn, adapter, registry, settings, now, record_id
+            result = WhoopWebhookResult(
+                _webhook_workout_updated(
+                    db, athlete, conn, adapter, registry, settings, now, record_id
+                )
             )
         elif event.type == "workout.deleted":
-            outcome = _webhook_workout_deleted(db, athlete, record_id, now)
+            result = WhoopWebhookResult(_webhook_workout_deleted(db, athlete, record_id, now))
         elif event.type in (
             "sleep.updated",
             "sleep.deleted",
             "recovery.updated",
             "recovery.deleted",
         ):
-            since = now - WEBHOOK_RECOVERY_WINDOW
-            if event.type.endswith(".updated"):
-                tokens = ConnectionTokens(db, conn, adapter, registry, now)
-                woke = adapter.sleep_wake_date_by_id(tokens, record_id, ZoneInfo(athlete.timezone))
-                if woke is not None:
-                    day_start = dt.datetime.combine(woke, dt.time(), tzinfo=dt.UTC)
-                    since = min(since, day_start - dt.timedelta(days=1))
-            _sync_window(
-                db,
-                athlete,
-                conn,
-                adapter,
-                registry,
-                settings,
-                now,
-                start=since,
-                kind="webhook",
-                include_workouts=False,
+            result = WhoopWebhookResult(
+                "deferred",
+                WhoopResync(
+                    connection_id=connection_id,
+                    external_user_id=conn.external_user_id,
+                    sleep_id=record_id if event.type.endswith(".updated") else None,
+                ),
             )
-            outcome = "resynced"
     except ConnectionGoneError:
-        outcome = "ignored"  # disconnected meanwhile: nothing stored
+        result = WhoopWebhookResult("ignored")  # disconnected meanwhile: nothing stored
     except (ProviderError, TokenUnreadableError) as exc:
         _record_failure(db, connection_id, exc, now)
-        outcome = "failed"
+        result = WhoopWebhookResult("failed")
     logger.info(
         "whoop webhook handled connection_id=%s type=%s outcome=%s",
         connection_id,
         event.type[:32],
-        outcome,
+        result.outcome,
     )
+    return result
+
+
+def run_whoop_resync(
+    db: Session,
+    job: WhoopResync,
+    *,
+    registry: ProviderRegistry,
+    settings: Settings,
+    now: dt.datetime,
+) -> str:
+    """Re-fetch the last `WEBHOOK_RECOVERY_WINDOW` of recovery values (from the day before the
+    updated sleep's wake-up date when that is earlier). Runs after the webhook's `204`; the
+    connection is re-read and must still be the same `active` WHOOP account. Never raises:
+    a provider failure is recorded on the connection. Returns the outcome for the log."""
+    adapter = registry.whoop
+    outcome = "ignored"
+    conn = db.get(ProviderConnection, job.connection_id, populate_existing=True)
+    if (
+        not adapter.enabled
+        or conn is None
+        or conn.provider != "whoop"
+        or conn.status != STATUS_ACTIVE
+        or conn.external_user_id != job.external_user_id
+    ):
+        logger.info("whoop resync skipped connection_id=%s", job.connection_id)
+        return outcome
+    athlete = db.get(Athlete, conn.athlete_id)
+    if athlete is None:
+        return outcome
+    try:
+        since = now - WEBHOOK_RECOVERY_WINDOW
+        if job.sleep_id is not None:
+            tokens = ConnectionTokens(db, conn, adapter, registry, now)
+            woke = adapter.sleep_wake_date_by_id(tokens, job.sleep_id, ZoneInfo(athlete.timezone))
+            if woke is not None:
+                day_start = dt.datetime.combine(woke, dt.time(), tzinfo=dt.UTC)
+                since = min(since, day_start - dt.timedelta(days=1))
+        _sync_window(
+            db,
+            athlete,
+            conn,
+            adapter,
+            registry,
+            settings,
+            now,
+            start=since,
+            kind="webhook",
+            include_workouts=False,
+        )
+        outcome = "resynced"
+    except ConnectionGoneError:
+        db.rollback()  # disconnected meanwhile: nothing stored
+    except (ProviderError, TokenUnreadableError) as exc:
+        _record_failure(db, job.connection_id, exc, now)
+        outcome = "failed"
+    except Exception as exc:  # a background task: log the class only, never the error text
+        db.rollback()
+        logger.error(
+            "whoop resync failed connection_id=%s error=%s", job.connection_id, type(exc).__name__
+        )
+        outcome = "failed"
+    logger.info("whoop resync connection_id=%s outcome=%s", job.connection_id, outcome)
     return outcome
 
 
@@ -1092,11 +1205,14 @@ def reconcile_connections(
     *,
     dry_run: bool = False,
 ) -> int:
-    """The daily job's reconciliation: the last 3 days for every `active` WHOOP connection; for
-    Garmin (push model, no pull) a token refresh when due and a permissions check. Each
-    connection in its own session; a failure is recorded on that connection and the others
-    still run. Returns the number synced (with `dry_run`, the number that would be
-    attempted; no network, nothing changes)."""
+    """The daily job's reconciliation: for every `active` WHOOP connection the last 3 days, or
+    from its sync start (`sync_since`) when that is earlier, so a fetch cut short by a request's
+    time budget is finished here; for Garmin (push model, no pull) a token refresh when due and
+    a permissions check, also for connections in `error` only because of `permissions_missing`
+    (tokens kept), so a re-grant in Garmin Connect restores them. Each connection in its own
+    session; a failure is recorded on that connection and the others still run. Returns the
+    number synced (with `dry_run`, the number that would be attempted; no network, nothing
+    changes)."""
     enabled = [name for name in PROVIDER_NAMES if registry.enabled(name)]
     if not enabled:
         return 0
@@ -1104,8 +1220,11 @@ def reconcile_connections(
         ids = list(
             db.scalars(
                 select(ProviderConnection.id).where(
-                    ProviderConnection.status == STATUS_ACTIVE,
                     ProviderConnection.provider.in_(enabled),
+                    or_(
+                        ProviderConnection.status == STATUS_ACTIVE,
+                        _permissions_missing_condition(),
+                    ),
                 )
             )
         )
@@ -1115,11 +1234,16 @@ def reconcile_connections(
     for connection_id in ids:
         with session_factory() as db:
             conn = db.get(ProviderConnection, connection_id)
-            if conn is None or conn.status != STATUS_ACTIVE:
+            if conn is None:
                 continue
             athlete = db.get(Athlete, conn.athlete_id)
             adapter = registry.get(conn.provider)  # type: ignore[arg-type]
             if athlete is None or adapter is None:
+                continue
+            waiting_for_permissions = isinstance(adapter, GarminProvider) and _permissions_missing(
+                conn
+            )
+            if conn.status != STATUS_ACTIVE and not waiting_for_permissions:
                 continue
             try:
                 if isinstance(adapter, GarminProvider):
@@ -1135,13 +1259,23 @@ def reconcile_connections(
                     registry,
                     settings,
                     now,
-                    start=now - RECONCILE_WINDOW,
+                    start=min(now - RECONCILE_WINDOW, sync_since(conn, settings, now)),
                     kind="daily",
                 )
                 synced += 1
             except ConnectionGoneError:
                 continue  # disconnected while it was being synced
             except (ProviderError, TokenUnreadableError) as exc:
+                if waiting_for_permissions:
+                    # Already `error` / `permissions_missing`: keep that state (the athlete's
+                    # next step is still a re-grant) and check again tomorrow.
+                    db.rollback()
+                    logger.info(
+                        "garmin permissions recheck failed connection_id=%s code=%s",
+                        connection_id,
+                        getattr(exc, "code", "token_unreadable"),
+                    )
+                    continue
                 _record_failure(db, connection_id, exc, now)
             except Exception as exc:
                 db.rollback()
@@ -1151,6 +1285,26 @@ def reconcile_connections(
                     type(exc).__name__,
                 )
     return synced
+
+
+def _permissions_missing_condition() -> ColumnElement[bool]:
+    """A Garmin connection in `error` only because a required permission was withdrawn, with
+    its tokens kept (a re-grant restores it without a reconnect)."""
+    return and_(
+        ProviderConnection.provider == "garmin",
+        ProviderConnection.status == STATUS_ERROR,
+        ProviderConnection.last_error_code == "permissions_missing",
+        ProviderConnection.access_token_enc.is_not(None),
+    )
+
+
+def _permissions_missing(conn: ProviderConnection) -> bool:
+    return (
+        conn.provider == "garmin"
+        and conn.status == STATUS_ERROR
+        and conn.last_error_code == "permissions_missing"
+        and conn.access_token_enc is not None
+    )
 
 
 def prune_oauth_states(db: Session, now: dt.datetime, *, dry_run: bool = False) -> int:

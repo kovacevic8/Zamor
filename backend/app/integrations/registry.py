@@ -61,10 +61,12 @@ def build_providers(
     fake_whoop: FakeWhoop | None = None,
     fake_garmin: FakeGarmin | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
 ) -> ProviderRegistry:
     """Adapters from `settings`. `INTEGRATIONS_FAKE` (development and test only) or an explicit
     `fake_whoop` / `fake_garmin` routes that provider to the in-process fake with its fixed fake
-    credentials; otherwise a provider is enabled only when its credentials are set."""
+    credentials; otherwise a provider is enabled only when its credentials are set. `sleep` and
+    `clock` (monotonic seconds) are injectable for tests."""
     if fake_whoop is None and settings.integrations_fake:
         fake_whoop = FakeWhoop()
     if fake_garmin is None and settings.integrations_fake:
@@ -97,6 +99,7 @@ def build_providers(
             timeout_seconds=settings.integration_http_timeout_seconds,
             transport=transport,
             sleep=sleep,
+            clock=clock,
         ),
         max_pages=settings.integration_max_pages,
     )

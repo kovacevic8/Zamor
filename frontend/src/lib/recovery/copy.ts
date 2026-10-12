@@ -32,7 +32,8 @@ const SOURCE_ORDER: readonly SourceApp[] = ["whoop", "garmin", "apple_health", "
 
 /**
  * The recovery card's source line from the API's selection (`source_app`, `other_sources`):
- * "From WHOOP", "From WHOOP · also from Apple Health and Garmin". The other sources are stored
+ * "From WHOOP", "From WHOOP · also from Apple Health and Garmin", "From WHOOP · also from Garmin,
+ * Apple Health and Health Connect". The other sources are stored
  * but not used in the summary or series.
  */
 export function sourceLine(sourceApp: SourceApp | null | undefined, otherSources: readonly SourceApp[] | undefined): string | null {
@@ -41,8 +42,18 @@ export function sourceLine(sourceApp: SourceApp | null | undefined, otherSources
   const present = new Set((otherSources ?? []).filter((app) => app !== sourceApp));
   const others = SOURCE_ORDER.filter((app) => present.has(app));
   if (others.length === 0) return main;
-  return `${main} · also from ${others.map((app) => SOURCE_APP_NAMES[app]).join(" and ")}`;
+  return `${main} · also from ${listText(others.map((app) => SOURCE_APP_NAMES[app]))}`;
 }
+
+/** "A", "A and B", "A, B and C". */
+function listText(names: readonly string[]): string {
+  if (names.length <= 2) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1] ?? ""}`;
+}
+
+/** Shown on Recovery when both heart rate variability cards (SDNN and RMSSD) have values. */
+export const HRV_TWO_CARDS_NOTE =
+  "Apple Health and WHOOP or Garmin measure heart rate variability in different ways, so each has its own card. Don't compare the numbers.";
 
 export function usualRangeLine(range: string): string {
   return `Your usual range: ${range} (the 28 days before your latest value).`;

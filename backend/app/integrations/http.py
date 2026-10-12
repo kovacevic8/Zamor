@@ -2,7 +2,8 @@
 
 One `httpx2.Client` per adapter with a per-call timeout and bounded retries: `429` (honouring
 `Retry-After` up to `MAX_BACKOFF_SECONDS`), `5xx` and transport errors are retried
-`MAX_RETRIES` times with exponential backoff, then raise `ProviderUnavailableError`. Every other
+`MAX_RETRIES` times with exponential backoff, then raise `ProviderUnavailableError`. A call made
+with a `FetchBudget` never starts or waits past it (`BudgetExhaustedError`). Every other
 response is returned to the adapter, which interprets it. Tests and the fake mode pass an
 `httpx2.MockTransport`; nothing here ever logs a header, a body or a token.
 """
@@ -48,6 +49,33 @@ class ProviderAuthError(ProviderError):
     code = "auth_failed"
 
 
+class BudgetExhaustedError(ProviderError):
+    """The fetch's time budget (`FetchBudget`) ran out before this call could be made or
+    retried. Not a provider failure: the caller stores what it has and reports `complete:
+    false`; it is never stored as a connection's `last_error_code`."""
+
+    code = "budget_exhausted"
+
+
+class FetchBudget:
+    """A total time budget for one fetch (many calls, their retries and `Retry-After` waits),
+    so a request-bound fetch ends well before the proxy's timeout. `clock` is injectable for
+    tests (monotonic seconds)."""
+
+    def __init__(self, seconds: float, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._deadline = clock() + seconds
+
+    def __repr__(self) -> str:
+        return f"FetchBudget(remaining={self.remaining():.1f})"
+
+    def remaining(self) -> float:
+        return self._deadline - self._clock()
+
+    def exhausted(self) -> bool:
+        return self.remaining() <= 0
+
+
 class ProviderNotFoundError(ProviderError):
     code = "not_found"
 
@@ -76,18 +104,24 @@ class ProviderHttpClient:
         transport: httpx2.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
         max_retries: int = MAX_RETRIES,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client = httpx2.Client(
             timeout=timeout_seconds, transport=transport, follow_redirects=False
         )
         self._sleep = sleep
         self._max_retries = max_retries
+        self._clock = clock
 
     def __repr__(self) -> str:
         return "ProviderHttpClient()"
 
     def close(self) -> None:
         self._client.close()
+
+    def budget(self, seconds: float) -> FetchBudget:
+        """A `FetchBudget` of `seconds` on this client's clock."""
+        return FetchBudget(seconds, clock=self._clock)
 
     def request(
         self,
@@ -97,8 +131,13 @@ class ProviderHttpClient:
         headers: Mapping[str, str] | None = None,
         params: Mapping[str, str | int] | None = None,
         data: Mapping[str, str] | None = None,
+        budget: FetchBudget | None = None,
     ) -> httpx2.Response:
+        """With a `budget`: no call starts once it is exhausted, and a retry whose wait would
+        outlast it is not made (`BudgetExhaustedError` instead)."""
         for attempt in range(self._max_retries + 1):
+            if budget is not None and budget.exhausted():
+                raise BudgetExhaustedError()
             last = attempt == self._max_retries
             backoff = BASE_BACKOFF_SECONDS * (2**attempt)
             try:
@@ -111,7 +150,7 @@ class ProviderHttpClient:
                 )
                 if last:
                     raise ProviderUnavailableError() from None
-                self._sleep(backoff)
+                self._wait(backoff, budget)
                 continue
             except httpx2.HTTPError as exc:
                 # Not a transport problem: the response arrived but cannot be read (e.g. a
@@ -123,10 +162,16 @@ class ProviderHttpClient:
                 if last:
                     raise ProviderUnavailableError()
                 wait = _retry_after(response) if response.status_code == 429 else None
-                self._sleep(min(MAX_BACKOFF_SECONDS, wait if wait is not None else backoff))
+                self._wait(min(MAX_BACKOFF_SECONDS, wait if wait is not None else backoff), budget)
                 continue
             return response
         raise ProviderUnavailableError()  # pragma: no cover - the loop always returns or raises
+
+    def _wait(self, seconds: float, budget: FetchBudget | None) -> None:
+        if budget is not None and seconds >= budget.remaining():
+            logger.info("provider retry skipped reason=budget")
+            raise BudgetExhaustedError()
+        self._sleep(seconds)
 
 
 def token_expiry(now: dt.datetime, expires_in: float | None) -> dt.datetime | None:

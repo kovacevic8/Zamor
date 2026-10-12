@@ -24,6 +24,8 @@ from pydantic import SecretStr
 
 from app.integrations.base import ProviderData, ProviderName, TokenSet, TokenSource
 from app.integrations.http import (
+    BudgetExhaustedError,
+    FetchBudget,
     ProviderAuthError,
     ProviderHttpClient,
     ProviderNotFoundError,
@@ -404,11 +406,16 @@ class WhoopProvider:
         auth: TokenSource,
         path: str,
         params: Mapping[str, str | int] | None = None,
+        budget: FetchBudget | None = None,
     ) -> Any:
         """One API call with the connection's token; a `401` refreshes once and retries."""
         url = self._api(path)
         response = self.http.request(
-            method, url, headers={"Authorization": f"Bearer {auth.access_token()}"}, params=params
+            method,
+            url,
+            headers={"Authorization": f"Bearer {auth.access_token()}"},
+            params=params,
+            budget=budget,
         )
         if response.status_code == 401:
             response = self.http.request(
@@ -416,6 +423,7 @@ class WhoopProvider:
                 url,
                 headers={"Authorization": f"Bearer {auth.refreshed_access_token()}"},
                 params=params,
+                budget=budget,
             )
             if response.status_code == 401:
                 raise ProviderAuthError()
@@ -444,10 +452,17 @@ class WhoopProvider:
         return text
 
     def _collection(
-        self, auth: TokenSource, path: str, start: dt.datetime, end: dt.datetime
-    ) -> tuple[list[Mapping[str, Any]], bool]:
-        """Every record of a collection in [start, end), paging with `nextToken`; the flag is
-        False when the page cap was reached first."""
+        self,
+        auth: TokenSource,
+        path: str,
+        start: dt.datetime,
+        end: dt.datetime,
+        budget: FetchBudget | None = None,
+    ) -> tuple[list[Mapping[str, Any]], bool, bool]:
+        """Every record of a collection in [start, end), paging with `nextToken`. Returns the
+        records, whether the collection is complete (False when the page cap or the budget was
+        reached first) and whether the budget ran out (the records of the pages read so far
+        are returned)."""
         records: list[Mapping[str, Any]] = []
         token: str | None = None
         for _ in range(self.max_pages):
@@ -458,33 +473,43 @@ class WhoopProvider:
             }
             if token:
                 params["nextToken"] = token
-            body = self._call("GET", auth, path, params)
+            try:
+                body = self._call("GET", auth, path, params, budget)
+            except BudgetExhaustedError:
+                logger.info("whoop collection stopped reason=budget path=%s", path)
+                return records, False, True
             page = body.get("records")
             if not isinstance(page, list):
                 raise ProviderResponseError()
             records.extend(item for item in page if isinstance(item, Mapping))
             next_token = body.get("next_token")
             if not next_token:
-                return records, True
+                return records, True, False
             if not isinstance(next_token, str):
                 raise ProviderResponseError()
             token = next_token
         logger.info("whoop collection page cap reached path=%s", path)
-        return records, False
+        return records, False, False
 
-    def _sleep_by_id(self, auth: TokenSource, sleep_id: str) -> Mapping[str, Any] | None:
+    def _sleep_by_id(
+        self, auth: TokenSource, sleep_id: str, budget: FetchBudget | None = None
+    ) -> Mapping[str, Any] | None:
         if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", sleep_id):
             return None
         try:
-            body = self._call("GET", auth, f"/v2/activity/sleep/{sleep_id}")
+            body = self._call("GET", auth, f"/v2/activity/sleep/{sleep_id}", budget=budget)
         except ProviderNotFoundError:
             return None
         return body if isinstance(body, Mapping) else None
 
     def sleep_wake_date_by_id(
-        self, auth: TokenSource, sleep_id: str, fallback: ZoneInfo
+        self,
+        auth: TokenSource,
+        sleep_id: str,
+        fallback: ZoneInfo,
+        budget: FetchBudget | None = None,
     ) -> dt.date | None:
-        record = self._sleep_by_id(auth, sleep_id)
+        record = self._sleep_by_id(auth, sleep_id, budget)
         return sleep_wake_date(record, fallback) if record is not None else None
 
     def fetch_workout(
@@ -514,15 +539,24 @@ class WhoopProvider:
         include_workouts: bool = True,
         include_recovery: bool = True,
         fallback_tz: ZoneInfo | None = None,
+        budget: FetchBudget | None = None,
     ) -> ProviderData:
         """Workouts that started in [start, end) and recovery values (resting HR, HRV RMSSD,
-        sleep) for every wake-up date from `start`'s UTC date to `end`'s, normalized."""
+        sleep) for every wake-up date from `start`'s UTC date to `end`'s, normalized.
+
+        With a `budget`: when it runs out, the workouts read so far are kept (each stands
+        alone), but recovery is dropped unless both its collections were read in full (a
+        partial sleep list would under-count a day's sleep and replace a correct value);
+        `complete` and `budget_exhausted` are then set."""
         tz = fallback_tz or ZoneInfo("UTC")
         complete = True
+        exhausted = False
         skipped = 0
         workouts: list[NormalizedWorkout] = []
         if include_workouts:
-            records, done = self._collection(auth, "/v2/activity/workout", start, end)
+            records, done, exhausted = self._collection(
+                auth, "/v2/activity/workout", start, end, budget
+            )
             complete = complete and done
             for record in records:
                 mapped = map_workout(record, not_before=not_before, not_after=not_after)
@@ -532,51 +566,82 @@ class WhoopProvider:
                     workouts.append(mapped)
         recovery: list[NormalizedRecovery] = []
         window: tuple[dt.date, dt.date] | None = None
-        if include_recovery:
-            first = max(start, not_before).astimezone(dt.UTC).date()
-            last = min(end, not_after).astimezone(dt.UTC).date()
-            window = (first, last)
-            fetch_from = start - RECOVERY_FETCH_MARGIN
-            sleeps, done_sleeps = self._collection(auth, "/v2/activity/sleep", fetch_from, end)
-            recoveries, done_recoveries = self._collection(auth, "/v2/recovery", fetch_from, end)
-            complete = complete and done_sleeps and done_recoveries
-            values, dropped = sleep_values(sleeps, fallback=tz, first=first, last=last)
-            recovery.extend(values)
-            skipped += dropped
-            wake_dates: dict[str, dt.date | None] = {}
-            for record in sleeps:
-                key = _record_id(record)
-                if key is not None:
-                    wake_dates[key] = sleep_wake_date(record, tz)
-            lookups = 0
-            for record in recoveries:
-                sleep_id = record.get("sleep_id")
-                if not isinstance(sleep_id, str):
-                    skipped += 1
-                    continue
-                sleep_key = sleep_id.lower()
-                if sleep_key not in wake_dates:
-                    if lookups >= MAX_SLEEP_LOOKUPS:
-                        skipped += 1
-                        continue
-                    lookups += 1
-                    wake_dates[sleep_key] = self.sleep_wake_date_by_id(auth, sleep_key, tz)
-                day = wake_dates[sleep_key]
-                if day is None:
-                    skipped += 1
-                    continue
-                if not first <= day <= last:
-                    continue
-                values, dropped = recovery_values(record, day)
-                recovery.extend(values)
-                skipped += dropped
+        if include_recovery and not exhausted:
+            recovery, window, skipped_recovery, done_recovery, exhausted = self._fetch_recovery(
+                auth, start, end, not_before, not_after, tz, budget
+            )
+            skipped += skipped_recovery
+            complete = complete and done_recovery
+        if exhausted:
+            complete = False
         return ProviderData(
             workouts=workouts,
             recovery=recovery,
             recovery_window=window,
             complete=complete,
             skipped=skipped,
+            budget_exhausted=exhausted,
         )
+
+    def _fetch_recovery(
+        self,
+        auth: TokenSource,
+        start: dt.datetime,
+        end: dt.datetime,
+        not_before: dt.datetime,
+        not_after: dt.datetime,
+        tz: ZoneInfo,
+        budget: FetchBudget | None,
+    ) -> tuple[list[NormalizedRecovery], tuple[dt.date, dt.date] | None, int, bool, bool]:
+        """Recovery values, their window, skipped count, completeness and whether the budget
+        ran out (then no values and no window)."""
+        first = max(start, not_before).astimezone(dt.UTC).date()
+        last = min(end, not_after).astimezone(dt.UTC).date()
+        fetch_from = start - RECOVERY_FETCH_MARGIN
+        sleeps, done_sleeps, out_of_time = self._collection(
+            auth, "/v2/activity/sleep", fetch_from, end, budget
+        )
+        if out_of_time:
+            return [], None, 0, False, True
+        recoveries, done_recoveries, out_of_time = self._collection(
+            auth, "/v2/recovery", fetch_from, end, budget
+        )
+        if out_of_time:
+            return [], None, 0, False, True
+        recovery: list[NormalizedRecovery] = []
+        values, skipped = sleep_values(sleeps, fallback=tz, first=first, last=last)
+        recovery.extend(values)
+        wake_dates: dict[str, dt.date | None] = {}
+        for record in sleeps:
+            key = _record_id(record)
+            if key is not None:
+                wake_dates[key] = sleep_wake_date(record, tz)
+        lookups = 0
+        for record in recoveries:
+            sleep_id = record.get("sleep_id")
+            if not isinstance(sleep_id, str):
+                skipped += 1
+                continue
+            sleep_key = sleep_id.lower()
+            if sleep_key not in wake_dates:
+                if lookups >= MAX_SLEEP_LOOKUPS:
+                    skipped += 1
+                    continue
+                lookups += 1
+                try:
+                    wake_dates[sleep_key] = self.sleep_wake_date_by_id(auth, sleep_key, tz, budget)
+                except BudgetExhaustedError:
+                    return [], None, 0, False, True
+            day = wake_dates[sleep_key]
+            if day is None:
+                skipped += 1
+                continue
+            if not first <= day <= last:
+                continue
+            values, dropped = recovery_values(record, day)
+            recovery.extend(values)
+            skipped += dropped
+        return recovery, (first, last), skipped, done_sleeps and done_recoveries, False
 
 
 def _iso(value: dt.datetime) -> str:

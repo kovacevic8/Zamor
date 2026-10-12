@@ -56,10 +56,11 @@ router = APIRouter(prefix="/api/v1", tags=["connections"])
 
 @router.get("/connections", response_model=ConnectionsResponse, responses=error_responses(401))
 def list_connections(
-    athlete: CurrentAthlete, db: DbDep, providers: ProvidersDep
+    athlete: CurrentAthlete, db: DbDep, providers: ProvidersDep, settings: SettingsDep
 ) -> ConnectionsResponse:
-    """Every known provider with its availability and this athlete's connection status."""
-    return connections_service.list_connections(db, athlete, providers)
+    """Every known provider with its availability and this athlete's connection status, and
+    how many days of history a new connection imports."""
+    return connections_service.list_connections(db, athlete, providers, settings)
 
 
 @router.post(
@@ -139,8 +140,9 @@ def sync_connection(
     limiters: RateLimitersDep,
     now: NowDep,
 ) -> ConnectionSyncResponse:
-    """Pull new data now (from two days before the last sync). Garmin: request a backfill of
-    that window; the data arrives as notifications shortly after (counts are zero)."""
+    """Pull new data now (from two days before the last sync), within the request time budget
+    (`complete: false` when it ran out; the rest follows). Garmin: request a backfill of that
+    window; the data arrives as notifications shortly after (counts are zero)."""
     result = connections_service.sync(
         db, athlete, provider, providers, settings, limiters.connection_sync, now
     )
@@ -179,12 +181,15 @@ def delete_connection(
 )
 async def whoop_webhook(
     request: Request,
+    background: BackgroundTasks,
     db: DbDep,
     settings: SettingsDep,
     providers: ProvidersDep,
     now: NowDep,
 ) -> None:
-    """WHOOP webhook (v2 model). Signed with the app's client secret; no cookie."""
+    """WHOOP webhook (v2 model). Signed with the app's client secret; no cookie. Workout events
+    are applied before the `204`; sleep and recovery events re-fetch the last 7 days of
+    recovery values after it."""
     declared = request.headers.get("content-length")
     if (
         declared is not None
@@ -198,7 +203,7 @@ async def whoop_webhook(
         if len(body) > connections_service.WEBHOOK_MAX_BYTES:
             break
     signature, timestamp = connections_service.webhook_headers(request.headers)
-    await run_in_threadpool(
+    result = await run_in_threadpool(
         connections_service.handle_whoop_webhook,
         db,
         body=bytes(body),
@@ -208,6 +213,21 @@ async def whoop_webhook(
         settings=settings,
         now=now,
     )
+    if result.resync is not None:
+        background.add_task(_whoop_resync, request.app, result.resync, providers, settings, now)
+
+
+def _whoop_resync(
+    app: FastAPI,
+    job: connections_service.WhoopResync,
+    providers: ProviderRegistry,
+    settings: Settings,
+    now: datetime,
+) -> None:
+    with background_db(app) as db:
+        connections_service.run_whoop_resync(
+            db, job, registry=providers, settings=settings, now=now
+        )
 
 
 @router.post(

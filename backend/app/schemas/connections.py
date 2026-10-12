@@ -47,6 +47,11 @@ class ConnectionsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     providers: list[ConnectionOut]
+    backfill_days: int = Field(
+        ge=1,
+        description="How many days of history a new connection imports "
+        "(`INTEGRATION_BACKFILL_DAYS`).",
+    )
 
 
 class ConnectionStartRequest(BaseModel):
@@ -72,6 +77,12 @@ class ConnectionSyncResponse(BaseModel):
 
     connection: ConnectionOut
     counts: ImportCounts
+    complete: bool = Field(
+        default=True,
+        description="False when the request's time budget ran out before the whole window was "
+        "fetched: what was fetched is stored, and the next sync or the daily job fetches the "
+        "rest. Always true for Garmin (its data arrives as notifications).",
+    )
 
 
 class WhoopWebhookEvent(BaseModel):

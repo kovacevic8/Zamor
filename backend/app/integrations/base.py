@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from zoneinfo import ZoneInfo
 
+from app.integrations.http import FetchBudget
 from app.services.imports import NormalizedRecovery, NormalizedWorkout
 
 ProviderName = Literal["whoop", "garmin"]
@@ -42,6 +43,10 @@ class ProviderData:
     complete: bool
     """False when a collection hit the page cap: new items are stored, nothing is deleted."""
     skipped: int
+    budget_exhausted: bool = False
+    """True when the fetch's time budget ran out (`complete` is then False too): the caller
+    stores what was fetched and does not advance `last_sync_at`, so the next sync or the daily
+    job fetches the rest."""
 
 
 class Provider(Protocol):
@@ -79,6 +84,7 @@ class Provider(Protocol):
         include_workouts: bool = True,
         include_recovery: bool = True,
         fallback_tz: ZoneInfo | None = None,
+        budget: FetchBudget | None = None,
     ) -> ProviderData: ...
 
     def fetch_workout(

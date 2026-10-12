@@ -476,7 +476,7 @@ are in `OWNER_ONLY_TABLES` (no data category, no grant).
 
 | Table | Key fields |
 |---|---|
-| `provider_connections` | athlete_id, provider (`whoop` \| `garmin`), external_user_id (String(64): the provider's opaque user id, e.g. WHOOP `user_id`; used to route webhooks), access_token_enc?, refresh_token_enc? (Text: **Fernet ciphertext only**, `PROVIDER_TOKEN_KEY`; never logged, returned or exported), token_expires_at?, scopes (as granted), status (`active` \| `error` \| `revoked`), connected_at, last_sync_at?, last_error_code? (a fixed code, never a message), auth_failures (consecutive authorization failures; `error` at 3). Unique (athlete_id, provider); unique (provider, external_user_id) **where status = 'active'** (partial index `uq_provider_connections_provider_external_user_id_active`). |
+| `provider_connections` | athlete_id, provider (`whoop` \| `garmin`), external_user_id (String(64): the provider's opaque user id, e.g. WHOOP `user_id`; used to route webhooks), access_token_enc?, refresh_token_enc? (Text: **Fernet ciphertext only**, `PROVIDER_TOKEN_KEY`; never logged, returned or exported), token_expires_at?, scopes (as granted), status (`active` \| `error` \| `revoked`), connected_at, last_sync_at? (the last fetch that completed its whole window; not advanced when a request's time budget cut a WHOOP fetch short), last_error_code? (a fixed code, never a message), auth_failures (consecutive authorization failures; `error` at 3). Unique (athlete_id, provider); unique (provider, external_user_id) **where status = 'active'** (partial index `uq_provider_connections_provider_external_user_id_active`). |
 | `oauth_states` | state_hash (unique; SHA-256 hex of the random state, never the state itself), athlete_id, provider, code_verifier_enc? (encrypted PKCE verifier, Garmin; null for WHOOP), redirect_after (validated app path), expires_at (created + 10 min; indexed), used_at? (single use, set atomically). Pruned by the daily job once expired. |
 | `wearable_workouts` (new column) | source_deleted_at? (when the provider deleted a workout the athlete had linked or added; such rows stay, with their session). |
 
@@ -496,6 +496,9 @@ are in `OWNER_ONLY_TABLES` (no data category, no grant).
   (`health_connect` batches only; confidence 0.8 like `hrv_sdnn`).
 - Summaries read one source app per metric (the engine's `select_recovery_source`); the other
   sources' rows stay stored (docs/INTEGRATIONS.md section 13).
+- Migration test: `tests/test_migrations.py::test_migration_0016_...` (seeded workouts survive
+  the upgrade with `source_deleted_at` null and the downgrade; the partial unique index refuses
+  two `active` rows for one provider account and allows `active` + `error`).
 - Garmin (J3) needs no schema change: PKCE uses `oauth_states.code_verifier_enc`; a Garmin
   deregistration sets `status = revoked` and nulls both token columns.
 - Export: both tables are exported (`provider_connections` without `access_token_enc` and

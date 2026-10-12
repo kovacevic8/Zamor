@@ -31,6 +31,14 @@ function seeded(): Record<Provider, ConnectionOut> {
 }
 
 let connections = seeded();
+/** `GET /connections` `backfill_days` (the server's default is 30). */
+let backfillDays = 30;
+/** The next WHOOP sync answers `complete: false` (the time budget ran out mid-window). */
+let syncIncomplete = false;
+
+export function setFixtureSyncIncomplete(): void {
+  syncIncomplete = true;
+}
 type Queued = { status: number; code: string; retryAfter?: number };
 const queued = new Map<string, Queued>();
 
@@ -76,6 +84,10 @@ export function setFixtureConnection(provider: Provider, change: Partial<Connect
   connections = { ...connections, [provider]: { ...connections[provider], ...change, provider } };
 }
 
+export function setFixtureBackfillDays(days: number): void {
+  backfillDays = days;
+}
+
 export function fixtureConnection(provider: Provider): ConnectionOut {
   return { ...connections[provider] };
 }
@@ -88,7 +100,7 @@ export function queueConnectionError(fn: "list" | "start" | "sync" | "disconnect
 export const listConnections = vi.fn((): Promise<ConnectionsResponse> => {
   const error = takeQueued("list");
   if (error) return fail(error.status, error.code, error.retryAfter);
-  return settle({ providers: [{ ...connections.whoop }, { ...connections.garmin }] });
+  return settle({ providers: [{ ...connections.whoop }, { ...connections.garmin }], backfill_days: backfillDays });
 });
 
 export const startConnection = vi.fn((provider: Provider, returnTo?: string): Promise<ConnectionStartResponse> => {
@@ -108,10 +120,12 @@ export const syncConnection = vi.fn((provider: Provider): Promise<ConnectionSync
   if (current.status === "error" || current.status === "revoked") return fail(409, "reconnect_required");
   if (provider === "garmin") {
     connections = { ...connections, garmin: { ...current, last_error_code: null } };
-    return settle({ connection: { ...connections.garmin }, counts: { ...ZERO_COUNTS } });
+    return settle({ connection: { ...connections.garmin }, counts: { ...ZERO_COUNTS }, complete: true });
   }
   connections = { ...connections, [provider]: { ...current, last_sync_at: FIXTURE_SYNC_AT, last_error_code: null } };
-  return settle({ connection: { ...connections[provider] }, counts: { ...FIXTURE_SYNC_COUNTS } });
+  const complete = !syncIncomplete;
+  syncIncomplete = false;
+  return settle({ connection: { ...connections[provider] }, counts: { ...FIXTURE_SYNC_COUNTS }, complete });
 });
 
 export const disconnectConnection = vi.fn((provider: Provider, deleteData: boolean): Promise<void> => {
@@ -126,6 +140,8 @@ export const CONNECTION_FIXTURE_FNS = [listConnections, startConnection, syncCon
 
 export function resetConnectionsFixtureState(): void {
   connections = seeded();
+  backfillDays = 30;
+  syncIncomplete = false;
   queued.clear();
   for (const fn of CONNECTION_FIXTURE_FNS) fn.mockClear();
 }

@@ -590,8 +590,18 @@ The orchestrator updates this file at the end of every task and phase.
       a licence fee), confirm the OAuth 2.0 PKCE endpoints, summary field names and push/ping
       setup against Garmin's specification, then verify live with the evaluation environment.
 - [ ] Counsel: WHOOP and Garmin data terms (allowed uses, display and attribution rules, deletion
-      on disconnect), minors connecting third-party health accounts, and the privacy notice for
-      connected apps.
+      on disconnect, keeping data by default after disconnect); minors (13-17) connecting
+      third-party health accounts with only an advisory line, and whether a guardian should be
+      notified or approve; privacy notice for connected apps, including that provider scores reach
+      the server and are discarded.
+- [ ] Live check: WHOOP's consent wording for `read:recovery` and Garmin's permission toggles match
+      the final "keeps / doesn't keep" copy.
+- [ ] Ops: access logs stay off (or `/api/v1/webhooks/garmin/*` is redacted) at Caddy and uvicorn;
+      rotate `GARMIN_WEBHOOK_PATH_SECRET` if logs were ever on.
+- [ ] Sport scientist: provider confidence defaults (resting HR 0.9, RMSSD 0.85, sleep 0.8) and the
+      most-days-in-28 source rule.
+- [ ] Safeguarding lead: acknowledge that provider data is owner-only and invisible to coaches and
+      guardians, including for minors.
 - [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
 - [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md

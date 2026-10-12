@@ -657,6 +657,63 @@ def test_daily_job_refreshes_tokens_and_checks_permissions_without_pulling(
     assert (conn["status"], conn["last_error_code"]) == ("error", "permissions_missing")
 
 
+def test_daily_job_restores_a_connection_when_the_permissions_are_granted_again(
+    auth_client: TestClient,
+    garmin_providers: ProviderRegistry,
+    fake_garmin: FakeGarmin,
+    clock: MutableClock,
+    session_factory: sessionmaker[Session],
+) -> None:
+    """Garmin may not notify a re-grant: the daily job re-reads the permissions of connections
+    in `error` / `permissions_missing` (tokens kept) and restores them."""
+    connect(auth_client, fake_garmin)
+    later = NOW + dt.timedelta(days=2)
+    user = fake_garmin.users[GARMIN_USER]
+    user.permissions = ["ACTIVITY_EXPORT"]
+    run_daily(session_factory, clock=lambda: later, providers=garmin_providers)
+    conn = garmin_connection(auth_client)
+    assert (conn["status"], conn["last_error_code"]) == ("error", "permissions_missing")
+    dry = run_daily(session_factory, clock=lambda: later, dry_run=True, providers=garmin_providers)
+    assert dry.counts["provider_connections_synced"] == 1  # still checked daily
+
+    # A failing check keeps the state (the athlete's next step is still a re-grant).
+    fake_garmin.fail("user/permissions", 503, times=3)
+    run_daily(session_factory, clock=lambda: later, providers=garmin_providers)
+    conn = garmin_connection(auth_client)
+    assert (conn["status"], conn["last_error_code"]) == ("error", "permissions_missing")
+
+    user.permissions = ["ACTIVITY_EXPORT", "HEALTH_EXPORT"]
+    result = run_daily(session_factory, clock=lambda: later, providers=garmin_providers)
+    assert result.counts["provider_connections_synced"] == 1
+    conn = garmin_connection(auth_client)
+    assert (conn["status"], conn["last_error_code"]) == ("active", None)
+
+
+def test_daily_job_skips_other_error_connections(
+    auth_client: TestClient,
+    garmin_providers: ProviderRegistry,
+    fake_garmin: FakeGarmin,
+    clock: MutableClock,
+    session_factory: sessionmaker[Session],
+    db_session: Session,
+) -> None:
+    connect(auth_client, fake_garmin)
+    [row] = list(db_session.scalars(select(ProviderConnection)))
+    row.status, row.last_error_code = "error", "reauthorize"
+    db_session.commit()
+    checks = fake_garmin.count("GET", "user/permissions")
+    later = NOW + dt.timedelta(days=2)
+    result = run_daily(session_factory, clock=lambda: later, providers=garmin_providers)
+    assert result.counts["provider_connections_synced"] == 0
+    assert fake_garmin.count("GET", "user/permissions") == checks
+    # Permissions missing but tokens gone (e.g. deregistered): nothing to check with.
+    row.last_error_code, row.access_token_enc = "permissions_missing", None
+    db_session.commit()
+    result = run_daily(session_factory, clock=lambda: later, providers=garmin_providers)
+    assert result.counts["provider_connections_synced"] == 0
+    assert fake_garmin.count("GET", "user/permissions") == checks
+
+
 def test_export_lists_the_garmin_connection_without_secrets(
     auth_client: TestClient,
     garmin_providers: ProviderRegistry,

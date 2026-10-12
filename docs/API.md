@@ -2681,8 +2681,10 @@ access). `last_error_code`: null, or `provider_unavailable` | `auth_failed` | `r
 or reconnect; `reauthorize` stays the code for repeated authorization failures)
 (docs/INTEGRATIONS.md section 8).
 
-### `GET /connections` -> `200 {providers: [ConnectionOut]}`
-Every known provider in a fixed order (`whoop`, `garmin`).
+### `GET /connections` -> `200 {providers: [ConnectionOut], backfill_days}`
+Every known provider in a fixed order (`whoop`, `garmin`). `backfill_days` (integer, additive):
+how many days of history a new connection imports (`INTEGRATION_BACKFILL_DAYS`, default 30), for
+the UI copy.
 
 ### `POST /connections/{provider}/start` -> `200 {authorize_url}`
 Optional body `{"return_to": "/you/connections"}` (an app path matching
@@ -2696,16 +2698,21 @@ The provider redirects the browser here; never called by the client directly. Al
 to `{return_to}?connected={provider}` or `{return_to}?error=<code>&provider={provider}` (or
 `/you/connections?...` when the state is unusable), `Cache-Control: no-store`. Error codes:
 `invalid_state`, `access_denied`, `not_signed_in`, `provider_disabled`, `exchange_failed`,
-`provider_unavailable`, `account_in_use`. A successful connect has already run the 30-day
-backfill; if that failed, the redirect still says `connected` and the connection carries
-`last_error_code`.
+`provider_unavailable`, `account_in_use`. A successful connect has already run the
+`backfill_days` backfill (WHOOP: within the request time budget; whatever it could not fetch in
+time, the daily job fetches, and `last_sync_at` stays null until a fetch completes); if that
+failed, the redirect still says `connected` and the connection carries `last_error_code`.
 
-### `POST /connections/{provider}/sync` -> `200 {connection: ConnectionOut, counts: ImportCounts}`
+### `POST /connections/{provider}/sync` -> `200 {connection: ConnectionOut, counts: ImportCounts, complete}`
 Pulls from two days before `last_sync_at` to now (`counts` as in "Imports"; replaced provider
-recovery values count in `recovery_days`). **Garmin** (push model): asks Garmin to re-send that
+recovery values count in `recovery_days`). `complete` (boolean, additive): false when the
+request's time budget (`INTEGRATION_REQUEST_BUDGET_SECONDS`, 60 s) ran out first; what was
+fetched is stored, `last_error_code` is null, `last_sync_at` is not advanced, and the next sync
+or the daily job fetches the rest (docs/INTEGRATIONS.md section 6). Always true for Garmin. **Garmin** (push model): asks Garmin to re-send that
 window (a backfill request); the data arrives as notifications shortly after, so `counts` are
 all zero and `last_sync_at` changes only when data arrives. A Garmin connection missing a
-required permission answers `409 reconnect_required`. `409 provider_disabled` / `not_connected` /
+required permission answers `409 reconnect_required`. `409 provider_disabled` / `not_connected`
+(also when the connection is removed, e.g. disconnected in another tab, while the sync runs) /
 `reconnect_required`; `429 rate_limited`; `503 provider_unavailable`.
 
 ### `DELETE /connections/{provider}?delete_data=false` -> `204`
@@ -2720,7 +2727,8 @@ For WHOOP only (no cookie). `X-WHOOP-Signature` = base64 HMAC-SHA256 of
 minutes, body at most 64 KiB; else `401 invalid_signature` / `413 payload_too_large`. A signed
 but malformed body is `422 invalid_webhook`. Unknown `user_id`: `204`, ignored. Handled events
 and their effects: docs/INTEGRATIONS.md section 5; always `204` once accepted, also when the
-follow-up provider call fails (the daily reconciliation covers it).
+follow-up provider call fails (the daily reconciliation covers it). Sleep and recovery events
+answer first and re-fetch the last 7 days of recovery values afterwards (a background task).
 
 ### `POST /webhooks/garmin/{secret}` -> `200` (J3)
 For Garmin only (no cookie, no signature). `{secret}` must equal `GARMIN_WEBHOOK_PATH_SECRET`

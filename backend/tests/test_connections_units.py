@@ -331,6 +331,9 @@ def test_production_with_whoop_needs_a_token_key_and_https_origin() -> None:
         ({"whoop_client_secret": "REPLACE_ME"}, "WHOOP_CLIENT_SECRET must not be a placeholder"),
         ({"whoop_client_id": "REPLACE_ME"}, "WHOOP_CLIENT_ID must not be a placeholder"),
         ({"integrations_fake": True}, "INTEGRATIONS_FAKE must be false"),
+        ({"whoop_authorize_url": "http://whoop.example/a"}, "WHOOP_AUTHORIZE_URL must be an https"),
+        ({"whoop_token_url": "http://whoop.example/t"}, "WHOOP_TOKEN_URL must be an https"),
+        ({"whoop_api_base_url": "http://whoop.example"}, "WHOOP_API_BASE_URL must be an https"),
     ],
 )
 def test_unsafe_integration_settings_are_refused(values: dict[str, Any], message: str) -> None:
@@ -344,6 +347,17 @@ def test_unsafe_integration_settings_are_refused(values: dict[str, Any], message
     problems = _problems(**{**base, **values})
     assert message in problems
     assert base["provider_token_key"] not in problems  # names only, never values
+
+
+def test_whoop_http_urls_are_allowed_outside_deployed_envs_and_when_disabled() -> None:
+    http = {
+        "whoop_authorize_url": "http://localhost:9000/a",
+        "whoop_token_url": "http://localhost:9000/t",
+        "whoop_api_base_url": "http://localhost:9000",
+    }
+    assert Settings(app_env="development", whoop_client_id="id", whoop_client_secret="s", **http)
+    # Production without WHOOP credentials: the URLs are never used, so not checked.
+    assert not Settings(**PROD, **http).whoop_enabled
 
 
 def test_fake_mode_is_development_and_test_only() -> None:

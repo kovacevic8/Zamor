@@ -70,7 +70,8 @@ provider; `DELETE` still deletes them locally).
    `WHOOP_TOKEN_URL` (`grant_type=authorization_code`, client id and secret in the form body),
    read the WHOOP user id (`GET /v2/user/profile/basic`), store the connection (encrypted
    tokens, `status=active`), run the initial 30-day backfill (bounded: at most
-   `INTEGRATION_MAX_PAGES` pages per collection, HTTP timeouts), and redirect `303` to
+   `INTEGRATION_MAX_PAGES` pages per collection, HTTP timeouts and the request time budget,
+   section 6), and redirect `303` to
    `{redirect_after}?connected=whoop`, or on failure to `{redirect_after}?error=<code>&provider=whoop`
    (codes in section 8). A backfill that fails after a successful connect still redirects with
    `connected=whoop`; the connection then shows `last_error_code` and the next sync or the daily
@@ -141,11 +142,11 @@ the caller). Then the JSON `{user_id, id, type, trace_id}` (v2 model: UUID ids) 
 |---|---|
 | `workout.updated` | `GET /v2/activity/workout/{id}` with that athlete's token; store if `SCORED` (new, or refresh an `unreviewed` row) |
 | `workout.deleted` | the stored workout (`source_app=whoop`, `source_key=id`): `unreviewed`, `ignored` or orphaned (its session was deleted) -> deleted; `linked` / `added` -> kept (the session is the athlete's own) with `source_deleted_at` set |
-| `sleep.updated`, `sleep.deleted`, `recovery.updated`, `recovery.deleted` (v2 recovery ids are the sleep's id) | re-sync recovery values (sleeps and recoveries) for the last 7 days, extended back to the sleep's own date when an `updated` sleep is older; values no longer reported in that window are deleted |
+| `sleep.updated`, `sleep.deleted`, `recovery.updated`, `recovery.deleted` (v2 recovery ids are the sleep's id) | answered `204` first; then, as a background task with its own database session (like Garmin pings, section 12.5), re-sync recovery values (sleeps and recoveries) for the last 7 days, extended back to the sleep's own date when an `updated` sleep is older; values no longer reported in that window are deleted. The task re-reads the connection and does nothing unless it is still `active` for the same WHOOP user |
 | anything else | `204`, ignored |
 
 Always `204` once the signature is valid and the user is known, including when the provider
-call fails (logged with a code, stored as the connection's `last_error_code`; the daily
+call fails (for sleep and recovery events the call is made after the `204`) (logged with a code, stored as the connection's `last_error_code`; the daily
 reconciliation pull covers the gap), so WHOOP does not hammer the endpoint. Replays are
 harmless: every action is idempotent. Log lines carry the event type, the connection id and
 codes, never ids from the payload beyond that, never tokens or bodies.
@@ -154,16 +155,30 @@ codes, never ids from the payload beyond that, never tokens or bodies.
 
 | When | Window | Notes |
 |---|---|---|
-| Connect (callback) | last `INTEGRATION_BACKFILL_DAYS` (30) | synchronous, bounded |
-| `POST /connections/{provider}/sync` | from `last_sync_at - 2 days` (or the backfill window when never synced) to now | athlete-triggered, `CONNECTION_SYNC_RATE_LIMIT_*` (6 per hour) |
-| Webhook | one record, or the last 7 days of recovery | section 5 |
-| Daily job step `provider_connections_synced` | last 3 days, every `active` connection of an enabled provider | reconciliation for missed webhooks; refreshes tokens |
+| Connect (callback) | last `INTEGRATION_BACKFILL_DAYS` (30) | synchronous, bounded by the request time budget (below) |
+| `POST /connections/{provider}/sync` | from `last_sync_at - 2 days` (or the backfill window when never synced) to now | athlete-triggered, `CONNECTION_SYNC_RATE_LIMIT_*` (6 per hour); bounded by the request time budget |
+| Webhook | one record, or the last 7 days of recovery (after the `204`) | section 5 |
+| Daily job step `provider_connections_synced` | last 3 days, or from the sync start above when that is earlier (a fetch cut short by the time budget, or never completed); every `active` connection of an enabled provider | reconciliation for missed webhooks and unfinished fetches; refreshes tokens; no time budget (not behind the proxy) |
 
 A collection fetch pages with `limit=25`, `start` (inclusive) and `end` (exclusive) in ISO-8601
 UTC and `nextToken` until `next_token` is empty or `INTEGRATION_MAX_PAGES` (20) is reached (then
 the fetch is incomplete: new items are stored, nothing is deleted). Sleeps and recoveries are
-fetched from 2 days before the window start so that every wake-up date inside the window is
-complete; only dates from the window start on are written or deleted.
+fetched from 3 days before the window start (`RECOVERY_FETCH_MARGIN`) so that every wake-up
+date inside the window is complete; only dates from the window start on are written or deleted.
+
+**Request time budget.** A fetch made inside an HTTP request (the connect backfill in the
+callback, `POST /connections/whoop/sync`) has a total budget of
+`INTEGRATION_REQUEST_BUDGET_SECONDS` (60 s), retries and `Retry-After` waits included, so it ends
+well inside the proxy's 3 minute timeout (docs/DEPLOYMENT.md). No call starts once the budget is
+spent, and a retry whose wait would outlast it is not made. Then: the workouts read so far are
+stored (each stands alone); recovery values are stored only when both the sleep and the recovery
+collections were read in full (a partial sleep list would under-count a day's sleep and replace
+a correct value); nothing is deleted. The connection's error state is cleared but `last_sync_at`
+is **not** advanced, so the next sync starts from the same point and the daily job (which has no
+budget) fetches the rest; the sync answers `200` with `complete: false`, the callback redirects
+with `connected=` as usual. Running out of time is not a provider failure and is never a
+`last_error_code`. Chosen over moving the connect backfill to a background task: one code path
+for sync and connect, and the athlete sees the first data on arrival in most cases.
 
 **Failures.** Each HTTP call has a timeout (`INTEGRATION_HTTP_TIMEOUT_SECONDS`, 10 s) and up
 to 2 retries with exponential backoff on `429` (honouring `Retry-After` up to 30 s), `5xx` and
@@ -202,10 +217,10 @@ and `last_error_code`.
 
 | Route | Result |
 |---|---|
-| `GET /api/v1/connections` | `200 {providers: [ConnectionOut]}`, every known provider (`whoop`, `garmin`) |
+| `GET /api/v1/connections` | `200 {providers: [ConnectionOut], backfill_days}`, every known provider (`whoop`, `garmin`); `backfill_days` = `INTEGRATION_BACKFILL_DAYS` (how much history a new connection imports) |
 | `POST /api/v1/connections/{provider}/start` body `{return_to?}` | `200 {authorize_url}`; `409 provider_disabled`; `429 rate_limited` |
 | `GET /api/v1/connections/{provider}/callback?code&state[&error]` | `303` to `{return_to}?connected={provider}` or `?error=<code>&provider={provider}` |
-| `POST /api/v1/connections/{provider}/sync` | `200 {connection, counts}`; `409 provider_disabled` / `not_connected` / `reconnect_required`; `429`; `503 provider_unavailable` |
+| `POST /api/v1/connections/{provider}/sync` | `200 {connection, counts, complete}` (`complete: false` when the request time budget ran out, section 6; always true for Garmin); `409 provider_disabled` / `not_connected` (also when the connection is removed while the sync runs) / `reconnect_required`; `429`; `503 provider_unavailable` |
 | `DELETE /api/v1/connections/{provider}?delete_data=false` | `204` (idempotent) |
 | `POST /api/v1/webhooks/whoop` | `204`; `401 invalid_signature`; `413`; `422` |
 | `POST /api/v1/webhooks/garmin/{GARMIN_WEBHOOK_PATH_SECRET}` | `200`; `404` (wrong secret or Garmin disabled); `413`; `422` (section 12.5) |
@@ -259,10 +274,11 @@ backup restore) does not call providers: those tokens were already revoked.
 | `WHOOP_SCOPES` | `offline read:recovery read:sleep read:workout read:profile` | Requested scopes. |
 | `WHOOP_AUTHORIZE_URL` | `https://api.prod.whoop.com/oauth/oauth2/auth` | |
 | `WHOOP_TOKEN_URL` | `https://api.prod.whoop.com/oauth/oauth2/token` | |
-| `WHOOP_API_BASE_URL` | `https://api.prod.whoop.com/developer` | |
+| `WHOOP_API_BASE_URL` | `https://api.prod.whoop.com/developer` | Deployed with WHOOP enabled: the three WHOOP URLs must be https. |
 | `INTEGRATION_HTTP_TIMEOUT_SECONDS` | 10 | Per call. |
 | `INTEGRATION_BACKFILL_DAYS` | 30 | Initial backfill. |
 | `INTEGRATION_MAX_PAGES` | 20 | Per collection per fetch. |
+| `INTEGRATION_REQUEST_BUDGET_SECONDS` | 60 (at most 150) | Total time of a WHOOP fetch inside a request (connect backfill, sync), retries and waits included; section 6. Keep it below the proxy's 3 minute `/api` timeout. |
 | `CONNECTION_START_RATE_LIMIT_ATTEMPTS` / `_WINDOW_SECONDS` | 10 / 3600 | Per user. |
 | `CONNECTION_SYNC_RATE_LIMIT_ATTEMPTS` / `_WINDOW_SECONDS` | 6 / 3600 | Per user. |
 | `GARMIN_CLIENT_ID`, `GARMIN_CLIENT_SECRET` | unset | Garmin client credentials (section 12). |
@@ -327,9 +343,10 @@ Same routes, state rules, redirects and error codes as WHOOP (section 3), plus P
    daily check or by a permission-change notification): status `error`, `last_error_code
    permissions_missing` (J6; the UI asks the athlete to grant the permission in Garmin
    Connect or reconnect), no backfill requested and no data stored. A later notification
-   granting them all again sets the connection `active` (only when its `last_error_code` is
-   `permissions_missing`, and no other athlete's connection is active for that Garmin
-   user).
+   granting them all again, or the daily job's permissions check (12.4: a re-grant may come
+   without a notification), sets the connection `active` (only when its `last_error_code` is
+   `permissions_missing` and its tokens are kept, and no other athlete's connection is active
+   for that Garmin user).
 
 ### 12.2 Data mapping
 
@@ -342,7 +359,7 @@ replaces the stored one (provider update rule, section 4 "Updates").
 
 | Garmin summary | Kept | Stored as | Dropped (never stored) |
 |---|---|---|---|
-| `activities` | `summaryId` -> `source_key` (`[A-Za-z0-9._:-]{1,64}`); `activityType` -> `workout_type` via the engine's `normalize_workout_type` (`TENNIS` -> `tennis`, unknown -> `other`); `startTimeInSeconds` -> `start_at` (UTC); `+ durationInSeconds` -> `end_at`; `averageHeartRateInBeatsPerMinute`, `maxHeartRateInBeatsPerMinute` (20-250), `distanceInMeters` (0-1,000 km) | `wearable_workouts`, `source_app=garmin`, confidence 0.9, `unreviewed`; `local_date` from the athlete's profile timezone (as WHOOP; `startTimeOffsetInSeconds` is read but not stored) | `activityId`, `activityName`, `activityDescription`, `deviceName`, calories, steps, speed/pace, elevation, `manual`, everything else |
+| `activities` | `summaryId` -> `source_key` (`[A-Za-z0-9._:-]{1,64}`); `activityType` -> `workout_type` via the engine's `normalize_workout_type` (`TENNIS` -> `tennis`, unknown -> `other`); `startTimeInSeconds` -> `start_at` (UTC); `+ durationInSeconds` -> `end_at`; `averageHeartRateInBeatsPerMinute`, `maxHeartRateInBeatsPerMinute` (20-250), `distanceInMeters` (0-1,000 km) | `wearable_workouts`, `source_app=garmin`, confidence 0.9, `unreviewed`; `local_date` from the athlete's profile timezone (as WHOOP; `startTimeOffsetInSeconds` is not read) | `activityId`, `activityName`, `activityDescription`, `deviceName`, calories, steps, speed/pace, elevation, `manual`, everything else |
 | `dailies` | `restingHeartRateInBeatsPerMinute` -> `resting_hr` (20-200) | `recovery_metrics`, confidence 0.9 | steps, distance, calories (active, BMR), intensity minutes, floors, min/avg/max HR, stress, Body Battery, heart-rate samples, everything else |
 | `sleeps` | `deepSleepDurationInSeconds + lightSleepDurationInSeconds + remSleepInSeconds` (a missing REM field counts as 0: older devices) / 60 -> `sleep_min` (1-1440, rounded to 0.1) | `recovery_metrics`, confidence 0.8; dated by `calendarDate`, which Garmin documents as the **wake-up date** (**unverified**); one sleep per date (the last one wins: naps are not summed, unlike WHOOP; **unverified** whether Garmin sends naps as separate sleeps) | awake/unmeasurable time, sleep scores, `validation`, respiration, SpO2, sleep level maps |
 | `hrv` | `lastNightAvg` -> `hrv_rmssd` (ms, 1-500, rounded to 0.1) | `recovery_metrics`, confidence 0.85 (RMSSD, never mixed with Apple's SDNN) | `lastNight5MinHigh`, `hrvValues`, baseline/status fields |
@@ -379,9 +396,12 @@ say the data will appear shortly. Same rate limit as WHOOP.
 
 There is **no scheduled pull** for Garmin (push model). The daily job step
 `provider_connections_synced` reads `user/permissions` for every active Garmin connection,
-which refreshes the access token when it has expired (keeping the refresh token in use) and
-applies 12.1 item 4; authorization failures count as for WHOOP (`error` / `reauthorize` after
-3).
+and for every one in `error` / `permissions_missing` with its tokens kept (so a re-grant in
+Garmin Connect restores it without a reconnect), which refreshes the access token when it has
+expired (keeping the refresh token in use) and applies 12.1 item 4; authorization failures
+count as for WHOOP (`error` / `reauthorize` after 3) for active connections. For a connection
+already waiting for permissions a failed check is only logged: it stays `permissions_missing`
+and is checked again the next day.
 
 ### 12.5 The notification route
 

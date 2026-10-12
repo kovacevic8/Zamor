@@ -1710,7 +1710,8 @@ export interface paths {
         };
         /**
          * List Connections
-         * @description Every known provider with its availability and this athlete's connection status.
+         * @description Every known provider with its availability and this athlete's connection status, and
+         *     how many days of history a new connection imports.
          */
         get: operations["list_connections_api_v1_connections_get"];
         put?: never;
@@ -1816,7 +1817,9 @@ export interface paths {
         put?: never;
         /**
          * Whoop Webhook
-         * @description WHOOP webhook (v2 model). Signed with the app's client secret; no cookie.
+         * @description WHOOP webhook (v2 model). Signed with the app's client secret; no cookie. Workout events
+         *     are applied before the `204`; sleep and recovery events re-fetch the last 7 days of
+         *     recovery values after it.
          */
         post: operations["whoop_webhook_api_v1_webhooks_whoop_post"];
         delete?: never;
@@ -2518,11 +2521,22 @@ export interface components {
         ConnectionSyncResponse: {
             connection: components["schemas"]["ConnectionOut"];
             counts: components["schemas"]["ImportCounts"];
+            /**
+             * Complete
+             * @description False when the request's time budget ran out before the whole window was fetched: what was fetched is stored, and the next sync or the daily job fetches the rest. Always true for Garmin (its data arrives as notifications).
+             * @default true
+             */
+            complete: boolean;
         };
         /** ConnectionsResponse */
         ConnectionsResponse: {
             /** Providers */
             providers: components["schemas"]["ConnectionOut"][];
+            /**
+             * Backfill Days
+             * @description How many days of history a new connection imports (`INTEGRATION_BACKFILL_DAYS`).
+             */
+            backfill_days: number;
         };
         /** Contribution */
         Contribution: {

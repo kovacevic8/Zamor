@@ -98,7 +98,8 @@ def test_providers_are_disabled_without_credentials(auth_client: TestClient) -> 
                 "last_sync_at": None,
                 "last_error_code": None,
             },
-        ]
+        ],
+        "backfill_days": 30,
     }
     for path in ("whoop/start", "whoop/sync", "garmin/start"):
         res = auth_client.post(f"{CONNECTIONS}/{path}")

@@ -12,9 +12,9 @@ vi.mock("@/lib/integrations/navigate", async (importOriginal) => {
   return { ...actual, goToProvider: vi.fn() };
 });
 
-import { disconnectConnection, listConnections, startConnection, syncConnection } from "@/lib/api/endpoints";
+import { deleteRecovery, disconnectConnection, getRecovery, listConnections, startConnection, syncConnection } from "@/lib/api/endpoints";
 import {
-  CONNECTED_MESSAGES,
+  connectedMessage,
   CONSENT_MINOR_LINE,
   CONSENT_NOT_COUNTED,
   KEEP_DATA_OPTION,
@@ -27,8 +27,12 @@ import {
   fixtureConnection,
   queueConnectionError,
   resetFixtureState,
+  setFixtureBackfillDays,
   setFixtureConnection,
+  setFixtureRecoveryMetrics,
+  setFixtureSyncIncomplete,
 } from "@/test/fixtureEndpoints";
+import { rmssdMetric, seededRecoveryMetrics } from "@/test/phase6Fixtures";
 import { ConnectDataScreen } from "./ConnectDataScreen";
 
 function renderScreen() {
@@ -139,6 +143,21 @@ describe("Connected apps", () => {
     await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2));
   });
 
+  it("says only part was fetched when the sync ran out of time", async () => {
+    const user = userEvent.setup();
+    setFixtureConnection("whoop", activeConnection("whoop"));
+    setFixtureSyncIncomplete();
+    renderScreen();
+    const whoop = await card("whoop");
+    await user.click(within(whoop).getByRole("button", { name: "Sync now WHOOP" }));
+    await waitFor(() =>
+      expect(within(whoop).getByTestId("provider-result")).toHaveTextContent(
+        "Fetched part of your WHOOP data: 2 new workouts to review, 3 new heart rate and sleep values. The rest comes in with the next update.",
+      ),
+    );
+    expect(within(whoop).getByTestId("provider-result")).not.toHaveTextContent("up to date");
+  });
+
   it("shows a connected WHOOP that couldn't be reached last time", async () => {
     setFixtureConnection("whoop", activeConnection("whoop", { last_error_code: "provider_unavailable" }));
     renderScreen();
@@ -226,7 +245,7 @@ describe("Connected apps", () => {
     const step = screen.getByTestId("disconnect-step");
     expect(within(step).getByRole("heading", { name: "Disconnect WHOOP?" })).toHaveFocus();
     expect(within(step).getByRole("radio", { name: KEEP_DATA_OPTION })).toBeChecked();
-    expect(within(step).getByRole("radio", { name: /Also delete data from WHOOP that you haven't added to a session/ })).not.toBeChecked();
+    expect(within(step).getByRole("radio", { name: /Also delete WHOOP heart rate and sleep values, and workouts you haven't linked or added/ })).not.toBeChecked();
     expect(within(step).getByRole("group", { name: "What about the data already added?" })).toBeInTheDocument();
     expect(await runAxe(container)).toHaveNoViolations();
 
@@ -242,10 +261,10 @@ describe("Connected apps", () => {
     setFixtureConnection("whoop", activeConnection("whoop"));
     renderScreen();
     await user.click(within(await card("whoop")).getByRole("button", { name: "Disconnect WHOOP" }));
-    await user.click(screen.getByRole("radio", { name: /Also delete data from WHOOP/ }));
+    await user.click(screen.getByRole("radio", { name: /Also delete WHOOP heart rate and sleep values/ }));
     await user.click(within(screen.getByTestId("disconnect-step")).getByRole("button", { name: "Disconnect WHOOP" }));
     await waitFor(() => expect(disconnectConnection).toHaveBeenCalledWith("whoop", true));
-    expect(await screen.findByText("WHOOP is disconnected. Its data that wasn't part of a session was deleted.")).toBeInTheDocument();
+    expect(await screen.findByText("WHOOP is disconnected. Its heart rate and sleep values and unreviewed workouts were deleted.")).toBeInTheDocument();
   });
 
   it("cancels or fails a disconnect without losing the connection", async () => {
@@ -268,14 +287,99 @@ describe("Connected apps", () => {
     window.history.replaceState(null, "", "/you/connections?connected=whoop");
     setFixtureConnection("whoop", activeConnection("whoop"));
     const { container } = renderScreen();
-    const notice = await screen.findByText(CONNECTED_MESSAGES.whoop);
+    const notice = await screen.findByText(connectedMessage("whoop"));
     expect(notice.closest("[role=status]")).not.toBeNull();
     expect(screen.getByTestId("connection-notice")).toHaveFocus();
     expect(window.location.search).toBe("");
     expect(window.location.pathname).toBe("/you/connections");
     expect(await runAxe(container)).toHaveNoViolations();
     await userEvent.setup().click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByText(CONNECTED_MESSAGES.whoop)).toBeNull();
+    expect(screen.queryByText(connectedMessage("whoop"))).toBeNull();
+  });
+
+  it("names the API's backfill window in the success message and the consent step", async () => {
+    const user = userEvent.setup();
+    setFixtureBackfillDays(14);
+    window.history.replaceState(null, "", "/you/connections?connected=garmin");
+    setFixtureConnection("garmin", activeConnection("garmin"));
+    renderScreen();
+    expect(await screen.findByText("Garmin is connected. Garmin will send your last 14 days shortly.")).toBeInTheDocument();
+    expect(screen.queryByText(/last 30 days/)).toBeNull();
+    await user.click(within(await card("whoop")).getByRole("button", { name: "Connect WHOOP" }));
+    expect(within(screen.getByTestId("consent-step")).getByText("Zamor adds your last 14 days, then keeps up to date. You can disconnect any time.")).toBeInTheDocument();
+  });
+
+  it("clears the Opening spinner when the page comes back from the back/forward cache", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(within(await card("whoop")).getByRole("button", { name: "Connect WHOOP" }));
+    await user.click(screen.getByRole("button", { name: "Continue to WHOOP" }));
+    await waitFor(() => expect(goToProvider).toHaveBeenCalledWith(FIXTURE_AUTHORIZE_URL));
+    expect(screen.getByText("Opening WHOOP…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    // A normal pageshow (first load) changes nothing; a restored one clears the busy state.
+    window.dispatchEvent(new Event("pageshow"));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    const restored = new Event("pageshow");
+    Object.defineProperty(restored, "persisted", { value: true });
+    window.dispatchEvent(restored);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Continue to WHOOP" })).toBeEnabled();
+    expect(screen.queryByText("Opening WHOOP…")).toBeNull();
+  });
+
+  it("deletes one provider's heart rate and sleep values, even when it isn't connected or available", async () => {
+    const user = userEvent.setup();
+    // RMSSD from WHOOP, also stored from Garmin; WHOOP is not connected and Garmin not available.
+    setFixtureRecoveryMetrics([...seededRecoveryMetrics(), rmssdMetric()]);
+    const { container } = renderScreen();
+    const whoop = await card("whoop");
+    const garmin = await card("garmin");
+    const deleteWhoop = await within(whoop).findByRole("button", { name: "Delete WHOOP heart rate and sleep values" });
+    expect(within(garmin).getByRole("button", { name: "Delete Garmin heart rate and sleep values" })).toBeInTheDocument();
+    expect(within(garmin).queryByRole("button", { name: /Connect/ })).toBeNull();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    // Cancel first: nothing is deleted.
+    await user.click(deleteWhoop);
+    await user.click(within(screen.getByTestId("delete-values-step")).getByRole("button", { name: "Cancel" }));
+    expect(deleteRecovery).not.toHaveBeenCalled();
+
+    await user.click(within(whoop).getByRole("button", { name: "Delete WHOOP heart rate and sleep values" }));
+    const step = screen.getByTestId("delete-values-step");
+    expect(within(step).getByRole("heading", { name: "Delete WHOOP heart rate and sleep values?" })).toHaveFocus();
+    expect(step).toHaveTextContent("Your workouts and logged sessions stay.");
+    expect(container.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+    await user.click(within(step).getByRole("button", { name: "Yes, delete them" }));
+    await waitFor(() => expect(deleteRecovery).toHaveBeenCalledWith("whoop"));
+    expect(await within(whoop).findByText("Deleted your WHOOP heart rate and sleep values.")).toBeInTheDocument();
+    expect(within(whoop).getByTestId("provider-result")).toHaveFocus();
+    await waitFor(() => expect(within(whoop).queryByRole("button", { name: /Delete WHOOP/ })).toBeNull());
+    // Apple Health's own values are untouched; WHOOP still shows its Connect button.
+    expect(within(whoop).getByRole("button", { name: "Connect WHOOP" })).toBeInTheDocument();
+  });
+
+  it("shows no delete action for a provider without stored values", async () => {
+    renderScreen();
+    const whoop = await card("whoop");
+    await waitFor(() => expect(getRecovery).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(within(whoop).queryByRole("button", { name: /Delete WHOOP/ })).toBeNull();
+    expect(within(await card("garmin")).queryByRole("button")).toBeNull();
+  });
+
+  it("shows a plain error when deleting a provider's values fails", async () => {
+    const user = userEvent.setup();
+    setFixtureRecoveryMetrics([rmssdMetric()]);
+    vi.mocked(deleteRecovery).mockRejectedValueOnce(new Error("boom"));
+    renderScreen();
+    const whoop = await card("whoop");
+    await user.click(await within(whoop).findByRole("button", { name: "Delete WHOOP heart rate and sleep values" }));
+    await user.click(screen.getByRole("button", { name: "Yes, delete them" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't delete the WHOOP values. Please try again.");
+    expect(within(whoop).getByRole("button", { name: "Yes, delete them" })).toBeEnabled();
   });
 
   it.each([

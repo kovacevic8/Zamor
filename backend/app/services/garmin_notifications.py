@@ -281,6 +281,9 @@ def fetch_pings(
             stored_items += _store(
                 db, athlete, ping.connection_id, {ping.kind: records}, settings, now
             )
+        except ConnectionGoneError:
+            db.rollback()
+            continue  # disconnected while the ping was fetched: nothing stored
         except (ProviderError, TokenUnreadableError) as exc:
             _record_failure(db, ping.connection_id, exc, now)
         except Exception as exc:  # a background task: never let one ping stop the others

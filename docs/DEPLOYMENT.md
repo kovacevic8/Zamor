@@ -82,7 +82,7 @@ alias zc='docker compose --env-file .env.production -f docker-compose.prod.yml'
 | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | backend, jobs | Enable WHOOP (docs/INTEGRATIONS.md). Unset: WHOOP is shown as unavailable. |
 | `GARMIN_CLIENT_ID`, `GARMIN_CLIENT_SECRET`, `GARMIN_WEBHOOK_PATH_SECRET` | backend, jobs | Enable Garmin (all three; docs/INTEGRATIONS.md section 12). The path secret: at least 32 URL-safe characters (`python -c "import secrets; print(secrets.token_urlsafe(32))"`). Unset: Garmin is shown as unavailable. |
 | `GARMIN_AUTHORIZE_URL`, `GARMIN_TOKEN_URL`, `GARMIN_API_BASE_URL`, `GARMIN_REQUIRED_PERMISSIONS` | backend, jobs | Optional; defaults in docs/INTEGRATIONS.md "Configuration" (https required). |
-| `WHOOP_SCOPES`, `WHOOP_AUTHORIZE_URL`, `WHOOP_TOKEN_URL`, `WHOOP_API_BASE_URL`, `INTEGRATION_*`, `CONNECTION_*_RATE_LIMIT_*` | backend, jobs | Optional; defaults in `backend/app/core/config.py` and docs/INTEGRATIONS.md "Configuration". `INTEGRATIONS_FAKE` is refused here. |
+| `WHOOP_SCOPES`, `WHOOP_AUTHORIZE_URL`, `WHOOP_TOKEN_URL`, `WHOOP_API_BASE_URL`, `INTEGRATION_*`, `CONNECTION_*_RATE_LIMIT_*` | backend, jobs | Optional; defaults in `backend/app/core/config.py` and docs/INTEGRATIONS.md "Configuration". The three WHOOP URLs must be https when WHOOP is enabled. `INTEGRATION_REQUEST_BUDGET_SECONDS` (60, at most 150) bounds a WHOOP fetch inside a request (connect backfill, sync) below the proxy's 3 minute `/api` response timeout; keep it there if you change either. `INTEGRATIONS_FAKE` is refused here. |
 | Rate limits, retention, import caps | backend | Optional; names and defaults in `backend/app/core/config.py` and docs/API.md "Rate limits". `IMPORT_MAX_UPLOAD_BYTES` above 512 MiB also needs the proxy limit in `deploy/Caddyfile` raised. |
 
 Set by the compose file and ignored if present in the env file: `TRUSTED_PROXY_IPS` (the proxy's
@@ -99,7 +99,7 @@ true; `COOKIE_SECURE` is false; `CORS_ORIGINS` contains `*`; `TRUSTED_PROXY_IPS`
 `LLM_PROVIDER=stub` or the Anthropic key is missing. With a provider enabled (WHOOP client id
 and secret set, or the three Garmin settings), also when `PROVIDER_TOKEN_KEY` is missing,
 malformed or a placeholder, a WHOOP or Garmin credential contains `REPLACE_ME`, or
-`PUBLIC_BASE_URL` is not `https://`. Garmin credentials without `GARMIN_WEBHOOK_PATH_SECRET`, a
+`PUBLIC_BASE_URL` is not `https://`, or (WHOOP enabled) a WHOOP URL is not https. Garmin credentials without `GARMIN_WEBHOOK_PATH_SECRET`, a
 path secret shorter than 32 URL-safe characters or with `REPLACE_ME`, or a non-https Garmin URL
 are refused too; `INTEGRATIONS_FAKE` is
 refused in both. `migrate` and `jobs` load the same settings, so a bad env file stops

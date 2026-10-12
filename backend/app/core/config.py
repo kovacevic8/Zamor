@@ -161,11 +161,17 @@ class Settings(BaseSettings):
     garmin_api_base_url: str = "https://apis.garmin.com"
     """Also the only host ping `callbackURL`s may point to (https, exact host)."""
     garmin_required_permissions: str = "ACTIVITY_EXPORT,HEALTH_EXPORT"
-    """Comma-separated Garmin user permissions without which the connection needs a reconnect
-    (`error` / `reauthorize`)."""
+    """Comma-separated Garmin user permissions without which the connection stops importing
+    (`error` / `permissions_missing`) until the athlete grants them again in Garmin Connect
+    (restored without a reconnect) or reconnects."""
     integration_http_timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 10.0
     integration_backfill_days: Annotated[int, Field(ge=1, le=180)] = 30
     integration_max_pages: Annotated[int, Field(ge=1, le=200)] = 20
+    integration_request_budget_seconds: Annotated[float, Field(gt=0, le=150)] = 60.0
+    """Total time a WHOOP fetch may spend inside a request (connect backfill, manual sync),
+    retries and `Retry-After` waits included. When it runs out, what was fetched is stored, the
+    response says `complete: false` and the daily job fetches the rest. Kept well below the
+    proxy's 3 minute timeout (docs/INTEGRATIONS.md section 6)."""
     connection_start_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
     connection_start_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
     """`POST /api/v1/connections/{provider}/start` per user within the window."""
@@ -305,6 +311,14 @@ class Settings(BaseSettings):
             )
         if self.whoop_client_id is not None and PLACEHOLDER_MARKER in self.whoop_client_id:
             problems.append(f"WHOOP_CLIENT_ID must not be a placeholder value when APP_ENV={env}")
+        if self.whoop_enabled:
+            for name, url in (
+                ("WHOOP_AUTHORIZE_URL", self.whoop_authorize_url),
+                ("WHOOP_TOKEN_URL", self.whoop_token_url),
+                ("WHOOP_API_BASE_URL", self.whoop_api_base_url),
+            ):
+                if not url.startswith("https://"):
+                    problems.append(f"{name} must be an https URL when APP_ENV={env}")
         if not self.public_base_url.startswith("https://") or (
             PLACEHOLDER_MARKER in self.public_base_url
         ):

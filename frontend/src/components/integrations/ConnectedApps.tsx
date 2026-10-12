@@ -5,8 +5,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { SHARING_LINK_CLASS } from "@/components/sharing/SharingScreen";
 import { Button, ErrorMessage, Spinner } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
-import { disconnectConnection, startConnection, syncConnection } from "@/lib/api/endpoints";
-import type { ConnectionOut, ImportCounts, Provider } from "@/lib/api/types";
+import { deleteRecovery, disconnectConnection, startConnection, syncConnection } from "@/lib/api/endpoints";
+import type { ConnectionOut, ConnectionsResponse, ImportCounts, Provider, RecoveryResponse, SourceApp } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { formatDateTime } from "@/lib/format";
 import { dayOf } from "@/lib/integrations/format";
@@ -18,10 +18,11 @@ import {
   CONNECTIONS_LOADING,
   CONNECT_ACTION,
   CONSENT_CANCEL,
-  CONSENT_LAST_30_DAYS,
   CONSENT_MINOR_LINE,
   CONSENT_NOT_COUNTED,
+  DEFAULT_BACKFILL_DAYS,
   DELETE_DATA_HINT,
+  DELETE_VALUES_CONFIRM,
   DISCONNECT_ACTION,
   DISCONNECT_CHOICE_LEGEND,
   DISMISS,
@@ -38,8 +39,14 @@ import {
   connectedOn,
   connectionProblem,
   consentHeading,
+  consentLastDays,
   continueTo,
   deleteDataOption,
+  deleteValuesAction,
+  deleteValuesDone,
+  deleteValuesError,
+  deleteValuesHeading,
+  deleteValuesText,
   disconnectError,
   disconnectHeading,
   disconnectText,
@@ -52,14 +59,31 @@ import {
   syncError,
   syncingStatus,
 } from "@/lib/integrations/copy";
-import { useConnections } from "@/lib/integrations/hooks";
+import { useConnections, useRecovery } from "@/lib/integrations/hooks";
 import { cleanCallbackQuery, goToProvider } from "@/lib/integrations/navigate";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 
 const PILL = "inline-flex items-center rounded-full border border-border bg-surface px-2 py-0.5 text-xs font-semibold";
 
-type Panel = "consent" | "disconnect" | null;
+type Panel = "consent" | "disconnect" | "deleteValues" | null;
 type Result = { kind: "status"; text: string; counts?: ImportCounts } | { kind: "error"; text: string } | null;
+
+/** `GET /connections` `backfill_days` (the history added on connect); 30 until the API says. */
+export function backfillDaysOf(data: ConnectionsResponse | null): number {
+  const days = data?.backfill_days;
+  return days !== undefined && Number.isInteger(days) && days > 0 ? days : DEFAULT_BACKFILL_DAYS;
+}
+
+/** Source apps holding stored recovery values (`GET /recovery` lists every source with values per metric). */
+export function storedRecoverySources(data: RecoveryResponse | null): Set<SourceApp> {
+  const out = new Set<SourceApp>();
+  for (const metric of data?.metrics ?? []) {
+    if (metric.source_app) out.add(metric.source_app);
+    for (const app of metric.other_sources ?? []) out.add(app);
+    for (const point of metric.series) out.add(point.source_app);
+  }
+  return out;
+}
 
 /**
  * "Connected apps" (integrations, docs/INTEGRATIONS.md, AC I-5): one card per provider with its
@@ -69,22 +93,38 @@ type Result = { kind: "status"; text: string; counts?: ImportCounts } | { kind: 
  */
 export function ConnectedApps() {
   const connections = useConnections();
-  const [notice, setNotice] = useState<CallbackNotice | null>(null);
+  const recovery = useRecovery();
+  const [callbackSearch, setCallbackSearch] = useState<string | null>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
   const providers = connections.data?.providers ?? [];
+  const backfillDays = backfillDaysOf(connections.data);
+  const storedSources = storedRecoverySources(recovery.data);
+  const parsedNotice: CallbackNotice | null = callbackSearch === null ? null : callbackNotice(callbackSearch, backfillDays);
+  // The success line names the backfill window from `GET /connections`: wait for it (30 if it fails).
+  const notice = parsedNotice?.kind === "success" && connections.data === null && connections.loading ? null : parsedNotice;
+  const noticeText = notice?.text ?? null;
 
   useEffect(() => {
     const search = window.location.search;
     if (!hasCallbackQuery(search)) return;
     // Read once on arrival from the provider, then drop the query so a reload does not repeat it.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the query is only readable after mount
-    setNotice(callbackNotice(search));
+    setCallbackSearch(search);
     cleanCallbackQuery();
   }, []);
 
   useEffect(() => {
-    if (notice) noticeRef.current?.focus();
-  }, [notice]);
+    if (noticeText) noticeRef.current?.focus();
+  }, [noticeText]);
+
+  function dismissNotice() {
+    setCallbackSearch(null);
+  }
+
+  function reloadAll() {
+    connections.reload();
+    recovery.reload();
+  }
 
   return (
     <section aria-labelledby="connected-apps-heading" className="flex flex-col gap-3">
@@ -102,7 +142,7 @@ export function ConnectedApps() {
           {notice?.kind === "success" ? (
             <>
               <p>{notice.text}</p>
-              <Button variant="secondary" className="shrink-0" onClick={() => setNotice(null)}>
+              <Button variant="secondary" className="shrink-0" onClick={dismissNotice}>
                 {DISMISS}
               </Button>
             </>
@@ -111,7 +151,7 @@ export function ConnectedApps() {
         {notice?.kind === "error" ? (
           <div role="alert" className="flex items-start justify-between gap-2 rounded-card border border-error bg-error-soft p-4 text-sm font-medium">
             <p>{notice.text}</p>
-            <Button variant="secondary" className="shrink-0" onClick={() => setNotice(null)}>
+            <Button variant="secondary" className="shrink-0" onClick={dismissNotice}>
               {DISMISS}
             </Button>
           </div>
@@ -137,7 +177,13 @@ export function ConnectedApps() {
       {providers.length > 0 ? (
         <ul className="flex flex-col gap-3" aria-label={CONNECTED_APPS_HEADING}>
           {providers.map((connection) => (
-            <ProviderCard key={connection.provider} connection={connection} onChanged={connections.reload} />
+            <ProviderCard
+              key={connection.provider}
+              connection={connection}
+              backfillDays={backfillDays}
+              hasStoredValues={storedSources.has(connection.provider)}
+              onChanged={reloadAll}
+            />
           ))}
         </ul>
       ) : null}
@@ -147,11 +193,15 @@ export function ConnectedApps() {
 
 type ProviderCardProps = {
   connection: ConnectionOut;
-  /** Re-reads `GET /connections` after a sync or disconnect. */
+  /** `GET /connections` `backfill_days`. */
+  backfillDays: number;
+  /** Whether this provider has stored heart rate and sleep values (shows the delete action). */
+  hasStoredValues: boolean;
+  /** Re-reads `GET /connections` and `GET /recovery` after a sync, disconnect or delete. */
   onChanged: () => void;
 };
 
-function ProviderCard({ connection, onChanged }: ProviderCardProps) {
+function ProviderCard({ connection, backfillDays, hasStoredValues, onChanged }: ProviderCardProps) {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const provider: Provider = connection.provider;
   const name = PROVIDER_NAMES[provider];
@@ -159,9 +209,10 @@ function ProviderCard({ connection, onChanged }: ProviderCardProps) {
   const panelHeadingId = useId();
   const radioName = useId();
   const panelHeading = useRef<HTMLHeadingElement>(null);
+  const resultRef = useRef<HTMLParagraphElement>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [deleteData, setDeleteData] = useState(false);
-  const [busy, setBusy] = useState<"start" | "sync" | "disconnect" | null>(null);
+  const [busy, setBusy] = useState<"start" | "sync" | "disconnect" | "deleteValues" | null>(null);
   const [result, setResult] = useState<Result>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
 
@@ -173,6 +224,18 @@ function ProviderCard({ connection, onChanged }: ProviderCardProps) {
   useEffect(() => {
     if (panel !== null) panelHeading.current?.focus();
   }, [panel]);
+
+  // Back from the provider's page restores this page from the back/forward cache with the
+  // "Opening…" spinner still on: clear it so the athlete can continue or cancel.
+  useEffect(() => {
+    function onPageShow(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      setBusy(null);
+      setResult(null);
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   function open(next: Panel) {
     setPanel(next);
@@ -200,7 +263,7 @@ function ProviderCard({ connection, onChanged }: ProviderCardProps) {
     setResult({ kind: "status", text: syncingStatus(name) });
     try {
       const response = await syncConnection(provider);
-      setResult({ kind: "status", text: syncDone(name, response.counts, provider), counts: response.counts });
+      setResult({ kind: "status", text: syncDone(name, response.counts, provider, response.complete), counts: response.counts });
       onChanged();
     } catch (error) {
       if (redirectIfUnauthorized(error)) return;
@@ -222,6 +285,23 @@ function ProviderCard({ connection, onChanged }: ProviderCardProps) {
     } catch (error) {
       if (redirectIfUnauthorized(error)) return;
       setPanelError(disconnectError(name));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleDeleteValues() {
+    setBusy("deleteValues");
+    setPanelError(null);
+    try {
+      await deleteRecovery(provider);
+      setPanel(null);
+      setResult({ kind: "status", text: deleteValuesDone(name) });
+      resultRef.current?.focus();
+      onChanged();
+    } catch (error) {
+      if (redirectIfUnauthorized(error)) return;
+      setPanelError(deleteValuesError(name));
     } finally {
       setBusy(null);
     }
@@ -262,24 +342,29 @@ function ProviderCard({ connection, onChanged }: ProviderCardProps) {
       <p className="text-sm">{PROVIDER_READS[provider]}</p>
       {!enabled ? <p className="text-sm text-muted">{NOT_AVAILABLE_TEXT}</p> : null}
 
-      {enabled && panel === null ? (
+      {panel === null && (enabled || hasStoredValues) ? (
         <div className="flex flex-wrap gap-2">
-          {status === "not_connected" || needsReconnect ? (
+          {enabled && (status === "not_connected" || needsReconnect) ? (
             <Button onClick={() => open("consent")}>
               {needsReconnect ? RECONNECT_ACTION : CONNECT_ACTION}
               {" "}<span className="sr-only">{name}</span>
             </Button>
           ) : null}
-          {connected ? (
+          {enabled && connected ? (
             <Button loading={busy === "sync"} disabled={busy !== null} onClick={() => void handleSync()}>
               {SYNC_ACTION}
               {" "}<span className="sr-only">{name}</span>
             </Button>
           ) : null}
-          {connected || needsReconnect ? (
+          {enabled && (connected || needsReconnect) ? (
             <Button variant="secondary" disabled={busy !== null} onClick={() => open("disconnect")}>
               {DISCONNECT_ACTION}
               {" "}<span className="sr-only">{name}</span>
+            </Button>
+          ) : null}
+          {hasStoredValues ? (
+            <Button variant="secondary" disabled={busy !== null} onClick={() => open("deleteValues")}>
+              {deleteValuesAction(name)}
             </Button>
           ) : null}
         </div>
@@ -293,7 +378,7 @@ function ProviderCard({ connection, onChanged }: ProviderCardProps) {
           <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
             <li>{PROVIDER_READS[provider]}</li>
             <li>{CONSENT_NOT_COUNTED}</li>
-            <li>{CONSENT_LAST_30_DAYS}</li>
+            <li>{consentLastDays(backfillDays)}</li>
           </ul>
           <p className="text-sm font-medium">{CONSENT_MINOR_LINE}</p>
           <div className="flex flex-wrap gap-2">
@@ -360,7 +445,25 @@ function ProviderCard({ connection, onChanged }: ProviderCardProps) {
         </div>
       ) : null}
 
-      <p role="status" aria-live="polite" className={cn("text-sm", result?.kind === "status" ? "" : "sr-only")} data-testid="provider-result">
+      {panel === "deleteValues" ? (
+        <div role="group" aria-labelledby={panelHeadingId} className="flex flex-col gap-3 border-t border-border pt-3" data-testid="delete-values-step">
+          <h4 id={panelHeadingId} ref={panelHeading} tabIndex={-1} className="text-base font-semibold">
+            {deleteValuesHeading(name)}
+          </h4>
+          <p className="text-sm">{deleteValuesText(name)}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button loading={busy === "deleteValues"} onClick={() => void handleDeleteValues()}>
+              {DELETE_VALUES_CONFIRM}
+            </Button>
+            <Button variant="secondary" disabled={busy === "deleteValues"} onClick={() => open(null)}>
+              {CONSENT_CANCEL}
+            </Button>
+          </div>
+          {panelError ? <ErrorMessage>{panelError}</ErrorMessage> : null}
+        </div>
+      ) : null}
+
+      <p ref={resultRef} tabIndex={-1} role="status" aria-live="polite" className={cn("text-sm outline-none focus-visible:outline-2", result?.kind === "status" ? "" : "sr-only")} data-testid="provider-result">
         {result?.kind === "status" ? result.text : ""}
       </p>
       {result?.kind === "error" ? <ErrorMessage>{result.text}</ErrorMessage> : null}
