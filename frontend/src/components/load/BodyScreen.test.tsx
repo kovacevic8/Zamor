@@ -44,10 +44,15 @@ describe("BodyScreen", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
   it("renders the title, the filter chips, the map, the stat cards, the whole-body stat and the unmatched activity", async () => {
+    // Pinned inside the shown week: from the next week on, the week navigator repeats the range
+    // label, and this test was written for the current-week view.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 9, 7, 12, 0, 0));
     await renderBody();
 
     expect(screen.getByRole("heading", { level: 1, name: BODY_TITLE })).toBeInTheDocument();

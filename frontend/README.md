@@ -695,6 +695,47 @@ guards exempt exactly one more API string, the health redirect (`HEALTH_REDIRECT
 `withoutApprovedApiText`). E2E: `e2e/phase6.spec.ts` (imports `e2e/fixtures/apple_health/export.xml`,
 a copy of the backend fixture).
 
+## Content-Security-Policy (hardening H4)
+
+`src/proxy.ts` sets the page policy, with a fresh 128-bit nonce per request, on the response
+and on the request header Next renders with (Next reads the `'nonce-…'` from it and stamps its
+bootstrap, flight-data and chunk scripts):
+
+```
+default-src 'self'; script-src 'self' 'nonce-<n>' 'strict-dynamic'; style-src 'self' 'nonce-<n>';
+style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self';
+manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';
+frame-ancestors 'none'
+```
+
+- No `'unsafe-inline'` for scripts or `<style>` elements. Inline style *attributes* stay allowed
+  (`style-src-attr`): data-driven bar widths and heights use `style={...}`, nonces cannot cover
+  attributes, and an attribute cannot run script. Do not add inline `<style>` elements; put the
+  rules in `src/app/globals.css` (the body map's rules live there for this reason).
+- `next dev` only: `'unsafe-eval'` in `script-src` (React's dev error stacks) and
+  `style-src 'self' 'unsafe-inline'` (the devtools overlay injects un-nonced styles).
+- Nonces need per-request rendering, so the root layout calls `connection()` and every page,
+  the landing page included, is dynamic (`ƒ` in the build output). Hash-based CSP cannot cover
+  Next's streamed inline flight data, and experimental SRI only covers external files. The
+  landing page is small and calls no API on the server, so rendering it per request is cheap.
+- The proxy matcher covers every page and unknown path (their 404 page needs the nonce too), and
+  prefetches (auth gating applies to them); it skips `/api`, `/_next/static`, `/_next/image` and
+  file-like paths (`/icon.svg`, `/manifest.webmanifest`, ...).
+- `e2e/csp.spec.ts` walks landing, signup, Today, log and parse, history, Trends, Body, You,
+  Sharing and Ask Zamor and fails on any `securitypolicyviolation`, CSP console message, page
+  error or failed page/router request. It runs against `next dev`; to check the production
+  policy, run it against `next start` (or the standalone server) with `E2E_WEB_PORT`.
+- Caddy must not set its own `Content-Security-Policy` on pages: two policies are both enforced,
+  so a second header would undo the nonce. See `docs/DEPLOYMENT.md`, "Security headers".
+
+Segment prefetches across an auth redirect (H5): a segment prefetch names a segment of the URL
+it was made for (e.g. `/(auth)/login/__PAGE__`); redirected to `/today`, it asked `/today` for a
+segment it does not have and got a 404. That happened after signup, when the router reused the
+`/login` route tree it had prefetched while signed out. The proxy now answers a segment prefetch
+that it would redirect with an empty `204` (the router treats it as a prefetch miss; the real
+navigation is still redirected). With every page dynamic, Next no longer makes per-segment
+prefetches for these routes, so the 204 is a guard for any page that becomes static again.
+
 ## UX rules
 Mobile-first (375px), tap targets ≥ 44px, no medical language, never color-only meaning,
 loading and error states for every request, optimistic UI only where safe.

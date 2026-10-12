@@ -10,8 +10,9 @@ export const metadata: Metadata = {
 };
 
 /**
- * The public landing page (docs/DESIGN.md section 8). Prerendered statically: it reads no
- * cookies and calls no API on the server. Signed-in visitors are sent to /today by
+ * The public landing page (docs/DESIGN.md section 8). It reads no cookies and calls no API on
+ * the server; it is rendered per request only so the CSP nonce reaches its scripts (see
+ * `src/app/layout.tsx`). Signed-in visitors are sent to /today by
  * `src/proxy.ts`.
  */
 export default function RootPage() {

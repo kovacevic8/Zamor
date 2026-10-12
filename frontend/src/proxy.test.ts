@@ -1,11 +1,25 @@
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { AUTH_COOKIE, isAuthPath, isProtectedPath, isSignedInRedirectPath, proxy } from "./proxy";
+import {
+  AUTH_COOKIE,
+  config,
+  contentSecurityPolicy,
+  createNonce,
+  isAuthPath,
+  isProtectedPath,
+  isSignedInRedirectPath,
+  proxy,
+} from "./proxy";
 
-function request(path: string, cookie = false): NextRequest {
+function request(path: string, cookie = false, extra: Record<string, string> = {}): NextRequest {
   return new NextRequest(`http://localhost:3000${path}`, {
-    headers: cookie ? { cookie: `${AUTH_COOKIE}=token` } : {},
+    headers: { ...(cookie ? { cookie: `${AUTH_COOKIE}=token` } : {}), ...extra },
   });
+}
+
+function directive(policy: string, name: string): string {
+  return policy.split("; ").find((d) => d.split(" ")[0] === name) ?? "";
 }
 
 describe("proxy", () => {
@@ -105,3 +119,108 @@ describe("proxy", () => {
     expect(proxy(request("/?ref=newsletter")).headers.get("location")).toBeNull();
   });
 });
+
+describe("content security policy (H4)", () => {
+  it("creates a fresh 128-bit base64 nonce each time", () => {
+    const a = createNonce();
+    const b = createNonce();
+    expect(a).not.toBe(b);
+    expect(a).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+  });
+
+  it("allows scripts only by nonce in production, with no unsafe-inline or unsafe-eval", () => {
+    const policy = contentSecurityPolicy("abc123==", false);
+    expect(directive(policy, "script-src")).toBe("script-src 'self' 'nonce-abc123==' 'strict-dynamic'");
+    expect(directive(policy, "style-src")).toBe("style-src 'self' 'nonce-abc123=='");
+    expect(directive(policy, "style-src-attr")).toBe("style-src-attr 'unsafe-inline'");
+    expect(policy).not.toContain("unsafe-eval");
+    for (const expected of [
+      "default-src 'self'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      "connect-src 'self'",
+      "manifest-src 'self'",
+      "worker-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ]) {
+      expect(policy.split("; ")).toContain(expected);
+    }
+  });
+
+  it("adds only what next dev needs in development", () => {
+    const policy = contentSecurityPolicy("abc123==", true);
+    expect(directive(policy, "script-src")).toBe("script-src 'self' 'nonce-abc123==' 'strict-dynamic' 'unsafe-eval'");
+    expect(directive(policy, "script-src")).not.toContain("'unsafe-inline'");
+    expect(directive(policy, "style-src")).toBe("style-src 'self' 'unsafe-inline'");
+  });
+
+  it("sets the policy on the response and on the request Next renders with, same nonce", () => {
+    const response = proxy(request("/today", true));
+    const sent = response.headers.get("content-security-policy");
+    expect(sent).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+    // NextResponse.next({ request: { headers } }) forwards overridden request headers this way.
+    expect(response.headers.get("x-middleware-request-content-security-policy")).toBe(sent);
+    const other = proxy(request("/today", true)).headers.get("content-security-policy");
+    expect(other).not.toBe(sent);
+  });
+
+  it("sets the policy on redirects and on signed-out pages too", () => {
+    expect(proxy(request("/today")).headers.get("content-security-policy")).toContain("'strict-dynamic'");
+    expect(proxy(request("/")).headers.get("content-security-policy")).toContain("'strict-dynamic'");
+  });
+
+  it("matches pages and unknown paths, not the API or static files", () => {
+    const matches = (url: string, headers?: Record<string, string>) =>
+      unstable_doesMiddlewareMatch({ config, url, headers });
+    for (const page of ["/", "/today", "/login", "/signup", "/sessions/abc", "/you/sharing/history", "/no-such-page", "/apiary"]) {
+      expect(matches(page), page).toBe(true);
+    }
+    // Prefetches are matched: auth gating applies to them as well.
+    expect(matches("/today", { "next-router-prefetch": "1", rsc: "1" })).toBe(true);
+    for (const asset of [
+      "/api",
+      "/api/v1/auth/me",
+      "/_next/static/chunks/main.js",
+      "/_next/image",
+      "/icon.svg",
+      "/apple-icon.png",
+      "/manifest.webmanifest",
+      "/favicon.ico",
+    ]) {
+      expect(matches(asset), asset).toBe(false);
+    }
+  });
+});
+
+describe("segment prefetches across an auth redirect (H5)", () => {
+  const segment = (key: string) => ({ "next-router-prefetch": "1", "next-router-segment-prefetch": key, rsc: "1" });
+
+  it("answers a redirected segment prefetch with an empty 204, not a redirect into a 404", () => {
+    // After signup, the cached /login route tree asks for /(auth)/login/__PAGE__; /today has no such segment.
+    const response = proxy(request("/login?_rsc=abc", true, segment("/!KGF1dGgp/login/__PAGE__")));
+    expect(response.status).toBe(204);
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("no-store");
+
+    const signedOut = proxy(request("/today?_rsc=abc", false, segment("/!KGFwcCk/today/__PAGE__")));
+    expect(signedOut.status).toBe(204);
+  });
+
+  it("still redirects route-tree prefetches and real navigations", () => {
+    const tree = proxy(request("/login?_rsc=abc", true, segment("/_tree")));
+    expect(tree.status).toBe(307);
+    expect(new URL(tree.headers.get("location")!).pathname).toBe("/today");
+    const navigation = proxy(request("/login", true, { rsc: "1" }));
+    expect(navigation.status).toBe(307);
+  });
+
+  it("passes a segment prefetch through when no redirect applies", () => {
+    const response = proxy(request("/today?_rsc=abc", true, segment("/!KGFwcCk/today/__PAGE__")));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+  });
+});
+
