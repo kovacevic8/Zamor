@@ -103,6 +103,10 @@ describe("endpoints", () => {
     expect(lastCall().url).toBe("/api/v1/sessions?limit=20&offset=0");
     await listSessions(5, 40);
     expect(lastCall().url).toBe("/api/v1/sessions?limit=5&offset=40");
+    await listSessions(100, 0, { from: "2026-10-06", to: "2026-10-08" });
+    expect(lastCall().url).toBe("/api/v1/sessions?limit=100&offset=0&from=2026-10-06&to=2026-10-08");
+    await listSessions(10, 0, { from: "2026-10-06" });
+    expect(lastCall().url).toBe("/api/v1/sessions?limit=10&offset=0&from=2026-10-06");
   });
 
   it("getSession, patchActivity and deleteSession use the id and position in the path", async () => {

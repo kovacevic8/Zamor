@@ -4,7 +4,7 @@
   (`apiFetch("/auth/me")`). The request goes to the Next.js origin, which rewrites `/api/*` to
   the backend (`next.config.ts`, `API_URL`), so the httpOnly auth cookie is first-party.
 - `endpoints.ts` — one typed function per endpoint: `signup`, `login`, `logout`, `me`,
-  `parseSession`, `createSession`, `listSessions(limit, offset)`, `getSession(id)`,
+  `parseSession`, `createSession`, `listSessions(limit, offset, {from, to}?)`, `getSession(id)`,
   `patchActivity(id, position, patch)`, `patchSession(id, patch)` (session-level corrections:
   `session_rpe`, `duration_min`, `surface`, `notes`; absent = untouched, explicit null = cleared),
   `deleteSession(id)`, and the Phase 2 load calls `getWeeklyLoad(start)`, `getSessionLoad(id)`,

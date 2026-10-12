@@ -6,6 +6,7 @@ import { SessionReview } from "@/components/session/SessionReview";
 import { ErrorMessage, PageTitle, ViewToggle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { createSession, parseSession } from "@/lib/api/endpoints";
+import { findSavedSession } from "@/lib/session/alreadySaved";
 import type { ParseFailure, ParsedSession, SessionCreateRequest, SessionExtras } from "@/lib/api/types";
 import { todayIso } from "@/components/auth/validation";
 import { useViewMode } from "@/lib/load/useViewMode";
@@ -251,6 +252,13 @@ export function TodayScreen() {
     }
   }
 
+  /** A repeated save (409 parse_run_already_used): open the stored session, else the history. */
+  async function handleAlreadySaved(request: SessionCreateRequest): Promise<{ id: string } | void> {
+    const id = await findSavedSession(request, todayIso());
+    if (id) return { id };
+    router.push("/history");
+  }
+
   if (stage.kind === "review") {
     return (
       <SessionReview
@@ -265,6 +273,7 @@ export function TodayScreen() {
         onBack={() => setStage({ kind: "compose" })}
         onSave={handleSave}
         onSaved={(sessionId) => router.push(`/sessions/${sessionId}`)}
+        onAlreadySaved={handleAlreadySaved}
         path={stage.path}
         extras={stage.extras}
       />

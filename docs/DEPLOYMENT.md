@@ -128,7 +128,9 @@ random secrets into a private temporary directory (`APP_ENV=staging`, `LLM_PROVI
 `SITE_ADDRESS=localhost`, ports 18080/18443, subnet 172.30.59.0/24, project `zamor-smoke`, signup
 per-IP limit 3), builds and starts the stack, and checks: `/` and `/api/v1/health` answer 200 through
 the proxy over HTTPS; HTTP redirects to HTTPS; the security headers are set and HSTS is off on
-localhost; FastAPI's `/docs` is not exposed; signup sets an `HttpOnly`, `Secure` cookie, login and
+localhost; a page has exactly one Content-Security-Policy, the frontend's nonce policy (nonce and
+`'strict-dynamic'`, no `'unsafe-inline'` in `script-src`, a different nonce per request), while
+`/api/v1/health` and `/icon.svg` get the proxy's `default-src 'none'` fallback; FastAPI's `/docs` is not exposed; signup sets an `HttpOnly`, `Secure` cookie, login and
 `/auth/me` work with it; a spoofed `X-Forwarded-For` does not escape the per-IP signup limit; a
 3 MB JSON body to `/api/v1/auth/login` is refused by the proxy (413) while a 3 MB upload to the
 import route reaches the backend (its own `422 invalid_import`); `migrate` exited 0; `jobs` is
@@ -200,17 +202,41 @@ means the limiter pool is too small for the traffic or Postgres is struggling.
   sends `/api/*` straight to FastAPI.
 
 ## Security headers
-Set by the proxy on every response: `Content-Security-Policy` (same-origin only;
-`'unsafe-inline'` for scripts and styles because the Next.js App Router inlines its bootstrap and
-flight data; `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`,
-`form-action 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+Set by the proxy on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (camera, geolocation,
 payment, usb off; `microphone=(self)`: session dictation uses the browser's Web Speech API on our
 own origin, and no other origin or frame may use the microphone), `Cross-Origin-Opener-Policy: same-origin`, HSTS when `HSTS=on`;
-`Server` and `X-Powered-By` are removed. Checked 2026-10-11 with headless Chromium against the
-smoke stack (landing, signup through the form, `/today`, `/body`, `/trends`, `/week`,
-`/history`, `/you`): no CSP violations and no page errors. Moving to nonce-based scripts would
-need the frontend to render a per-request nonce.
+`Server` and `X-Powered-By` are removed.
+
+**Content-Security-Policy.** Pages get their policy from the frontend, not from Caddy
+(`frontend/src/proxy.ts`; frontend/README.md "Content-Security-Policy (hardening H4)"). Every page
+response carries a fresh per-request nonce:
+
+```
+default-src 'self'; script-src 'self' 'nonce-<n>' 'strict-dynamic'; style-src 'self' 'nonce-<n>';
+style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self';
+manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';
+frame-ancestors 'none'
+```
+
+- No `'unsafe-inline'` for scripts or `<style>` elements; Next.js stamps the nonce on its
+  bootstrap, flight-data and chunk scripts, and `'strict-dynamic'` extends trust to the chunks
+  those scripts load.
+- The one exception is `style-src-attr 'unsafe-inline'`: inline style *attributes* carry
+  data-driven sizes (bar widths and heights). A nonce cannot cover an attribute, and a style
+  attribute cannot run script.
+- A nonce needs per-request rendering, so every page (the landing page included) is rendered
+  dynamically; none is served as a prebuilt static HTML file.
+- Caddy must not add its own policy to pages: a browser enforces every policy it receives, so a
+  second, static policy would block the nonced scripts. The Caddyfile therefore sets only a
+  fallback, `?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"`,
+  which Caddy applies only when the upstream response has no policy: `/api` JSON responses,
+  `/_next/static` files and file-like paths such as `/icon.svg` (the frontend's matcher skips them).
+
+The smoke test checks that a page has exactly one policy, with a nonce and `'strict-dynamic'` and
+no `'unsafe-inline'` in `script-src`; that the nonce differs between two requests; and that an
+`/api` response and `/icon.svg` get the fallback. `frontend/e2e/csp.spec.ts` checks the pages in
+a browser for violations.
 
 ## Backups
 The only state worth backing up is the `pgdata` database (`caddy_data` holds the certificates

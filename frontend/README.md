@@ -36,7 +36,8 @@ End-to-end tests: `npm run test:e2e` (or `make e2e`) starts **both** servers its
 every run begins with an empty database, and `npm run dev`. If a server is already listening on
 its port it is reused (`reuseExistingServer`, off in CI), so you can keep your own dev servers
 running. To run next to other servers, set `E2E_API_PORT` / `E2E_WEB_PORT` (defaults 8000 / 3000;
-a non-default backend port uses its own `e2e-<port>.db`). Specs: `e2e/smoke.spec.ts` (shell, floating nav with the + button, 44px targets, Trends/Body
+a non-default backend port uses its own `e2e-<port>.db`). To run against an already running stack instead,
+set `E2E_BASE_URL` (no servers are started; see "e2e/csp.spec.ts" below). Specs: `e2e/smoke.spec.ts` (shell, floating nav with the + button, 44px targets, Trends/Body
 default week, the Simple / Detailed memory, the `/week` -> `/trends` redirect),
 `e2e/auth.spec.ts` (gating, wrong password, log out), `e2e/log-flow.spec.ts` (AC1.10: log ->
 review -> correct -> save -> history -> correct again -> corrections list; clarification
@@ -270,7 +271,10 @@ proxy sends it to `/today`.
   `ActivityPicker`, whose pick sets `canonical_id`; one reserved row while the list loads),
   assumptions as "Tap to change" buttons that open the fields and focus the field they are
   about, fields folded for confident matched activities and open for anything the parser
-  flagged, primary button "Add to my body load"), `SessionFields`
+  flagged, primary button "Add to my body load"; a repeated save of the same draft, `409
+  parse_run_already_used`, shows the API's "This session has already been saved." as a status
+  note and, via `onAlreadySaved` / `src/lib/session/alreadySaved.ts`, opens the stored session
+  found by its `parse_run_id` (else `/history`), never saving twice), `SessionFields`
   (`fields="all"` on review, `"patchable"` on the detail edit), `ActivityCard` (eyebrow
   "Activity N" as the accessible name, title + `summary`, lime assumptions banner),
   `ActivityFields` (shared by review and detail edit), `ActivitySummary`, `ClarificationCard`,
@@ -671,8 +675,8 @@ Connect note, deleting imported heart rate and sleep values), `/you/connections/
 (`WorkoutsReviewScreen` + `WorkoutCard`: tabs To review / Linked / Added / Ignored; Link to the
 engine's suggested session with "Use the watch's duration" off by default, or to a session the
 athlete picks (`SessionPicker`: their sessions from the day before to the day after the
-workout's local date, already-linked ones left out, `src/lib/integrations/candidates.ts` pages
-`GET /sessions` and `GET /imports/workouts?status=all`), Add as session with a
+workout's local date, already-linked ones left out, `src/lib/integrations/candidates.ts` asks
+`GET /sessions?from=<day-1>&to=<day+1>&limit=100` once and drops `wearable_linked` sessions), Add as session with a
 required 0-10 RPE, Ignore, Unlink, Move back to review, Delete), `/recovery` (`RecoveryScreen`:
 three neutral cards with the engine's sentence verbatim, usual range or "Not enough data yet",
 Measured + source app + confidence, an `aria-hidden` sparkline with a text list of values),
@@ -724,7 +728,17 @@ frame-ancestors 'none'
 - `e2e/csp.spec.ts` walks landing, signup, Today, log and parse, history, Trends, Body, You,
   Sharing and Ask Zamor and fails on any `securitypolicyviolation`, CSP console message, page
   error or failed page/router request. It runs against `next dev`; to check the production
-  policy, run it against `next start` (or the standalone server) with `E2E_WEB_PORT`.
+  policy, run it against `next start` (or the standalone server) with `E2E_WEB_PORT`, or against
+  the production smoke stack (Caddy, TLS, the standalone server, Postgres) with `E2E_BASE_URL`:
+
+  ```bash
+  KEEP=1 make prod-smoke     # from the repo root; leaves the stack up and prints its `down -v` command
+  E2E_BASE_URL=https://localhost:18443 npx playwright test e2e/csp.spec.ts   # inside frontend/
+  # then run the `... down -v` command prod-smoke printed
+  ```
+
+  With `E2E_BASE_URL` set, `playwright.config.ts` uses it as `baseURL`, starts no servers and
+  (only then) sets `ignoreHTTPSErrors: true` for the stack's self-signed certificate.
 - Caddy must not set its own `Content-Security-Policy` on pages: two policies are both enforced,
   so a second header would undo the nonce. See `docs/DEPLOYMENT.md`, "Security headers".
 

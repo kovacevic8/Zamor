@@ -6,6 +6,7 @@ import { isApiError } from "@/lib/api/client";
 import type { ParsedSession, SessionCreateRequest, SessionExtras } from "@/lib/api/types";
 import { INTENSITY_LABELS, humanize, labelFor } from "@/lib/labels";
 import { useKbActivities } from "@/lib/load/hooks";
+import { ALREADY_SAVED_MESSAGE, isAlreadySaved } from "@/lib/session/alreadySaved";
 import { describePhrasesNotSaved, rememberPhrases, useRememberPhrase, type PhraseNotSaved } from "@/lib/phase3/hooks";
 import type { ParsePath } from "@/lib/phase3/types";
 import {
@@ -160,6 +161,13 @@ type SessionReviewProps = {
   onSave: (request: SessionCreateRequest) => Promise<{ id: string } | void>;
   /** Called with the saved session's id once everything is done (usually navigates to it). */
   onSaved?: (sessionId: string) => void;
+  /**
+   * Hardening H1: `onSave` threw `409 parse_run_already_used` (this draft was saved by an earlier
+   * request). The screen says so calmly; resolve to the stored session to carry on exactly as a
+   * successful save does (phrases, then `onSaved`), or to void once you have navigated elsewhere.
+   * Without it the 409 shows as a save error.
+   */
+  onAlreadySaved?: (request: SessionCreateRequest) => Promise<{ id: string } | void>;
   /** How the draft was produced (`ParseResponse.path`); a line under the text says so. */
   path?: ParsePath | null;
   /**
@@ -188,6 +196,7 @@ export function SessionReview({
   onBack,
   onSave,
   onSaved,
+  onAlreadySaved,
   path = null,
   extras = null,
   variant,
@@ -204,6 +213,8 @@ export function SessionReview({
   const [clarificationSkipped, setClarificationSkipped] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** Set when the API says this draft was already saved (a repeated save); nothing new is stored. */
+  const [alreadySaved, setAlreadySaved] = useState<string | null>(null);
   /** Set when the session saved but some phrases did not: the screen stays with a notice. */
   const [savedWithFailures, setSavedWithFailures] = useState<{ id: string; phrases: PhraseNotSaved[] } | null>(null);
   const { rememberPhrase } = useRememberPhrase();
@@ -288,16 +299,28 @@ export function SessionReview({
     );
     setSaving(true);
     setSaveError(null);
+    const request: SessionCreateRequest = { session, original_text: text, parse_run_id: parseRunId };
+    const confirmedExtras = buildExtras(draftsToMatches(checkedMatches.drafts), weather);
+    if (confirmedExtras) request.extras = confirmedExtras;
     let saved: { id: string } | void;
     try {
-      const request: SessionCreateRequest = { session, original_text: text, parse_run_id: parseRunId };
-      const confirmedExtras = buildExtras(draftsToMatches(checkedMatches.drafts), weather);
-      if (confirmedExtras) request.extras = confirmedExtras;
       saved = await onSave(request);
     } catch (error) {
-      setSaveError(isApiError(error) ? error.message : SAVE_FAILED_MESSAGE);
-      setSaving(false);
-      return;
+      if (!onAlreadySaved || !isAlreadySaved(error)) {
+        setSaveError(isApiError(error) ? error.message : SAVE_FAILED_MESSAGE);
+        setSaving(false);
+        return;
+      }
+      // Already saved by an earlier request: nothing new was stored; open what was.
+      setAlreadySaved(isApiError(error) && error.message ? error.message : ALREADY_SAVED_MESSAGE);
+      try {
+        saved = await onAlreadySaved(request);
+      } catch {
+        setSaving(false);
+        return;
+      }
+      // Void: the parent has navigated away; stay busy so the draft can't be sent again.
+      if (!saved) return;
     }
     // A void result means nothing was saved (e.g. a 401 that redirected to /login): no phrases.
     if (!saved) {
@@ -510,6 +533,11 @@ export function SessionReview({
       ) : null}
 
       {saveError ? <ErrorMessage>{saveError}</ErrorMessage> : null}
+      {alreadySaved ? (
+        <p role="status" className="rounded-card bg-primary-soft px-4 py-3 text-sm" data-testid="already-saved">
+          {alreadySaved}
+        </p>
+      ) : null}
 
       {savedWithFailures ? (
         <>

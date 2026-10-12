@@ -45,7 +45,8 @@
  * call are provided; a test that needs `getSession`, `patchSession`, ... adds its own mocks on top.
  */
 import { vi } from "vitest";
-import { resetPhase6FixtureState } from "./phase6Endpoints";
+import { resetPhase6FixtureState, wearableLinkedSessionIds } from "./phase6Endpoints";
+import type { SessionDateRange } from "@/lib/api/endpoints";
 import type {
   CoachDigestResponse,
   GroupPlanCreate,
@@ -72,6 +73,7 @@ import { ApiError, type ApiFile } from "@/lib/api/client";
 import type {
   AccountDeleteRequest,
   SessionSummary,
+  SessionListResponse,
   ExportFormat,
   AccessLogItem,
   AccessLogResponse,
@@ -384,7 +386,7 @@ export const recomputeLoad = vi.fn(() => settle(RECOMPUTE_FIXTURE));
 export const patchActivity = vi.fn(
   async (sessionId: string, position: number, patch: ActivityPatch): Promise<SessionDetail> => {
     if (patch.canonical_id) mappedActivities.add(mappedKey(sessionId, position));
-    return settle({ id: sessionId } as SessionDetail);
+    return settle({ id: sessionId, wearable_linked: false } as SessionDetail);
   },
 );
 
@@ -546,17 +548,31 @@ export const regenerateWeeklyReport = vi.fn((start: string): Promise<WeeklyRepor
 
 export const DEFAULT_PAGE_SIZE = 20;
 
-/** `GET /sessions`: an empty history (screens that list sessions add their own mock when they need rows). */
-/** Session summaries for `listSessions` (newest first, as the API orders them); empty unless a test sets them. */
+/**
+ * `GET /sessions`: session summaries (newest first, as the API orders them); empty unless a test
+ * sets them. `from` / `to` filter inclusively before paging, and `invalid_range` follows
+ * docs/API.md. `wearable_linked` is also true for any session a fixture workout is linked to or
+ * was added as, as the API derives it.
+ */
 let sessionSummaries: SessionSummary[] = [];
 
 export function setFixtureSessions(items: SessionSummary[]): void {
   sessionSummaries = [...items].sort((a, b) => (a.session_date === b.session_date ? b.created_at.localeCompare(a.created_at) : a.session_date < b.session_date ? 1 : -1));
 }
 
-export const listSessions = vi.fn((limit: number = 20, offset: number = 0) =>
-  settle({ items: sessionSummaries.slice(offset, offset + limit), total: sessionSummaries.length, limit, offset }),
-);
+const MAX_SESSION_RANGE_DAYS = 366;
+
+export const listSessions = vi.fn((limit: number = 20, offset: number = 0, range: SessionDateRange = {}): Promise<SessionListResponse> => {
+  const { from, to } = range;
+  if (from && to && (to < from || (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1 > MAX_SESSION_RANGE_DAYS)) {
+    return Promise.reject(new ApiError({ status: 422, code: "invalid_range", message: "The range must run from start to end and cover at most 366 days." }));
+  }
+  const linked = wearableLinkedSessionIds();
+  const matching = sessionSummaries
+    .filter((item) => (!from || item.session_date >= from) && (!to || item.session_date <= to))
+    .map((item) => ({ ...item, wearable_linked: item.wearable_linked || linked.has(item.id) }));
+  return settle({ items: matching.slice(offset, offset + limit), total: matching.length, limit, offset });
+});
 
 // --- Profile (Phase 4: dominant hand) --------------------------------------------------------
 
@@ -1282,7 +1298,7 @@ export const acceptProposal = vi.fn((id: string, body: PlanAcceptRequest = {}): 
   const result = answer(id, "accepted", sessionId);
   if (result instanceof ApiError) return Promise.reject(result);
   const session = body.adjustments ?? result.plan;
-  return settle({ plan: result, session: { id: sessionId, session_date: body.session_date ?? session.session_date } as SessionDetail });
+  return settle({ plan: result, session: { id: sessionId, session_date: body.session_date ?? session.session_date, wearable_linked: false } as SessionDetail });
 });
 
 export const declineProposal = vi.fn((id: string): Promise<PlannedSessionOut> => {

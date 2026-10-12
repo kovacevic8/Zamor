@@ -78,6 +78,16 @@ function update(id: string, change: (workout: WorkoutOut) => WorkoutOut): Promis
   return settle(next);
 }
 
+/** Session ids a fixture workout is linked to or was added as (`SessionSummary.wearable_linked`). */
+export function wearableLinkedSessionIds(): Set<string> {
+  const ids = new Set<string>();
+  for (const workout of workouts) {
+    if (workout.linked_session_id) ids.add(workout.linked_session_id);
+    if (workout.created_session_id) ids.add(workout.created_session_id);
+  }
+  return ids;
+}
+
 // --- Imports ---------------------------------------------------------------------------------
 
 export const importAppleHealth = vi.fn((file: File, options: ApiUploadOptions = {}): Promise<ImportResult> => {

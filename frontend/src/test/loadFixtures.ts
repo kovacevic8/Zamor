@@ -905,6 +905,7 @@ export const SESSION_DETAIL_FIXTURE: SessionDetail = {
   created_at: "2026-10-07T18:30:00Z",
   updated_at: "2026-10-07T18:30:00Z",
   notes: null,
+  wearable_linked: false,
   original_text: "side to side 20 min hard, then points for 45, red-ball footwork to finish",
   parse_run_id: "3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19",
   activities: [

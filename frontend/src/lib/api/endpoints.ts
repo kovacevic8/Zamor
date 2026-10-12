@@ -120,11 +120,17 @@ export function createSession(body: SessionCreateRequest): Promise<SessionDetail
   return apiFetch<SessionDetail>("/sessions", { method: "POST", body });
 }
 
+/** Optional inclusive local-date filter for `GET /sessions` (hardening H2; at most 366 days). */
+export type SessionDateRange = { from?: string; to?: string };
+
 export function listSessions(
   limit: number = DEFAULT_PAGE_SIZE,
   offset: number = 0,
+  range: SessionDateRange = {},
 ): Promise<SessionListResponse> {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (range.from) query.set("from", range.from);
+  if (range.to) query.set("to", range.to);
   return apiFetch<SessionListResponse>(`/sessions?${query.toString()}`);
 }
 
