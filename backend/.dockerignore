@@ -1,0 +1,27 @@
+# Keep the build context small and free of secrets and local artefacts.
+
+# Secrets and local settings: never in an image.
+.env
+.env*
+**/.env*
+
+# Local databases (SQLite dev / e2e)
+*.db
+*.db-journal
+*.sqlite*
+
+# Virtualenvs and caches
+.venv
+**/__pycache__
+**/*.pyc
+.mypy_cache
+.pytest_cache
+.ruff_cache
+
+# Tests run outside the image
+tests
+
+# Tooling
+Dockerfile
+.dockerignore
+.DS_Store

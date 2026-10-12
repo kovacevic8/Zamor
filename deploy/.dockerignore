@@ -1,0 +1,3 @@
+# The proxy image needs only the Caddyfile; never env files or scripts.
+*
+!Caddyfile

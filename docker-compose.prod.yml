@@ -1,0 +1,163 @@
+# AthleteOS (Zamor) production stack. docs/DEPLOYMENT.md explains every part.
+#
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#
+# Configuration: the backend, migrate and jobs services read ZAMOR_ENV_FILE (default
+# .env.production, git-ignored; start from deploy/env.production.example). Always pass the same
+# file with --env-file: compose's own variables below (POSTGRES_*, SITE_ADDRESS, HSTS, ports,
+# network) are interpolated from it, never from a developer .env in this directory.
+#
+# Only the proxy publishes ports. Postgres is never published. The backend, migrate and jobs
+# containers run one image (backend/Dockerfile) as a non-root user on a read-only filesystem.
+
+name: zamor
+
+x-backend: &backend
+  build:
+    context: ./backend
+  image: zamor-backend:${ZAMOR_VERSION:-local}
+  env_file:
+    - ${ZAMOR_ENV_FILE:-.env.production}
+  environment:
+    # The proxy's fixed address on the `edge` network: the only peer whose X-Forwarded-For is
+    # believed (app.api.deps.get_client_ip). Set here, not in the env file, so it always matches.
+    TRUSTED_PROXY_IPS: ${ZAMOR_PROXY_IP:-172.30.57.10}
+    # Built from the same POSTGRES_* values the db service uses, so the two cannot drift.
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:?set POSTGRES_DB}
+    IMPORT_TMP_DIR: /var/lib/zamor/imports
+    DB_AUTO_CREATE: "false"
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  proxy:
+    build:
+      context: ./deploy
+      dockerfile: proxy.Dockerfile
+    image: zamor-proxy:${ZAMOR_VERSION:-local}
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      HSTS: ${HSTS:-off}
+      API_MAX_BODY: ${API_MAX_BODY:-2MiB}
+    ports:
+      - "${ZAMOR_HTTP_PORT:-80}:80"
+      - "${ZAMOR_HTTPS_PORT:-443}:443"
+      - "${ZAMOR_HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: ${ZAMOR_PROXY_IP:-172.30.57.10}
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        API_URL: http://backend:8000
+    image: zamor-frontend:${ZAMOR_VERSION:-local}
+    networks: [edge]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /app/.next/cache:size=128m,uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+
+  backend:
+    <<: *backend
+    volumes:
+      - imports_tmp:/var/lib/zamor/imports
+    networks: [edge, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    networks: [data]
+    restart: "no"
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  jobs:
+    <<: *backend
+    command: ["python", "-m", "app.jobs.scheduler"]
+    # One replica: the job takes a Postgres advisory lock anyway, but one scheduler is enough.
+    deploy:
+      replicas: 1
+    volumes:
+      # Same volume as the backend: the daily job deletes stale upload temp files there.
+      - imports_tmp:/var/lib/zamor/imports
+    networks: [data]
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16.15-bookworm
+    # Only the database settings: the app secrets in the env file never reach this container.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    shm_size: 256m
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  edge:
+    # Fixed subnet so the proxy's address (TRUSTED_PROXY_IPS) is deterministic. Change both
+    # ZAMOR_SUBNET and ZAMOR_PROXY_IP if this range collides with the host's networks.
+    ipam:
+      config:
+        - subnet: ${ZAMOR_SUBNET:-172.30.57.0/24}
+  data:
+    # No route out: Postgres, migrate and jobs never talk to the internet.
+    internal: true
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+  imports_tmp:

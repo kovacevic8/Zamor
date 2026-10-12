@@ -1,0 +1,97 @@
+# Reverse proxy for AthleteOS (Zamor) production: docker-compose.prod.yml, docs/DEPLOYMENT.md.
+#
+# Environment (set on the proxy service in docker-compose.prod.yml):
+#   SITE_ADDRESS   public host name, e.g. zamor.example. A real domain gets automatic HTTPS
+#                  (Let's Encrypt / ZeroSSL; ports 80 and 443 must reach this host). The default,
+#                  localhost, uses Caddy's internal CA: for the local smoke test only.
+#   HSTS           "on" for a real domain (Strict-Transport-Security, one year); default "off" so
+#                  a browser never pins https on localhost.
+#   API_MAX_BODY   request body limit for every /api route except the Apple Health import
+#                  (default 2MiB; a full 2000-item /imports/batch in compact JSON is under 1 MB).
+#
+# Client IP: Caddy trusts no upstream proxy (no `trusted_proxies` option is set, and that is
+# deliberate). For a request from an untrusted peer, reverse_proxy REPLACES any client-supplied
+# X-Forwarded-For with the peer address, so the backend's rightmost-entry rule
+# (TRUSTED_PROXY_IPS = this container's fixed address) always sees the real client IP. Do not put
+# a CDN or load balancer in front of Caddy without revisiting both: Caddy would then append the
+# CDN's address, which the backend would take as the client (docs/DEPLOYMENT.md "Client IP").
+{
+	admin off
+	servers {
+		# Slow uploads must not be cut off; header reads stay bounded.
+		timeouts {
+			read_header 30s
+			idle 5m
+		}
+	}
+}
+
+(hsts-off) {
+}
+
+(hsts-on) {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}
+
+(security-headers) {
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		# Next.js (App Router) inlines its bootstrap and flight-data scripts and some styles, so
+		# 'unsafe-inline' is needed for script-src/style-src without per-request nonces. Everything
+		# else is same-origin only; no third-party origins are allowed.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+		-X-Powered-By
+	}
+}
+
+{$SITE_ADDRESS:localhost} {
+	import hsts-{$HSTS:off}
+	import security-headers
+
+	# Apple Health file import: the only route with a large body. 513MiB = the backend's
+	# IMPORT_MAX_UPLOAD_BYTES default (512 MiB) + 1 MiB for multipart framing. The backend still
+	# enforces its own cap (413 import_too_large). The body is streamed, never buffered here.
+	handle /api/v1/imports/apple-health {
+		request_body {
+			max_size 513MiB
+		}
+		reverse_proxy backend:8000 {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 15m
+			}
+		}
+	}
+
+	# Every other API route goes straight to FastAPI (bypassing Next.js), with a small body limit.
+	handle /api/* {
+		request_body {
+			max_size {$API_MAX_BODY:2MiB}
+		}
+		reverse_proxy backend:8000 {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 3m
+			}
+		}
+	}
+
+	# Everything else is the Next.js app.
+	handle {
+		encode zstd gzip
+		request_body {
+			max_size 1MiB
+		}
+		reverse_proxy frontend:3000 {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 1m
+			}
+		}
+	}
+}

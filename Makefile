@@ -1,5 +1,5 @@
 # AthleteOS task runner. `make check` is the definition of done.
-.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser eval-coach e2e test-db scrub-parse-runs jobs-daily jobs-scheduler
+.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser eval-coach e2e test-db scrub-parse-runs jobs-daily jobs-scheduler prod-config prod-smoke
 
 BACKEND := cd backend &&
 HAS_FRONTEND := $(wildcard frontend/package.json)
@@ -71,3 +71,12 @@ jobs-daily:
 # Long-running loop that runs the daily job at JOBS_DAILY_HOUR_UTC (default 3) every day.
 jobs-scheduler:
 	$(BACKEND) uv run python -m app.jobs.scheduler
+
+# Production stack (docs/DEPLOYMENT.md). Validate docker-compose.prod.yml against the example env
+# (placeholders only; never the real .env), and run the local end-to-end smoke test (builds the
+# images, starts the stack with throwaway random secrets, checks it, removes it).
+prod-config:
+	ZAMOR_ENV_FILE=deploy/env.production.example docker compose --env-file deploy/env.production.example -f docker-compose.prod.yml config --quiet && echo "docker-compose.prod.yml: config OK"
+
+prod-smoke:
+	deploy/smoke.sh

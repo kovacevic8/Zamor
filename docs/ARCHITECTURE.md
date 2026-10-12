@@ -43,7 +43,9 @@ app may query. Phase 6 therefore has two entry points into the same storage
    requirement:** a reverse proxy routes `/api/*` straight to the backend (bypassing Next.js)
    and raises the request body limit (to `IMPORT_MAX_UPLOAD_BYTES` plus multipart overhead)
    **only** on `/api/v1/imports/apple-health`, keeping a small limit everywhere else, with
-   request buffering off on that path so the body streams to the backend.
+   request buffering off on that path so the body streams to the backend. The production stack does
+   exactly this (`deploy/Caddyfile`: 513 MiB streamed on that path, 2 MiB on every other `/api`
+   route; see "Deployment" below).
 2. **Batch endpoint** (`POST /imports/batch`): the normalized contract (`ImportBatchIn`) for a
    future native companion app (for example a Capacitor shell) that reads HealthKit / Health
    Connect on the phone and posts what it read. Health Connect has no usable file export, so its
@@ -87,6 +89,20 @@ hours or more ago (or there is none, or it cannot be read). A failed or crashed 
 the loop continues; SIGTERM/SIGINT stop it between runs. Running more than one scheduler is
 safe (the lock), but one is enough.
 
+## Deployment (launch readiness R5)
+`docker-compose.prod.yml` (details: docs/DEPLOYMENT.md): a Caddy reverse proxy (`deploy/Caddyfile`,
+the only published ports, automatic HTTPS) routes `/api/*` straight to FastAPI and everything
+else to the Next.js standalone server; a one-shot `migrate` service (`alembic upgrade head`) must
+exit 0 before `backend` and `jobs` (the scheduler, one replica) start; Postgres sits on an
+internal network with no published port. Backend, migrate and jobs share one image
+(`backend/Dockerfile`: locked runtime dependencies only, non-root, read-only filesystem, uvicorn
+with `--no-proxy-headers` so only the app interprets `X-Forwarded-For`). Caddy trusts no upstream
+proxy and so replaces any client-supplied `X-Forwarded-For` with the peer address; the backend's
+`TRUSTED_PROXY_IPS` is the proxy's fixed address on a fixed-subnet compose network. Settings
+validation refuses to start a deployed environment (`APP_ENV=production`, or `staging`, which
+exists only for the local smoke test `deploy/smoke.sh` and additionally allows the stub LLM)
+with unsafe values (`app/core/config.py`, docs/DEPLOYMENT.md "Configuration").
+
 ## Boundaries (enforced by review)
 - `load_engine/` imports only `schemas/` and `knowledge/models`. No DB, no HTTP, no LLM, no clock.
 - `parser/` never computes load and never writes to the DB; it returns data.
@@ -126,7 +142,8 @@ Per-IP limits key on the client IP when it is known. The backend believes
 `X-Forwarded-For` only from peers listed in `TRUSTED_PROXY_IPS`, and then uses its rightmost entry
 (the one that proxy appended); an unknown IP falls back to the per-email limit alone. The Next.js
 rewrite does not append to `X-Forwarded-For` (it passes a client-supplied header through
-unchanged), so list its address only when an appending reverse proxy sits in front of it;
-otherwise leave the list empty and put such a proxy in place before production. Database engines
+unchanged), so list its address only when an appending reverse proxy sits in front of it.
+Production uses the Caddy proxy in "Deployment" above, and a deployed environment with an
+empty list refuses to start. Database engines
 are created with `hide_parameters=True`, so SQL errors never carry athlete text, emails or hashes
 into logs.

@@ -31,7 +31,7 @@ from app.api.routes import (
     waitlist,
     wellness,
 )
-from app.core.config import get_settings
+from app.core.config import DEPLOYED_ENVS, get_settings
 from app.core.rate_limit import build_rate_limiters
 
 logger = logging.getLogger(__name__)
@@ -40,13 +40,11 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    if settings.app_env == "production" and not settings.trusted_proxy_ips:
-        # Every request then arrives from the reverse proxy's address (docs/API.md "Trusted
-        # proxies"); every per-IP limit (login, signup, waitlist, guardian redeem) degrades to
-        # one bucket shared by all clients.
+    if settings.app_env in DEPLOYED_ENVS and settings.rate_limit_pepper is None:
+        # Allowed (the pepper is then derived from JWT_SECRET), but rotating JWT_SECRET then
+        # also resets every rate-limit count (docs/DEPLOYMENT.md "Configuration").
         logger.warning(
-            "per-IP rate limits key on the peer address; behind a reverse proxy this is one "
-            "shared bucket. Set TRUSTED_PROXY_IPS."
+            "RATE_LIMIT_PEPPER is not set; rate-limit buckets use a key derived from JWT_SECRET"
         )
     if settings.db_auto_create:
         # Local SQLite dev / e2e only; production schemas come from Alembic migrations.

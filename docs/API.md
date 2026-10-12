@@ -9,7 +9,8 @@ FastAPI publishes them at `/openapi.json`,
 which the frontend uses to generate its types.
 If this document and the code disagree, fix the code or update this document in the same change.
 
-- Base path: `/api/v1` (except `GET /health`). JSON in, JSON out, UTF-8.
+- Base path: `/api/v1` (except `GET /health`, also served as `GET /api/v1/health`, the path the
+  production proxy exposes). JSON in, JSON out, UTF-8.
 - Dates are ISO `YYYY-MM-DD`; timestamps are ISO 8601 in UTC (`2026-09-28T10:05:00Z`).
 - Ids are UUIDs (strings in JSON).
 - Enum values are the lowercase strings from `backend/app/schemas/common.py`.
@@ -53,7 +54,9 @@ itself appended). Verified 2026-09-28 against Next.js 16.3: the rewrite does **n
   through unchanged and any caller could fill or evade another address's bucket. Leave
   `TRUSTED_PROXY_IPS` empty; the backend then keys on the peer address, which behind the rewrite
   is one shared bucket for everyone, so production requires the reverse proxy above. The backend
-  logs a warning at startup when `APP_ENV=production` and `TRUSTED_PROXY_IPS` is empty.
+  refuses to start when `APP_ENV` is `production` or `staging` and `TRUSTED_PROXY_IPS` is empty
+  (docs/DEPLOYMENT.md "Client IP and the proxy": the production stack's Caddy replaces any
+  client-supplied header and is the one trusted peer).
 - The Playwright/dev recipe sets `TRUSTED_PROXY_IPS=127.0.0.1,::1` as a local convenience only:
   there the header is spoofable and the per-email limit is the effective protection.
 Nothing else keys on the client address.

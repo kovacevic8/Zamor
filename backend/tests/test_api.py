@@ -11,6 +11,14 @@ def test_health(client: TestClient) -> None:
     assert body["kb_version"]
 
 
+def test_health_under_api_base_path(client: TestClient) -> None:
+    """LR3: the production proxy routes only `/api/*` to the backend; the same check is there,
+    unauthenticated."""
+    res = client.get("/api/v1/health")
+    assert res.status_code == 200
+    assert res.json() == client.get("/health").json()
+
+
 def test_load_preview(client: TestClient) -> None:
     payload = make_session(duration_min=120, session_rpe=8)
     res = client.post("/api/v1/load/preview", json=payload)

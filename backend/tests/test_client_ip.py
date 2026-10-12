@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_settings_dep
@@ -315,24 +316,29 @@ def test_non_ip_forwarded_entry_applies_only_the_email_bucket_behind_a_trusted_p
         assert limiter.check(db_session, key) is None
 
 
-# --- startup warning: production without trusted proxies ---------------------------------------
+# --- startup: deployed environments without trusted proxies ------------------------------------
+# LR3: what used to be a startup warning is now a refusal to start (app.core.config
+# `_deployed_settings_are_safe`); the RATE_LIMIT_PEPPER warning took its place in the lifespan.
 
-PROXY_WARNING = (
-    "per-IP rate limits key on the peer address; behind a reverse proxy this is one shared "
-    "bucket. Set TRUSTED_PROXY_IPS."
-)
+DEPLOYED_ENV: dict[str, str] = {
+    "DB_AUTO_CREATE": "false",
+    "JWT_SECRET": "a-real-secret-set-by-ops-0123456789",
+    "DATABASE_URL": "postgresql+psycopg://u:p@db:5432/athleteos",
+    "LLM_PROVIDER": "anthropic",
+    "ANTHROPIC_API_KEY": "sk-test-not-a-real-key",
+}
+
+PEPPER_WARNING = "RATE_LIMIT_PEPPER is not set"
 
 
-def _startup_proxy_warnings(
+def _startup_warnings(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, **env: str
-) -> list[logging.LogRecord]:
-    """Build the app from `env` (on top of the test environment) and run its lifespan once via a
-    `TestClient` context, then return the proxy warnings it logged. `DB_AUTO_CREATE=false` keeps
-    the lifespan away from the database; the settings cache is cleared again on the way out so
-    the next test reads the restored environment."""
-    monkeypatch.setenv("DB_AUTO_CREATE", "false")
-    monkeypatch.setenv("JWT_SECRET", "a-real-secret-set-by-ops-0123456789")
-    for name, value in env.items():
+) -> list[str]:
+    """Build the app from `env` (on top of a valid deployed environment) and run its lifespan
+    once via a `TestClient` context, then return the warning messages it logged. The lifespan
+    never touches the database (`DB_AUTO_CREATE=false`); the settings cache is cleared again on
+    the way out so the next test reads the restored environment."""
+    for name, value in {**DEPLOYED_ENV, **env}.items():
         monkeypatch.setenv(name, value)
     get_settings.cache_clear()
     try:
@@ -340,32 +346,44 @@ def _startup_proxy_warnings(
             pass
     finally:
         get_settings.cache_clear()
-    return [
-        record
-        for record in caplog.records
-        if record.levelno == logging.WARNING and PROXY_WARNING in record.getMessage()
-    ]
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
 
 
-def test_production_without_trusted_proxies_warns_once_at_startup(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("app_env", ["production", "staging"])
+def test_deployed_env_without_trusted_proxies_refuses_to_start(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, app_env: str
 ) -> None:
-    hits = _startup_proxy_warnings(monkeypatch, caplog, APP_ENV="production", TRUSTED_PROXY_IPS="")
-    assert len(hits) == 1
-    assert hits[0].name == "app.main"
+    with pytest.raises(ValidationError, match="TRUSTED_PROXY_IPS must list"):
+        _startup_warnings(monkeypatch, caplog, APP_ENV=app_env, TRUSTED_PROXY_IPS="")
+
+
+@pytest.mark.parametrize("app_env", ["production", "staging"])
+def test_deployed_env_without_pepper_warns_once_at_startup(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, app_env: str
+) -> None:
+    monkeypatch.delenv("RATE_LIMIT_PEPPER", raising=False)
+    warnings = _startup_warnings(
+        monkeypatch, caplog, APP_ENV=app_env, TRUSTED_PROXY_IPS="172.30.57.10"
+    )
+    assert len([m for m in warnings if PEPPER_WARNING in m]) == 1
 
 
 @pytest.mark.parametrize(
-    ("app_env", "trusted"),
+    ("app_env", "trusted", "pepper"),
     [
-        ("development", ""),
-        ("test", ""),
-        ("production", "127.0.0.1"),
-        ("production", '["::1"]'),
+        ("development", "", ""),
+        ("test", "", ""),
+        ("production", "::1", "a-pepper-set-by-ops-0123456789abcd"),
     ],
 )
-def test_no_startup_warning_outside_production_or_with_trusted_proxies(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, app_env: str, trusted: str
+def test_no_pepper_warning_outside_deployed_envs_or_with_a_pepper(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    app_env: str,
+    trusted: str,
+    pepper: str,
 ) -> None:
-    hits = _startup_proxy_warnings(monkeypatch, caplog, APP_ENV=app_env, TRUSTED_PROXY_IPS=trusted)
-    assert hits == []
+    warnings = _startup_warnings(
+        monkeypatch, caplog, APP_ENV=app_env, TRUSTED_PROXY_IPS=trusted, RATE_LIMIT_PEPPER=pepper
+    )
+    assert not [m for m in warnings if PEPPER_WARNING in m]

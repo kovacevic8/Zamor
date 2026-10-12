@@ -424,6 +424,7 @@ def test_rate_limited_response_has_no_cookie_and_records_nothing_new(
 
 PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("GET", "/health"),
+    ("GET", "/api/v1/health"),  # LR3: the same liveness check under the API base path
     ("POST", "/api/v1/load/preview"),
     ("POST", "/api/v1/auth/signup"),
     ("POST", "/api/v1/auth/login"),

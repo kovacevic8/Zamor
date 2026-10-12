@@ -9,7 +9,15 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEV_JWT_SECRET = SecretStr("dev-only-insecure-jwt-secret-change-me-0000")
 """Development-only fallback (>= 32 bytes so PyJWT does not warn about a short HS256 key).
-The app refuses to start with it when APP_ENV=production."""
+The app refuses to start with it when APP_ENV is a deployed environment (`DEPLOYED_ENVS`)."""
+
+DEPLOYED_ENVS = frozenset({"staging", "production"})
+"""Environments that run behind the production reverse proxy (docs/DEPLOYMENT.md). Every
+safety check below applies to both; `staging` differs from `production` only in allowing
+`LLM_PROVIDER=stub` (the local smoke test, `deploy/smoke.sh`) and a missing Anthropic key."""
+
+MIN_JWT_SECRET_LENGTH = 32
+"""HS256 keys shorter than 32 bytes are refused in deployed environments."""
 
 
 class Settings(BaseSettings):
@@ -17,7 +25,7 @@ class Settings(BaseSettings):
         env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore"
     )
 
-    app_env: Literal["development", "test", "production"] = "development"
+    app_env: Literal["development", "test", "staging", "production"] = "development"
     database_url: str = "postgresql+psycopg://athleteos:athleteos@localhost:5432/athleteos"
     db_auto_create: bool = False
     """When true the app runs `Base.metadata.create_all` at startup (SQLite local dev, e2e).
@@ -153,21 +161,48 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _production_requires_real_jwt_secret(self) -> Self:
-        if self.app_env == "production":
-            secret = self.jwt_secret.get_secret_value()
-            if not secret or secret == DEV_JWT_SECRET.get_secret_value():
-                raise ValueError(
-                    "JWT_SECRET must be set to a non-default value when APP_ENV=production"
-                )
-        return self
+    def _deployed_settings_are_safe(self) -> Self:
+        """Refuse to start a deployed environment (`DEPLOYED_ENVS`) with unsafe settings.
 
-    @model_validator(mode="after")
-    def _production_never_auto_creates_tables(self) -> Self:
-        if self.app_env == "production" and self.db_auto_create:
-            raise ValueError(
-                "DB_AUTO_CREATE must be false when APP_ENV=production; use Alembic migrations"
+        Every problem is reported at once so an operator fixes the env file in one pass. Values
+        are never echoed (only setting names). docs/DEPLOYMENT.md "Configuration".
+        """
+        if self.app_env not in DEPLOYED_ENVS:
+            return self
+        env = self.app_env
+        problems: list[str] = []
+        secret = self.jwt_secret.get_secret_value()
+        if not secret or secret == DEV_JWT_SECRET.get_secret_value():
+            problems.append(f"JWT_SECRET must be set to a non-default value when APP_ENV={env}")
+        elif len(secret.encode()) < MIN_JWT_SECRET_LENGTH:
+            problems.append(
+                f"JWT_SECRET must be at least {MIN_JWT_SECRET_LENGTH} bytes when APP_ENV={env}"
             )
+        if self.db_auto_create:
+            problems.append(
+                f"DB_AUTO_CREATE must be false when APP_ENV={env}; use Alembic migrations"
+            )
+        if not self.cookie_secure:
+            problems.append(f"COOKIE_SECURE must be true when APP_ENV={env}")
+        if any(origin.strip() == "*" for origin in self.cors_origins):
+            problems.append(f"CORS_ORIGINS must not contain '*' when APP_ENV={env}")
+        if not self.trusted_proxy_ips:
+            problems.append(
+                f"TRUSTED_PROXY_IPS must list the reverse proxy's address when APP_ENV={env}; "
+                "otherwise every per-IP rate limit is one bucket shared by all clients"
+            )
+        if not self.database_url.startswith("postgresql"):
+            problems.append(f"DATABASE_URL must be a PostgreSQL URL when APP_ENV={env}")
+        if env == "production":
+            if self.llm_provider == "stub":
+                problems.append("LLM_PROVIDER=stub is not allowed when APP_ENV=production")
+            elif self.anthropic_api_key is None:
+                problems.append(
+                    "ANTHROPIC_API_KEY must be set when APP_ENV=production and "
+                    "LLM_PROVIDER=anthropic"
+                )
+        if problems:
+            raise ValueError("; ".join(problems))
         return self
 
 
