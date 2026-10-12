@@ -20,6 +20,7 @@ from app.core.security import decode_access_token
 from app.db.base import utcnow
 from app.db.models import Athlete, User
 from app.db.session import get_db
+from app.integrations.registry import ProviderRegistry
 from app.knowledge.loader import get_knowledge_base
 from app.knowledge.models import KnowledgeBase
 from app.parser.client import AnthropicClient, LLMClient, LLMClientError, StubLLMClient
@@ -77,6 +78,27 @@ def get_rate_limiters(request: Request) -> RateLimiters:
 
 
 RateLimitersDep = Annotated[RateLimiters, Depends(get_rate_limiters)]
+
+
+def get_providers(request: Request) -> ProviderRegistry:
+    """The app's provider adapters (`app.integrations.registry.build_providers`)."""
+    providers: ProviderRegistry = request.app.state.providers
+    return providers
+
+
+ProvidersDep = Annotated[ProviderRegistry, Depends(get_providers)]
+
+
+def get_optional_athlete(request: Request, db: DbDep, settings: SettingsDep) -> Athlete | None:
+    """The signed-in athlete, or None (the OAuth callback answers with a redirect, not a 401)."""
+    try:
+        user = get_current_user(request, db, settings)
+    except errors.ApiError:
+        return None
+    return db.scalar(select(Athlete).where(Athlete.user_id == user.id))
+
+
+OptionalAthlete = Annotated[Athlete | None, Depends(get_optional_athlete)]
 
 
 def _normalise_ip(value: str) -> str | None:

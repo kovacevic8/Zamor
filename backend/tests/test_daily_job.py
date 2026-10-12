@@ -28,6 +28,7 @@ from app.db.models import (
     Athlete,
     CoachQAAudit,
     JobRun,
+    OAuthState,
     ParseRun,
     RateLimitEvent,
     TrainingSession,
@@ -48,6 +49,8 @@ STEP_NAMES = [
     "coach_qa_pending_released",
     "job_runs_pruned",
     "account_deletions_pruned",
+    "oauth_states_pruned",
+    "provider_connections_synced",
 ]
 
 
@@ -152,6 +155,17 @@ def seed_world(db: Session, email: str = "jobs@example.com") -> World:
     for age in (timedelta(days=3), timedelta(days=2)):
         db.add(RateLimitEvent(bucket="a" * 64, scope="login", created_at=NOW - age))
     db.add(RateLimitEvent(bucket="b" * 64, scope="login", created_at=NOW - timedelta(minutes=1)))
+    # Integrations: one expired OAuth state (pruned) and one still valid (kept).
+    for minutes, marker in ((-30, "e"), (5, "f")):
+        db.add(
+            OAuthState(
+                state_hash=marker * 64,
+                athlete_id=aid,
+                provider="whoop",
+                redirect_after="/you/connections",
+                expires_at=NOW + timedelta(minutes=minutes),
+            )
+        )
     db.add(JobRun(name="daily", started_at=NOW - timedelta(days=91), status="success", counts={}))
     db.add(JobRun(name="daily", started_at=NOW - timedelta(days=89), status="success", counts={}))
     # The deletion ledger: 36 days old is pruned (35-day retention), 34 days old stays.
@@ -235,6 +249,8 @@ def test_full_run_applies_every_step_and_records_the_marker(
         "coach_qa_pending_released": 1,
         "job_runs_pruned": 1,
         "account_deletions_pruned": 1,
+        "oauth_states_pruned": 1,
+        "provider_connections_synced": 0,
     }
     assert out == f"status=success dry_run=False {counts_line(**expected)}"
     db_session.expire_all()
@@ -280,6 +296,8 @@ def test_full_run_applies_every_step_and_records_the_marker(
     assert marker.counts == expected
     # (6) the deletion ledger keeps only rows inside the 35-day window.
     assert db_session.scalars(select(AccountDeletion.user_id)).all() == [YOUNG_DELETED_USER]
+    # (7) expired OAuth states go; a state still inside its 10 minutes stays.
+    assert db_session.scalars(select(OAuthState.state_hash)).all() == ["f" * 64]
 
 
 def test_second_run_changes_nothing(
@@ -318,6 +336,7 @@ def _snapshot(db: Session, upload_dir: Path) -> dict[str, Any]:
         "files": sorted(p.name for p in upload_dir.iterdir()),
         "job_runs": len(db.scalars(select(JobRun)).all()),
         "account_deletions": sorted(str(d.id) for d in db.scalars(select(AccountDeletion))),
+        "oauth_states": sorted(str(o.state_hash) for o in db.scalars(select(OAuthState))),
     }
 
 
@@ -341,6 +360,8 @@ def test_dry_run_prints_counts_and_changes_nothing(
         "coach_qa_pending_released": 1,
         "job_runs_pruned": 1,
         "account_deletions_pruned": 1,
+        "oauth_states_pruned": 1,
+        "provider_connections_synced": 0,
     }
     assert out == f"status=success dry_run=True {counts_line(**expected)}"
     assert _snapshot(db_session, upload_dir) == before  # no marker written either

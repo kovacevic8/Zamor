@@ -253,3 +253,38 @@ def test_every_template_passes_the_safety_checker_and_is_descriptive() -> None:
     for text in _renderings():
         assert find_violations(text) == [], text
         assert FORBIDDEN.search(text) is None, text
+
+
+# --- hrv_rmssd (engine 0.5.0) ----------------------------------------------------------------
+
+
+def test_hrv_rmssd_is_its_own_metric() -> None:
+    assert RECOVERY_METRICS == ("resting_hr", "hrv_sdnn", "hrv_rmssd", "sleep_min")
+    assert METRIC_LABEL["hrv_rmssd"] == "heart rate variability (RMSSD)"
+    assert METRIC_LABEL["hrv_sdnn"] == "heart rate variability (SDNN)"  # unchanged
+    assert format_value("hrv_rmssd", 61.5) == "62 ms"  # half up
+
+
+def test_hrv_rmssd_summary_hand_computed() -> None:
+    s = recovery_summary("hrv_rmssd", [*WINDOW_8, v(0, 47)])
+    # same window as above: 48 .. 55, p25 49.75, median 51.5, p75 53.25; 47 < 49.75
+    assert (s.metric, s.unit, s.n) == ("hrv_rmssd", "ms", 8)
+    assert (s.usual_low, s.baseline_median, s.usual_high) == (49.75, 51.5, 53.25)
+    assert s.descriptor == "below_usual"
+    assert s.sentence == (
+        "Your heart rate variability (RMSSD) on 10 Oct 2026 was 47 ms, below your usual range "
+        "of 50 ms to 53 ms over the last 28 days."
+    )
+    assert "SDNN" not in s.sentence
+
+
+def test_hrv_sentences_always_name_their_statistic() -> None:
+    values = [*WINDOW_8, v(0, 51)]
+    sdnn = recovery_summary("hrv_sdnn", values).sentence
+    rmssd = recovery_summary("hrv_rmssd", values).sentence
+    assert "(SDNN)" in sdnn and "RMSSD" not in sdnn
+    assert "(RMSSD)" in rmssd and "SDNN" not in rmssd
+    assert sdnn.replace("(SDNN)", "(RMSSD)") == rmssd
+    assert recovery_summary("hrv_rmssd", []).sentence == (
+        "No heart rate variability (RMSSD) values have been imported yet."
+    )

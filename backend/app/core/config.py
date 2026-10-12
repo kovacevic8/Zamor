@@ -1,5 +1,6 @@
 """Application settings from environment variables / .env (never hard-code secrets)."""
 
+import base64
 import json
 from functools import lru_cache
 from typing import Annotated, Literal, Self
@@ -121,6 +122,36 @@ class Settings(BaseSettings):
     coach_qa_daily_limit: Annotated[int, Field(ge=1)] = 20
     """Ask Zamor questions per athlete per UTC day that reach the model (redirects to the
     fixed safety texts are always answered and not counted)."""
+    # --- provider integrations (docs/INTEGRATIONS.md "Configuration") ------------------------
+    public_base_url: str = "http://localhost:3000"
+    """The app's public origin (scheme and host, no path). OAuth `redirect_uri`s are built from
+    it: `{PUBLIC_BASE_URL}/api/v1/connections/{provider}/callback`."""
+    provider_token_key: SecretStr | None = None
+    """Fernet key(s) that encrypt provider tokens at rest: one key, or several comma-separated
+    (the first encrypts, all decrypt: rotation). Required in deployed environments when a
+    provider is enabled; development and test without it use an ephemeral per-process key."""
+    whoop_client_id: str | None = None
+    whoop_client_secret: SecretStr | None = None
+    """WHOOP is enabled only when both are set (or `INTEGRATIONS_FAKE`). The secret also signs
+    WHOOP webhooks."""
+    whoop_scopes: str = "offline read:recovery read:sleep read:workout read:profile"
+    whoop_authorize_url: str = "https://api.prod.whoop.com/oauth/oauth2/auth"
+    whoop_token_url: str = "https://api.prod.whoop.com/oauth/oauth2/token"
+    whoop_api_base_url: str = "https://api.prod.whoop.com/developer"
+    integration_http_timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 10.0
+    integration_backfill_days: Annotated[int, Field(ge=1, le=180)] = 30
+    integration_max_pages: Annotated[int, Field(ge=1, le=200)] = 20
+    connection_start_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
+    connection_start_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`POST /api/v1/connections/{provider}/start` per user within the window."""
+    connection_sync_rate_limit_attempts: Annotated[int, Field(ge=1)] = 6
+    connection_sync_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`POST /api/v1/connections/{provider}/sync` per user within the window."""
+    integrations_fake: bool = False
+    """Development / e2e only: WHOOP is served by the in-process fake provider
+    (`app.integrations.fake_whoop`) with a local consent page. Refused unless APP_ENV is
+    `development` or `test`."""
+
     trusted_proxy_ips: Annotated[list[str], NoDecode] = []
     """Peer addresses whose `X-Forwarded-For` header is believed. List a peer only if an
     appending reverse proxy fronts it; the Next.js rewrite alone passes the header through
@@ -138,6 +169,33 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_pepper_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
+
+    @field_validator("provider_token_key", "whoop_client_secret", mode="before")
+    @classmethod
+    def _empty_secret_is_none(cls, value: object) -> object:
+        return None if value in ("", None) else value
+
+    @field_validator("public_base_url", mode="after")
+    @classmethod
+    def _origin_without_slash(cls, value: str) -> str:
+        return value.strip().rstrip("/")
+
+    @field_validator("whoop_client_id", mode="before")
+    @classmethod
+    def _empty_client_id_is_none(cls, value: object) -> object:
+        return None if value in ("", None) else value
+
+    @property
+    def whoop_enabled(self) -> bool:
+        """WHOOP credentials are configured, or the fake provider serves it (docs/INTEGRATIONS.md
+        section 1)."""
+        return self.integrations_fake or (
+            self.whoop_client_id is not None and self.whoop_client_secret is not None
+        )
+
+    @property
+    def any_provider_enabled(self) -> bool:
+        return self.whoop_enabled
 
     @field_validator("jwt_secret", mode="before")
     @classmethod
@@ -174,6 +232,45 @@ class Settings(BaseSettings):
             return [str(item).strip() for item in value if str(item).strip()]
         return value
 
+    def _integration_problems(self) -> list[str]:
+        """Provider-integration settings that are unsafe in this environment (names only, never
+        values). docs/INTEGRATIONS.md "Configuration"."""
+        env = self.app_env
+        problems: list[str] = []
+        if self.integrations_fake and env not in ("development", "test"):
+            problems.append(f"INTEGRATIONS_FAKE must be false when APP_ENV={env}")
+        key = self.provider_token_key.get_secret_value() if self.provider_token_key else None
+        if key is not None and PLACEHOLDER_MARKER in key:
+            problems.append(
+                f"PROVIDER_TOKEN_KEY must not be a placeholder value when APP_ENV={env}"
+            )
+        elif key is not None and not _valid_fernet_keys(key):
+            problems.append(
+                "PROVIDER_TOKEN_KEY must be one or more comma-separated Fernet keys "
+                "(urlsafe base64 of 32 bytes)"
+            )
+        if env not in DEPLOYED_ENVS or not self.any_provider_enabled:
+            return problems
+        if key is None:
+            problems.append(
+                f"PROVIDER_TOKEN_KEY must be set when APP_ENV={env} and a provider is enabled"
+            )
+        secret = self.whoop_client_secret
+        if secret is not None and PLACEHOLDER_MARKER in secret.get_secret_value():
+            problems.append(
+                f"WHOOP_CLIENT_SECRET must not be a placeholder value when APP_ENV={env}"
+            )
+        if self.whoop_client_id is not None and PLACEHOLDER_MARKER in self.whoop_client_id:
+            problems.append(f"WHOOP_CLIENT_ID must not be a placeholder value when APP_ENV={env}")
+        if not self.public_base_url.startswith("https://") or (
+            PLACEHOLDER_MARKER in self.public_base_url
+        ):
+            problems.append(
+                f"PUBLIC_BASE_URL must be the public https origin when APP_ENV={env} and a "
+                "provider is enabled"
+            )
+        return problems
+
     @model_validator(mode="after")
     def _deployed_settings_are_safe(self) -> Self:
         """Refuse to start a deployed environment (`DEPLOYED_ENVS`) with unsafe settings.
@@ -181,10 +278,13 @@ class Settings(BaseSettings):
         Every problem is reported at once so an operator fixes the env file in one pass. Values
         are never echoed (only setting names). docs/DEPLOYMENT.md "Configuration".
         """
+        problems: list[str] = []
+        problems.extend(self._integration_problems())
         if self.app_env not in DEPLOYED_ENVS:
+            if problems:
+                raise ValueError("; ".join(problems))
             return self
         env = self.app_env
-        problems: list[str] = []
         secret = self.jwt_secret.get_secret_value()
         if not secret or secret == DEV_JWT_SECRET.get_secret_value():
             problems.append(f"JWT_SECRET must be set to a non-default value when APP_ENV={env}")
@@ -242,6 +342,21 @@ class Settings(BaseSettings):
         if problems:
             raise ValueError("; ".join(problems))
         return self
+
+
+def _valid_fernet_keys(value: str) -> bool:
+    """Every comma-separated part is a urlsafe-base64 32-byte key (what `Fernet` accepts)."""
+    parts = [part.strip() for part in value.split(",")]
+    if not parts or any(not part for part in parts):
+        return False
+    for part in parts:
+        try:
+            raw = base64.urlsafe_b64decode(part.encode("ascii"))
+        except (ValueError, UnicodeEncodeError):
+            return False
+        if len(raw) != 32:
+            return False
+    return True
 
 
 @lru_cache(maxsize=1)

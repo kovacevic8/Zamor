@@ -556,6 +556,16 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/coach-qa/status"),
     ("PUT", "/api/v1/coach-qa/opt-in"),
     ("POST", "/api/v1/coach-qa/ask"),
+    # Integrations J2 (docs/API.md "Connections", docs/INTEGRATIONS.md): the caller's own
+    # provider connections, keyed by provider name only. The WHOOP webhook takes no cookie and
+    # no id from the path: it is authenticated by its signature and routed by the provider's
+    # user id to an active connection.
+    ("GET", "/api/v1/connections"),
+    ("POST", "/api/v1/connections/{provider}/start"),
+    ("GET", "/api/v1/connections/{provider}/callback"),
+    ("POST", "/api/v1/connections/{provider}/sync"),
+    ("DELETE", "/api/v1/connections/{provider}"),
+    ("POST", "/api/v1/webhooks/whoop"),
 }
 
 SHARED_PREFIX = "/api/v1/shared/athletes"

@@ -77,6 +77,10 @@ alias zc='docker compose --env-file .env.production -f docker-compose.prod.yml'
 | `UVICORN_WORKERS` | backend | API processes (default 2). Mind the Postgres connection budget: "Database connections". |
 | `RATE_LIMIT_POOL_SIZE`, `RATE_LIMIT_MAX_OVERFLOW`, `RATE_LIMIT_POOL_TIMEOUT_SECONDS` | backend | The rate limiter's own connection pool per API process (defaults 5, 5, 5 s). See "Database connections". |
 | `JOBS_DAILY_HOUR_UTC` | jobs | Hour the daily retention job runs (default 3). |
+| `PUBLIC_BASE_URL` | backend, jobs | The public https origin (`https://zamor.example`); provider OAuth redirect URIs are built from it. Required (https) when a provider is enabled. |
+| `PROVIDER_TOKEN_KEY` | backend, jobs | Fernet key(s) encrypting provider tokens at rest (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Several comma-separated keys rotate (the first encrypts). **Required when a provider is enabled.** Losing it makes every stored token unreadable: athletes must reconnect. |
+| `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | backend, jobs | Enable WHOOP (docs/INTEGRATIONS.md). Unset: WHOOP is shown as unavailable. |
+| `WHOOP_SCOPES`, `WHOOP_AUTHORIZE_URL`, `WHOOP_TOKEN_URL`, `WHOOP_API_BASE_URL`, `INTEGRATION_*`, `CONNECTION_*_RATE_LIMIT_*` | backend, jobs | Optional; defaults in `backend/app/core/config.py` and docs/INTEGRATIONS.md "Configuration". `INTEGRATIONS_FAKE` is refused here. |
 | Rate limits, retention, import caps | backend | Optional; names and defaults in `backend/app/core/config.py` and docs/API.md "Rate limits". `IMPORT_MAX_UPLOAD_BYTES` above 512 MiB also needs the proxy limit in `deploy/Caddyfile` raised. |
 
 Set by the compose file and ignored if present in the env file: `TRUSTED_PROXY_IPS` (the proxy's
@@ -90,7 +94,10 @@ fixed address), `DATABASE_URL`, `IMPORT_TMP_DIR` (`/var/lib/zamor/imports`, volu
 equals `JWT_SECRET`; `ANTHROPIC_API_KEY` (when set) contains `REPLACE_ME`; `DB_AUTO_CREATE` is
 true; `COOKIE_SECURE` is false; `CORS_ORIGINS` contains `*`; `TRUSTED_PROXY_IPS` is empty;
 `DATABASE_URL` is not PostgreSQL. In `production` only, also when `RATE_LIMIT_PEPPER` is unset,
-`LLM_PROVIDER=stub` or the Anthropic key is missing. `migrate` and `jobs` load the same settings, so a bad env file stops
+`LLM_PROVIDER=stub` or the Anthropic key is missing. With a provider enabled (WHOOP client id
+and secret set), also when `PROVIDER_TOKEN_KEY` is missing, malformed or a placeholder, a WHOOP
+credential contains `REPLACE_ME`, or `PUBLIC_BASE_URL` is not `https://`; `INTEGRATIONS_FAKE` is
+refused in both. `migrate` and `jobs` load the same settings, so a bad env file stops
 the whole stack before any traffic. Check a filled-in file without starting anything:
 
 ```bash
@@ -116,6 +123,19 @@ curl -fsS https://zamor.example/api/v1/health
 `migrate` runs on every `up`; `alembic upgrade head` is a no-op when the schema is current. If it
 fails, `backend` and `jobs` do not start (`depends_on: service_completed_successfully`) and the
 proxy keeps waiting: read `zc logs migrate`, fix, `zc up -d` again.
+
+## Provider integrations (WHOOP)
+Register the app in the WHOOP Developer Dashboard (pre-launch checklist: app approval, privacy
+policy URL): redirect URL `https://zamor.example/api/v1/connections/whoop/callback` (exactly
+`PUBLIC_BASE_URL` + that path), webhook URL `https://zamor.example/api/v1/webhooks/whoop` with
+model version **v2**, scopes `offline read:recovery read:sleep read:workout read:profile`. Put
+the client id and secret and a fresh `PROVIDER_TOKEN_KEY` in the env file. The backend and jobs
+containers need outbound HTTPS to `api.prod.whoop.com`. The webhook route takes no cookie and
+is authenticated by its signature; it passes the proxy's normal 2 MiB `/api` body limit (the
+app refuses bodies over 64 KiB). Disconnecting or deleting an account revokes access at WHOOP
+(best effort); the daily `jobs` run pulls the last 3 days for every connection, so a missed
+webhook is caught within a day. Live verification against the real WHOOP API is on the
+pre-launch checklist (the code is built against the documented formats and a fake server).
 
 ## Smoke test (local)
 ```bash

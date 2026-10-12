@@ -67,6 +67,7 @@ from app.load_engine.reconcile import (
 from app.schemas.common import ActivityKind, Source, Sport
 from app.schemas.imports import (
     AddAsSessionRequest,
+    BatchSourceApp,
     ImportBatchIn,
     ImportCounts,
     ImportResult,
@@ -182,30 +183,71 @@ def import_window(now: dt.datetime, settings: Settings) -> tuple[dt.datetime, dt
 # --- storage ----------------------------------------------------------------------------------
 
 
-def _existing_keys(db: Session, athlete: Athlete, source_app: str, keys: Sequence[str]) -> set[str]:
-    found: set[str] = set()
+def _existing_workouts(
+    db: Session, athlete: Athlete, source_app: str, keys: Sequence[str]
+) -> dict[str, WearableWorkout]:
+    found: dict[str, WearableWorkout] = {}
     for offset in range(0, len(keys), KEY_CHUNK):
         chunk = keys[offset : offset + KEY_CHUNK]
-        found.update(
-            db.scalars(
-                select(WearableWorkout.source_key).where(
-                    WearableWorkout.athlete_id == athlete.id,
-                    WearableWorkout.source_app == source_app,
-                    WearableWorkout.source_key.in_(chunk),
-                )
+        for row in db.scalars(
+            select(WearableWorkout).where(
+                WearableWorkout.athlete_id == athlete.id,
+                WearableWorkout.source_app == source_app,
+                WearableWorkout.source_key.in_(chunk),
             )
-        )
+        ):
+            found[row.source_key] = row
     return found
 
 
-def _existing_days(db: Session, athlete: Athlete, source_app: str) -> set[tuple[str, dt.date]]:
-    rows = db.execute(
-        select(RecoveryMetricRow.metric, RecoveryMetricRow.date).where(
+def _existing_days(
+    db: Session, athlete: Athlete, source_app: str
+) -> dict[tuple[str, dt.date], RecoveryMetricRow]:
+    rows = db.scalars(
+        select(RecoveryMetricRow).where(
             RecoveryMetricRow.athlete_id == athlete.id,
             RecoveryMetricRow.source_app == source_app,
         )
     )
-    return {(metric, day) for metric, day in rows}
+    return {(row.metric, row.date): row for row in rows}
+
+
+@dataclass(frozen=True)
+class ProviderStoreOptions:
+    """How a provider sync (docs/INTEGRATIONS.md section 4 "Updates") differs from a file or
+    batch import, where nothing stored ever changes:
+
+    - `refresh_unreviewed`: an existing workout that is still `unreviewed` takes the new values
+      (a linked, added or ignored workout never changes).
+    - recovery values replace the stored value of the same metric and date.
+    - `replace_window`: the first and last date the fetch fully covered; when `complete`, this
+      source's stored recovery values on those dates that the fetch did not report are deleted.
+    """
+
+    refresh_unreviewed: bool = True
+    replace_window: tuple[dt.date, dt.date] | None = None
+    complete: bool = False
+
+
+def _refresh_workout(row: WearableWorkout, item: NormalizedWorkout, tz: ZoneInfo) -> bool:
+    """Copy `item`'s values onto an unreviewed `row`; True when anything changed."""
+    values = {
+        "workout_type": item.workout_type,
+        "family": family_of(item.workout_type),
+        "start_at": item.start,
+        "end_at": item.end,
+        "local_date": local_date_of(item.start, tz),
+        "duration_min": (item.end - item.start).total_seconds() / 60.0,
+        "avg_hr": item.avg_hr,
+        "max_hr": item.max_hr,
+        "distance_m": item.distance_m,
+    }
+    changed = False
+    for name, value in values.items():
+        if getattr(row, name) != value:
+            setattr(row, name, value)
+            changed = True
+    return changed
 
 
 def _store_once(
@@ -216,13 +258,14 @@ def _store_once(
     workouts: Sequence[NormalizedWorkout],
     recovery: Sequence[NormalizedRecovery],
     skipped: int,
+    provider: ProviderStoreOptions | None = None,
 ) -> ImportResult:
     tz = ZoneInfo(athlete.timezone)
     batch = ImportBatch(athlete_id=athlete.id, source_app=source_app.value, kind=kind, counts={})
     db.add(batch)
     db.flush()
 
-    existing = _existing_keys(db, athlete, source_app.value, [w.source_key for w in workouts])
+    existing = _existing_workouts(db, athlete, source_app.value, [w.source_key for w in workouts])
     workouts_new = workouts_existing = 0
     seen: set[str] = set()
     for item in workouts:
@@ -230,8 +273,15 @@ def _store_once(
             skipped += 1  # a duplicate inside this import: the first one wins
             continue
         seen.add(item.source_key)
-        if item.source_key in existing:
+        found = existing.get(item.source_key)
+        if found is not None:
             workouts_existing += 1
+            if (
+                provider is not None
+                and provider.refresh_unreviewed
+                and found.status == WorkoutStatus.UNREVIEWED.value
+            ):
+                _refresh_workout(found, item, tz)
             continue
         db.add(
             WearableWorkout(
@@ -257,25 +307,45 @@ def _store_once(
 
     days = _existing_days(db, athlete, source_app.value)
     recovery_new = recovery_existing = 0
+    reported: set[tuple[str, dt.date]] = set()
     for value in recovery:
         key = (value.metric, value.date)
-        if key in days:
-            recovery_existing += 1
+        stored = days.get(key)
+        if key in reported:
+            recovery_existing += 1  # a repeated metric-day inside one import: the first wins
             continue
-        days.add(key)
-        db.add(
-            RecoveryMetricRow(
-                athlete_id=athlete.id,
-                metric=value.metric,
-                date=value.date,
-                value=value.value,
-                source_app=source_app.value,
-                source=WEARABLE,
-                confidence=value.confidence,
-                import_batch_id=batch.id,
-            )
+        reported.add(key)
+        if stored is not None:
+            if provider is not None and (
+                stored.value != value.value or stored.confidence != value.confidence
+            ):
+                stored.value = value.value
+                stored.confidence = value.confidence
+                recovery_new += 1  # replaced by the provider's current value
+            else:
+                recovery_existing += 1
+            continue
+        row = RecoveryMetricRow(
+            athlete_id=athlete.id,
+            metric=value.metric,
+            date=value.date,
+            value=value.value,
+            source_app=source_app.value,
+            source=WEARABLE,
+            confidence=value.confidence,
+            import_batch_id=batch.id,
         )
+        db.add(row)
+        days[key] = row
         recovery_new += 1
+
+    recovery_removed = 0
+    if provider is not None and provider.complete and provider.replace_window is not None:
+        first, last = provider.replace_window
+        for (metric, day), row in days.items():
+            if first <= day <= last and (metric, day) not in reported:
+                db.delete(row)
+                recovery_removed += 1
 
     counts = ImportCounts(
         workouts_new=workouts_new,
@@ -288,7 +358,8 @@ def _store_once(
     db.commit()
     logger.info(
         "import stored athlete_id=%s batch_id=%s source_app=%s kind=%s workouts_new=%d "
-        "workouts_existing=%d recovery_new=%d recovery_existing=%d skipped=%d",
+        "workouts_existing=%d recovery_new=%d recovery_existing=%d recovery_removed=%d "
+        "skipped=%d",
         athlete.id,
         batch.id,
         source_app.value,
@@ -297,6 +368,7 @@ def _store_once(
         workouts_existing,
         recovery_new,
         recovery_existing,
+        recovery_removed,
         skipped,
     )
     return ImportResult(batch_id=batch.id, source_app=source_app, counts=counts)
@@ -310,15 +382,17 @@ def store_import(
     workouts: Sequence[NormalizedWorkout],
     recovery: Sequence[NormalizedRecovery],
     skipped: int,
+    provider: ProviderStoreOptions | None = None,
 ) -> ImportResult:
     """Store one import in a single transaction (all or nothing). A concurrent import of the
     same items loses the unique-constraint race; it is retried once and then sees them as
-    existing."""
+    existing. `provider` (provider connections only) enables the update rules of
+    `ProviderStoreOptions`; file and batch imports never change a stored row."""
     try:
-        return _store_once(db, athlete, source_app, kind, workouts, recovery, skipped)
+        return _store_once(db, athlete, source_app, kind, workouts, recovery, skipped, provider)
     except IntegrityError:
         db.rollback()
-        return _store_once(db, athlete, source_app, kind, workouts, recovery, skipped)
+        return _store_once(db, athlete, source_app, kind, workouts, recovery, skipped, provider)
 
 
 # --- Apple Health file ------------------------------------------------------------------------
@@ -438,7 +512,7 @@ def import_batch(
             skipped += 1
             continue
         source_key = item.source_key
-        if payload.source_app is SourceApp.APPLE_HEALTH:
+        if payload.source_app is BatchSourceApp.APPLE_HEALTH:
             source_key = apple_health.canonical_uuid_key(source_key)
         workouts.append(
             NormalizedWorkout(
@@ -467,7 +541,9 @@ def import_batch(
                 confidence=RECOVERY_CONFIDENCE[value.metric],
             )
         )
-    return store_import(db, athlete, payload.source_app, "batch", workouts, recovery, skipped)
+    return store_import(
+        db, athlete, SourceApp(payload.source_app.value), "batch", workouts, recovery, skipped
+    )
 
 
 # --- reconciliation ---------------------------------------------------------------------------

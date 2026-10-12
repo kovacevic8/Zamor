@@ -30,6 +30,18 @@ MAX_WORKOUT_HOURS = 24
 
 
 class SourceApp(StrEnum):
+    """Where an imported workout or recovery value came from. `whoop` and `garmin` arrive only
+    through provider connections (docs/INTEGRATIONS.md), never through `POST /imports/batch`."""
+
+    APPLE_HEALTH = "apple_health"
+    HEALTH_CONNECT = "health_connect"
+    WHOOP = "whoop"
+    GARMIN = "garmin"
+
+
+class BatchSourceApp(StrEnum):
+    """The source apps a companion-app batch may name (`ImportBatchIn.source_app`)."""
+
     APPLE_HEALTH = "apple_health"
     HEALTH_CONNECT = "health_connect"
 
@@ -46,6 +58,7 @@ RecoveryMetricName = Literal["resting_hr", "hrv_sdnn", "sleep_min"]
 RECOVERY_BOUNDS: dict[str, tuple[float, float]] = {
     "resting_hr": (20.0, 200.0),
     "hrv_sdnn": (1.0, 500.0),
+    "hrv_rmssd": (1.0, 500.0),  # provider connections only (docs/INTEGRATIONS.md section 4)
     "sleep_min": (1.0, 1440.0),
 }
 """Accepted values per metric (bpm, ms, minutes); anything else is rejected as implausible."""
@@ -130,7 +143,7 @@ class ImportBatchIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    source_app: SourceApp
+    source_app: BatchSourceApp
     workouts: list[BatchWorkoutIn] = Field(default_factory=list, max_length=MAX_BATCH_ITEMS)
     recovery: list[BatchRecoveryIn] = Field(default_factory=list, max_length=MAX_BATCH_ITEMS)
 
@@ -167,6 +180,11 @@ class WorkoutOut(BaseModel):
     created_session_id: uuid.UUID | None
     duration_replaced: bool = Field(
         description="True while a link uses this workout's duration for the session."
+    )
+    source_deleted_at: dt.datetime | None = Field(
+        default=None,
+        description="When the provider (WHOOP, Garmin) deleted this workout after the athlete "
+        "had linked it or added it as a session; null otherwise. The session stays.",
     )
     created_at: dt.datetime
 

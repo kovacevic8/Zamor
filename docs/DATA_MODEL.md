@@ -114,6 +114,8 @@ idempotent (a second run changes nothing) and logs counts only.
 | `coach_qa_audit` rows still `pending` | more than 1 hour after `created_at` | `status` -> `unavailable` (the attempt keeps counting toward the daily limit); nothing else changes | daily job step 4 (`app.services.retention.release_stale_coach_qa_reservations`) |
 | `job_runs` | 90 days after `started_at` | rows deleted | daily job step 5 (`app.services.retention.prune_job_runs`) |
 | `account_deletions` (the deletion ledger: a deleted user's random id and the time, nothing else) | 35 days after `deleted_at` (longer than the 14-day backup window) | rows deleted | daily job step 6 (`app.services.retention.prune_account_deletions`) |
+| `oauth_states` (provider connect flows) | 10 minutes (`expires_at`), single use | expired rows (used or not) deleted | daily job step 7 (`app.services.connections.prune_oauth_states`) |
+| `provider_connections` (encrypted provider tokens) | none while connected | the row and its tokens deleted on disconnect (after revoking at the provider) or with the account | `DELETE /connections/{provider}`; account deletion |
 | `pg_dump` backups (docs/DEPLOYMENT.md "Backups") | no copy older than 14 days (host files deleted at 13 whole days, off-host lifecycle 13 days) | the whole dump file deleted. A dump holds **everything in the database at dump time**, including accounts deleted since; a restore re-applies those deletions from the ledger (docs/DEPLOYMENT.md "Restore") | host cron (`find -mtime +12 -delete`, which also removes saved `zamor-ledger-*` files) and the off-host copy's own expiry |
 | Every athlete-owned table (sessions, wellness, soreness, matches, equipment, wearable data, `coach_qa_audit`, ...) | none | kept until the athlete deletes the entry or the account | the delete endpoints; account deletion |
 | `waitlist_signups` | none | deleted with an account of the same email | account deletion |
@@ -465,6 +467,36 @@ the two athlete columns). Every table has `id`, `created_at`, `updated_at` and a
   window. `coach_qa_audit` rows go with the account; the daily job only turns a reservation
   stuck `pending` for over an hour into `unavailable` ("Retention windows" above).
 
+## Integrations: provider connections (migration 0016)
+Binding defaults: docs/PROGRESS.md "WHOOP and Garmin integrations — plan" defaults 1-7. Contract:
+docs/INTEGRATIONS.md; API: docs/API.md "Connections". Migration `0016_provider_connections.py`
+(reversible: the downgrade drops both tables and `wearable_workouts.source_deleted_at`). Both
+tables have `id`, `created_at`, `updated_at` and an owner `athlete_id` (`ON DELETE CASCADE`) and
+are in `OWNER_ONLY_TABLES` (no data category, no grant).
+
+| Table | Key fields |
+|---|---|
+| `provider_connections` | athlete_id, provider (`whoop` \| `garmin`), external_user_id (String(64): the provider's opaque user id, e.g. WHOOP `user_id`; used to route webhooks), access_token_enc?, refresh_token_enc? (Text: **Fernet ciphertext only**, `PROVIDER_TOKEN_KEY`; never logged, returned or exported), token_expires_at?, scopes (as granted), status (`active` \| `error` \| `revoked`), connected_at, last_sync_at?, last_error_code? (a fixed code, never a message), auth_failures (consecutive authorization failures; `error` at 3). Unique (athlete_id, provider); unique (provider, external_user_id) **where status = 'active'** (partial index `uq_provider_connections_provider_external_user_id_active`). |
+| `oauth_states` | state_hash (unique; SHA-256 hex of the random state, never the state itself), athlete_id, provider, code_verifier_enc? (encrypted PKCE verifier, Garmin; null for WHOOP), redirect_after (validated app path), expires_at (created + 10 min; indexed), used_at? (single use, set atomically). Pruned by the daily job once expired. |
+| `wearable_workouts` (new column) | source_deleted_at? (when the provider deleted a workout the athlete had linked or added; such rows stay, with their session). |
+
+- Provider data is stored in the Phase 6 tables with `source_app` = the provider (`whoop`,
+  `garmin`) through the same import path (`app.services.imports.store_import`): `source_key` is
+  the provider's record id; `import_batches.kind` is `backfill`, `sync`, `webhook` or `daily`.
+  Mapping, kept and dropped fields: docs/INTEGRATIONS.md section 4. Only resting HR, HRV
+  (`hrv_rmssd`, ms, never mixed with Apple's `hrv_sdnn`) and sleep minutes reach
+  `recovery_metrics`; nothing else of a provider record is stored.
+- Provider syncs differ from file and batch imports in two rules (`ProviderStoreOptions`): an
+  `unreviewed` workout is refreshed when the provider sends new values, and provider recovery
+  values replace the stored value of that metric and date; within a complete fetch window the
+  provider's values it no longer reports are deleted. Reviewed workouts never change.
+- `SourceApp` gains `whoop` and `garmin`; `POST /imports/batch` accepts `apple_health` and
+  `health_connect` only (`BatchSourceApp`).
+- Export: both tables are exported (`provider_connections` without `access_token_enc` and
+  `refresh_token_enc`; `oauth_states` without `state_hash` and `code_verifier_enc`:
+  `DROPPED_COLUMNS`). Deletion: account deletion first revokes every connection at its provider
+  (best effort), then the cascade removes both tables' rows.
+
 ## Account export and deletion (Phase 6)
 Binding defaults: docs/PROGRESS.md Phase 6 defaults 6 and 7. API: docs/API.md "Account". The
 deletion relies on the foreign keys' `ON DELETE` rules (0001-0011; 0012's `rate_limit_events`
@@ -484,14 +516,16 @@ and 0013's `job_runs` have no reference to anyone and stay until pruned; 0014's
 - Rows: the athlete's own rows of every table with `athlete_id` (sessions, parse_runs,
   corrections, load_estimates, vocabulary_entries, wellness_checkins, soreness_entries,
   weekly_reports, tournaments, matches, equipment, equipment_events, planned_sessions, and from
-  Phase 6 import_batches, wearable_workouts, recovery_metrics, coach_qa_audit);
+  Phase 6 import_batches, wearable_workouts, recovery_metrics, coach_qa_audit, and from 0016
+  provider_connections, oauth_states);
   `activities` through their sessions; `grants` where the athlete is the owner or the user the
   grantee; `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
   is the minor or the user the guardian; `access_log` rows about the athlete (rows where the
   user was the viewer are other athletes' records and are not exported); `group_plans` the user
   authored.
-- Columns: all of them, except `users.password_hash`, `users.token_version` and
-  `guardian_invites.code_hash` (`DROPPED_COLUMNS`). Every column referencing `users.id` or
+- Columns: all of them, except `users.password_hash`, `users.token_version`,
+  `guardian_invites.code_hash`, `provider_connections.access_token_enc` /
+  `refresh_token_enc` and `oauth_states.state_hash` / `code_verifier_enc` (`DROPPED_COLUMNS`). Every column referencing `users.id` or
   `athletes.id` becomes `<name>_display_name` (null when the account no longer exists), so the
   file holds no other person's id or email. Parse runs keep their text only until scrubbed.
 - Raw data only: weekly aggregates computed on read are not exported; the stored per-session
@@ -511,7 +545,9 @@ One transaction, in this order, after password re-entry and the typed confirmati
 4. The `users` row is deleted. `ON DELETE CASCADE` removes the `athletes` row and, through it,
    every athlete-data row (sessions, activities, corrections, parse runs, load estimates,
    vocabulary, wellness, soreness, weekly reports, tournaments, matches, equipment and events,
-   planned sessions, import batches, imported workouts, recovery metrics, the Ask Zamor audit),
+   planned sessions, import batches, imported workouts, recovery metrics, the Ask Zamor audit,
+   provider connections and OAuth states, the connections first revoked at their providers,
+   best effort, before the transaction),
    grants they made, guardian invites, guardian links as the minor and
    access-log rows about them; and, through `users`, grants made to them (`grantee_user_id`),
    guardian links as the guardian and the group plans they authored. `ON DELETE SET NULL`

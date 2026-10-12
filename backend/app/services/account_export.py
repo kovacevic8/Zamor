@@ -16,7 +16,8 @@ about the user, raw data only (engine-computed weekly summaries are not exported
 per-session `load_estimates` are). People appear only by display name: every column that
 references `users.id` or `athletes.id` is replaced by `<name>_display_name` (null when that
 account no longer exists), so no other person's id or email is in the file. Never exported:
-`password_hash`, `token_version`, `guardian_invites.code_hash` (`DROPPED_COLUMNS`). A test
+`password_hash`, `token_version`, `guardian_invites.code_hash`, provider tokens, OAuth state
+hashes and PKCE verifiers (`DROPPED_COLUMNS`). A test
 fails when a table in the metadata is neither exported nor listed in `NOT_EXPORTED`.
 """
 
@@ -55,6 +56,12 @@ DROPPED_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("users", "password_hash"),
         ("users", "token_version"),
         ("guardian_invites", "code_hash"),  # never exported in any form
+        # Integrations: provider tokens, OAuth state hashes and PKCE verifiers are secrets
+        # (docs/INTEGRATIONS.md section 7): the connection itself is exported without them.
+        ("provider_connections", "access_token_enc"),
+        ("provider_connections", "refresh_token_enc"),
+        ("oauth_states", "state_hash"),
+        ("oauth_states", "code_verifier_enc"),
     }
 )
 
@@ -94,6 +101,8 @@ _OWN_ROWS_BY_ATHLETE_ID = (
     "wearable_workouts",
     "recovery_metrics",
     "coach_qa_audit",
+    "provider_connections",
+    "oauth_states",
 )
 
 
@@ -481,6 +490,8 @@ TABLE_LABELS: dict[str, str] = {
     "wearable_workouts": "Imported workouts",
     "recovery_metrics": "Imported recovery values",
     "coach_qa_audit": "Ask Zamor questions (counts only, no text)",
+    "provider_connections": "Connected apps (no access keys)",
+    "oauth_states": "App connection attempts",
 }
 
 

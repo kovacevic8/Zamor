@@ -1,0 +1,80 @@
+{
+  "records": [
+    {
+      "id": "ecfc6a15-4661-442f-a9a4-f160dd7afae8",
+      "v1_id": 1043,
+      "user_id": 10129,
+      "created_at": "2026-10-09T16:31:00.000Z",
+      "updated_at": "2026-10-09T16:40:00.000Z",
+      "start": "2026-10-09T15:00:00.000Z",
+      "end": "2026-10-09T16:30:00.000Z",
+      "timezone_offset": "+02:00",
+      "sport_name": "tennis",
+      "score_state": "SCORED",
+      "score": {
+        "strain": 15.678,
+        "average_heart_rate": 142,
+        "max_heart_rate": 178,
+        "kilojoule": 4567.891,
+        "percent_recorded": 99.5,
+        "distance_meter": null,
+        "altitude_gain_meter": 12.5,
+        "altitude_change_meter": 1.25,
+        "zone_durations": {
+          "zone_zero_milli": 300000,
+          "zone_one_milli": 600000,
+          "zone_two_milli": 900000,
+          "zone_three_milli": 900000,
+          "zone_four_milli": 600000,
+          "zone_five_milli": 300000
+        }
+      },
+      "sport_id": 34
+    },
+    {
+      "id": "4f0a3c2e-9f3b-4d5e-8a1b-2c3d4e5f6a7b",
+      "v1_id": 1044,
+      "user_id": 10129,
+      "created_at": "2026-10-07T07:45:00.000Z",
+      "updated_at": "2026-10-07T07:50:00.000Z",
+      "start": "2026-10-07T07:00:00.000Z",
+      "end": "2026-10-07T07:40:00.000Z",
+      "timezone_offset": "+02:00",
+      "sport_name": "running",
+      "score_state": "SCORED",
+      "score": {
+        "strain": 9.876,
+        "average_heart_rate": 151,
+        "max_heart_rate": 183,
+        "kilojoule": 1789.123,
+        "percent_recorded": 100.0,
+        "distance_meter": 6012.5,
+        "altitude_gain_meter": 40.5,
+        "altitude_change_meter": 2.5,
+        "zone_durations": {
+          "zone_zero_milli": 0,
+          "zone_one_milli": 300000,
+          "zone_two_milli": 600000,
+          "zone_three_milli": 900000,
+          "zone_four_milli": 600000,
+          "zone_five_milli": 0
+        }
+      },
+      "sport_id": 0
+    },
+    {
+      "id": "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9",
+      "v1_id": 1045,
+      "user_id": 10129,
+      "created_at": "2026-10-10T18:05:00.000Z",
+      "updated_at": "2026-10-10T18:05:00.000Z",
+      "start": "2026-10-10T17:00:00.000Z",
+      "end": "2026-10-10T18:00:00.000Z",
+      "timezone_offset": "+02:00",
+      "sport_name": "functional fitness",
+      "score_state": "PENDING_SCORE",
+      "sport_id": 48
+    }
+  ],
+  "next_token": null
+}

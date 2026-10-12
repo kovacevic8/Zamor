@@ -1842,7 +1842,8 @@ def test_migration_0015_detaches_duplicates_adds_the_unique_index_and_is_reversi
             }  # fmt: skip
 
         command.upgrade(cfg, "0015")
-        assert _schema_drift(postgres_url) == []
+        # Drift against the current models is checked at head below: later revisions (0016:
+        # provider connections) add tables the 0015 schema cannot have.
         assert "uq_sessions_parse_run_id" in _index_names(postgres_url, "sessions")
         assert _count(engine, "sessions") == 6
         with Session(engine) as db:

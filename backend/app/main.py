@@ -12,6 +12,7 @@ from app.api.routes import (
     auth,
     coach,
     coach_qa,
+    connections,
     equipment,
     guardian,
     health,
@@ -37,6 +38,7 @@ from app.core.rate_limit import (
     build_rate_limiters,
     dispose_limiter_engines,
 )
+from app.integrations.registry import build_providers
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         create_all(get_engine())
     yield
     dispose_limiter_engines()  # close the limiter's own pool (app.core.rate_limit)
+    app.state.providers.close()
 
 
 def create_app() -> FastAPI:
@@ -82,6 +85,8 @@ def create_app() -> FastAPI:
     # Every limiter and narrative quota, database-backed and shared by every process
     # (app.core.rate_limit, docs/API.md "Rate limits").
     app.state.rate_limiters = build_rate_limiters(settings)
+    # Provider adapters (docs/INTEGRATIONS.md); a provider is enabled only with credentials.
+    app.state.providers = build_providers(settings)
     app.include_router(health.router)
     app.include_router(load.router)
     app.include_router(auth.router)
@@ -104,6 +109,9 @@ def create_app() -> FastAPI:
     app.include_router(imports.router)
     app.include_router(recovery.router)
     app.include_router(coach_qa.router)
+    app.include_router(connections.router)
+    if settings.integrations_fake:  # development / test only (refused elsewhere by Settings)
+        app.include_router(connections.fake_router)
     return app
 
 

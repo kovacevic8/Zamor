@@ -18,6 +18,16 @@ The orchestrator updates this file at the end of every task and phase.
 | I — WHOOP and Garmin | 🔨 in progress (2026-10-12, requested by the product owner) | integrations | plan below |
 
 ## Decisions
+- 2026-10-12 (integrations J1/J2, orchestrator under delegated authority): engine 0.5.0 adds
+  `hrv_rmssd` (label "heart rate variability (RMSSD)", never mixed with SDNN), WHOOP and Garmin
+  workout types (rowing stays unmapped like Apple's), and `select_recovery_source` (most days in
+  28, ties whoop > garmin > apple_health > health_connect; a source with only older values stays a
+  candidate and simply shows not-enough-data). WHOOP: workout `local_date` in the athlete's profile
+  timezone (same matching as Apple); sleep, resting HR and HRV dated by the sleep's wake-up date;
+  `workout.deleted` removes unreviewed, ignored or orphaned rows and flags linked/added ones with
+  `source_deleted_at`; sleep/recovery events re-sync the last 7 days; a validly signed webhook
+  always gets 204 and failures are caught up by the daily job; confidence resting HR 0.9, RMSSD
+  0.85, sleep 0.8; `user_calibrating` dropped; three auth failures in a row -> `reauthorize`.
 - 2026-10-11 (launch readiness review round 1, orchestrator under delegated authority, protective):
   account deletion writes a minimal ledger row (the deleted user's random id and time only), kept 35
   days (longer than the 14-day backup window) and pruned by the daily job; after any restore,
@@ -572,6 +582,16 @@ The orchestrator updates this file at the end of every task and phase.
       athlete who leaves the page during a pause loses the unparsed text.
 - [ ] Ops: `KEEP=1 make prod-smoke` leaves a temp directory with throwaway smoke secrets under
       the system temp dir (`zamor-smoke.*`); delete it after use.
+- [ ] WHOOP: register an app in the WHOOP Developer Dashboard (needs a WHOOP account), set the
+      redirect URI and webhook URL, put the client id/secret in `.env.production`, and verify the
+      live flow (connect, backfill, a webhook, disconnect) against a real account; WHOOP's app
+      review if publishing to more than test users.
+- [ ] Garmin: apply to the Garmin Connect Developer Program (business approval; commercial use needs
+      a licence fee), confirm the OAuth 2.0 PKCE endpoints, summary field names and push/ping
+      setup against Garmin's specification, then verify live with the evaluation environment.
+- [ ] Counsel: WHOOP and Garmin data terms (allowed uses, display and attribution rules, deletion
+      on disconnect), minors connecting third-party health accounts, and the privacy notice for
+      connected apps.
 - [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
 - [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md

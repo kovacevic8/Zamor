@@ -62,7 +62,7 @@ engine never touches a database or a clock. All outputs are relative descriptors
 produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.4.0"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.5.0"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
 formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
@@ -120,6 +120,14 @@ the new output family, unlike the Phase 5 read-time helpers of section 10.1). **
 table, aggregation rule or stored output shape of sections 1 to 10 changed.** Every stored 0.3.2
 row becomes stale on deploy by the policy below and recomputes to identical numbers (only
 `engine_version` changes). Session-RPE load (section 1) never changes.
+
+**Engine 0.5.0 (WHOOP and Garmin integrations, task J1; section 11).** Phase 6 outputs only:
+the `hrv_rmssd` recovery metric (section 11.2), WHOOP and Garmin workout types in
+`WORKOUT_TYPE_FAMILY` (section 11.1; existing Apple Health and Health Connect types map exactly
+as before) and the pure `select_recovery_source` (section 11.2, "One source per metric"). **No
+formula, factor table, aggregation rule or stored output shape of sections 1 to 10 changed.**
+Every stored 0.4.0 row becomes stale on deploy by the policy below and recomputes to identical
+numbers (only `engine_version` changes). Session-RPE load (section 1) never changes.
 
 ### 6.2 Per-activity factors
 `RegionalLoadResult.activity_factors` records, for every mapped activity (in activity order), the
@@ -642,7 +650,7 @@ regions only on one side; stale actual; `SessionLoadInput` as actual; empty week
 (exactly 50 % with threshold 50 is not listed); more than 3 regions; dropped-to-zero region;
 empty mapping; input-order independence.
 
-## 11. Wearable reconciliation, recovery metrics and response analyses (Phase 6, engine 0.4.0)
+## 11. Wearable reconciliation, recovery metrics and response analyses (Phase 6, engine 0.4.0; WHOOP/Garmin additions 0.5.0)
 
 Implemented in `load_engine/reconcile.py`, `recovery.py` and `associations.py` (output models are
 engine-local frozen Pydantic models in those modules). Pure functions: no I/O, clock, randomness,
@@ -679,6 +687,28 @@ functional strength training, weightlifting, core training); running (incl. trea
 (incl. stationary, hand cycling); walking (incl. hiking); hiit (HIIT, mixed cardio, cross
 training, jump rope, boot camp, calisthenics); mobility (yoga, pilates, flexibility, mind and
 body, stretching, cooldown, preparation and recovery); swimming (pool, open water); other.
+
+Engine 0.5.0 adds WHOOP API v2 `sport_name` values (lowercase, spaces or underscores) and Garmin
+activity types (uppercase). `normalize_workout_type` lowercases and turns any run of
+non-alphanumerics into one underscore, so `functional fitness`, `functional_fitness` and
+`FUNCTIONAL_FITNESS` are the same key; every mapping key is a fixed point of the normalizer
+(tested). Names shared across sources (`tennis`, `running`, `cycling`, `walking`, `hiking`,
+`yoga`, `pilates`, `stretching`, `swimming`, `padel`, `pickleball`, `squash`, `badminton`,
+`weightlifting`, `strength_training`) map once, to the families above. New keys:
+
+| Key (source) | Family |
+|---|---|
+| `powerlifting` (WHOOP) | strength |
+| `treadmill_running`, `trail_running` (Garmin) | running |
+| `indoor_cycling` (Garmin), `spin` (WHOOP) | cycling |
+| `hiit` (WHOOP, Garmin), `functional_fitness` (WHOOP), `cardio` (Garmin) | hiit |
+| `lap_swimming`, `open_water_swimming` (Garmin) | swimming |
+| `activity` (WHOOP generic), `other` (Garmin), `rowing` (WHOOP) | other |
+
+`functional_fitness` is mixed strength and conditioning, so it joins hiit (compatible with
+conditioning, strength and running sessions); `cardio` matches Apple's `mixed_cardio`. Rowing
+stays `other`, as Apple Health's rowing already was (there is no rowing family). Any other type
+is `other`. Expert defaults, pending sport-scientist review like the rest of this table.
 A logged session's families (`session_families`) are the session sport's family (tennis,
 running, strength, swimming) plus one per activity with a known `canonical_id`
 (`activity_family`: KB sport tennis/running/strength/swimming first, then kind strength ->
@@ -737,8 +767,8 @@ confirmed links; the engine's one-to-one rule only keeps suggestions consistent 
 
 ### 11.2 Recovery baselines (AC6.3)
 
-`recovery_summary(metric, values) -> RecoverySummary` for `resting_hr` (bpm), `hrv_sdnn` (ms)
-and `sleep_min` (min), one value per date (`RecoveryValue`: date, value >= 0 and finite, source,
+`recovery_summary(metric, values) -> RecoverySummary` for `resting_hr` (bpm), `hrv_sdnn` (ms),
+`hrv_rmssd` (ms, engine 0.5.0) and `sleep_min` (min), one value per date (`RecoveryValue`: date, value >= 0 and finite, source,
 confidence; duplicate dates raise, the caller reduces a day to one value). **Sleep is dated by
 the wake-up date** (confirmed 2026-10-11): the night of 9 to 10 Oct is the 10 Oct value, which is
 also what makes `daily_load_vs_next_day_sleep` (section 11.3) pair a day with the night after it.
@@ -770,11 +800,40 @@ also what makes `daily_load_vs_next_day_sleep` (section 11.3) pair a day with th
   - not enough data: "Your {label} on {date} was {value}. There are {n} values in the 28 days
     before it; a usual range needs at least 7."
   - empty: "No {label} values have been imported yet."
-  Labels: "resting heart rate", "heart rate variability (SDNN)", "sleep duration". No readiness
+  Labels: "resting heart rate", "heart rate variability (SDNN)", "heart rate variability
+  (RMSSD)", "sleep duration". The templates are shared; each metric's label makes its sentences
+  its own, and both HRV labels name their statistic, so the existing SDNN sentences are
+  unchanged and an RMSSD sentence can never read as SDNN (decision for J1, 2026-10-12). No readiness
   score, no good/bad or "recovered" wording, no advice; every rendering passes
   `app.safety.language.find_violations` (tests in `tests/test_engine_recovery.py`). Because the
   comparison uses unrounded values, a value just outside the range can display with the same
   rounded number as the range bound.
+
+**Two HRV metrics, never mixed (engine 0.5.0).** Apple Health reports HRV as SDNN (standard
+deviation of the beat-to-beat intervals); WHOOP and Garmin report RMSSD (root mean square of
+successive differences). They are different statistics on different scales, so they are separate
+metrics: `hrv_sdnn` and `hrv_rmssd` each have their own series, baseline, usual range and
+sentence. No conversion between them, no combined baseline.
+
+**One source per metric (engine 0.5.0).** When several source apps report the same metric, the
+summary uses one source's series: `select_recovery_source(values_by_source, *, metric,
+latest_date) -> SourceSelection | None`.
+- Candidates: every source app with at least one value of `metric` (the caller passes one
+  metric's values per source; empty mapping or all-empty -> `None`).
+- Rank by the number of **distinct dates** in the 28 days up to and including `latest_date`
+  (`latest_date - 27 .. latest_date`; later values ignored), most first; ties by the fixed order
+  `whoop`, `garmin`, `apple_health`, `health_connect`, then any other source app alphabetically
+  (`SOURCE_PRIORITY`, `source_priority_key`). Gaps simply count fewer days; duplicate dates count
+  once. Input order (of sources and values) never changes the result.
+- Output: `{metric, source_app, reason, days, window_start, window_end, other_sources,
+  engine_version}`; `reason` is `only_source`, `most_days` (strictly more days than the runner-up)
+  or `tie_break_order`; `other_sources` lists every other candidate in rank order (shown as "also
+  from"; their values stay stored).
+- The caller then runs `recovery_summary` (and any section 11.3 analysis) on the chosen source's
+  series only. The rule is chosen per metric, so resting HR may come from one app and sleep from
+  another. Rationale: the source with more recent days gives the steadier baseline; the fixed
+  order makes ties deterministic (the order itself is the integrations plan's default 3,
+  orchestrator decision 2026-10-12; expert default, not a quality ranking).
 
 ### 11.3 Response analyses (AC6.5)
 
@@ -791,6 +850,11 @@ are keyed by date (daily) or week start (weekly); the catalogue's lag pairs `x[k
 
 (The wellness check-in has no energy scale; fatigue is the existing 1-7 field. The caller decides
 which weeks and days count, e.g. logged weeks only, as in section 6.7.)
+
+**Recovery series (engine 0.5.0).** The resting HR and sleep series are the series of the source
+app chosen by `select_recovery_source` for that metric (section 11.2); the backend passes it and
+the engine never merges sources. No analysis uses HRV; if one is added it is metric-specific
+(`hrv_sdnn` or `hrv_rmssd`, never a mixed series) and gets its own catalogue id.
 
 - **Spearman's rho** = Pearson correlation of average ranks (ties share the mean of their
   positions): `rho = sum((rx - m)(ry - m)) / sqrt(sum((rx - m)^2) sum((ry - m)^2))`, `m = (n + 1) / 2`,

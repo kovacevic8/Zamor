@@ -14,6 +14,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.models import (
     AccessLogEntry,
@@ -30,8 +31,10 @@ from app.db.models import (
     ImportBatch,
     LoadEstimateRow,
     Match,
+    OAuthState,
     ParseRun,
     PlannedSession,
+    ProviderConnection,
     RecoveryMetricRow,
     SorenessEntry,
     Tournament,
@@ -43,6 +46,7 @@ from app.db.models import (
     WeeklyReport,
     WellnessCheckin,
 )
+from app.integrations.crypto import build_token_cipher
 
 NOW = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 SESSION_DAY = date(2026, 10, 5)
@@ -54,6 +58,11 @@ INVITE_CODE_HASH = "c0de" * 16
 OTHER_INVITE_CODE_HASH = "beef" * 16
 FORMULA_NOTE = '=HYPERLINK("http://evil.example","x")'
 TARGET_TEXT = "Target's own words: 45 min crosscourt"
+
+SEED_ACCESS_TOKEN = "seed-access-token-never-exported"
+SEED_REFRESH_TOKEN = "seed-refresh-token-never-exported"
+CIPHER = build_token_cipher(get_settings())
+"""Seeded provider tokens are encrypted like real ones (the ephemeral test key)."""
 
 UNSEEDED_TABLES: frozenset[str] = frozenset({"rate_limit_events", "job_runs", "account_deletions"})
 """Tables `seed_world` deliberately leaves empty: `rate_limit_events` holds keyed-hash counters
@@ -313,11 +322,30 @@ def seed_athlete_data(db: Session, world: World, person: Person, *, about_target
         latency_ms=40,
         attempts=1,
     )
-    db.add_all([workout, recovery, audit])
+    connection = ProviderConnection(
+        athlete_id=aid,
+        provider="whoop",
+        external_user_id=uuid.uuid4().hex[:12],
+        access_token_enc=CIPHER.encrypt(f"{SEED_ACCESS_TOKEN}-{person.name}"),
+        refresh_token_enc=CIPHER.encrypt(f"{SEED_REFRESH_TOKEN}-{person.name}"),
+        token_expires_at=NOW + timedelta(hours=1),
+        scopes="offline read:recovery read:sleep read:workout read:profile",
+        status="active",
+        connected_at=NOW,
+        last_sync_at=NOW,
+    )
+    oauth_state = OAuthState(
+        state_hash=uuid.uuid4().hex * 2,
+        athlete_id=aid,
+        provider="whoop",
+        redirect_after="/you/connections",
+        expires_at=NOW + timedelta(minutes=10),
+    )
+    db.add_all([workout, recovery, audit, connection, oauth_state])
     db.flush()
     for row in (run, session, activity, correction, estimate, vocab, wellness, soreness, report,
                 tournament, match, equipment, event, own_plan, batch, workout, recovery,
-                audit):  # fmt: skip
+                audit, connection, oauth_state):  # fmt: skip
         world.mark(row, about_target=about_target)
 
 
