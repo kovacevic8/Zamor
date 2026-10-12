@@ -17,6 +17,7 @@ import {
   CONTINUE_LABEL,
   DELETE_CHECK_DETAILS,
   DELETE_ERROR,
+  DELETE_BACKUPS_LINE,
   DELETE_INTRO,
   DELETE_TITLE,
   DELETE_WHAT_GOES,
@@ -155,6 +156,9 @@ export function DeleteAccountScreen() {
             <li key={line}>{line}</li>
           ))}
         </ul>
+        <p className="text-sm" data-testid="delete-backups-line">
+          {DELETE_BACKUPS_LINE}
+        </p>
         <p className="text-sm text-muted">{DELETE_WHAT_STAYS}</p>
       </section>
 

@@ -18,9 +18,14 @@
 {
 	admin off
 	servers {
-		# Slow uploads must not be cut off; header reads stay bounded.
+		# Header reads stay bounded. Caddy 2.11 has no per-route body-read timeout (request_body
+		# has no read_timeout), so read_body is server-wide and sized for the slowest legitimate
+		# client of the import route: a 513 MiB upload in one hour needs about 1.2 Mbit/s. Every
+		# other route buffers its small body here first (request_buffers below), so a slow body
+		# never reaches the backend; it only holds a Caddy connection, at most this long.
 		timeouts {
 			read_header 30s
+			read_body 1h
 			idle 5m
 		}
 	}
@@ -38,7 +43,9 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Frame-Options "DENY"
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		# microphone=(self): session dictation uses the browser's Web Speech API on our own
+		# origin; every other origin (and every frame, as none may embed us) stays denied.
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
 		Cross-Origin-Opener-Policy "same-origin"
 		# Next.js (App Router) inlines its bootstrap and flight-data scripts and some styles, so
 		# 'unsafe-inline' is needed for script-src/style-src without per-request nonces. Everything
@@ -74,6 +81,9 @@
 			max_size {$API_MAX_BODY:2MiB}
 		}
 		reverse_proxy backend:8000 {
+			# The whole (small) body is read here before the backend sees the request, so a
+			# slow-body client never holds a backend connection.
+			request_buffers {$API_MAX_BODY:2MiB}
 			transport http {
 				dial_timeout 5s
 				response_header_timeout 3m
@@ -88,6 +98,7 @@
 			max_size 1MiB
 		}
 		reverse_proxy frontend:3000 {
+			request_buffers 1MiB
 			transport http {
 				dial_timeout 5s
 				response_header_timeout 1m

@@ -13,6 +13,8 @@ Steps, in order, each in its own database session and transaction with its own e
 4. `coach_qa_pending_released`: Ask Zamor audit rows stuck `pending` for over an hour become
    `unavailable`.
 5. `job_runs_pruned`: delete this job's own `job_runs` markers older than 90 days.
+6. `account_deletions_pruned`: delete deletion-ledger rows older than 35 days (longer than the
+   14-day backup window; docs/DEPLOYMENT.md "Restore").
 
 A failing step is logged (exception type only) and the remaining steps still run; the exit code
 is 1 when any step (or the run marker) failed, else 0. Every step is idempotent: a second run
@@ -41,6 +43,7 @@ from app.core.uploads import remove_stale_temp_files, temp_dir
 from app.db.base import utcnow
 from app.db.models import JobRun
 from app.services.retention import (
+    prune_account_deletions,
     prune_job_runs,
     release_stale_coach_qa_reservations,
     scrub_stale_parse_runs,
@@ -131,12 +134,18 @@ def _prune_job_runs(ctx: StepContext) -> int:
         return prune_job_runs(db, now=ctx.now, dry_run=ctx.dry_run)
 
 
+def _prune_account_deletions(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_account_deletions(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
 STEPS: tuple[Step, ...] = (
     Step("parse_runs_scrubbed", _scrub_parse_runs),
     Step("rate_limit_events_pruned", _prune_rate_limit_events),
     Step("upload_temp_files_removed", _remove_upload_temp_files),
     Step("coach_qa_pending_released", _release_coach_qa_pending),
     Step("job_runs_pruned", _prune_job_runs),
+    Step("account_deletions_pruned", _prune_account_deletions),
 )
 
 

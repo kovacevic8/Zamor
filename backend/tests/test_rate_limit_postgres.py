@@ -212,3 +212,107 @@ def test_prune_on_postgres(pg: Engine) -> None:
         assert left == 2
         db.execute(delete(RateLimitEvent).where(RateLimitEvent.scope == scope))
         db.commit()
+
+
+# --- the limiter's own pool (no second connection from the request pool) ----------------------
+
+PARSE = "/api/v1/sessions/parse"
+
+
+def _cleanup_users(engine: Engine, *emails: str) -> None:
+    with Session(engine) as db:
+        db.execute(delete(User).where(User.email.in_(emails)))
+        db.commit()
+
+
+def test_a_one_connection_request_pool_still_serves_limited_requests(
+    postgres_url: str,  # noqa: F811
+    pg: Engine,
+) -> None:
+    """Regression: the limiter used to open a second session on the request's bind, so each
+    limited request needed two connections from the request pool. With a request pool of one
+    connection (and no overflow), signup, parse and login must all still succeed."""
+    tiny = create_engine(postgres_url, pool_size=1, max_overflow=0, pool_timeout=2)
+    email = f"rl-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        with make_client(_app_on(tiny, uuid.uuid4().hex)) as client:
+            assert signup(client, email=email).status_code == 201
+            res = client.post(PARSE, json={"text": "45 min side to side hitting"})
+            assert res.status_code == 200, res.text
+            client.post("/api/v1/auth/logout")
+            login = {"email": email, "password": DEFAULT_PASSWORD}
+            assert client.post("/api/v1/auth/login", json=login).status_code == 200
+            assert client.get("/api/v1/auth/me").status_code == 200
+    finally:
+        tiny.dispose()
+        _cleanup_users(pg, email)
+
+
+def test_parallel_parses_on_a_small_request_pool_complete(
+    postgres_url: str,  # noqa: F811
+    pg: Engine,
+) -> None:
+    """One account firing 10 parses at once against a request pool of 2: every request holds
+    one request connection and the limiter takes its own, so none waits for a connection that
+    another waiting request holds (no pool TimeoutError, no stalled worker)."""
+    small = create_engine(postgres_url, pool_size=2, max_overflow=0, pool_timeout=30)
+    email = f"rl-{uuid.uuid4().hex[:8]}@example.com"
+    application = _app_on(small, uuid.uuid4().hex)
+    try:
+        with make_client(application) as owner:
+            assert signup(owner, email=email).status_code == 201
+            name = get_settings().cookie_name
+            token = owner.cookies.get(name)
+            assert token
+
+        def parse(_index: int) -> int:
+            with make_client(application) as client:
+                client.cookies.set(name, token, domain="testserver.local")
+                return client.post(PARSE, json={"text": "45 min hitting"}).status_code
+
+        started = time.monotonic()
+        codes = _in_threads(10, parse)
+        assert codes == [200] * 10
+        assert time.monotonic() - started < 25  # well under the request pool's timeout
+    finally:
+        small.dispose()
+        _cleanup_users(pg, email)
+
+
+def test_limiter_fails_closed_when_its_pool_is_exhausted(
+    postgres_url: str,  # noqa: F811
+    pg: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No limiter connection within the timeout: login is refused with 503
+    rate_limit_unavailable and Retry-After, never let through uncounted."""
+    exhausted = create_engine(postgres_url, pool_size=1, max_overflow=0, pool_timeout=0.5)
+    key = pg.url.render_as_string(hide_password=False)
+    monkeypatch.setattr(rate_limit_module, "_LIMITER_ENGINES", {key: exhausted})
+    email = f"rl-{uuid.uuid4().hex[:8]}@example.com"
+    held = None
+    try:
+        with make_client(_app_on(pg, uuid.uuid4().hex)) as client:
+            assert signup(client, email=email).status_code == 201
+            client.post("/api/v1/auth/logout")
+            held = exhausted.connect()  # the limiter's only connection is busy
+            res = client.post(
+                "/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD}
+            )
+            assert res.status_code == 503
+            assert res.headers["Retry-After"] == "5"
+            assert res.json()["detail"]["code"] == "rate_limit_unavailable"
+            assert client.get("/api/v1/auth/me").status_code == 401  # no session was issued
+    finally:
+        if held is not None:
+            held.close()
+        exhausted.dispose()
+        _cleanup_users(pg, email)
+
+
+def test_limiter_engine_is_separate_and_built_once_per_database(pg: Engine) -> None:
+    first = rate_limit_module.limiter_engine(pg)
+    with pg.connect() as connection:
+        assert rate_limit_module.limiter_engine(connection) is first
+    assert first is not pg
+    assert first.pool is not pg.pool

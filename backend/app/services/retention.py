@@ -25,6 +25,10 @@ daily limit, like a provider error). Only `status` and `updated_at` change.
 
 Job runs: `job_runs` rows (the daily job's own marker) older than `JOB_RUNS_RETENTION_DAYS`
 are deleted.
+
+Deletion ledger: `account_deletions` rows older than `ACCOUNT_DELETIONS_RETENTION_DAYS` (35,
+longer than the 14-day backup window, so every backup that could still be restored predates no
+pruned row) are deleted.
 """
 
 import logging
@@ -34,7 +38,7 @@ from sqlalchemy import ColumnElement, and_, delete, exists, func, null, select, 
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
-from app.db.models import CoachQAAudit, JobRun, ParseRun, TrainingSession
+from app.db.models import AccountDeletion, CoachQAAudit, JobRun, ParseRun, TrainingSession
 from app.services.coach_qa import STATUS_PENDING, STATUS_UNAVAILABLE
 
 logger = logging.getLogger(__name__)
@@ -155,5 +159,29 @@ def prune_job_runs(
     if dry_run:
         return int(db.scalar(select(func.count()).select_from(JobRun).where(criteria)) or 0)
     count = _rowcount(db.execute(delete(JobRun).where(criteria)))
+    db.commit()
+    return count
+
+
+ACCOUNT_DELETIONS_RETENTION_DAYS = 35
+"""Days a deletion-ledger row is kept: longer than the 14-day backup retention
+(docs/DEPLOYMENT.md "Backups"), so a restore of any kept backup can be re-applied."""
+
+
+def prune_account_deletions(
+    db: Session,
+    *,
+    now: datetime,
+    retention_days: int = ACCOUNT_DELETIONS_RETENTION_DAYS,
+    dry_run: bool = False,
+) -> int:
+    """Delete `account_deletions` rows recorded more than `retention_days` before `now`.
+    Returns the number of rows (with `dry_run`, that would be). Commits unless `dry_run`."""
+    criteria = AccountDeletion.deleted_at < now - timedelta(days=retention_days)
+    if dry_run:
+        return int(
+            db.scalar(select(func.count()).select_from(AccountDeletion).where(criteria)) or 0
+        )
+    count = _rowcount(db.execute(delete(AccountDeletion).where(criteria)))
     db.commit()
     return count

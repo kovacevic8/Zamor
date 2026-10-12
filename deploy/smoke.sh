@@ -96,7 +96,8 @@ check "http redirects to https" 308 "$(code "http://localhost:$HTTP_PORT/")"
 
 headers="$(curl -sk -D - -o /dev/null "$BASE/")"
 for h in "content-security-policy: default-src 'self'" "x-content-type-options: nosniff" \
-         "x-frame-options: DENY" "referrer-policy: strict-origin-when-cross-origin"; do
+         "x-frame-options: DENY" "referrer-policy: strict-origin-when-cross-origin" \
+         "permissions-policy: camera=(), microphone=(self)"; do
   if grep -qi "^$h" <<<"$headers"; then pass "header ${h%%:*}"; else fail "header ${h%%:*}"; fi
 done
 if grep -qi '^strict-transport-security' <<<"$headers"; then fail "no HSTS on localhost"; else
@@ -168,6 +169,30 @@ if compose run --rm --no-deps -T -e APP_ENV=production backend \
 else
   pass "APP_ENV=production with the stub LLM refuses to start"
 fi
+
+# Placeholder secrets from deploy/env.production.example are refused (even in staging), and
+# production requires its own RATE_LIMIT_PEPPER.
+# Only the setting name is matched; the output is never printed.
+refused() { # refused <expected fragment> <extra compose run args...>
+  local fragment="$1" out; shift
+  out="$(compose run --rm --no-deps -T "$@" backend \
+    python -c 'from app.core.config import Settings; Settings()' 2>&1 || true)"
+  grep -q "$fragment" <<<"$out"
+}
+if refused "JWT_SECRET must not be a placeholder" -e JWT_SECRET=REPLACE_ME_0123456789abcdef0123456789abcdef; then
+  pass "a REPLACE_ME JWT_SECRET refuses to start"
+else
+  fail "a REPLACE_ME JWT_SECRET refuses to start"
+fi
+if refused "RATE_LIMIT_PEPPER must be set" -e APP_ENV=production -e LLM_PROVIDER=anthropic \
+    -e ANTHROPIC_API_KEY=sk-smoke-not-a-key -e RATE_LIMIT_PEPPER=; then
+  pass "APP_ENV=production without RATE_LIMIT_PEPPER refuses to start"
+else
+  fail "APP_ENV=production without RATE_LIMIT_PEPPER refuses to start"
+fi
+check "proxy root filesystem is read-only" true "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$(compose ps -q proxy)")"
+check "db drops every capability it does not add back" "[ALL]" \
+  "$(docker inspect -f '{{.HostConfig.CapDrop}}' "$(compose ps -q db)")"
 
 if [[ "$FAILED" != 0 ]]; then echo "SMOKE TEST FAILED"; exit 1; fi
 echo "SMOKE TEST PASSED"

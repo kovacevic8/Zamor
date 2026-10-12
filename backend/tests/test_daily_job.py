@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings
 from app.core.uploads import TEMP_NAME_PATTERN, new_temp_path, remove_stale_temp_files
 from app.db.models import (
+    AccountDeletion,
     Athlete,
     CoachQAAudit,
     JobRun,
@@ -38,12 +39,15 @@ from app.jobs.scheduler import due_at_start, last_successful_run, next_run_at, r
 
 NOW = datetime(2026, 10, 11, 12, 0, 0, tzinfo=UTC)
 SECRET = "QUOKKA-4471 marmalade backhand"
+OLD_DELETED_USER = uuid.UUID("00000000-0000-4000-8000-000000000036")
+YOUNG_DELETED_USER = uuid.UUID("00000000-0000-4000-8000-000000000034")
 STEP_NAMES = [
     "parse_runs_scrubbed",
     "rate_limit_events_pruned",
     "upload_temp_files_removed",
     "coach_qa_pending_released",
     "job_runs_pruned",
+    "account_deletions_pruned",
 ]
 
 
@@ -150,6 +154,9 @@ def seed_world(db: Session, email: str = "jobs@example.com") -> World:
     db.add(RateLimitEvent(bucket="b" * 64, scope="login", created_at=NOW - timedelta(minutes=1)))
     db.add(JobRun(name="daily", started_at=NOW - timedelta(days=91), status="success", counts={}))
     db.add(JobRun(name="daily", started_at=NOW - timedelta(days=89), status="success", counts={}))
+    # The deletion ledger: 36 days old is pruned (35-day retention), 34 days old stays.
+    db.add(AccountDeletion(user_id=OLD_DELETED_USER, deleted_at=NOW - timedelta(days=36)))
+    db.add(AccountDeletion(user_id=YOUNG_DELETED_USER, deleted_at=NOW - timedelta(days=34)))
     db.commit()
     return world
 
@@ -227,6 +234,7 @@ def test_full_run_applies_every_step_and_records_the_marker(
         "upload_temp_files_removed": 1,
         "coach_qa_pending_released": 1,
         "job_runs_pruned": 1,
+        "account_deletions_pruned": 1,
     }
     assert out == f"status=success dry_run=False {counts_line(**expected)}"
     db_session.expire_all()
@@ -270,6 +278,8 @@ def test_full_run_applies_every_step_and_records_the_marker(
     marker = runs[-1]
     assert (marker.name, marker.status, marker.finished_at) == ("daily", "success", NOW)
     assert marker.counts == expected
+    # (6) the deletion ledger keeps only rows inside the 35-day window.
+    assert db_session.scalars(select(AccountDeletion.user_id)).all() == [YOUNG_DELETED_USER]
 
 
 def test_second_run_changes_nothing(
@@ -307,6 +317,7 @@ def _snapshot(db: Session, upload_dir: Path) -> dict[str, Any]:
         "rate_limit": sorted(str(e.id) for e in db.scalars(select(RateLimitEvent))),
         "files": sorted(p.name for p in upload_dir.iterdir()),
         "job_runs": len(db.scalars(select(JobRun)).all()),
+        "account_deletions": sorted(str(d.id) for d in db.scalars(select(AccountDeletion))),
     }
 
 
@@ -329,6 +340,7 @@ def test_dry_run_prints_counts_and_changes_nothing(
         "upload_temp_files_removed": 1,
         "coach_qa_pending_released": 1,
         "job_runs_pruned": 1,
+        "account_deletions_pruned": 1,
     }
     assert out == f"status=success dry_run=True {counts_line(**expected)}"
     assert _snapshot(db_session, upload_dir) == before  # no marker written either

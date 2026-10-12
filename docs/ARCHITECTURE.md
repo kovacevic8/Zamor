@@ -68,7 +68,8 @@ and cleanup step, each in its own database session and transaction with its own 
 saved session), (2) prune `rate_limit_events`, (3) delete upload temp files
 (`zamor-import-*.upload` directly in `IMPORT_TMP_DIR`, regular files only, never following a
 symlink) older than one hour, (4) turn Ask Zamor audit rows stuck `pending` for over an hour into
-`unavailable`, (5) prune `job_runs` after 90 days. Windows: docs/DATA_MODEL.md "Retention
+`unavailable`, (5) prune `job_runs` after 90 days, (6) prune the deletion ledger
+(`account_deletions`) after 35 days. Windows: docs/DATA_MODEL.md "Retention
 windows". A failing step is logged with its exception type only and the others still run; the
 exit code is 1 when any step failed. Every step is idempotent. Each step logs one line and the
 run one summary line (`status=... <step>=<count> ...`), counts only, never content.
@@ -88,6 +89,11 @@ at most five minutes, and once at start when the latest `success` row in `job_ru
 hours or more ago (or there is none, or it cannot be read). A failed or crashed run is logged and
 the loop continues; SIGTERM/SIGINT stop it between runs. Running more than one scheduler is
 safe (the lock), but one is enough.
+
+After a backup restore, `python -m app.jobs.reapply_deletions` (`make reapply-deletions`) erases
+again every account listed in the deletion ledger that the restored database still holds, with
+the same erasure as a user-initiated deletion; idempotent, counts only in its output
+(docs/DEPLOYMENT.md "Restore").
 
 ## Deployment (launch readiness R5)
 `docker-compose.prod.yml` (details: docs/DEPLOYMENT.md): a Caddy reverse proxy (`deploy/Caddyfile`,
@@ -131,12 +137,18 @@ Rate limiting (launch readiness R1, `app.core.rate_limit`): every limiter (login
 account-deletion password, signup, waitlist, guardian redeem, export, file and batch imports,
 session parse, the weekly-narrative budgets) counts rows in one Postgres table,
 `rate_limit_events`, so limits hold across API processes and restarts; Ask Zamor counts its own
-audit rows in the database. A limiter works in its own short transaction on a separate pooled
-connection (never the request's), serialised per bucket with `pg_advisory_xact_lock`; a counted
-attempt commits even if the request then fails. Buckets are HMAC-SHA256 of scope and key with a
+audit rows in the database. A limiter works in its own short transaction on its own small
+connection pool (one per API process, `RATE_LIMIT_POOL_SIZE`/`RATE_LIMIT_MAX_OVERFLOW`, never the
+request's pool, so a request holding its one connection never waits for a second one from the
+same pool), serialised per bucket with `pg_advisory_xact_lock`; a counted attempt commits even if
+the request then fails. When no limiter connection frees up within
+`RATE_LIMIT_POOL_TIMEOUT_SECONDS` the request is refused, `503 rate_limit_unavailable` (fail
+closed). Buckets are HMAC-SHA256 of scope and key with a
 server pepper (`RATE_LIMIT_PEPPER`, else derived from `JWT_SECRET`): no raw email or IP is
 stored. Rows are pruned after the longest window by the daily job. SQLite (tests, local dev)
-uses a process-wide lock instead of the advisory lock. Limits and errors: docs/API.md "Rate
+uses a process-wide lock instead of the advisory lock and the request's own bind (the in-memory
+pool has one connection), so the Postgres tests (`make test-db`) are the guard for pool
+behaviour. Limits and errors: docs/API.md "Rate
 limits".
 Per-IP limits key on the client IP when it is known. The backend believes
 `X-Forwarded-For` only from peers listed in `TRUSTED_PROXY_IPS`, and then uses its rightmost entry

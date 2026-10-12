@@ -10,12 +10,14 @@ def make_settings() -> Settings:
 
 
 REAL_SECRET = "a-real-secret-set-by-ops-0123456789"  # >= 32 bytes
+REAL_PEPPER = "a-real-pepper-set-by-ops-0123456789"  # >= 32 bytes, differs from REAL_SECRET
 
 
 def deployed_env(monkeypatch: pytest.MonkeyPatch, app_env: str = "production") -> None:
     """A deployed environment that passes every safety check; tests then break one thing."""
     monkeypatch.setenv("APP_ENV", app_env)
     monkeypatch.setenv("JWT_SECRET", REAL_SECRET)
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", REAL_PEPPER)
     monkeypatch.setenv("DB_AUTO_CREATE", "false")
     monkeypatch.setenv("COOKIE_SECURE", "true")
     monkeypatch.setenv("CORS_ORIGINS", '["https://zamor.example"]')
@@ -201,6 +203,18 @@ def test_valid_deployed_env_starts(monkeypatch: pytest.MonkeyPatch, app_env: str
         ("CORS_ORIGINS", '["https://zamor.example", "*"]', "CORS_ORIGINS must not contain"),
         ("TRUSTED_PROXY_IPS", "", "TRUSTED_PROXY_IPS must list"),
         ("DATABASE_URL", "sqlite+pysqlite:///:memory:", "DATABASE_URL must be a PostgreSQL"),
+        # Placeholders from deploy/env.production.example are never accepted as secrets.
+        ("JWT_SECRET", "REPLACE_ME", "JWT_SECRET must be at least 32"),
+        ("JWT_SECRET", "REPLACE_ME_" + "x" * 32, "JWT_SECRET must not be a placeholder"),
+        ("RATE_LIMIT_PEPPER", "REPLACE_ME", "RATE_LIMIT_PEPPER must not be a placeholder"),
+        (
+            "RATE_LIMIT_PEPPER",
+            "x" * 32 + "REPLACE_ME",
+            "RATE_LIMIT_PEPPER must not be a placeholder",
+        ),
+        ("RATE_LIMIT_PEPPER", "p" * 31, "RATE_LIMIT_PEPPER must be at least 32"),
+        ("RATE_LIMIT_PEPPER", REAL_SECRET, "RATE_LIMIT_PEPPER must differ from JWT_SECRET"),
+        ("ANTHROPIC_API_KEY", "REPLACE_ME", "ANTHROPIC_API_KEY must not be a placeholder"),
     ],
 )
 def test_deployed_env_refuses_unsafe_setting(
@@ -239,6 +253,43 @@ def test_production_requires_anthropic_key(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     with pytest.raises(ValidationError, match="ANTHROPIC_API_KEY must be set"):
         make_settings()
+
+
+def test_production_requires_rate_limit_pepper(monkeypatch: pytest.MonkeyPatch) -> None:
+    deployed_env(monkeypatch)
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", "")
+    with pytest.raises(ValidationError, match="RATE_LIMIT_PEPPER must be set"):
+        make_settings()
+
+
+def test_staging_may_derive_the_pepper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Staging may leave RATE_LIMIT_PEPPER unset (derived from JWT_SECRET, with a startup
+    warning: test_client_ip.py)."""
+    deployed_env(monkeypatch, "staging")
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", "")
+    assert make_settings().rate_limit_pepper is None
+
+
+def test_placeholder_problems_never_echo_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    deployed_env(monkeypatch)
+    monkeypatch.setenv("JWT_SECRET", "REPLACE_ME-jwt-0123456789abcdef0123456789")
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", "REPLACE_ME-pepper-0123456789abcdef01234")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "REPLACE_ME-key")
+    with pytest.raises(ValidationError) as excinfo:
+        make_settings()
+    text = str(excinfo.value)
+    for name in ("JWT_SECRET", "RATE_LIMIT_PEPPER", "ANTHROPIC_API_KEY"):
+        assert f"{name} must not be a placeholder" in text
+    for value in ("0123456789abcdef0123456789", "REPLACE_ME-key", "pepper-0123"):
+        assert value not in text
+
+
+@pytest.mark.parametrize("app_env", ["development", "test"])
+def test_local_envs_ignore_placeholders(monkeypatch: pytest.MonkeyPatch, app_env: str) -> None:
+    monkeypatch.setenv("APP_ENV", app_env)
+    monkeypatch.setenv("RATE_LIMIT_PEPPER", "REPLACE_ME")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "REPLACE_ME")
+    assert make_settings().app_env == app_env
 
 
 def test_staging_allows_stub_llm_without_key(monkeypatch: pytest.MonkeyPatch) -> None:

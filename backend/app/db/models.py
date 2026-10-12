@@ -943,3 +943,25 @@ class JobRun(UUIDPrimaryKeyMixin, Base):
     counts: Mapped[dict[str, int] | None] = mapped_column(
         json_type(none_as_null=True), nullable=True
     )
+
+
+class AccountDeletion(UUIDPrimaryKeyMixin, Base):
+    """The deletion ledger (docs/DATA_MODEL.md "account_deletions", docs/DEPLOYMENT.md
+    "Restore"): one row per erased account, written in the same transaction as the erasure
+    (`app.services.account_deletion.erase_account`).
+
+    After a backup is restored, `python -m app.jobs.reapply_deletions` erases again every user
+    whose id is listed here, so an account deleted after the dump was taken does not come back.
+    Holds only the deleted user's random id and the time: no email, name or any other data,
+    and no foreign key (the user row is gone). Rows older than
+    `ACCOUNT_DELETIONS_RETENTION_DAYS` (35, longer than the 14-day backup window) are deleted
+    by the daily job."""
+
+    __tablename__ = "account_deletions"
+    __table_args__ = (
+        Index("ix_account_deletions_user_id", "user_id"),
+        Index("ix_account_deletions_deleted_at", "deleted_at"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    deleted_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)

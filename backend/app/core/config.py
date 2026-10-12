@@ -19,6 +19,13 @@ safety check below applies to both; `staging` differs from `production` only in 
 MIN_JWT_SECRET_LENGTH = 32
 """HS256 keys shorter than 32 bytes are refused in deployed environments."""
 
+MIN_RATE_LIMIT_PEPPER_LENGTH = 32
+"""A `RATE_LIMIT_PEPPER` shorter than 32 bytes is refused in deployed environments."""
+
+PLACEHOLDER_MARKER = "REPLACE_ME"
+"""The marker of every placeholder secret in `deploy/env.production.example`: a deployed
+environment refuses to start with a secret that still contains it."""
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -55,6 +62,13 @@ class Settings(BaseSettings):
     `rate_limit_events.bucket`, so no raw identifier is stored. Unset (or empty): derived from
     `JWT_SECRET`. Changing it (or JWT_SECRET while it is unset) restarts every limiter's
     count (docs/API.md "Rate limits")."""
+    rate_limit_pool_size: Annotated[int, Field(ge=1)] = 5
+    rate_limit_max_overflow: Annotated[int, Field(ge=0)] = 5
+    rate_limit_pool_timeout_seconds: Annotated[float, Field(gt=0)] = 5.0
+    """The rate limiter's own Postgres pool, separate from the request pool, one per process
+    (`app.core.rate_limit.limiter_engine`). When no limiter connection frees up within the
+    timeout the limited request is refused with `503 rate_limit_unavailable` (fail closed;
+    docs/DEPLOYMENT.md "Database connections")."""
     login_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
     login_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 900
     """Failed logins (and failed account-deletion passwords) per email, plus per client IP when
@@ -178,6 +192,30 @@ class Settings(BaseSettings):
             problems.append(
                 f"JWT_SECRET must be at least {MIN_JWT_SECRET_LENGTH} bytes when APP_ENV={env}"
             )
+        elif PLACEHOLDER_MARKER in secret:
+            problems.append(f"JWT_SECRET must not be a placeholder value when APP_ENV={env}")
+        pepper = (
+            self.rate_limit_pepper.get_secret_value()
+            if self.rate_limit_pepper is not None
+            else None
+        )
+        if pepper is None:
+            if env == "production":
+                problems.append("RATE_LIMIT_PEPPER must be set when APP_ENV=production")
+        elif PLACEHOLDER_MARKER in pepper:
+            problems.append(f"RATE_LIMIT_PEPPER must not be a placeholder value when APP_ENV={env}")
+        elif len(pepper.encode()) < MIN_RATE_LIMIT_PEPPER_LENGTH:
+            problems.append(
+                f"RATE_LIMIT_PEPPER must be at least {MIN_RATE_LIMIT_PEPPER_LENGTH} bytes "
+                f"when APP_ENV={env}"
+            )
+        elif pepper == secret:
+            problems.append(f"RATE_LIMIT_PEPPER must differ from JWT_SECRET when APP_ENV={env}")
+        if (
+            self.anthropic_api_key is not None
+            and PLACEHOLDER_MARKER in self.anthropic_api_key.get_secret_value()
+        ):
+            problems.append(f"ANTHROPIC_API_KEY must not be a placeholder value when APP_ENV={env}")
         if self.db_auto_create:
             problems.append(
                 f"DB_AUTO_CREATE must be false when APP_ENV={env}; use Alembic migrations"

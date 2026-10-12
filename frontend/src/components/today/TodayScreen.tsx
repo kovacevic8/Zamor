@@ -41,7 +41,7 @@ export const CLARIFICATION_TOO_LONG_MESSAGE =
  * The server's message says how long; this says nothing is lost and nothing needs doing.
  */
 export const PARSE_PAUSED_NOTE =
-  "Your text is kept here. Parse turns back on by itself once the wait is over, so you can come back to it later.";
+  "Your text stays in this box while this page is open. Parse turns back on by itself once the wait is over.";
 
 /** API error codes whose `message` is written for the athlete and may be shown verbatim. */
 const SHOWABLE_API_ERROR_CODES = new Set(["parser_unavailable", "validation_error", "rate_limited"]);

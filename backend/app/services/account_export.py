@@ -70,6 +70,8 @@ NOT_EXPORTED: dict[str, str] = {
     "pruned once older than the longest window (app.core.rate_limit)",
     "job_runs": "the daily job's run markers: times, status and counts, no user or athlete "
     "reference (app.jobs.daily)",
+    "account_deletions": "the deletion ledger: ids of accounts already erased, never the "
+    "exporting user's own (app.services.account_deletion)",
 }
 """Tables deliberately not in `tables`, with the reason. Every other table in the metadata
 must be in `TABLE_EXPORTS` (test-enforced)."""

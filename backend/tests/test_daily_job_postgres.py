@@ -68,6 +68,7 @@ def test_full_run_on_postgres_and_idempotent(
         "upload_temp_files_removed": 1,
         "coach_qa_pending_released": 1,
         "job_runs_pruned": 1,
+        "account_deletions_pruned": 1,
     }
     assert second.status == "success"
     assert set(second.counts.values()) == {0}

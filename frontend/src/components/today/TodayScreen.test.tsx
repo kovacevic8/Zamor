@@ -283,6 +283,10 @@ describe("TodayScreen", () => {
     const parse = screen.getByRole("button", { name: "Parse" });
     expect(parse).toBeDisabled();
     expect(parse).toHaveAccessibleDescription(PARSE_PAUSED_NOTE);
+    // The text lives in React state only, so the note promises nothing beyond this open page.
+    expect(PARSE_PAUSED_NOTE).toBe(
+      "Your text stays in this box while this page is open. Parse turns back on by itself once the wait is over.",
+    );
     expect(screen.getByRole("button", { name: SAME_AS_LAST_TIME_LABEL })).toBeDisabled();
     // The box stays editable while Parse waits.
     fireEvent.change(textarea(), { target: { value: "45 min rallying, then 20 min serves" } });

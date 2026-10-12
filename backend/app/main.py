@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.errors import request_validation_error_handler
+from app.api.errors import rate_limit_unavailable_handler, request_validation_error_handler
 from app.api.routes import (
     account,
     auth,
@@ -32,7 +32,11 @@ from app.api.routes import (
     wellness,
 )
 from app.core.config import DEPLOYED_ENVS, get_settings
-from app.core.rate_limit import build_rate_limiters
+from app.core.rate_limit import (
+    RateLimitUnavailableError,
+    build_rate_limiters,
+    dispose_limiter_engines,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +56,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         create_all(get_engine())
     yield
+    dispose_limiter_engines()  # close the limiter's own pool (app.core.rate_limit)
 
 
 def create_app() -> FastAPI:
@@ -64,6 +69,9 @@ def create_app() -> FastAPI:
     )
     # 422 entries are `{loc, msg, type}` only: never echo submitted passwords or athlete text.
     app.add_exception_handler(RequestValidationError, request_validation_error_handler)
+    # A limiter that cannot reach its own connection pool in time refuses the request (fail
+    # closed): 503 rate_limit_unavailable with Retry-After (app.core.rate_limit).
+    app.add_exception_handler(RateLimitUnavailableError, rate_limit_unavailable_handler)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

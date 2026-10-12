@@ -388,7 +388,7 @@ def test_parse_is_limited_per_athlete_per_hour_and_per_day(
     assert hourly.headers["Retry-After"] == "3600"
     assert hourly.json()["detail"] == {
         "code": "rate_limited",
-        "message": "You've reached the hourly limit for reading sessions. "
+        "message": "You've reached the limit for reading sessions for now. "
         "Try again in about 60 minutes.",
     }
     assert other_client.post(PARSE_URL, json={"text": "45 min hitting"}).status_code == 200
@@ -399,7 +399,7 @@ def test_parse_is_limited_per_athlete_per_hour_and_per_day(
     assert daily.status_code == 429
     assert daily.headers["Retry-After"] == str(DAY_SECONDS - 3600)
     assert daily.json()["detail"]["message"] == (
-        "You've reached today's limit for reading sessions. Try again in about 23 hours."
+        "You've reached the limit for reading sessions for now. Try again in about 23 hours."
     )
 
 
@@ -499,3 +499,44 @@ def test_counts_survive_a_restart(file_engines: tuple[Engine, Engine]) -> None:
 def test_tests_start_from_an_empty_store(db_session: Session) -> None:
     """Each test's fresh database is a fresh limiter: no fixture needs to reset anything."""
     assert _count(db_session) == 0
+
+
+# --- the limiter's own pool: fail closed (Postgres behaviour in test_rate_limit_postgres.py) ----
+
+
+def test_sqlite_limiter_uses_the_request_bind(engine: Engine) -> None:
+    """SQLite has no second engine (the in-memory StaticPool has one connection)."""
+    import app.core.rate_limit as rate_limit_module
+
+    assert rate_limit_module.limiter_engine(engine) is engine
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("post", "/api/v1/auth/login", {"email": "ana@example.com", "password": "whatever 123"}),
+        ("post", PARSE_URL, {"text": "45 min side to side hitting"}),
+    ],
+)
+def test_limiter_unavailable_fails_closed_with_503(
+    auth_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    path: str,
+    body: dict[str, Any],
+) -> None:
+    import app.core.rate_limit as rate_limit_module
+
+    def unavailable(_bind: Any) -> Engine:
+        raise rate_limit_module.RateLimitUnavailableError("no rate-limit connection available")
+
+    monkeypatch.setattr(rate_limit_module, "limiter_engine", unavailable)
+    res = getattr(auth_client, method)(path, json=body)
+    assert res.status_code == 503
+    assert res.headers["Retry-After"] == "5"
+    assert res.json() == {
+        "detail": {
+            "code": "rate_limit_unavailable",
+            "message": "We're busy right now. Please try again in a few seconds.",
+        }
+    }

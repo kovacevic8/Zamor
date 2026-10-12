@@ -2,7 +2,8 @@
 
 All tables: `id` (UUID), `created_at`, `updated_at` (UTC; exceptions: the append-only
 `rate_limit_events` counter has no `updated_at`, see "Operational: rate limiting", and the
-`job_runs` marker has `started_at`/`finished_at` instead, see "Operational: job runs"). Athlete-owned rows have `athlete_id`
+`job_runs` marker has `started_at`/`finished_at` instead, see "Operational: job runs", and the
+`account_deletions` ledger has `deleted_at` only, see "Operational: deletion ledger"). Athlete-owned rows have `athlete_id`
 and are filtered by it in every query. Values that can be estimated carry `source`
 (`reported|wearable|video|ai_estimated`) and `confidence` (0–1).
 
@@ -65,8 +66,8 @@ are documented in `docs/API.md`.
   below), `0007_phase4_tables.py` (Phase 4, below) and
   `0008_match_score_optional_retired_by.py` (Phase 5 T0, below), `0009_phase5_sharing.py`
   (Phase 5 T1, below), `0010_phase5_planning.py` (Phase 5 T3) and
-  `0011_phase6_integrations.py` (Phase 6, below), `0012_rate_limit_events.py` and
-  `0013_job_runs.py` (launch readiness, below); the ORM
+  `0011_phase6_integrations.py` (Phase 6, below), `0012_rate_limit_events.py`,
+  `0013_job_runs.py` and `0014_account_deletions.py` (launch readiness, below); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 
@@ -102,10 +103,12 @@ idempotent (a second run changes nothing) and logs counts only.
 |---|---|---|---|
 | `parse_runs` not referenced by any session (never saved, failed, superseded) | 30 days (`PARSE_RUN_RETENTION_DAYS`) after `created_at`, inclusive | `input_text`, `raw_output`, `errors` set to NULL, `scrubbed_at` set; metadata kept | daily job step 1 (`app.services.retention.scrub_stale_parse_runs`) |
 | `parse_runs` referenced by a session | none while the session exists | scrubbed when the (last) session goes | `DELETE /sessions/{id}` |
-| `rate_limit_events` | the longest configured limiter window, at least 24 h | rows deleted | daily job step 2 (`app.core.rate_limit.prune_rate_limit_events`) |
+| `rate_limit_events` | eligible for deletion once older than the longest configured limiter window (at least 24 h); the job runs once a day, so a row lives up to about 48 h | rows deleted | daily job step 2 (`app.core.rate_limit.prune_rate_limit_events`) |
 | Upload temp files `zamor-import-*.upload` in `IMPORT_TMP_DIR` (else the system temp dir) | more than 1 hour since last write | file deleted (normally already deleted in `finally` right after parsing; this catches a killed worker). Only regular files directly in the directory whose whole name matches; never a symlink, a directory or another name | daily job step 3 (`app.core.uploads.remove_stale_temp_files`) |
 | `coach_qa_audit` rows still `pending` | more than 1 hour after `created_at` | `status` -> `unavailable` (the attempt keeps counting toward the daily limit); nothing else changes | daily job step 4 (`app.services.retention.release_stale_coach_qa_reservations`) |
 | `job_runs` | 90 days after `started_at` | rows deleted | daily job step 5 (`app.services.retention.prune_job_runs`) |
+| `account_deletions` (the deletion ledger: a deleted user's random id and the time, nothing else) | 35 days after `deleted_at` (longer than the 14-day backup window) | rows deleted | daily job step 6 (`app.services.retention.prune_account_deletions`) |
+| `pg_dump` backups (docs/DEPLOYMENT.md "Backups") | 14 days | the whole dump file deleted. A dump holds **everything in the database at dump time**, including accounts deleted since; a restore re-applies those deletions from the ledger (docs/DEPLOYMENT.md "Restore") | host cron (`find -mtime +14 -delete`) and the off-host copy's own expiry |
 | Every athlete-owned table (sessions, wellness, soreness, matches, equipment, wearable data, `coach_qa_audit`, ...) | none | kept until the athlete deletes the entry or the account | the delete endpoints; account deletion |
 | `waitlist_signups` | none | deleted with an account of the same email | account deletion |
 | `access_log` | none (append-only) | rows go with the owner; a deleted viewer is anonymised | account deletion |
@@ -178,7 +181,8 @@ athlete data: no `athlete_id`, no foreign keys, no `updated_at` (append-only), n
 `confidence` (nothing is estimated), never exported (`NOT_EXPORTED`) and not deleted with an
 account (it holds nothing that names the account). **Retention:** rows older than the longest
 configured window (at least 24 hours, the parse day window and the UTC-day quotas) can no longer
-count and are deleted by `prune_rate_limit_events` (daily job step 2). Changing the pepper starts every
+count and are deleted by `prune_rate_limit_events` (daily job step 2); the job runs once a day,
+so a row lives up to about 48 hours. Changing the pepper starts every
 limit from zero. Migration `0012_rate_limit_events.py` creates the table; its downgrade drops it.
 
 ### Operational: job runs (launch readiness)
@@ -193,6 +197,23 @@ at the start and finished at the end; the scheduler (`app.jobs.scheduler`) reads
 exported (`NOT_EXPORTED`), not deleted with an account (it names no one). **Retention:** 90
 days, pruned by the daily job itself. Migration `0013_job_runs.py` creates the table; its
 downgrade drops it (the scheduler then runs the job once at start).
+
+### Operational: deletion ledger (launch readiness)
+| Table | Key fields |
+|---|---|
+| `account_deletions` | id (uuid), user_id (uuid, the deleted user's random id; **no foreign key**, the user row is gone), deleted_at (timestamptz); indexes (user_id) and (deleted_at) |
+
+One row per erased account, written in the same transaction as the erasure
+(`app.services.account_deletion.erase_account`; decision 2026-10-11, the protective option). It
+exists so that restoring a backup cannot bring back an account deleted after the dump was
+taken: after a restore, `python -m app.jobs.reapply_deletions` (`make reapply-deletions`) erases
+again, with the same `erase_account` and without the password check, every listed user the
+restored database still holds (docs/DEPLOYMENT.md "Restore"). It holds the user's random id and
+the time only: no email, name, athlete id or any other data, no `created_at`/`updated_at`
+beyond `deleted_at`, no `source` or `confidence`, never exported (`NOT_EXPORTED`). A
+re-application writes no new row. **Retention:** 35 days, longer than the 14-day backup window,
+pruned by the daily job (step 6). Migration `0014_account_deletions.py` creates the table; its
+downgrade drops it.
 
 ## Phase 3
 | Table | Key fields |
@@ -441,14 +462,15 @@ the two athlete columns). Every table has `id`, `created_at`, `updated_at` and a
 ## Account export and deletion (Phase 6)
 Binding defaults: docs/PROGRESS.md Phase 6 defaults 6 and 7. API: docs/API.md "Account". The
 deletion relies on the foreign keys' `ON DELETE` rules (0001-0011; 0012's `rate_limit_events`
-and 0013's `job_runs` have no reference to anyone and stay until pruned), and
+and 0013's `job_runs` have no reference to anyone and stay until pruned; 0014's
+`account_deletions` gains the deleted user's id, below), and
 `access_log.viewer_user_id` is nullable `SET NULL`.
 
 ### Export (`app.services.account_export`)
 - Registry: `TABLE_EXPORTS` lists every exported table with the rule that selects the rows
   about the user; `NOT_EXPORTED` lists the rest with a reason (`users` and `athletes`: exported
   as the `profile`; `waitlist_signups`, `rate_limit_events` and `job_runs`: no user or athlete
-  reference).
+  reference; `account_deletions`: ids of accounts already erased).
   A test fails when a table
   of the metadata is in neither, and the coverage test seeds a row in every table
   (`tests/account_seed.py`; it fails for a new table until a row is seeded) and checks that
@@ -492,6 +514,9 @@ One transaction, in this order, after password re-entry and the typed confirmati
    and is untouched); a grant this user revoked as a guardian stays revoked with
    `revoked_by_user_id` null; an invite this user redeemed stays used with
    `redeemed_by_user_id` null; access-log `grant_id` becomes null when the grant goes.
+5. One `account_deletions` row (the user's id and the time) is added, in the same transaction
+   ("Operational: deletion ledger"). `reapply_deletions` repeats steps 1-4 after a restore and
+   adds no row.
 
 Parse runs are deleted with the account (not scrubbed: the account's parser-quality metrics go
 too). The coverage test (`tests/test_account.py`, and on the migrated Postgres schema

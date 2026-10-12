@@ -81,7 +81,7 @@ test("a failure parse shows the structure message, keeps the text and hides raw 
 test("a 429 rate_limited shows the server message, keeps the text and pauses Parse until Retry-After", async ({
   page,
 }) => {
-  const LIMIT_MESSAGE = "You've reached the hourly limit for reading sessions. Try again in about a minute.";
+  const LIMIT_MESSAGE = "You've reached the limit for reading sessions for now. Try again in about a minute.";
   await signUpViaApi(page);
   let calls = 0;
   await page.route("**/api/v1/sessions/parse", (route) => {

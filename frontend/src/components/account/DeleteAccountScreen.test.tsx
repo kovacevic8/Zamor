@@ -57,6 +57,7 @@ describe("DeleteAccountScreen", () => {
     expect(goes[1]).toHaveTextContent("Data you imported from Apple Health: workouts, heart rate, heart rate variability and sleep.");
     expect(goes[2]).toHaveTextContent(/Ask Zamor setting/);
     expect(screen.getByText(/straight away and can't be undone/)).toBeInTheDocument();
+    expect(screen.getByTestId("delete-backups-line")).toHaveTextContent("Backup copies are removed within 14 days.");
     expect(screen.getByRole("link", { name: "Download your data first" })).toHaveAttribute("href", "/you/data#export");
     expect(screen.queryByText(MINOR_LINE)).toBeNull();
     expect(container.textContent).not.toMatch(BANNED_WORDING);
@@ -96,6 +97,7 @@ describe("DeleteAccountScreen", () => {
     await fillAndContinue(user);
     const final = screen.getByTestId("delete-final");
     expect(within(final).getByRole("heading", { name: "Delete your account now?" })).toHaveFocus();
+    expect(final).toHaveTextContent("Backup copies are removed within 14 days.");
     expect(deleteAccount).not.toHaveBeenCalled();
     expect(await runAxe(container)).toHaveNoViolations();
 

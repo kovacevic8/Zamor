@@ -68,13 +68,14 @@ alias zc='docker compose --env-file .env.production -f docker-compose.prod.yml'
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | db, backend | Database credentials; `DATABASE_URL` is built from them in the compose file. |
 | `APP_ENV` | backend | `production`. (`staging` exists only for the smoke test, see below.) |
 | `JWT_SECRET` | backend | Session-cookie signing key, at least 32 bytes. Rotating it signs everyone out. |
-| `RATE_LIMIT_PEPPER` | backend | HMAC key for rate-limit buckets. Optional; when unset it is derived from `JWT_SECRET` and the API logs a warning at startup. |
+| `RATE_LIMIT_PEPPER` | backend | HMAC key for rate-limit buckets, at least 32 bytes, different from `JWT_SECRET` (`openssl rand -hex 32` again). **Required in production.** (`staging` may leave it unset: it is then derived from `JWT_SECRET` and the API logs a warning at startup.) |
 | `COOKIE_SECURE` | backend | Must be `true`. |
 | `CORS_ORIGINS` | backend | JSON list; the public origin only (`["https://zamor.example"]`). The browser calls the same origin through the proxy. |
 | `LLM_PROVIDER` | backend | `anthropic`. |
 | `ANTHROPIC_API_KEY` | backend | Parser, weekly narrative and Ask Zamor calls. |
 | `PARSER_MODEL`, `PARSER_FALLBACK_MODEL`, `PARSER_TIMEOUT_SECONDS` | backend | Optional model overrides. |
-| `UVICORN_WORKERS` | backend | API processes (default 2). |
+| `UVICORN_WORKERS` | backend | API processes (default 2). Mind the Postgres connection budget: "Database connections". |
+| `RATE_LIMIT_POOL_SIZE`, `RATE_LIMIT_MAX_OVERFLOW`, `RATE_LIMIT_POOL_TIMEOUT_SECONDS` | backend | The rate limiter's own connection pool per API process (defaults 5, 5, 5 s). See "Database connections". |
 | `JOBS_DAILY_HOUR_UTC` | jobs | Hour the daily retention job runs (default 3). |
 | Rate limits, retention, import caps | backend | Optional; names and defaults in `backend/app/core/config.py` and docs/API.md "Rate limits". `IMPORT_MAX_UPLOAD_BYTES` above 512 MiB also needs the proxy limit in `deploy/Caddyfile` raised. |
 
@@ -84,10 +85,12 @@ fixed address), `DATABASE_URL`, `IMPORT_TMP_DIR` (`/var/lib/zamor/imports`, volu
 
 **The API refuses to start with unsafe settings.** With `APP_ENV=production` (or `staging`)
 `Settings` validation fails, listing every problem by setting name and never by value, when:
-`JWT_SECRET` is missing, the development default, or shorter than 32 bytes; `DB_AUTO_CREATE` is
+`JWT_SECRET` is missing, the development default, shorter than 32 bytes or still contains
+`REPLACE_ME`; `RATE_LIMIT_PEPPER` (when set) contains `REPLACE_ME`, is shorter than 32 bytes or
+equals `JWT_SECRET`; `ANTHROPIC_API_KEY` (when set) contains `REPLACE_ME`; `DB_AUTO_CREATE` is
 true; `COOKIE_SECURE` is false; `CORS_ORIGINS` contains `*`; `TRUSTED_PROXY_IPS` is empty;
-`DATABASE_URL` is not PostgreSQL. In `production` only, also when `LLM_PROVIDER=stub` or the
-Anthropic key is missing. `migrate` and `jobs` load the same settings, so a bad env file stops
+`DATABASE_URL` is not PostgreSQL. In `production` only, also when `RATE_LIMIT_PEPPER` is unset,
+`LLM_PROVIDER=stub` or the Anthropic key is missing. `migrate` and `jobs` load the same settings, so a bad env file stops
 the whole stack before any traffic. Check a filled-in file without starting anything:
 
 ```bash
@@ -95,7 +98,7 @@ zc config --quiet && echo "compose OK"
 zc run --rm --no-deps migrate python -c "from app.core.config import Settings; Settings(); print('settings OK')"
 ```
 
-`staging` applies every production check except the LLM ones. It exists so the local smoke test
+`staging` applies every production check except the LLM ones and the required pepper. It exists so the local smoke test
 can run the real stack with the stub parser; never use it for a deployment that real users
 reach.
 
@@ -130,7 +133,10 @@ localhost; FastAPI's `/docs` is not exposed; signup sets an `HttpOnly`, `Secure`
 3 MB JSON body to `/api/v1/auth/login` is refused by the proxy (413) while a 3 MB upload to the
 import route reaches the backend (its own `422 invalid_import`); `migrate` exited 0; `jobs` is
 running and ran the daily job at start; backend and frontend run as non-root; only the proxy
-publishes ports; the same configuration with `APP_ENV=production` refuses to start. Then it runs
+publishes ports; the proxy's root filesystem is read-only and `db` drops all capabilities but
+the five it adds back; the same configuration with `APP_ENV=production` refuses to start (stub
+LLM), as do a `REPLACE_ME` `JWT_SECRET` and `APP_ENV=production` without `RATE_LIMIT_PEPPER`
+(the smoke env file itself generates a random pepper). Then it runs
 `down -v` and deletes the temporary directory (`KEEP=1` leaves the stack up and prints the `down`
 command). Output is `PASS`/`FAIL` lines and `SMOKE TEST PASSED`.
 
@@ -151,6 +157,31 @@ from a peer in `TRUSTED_PROXY_IPS` and then uses the **rightmost** entry. In thi
 - Behind Docker Desktop (macOS/Windows) every client appears as the VM gateway address; on a
   Linux host with published ports the real client address reaches Caddy.
 
+## Database connections
+Each API process (uvicorn worker) has two connection pools to Postgres:
+
+| Pool | Size | Checkout timeout | Used for |
+|---|---|---|---|
+| Request pool (`app.db.session`, SQLAlchemy defaults) | 5 + 10 overflow = up to 15 | 30 s | one connection per request that touches the database, held for the request |
+| Rate-limiter pool (`app.core.rate_limit.limiter_engine`) | `RATE_LIMIT_POOL_SIZE` 5 + `RATE_LIMIT_MAX_OVERFLOW` 5 = up to 10 | `RATE_LIMIT_POOL_TIMEOUT_SECONDS` 5 s | the limiter's short transactions (count, insert, advisory lock), milliseconds each |
+
+The limiter never takes a connection from the request pool: a limited request already holds one
+request connection, and if it needed a second from the same pool, a burst of concurrent limited
+requests (one account firing parallel parses is enough) could leave every request holding one
+connection and waiting for another until the pool timeout, stalling the worker. With its own
+pool the limiter only ever waits for other limiter transactions, which are short. **Fail
+closed:** when no limiter connection frees up within its timeout, the request is refused with
+`503 rate_limit_unavailable` (`Retry-After: 5`), never let through uncounted; this applies to
+login and signup as to every other limited route (docs/API.md "Rate limits").
+
+Budget: `UVICORN_WORKERS x (15 + 10)` + `jobs` (up to 15 + 10, normally 2) + `migrate` (1, only
+at start) must stay below Postgres `max_connections` (100 in the `postgres:16` image), with some
+room for `psql` and backups. The default 2 workers use at most about 75. For more than 3
+workers, raise `max_connections` (`command: ["postgres", "-c", "max_connections=200"]` on the
+`db` service, plus memory) or put PgBouncer in front of Postgres; or lower
+`RATE_LIMIT_POOL_SIZE`/`RATE_LIMIT_MAX_OVERFLOW`. A `rate_limit_unavailable` 503 in practice
+means the limiter pool is too small for the traffic or Postgres is struggling.
+
 ## Body limits and timeouts
 - `/api/v1/imports/apple-health`: 513 MiB (the backend's `IMPORT_MAX_UPLOAD_BYTES` default of
   512 MiB plus 1 MiB of multipart framing; Caddy's `MiB` is binary, its `MB` decimal), streamed to
@@ -159,6 +190,12 @@ from a peer in `TRUSTED_PROXY_IPS` and then uses the **rightmost** entry. In thi
 - Every other `/api/*` route: `API_MAX_BODY` (2 MiB). A full 2000-item `/imports/batch` in compact
   JSON is well under 1 MB. 3 minutes to the backend's answer (parse calls can retry the model).
 - Frontend: 1 MiB, 1 minute.
+- Body read time: Caddy 2.11 has no per-route body-read timeout (`request_body` has no
+  `read_timeout`), so `read_body` is set server-wide to 1 hour, sized for the import route (a
+  513 MiB upload in an hour needs about 1.2 Mbit/s). Every other route buffers its whole small
+  body in the proxy first (`request_buffers`, 2 MiB API / 1 MiB frontend), so a slow-body client
+  never holds a backend connection; it only holds a proxy connection, at most an hour. Headers
+  must arrive within 30 s (`read_header`).
 - In production the Next.js import route handler and the `/api` rewrite are not used: the proxy
   sends `/api/*` straight to FastAPI.
 
@@ -167,8 +204,9 @@ Set by the proxy on every response: `Content-Security-Policy` (same-origin only;
 `'unsafe-inline'` for scripts and styles because the Next.js App Router inlines its bootstrap and
 flight data; `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`,
 `form-action 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-`Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (camera, microphone,
-geolocation, payment, usb off), `Cross-Origin-Opener-Policy: same-origin`, HSTS when `HSTS=on`;
+`Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (camera, geolocation,
+payment, usb off; `microphone=(self)`: session dictation uses the browser's Web Speech API on our
+own origin, and no other origin or frame may use the microphone), `Cross-Origin-Opener-Policy: same-origin`, HSTS when `HSTS=on`;
 `Server` and `X-Powered-By` are removed. Checked 2026-10-11 with headless Chromium against the
 smoke stack (landing, signup through the form, `/today`, `/body`, `/trends`, `/week`,
 `/history`, `/you`): no CSP violations and no page errors. Moving to nonce-based scripts would
@@ -178,13 +216,39 @@ need the frontend to render a per-request nonce.
 The only state worth backing up is the `pgdata` database (`caddy_data` holds the certificates
 and ACME account; it can be regenerated, but keeping it avoids issuance rate limits).
 
-Nightly logical backup (cron on the host; keep copies off the host, encrypted, with retention that
-matches docs/DATA_MODEL.md "Deletion and retention": a deleted account remains in old backups
-until they expire, so keep the backup window short, e.g. 14-30 days):
+Retention: **14 days** (docs/DATA_MODEL.md "Retention windows"). A dump holds everything in the
+database at dump time, including accounts deleted since, until it expires; a restore re-applies
+those deletions from the deletion ledger ("Restore" below), which is kept 35 days, longer than
+any backup.
+
+Prepare the directory once (owner root, nobody else can read it):
+
+```bash
+sudo install -d -m 700 -o root -g root /srv/backups
+```
+
+Nightly logical backup (root's crontab on the host). `umask 077` makes every file private; the
+dump is written to a temporary name and renamed only when `pg_dump` succeeded, so a failed run
+never leaves a truncated file that looks like a backup; files older than 14 days are deleted:
 
 ```cron
-15 2 * * * cd /srv/zamor && docker compose --env-file .env.production -f docker-compose.prod.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > /srv/backups/zamor-$(date +\%F).dump && find /srv/backups -name 'zamor-*.dump' -mtime +14 -delete
+15 2 * * * umask 077; cd /srv/zamor && f=/srv/backups/zamor-$(date +\%F).dump && docker compose --env-file .env.production -f docker-compose.prod.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f.partial" && mv "$f.partial" "$f"; rm -f /srv/backups/*.partial; find /srv/backups -name 'zamor-*.dump*' -mtime +14 -delete
 ```
+
+**Encrypt before the dump leaves the host, and keep a copy off the host.** With
+[age](https://age-encryption.org) (public-key; only the recipient key lives on the host, the
+private identity is kept offline by the people who hold the secrets):
+
+```bash
+# once, on an offline machine: age-keygen -o zamor-backup.key   (prints the public key age1...)
+# nightly, after the dump (add to the cron line):
+age -r age1...recipient... -o "$f.age" "$f" && rclone copy "$f.age" offsite:zamor-backups/ && rm -f "$f.age"
+# restore side: age -d -i zamor-backup.key -o zamor-YYYY-MM-DD.dump zamor-YYYY-MM-DD.dump.age
+```
+
+(`gpg --encrypt --recipient <key-id>` works the same way.) Give the off-host store the same
+14-day expiry (a bucket lifecycle rule), so a deleted account does not outlive the documented
+window there either.
 
 Test a restore at least monthly, into a scratch container, never the live database:
 
@@ -195,6 +259,46 @@ docker exec -i zamor-restore pg_restore -U postgres -d athleteos --no-owner < /s
 docker exec zamor-restore psql -U postgres -d athleteos -c 'select version_num from alembic_version' -c 'select count(*) from users'
 docker rm -f zamor-restore
 ```
+
+## Restore
+A restore must not bring back an account that was deleted after the dump was taken. Every
+deletion writes the user's random id to the `account_deletions` ledger (no email, no name;
+docs/DATA_MODEL.md "Operational: deletion ledger"), and `reapply-deletions` erases again every
+listed account the restored database still holds. The ledger rows that matter are the ones
+written **after** the dump, so they must come from the newest live database, not from the
+dump. In order:
+
+1. **Stop traffic** (the API, the scheduler and the proxy; keep `db`):
+   `zc stop proxy backend jobs frontend`.
+2. **Save the newest ledger** from the live database (skip only if the live database is lost;
+   then the dump's own ledger is the newest there is, and deletions after it cannot be
+   re-applied):
+
+   ```bash
+   zc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --data-only --table=public.account_deletions --inserts --on-conflict-do-nothing' > /srv/backups/ledger-$(date +%F-%H%M).sql
+   ```
+
+   `--inserts --on-conflict-do-nothing` makes the file safe to load into a database that
+   already holds some of the same rows. If the live database predates migration 0014 there is
+   no ledger yet and nothing to save.
+3. **Restore** the dump into a fresh database (the live database is replaced):
+
+   ```bash
+   zc exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+   zc exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' < /srv/backups/zamor-YYYY-MM-DD.dump
+   ```
+
+4. **Run migrations** (a dump older than 0014 gets the ledger table here):
+   `zc run --rm migrate`.
+5. **Load the saved ledger**:
+   `zc exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < /srv/backups/ledger-....sql`.
+6. **Re-apply deletions**: `zc run --rm migrate python -m app.jobs.reapply_deletions --dry-run`
+   (prints how many accounts would be erased), then without `--dry-run`. Idempotent; output and
+   logs carry counts only (`make reapply-deletions` runs the same against a local database).
+7. **Reopen**: `zc up -d`, then `curl -fsS https://<site>/api/v1/health` and a login.
+
+Keep the saved ledger file as private as the backups (it is in `/srv/backups`, mode 700) and
+delete it with them.
 
 ## Upgrades
 1. Read the release's migrations (`backend/alembic/versions/`) and docs/PROGRESS.md.

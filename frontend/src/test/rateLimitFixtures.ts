@@ -6,9 +6,9 @@ import { ApiError } from "@/lib/api/client";
  */
 export const SIGNUP_RATE_LIMITED_MESSAGE = "Too many sign-up attempts. Please try again later.";
 export const PARSE_HOURLY_LIMIT_MESSAGE =
-  "You've reached the hourly limit for reading sessions. Try again in about 12 minutes.";
+  "You've reached the limit for reading sessions for now. Try again in about 12 minutes.";
 export const PARSE_DAILY_LIMIT_MESSAGE =
-  "You've reached today's limit for reading sessions. Try again in about 5 hours.";
+  "You've reached the limit for reading sessions for now. Try again in about 5 hours.";
 
 export function signupRateLimited(retryAfter: number | null = 3600): ApiError {
   return new ApiError({ status: 429, code: "rate_limited", message: SIGNUP_RATE_LIMITED_MESSAGE, retryAfter: retryAfter ?? undefined });

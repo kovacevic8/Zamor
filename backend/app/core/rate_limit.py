@@ -11,11 +11,21 @@ inside its window(s); a request is allowed while every window is below its maxim
   lock: `pg_advisory_xact_lock(hashtext(bucket))` on Postgres (released at commit), a
   process-wide lock on SQLite (tests, single-process local dev). `consume` counts and inserts
   under that lock, so N concurrent requests never pass a limit together.
-- **Independent of the request's transaction.** The limiter opens its own `Session` on the
-  request session's bind (a separate pooled connection on Postgres) and commits at once, so a
-  counted attempt stays counted when the request later fails, and the request's transaction is
-  never held or committed by the limiter. (SQLite in-memory tests share one connection; there
-  the limiter is called before the request writes anything.)
+- **Independent of the request's transaction and pool.** On Postgres the limiter runs on its
+  own small engine (`limiter_engine`: one per database URL per process, `RATE_LIMIT_POOL_SIZE`
+  + `RATE_LIMIT_MAX_OVERFLOW` connections, `RATE_LIMIT_POOL_TIMEOUT_SECONDS` checkout timeout),
+  never on the request's pool: a request already holds one request-pool connection, so taking a
+  second one from the same pool could deadlock a worker under concurrency (every request holding
+  one connection, waiting for another). It commits at once, so a counted attempt stays counted
+  when the request later fails, and the request's transaction is never held or committed by the
+  limiter. **Fail closed:** when no limiter connection frees up within the timeout the limiter
+  raises `RateLimitUnavailableError` (the API answers `503 rate_limit_unavailable` with
+  `Retry-After`); a limited request is never let through uncounted.
+- **SQLite caveat.** SQLite (tests, single-process local dev) has no second engine: the limiter
+  uses the request's own bind. With the in-memory `StaticPool` that is the request's single
+  shared connection, so these tests cannot show pool exhaustion or transaction independence;
+  the limiter is called there before the request writes anything. The `postgres`-marked tests
+  (`make test-db`: `test_rate_limit_postgres.py`) are the guard for both.
 - **Retry-After** is the time until enough of the bucket's events leave the window.
 - `prune_rate_limit_events` deletes rows older than the longest window (the daily job).
 """
@@ -29,7 +39,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import Connection, Engine, create_engine, delete, func, select, text
+from sqlalchemy import exc as sa_exc
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -75,22 +86,80 @@ class Window:
             raise ValueError("window seconds must be > 0")
 
 
+class RateLimitUnavailableError(RuntimeError):
+    """No limiter connection could be had within `RATE_LIMIT_POOL_TIMEOUT_SECONDS`. The request
+    is refused (fail closed: `503 rate_limit_unavailable`), never let through uncounted."""
+
+    retry_after_seconds = 5
+
+
+_LIMITER_ENGINES: dict[str, Engine] = {}
+_LIMITER_ENGINES_LOCK = threading.Lock()
+
+
+def limiter_engine(bind: Engine | Connection) -> Engine:
+    """The engine the limiter writes through for the database behind `bind`.
+
+    Postgres: a separate engine with its own small pool, built once per database URL per
+    process and kept for the life of the process (see the module docstring). SQLite: `bind`'s
+    own engine (the in-memory `StaticPool` has one connection only; see "SQLite caveat")."""
+    engine = bind.engine
+    if engine.dialect.name != "postgresql":
+        return engine
+    key = engine.url.render_as_string(hide_password=False)
+    with _LIMITER_ENGINES_LOCK:
+        found = _LIMITER_ENGINES.get(key)
+        if found is None:
+            settings = get_settings()
+            found = create_engine(
+                engine.url,
+                pool_size=settings.rate_limit_pool_size,
+                max_overflow=settings.rate_limit_max_overflow,
+                pool_timeout=settings.rate_limit_pool_timeout_seconds,
+                pool_pre_ping=True,
+                hide_parameters=True,
+            )
+            _LIMITER_ENGINES[key] = found
+        return found
+
+
+def dispose_limiter_engines() -> None:
+    """Close every limiter pool (tests; a process about to fork)."""
+    with _LIMITER_ENGINES_LOCK:
+        for engine in _LIMITER_ENGINES.values():
+            engine.dispose()
+        _LIMITER_ENGINES.clear()
+
+
 @contextmanager
 def _locked(db: Session, buckets: Sequence[str]) -> Iterator[Session]:
-    """A new short transaction on `db`'s bind, holding the lock of every bucket (taken in
-    sorted order, so two multi-bucket requests cannot deadlock), committed on exit."""
-    with Session(bind=db.get_bind(), expire_on_commit=False) as session:
-        if session.get_bind().dialect.name == "postgresql":
-            with session.begin():
-                for bucket in sorted(set(buckets)):
-                    session.execute(
-                        text("SELECT pg_advisory_xact_lock(hashtext(:bucket))"),
-                        {"bucket": bucket},
-                    )
-                yield session
-        else:
-            with _SQLITE_LOCK, session.begin():
-                yield session
+    """A new short transaction on the limiter's own engine (`limiter_engine`), holding the lock
+    of every bucket (taken in sorted order, so two multi-bucket requests cannot deadlock),
+    committed on exit. `db` (the request's session) is only used to find the database."""
+    engine = limiter_engine(db.get_bind())
+    if engine.dialect.name == "postgresql":
+        try:
+            connection = engine.connect()
+        except sa_exc.TimeoutError as error:
+            raise RateLimitUnavailableError("no rate-limit connection available") from error
+        with (
+            connection,
+            Session(bind=connection, expire_on_commit=False) as session,
+            session.begin(),
+        ):
+            for bucket in sorted(set(buckets)):
+                session.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtext(:bucket))"),
+                    {"bucket": bucket},
+                )
+            yield session
+    else:
+        with (
+            _SQLITE_LOCK,
+            Session(bind=engine, expire_on_commit=False) as session,
+            session.begin(),
+        ):
+            yield session
 
 
 def _count_since(session: Session, bucket: str, since: datetime) -> int:

@@ -76,7 +76,7 @@ Two shapes, and only two:
 | `invalid_credentials` | 401 | Unknown email **or** wrong password (identical response for both) | "Email or password is incorrect." |
 | `rate_limited` | 429 | More than `LOGIN_RATE_LIMIT_ATTEMPTS` failed logins for the same email **or** (when it is known) the same client IP within `LOGIN_RATE_LIMIT_WINDOW_SECONDS`; or more than `WAITLIST_RATE_LIMIT_ATTEMPTS` `POST /waitlist` requests that pass body validation (per email, plus per client IP when known) within `WAITLIST_RATE_LIMIT_WINDOW_SECONDS` (see "Rate limits") | "Too many login attempts. Please try again in a few minutes." (login) / "Too many requests. Please try again later." (waitlist) |
 | `rate_limited` | 429 | More than `SIGNUP_EMAIL_RATE_LIMIT_ATTEMPTS` (3) `POST /auth/signup` requests for the same email, or `SIGNUP_IP_RATE_LIMIT_ATTEMPTS` (10) from the same client IP when it is known, per hour, any outcome | "Too many sign-up attempts. Please try again later." |
-| `rate_limited` | 429 | More than `PARSE_RATE_LIMIT_PER_HOUR` (60) `POST /sessions/parse` requests by the same athlete in any rolling hour, or `PARSE_RATE_LIMIT_PER_DAY` (300) in any rolling 24 hours, any outcome | "You've reached the hourly limit for reading sessions. Try again in about {n} minutes." / "You've reached today's limit for reading sessions. Try again in about {n} hours." (the daily wording whenever the wait is over an hour; {n} rounded: "about a minute", "about N minutes" under 90 minutes, else "about N hours") |
+| `rate_limited` | 429 | More than `PARSE_RATE_LIMIT_PER_HOUR` (60) `POST /sessions/parse` requests by the same athlete in any rolling hour, or `PARSE_RATE_LIMIT_PER_DAY` (300) in any rolling 24 hours, any outcome | "You've reached the limit for reading sessions for now. Try again in {wait}." (one neutral wording for both windows; the client shows it verbatim; {wait} from `Retry-After`, rounded: "about a minute", "about N minutes" under 90 minutes, else "about N hours") |
 | `email_taken` | 409 | Signup with an email that already exists (compared lowercased) | "An account with this email already exists." |
 | `signup_under_13` | 403 | Age < 13 at signup | "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join." |
 | `not_found` | 404 | Resource does not exist **or belongs to another athlete** (never 403) | "Not found." |
@@ -119,6 +119,7 @@ Two shapes, and only two:
 | `coach_qa_not_enabled` | 409 | `POST /coach-qa/ask` while Ask Zamor is off | "Ask Zamor is off. Turn it on in settings to ask questions about your logged training." |
 | `coach_qa_limit` | 429 | More than `COACH_QA_DAILY_LIMIT` (20) questions reached the model this UTC day | "You can ask Zamor {n} questions a day. Please try again tomorrow." |
 | `coach_qa_unavailable` | 503 | Model provider error or no provider configured | "Ask Zamor is temporarily unavailable. Please try again shortly." |
+| `rate_limit_unavailable` | 503 | A rate-limited request whose limiter could not get a database connection within `RATE_LIMIT_POOL_TIMEOUT_SECONDS` (fail closed, "Rate limits"); `Retry-After: 5` | "We're busy right now. Please try again in a few seconds." |
 
 `429` responses include a `Retry-After` header (whole seconds, at least 1); for
 `regenerate_limit` and `coach_qa_limit` it is the time until the next UTC midnight.
@@ -134,8 +135,17 @@ any of its buckets is full; `Retry-After` is the time until enough of that bucke
 leave the window (sliding windows) or until the next UTC midnight (daily quotas). Counting and
 refusing are atomic per bucket (a Postgres advisory transaction lock), so concurrent requests
 never pass a limit together, and a counted attempt stays counted when the request later fails.
-Rows are pruned once older than the longest window (at least a day) by
-`app.core.rate_limit.prune_rate_limit_events` (the daily job, `python -m app.jobs.daily`). Per-IP buckets use the client IP
+Rows become prunable once older than the longest window (at least a day) and are deleted by
+`app.core.rate_limit.prune_rate_limit_events` (the daily job, `python -m app.jobs.daily`, once a
+day, so a row lives up to about 48 hours).
+
+**Fail closed.** On Postgres the limiter runs on its own small connection pool, never on the
+request's (`RATE_LIMIT_POOL_SIZE` 5, `RATE_LIMIT_MAX_OVERFLOW` 5,
+`RATE_LIMIT_POOL_TIMEOUT_SECONDS` 5 per API process; docs/DEPLOYMENT.md "Database
+connections"). When no limiter connection frees up within the timeout, every limited request
+(login, signup, waitlist, guardian redeem, export, imports, parse, the narrative quotas) is
+refused with `503 rate_limit_unavailable`, `Retry-After: 5` and "We're busy right now. Please
+try again in a few seconds." It is never let through uncounted. Per-IP buckets use the client IP
 resolution of `POST /auth/login` ("Trusted proxies"); when the IP is unknown only the other
 bucket applies.
 
@@ -317,9 +327,9 @@ Body: `ParseRequest`:
 - `text` 1..4000 chars, whitespace-stripped.
 - Rate limited per athlete before anything else (launch readiness, the LLM-cost surface): 60
   requests per rolling hour and 300 per rolling 24 hours, every request whatever its path or
-  outcome -> `429 rate_limited` with `Retry-After` and a plain message ("You've reached the
-  hourly limit for reading sessions. Try again in about 12 minutes." / "You've reached today's
-  limit for reading sessions. Try again in about 5 hours."); no `parse_runs` row. See
+  outcome -> `429 rate_limited` with `Retry-After` and a plain message, the same for the hourly
+  and the daily window ("You've reached the limit for reading sessions for now. Try again in
+  about 12 minutes." / "... Try again in about 5 hours."); no `parse_runs` row. See
   "Rate limits".
 - `AthleteContext(primary_sport, handedness, today, timezone, vocabulary, recent_activities)` is
   built from the athlete row (today in the athlete's timezone), the athlete's confirmed
@@ -2213,6 +2223,10 @@ Body `AccountDeleteRequest`: `{password, confirm}`; `confirm` must be exactly `"
   was the viewer stay with `viewer_display_name` null ("a deleted account").
 - A pre-launch waitlist row whose email equals the account's email (case-insensitive) is
   deleted too (decision 2026-10-11, the protective option).
+- The same transaction adds the account's random user id and the time (nothing else) to the
+  deletion ledger (`account_deletions`, kept 35 days), so restoring a backup re-applies the
+  deletion (docs/DATA_MODEL.md "Operational: deletion ledger", docs/DEPLOYMENT.md "Restore").
+- Backups: the account stays in existing `pg_dump` backups until they expire (14 days).
 
 ## Imports (Phase 6)
 

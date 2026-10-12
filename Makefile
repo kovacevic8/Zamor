@@ -1,5 +1,5 @@
 # AthleteOS task runner. `make check` is the definition of done.
-.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser eval-coach e2e test-db scrub-parse-runs jobs-daily jobs-scheduler prod-config prod-smoke
+.PHONY: setup test lint format typecheck check dev db-up db-down frontend-check eval-parser eval-coach e2e test-db scrub-parse-runs jobs-daily jobs-scheduler reapply-deletions prod-config prod-smoke
 
 BACKEND := cd backend &&
 HAS_FRONTEND := $(wildcard frontend/package.json)
@@ -67,6 +67,12 @@ scrub-parse-runs:
 # step failed. Pass flags with JOBS_ARGS, e.g. `make jobs-daily JOBS_ARGS=--dry-run`.
 jobs-daily:
 	$(BACKEND) uv run python -m app.jobs.daily $(JOBS_ARGS)
+
+# After restoring a backup (docs/DEPLOYMENT.md "Restore"): erase again every account in the
+# deletion ledger (`account_deletions`) that the restored database still holds. Idempotent; prints
+# counts only. Pass flags with REAPPLY_ARGS, e.g. `make reapply-deletions REAPPLY_ARGS=--dry-run`.
+reapply-deletions:
+	$(BACKEND) uv run python -m app.jobs.reapply_deletions $(REAPPLY_ARGS)
 
 # Long-running loop that runs the daily job at JOBS_DAILY_HOUR_UTC (default 3) every day.
 jobs-scheduler:

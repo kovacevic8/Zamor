@@ -357,15 +357,24 @@ def test_deployed_env_without_trusted_proxies_refuses_to_start(
         _startup_warnings(monkeypatch, caplog, APP_ENV=app_env, TRUSTED_PROXY_IPS="")
 
 
-@pytest.mark.parametrize("app_env", ["production", "staging"])
-def test_deployed_env_without_pepper_warns_once_at_startup(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, app_env: str
+def test_staging_without_pepper_warns_once_at_startup(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.delenv("RATE_LIMIT_PEPPER", raising=False)
     warnings = _startup_warnings(
-        monkeypatch, caplog, APP_ENV=app_env, TRUSTED_PROXY_IPS="172.30.57.10"
+        monkeypatch, caplog, APP_ENV="staging", TRUSTED_PROXY_IPS="172.30.57.10"
     )
     assert len([m for m in warnings if PEPPER_WARNING in m]) == 1
+
+
+def test_production_without_pepper_refuses_to_start(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.delenv("RATE_LIMIT_PEPPER", raising=False)
+    with pytest.raises(ValidationError, match="RATE_LIMIT_PEPPER must be set"):
+        _startup_warnings(
+            monkeypatch, caplog, APP_ENV="production", TRUSTED_PROXY_IPS="172.30.57.10"
+        )
 
 
 @pytest.mark.parametrize(

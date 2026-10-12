@@ -16,6 +16,15 @@ The orchestrator updates this file at the end of every task and phase.
 | L — Launch readiness | 🔨 in progress (2026-10-11, delegated "continue") | launch-readiness | engineering items from the pre-launch checklist; plan below |
 
 ## Decisions
+- 2026-10-11 (launch readiness review round 1, orchestrator under delegated authority, protective):
+  account deletion writes a minimal ledger row (the deleted user's random id and time only), kept 35
+  days (longer than the 14-day backup window) and pruned by the daily job; after any restore,
+  `reapply-deletions` erases those accounts again before traffic reopens. The rate limiter gets its
+  own small connection pool (no second connection from the request's pool) and fails closed
+  (503 `rate_limit_unavailable`, Retry-After 5) when that pool is exhausted. Caddy 2.11.7 has no
+  per-route body-read timeout: server-wide `read_body 1h` (sized for the import) plus
+  `request_buffers` on non-import routes, so slow small bodies stall only the proxy. The production pepper
+  is required and placeholders are refused. Dictation stays enabled (`microphone=(self)`).
 - 2026-10-11 (launch readiness R5, orchestrator, easy to reverse): Caddy 2.11.7 as the reverse
   proxy; it replaces any client `X-Forwarded-For` with the peer address and the backend trusts only
   the proxy's fixed address; uvicorn runs with `--no-proxy-headers`; body limits 513 MiB on the
@@ -548,6 +557,16 @@ The orchestrator updates this file at the end of every task and phase.
 - [ ] Production: real domain in the Caddy site address with `HSTS=on`; the import path limit is
       513 MiB, other `/api/*` 2 MiB (docs/DEPLOYMENT.md). Do not put a CDN in front without revisiting
       the client-IP rule.
+- [ ] Counsel (launch readiness): the privacy notice covers pseudonymised rate-limit records (up to
+      ~48 h, not exported or deleted with the account, legitimate interest), the 14-day backup
+      window (deleted data lasts until backups expire) and the 35-day deletion ledger.
+- [ ] Ops: off-host, encrypted, access-controlled backups; a first restore test using the documented
+      restore + `make reapply-deletions` procedure, recorded here.
+- [ ] Ops: confirm `.env.production` has no `REPLACE_ME` values and a distinct `RATE_LIMIT_PEPPER`.
+- [ ] Ops: if access logging or a CDN is ever added, treat client IPs as personal data with a set
+      retention and re-review the client-IP rule.
+- [ ] Product: check the parse (60/h, 300/24 h) and narrative (20/day) limits against real use; an
+      athlete who leaves the page during a pause loses the unparsed text.
 - [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
 - [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
