@@ -81,7 +81,7 @@ def test_to_before_from_and_ranges_over_366_days_are_invalid_range(
     expected = {
         "detail": {
             "code": "invalid_range",
-            "message": "The range must run from start to end and cover at most 366 days.",
+            "message": "The date range must run forwards and cover at most 366 days.",
         }
     }
     reversed_range = _list(auth_client, **{"from": "2026-10-02", "to": "2026-10-01"})

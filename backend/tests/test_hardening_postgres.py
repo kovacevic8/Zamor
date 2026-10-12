@@ -408,3 +408,38 @@ def test_simultaneous_approve_and_widen_never_approve_the_wider_grant(pg: Engine
         _race(partial(_record, results, approve), partial(_record, results, widen))
         assert len(results) == 2
         _assert_never_approved_wider(_stored(pg, grant_id))
+
+
+def test_a_patch_refused_for_its_end_date_releases_the_grant_lock_at_once(pg: Engine) -> None:
+    """The 422 `invalid_grant_period` path rolls back like approve_grant does: with the first
+    session still open, a second PATCH to the same grant does not wait on the row lock, and the
+    refused PATCH's category edit was not kept."""
+    grant_id, minor_id, _ = _pending_minor_grant(pg)
+    outcome: dict[str, object] = {}
+
+    def narrow_purpose() -> None:
+        with Session(pg) as other:
+            patch = GrantPatch(purpose="Match load only")
+            outcome["second"] = _outcome(
+                lambda: sharing_service.patch_grant(
+                    other, other.get_one(Athlete, minor_id), grant_id, patch, NOW
+                )
+            )
+
+    with Session(pg) as db:
+        bad = GrantPatch(categories=WIDER_CATEGORIES, ends_at=NOW - timedelta(days=1))
+        refused = _outcome(
+            lambda: sharing_service.patch_grant(
+                db, db.get_one(Athlete, minor_id), grant_id, bad, NOW
+            )
+        )
+        assert refused == (422, "invalid_grant_period")
+        assert not db.in_transaction()
+        thread = threading.Thread(target=narrow_purpose)
+        thread.start()
+        thread.join(timeout=10)
+        assert not thread.is_alive(), "the refused PATCH must not keep the grant row locked"
+    assert outcome == {"second": "ok"}
+    stored = _stored(pg, grant_id)
+    assert set(stored.categories) == {c.value for c in SEEN_CATEGORIES}
+    assert stored.purpose == "Match load only"

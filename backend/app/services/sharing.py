@@ -269,7 +269,12 @@ def patch_grant(
         widened = widened or not set(new) <= set(grant.categories)
         grant.categories = new
     if payload.ends_at is not None:
-        _check_period(grant.starts_at, payload.ends_at, now)
+        try:
+            _check_period(grant.starts_at, payload.ends_at, now)
+        except errors.ApiError:
+            # Release the row lock now (and drop the category edit above), as approve_grant does.
+            db.rollback()
+            raise
         widened = widened or payload.ends_at > grant.ends_at
         grant.ends_at = payload.ends_at
     if payload.purpose is not None:

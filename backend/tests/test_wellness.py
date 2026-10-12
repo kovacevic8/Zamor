@@ -349,7 +349,7 @@ def test_range_bounds(auth_client: TestClient) -> None:
     assert backwards.status_code == 422
     assert backwards.json()["detail"] == {
         "code": "invalid_range",
-        "message": "The range must run from start to end and cover at most 90 days.",
+        "message": "The date range must run forwards and cover at most 90 days.",
     }
     assert auth_client.get(WELLNESS_URL).status_code == 422  # start and end are required
     assert auth_client.get(WELLNESS_URL, params={"start": str(DAY)}).status_code == 422

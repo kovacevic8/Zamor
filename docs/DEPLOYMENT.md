@@ -142,6 +142,12 @@ LLM), as do a `REPLACE_ME` `JWT_SECRET` and `APP_ENV=production` without `RATE_L
 `down -v` and deletes the temporary directory (`KEEP=1` leaves the stack up and prints the `down`
 command). Output is `PASS`/`FAIL` lines and `SMOKE TEST PASSED`.
 
+With `KEEP=1` the script also deletes every row of `rate_limit_events` in the smoke database after
+the checks (it prints only the row count), because the signup-limit checks above use up this
+client's per-IP signup bucket. A follow-up run against the kept stack, such as
+`E2E_BASE_URL=https://localhost:18443 npx playwright test e2e/csp.spec.ts` from `frontend/`, can
+then sign up. This only touches the throwaway smoke stack, never a real deployment.
+
 ## Client IP and the proxy
 The backend keys per-IP rate limits (login, signup, waitlist, guardian redeem) on the client
 address it derives itself (`app.api.deps.get_client_ip`): it believes `X-Forwarded-For` only

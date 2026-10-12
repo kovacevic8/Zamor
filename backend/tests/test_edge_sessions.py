@@ -187,7 +187,7 @@ def test_create_keeps_name_raw_at_300_chars_and_confidence_bounds(
 # `failure` run could be saved and that one run could back two sessions (deleting either then
 # scrubbed the run for both). docs/API.md "POST /sessions" now forbids both; the tests below
 # assert the new, stricter contract (422 `parse_run_failed`, 409 `parse_run_already_used`).
-# The concurrent case is in `test_sessions_parse_run_postgres.py`.
+# The concurrent case is in `test_hardening_postgres.py`.
 
 
 def test_saving_a_failed_parse_run_is_refused_and_stores_nothing(

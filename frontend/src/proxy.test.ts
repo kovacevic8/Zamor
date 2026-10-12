@@ -172,10 +172,28 @@ describe("content security policy (H4)", () => {
     expect(proxy(request("/")).headers.get("content-security-policy")).toContain("'strict-dynamic'");
   });
 
+  it("redirects a signed-out request for a protected path with a dot in it", () => {
+    const response = proxy(request("/sessions/abc.def"));
+    expect(response.headers.get("location")).toContain("/login?next=%2Fsessions%2Fabc.def");
+    expect(response.headers.get("content-security-policy")).toContain("'strict-dynamic'");
+  });
+
   it("matches pages and unknown paths, not the API or static files", () => {
     const matches = (url: string, headers?: Record<string, string>) =>
       unstable_doesMiddlewareMatch({ config, url, headers });
     for (const page of ["/", "/today", "/login", "/signup", "/sessions/abc", "/you/sharing/history", "/no-such-page", "/apiary"]) {
+      expect(matches(page), page).toBe(true);
+    }
+    // A dot in a page path does not make it a static file: protected paths stay gated.
+    for (const page of [
+      "/sessions/abc.def",
+      "/today.json",
+      "/you/sharing/x.png",
+      "/tournaments/2026.10.12",
+      "/shared/token.with.dots",
+      "/icon.svg/extra",
+      "/no-such-file.txt",
+    ]) {
       expect(matches(page), page).toBe(true);
     }
     // Prefetches are matched: auth gating applies to them as well.
@@ -189,6 +207,8 @@ describe("content security policy (H4)", () => {
       "/apple-icon.png",
       "/manifest.webmanifest",
       "/favicon.ico",
+      "/icons/icon-192.png",
+      "/icons/icon-512.png",
     ]) {
       expect(matches(asset), asset).toBe(false);
     }

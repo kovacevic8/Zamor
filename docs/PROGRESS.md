@@ -14,7 +14,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 5 — Coach, guardian, planning | ✅ built, review-approved, merged to main (2026-10-11); counsel and safeguarding-lead reviews pending (pre-launch checklist) | phase-5 -> main | 2735 backend + 11 Postgres tests, 734 frontend unit, 41 Playwright; engine 0.3.2; KB 0.3.0; parse prompt 1.2.2; migrations 0008-0010 |
 | 6 — Integrations & twin | ✅ built, review-approved, live eval PASS, merged to main (2026-10-11); counsel, safeguarding-lead and sport-scientist reviews pending (pre-launch checklist); native companion app not built | phase-6 -> main | 3757 backend + 18 Postgres tests, 872 frontend unit, 47 Playwright; engine 0.4.0; coach Q&A prompt 1.1.1; migration 0011 |
 | L — Launch readiness | ✅ built, review-approved, merged to main (2026-10-11); ops trial runs (backup, restore) and counsel items pending | launch-readiness -> main | 3897 backend + 37 Postgres tests, 879 frontend unit, 48 Playwright, prod smoke 34/34; migrations 0012-0014; narrative prompt 1.1.1 |
-| H — Hardening | 🔨 in progress (2026-10-12, delegated "continue") | hardening | engineering items from Known limitations; plan below |
+| H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
 
 ## Decisions
 - 2026-10-11 (launch readiness review round 1, orchestrator under delegated authority, protective):
@@ -569,6 +569,8 @@ The orchestrator updates this file at the end of every task and phase.
       retention and re-review the client-IP rule.
 - [ ] Product: check the parse (60/h, 300/24 h) and narrative (20/day) limits against real use; an
       athlete who leaves the page during a pause loses the unparsed text.
+- [ ] Ops: `KEEP=1 make prod-smoke` leaves a temp directory with throwaway smoke secrets under
+      the system temp dir (`zamor-smoke.*`); delete it after use.
 - [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
 - [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
@@ -693,6 +695,17 @@ the safeguarding lead, the sport scientist or a product decision.
 | X2 | H4 nonce plumbing in the frontend, H5 | frontend-engineer | - | X1 |
 | X3 | H2 picker switch, Caddy CSP change, smoke | frontend-engineer, backend-engineer | X1, X2 | - |
 | X4 | Reviews, evidence, merge | orchestrator, reviewers | all | - |
+
+### Hardening — acceptance evidence (2026-10-12)
+| AC | Evidence |
+|---|---|
+| H1 | `test_edge_sessions.py` (rules tightened deliberately), `test_hardening_postgres.py` (concurrent saves of one run: one session, 409 for the other), migration 0015 (unique partial index; existing duplicates keep the earliest session's link); frontend already-saved flow never re-posts (`alreadySaved.test.ts`, `TodayScreen.test.tsx`). |
+| H2 | `test_sessions_list_range.py`; the workout picker makes one `GET /sessions?from&to` request (`candidates.test.ts`). |
+| H3 | `test_load_weekly_window.py`: full detail for 35 days, light rows (EWMA inputs) before that; outputs identical to the unbounded read on random multi-year histories; no older detail rows loaded. A hard cut-off would need an EWMA warm-up decision (sport scientist). |
+| H4 | `proxy.test.ts`; `e2e/csp.spec.ts` passes under `next dev` and, on 2026-10-12, against the production smoke stack (`E2E_BASE_URL=https://localhost:18443`, production policy, zero violations); `make prod-smoke` checks one policy per page, nonce + 'strict-dynamic', no 'unsafe-inline' scripts, fresh nonce per request, Caddy fallback on /api and static files. |
+| H5 | Cause: a cached static `/login` segment prefetched after signup was redirected to `/today`; pages are now dynamic and redirected segment prefetches get an empty 204 (`proxy.test.ts`, CSP e2e asserts no failed router requests). |
+| H6 | `test_hardening_postgres.py`: concurrent `create_grant` (one live grant), approve vs widening PATCH in both orders and simultaneously (a widened grant is never left approved; found and fixed a missing lock in `patch_grant`), refused PATCH releases the lock at once. |
+| H7 | safety-reviewer APPROVE; code-reviewer APPROVE (should-fix: production CSP browser run, done above; nits fixed). |
 
 ## Launch readiness — plan (2026-10-11)
 

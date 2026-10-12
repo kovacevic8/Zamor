@@ -268,7 +268,7 @@ def invalid_range(max_days: int) -> ApiError:
     return ApiError(
         422,
         INVALID_RANGE,
-        f"The range must run from start to end and cover at most {max_days} days.",
+        f"The date range must run forwards and cover at most {max_days} days.",
     )
 
 

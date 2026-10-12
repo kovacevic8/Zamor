@@ -565,7 +565,7 @@ const MAX_SESSION_RANGE_DAYS = 366;
 export const listSessions = vi.fn((limit: number = 20, offset: number = 0, range: SessionDateRange = {}): Promise<SessionListResponse> => {
   const { from, to } = range;
   if (from && to && (to < from || (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1 > MAX_SESSION_RANGE_DAYS)) {
-    return Promise.reject(new ApiError({ status: 422, code: "invalid_range", message: "The range must run from start to end and cover at most 366 days." }));
+    return Promise.reject(new ApiError({ status: 422, code: "invalid_range", message: "The date range must run forwards and cover at most 366 days." }));
   }
   const linked = wearableLinkedSessionIds();
   const matching = sessionSummaries

@@ -134,11 +134,16 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 /**
- * Every page, including unknown paths (their 404 page needs the nonce too). Not the API
- * (`/api/*` is the backend's JSON, proxied by the rewrite in next.config.ts), not Next's build
- * assets, and not file-like paths (`/icon.svg`, `/apple-icon.png`, `/manifest.webmanifest`).
- * Prefetches are matched on purpose: auth gating must apply to them as well.
+ * Every page, including unknown paths (their 404 page needs the nonce too) and paths with a dot
+ * in them (`/sessions/abc.def` must still be auth-gated and get a nonce). Excluded: the API
+ * (`/api/*` is the backend's JSON, proxied by the rewrite in next.config.ts), Next's build assets,
+ * and an explicit allowlist of public static files: the app icons (`src/app/icon.svg`,
+ * `src/app/apple-icon.png`), the manifest, `/favicon.ico`, and `public/icons/*`. Any new public
+ * static file must be added here. Prefetches are matched on purpose: auth gating must apply to
+ * them as well.
  */
 export const config = {
-  matcher: ["/((?!api(?:/|$)|_next/static/|_next/image|.*\\.[A-Za-z0-9]+$).*)"],
+  matcher: [
+    "/((?!api(?:/|$)|_next/static/|_next/image|icons/|(?:icon\\.svg|apple-icon\\.png|manifest\\.webmanifest|favicon\\.ico)$).*)",
+  ],
 };

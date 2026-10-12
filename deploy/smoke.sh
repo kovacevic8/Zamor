@@ -219,5 +219,17 @@ check "proxy root filesystem is read-only" true "$(docker inspect -f '{{.HostCon
 check "db drops every capability it does not add back" "[ALL]" \
   "$(docker inspect -f '{{.HostConfig.CapDrop}}' "$(compose ps -q db)")"
 
+# KEEP=1: the stack stays up for follow-up runs (e.g. `E2E_BASE_URL=https://localhost:18443
+# npx playwright test e2e/csp.spec.ts`), which sign up. The signup-limit checks above used up this
+# client's per-IP signup bucket, so clear the smoke DB's rate-limit counters. Only a row count is
+# printed (psql over the container's local socket; no password is passed or shown).
+if [[ "${KEEP:-0}" == 1 ]]; then
+  cleared="$(compose exec -T db sh -c \
+    'psql -qtA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "WITH d AS (DELETE FROM rate_limit_events RETURNING 1) SELECT count(*) FROM d"' \
+    2>/dev/null | tr -d '\r' || true)"
+  if [[ "$cleared" =~ ^[0-9]+$ ]]; then pass "KEEP=1: cleared rate_limit_events ($cleared rows)"; else
+    fail "KEEP=1: cleared rate_limit_events"; fi
+fi
+
 if [[ "$FAILED" != 0 ]]; then echo "SMOKE TEST FAILED"; exit 1; fi
 echo "SMOKE TEST PASSED"
