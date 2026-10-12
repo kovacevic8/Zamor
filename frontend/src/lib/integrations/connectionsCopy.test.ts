@@ -8,7 +8,7 @@ import { METRIC_TITLES, sourceLine } from "@/lib/recovery/copy";
 
 const CALLBACK_CODES = ["invalid_state", "access_denied", "not_signed_in", "provider_disabled", "exchange_failed", "provider_unavailable", "account_in_use", "something_new"];
 const STATUSES: ConnectionStatus[] = ["not_connected", "active", "error", "revoked"];
-const ERROR_CODES: Array<ConnectionErrorCode | null> = [null, "provider_unavailable", "auth_failed", "reauthorize", "token_unreadable", "invalid_response"];
+const ERROR_CODES: Array<ConnectionErrorCode | null> = [null, "provider_unavailable", "auth_failed", "reauthorize", "token_unreadable", "invalid_response", "permissions_missing"];
 
 /** Every string the connection copy can produce, for both providers and every code. */
 function connectionStrings(): string[] {
@@ -110,9 +110,11 @@ describe("connected apps copy (integrations)", () => {
     expect(copy.syncError("WHOOP", 429, "rate_limited", 1800)).toBe("You've synced several times in the last hour. You can try again in about 30 minutes.");
     expect(copy.syncError("WHOOP", 503, "provider_unavailable", undefined)).toBe("WHOOP isn't answering right now. Please try again later.");
     expect(copy.connectionProblem("Garmin", "revoked", null, "garmin")).toBe("Garmin access ended. Connect again to keep getting data.");
-    expect(copy.connectionProblem("Garmin", "error", "reauthorize", "garmin")).toBe(
-      "Zamor needs permission to read activities and health data. Connect again and allow both.",
+    expect(copy.connectionProblem("Garmin", "error", "permissions_missing", "garmin")).toBe(
+      "Zamor needs permission to read activities and health data. Allow both in Garmin Connect, or connect again.",
     );
+    // Repeated sign-in failures are not a permissions problem: the general reconnect line.
+    expect(copy.connectionProblem("Garmin", "error", "reauthorize", "garmin")).toBe("Garmin needs you to connect again before new data can come in.");
     expect(copy.connectionProblem("WHOOP", "revoked", null, "whoop")).toMatch(/ended Zamor's access/);
     expect(copy.connectionProblem("Garmin", "active", null, "garmin")).toBeNull();
     expect(copy.syncDone("Garmin", { workouts_new: 0, recovery_days: 0 }, "garmin")).toBe("Garmin will send your data shortly. Check back in a few minutes.");

@@ -289,18 +289,20 @@ export const NOT_UPDATED_YET = "Not updated yet";
 
 /** Garmin ended access (a deregistration notification: status `revoked`, docs/INTEGRATIONS.md 12.5). */
 export const GARMIN_ACCESS_ENDED = "Garmin access ended. Connect again to keep getting data.";
-/** Garmin connection missing a required permission (status `error`, `reauthorize`, section 12.1 item 4). */
-export const GARMIN_PERMISSIONS_NEEDED = "Zamor needs permission to read activities and health data. Connect again and allow both.";
+/**
+ * The athlete withdrew a permission Zamor needs (Garmin only: status `error`, `last_error_code`
+ * `permissions_missing`, docs/INTEGRATIONS.md section 12.1 item 4). Repeated sign-in failures
+ * (`reauthorize`) use the general reconnect line instead.
+ */
+export const PERMISSIONS_MISSING = "Zamor needs permission to read activities and health data. Allow both in Garmin Connect, or connect again.";
 
 /**
  * The connection's own state in plain words (status `error` / `revoked`, `last_error_code`).
- * `provider` picks the provider-specific lines (Garmin's deregistration and missing permissions).
+ * `provider` picks the provider-specific line (Garmin's deregistration).
  */
 export function connectionProblem(name: string, status: ConnectionStatus, code: ConnectionErrorCode | null, provider?: Provider): string | null {
-  if (provider === "garmin") {
-    if (status === "revoked") return GARMIN_ACCESS_ENDED;
-    if (status === "error" && code === "reauthorize") return GARMIN_PERMISSIONS_NEEDED;
-  }
+  if (code === "permissions_missing") return PERMISSIONS_MISSING;
+  if (provider === "garmin" && status === "revoked") return GARMIN_ACCESS_ENDED;
   if (status === "error" || code === "reauthorize" || code === "token_unreadable") {
     return `${name} needs you to connect again before new data can come in.`;
   }

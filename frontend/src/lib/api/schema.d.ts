@@ -2495,7 +2495,7 @@ export interface components {
              * Last Error Code
              * @description Why the last sync failed (a fixed code), null after a success.
              */
-            last_error_code: ("provider_unavailable" | "auth_failed" | "reauthorize" | "token_unreadable" | "invalid_response") | null;
+            last_error_code: ("provider_unavailable" | "auth_failed" | "reauthorize" | "token_unreadable" | "invalid_response" | "permissions_missing") | null;
         };
         /** ConnectionStartRequest */
         ConnectionStartRequest: {

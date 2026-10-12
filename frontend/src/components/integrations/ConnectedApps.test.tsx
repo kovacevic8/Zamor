@@ -199,7 +199,8 @@ describe("Connected apps", () => {
 
   it.each([
     ["revoked", null, "Access ended", "Garmin access ended. Connect again to keep getting data."],
-    ["error", "reauthorize", "Reconnect needed", "Zamor needs permission to read activities and health data. Connect again and allow both."],
+    ["error", "permissions_missing", "Reconnect needed", "Zamor needs permission to read activities and health data. Allow both in Garmin Connect, or connect again."],
+    ["error", "reauthorize", "Reconnect needed", "Garmin needs you to connect again before new data can come in."],
     ["error", "token_unreadable", "Reconnect needed", "Garmin needs you to connect again before new data can come in."],
   ] as const)("shows Garmin status %s (%s) in Garmin's own words", async (status, code, label, problem) => {
     const user = userEvent.setup();
