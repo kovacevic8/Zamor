@@ -1608,7 +1608,8 @@ export interface paths {
         };
         /**
          * Get Recovery
-         * @description Resting heart rate, HRV (SDNN) and sleep duration against the athlete's own 28 days.
+         * @description Resting heart rate, HRV (SDNN from Apple Health, RMSSD from WHOOP / Garmin / Health
+         *     Connect; never mixed) and sleep duration against the athlete's own 28 days.
          */
         get: operations["get_recovery_api_v1_recovery_get"];
         put?: never;
@@ -1774,8 +1775,9 @@ export interface paths {
         put?: never;
         /**
          * Sync Connection
-         * @description Pull new data now (from two days before the last sync). Garmin: request a backfill of
-         *     that window; the data arrives as notifications shortly after (counts are zero).
+         * @description Pull new data now (from two days before the last sync), within the request time budget
+         *     (`complete: false` when it ran out; the rest follows). Garmin: request a backfill of that
+         *     window; the data arrives as notifications shortly after (counts are zero).
          */
         post: operations["sync_connection_api_v1_connections__provider__sync_post"];
         delete?: never;

@@ -15,7 +15,7 @@ The orchestrator updates this file at the end of every task and phase.
 | 6 — Integrations & twin | ✅ built, review-approved, live eval PASS, merged to main (2026-10-11); counsel, safeguarding-lead and sport-scientist reviews pending (pre-launch checklist); native companion app not built | phase-6 -> main | 3757 backend + 18 Postgres tests, 872 frontend unit, 47 Playwright; engine 0.4.0; coach Q&A prompt 1.1.1; migration 0011 |
 | L — Launch readiness | ✅ built, review-approved, merged to main (2026-10-11); ops trial runs (backup, restore) and counsel items pending | launch-readiness -> main | 3897 backend + 37 Postgres tests, 879 frontend unit, 48 Playwright, prod smoke 34/34; migrations 0012-0014; narrative prompt 1.1.1 |
 | H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
-| I — WHOOP and Garmin | 🔨 in progress (2026-10-12, requested by the product owner) | integrations | plan below |
+| I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
 
 ## Decisions
 - 2026-10-12 (integrations J1/J2, orchestrator under delegated authority): engine 0.5.0 adds
@@ -755,6 +755,26 @@ every provider URL is configurable, and live verification is on the pre-launch c
 | J4 | Use: recovery/insights/Ask Zamor on selected series; export/deletion | backend-engineer | J1, J2 | - |
 | J5 | Frontend Connected apps + sources + e2e (fake provider) | frontend-engineer | J2 | J3 |
 | J6 | Adversarial tests, reviews, evidence, merge | test-engineer, reviewers, orchestrator | all | - |
+
+### WHOOP and Garmin — acceptance evidence (2026-10-12)
+| AC | Evidence |
+|---|---|
+| I-1 | `test_connections_api.py`, `test_connections_garmin_api.py`, `test_edge_integrations_oauth.py`, `test_edge_integrations_tokens.py`, `test_connections_postgres.py`: OAuth state (256-bit, hashed, single use, 10 min, bound to athlete and provider), Garmin PKCE S256, `return_to` open-redirect cases, Fernet tokens with key rotation, refresh races, revoke on disconnect and account deletion (skipped when another athlete holds the same provider account), optional data deletion, providers disabled without credentials, fake mode refused outside dev/test. |
+| I-2 | WHOOP v2 paging backfill (30 days, 60 s budget, daily reconciliation), signed webhooks (HMAC, ±5 min, deferred 7-day resync), Garmin push and ping (secret path, SSRF guard with 59 refused URLs), deregistration and permission changes, idempotent by provider id; dropped-field sentinel tests (Recovery, Strain, kJ, SpO2, skin temperature, Body Battery, stress, calories never stored); `test_connections_budget.py`. |
+| I-3 | `test_engine_source_selection.py`, `test_connections_recovery_selection.py`: `hrv_rmssd` separate from SDNN, one source per metric (most days in 28), recovery, associations and Ask Zamor facts use the selected series; imported workouts reviewed like Apple Health; live Ask Zamor eval 111 cases incl. an RMSSD case, all gates 100%. |
+| I-4 | `test_edge_integrations_lifecycle.py`: no tokens, codes, verifiers, path secret or provider ids in logs (incl. DEBUG), responses, redirects or exports; owner-only; account deletion revokes and removes connections; settings errors never echo values (`test_config.py`). |
+| I-5 | `ConnectedApps.test.tsx`, `ProviderSources.test.tsx`, `connectionsCopy.test.ts`, `e2e/integrations.spec.ts` (WHOOP connect, deny, sync, delete values, disconnect with deletion; Garmin connect and two-source recovery). |
+| I-6 | code-reviewer APPROVE (round 2); safety-reviewer APPROVE (round 2). |
+
+### WHOOP and Garmin — review log
+- J6 adversarial tests (366) found 7 bugs (provider-wide revoke on `account_in_use`, deregistering
+  another athlete's shared account, 500s on undecodable responses, timestamp overflow and nested
+  JSON, webhook vs disconnect race, `expires_in` overflow): fixed in a2e4fb3.
+- Round 1: code-reviewer APPROVE with should-fixes (fetch time budget, migration 0016 test, Garmin
+  permission recovery); safety-reviewer CHANGES REQUIRED (consent copy said "doesn't read" scores
+  that providers do send and Zamor discards). Fixed in 5ba4366 and 019d412.
+- Round 2: both APPROVE. Not verified live: every Garmin field and endpoint (docs/INTEGRATIONS.md
+  12.8) and WHOOP refresh with `offline`, filter semantics and revoke status code.
 
 ## Hardening — plan (2026-10-12)
 
