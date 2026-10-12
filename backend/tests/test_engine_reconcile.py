@@ -118,11 +118,60 @@ def only(result: list[WorkoutMatch]) -> WorkoutMatch:
         ("HKWorkoutActivityTypeSoccer", "soccer", "other"),
         ("something new", "something_new", "other"),
         ("", "", "other"),
+        # WHOOP v2 `sport_name` (engine 0.5.0)
+        ("tennis", "tennis", "tennis"),
+        ("padel", "padel", "racket_other"),
+        ("pickleball", "pickleball", "racket_other"),
+        ("squash", "squash", "racket_other"),
+        ("badminton", "badminton", "racket_other"),
+        ("weightlifting", "weightlifting", "strength"),
+        ("powerlifting", "powerlifting", "strength"),
+        ("functional fitness", "functional_fitness", "hiit"),
+        ("functional_fitness", "functional_fitness", "hiit"),
+        ("hiit", "hiit", "hiit"),
+        ("cycling", "cycling", "cycling"),
+        ("spin", "spin", "cycling"),
+        ("swimming", "swimming", "swimming"),
+        ("walking", "walking", "walking"),
+        ("yoga", "yoga", "mobility"),
+        ("pilates", "pilates", "mobility"),
+        ("stretching", "stretching", "mobility"),
+        ("rowing", "rowing", "other"),
+        ("activity", "activity", "other"),
+        # Garmin activity types (engine 0.5.0)
+        ("TENNIS", "tennis", "tennis"),
+        ("PADEL", "padel", "racket_other"),
+        ("PICKLEBALL", "pickleball", "racket_other"),
+        ("RUNNING", "running", "running"),
+        ("TREADMILL_RUNNING", "treadmill_running", "running"),
+        ("TRAIL_RUNNING", "trail_running", "running"),
+        ("CYCLING", "cycling", "cycling"),
+        ("INDOOR_CYCLING", "indoor_cycling", "cycling"),
+        ("STRENGTH_TRAINING", "strength_training", "strength"),
+        ("HIIT", "hiit", "hiit"),
+        ("YOGA", "yoga", "mobility"),
+        ("PILATES", "pilates", "mobility"),
+        ("LAP_SWIMMING", "lap_swimming", "swimming"),
+        ("OPEN_WATER_SWIMMING", "open_water_swimming", "swimming"),
+        ("WALKING", "walking", "walking"),
+        ("HIKING", "hiking", "walking"),
+        ("CARDIO", "cardio", "hiit"),
+        ("OTHER", "other", "other"),
+        ("BOULDERING", "bouldering", "other"),  # unknown Garmin type
+        ("  Functional  Fitness ", "functional_fitness", "hiit"),
     ],
 )
 def test_workout_type_mapping(raw: str, normalized: str, family: str) -> None:
     assert normalize_workout_type(raw) == normalized
     assert workout_family(raw) == family
+
+
+def test_mapping_keys_are_already_normalized() -> None:
+    # every key is a fixed point of the normalizer, so each source spelling reaches it
+    for key in WORKOUT_TYPE_FAMILY:
+        assert normalize_workout_type(key) == key
+        assert normalize_workout_type(key.upper()) == key
+        assert normalize_workout_type(key.replace("_", " ")) == key
 
 
 def test_every_mapped_family_has_a_compatibility_row() -> None:
@@ -232,7 +281,7 @@ def test_full_match_scores_one() -> None:
         "duration_similar",
     ]
     assert suggestion.start_gap_min == pytest.approx(10.0)
-    assert match.engine_version == ENGINE_VERSION == "0.4.0"
+    assert match.engine_version == ENGINE_VERSION == "0.5.0"
 
 
 def test_incompatible_family_never_matches() -> None:

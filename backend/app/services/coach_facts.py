@@ -15,7 +15,9 @@ Contents (oldest first within each kind; ids from `app.parser.coach_qa.facts`):
   `.soreness` (`soreness_week`, soreness entries only, never pain entries);
 - sessions of the last 28 days (at most `MAX_SESSIONS`, the most recent): `s{n}`;
 - matches of the last 12 weeks (at most `MAX_MATCHES`): `m{n}`;
-- recovery summaries with a latest value: `r.resting_hr`, `r.hrv_sdnn`, `r.sleep_duration`;
+- recovery summaries with a latest value: `r.resting_hr`, `r.hrv_sdnn`, `r.hrv_rmssd`,
+  `r.sleep_duration`, each over the engine-selected source's series only (one source app per
+  metric, `recovery.summaries`);
 - analyses whose status is `shown`: `a.{analysis_id}`;
 - profile: `p.primary_sport`, `p.handedness` (when set).
 """
@@ -63,16 +65,19 @@ MATCH_LABEL = "Tennis match (self rating on a 1-10 scale)"
 RECOVERY_IDS: dict[RecoveryMetric, str] = {
     "resting_hr": "resting_hr",
     "hrv_sdnn": "hrv_sdnn",
+    "hrv_rmssd": "hrv_rmssd",
     "sleep_min": "sleep_duration",
 }
 RECOVERY_LABELS: dict[RecoveryMetric, str] = {
     "resting_hr": "Resting heart rate (bpm), latest value vs your 28-day usual range",
     "hrv_sdnn": "Heart rate variability, SDNN (ms), latest value vs your 28-day usual range",
+    "hrv_rmssd": "Heart rate variability, RMSSD (ms), latest value vs your 28-day usual range",
     "sleep_min": "Sleep duration (minutes), latest night vs your 28-day usual range",
 }
 RECOVERY_UNIT_KEY: dict[RecoveryMetric, str] = {
     "resting_hr": "bpm",
     "hrv_sdnn": "ms",
+    "hrv_rmssd": "ms",
     "sleep_min": "min",
 }
 DESCRIPTOR_WORDS: dict[str, str] = {
@@ -400,8 +405,8 @@ def build_pack(db: Session, athlete: Athlete, kb: KnowledgeBase, now: dt.datetim
         facts.extend(_week_facts(db, athlete, week, kb))
     facts.extend(_session_facts(db, athlete, today, kb))
     facts.extend(_match_facts(db, athlete, weeks[0], today))
-    for metric, (summary, _rows) in recovery_service.summaries(db, athlete, today).items():
-        fact = _recovery_fact(metric, summary)
+    for metric, view in recovery_service.summaries(db, athlete, today).items():
+        fact = _recovery_fact(metric, view.summary)
         if fact is not None:
             facts.append(fact)
     for result in insights_service.associations(db, athlete, kb, now).items:

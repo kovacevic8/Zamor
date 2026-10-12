@@ -10,6 +10,7 @@ frontend/ (Next.js PWA)  --HTTPS/JSON-->  backend/app (FastAPI)
                                              |-- safety/         language checker for AI text
                                              |-- db/             SQLAlchemy models, session (Phase 1)
                                              |-- jobs/           daily retention job + scheduler (python -m)
+                                             |-- integrations/   provider adapters (WHOOP, Garmin), HTTP client, token cipher, fake providers
                                           PostgreSQL (docker compose locally)
 ```
 
@@ -63,6 +64,37 @@ rows. Ask Zamor (`app/services/coach_qa.py`) builds a fact pack from engine outp
 (`app/services/coach_facts.py`) and calls `app.parser.coach_qa.run_coach_qa`; only an audit row
 without text is stored. All of it is owner-only: none of these tables has a sharing category.
 
+## Provider integrations (WHOOP, Garmin)
+Server-side connections to wearable providers (docs/INTEGRATIONS.md is the contract). The
+athlete connects through OAuth (`/api/v1/connections/{provider}/start` -> the provider's
+consent page -> `/callback`, state single-use and bound to the athlete); tokens are encrypted
+with Fernet under `PROVIDER_TOKEN_KEY` and refreshed server-side under a row lock (WHOOP rotates
+refresh tokens). Data arrives three ways, all into the Phase 6 tables through
+`app.services.imports.store_import` with `source_app` = the provider: a bounded 30-day backfill
+at connect, signed webhooks (`/api/v1/webhooks/whoop`, HMAC-SHA256, 5-minute window; the record
+is then fetched with that user's own token) and a daily reconciliation pull (last 3 days). The
+review flow is unchanged: nothing counts toward load until the athlete confirms a workout.
+
+Layers: `app/integrations/` adapters only speak HTTP (`httpx2`, timeouts, bounded retries with
+backoff on 429/5xx) and normalize records to the import types, keeping only the listed fields;
+`app/services/connections.py` owns connections, tokens, sync windows, webhook routing and
+disconnect; `app/api/routes/connections.py` validates and calls in. Every provider URL is a
+setting; a provider is enabled only with its client credentials. Tests and the e2e run
+against an in-process fake WHOOP (`app/integrations/fake_whoop.py`, an `httpx2.MockTransport`;
+`INTEGRATIONS_FAKE=1` adds a local consent page, development and test only). Account deletion
+revokes every connection at its provider before the erase transaction.
+
+Garmin (J3, docs/INTEGRATIONS.md section 12) is push-based: OAuth 2.0 with PKCE (the verifier
+encrypted in `oauth_states`), then Garmin posts notifications to
+`/api/v1/webhooks/garmin/{GARMIN_WEBHOOK_PATH_SECRET}` (secret path, no signature): pushed
+summaries are stored at once (`app/services/garmin_notifications.py`), ping `callbackURL`s are
+fetched after the `200` in a background task, only on the configured Garmin API host over
+https. Connect and sync request a backfill (delivered the same way); the daily job only
+refreshes tokens and checks permissions. Fake: `app/integrations/fake_garmin.py`.
+
+Recovery summaries, response analyses and Ask Zamor facts read one source app per metric,
+chosen by the engine's `select_recovery_source` (`app/services/recovery.py`).
+
 ## Scheduled jobs (launch readiness R3)
 One daily job, `python -m app.jobs.daily [--dry-run]` (`make jobs-daily`), runs every retention
 and cleanup step, each in its own database session and transaction with its own error handling:
@@ -71,7 +103,10 @@ saved session), (2) prune `rate_limit_events`, (3) delete upload temp files
 (`zamor-import-*.upload` directly in `IMPORT_TMP_DIR`, regular files only, never following a
 symlink) older than one hour, (4) turn Ask Zamor audit rows stuck `pending` for over an hour into
 `unavailable`, (5) prune `job_runs` after 90 days, (6) prune the deletion ledger
-(`account_deletions`) after 35 days. Windows: docs/DATA_MODEL.md "Retention
+(`account_deletions`) after 35 days, (7) prune expired provider OAuth states, (8) the provider
+reconciliation pull: the last 3 days for every `active` connection of an enabled provider, each
+in its own session (a failing connection records its error code; three authorization failures
+in a row set it to `error`), no network in a dry run. Windows: docs/DATA_MODEL.md "Retention
 windows". A failing step is logged with its exception type only and the others still run; the
 exit code is 1 when any step failed. Every step is idempotent. Each step logs one line and the
 run one summary line (`status=... <step>=<count> ...`), counts only, never content.

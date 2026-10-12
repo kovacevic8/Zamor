@@ -7,6 +7,10 @@
 import { apiFetch, apiFetchFile, apiUpload, type ApiFile, type ApiUploadOptions } from "./client";
 import type {
   AddAsSessionRequest,
+  ConnectionStartResponse,
+  ConnectionSyncResponse,
+  ConnectionsResponse,
+  Provider,
   AssociationsResponse,
   CoachAskResponse,
   CoachQAStatus,
@@ -606,6 +610,36 @@ export function deleteRecovery(sourceApp?: SourceApp): Promise<void> {
 /** The four catalogue associations, in the engine's order, each with n. */
 export function getAssociations(): Promise<AssociationsResponse> {
   return apiFetch<AssociationsResponse>("/insights/associations");
+}
+
+// --- Provider connections (integrations) ------------------------------------------------------
+// docs/API.md "Connections", docs/INTEGRATIONS.md. Owner-only; nothing here returns a token.
+
+/** Every known provider (`whoop`, `garmin`) in a fixed order, with `enabled` and the connection status. */
+export function listConnections(): Promise<ConnectionsResponse> {
+  return apiFetch<ConnectionsResponse>("/connections");
+}
+
+/**
+ * Starts the OAuth flow: the caller navigates the browser to `authorize_url`
+ * (`window.location.assign`). 409 `provider_disabled`, 429 `rate_limited`.
+ */
+export function startConnection(provider: Provider, returnTo?: string): Promise<ConnectionStartResponse> {
+  return apiFetch<ConnectionStartResponse>(`/connections/${encodeURIComponent(provider)}/start`, {
+    method: "POST",
+    body: returnTo === undefined ? {} : { return_to: returnTo },
+  });
+}
+
+/** Pulls recent data now. 409 `provider_disabled` / `not_connected` / `reconnect_required`, 429, 503 `provider_unavailable`. */
+export function syncConnection(provider: Provider): Promise<ConnectionSyncResponse> {
+  return apiFetch<ConnectionSyncResponse>(`/connections/${encodeURIComponent(provider)}/sync`, { method: "POST" });
+}
+
+/** Revokes and forgets the connection; `deleteData` also deletes that source's data not added to a session. Idempotent. */
+export function disconnectConnection(provider: Provider, deleteData: boolean): Promise<void> {
+  const query = new URLSearchParams({ delete_data: deleteData ? "true" : "false" });
+  return apiFetch<void>(`/connections/${encodeURIComponent(provider)}?${query.toString()}`, { method: "DELETE" });
 }
 
 // --- Ask Zamor (Phase 6) ----------------------------------------------------------------------

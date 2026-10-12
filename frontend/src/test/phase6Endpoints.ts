@@ -7,7 +7,8 @@
  *   the names in `IMPORT_FILE_NAMES` give 413 / 422 / 415 / 429.
  * - Workouts: link / unlink / add / ignore / restore / delete move a workout between statuses
  *   and refuse the wrong state with 409 `invalid_workout_state`; add requires `session_rpe`.
- * - `deleteRecovery` empties the three metrics; `setFixtureRecoveryEmpty` does it directly.
+ * - `deleteRecovery(source)` empties the metrics selected from that source (all metrics with no
+ *   source) and drops it from `other_sources`; `setFixtureRecoveryEmpty` empties everything.
  * - Ask Zamor: off until `setCoachQAOptIn(true)`; questions containing an `ASK_TRIGGERS` phrase
  *   pick the outcome; redirects are never counted; past the daily limit 429 `coach_qa_limit`.
  */
@@ -182,10 +183,25 @@ export const deleteWorkout = vi.fn((id: string): Promise<void> => {
 export const getRecovery = vi.fn((): Promise<RecoveryResponse> => settle(recoveryResponse(recoveryMetrics)));
 
 export const deleteRecovery = vi.fn((sourceApp?: SourceApp): Promise<void> => {
-  void sourceApp;
-  recoveryMetrics = recoveryMetrics.map((metric) => emptyMetric(metric.metric));
+  // One source: a metric that source was selected for empties; others only lose it from
+  // `other_sources`. No source: everything empties.
+  recoveryMetrics = recoveryMetrics.map((metric) =>
+    sourceApp === undefined || metric.source_app === sourceApp
+      ? emptyMetric(metric.metric)
+      : { ...metric, other_sources: (metric.other_sources ?? []).filter((app) => app !== sourceApp) },
+  );
   return settle(undefined);
 });
+
+/** Replaces the recovery metrics (e.g. with `rmssdMetric()` from a provider). */
+export function setFixtureRecoveryMetrics(metrics: RecoveryMetricOut[]): void {
+  recoveryMetrics = metrics;
+}
+
+/** Adds workouts (newest first is kept by the caller), e.g. `whoopWorkouts()`. */
+export function addFixtureWorkouts(extra: WorkoutOut[]): void {
+  workouts = [...extra, ...workouts];
+}
 
 export function setFixtureRecoveryEmpty(): void {
   recoveryMetrics = recoveryMetrics.map((metric) => emptyMetric(metric.metric));

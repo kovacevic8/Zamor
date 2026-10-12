@@ -77,6 +77,12 @@ alias zc='docker compose --env-file .env.production -f docker-compose.prod.yml'
 | `UVICORN_WORKERS` | backend | API processes (default 2). Mind the Postgres connection budget: "Database connections". |
 | `RATE_LIMIT_POOL_SIZE`, `RATE_LIMIT_MAX_OVERFLOW`, `RATE_LIMIT_POOL_TIMEOUT_SECONDS` | backend | The rate limiter's own connection pool per API process (defaults 5, 5, 5 s). See "Database connections". |
 | `JOBS_DAILY_HOUR_UTC` | jobs | Hour the daily retention job runs (default 3). |
+| `PUBLIC_BASE_URL` | backend, jobs | The public https origin (`https://zamor.example`); provider OAuth redirect URIs are built from it. Required (https) when a provider is enabled. |
+| `PROVIDER_TOKEN_KEY` | backend, jobs | Fernet key(s) encrypting provider tokens at rest (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Several comma-separated keys rotate (the first encrypts). **Required when a provider is enabled.** Losing it makes every stored token unreadable: athletes must reconnect. |
+| `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | backend, jobs | Enable WHOOP (docs/INTEGRATIONS.md). Unset: WHOOP is shown as unavailable. |
+| `GARMIN_CLIENT_ID`, `GARMIN_CLIENT_SECRET`, `GARMIN_WEBHOOK_PATH_SECRET` | backend, jobs | Enable Garmin (all three; docs/INTEGRATIONS.md section 12). The path secret: at least 32 URL-safe characters (`python -c "import secrets; print(secrets.token_urlsafe(32))"`). Unset: Garmin is shown as unavailable. |
+| `GARMIN_AUTHORIZE_URL`, `GARMIN_TOKEN_URL`, `GARMIN_API_BASE_URL`, `GARMIN_REQUIRED_PERMISSIONS` | backend, jobs | Optional; defaults in docs/INTEGRATIONS.md "Configuration" (https required). |
+| `WHOOP_SCOPES`, `WHOOP_AUTHORIZE_URL`, `WHOOP_TOKEN_URL`, `WHOOP_API_BASE_URL`, `INTEGRATION_*`, `CONNECTION_*_RATE_LIMIT_*` | backend, jobs | Optional; defaults in `backend/app/core/config.py` and docs/INTEGRATIONS.md "Configuration". The three WHOOP URLs must be https when WHOOP is enabled. `INTEGRATION_REQUEST_BUDGET_SECONDS` (60, at most 150) bounds a WHOOP fetch inside a request (connect backfill, sync) below the proxy's 3 minute `/api` response timeout; keep it there if you change either. `INTEGRATIONS_FAKE` is refused here. |
 | Rate limits, retention, import caps | backend | Optional; names and defaults in `backend/app/core/config.py` and docs/API.md "Rate limits". `IMPORT_MAX_UPLOAD_BYTES` above 512 MiB also needs the proxy limit in `deploy/Caddyfile` raised. |
 
 Set by the compose file and ignored if present in the env file: `TRUSTED_PROXY_IPS` (the proxy's
@@ -84,13 +90,19 @@ fixed address), `DATABASE_URL`, `IMPORT_TMP_DIR` (`/var/lib/zamor/imports`, volu
 `imports_tmp`, shared by `backend` and `jobs`), `DB_AUTO_CREATE=false`.
 
 **The API refuses to start with unsafe settings.** With `APP_ENV=production` (or `staging`)
-`Settings` validation fails, listing every problem by setting name and never by value, when:
+`Settings` validation fails, listing every problem by setting name and never by value (`hide_input_in_errors`: no validation error, in any environment, echoes an input value, so a startup error in the logs never carries a secret or the `DATABASE_URL` password; code that serialises a `ValidationError` itself must use `errors(include_input=False)`), when:
 `JWT_SECRET` is missing, the development default, shorter than 32 bytes or still contains
 `REPLACE_ME`; `RATE_LIMIT_PEPPER` (when set) contains `REPLACE_ME`, is shorter than 32 bytes or
 equals `JWT_SECRET`; `ANTHROPIC_API_KEY` (when set) contains `REPLACE_ME`; `DB_AUTO_CREATE` is
 true; `COOKIE_SECURE` is false; `CORS_ORIGINS` contains `*`; `TRUSTED_PROXY_IPS` is empty;
 `DATABASE_URL` is not PostgreSQL. In `production` only, also when `RATE_LIMIT_PEPPER` is unset,
-`LLM_PROVIDER=stub` or the Anthropic key is missing. `migrate` and `jobs` load the same settings, so a bad env file stops
+`LLM_PROVIDER=stub` or the Anthropic key is missing. With a provider enabled (WHOOP client id
+and secret set, or the three Garmin settings), also when `PROVIDER_TOKEN_KEY` is missing,
+malformed or a placeholder, a WHOOP or Garmin credential contains `REPLACE_ME`, or
+`PUBLIC_BASE_URL` is not `https://`, or (WHOOP enabled) a WHOOP URL is not https. Garmin credentials without `GARMIN_WEBHOOK_PATH_SECRET`, a
+path secret shorter than 32 URL-safe characters or with `REPLACE_ME`, or a non-https Garmin URL
+are refused too; `INTEGRATIONS_FAKE` is
+refused in both. `migrate` and `jobs` load the same settings, so a bad env file stops
 the whole stack before any traffic. Check a filled-in file without starting anything:
 
 ```bash
@@ -116,6 +128,33 @@ curl -fsS https://zamor.example/api/v1/health
 `migrate` runs on every `up`; `alembic upgrade head` is a no-op when the schema is current. If it
 fails, `backend` and `jobs` do not start (`depends_on: service_completed_successfully`) and the
 proxy keeps waiting: read `zc logs migrate`, fix, `zc up -d` again.
+
+## Provider integrations (WHOOP)
+Register the app in the WHOOP Developer Dashboard (pre-launch checklist: app approval, privacy
+policy URL): redirect URL `https://zamor.example/api/v1/connections/whoop/callback` (exactly
+`PUBLIC_BASE_URL` + that path), webhook URL `https://zamor.example/api/v1/webhooks/whoop` with
+model version **v2**, scopes `offline read:recovery read:sleep read:workout read:profile`. Put
+the client id and secret and a fresh `PROVIDER_TOKEN_KEY` in the env file. The backend and jobs
+containers need outbound HTTPS to `api.prod.whoop.com`. The webhook route takes no cookie and
+is authenticated by its signature; it passes the proxy's normal 2 MiB `/api` body limit (the
+app refuses bodies over 64 KiB). Disconnecting or deleting an account revokes access at WHOOP
+(best effort); the daily `jobs` run pulls the last 3 days for every connection, so a missed
+webhook is caught within a day. Live verification against the real WHOOP API is on the
+pre-launch checklist (the code is built against the documented formats and a fake server).
+
+## Provider integrations (Garmin)
+Needs Garmin Connect Developer Program approval and a commercial licence (pre-launch checklist).
+In Garmin's developer portal: redirect URL `https://zamor.example/api/v1/connections/garmin/callback`;
+notification endpoint (push or ping, for `dailies`, `sleeps`, `hrv`, `activities`,
+`deregistrations`, `userPermissionsChange`)
+`https://zamor.example/api/v1/webhooks/garmin/<GARMIN_WEBHOOK_PATH_SECRET>`. Put the client id,
+secret, path secret and `PROVIDER_TOKEN_KEY` in the env file; the backend and jobs containers
+need outbound HTTPS to `apis.garmin.com` and the token host (`diauth.garmin.com` by default).
+The path secret is the route's only authentication: **keep access logs off** (the backend
+image runs uvicorn with `--no-access-log`; the proxy has no access log) or redact that path;
+to rotate it, change the setting and the portal URL together. Notification bodies pass the
+proxy's 2 MiB `/api` limit (the app's own limit is the same). Items marked unverified in
+docs/INTEGRATIONS.md section 12.8 must be checked against the live API before launch.
 
 ## Smoke test (local)
 ```bash

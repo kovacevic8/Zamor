@@ -1608,7 +1608,8 @@ export interface paths {
         };
         /**
          * Get Recovery
-         * @description Resting heart rate, HRV (SDNN) and sleep duration against the athlete's own 28 days.
+         * @description Resting heart rate, HRV (SDNN from Apple Health, RMSSD from WHOOP / Garmin / Health
+         *     Connect; never mixed) and sleep duration against the athlete's own 28 days.
          */
         get: operations["get_recovery_api_v1_recovery_get"];
         put?: never;
@@ -1695,6 +1696,156 @@ export interface paths {
          *     citations. Questions about pain, injury, illness or forecasts get a fixed redirect.
          */
         post: operations["ask_api_v1_coach_qa_ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Connections
+         * @description Every known provider with its availability and this athlete's connection status, and
+         *     how many days of history a new connection imports.
+         */
+        get: operations["list_connections_api_v1_connections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Connection
+         * @description Start the provider's consent flow: returns the URL to send the browser to.
+         */
+        post: operations["start_connection_api_v1_connections__provider__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{provider}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connection Callback
+         * @description Where the provider sends the browser back after consent (docs/INTEGRATIONS.md
+         *     section 3). Always a 303 to an app path.
+         */
+        get: operations["connection_callback_api_v1_connections__provider__callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{provider}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Connection
+         * @description Pull new data now (from two days before the last sync), within the request time budget
+         *     (`complete: false` when it ran out; the rest follows). Garmin: request a backfill of that
+         *     window; the data arrives as notifications shortly after (counts are zero).
+         */
+        post: operations["sync_connection_api_v1_connections__provider__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Connection
+         * @description Disconnect: revoke at the provider (best effort) and delete the tokens; with
+         *     `delete_data=true` also this source's unreviewed and ignored workouts and its recovery
+         *     values (workouts linked to or added as sessions stay).
+         */
+        delete: operations["delete_connection_api_v1_connections__provider__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/whoop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Whoop Webhook
+         * @description WHOOP webhook (v2 model). Signed with the app's client secret; no cookie. Workout events
+         *     are applied before the `204`; sleep and recovery events re-fetch the last 7 days of
+         *     recovery values after it.
+         */
+        post: operations["whoop_webhook_api_v1_webhooks_whoop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/garmin/{secret}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Garmin Webhook
+         * @description Garmin push / ping notifications. No cookie, no signature: the secret path
+         *     (`GARMIN_WEBHOOK_PATH_SECRET`) authenticates Garmin; anything else is a 404. Answers 200
+         *     once pushed summaries are stored; ping callback URLs are fetched after the response.
+         */
+        post: operations["garmin_webhook_api_v1_webhooks_garmin__secret__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2038,7 +2189,7 @@ export interface components {
             label: "Association";
             /**
              * Engine Version
-             * @default 0.4.0
+             * @default 0.5.0
              */
             engine_version: string;
         };
@@ -2096,7 +2247,7 @@ export interface components {
              * Metric
              * @enum {string}
              */
-            metric: "resting_hr" | "hrv_sdnn" | "sleep_min";
+            metric: "resting_hr" | "hrv_sdnn" | "hrv_rmssd" | "sleep_min";
             /**
              * Date
              * Format: date
@@ -2105,6 +2256,12 @@ export interface components {
             /** Value */
             value: number;
         };
+        /**
+         * BatchSourceApp
+         * @description The source apps a companion-app batch may name (`ImportBatchIn.source_app`).
+         * @enum {string}
+         */
+        BatchSourceApp: "apple_health" | "health_connect";
         /** BatchWorkoutIn */
         BatchWorkoutIn: {
             /**
@@ -2317,6 +2474,71 @@ export interface components {
         CoachQuestionIn: {
             /** Question */
             question: string;
+        };
+        /** ConnectionOut */
+        ConnectionOut: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "whoop" | "garmin";
+            /**
+             * Enabled
+             * @description False when the provider is not configured on this server (shown as unavailable; every other route answers 409 provider_disabled).
+             */
+            enabled: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_connected" | "active" | "error" | "revoked";
+            /** Connected At */
+            connected_at: string | null;
+            /** Last Sync At */
+            last_sync_at: string | null;
+            /**
+             * Last Error Code
+             * @description Why the last sync failed (a fixed code), null after a success.
+             */
+            last_error_code: ("provider_unavailable" | "auth_failed" | "reauthorize" | "token_unreadable" | "invalid_response" | "permissions_missing") | null;
+        };
+        /** ConnectionStartRequest */
+        ConnectionStartRequest: {
+            /**
+             * Return To
+             * @description The app path the callback redirects to (relative, same origin).
+             * @default /you/connections
+             */
+            return_to: string;
+        };
+        /** ConnectionStartResponse */
+        ConnectionStartResponse: {
+            /**
+             * Authorize Url
+             * @description Where to send the browser: the provider's consent page (valid 10 minutes, single use).
+             */
+            authorize_url: string;
+        };
+        /** ConnectionSyncResponse */
+        ConnectionSyncResponse: {
+            connection: components["schemas"]["ConnectionOut"];
+            counts: components["schemas"]["ImportCounts"];
+            /**
+             * Complete
+             * @description False when the request's time budget ran out before the whole window was fetched: what was fetched is stored, and the next sync or the daily job fetches the rest. Always true for Garmin (its data arrives as notifications).
+             * @default true
+             */
+            complete: boolean;
+        };
+        /** ConnectionsResponse */
+        ConnectionsResponse: {
+            /** Providers */
+            providers: components["schemas"]["ConnectionOut"][];
+            /**
+             * Backfill Days
+             * @description How many days of history a new connection imports (`INTEGRATION_BACKFILL_DAYS`).
+             */
+            backfill_days: number;
         };
         /** Contribution */
         Contribution: {
@@ -3105,7 +3327,7 @@ export interface components {
          * @description `POST /imports/batch`: the normalized import contract for a native companion app.
          */
         ImportBatchIn: {
-            source_app: components["schemas"]["SourceApp"];
+            source_app: components["schemas"]["BatchSourceApp"];
             /** Workouts */
             workouts?: components["schemas"]["BatchWorkoutIn"][];
             /** Recovery */
@@ -3737,13 +3959,27 @@ export interface components {
              * Metric
              * @enum {string}
              */
-            metric: "resting_hr" | "hrv_sdnn" | "sleep_min";
+            metric: "resting_hr" | "hrv_sdnn" | "hrv_rmssd" | "sleep_min";
             summary: components["schemas"]["RecoverySummary"];
             /**
              * Series
-             * @description The metric's values in the 28 days ending today (athlete's timezone), oldest first; one value per date.
+             * @description The metric's values in the 28 days ending today (athlete's timezone), oldest first; one value per date, all from `source_app`.
              */
             series: components["schemas"]["RecoveryPoint"][];
+            /** @description The source app whose values the summary and series use (the engine's `select_recovery_source`: most days in the 28 days ending today; ties whoop, garmin, apple_health, health_connect). Null when the metric has no value. */
+            source_app?: components["schemas"]["SourceApp"] | null;
+            /** @description The engine's full `SourceSelection` (source_app, reason, days in the window, window_start/end, other_sources); null when the metric has no value. `source_app`, `selection_reason` and `other_sources` repeat its fields for convenience. */
+            selected_source?: components["schemas"]["SourceSelection"] | null;
+            /**
+             * Selection Reason
+             * @description `only_source`, `most_days` or `tie_break_order`.
+             */
+            selection_reason?: ("only_source" | "most_days" | "tie_break_order") | null;
+            /**
+             * Other Sources
+             * @description Other source apps holding values of this metric (stored, not used in the summary): shown as "also from".
+             */
+            other_sources?: components["schemas"]["SourceApp"][];
         };
         /** RecoveryPoint */
         RecoveryPoint: {
@@ -3777,7 +4013,7 @@ export interface components {
              * Metric
              * @enum {string}
              */
-            metric: "resting_hr" | "hrv_sdnn" | "sleep_min";
+            metric: "resting_hr" | "hrv_sdnn" | "hrv_rmssd" | "sleep_min";
             /** Unit */
             unit: string;
             /** Latest Date */
@@ -3844,7 +4080,7 @@ export interface components {
             label: "Measured";
             /**
              * Engine Version
-             * @default 0.4.0
+             * @default 0.5.0
              */
             engine_version: string;
         };
@@ -4590,9 +4826,58 @@ export interface components {
         Source: "reported" | "wearable" | "video" | "ai_estimated";
         /**
          * SourceApp
+         * @description Where an imported workout or recovery value came from. `whoop` and `garmin` arrive only
+         *     through provider connections (docs/INTEGRATIONS.md), never through `POST /imports/batch`.
          * @enum {string}
          */
-        SourceApp: "apple_health" | "health_connect";
+        SourceApp: "apple_health" | "health_connect" | "whoop" | "garmin";
+        /**
+         * SourceSelection
+         * @description The source app whose series is used for one metric (section 11.2). The other sources
+         *     stay stored and are listed so the UI can show them as "also from".
+         */
+        SourceSelection: {
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "resting_hr" | "hrv_sdnn" | "hrv_rmssd" | "sleep_min";
+            /** Source App */
+            source_app: string;
+            /**
+             * Reason
+             * @description `only_source`: no other source has values; `most_days`: strictly the most days in the window; `tie_break_order`: tied on days, chosen by the fixed order.
+             * @enum {string}
+             */
+            reason: "only_source" | "most_days" | "tie_break_order";
+            /**
+             * Days
+             * @description Distinct dates of the chosen source in the window.
+             */
+            days: number;
+            /**
+             * Window Start
+             * Format: date
+             * @description latest_date - 27.
+             */
+            window_start: string;
+            /**
+             * Window End
+             * Format: date
+             * @description latest_date.
+             */
+            window_end: string;
+            /**
+             * Other Sources
+             * @description Every other source app with at least one value, in selection order.
+             */
+            other_sources: string[];
+            /**
+             * Engine Version
+             * @default 0.5.0
+             */
+            engine_version: string;
+        };
         /**
          * Sport
          * @enum {string}
@@ -5375,6 +5660,11 @@ export interface components {
              * @description True while a link uses this workout's duration for the session.
              */
             duration_replaced: boolean;
+            /**
+             * Source Deleted At
+             * @description When the provider (WHOOP, Garmin) deleted this workout after the athlete had linked it or added it as a session; null otherwise. The session stays.
+             */
+            source_deleted_at?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -9866,6 +10156,329 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_connections_api_v1_connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    start_connection_api_v1_connections__provider__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "whoop" | "garmin";
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConnectionStartRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionStartResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    connection_callback_api_v1_connections__provider__callback_get: {
+        parameters: {
+            query?: {
+                code?: string | null;
+                state?: string | null;
+                error?: string | null;
+            };
+            header?: never;
+            path: {
+                provider: "whoop" | "garmin";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Back to the app with `connected=` or `error=`. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_connection_api_v1_connections__provider__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "whoop" | "garmin";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionSyncResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_connection_api_v1_connections__provider__delete: {
+        parameters: {
+            query?: {
+                delete_data?: boolean;
+            };
+            header?: never;
+            path: {
+                provider: "whoop" | "garmin";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    whoop_webhook_api_v1_webhooks_whoop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    garmin_webhook_api_v1_webhooks_garmin__secret__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                secret: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

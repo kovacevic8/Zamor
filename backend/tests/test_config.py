@@ -310,3 +310,68 @@ def test_local_envs_keep_permissive_defaults(monkeypatch: pytest.MonkeyPatch, ap
     monkeypatch.setenv("LLM_PROVIDER", "stub")
     monkeypatch.setenv("DATABASE_URL", "sqlite+pysqlite:///:memory:")
     assert make_settings().app_env == app_env
+
+
+# --- validation errors never echo values (startup errors land in logs) ---------------------------
+
+# Each sentinel is a full secret value; the tail fragment also catches pydantic's truncated
+# `input_value` repr, which keeps the start and the end of the input dict.
+SENTINELS = {
+    "JWT_SECRET": "jwt-sentinel-0123456789abcdefghij-TAILJWT",
+    "RATE_LIMIT_PEPPER": "pepper-sentinel-0123456789abcdefgh-TAILPEP",
+    "ANTHROPIC_API_KEY": "sk-sentinel-anthropic-TAILANT",
+    "WHOOP_CLIENT_SECRET": "whoop-sentinel-secret-TAILWHO",
+    "GARMIN_CLIENT_SECRET": "garmin-sentinel-secret-TAILGAR",
+    "GARMIN_WEBHOOK_PATH_SECRET": "garminpathsentinel0123456789abcdefTAILGPS",
+}
+DB_PASSWORD_SENTINEL = "dbpw-sentinel-TAILDBP"
+
+
+def _set_sentinel_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in SENTINELS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("WHOOP_CLIENT_ID", "whoop-client-id")
+    monkeypatch.setenv("GARMIN_CLIENT_ID", "garmin-client-id")
+    monkeypatch.setenv(
+        "DATABASE_URL", f"postgresql+psycopg://u:{DB_PASSWORD_SENTINEL}@db:5432/athleteos"
+    )
+
+
+def _assert_no_secret_in(exc: ValidationError) -> None:
+    rendered = str(exc) + repr(exc)
+    assert "input_value" not in rendered
+    for value in (*SENTINELS.values(), DB_PASSWORD_SENTINEL):
+        assert value not in rendered
+        assert value[-7:] not in rendered  # TAILxxx: survives pydantic's truncation
+
+
+def test_field_error_never_echoes_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
+    _set_sentinel_secrets(monkeypatch)
+    monkeypatch.setenv("PARSER_TIMEOUT_SECONDS", "not-a-number")
+    with pytest.raises(ValidationError, match="parser_timeout_seconds") as info:
+        make_settings()
+    _assert_no_secret_in(info.value)
+    assert "not-a-number" not in str(info.value)  # the invalid value itself is hidden too
+
+
+def test_production_refusal_never_echoes_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    deployed_env(monkeypatch)
+    _set_sentinel_secrets(monkeypatch)
+    monkeypatch.setenv("PROVIDER_TOKEN_KEY", "not-a-fernet-key-TAILPTK")
+    monkeypatch.setenv("COOKIE_SECURE", "false")  # one more refusal, so the model check fails
+    with pytest.raises(ValidationError, match="COOKIE_SECURE must be true") as info:
+        make_settings()
+    _assert_no_secret_in(info.value)
+    assert "TAILPTK" not in str(info.value) + repr(info.value)
+    assert "PROVIDER_TOKEN_KEY must be one or more" in str(info.value)  # named, not echoed
+
+
+def test_placeholder_refusal_never_echoes_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    deployed_env(monkeypatch)
+    monkeypatch.setenv("JWT_SECRET", "REPLACE_ME-jwt-placeholder-0123456789-TAILPLH")
+    with pytest.raises(ValidationError, match="JWT_SECRET must not be a placeholder") as info:
+        make_settings()
+    rendered = str(info.value) + repr(info.value)
+    assert "TAILPLH" not in rendered
+    assert "input_value" not in rendered

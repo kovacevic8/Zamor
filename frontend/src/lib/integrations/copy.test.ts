@@ -113,9 +113,9 @@ describe("Phase 6 copy", () => {
     expect(rangeText("resting_hr", 50.25, 52.75)).toBe("50 to 53 bpm");
     expect(rangeText("sleep_min", 410, 450)).toBe("6 h 50 min to 7 h 30 min");
     expect(rangeText("hrv_sdnn", null, 60)).toBeNull();
-    expect(recoveryCopy.fromSourceApps(["apple_health", "apple_health"])).toBe("From Apple Health");
-    expect(recoveryCopy.fromSourceApps(["health_connect", "apple_health"])).toBe("From Apple Health and Health Connect");
-    expect(recoveryCopy.fromSourceApps([])).toBeNull();
+    expect(recoveryCopy.sourceLine("apple_health", [])).toBe("From Apple Health");
+    expect(recoveryCopy.sourceLine("apple_health", ["health_connect"])).toBe("From Apple Health · also from Health Connect");
+    expect(recoveryCopy.sourceLine(null, [])).toBeNull();
   });
 
   it("names n and the minimum for analyses", () => {

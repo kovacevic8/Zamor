@@ -62,9 +62,14 @@ or angle brackets. **Never athlete free text** in a fact: no notes, original log
 | week_summary, wellness_week, soreness_week | `w{iso_year}-{iso_week:02}.{facet}` | `w2026-41.load`, `w2026-41.regions`, `w2026-41.wellness` | `week_fact_id(week_start, facet)` |
 | session | `s{n}`, 1-based position in the pack, oldest first | `s3` | `session_fact_id(n)` |
 | match | `m{n}`, same rule | `m1` | `match_fact_id(n)` |
-| recovery | `r.{metric}` | `r.resting_hr`, `r.hrv_sdnn`, `r.sleep_duration` | `recovery_fact_id` |
+| recovery | `r.{metric}` | `r.resting_hr`, `r.hrv_sdnn`, `r.hrv_rmssd`, `r.sleep_duration` | `recovery_fact_id` |
 | analysis | `a.{analysis}` (engine catalogue id) | `a.sleep_vs_next_day_rpe` | `analysis_fact_id` |
 | profile | `p.{key}` | `p.primary_sport` | `profile_fact_id` |
+
+HRV has two metric-specific ids: `r.hrv_sdnn` (SDNN, from Apple Health) and `r.hrv_rmssd`
+(RMSSD, from WHOOP, Garmin or Health Connect). They are different statistics: each is its own
+fact with its own label ("HRV (SDNN, ms)" / "HRV (RMSSD, ms)") and 28-day median, and the two
+are never merged, averaged or compared.
 
 The schema rejects ids that break the convention and week ids whose ISO week differs from
 `week_start`. Session and match ids are per pack: the backend keeps `ref` (or its own map) to

@@ -766,7 +766,7 @@ def test_invariants_hold_with_surfaces_splits_and_dropped_regions(kb: KnowledgeB
             assert 50.0 <= split.dominant_pct <= 100.0
     assert s.serves.total == 100
     assert sum(d.total for d in s.serves.by_day) == s.serves.total
-    assert s.engine_version == "0.4.0"
+    assert s.engine_version == "0.5.0"
 
 
 # === surface_adjusted (engine 0.3.1, LOAD_MODEL.md 6.9 and 7.4) ================================

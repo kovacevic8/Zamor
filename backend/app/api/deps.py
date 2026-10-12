@@ -6,10 +6,12 @@ every query the services run is filtered by that athlete's id.
 """
 
 import ipaddress
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import Depends, Request
+from fastapi import Depends, FastAPI, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,6 +22,7 @@ from app.core.security import decode_access_token
 from app.db.base import utcnow
 from app.db.models import Athlete, User
 from app.db.session import get_db
+from app.integrations.registry import ProviderRegistry
 from app.knowledge.loader import get_knowledge_base
 from app.knowledge.models import KnowledgeBase
 from app.parser.client import AnthropicClient, LLMClient, LLMClientError, StubLLMClient
@@ -27,6 +30,19 @@ from app.parser.client import AnthropicClient, LLMClient, LLMClientError, StubLL
 
 def get_settings_dep() -> Settings:
     return get_settings()
+
+
+@contextmanager
+def background_db(app: FastAPI) -> Iterator[Session]:
+    """A database session for a background task, which outlives the request's own session.
+    Uses the app's `get_db` (or its override in tests), so it reaches the same database."""
+    provider = app.dependency_overrides.get(get_db, get_db)
+    sessions = provider()
+    db = next(sessions)
+    try:
+        yield db
+    finally:
+        sessions.close()
 
 
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
@@ -77,6 +93,27 @@ def get_rate_limiters(request: Request) -> RateLimiters:
 
 
 RateLimitersDep = Annotated[RateLimiters, Depends(get_rate_limiters)]
+
+
+def get_providers(request: Request) -> ProviderRegistry:
+    """The app's provider adapters (`app.integrations.registry.build_providers`)."""
+    providers: ProviderRegistry = request.app.state.providers
+    return providers
+
+
+ProvidersDep = Annotated[ProviderRegistry, Depends(get_providers)]
+
+
+def get_optional_athlete(request: Request, db: DbDep, settings: SettingsDep) -> Athlete | None:
+    """The signed-in athlete, or None (the OAuth callback answers with a redirect, not a 401)."""
+    try:
+        user = get_current_user(request, db, settings)
+    except errors.ApiError:
+        return None
+    return db.scalar(select(Athlete).where(Athlete.user_id == user.id))
+
+
+OptionalAthlete = Annotated[Athlete | None, Depends(get_optional_athlete)]
 
 
 def _normalise_ip(value: str) -> str | None:

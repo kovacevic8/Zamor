@@ -10,7 +10,8 @@ vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { ApiError } from "@/lib/api/client";
 import { getRecovery } from "@/lib/api/endpoints";
-import { resetFixtureState, setFixtureRecoveryEmpty } from "@/test/fixtureEndpoints";
+import { resetFixtureState, setFixtureRecoveryEmpty, setFixtureRecoveryMetrics } from "@/test/fixtureEndpoints";
+import { rmssdMetric, seededRecoveryMetrics } from "@/test/phase6Fixtures";
 import { RecoveryScreen } from "./RecoveryScreen";
 
 /** Colour classes that would read as good / bad (docs/SAFETY_AND_LANGUAGE.md: no alarm framing). */
@@ -76,6 +77,28 @@ describe("RecoveryScreen", () => {
     expect(rows).toHaveLength(15);
     expect(rows.at(-1)).toHaveTextContent("Sun, 11 Oct 202652 bpm");
     expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("says once that the two heart rate variability cards aren't comparable when both show", async () => {
+    setFixtureRecoveryMetrics([...seededRecoveryMetrics(), rmssdMetric()]);
+    const { container } = renderScreen();
+    await screen.findByRole("region", { name: "Heart rate variability (RMSSD)" });
+    expect(screen.getByRole("region", { name: "Heart rate variability (SDNN)" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("hrv-two-cards-note")).toHaveLength(1);
+    expect(screen.getByTestId("hrv-two-cards-note")).toHaveTextContent(
+      "Apple Health and WHOOP or Garmin measure heart rate variability in different ways, so each has its own card. Don't compare the numbers.",
+    );
+    // RMSSD from WHOOP, also stored from Garmin.
+    expect(screen.getByRole("region", { name: "Heart rate variability (RMSSD)" })).toHaveTextContent("From WHOOP · also from Garmin");
+    expect(container.textContent).not.toMatch(BANNED_WORDING);
+    expect(screen.getByTestId("hrv-two-cards-note").textContent).not.toMatch(VERDICT_WORDS);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("shows no comparison note with only one heart rate variability card", async () => {
+    renderScreen();
+    await screen.findByRole("region", { name: "Heart rate variability (SDNN)" });
+    expect(screen.queryByTestId("hrv-two-cards-note")).toBeNull();
   });
 
   it("shows an empty state with the way to import when nothing is imported", async () => {

@@ -88,6 +88,13 @@ COACH_QA_NOT_ENABLED = "coach_qa_not_enabled"
 COACH_QA_LIMIT = "coach_qa_limit"
 COACH_QA_UNAVAILABLE = "coach_qa_unavailable"
 RATE_LIMIT_UNAVAILABLE = "rate_limit_unavailable"
+PROVIDER_DISABLED = "provider_disabled"
+NOT_CONNECTED = "not_connected"
+RECONNECT_REQUIRED = "reconnect_required"
+PROVIDER_UNAVAILABLE = "provider_unavailable"
+INVALID_SIGNATURE = "invalid_signature"
+PAYLOAD_TOO_LARGE = "payload_too_large"
+INVALID_WEBHOOK = "invalid_webhook"
 
 
 def not_authenticated() -> ApiError:
@@ -547,6 +554,55 @@ def coach_qa_unavailable() -> ApiError:
         COACH_QA_UNAVAILABLE,
         "Ask Zamor is temporarily unavailable. Please try again shortly.",
     )
+
+
+# --- Integrations (docs/API.md "Connections", docs/INTEGRATIONS.md) ----------------------------
+
+
+def provider_disabled() -> ApiError:
+    return ApiError(409, PROVIDER_DISABLED, "This app can't be connected right now.")
+
+
+def not_connected() -> ApiError:
+    return ApiError(409, NOT_CONNECTED, "This app isn't connected yet. Connect it first.")
+
+
+def reconnect_required() -> ApiError:
+    return ApiError(
+        409,
+        RECONNECT_REQUIRED,
+        "This connection has stopped working. Connect the app again to keep syncing.",
+    )
+
+
+def provider_unavailable() -> ApiError:
+    return ApiError(
+        503,
+        PROVIDER_UNAVAILABLE,
+        "We couldn't reach the app just now. Please try again later.",
+        headers={"Retry-After": "60"},
+    )
+
+
+def connection_rate_limited(retry_after_seconds: int) -> ApiError:
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many requests. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def invalid_signature() -> ApiError:
+    return ApiError(401, INVALID_SIGNATURE, "Invalid signature.")
+
+
+def invalid_webhook() -> ApiError:
+    return ApiError(422, INVALID_WEBHOOK, "Malformed webhook payload.")
+
+
+def payload_too_large() -> ApiError:
+    return ApiError(413, PAYLOAD_TOO_LARGE, "Payload too large.")
 
 
 def error_responses(*status_codes: int) -> dict[int | str, dict[str, object]]:

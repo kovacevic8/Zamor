@@ -97,6 +97,15 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("rate_limited", lambda: errors.parse_rate_limited(600)),
     ("rate_limited", lambda: errors.parse_rate_limited(5 * 3600)),
     ("rate_limit_unavailable", lambda: errors.rate_limit_unavailable(5)),
+    # Integrations J2 (docs/API.md "Connections").
+    ("provider_disabled", errors.provider_disabled),
+    ("not_connected", errors.not_connected),
+    ("reconnect_required", errors.reconnect_required),
+    ("provider_unavailable", errors.provider_unavailable),
+    ("rate_limited", lambda: errors.connection_rate_limited(3600)),
+    ("invalid_signature", errors.invalid_signature),
+    ("payload_too_large", errors.payload_too_large),
+    ("invalid_webhook", errors.invalid_webhook),
 ]
 
 
@@ -138,6 +147,9 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "rate_limit_unavailable",
         # Hardening H1 (docs/API.md "POST /sessions").
         "parse_run_already_used", "parse_run_failed",
+        # Integrations J2 (docs/API.md "Connections").
+        "provider_disabled", "not_connected", "reconnect_required", "provider_unavailable",
+        "invalid_signature", "payload_too_large", "invalid_webhook",
     }  # fmt: skip
     constants = {
         value

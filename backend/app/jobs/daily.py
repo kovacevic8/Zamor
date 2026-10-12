@@ -15,6 +15,10 @@ Steps, in order, each in its own database session and transaction with its own e
 5. `job_runs_pruned`: delete this job's own `job_runs` markers older than 90 days.
 6. `account_deletions_pruned`: delete deletion-ledger rows older than 35 days (longer than the
    14-day backup window; docs/DEPLOYMENT.md "Restore").
+7. `oauth_states_pruned`: delete expired provider OAuth states (docs/INTEGRATIONS.md).
+8. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
+   connection of an enabled provider (missed webhooks; refreshes tokens; a failing connection
+   records its error code and the others still run). The dry run counts them, no network.
 
 A failing step is logged (exception type only) and the remaining steps still run; the exit code
 is 1 when any step (or the run marker) failed, else 0. Every step is idempotent: a second run
@@ -42,6 +46,8 @@ from app.core.rate_limit import prune_rate_limit_events
 from app.core.uploads import remove_stale_temp_files, temp_dir
 from app.db.base import utcnow
 from app.db.models import JobRun
+from app.integrations.registry import ProviderRegistry, build_providers
+from app.services.connections import prune_oauth_states, reconcile_connections
 from app.services.retention import (
     prune_account_deletions,
     prune_job_runs,
@@ -72,6 +78,8 @@ class StepContext:
     now: datetime
     settings: Settings
     dry_run: bool
+    providers: ProviderRegistry | None = None
+    """The provider adapters for the reconciliation step; None builds them from `settings`."""
 
 
 @dataclass(frozen=True)
@@ -139,6 +147,22 @@ def _prune_account_deletions(ctx: StepContext) -> int:
         return prune_account_deletions(db, now=ctx.now, dry_run=ctx.dry_run)
 
 
+def _prune_oauth_states(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_oauth_states(db, ctx.now, dry_run=ctx.dry_run)
+
+
+def _sync_provider_connections(ctx: StepContext) -> int:
+    providers = ctx.providers or build_providers(ctx.settings)
+    try:
+        return reconcile_connections(
+            ctx.session_factory, providers, ctx.settings, ctx.now, dry_run=ctx.dry_run
+        )
+    finally:
+        if ctx.providers is None:
+            providers.close()
+
+
 STEPS: tuple[Step, ...] = (
     Step("parse_runs_scrubbed", _scrub_parse_runs),
     Step("rate_limit_events_pruned", _prune_rate_limit_events),
@@ -146,6 +170,8 @@ STEPS: tuple[Step, ...] = (
     Step("coach_qa_pending_released", _release_coach_qa_pending),
     Step("job_runs_pruned", _prune_job_runs),
     Step("account_deletions_pruned", _prune_account_deletions),
+    Step("oauth_states_pruned", _prune_oauth_states),
+    Step("provider_connections_synced", _sync_provider_connections),
 )
 
 
@@ -232,13 +258,14 @@ def run_daily(
     clock: Clock = utcnow,
     dry_run: bool = False,
     steps: Sequence[Step] = STEPS,
+    providers: ProviderRegistry | None = None,
 ) -> DailyResult:
     """Run every step once (see the module docstring) and return the outcome. Never raises for
     a failing step; the result's status is `failed` when one did."""
     settings = settings or get_settings()
     if dry_run:
         result = DailyResult(status=STATUS_SUCCESS, dry_run=True)
-        _run_steps(steps, StepContext(session_factory, clock(), settings, True), result)
+        _run_steps(steps, StepContext(session_factory, clock(), settings, True, providers), result)
         if result.failed:
             result.status = STATUS_FAILED
         logger.info("daily job finished %s", result.summary())
@@ -252,7 +279,7 @@ def run_daily(
         now = clock()
         marker = _start_marker(session_factory, now)
         result = DailyResult(status=STATUS_SUCCESS, dry_run=False)
-        _run_steps(steps, StepContext(session_factory, now, settings, False), result)
+        _run_steps(steps, StepContext(session_factory, now, settings, False, providers), result)
         if result.failed:
             result.status = STATUS_FAILED
         if marker is None or not _finish_marker(session_factory, marker, result, clock()):

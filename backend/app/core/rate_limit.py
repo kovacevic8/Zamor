@@ -444,6 +444,8 @@ class RateLimiters:
     file_import: DatabaseRateLimiter
     batch_import: DatabaseRateLimiter
     parse: DatabaseRateLimiter
+    connection_start: DatabaseRateLimiter
+    connection_sync: DatabaseRateLimiter
     narrative_total: DatabaseDailyQuota
     narrative_regenerate: DatabaseDailyQuota
     narrative_auto: DatabaseDailyQuota
@@ -507,6 +509,16 @@ def build_rate_limiters(settings: Settings) -> RateLimiters:
             ],
             pepper=pepper,
         ),
+        connection_start=single(
+            "connection_start",
+            settings.connection_start_rate_limit_attempts,
+            settings.connection_start_rate_limit_window_seconds,
+        ),
+        connection_sync=single(
+            "connection_sync",
+            settings.connection_sync_rate_limit_attempts,
+            settings.connection_sync_rate_limit_window_seconds,
+        ),
         narrative_total=DatabaseDailyQuota(
             "narrative_total", settings.narrative_daily_limit, pepper=pepper
         ),
@@ -533,6 +545,8 @@ def retention_seconds(settings: Settings) -> float:
             limiters.file_import,
             limiters.batch_import,
             limiters.parse,
+            limiters.connection_start,
+            limiters.connection_sync,
         )
     ]
     return max([float(DAY_SECONDS), *windows])

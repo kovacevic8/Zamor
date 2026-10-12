@@ -122,6 +122,14 @@ Two shapes, and only two:
 | `coach_qa_limit` | 429 | More than `COACH_QA_DAILY_LIMIT` (20) questions reached the model this UTC day | "You can ask Zamor {n} questions a day. Please try again tomorrow." |
 | `coach_qa_unavailable` | 503 | Model provider error or no provider configured | "Ask Zamor is temporarily unavailable. Please try again shortly." |
 | `rate_limit_unavailable` | 503 | A rate-limited request whose limiter could not get a database connection within `RATE_LIMIT_POOL_TIMEOUT_SECONDS` (fail closed, "Rate limits"); `Retry-After: 5` | "We're busy right now. Please try again in a few seconds." |
+| `provider_disabled` | 409 | A connection route for a provider that is not configured on this server (no client credentials; Garmin until J3) | "This app can't be connected right now." |
+| `not_connected` | 409 | `POST /connections/{provider}/sync` without a connection | "This app isn't connected yet. Connect it first." |
+| `reconnect_required` | 409 | `POST /connections/{provider}/sync` on a connection in `error` (repeated authorization failures, or a token that can no longer be read) | "This connection has stopped working. Connect the app again to keep syncing." |
+| `provider_unavailable` | 503 | `POST /connections/{provider}/sync` when the provider did not answer usefully after retries; `Retry-After: 60` | "We couldn't reach the app just now. Please try again later." |
+| `rate_limited` | 429 | More than `CONNECTION_START_RATE_LIMIT_ATTEMPTS` (10) connect starts or `CONNECTION_SYNC_RATE_LIMIT_ATTEMPTS` (6) syncs per hour by the same user | "Too many requests. Please try again later." |
+| `invalid_signature` | 401 | `POST /webhooks/whoop` with a missing or wrong signature, a timestamp more than 5 minutes off, or WHOOP not configured | "Invalid signature." (not shown to athletes) |
+| `payload_too_large` | 413 | `POST /webhooks/whoop` body over 64 KiB; `POST /webhooks/garmin/{secret}` body over 2 MiB | "Payload too large." (not shown to athletes) |
+| `invalid_webhook` | 422 | `POST /webhooks/whoop`: correctly signed but malformed body; `POST /webhooks/garmin/{secret}`: body not a JSON object | "Malformed webhook payload." (not shown to athletes) |
 
 `429` responses include a `Retry-After` header (whole seconds, at least 1); for
 `regenerate_limit` and `coach_qa_limit` it is the time until the next UTC midnight.
@@ -166,6 +174,8 @@ bucket applies.
 | Weekly narrative, manual regenerations | athlete | 3 per UTC day | regenerations that reached the narrator | - | `429 regenerate_limit` |
 | Weekly narrative, automatic rewrites | athlete | 10 per UTC day | rewrites of a stored week | - | none: the stored narrative `stale: true` |
 | Ask Zamor | athlete | 20 per UTC day | questions that reach the model | `COACH_QA_DAILY_LIMIT` | `429 coach_qa_limit` |
+| Connect start | user | 10 per hour | every request past the provider check | `CONNECTION_START_RATE_LIMIT_ATTEMPTS`, `CONNECTION_START_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Connection sync | user | 6 per hour | every sync that reaches the provider | `CONNECTION_SYNC_RATE_LIMIT_ATTEMPTS`, `CONNECTION_SYNC_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 
 Ask Zamor counts its own `coach_qa_audit` rows under a lock on the athlete row (docs/API.md
 "Ask Zamor"), also in the database, so it too holds across processes and restarts.
@@ -2351,7 +2361,9 @@ and must match its `.zip` / `.xml` extension.
 
 ### `POST /imports/batch` -> `201 ImportResult`
 The contract for a native companion app. Body `ImportBatchIn` (`backend/app/schemas/imports.py`,
-`extra="forbid"` everywhere; at most 2000 items in total):
+`extra="forbid"` everywhere; at most 2000 items in total). `source_app` is `apple_health` or
+`health_connect` only (`BatchSourceApp`); `whoop` and `garmin` data arrive only through
+provider connections (`422` here):
 
 ```json
 {
@@ -2386,8 +2398,9 @@ The contract for a native companion app. Body `ImportBatchIn` (`backend/app/sche
   `max_hr` 20-250, `distance_m` 0-1 000 000, all optional. There is no energy / calorie field
   (data minimisation): sending `energy_kcal` is an unknown field -> `422`.
 - `recovery`: one value per metric and date (sleep dated by the wake-up date, minutes asleep);
-  `resting_hr` 20-200 bpm, `hrv_sdnn` 1-500 ms, `sleep_min` 1-1440. A date already stored for
-  that source app is unchanged.
+  `resting_hr` 20-200 bpm, `hrv_sdnn` 1-500 ms, `hrv_rmssd` 1-500 ms (J4: `health_connect`
+  only, whose HRV record is RMSSD; with `apple_health` the batch is a `422`), `sleep_min`
+  1-1440. A date already stored for that source app is unchanged.
 - Any validation error -> `422` (`{loc, msg, type}` only, nothing echoed, nothing stored).
   Rate limit: 60 batches per hour per user (`BATCH_IMPORT_RATE_LIMIT_*`) -> `429 rate_limited`.
 
@@ -2414,9 +2427,15 @@ The contract for a native companion app. Body `ImportBatchIn` (`backend/app/sche
   "linked_session_id": null,
   "created_session_id": null,
   "duration_replaced": false,
+  "source_deleted_at": null,
   "created_at": "..."
 }
 ```
+
+`source_app`: `apple_health` | `health_connect` | `whoop` | `garmin` (the last two from provider
+connections, "Connections" below). `source_deleted_at` (integrations): when the provider deleted
+a workout the athlete had already linked or added (the workout and its session stay); null
+otherwise.
 
 `status`: `unreviewed` | `linked` | `added` | `ignored`. `duration_min` is `end_at - start_at`.
 A workout or session of another athlete is `404 not_found` on every route. Every action returns
@@ -2526,16 +2545,27 @@ Owner-only; not a grant category and no shared read path.
 }
 ```
 
-`metrics` is always the three metrics in the order `resting_hr`, `hrv_sdnn`, `sleep_min`.
+`metrics` is always the four metrics in the order `resting_hr`, `hrv_sdnn`, `hrv_rmssd`,
+`sleep_min` (`hrv_rmssd`: WHOOP, Garmin, Health Connect; never mixed with Apple's `hrv_sdnn`).
 `summary` is the engine's `RecoverySummary` (docs/LOAD_MODEL.md section 11.2: latest value vs
 the median and 25th-75th percentile of the 28 days before it, `not_enough_data` under 7 values,
 fixed descriptive sentences; no score, no verdict) over every stored value up to today.
 `series` holds the values of the 28 days ending today (athlete's timezone), oldest first. One
-value per date: when two source apps have one, `apple_health` is used, then `health_connect`.
+value per date, all from **one source app per metric** (integrations J4, docs/INTEGRATIONS.md
+section 13): the engine's `select_recovery_source` picks the source app with the most days in
+the 28 days ending today (ties: `whoop`, `garmin`, `apple_health`, `health_connect`); the
+summary, the series, the analyses and Ask Zamor all use it. Additive fields per metric (J4):
+`source_app` (the chosen source app, null without values), `selection_reason` (`only_source` |
+`most_days` | `tie_break_order`), `other_sources` (the other source apps holding values of
+this metric, in selection order: "also from") and `selected_source` (the engine's full
+`SourceSelection`: `metric`, `source_app`, `reason`, `days`, `window_start`, `window_end`,
+`other_sources`, `engine_version`; null without values).
 
-### `DELETE /recovery?source_app=apple_health|health_connect` -> `204`
+### `DELETE /recovery?source_app=apple_health|health_connect|whoop|garmin` -> `204`
 Deletes the caller's imported recovery values of that source app, or all of them when
-`source_app` is omitted. Another value of `source_app` -> `422`.
+`source_app` is omitted. Another value of `source_app` -> `422`. (Values from a connected
+provider come back at its next sync unless it is disconnected: `DELETE
+/connections/{provider}?delete_data=true`.)
 
 ## Insights (Phase 6)
 
@@ -2551,7 +2581,8 @@ current week (`first_date` .. `last_date` = yesterday); weekly analyses use comp
 both sides; x = session-RPE totals of logged weeks / days (engine `window_load` /
 `daily_totals`), with `x_source` / `x_confidence` from the engine's window over the whole
 history; y = the week's mean overall soreness / fatigue check-in (`reported`), or the imported
-sleep / resting HR per date (`wearable`, confidence = the lowest of the values used).
+sleep / resting HR per date from the engine-selected source app only ("Recovery"; `wearable`,
+confidence = the lowest of the values used).
 Deterministic.
 
 ## Ask Zamor (Phase 6)
@@ -2620,6 +2651,95 @@ question is never echoed).
   asks cannot pass the limit); the outcome then fills in that row. Never the question, the answer, the facts or a model error;
   logs carry ids, status and counts only.
 
+## Connections (integrations J2)
+
+Server-side provider connections (WHOOP; Garmin from J3, docs/INTEGRATIONS.md section 12). The whole contract, including the
+OAuth flow, the data mapping and webhooks, is docs/INTEGRATIONS.md; schemas in
+`backend/app/schemas/connections.py`. Every route except the callback and the webhook is the
+caller's own (cookie auth, `401` first) and is keyed by the provider name only (`whoop` |
+`garmin`; anything else `422`). Owner-only: no grant category, no shared read path. Nothing
+here ever returns a token, scope list or the provider's user id.
+
+`ConnectionOut`:
+
+```json
+{
+  "provider": "whoop",
+  "enabled": true,
+  "status": "active",
+  "connected_at": "2026-10-11T12:00:00Z",
+  "last_sync_at": "2026-10-11T12:00:00Z",
+  "last_error_code": null
+}
+```
+
+`enabled`: false when the server has no credentials for the provider (show it as unavailable).
+`status`: `not_connected` | `active` | `error` (reconnect needed) | `revoked` (the provider ended
+access). `last_error_code`: null, or `provider_unavailable` | `auth_failed` | `reauthorize` |
+`token_unreadable` | `invalid_response` | `permissions_missing` (J6, additive: Garmin, status
+`error`, the athlete withdrew a permission Zamor needs; ask them to grant it in Garmin Connect
+or reconnect; `reauthorize` stays the code for repeated authorization failures)
+(docs/INTEGRATIONS.md section 8).
+
+### `GET /connections` -> `200 {providers: [ConnectionOut], backfill_days}`
+Every known provider in a fixed order (`whoop`, `garmin`). `backfill_days` (integer, additive):
+how many days of history a new connection imports (`INTEGRATION_BACKFILL_DAYS`, default 30), for
+the UI copy.
+
+### `POST /connections/{provider}/start` -> `200 {authorize_url}`
+Optional body `{"return_to": "/you/connections"}` (an app path matching
+`^/([A-Za-z0-9_-][A-Za-z0-9/_-]{0,78})?$`, default `/you/connections`; anything else `422`).
+Stores a single-use OAuth state for 10 minutes and returns the provider's consent URL; the
+client navigates the browser there (`window.location.assign(authorize_url)`; in the fake mode it
+is a relative URL). `409 provider_disabled`; `429 rate_limited`.
+
+### `GET /connections/{provider}/callback?code&state[&error]` -> `303`
+The provider redirects the browser here; never called by the client directly. Always a `303`
+to `{return_to}?connected={provider}` or `{return_to}?error=<code>&provider={provider}` (or
+`/you/connections?...` when the state is unusable), `Cache-Control: no-store`. Error codes:
+`invalid_state`, `access_denied`, `not_signed_in`, `provider_disabled`, `exchange_failed`,
+`provider_unavailable`, `account_in_use`. A successful connect has already run the
+`backfill_days` backfill (WHOOP: within the request time budget; whatever it could not fetch in
+time, the daily job fetches, and `last_sync_at` stays null until a fetch completes); if that
+failed, the redirect still says `connected` and the connection carries `last_error_code`.
+
+### `POST /connections/{provider}/sync` -> `200 {connection: ConnectionOut, counts: ImportCounts, complete}`
+Pulls from two days before `last_sync_at` to now (`counts` as in "Imports"; replaced provider
+recovery values count in `recovery_days`). `complete` (boolean, additive): false when the
+request's time budget (`INTEGRATION_REQUEST_BUDGET_SECONDS`, 60 s) ran out first; what was
+fetched is stored, `last_error_code` is null, `last_sync_at` is not advanced, and the next sync
+or the daily job fetches the rest (docs/INTEGRATIONS.md section 6). Always true for Garmin. **Garmin** (push model): asks Garmin to re-send that
+window (a backfill request); the data arrives as notifications shortly after, so `counts` are
+all zero and `last_sync_at` changes only when data arrives. A Garmin connection missing a
+required permission answers `409 reconnect_required`. `409 provider_disabled` / `not_connected`
+(also when the connection is removed, e.g. disconnected in another tab, while the sync runs) /
+`reconnect_required`; `429 rate_limited`; `503 provider_unavailable`.
+
+### `DELETE /connections/{provider}?delete_data=false` -> `204`
+Revokes access at the provider (best effort) and deletes the connection and its tokens. With
+`delete_data=true` also deletes that source's `unreviewed`, `ignored` and orphaned workouts,
+all its recovery values and its import records; workouts linked to or added as sessions stay.
+Idempotent (`204` when nothing is connected).
+
+### `POST /webhooks/whoop` -> `204`
+For WHOOP only (no cookie). `X-WHOOP-Signature` = base64 HMAC-SHA256 of
+`X-WHOOP-Signature-Timestamp + raw body` under the WHOOP client secret, timestamp within 5
+minutes, body at most 64 KiB; else `401 invalid_signature` / `413 payload_too_large`. A signed
+but malformed body is `422 invalid_webhook`. Unknown `user_id`: `204`, ignored. Handled events
+and their effects: docs/INTEGRATIONS.md section 5; always `204` once accepted, also when the
+follow-up provider call fails (the daily reconciliation covers it). Sleep and recovery events
+answer first and re-fetch the last 7 days of recovery values afterwards (a background task).
+
+### `POST /webhooks/garmin/{secret}` -> `200` (J3)
+For Garmin only (no cookie, no signature). `{secret}` must equal `GARMIN_WEBHOOK_PATH_SECRET`
+(constant-time) and Garmin must be enabled, else `404 not_found` before the body is read. Body:
+a JSON object (else `422 invalid_webhook`), at most 2 MiB (`413 payload_too_large`), keyed by
+`dailies` / `sleeps` / `hrv` / `activities` (push summaries or ping `callbackURL`s),
+`deregistrations` and `userPermissionsChange`; other keys are ignored. Items whose `userId`
+maps to no connection are ignored. Always an empty `200` once accepted; ping URLs (only on the
+configured Garmin API host over https) are fetched after the response. Details:
+docs/INTEGRATIONS.md section 12.5.
+
 ## Unauthenticated endpoints
 
 - `GET /health` -> `{"status": "ok", "kb_version": "0.2.0"}`
@@ -2628,6 +2748,15 @@ question is never echoed).
 - `POST /api/v1/waitlist` (`WaitlistRequest` -> `202 WaitlistResponse`, added pre-launch
   2026-10-09): the early-access waitlist (section above). Stores an email and an age
   self-declaration only; rate limited per email, plus per client IP when it is known.
+- `POST /api/v1/webhooks/whoop` (integrations): authenticated by WHOOP's signature instead of
+  a cookie ("Connections").
+- `POST /api/v1/webhooks/garmin/{secret}` (integrations J3): authenticated by the secret path
+  segment; every item's `userId` must map to a connection ("Connections").
+- `GET /api/v1/fake-providers/garmin/authorize`: like the WHOOP one below (PKCE: the fake code
+  is bound to the S256 challenge); `INTEGRATIONS_FAKE=1` only, not in the OpenAPI schema.
+- `GET /api/v1/fake-providers/whoop/authorize`: exists only with `INTEGRATIONS_FAKE=1`
+  (development and test; refused elsewhere): a fake consent page (docs/INTEGRATIONS.md
+  section 11). Not in the OpenAPI schema.
 
 ## Minors
 
@@ -2652,7 +2781,9 @@ tournament names or locations, equipment names, details or event notes), and for
 grant, link, invite, user and athlete ids, roles, categories and statuses (never emails, invite
 codes, purposes or display names), and for Phase 6 account exports and deletions the user and
 athlete ids, the export format and size and the counts of reset approvals and anonymised
-access-log rows (never any exported content). They never
+access-log rows (never any exported content), and for provider connections the connection,
+athlete and batch ids, the provider, event types, outcome and error codes and counts (never
+tokens, codes, states, webhook bodies or the provider's record contents). They never
 contain athlete text, `original_text`, `raw_output`, vocabulary phrases, check-in ratings or
 notes, soreness regions, severities or notes, weekly narrative text or facts, emails, passwords, password hashes or tokens. Exceptions raised while handling a request must not
 include request bodies in their messages. SQLAlchemy engines are created with

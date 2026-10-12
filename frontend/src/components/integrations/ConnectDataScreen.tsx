@@ -51,6 +51,7 @@ import {
 import { RECOVERY_LINK, RECOVERY_TITLE } from "@/lib/recovery/copy";
 import { useMutation } from "@/lib/phase3/hooks";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
+import { ConnectedApps } from "./ConnectedApps";
 
 type ImportState =
   | { kind: "idle" }
@@ -81,7 +82,8 @@ export function importErrorMessage(error: unknown): string {
 }
 
 /**
- * "Connect data" (`/you/connections`, Phase 6, AC6.1): the Apple Health file import (how-to,
+ * "Connect data" (`/you/connections`, Phase 6, AC6.1; integrations AC I-5): the connected apps
+ * (WHOOP, Garmin; `ConnectedApps`) above the Apple Health file import (how-to,
  * privacy lines, file picker, upload with progress, result counts, errors), the honest Health
  * Connect note, and deleting the imported heart rate and sleep values.
  */
@@ -169,6 +171,8 @@ export function ConnectDataScreen() {
       </Link>
       <PageTitle>{CONNECT_TITLE}</PageTitle>
       <p className="text-sm text-muted">{CONNECT_INTRO}</p>
+
+      <ConnectedApps />
 
       <section aria-labelledby="apple-heading" className="flex flex-col gap-3">
         <h2 id="apple-heading" className="text-lg font-bold">

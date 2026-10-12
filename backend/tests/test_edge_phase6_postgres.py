@@ -312,10 +312,10 @@ def test_the_same_batch_imported_concurrently_is_stored_once(
         }
     )
     barrier = threading.Barrier(2, timeout=5)
-    real = import_service._existing_keys
+    real = import_service._existing_workouts
     waited: set[int] = set()
 
-    def gated(db: Session, athlete: Athlete, source_app: str, keys: Any) -> set[str]:
+    def gated(db: Session, athlete: Athlete, source_app: str, keys: Any) -> dict[str, Any]:
         found = real(db, athlete, source_app, keys)
         ident = threading.get_ident()
         if ident not in waited:
@@ -323,7 +323,7 @@ def test_the_same_batch_imported_concurrently_is_stored_once(
             barrier.wait()
         return found
 
-    monkeypatch.setattr(import_service, "_existing_keys", gated)
+    monkeypatch.setattr(import_service, "_existing_workouts", gated)
     results: list[Any] = []
     settings = get_settings()
 

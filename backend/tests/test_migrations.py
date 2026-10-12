@@ -1842,7 +1842,8 @@ def test_migration_0015_detaches_duplicates_adds_the_unique_index_and_is_reversi
             }  # fmt: skip
 
         command.upgrade(cfg, "0015")
-        assert _schema_drift(postgres_url) == []
+        # Drift against the current models is checked at head below: later revisions (0016:
+        # provider connections) add tables the 0015 schema cannot have.
         assert "uq_sessions_parse_run_id" in _index_names(postgres_url, "sessions")
         assert _count(engine, "sessions") == 6
         with Session(engine) as db:
@@ -1865,6 +1866,78 @@ def test_migration_0015_detaches_duplicates_adds_the_unique_index_and_is_reversi
                 text("UPDATE sessions SET parse_run_id = :run WHERE id = :id"),
                 {"run": ids["run0"], "id": ids["a"]},
             )
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0016: provider connections (integrations J2) ------------------------------------------------
+
+
+def _insert_connection(
+    engine: Any, athlete_id: uuid.UUID, status: str, external: str = "10129"
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO provider_connections (id, athlete_id, provider, external_user_id, "
+                "access_token_enc, scopes, status, connected_at, created_at, updated_at) "
+                "VALUES (:id, :a, 'whoop', :e, 'ciphertext', 'offline', :s, now(), now(), now())"
+            ),
+            {"id": uuid.uuid4(), "a": athlete_id, "e": external, "s": status},
+        )
+
+
+def test_migration_0016_adds_provider_connections_and_is_reversible(postgres_url: str) -> None:
+    """0015 -> 0016 adds `wearable_workouts.source_deleted_at` (existing workouts: null), the
+    `provider_connections` and `oauth_states` tables; the partial unique index refuses two
+    `active` connections to the same provider account but allows an active one next to one in
+    `error`. 0016 -> 0015 drops both tables and the column and keeps every workout; head again
+    has no drift."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    names = ("user", "athlete", "session", "batch", "workout", "workout2", "recovery", "audit")
+    ids = {name: uuid.uuid4() for name in names}
+    stamp = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0015")
+        assert "source_deleted_at" not in _columns(postgres_url, "wearable_workouts")
+        assert not {"provider_connections", "oauth_states"} & _tables(postgres_url)
+        _insert_athlete(engine, ids, stamp, "mig16@example.com")
+        _insert_phase6_rows(engine, ids, stamp)
+        other = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+        _insert_athlete(engine, other, stamp, "mig16b@example.com")
+        third = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+        _insert_athlete(engine, third, stamp, "mig16c@example.com")
+        assert _count(engine, "wearable_workouts") == 2
+
+        command.upgrade(cfg, "0016")
+        assert {"provider_connections", "oauth_states"} <= _tables(postgres_url)
+        assert _columns(postgres_url, "wearable_workouts")["source_deleted_at"]["nullable"]
+        assert _count(engine, "wearable_workouts") == 2
+        assert _count(engine, "wearable_workouts", "WHERE source_deleted_at IS NULL") == 2
+        assert "uq_provider_connections_provider_external_user_id_active" in _index_names(
+            postgres_url, "provider_connections"
+        )
+
+        _insert_connection(engine, ids["athlete"], "active")
+        with pytest.raises(IntegrityError):
+            _insert_connection(engine, other["athlete"], "active")
+        _insert_connection(engine, other["athlete"], "error")  # active + error: allowed
+        _insert_connection(engine, third["athlete"], "revoked")
+        assert _count(engine, "provider_connections") == 3
+        with pytest.raises(IntegrityError):  # one connection per athlete and provider
+            _insert_connection(engine, ids["athlete"], "error", external="other-account")
+
+        command.downgrade(cfg, "0015")
+        assert not {"provider_connections", "oauth_states"} & _tables(postgres_url)
+        assert "source_deleted_at" not in _columns(postgres_url, "wearable_workouts")
+        assert _count(engine, "wearable_workouts") == 2
+        assert _count(engine, "recovery_metrics") == 1
+
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
     finally:

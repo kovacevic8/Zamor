@@ -6,7 +6,7 @@ import type { SourceApp, Sport } from "@/lib/api/types";
 import { formatDuration, parseIsoDate } from "@/lib/format";
 import { SPORT_LABELS } from "@/lib/labels";
 import { resolveLocale } from "@/lib/locale";
-import { FROM_APPLE_HEALTH, FROM_HEALTH_CONNECT } from "./copy";
+import { FROM_APPLE_HEALTH, FROM_GARMIN, FROM_HEALTH_CONNECT, FROM_WHOOP } from "./copy";
 
 const WORKOUT_TYPE_LABELS: Readonly<Record<string, string>> = {
   tennis: "Tennis",
@@ -29,6 +29,8 @@ export function workoutTypeLabel(type: string): string {
 export const SOURCE_APP_LABELS: Record<SourceApp, string> = {
   apple_health: FROM_APPLE_HEALTH,
   health_connect: FROM_HEALTH_CONNECT,
+  whoop: FROM_WHOOP,
+  garmin: FROM_GARMIN,
 };
 
 export function sportLabel(sport: Sport): string {
@@ -55,4 +57,11 @@ export function timeRange(startAt: string, endAt: string, locale?: string): stri
 export function minutesText(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined) return formatDuration(minutes);
   return formatDuration(Math.round(minutes));
+}
+
+/** ISO timestamp -> "1 Oct 2026" in the device timezone (falls back to the raw string). */
+export function dayOf(timestamp: string, locale?: string): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp;
+  return new Intl.DateTimeFormat(resolveLocale(locale), { day: "numeric", month: "short", year: "numeric" }).format(date);
 }

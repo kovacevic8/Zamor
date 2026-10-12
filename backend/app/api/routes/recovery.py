@@ -15,7 +15,8 @@ router = APIRouter(prefix="/api/v1", tags=["recovery"])
 
 @router.get("/recovery", response_model=RecoveryResponse, responses=error_responses(401))
 def get_recovery(athlete: CurrentAthlete, db: DbDep, now: NowDep) -> RecoveryResponse:
-    """Resting heart rate, HRV (SDNN) and sleep duration against the athlete's own 28 days."""
+    """Resting heart rate, HRV (SDNN from Apple Health, RMSSD from WHOOP / Garmin / Health
+    Connect; never mixed) and sleep duration against the athlete's own 28 days."""
     return recovery_service.get_recovery(db, athlete, now)
 
 

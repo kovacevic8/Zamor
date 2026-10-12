@@ -1,0 +1,32 @@
+{
+  "hrv": [
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "x-hrv-2026-10-10",
+      "calendarDate": "2026-10-10",
+      "startTimeInSeconds": 1791565200,
+      "durationInSeconds": 25200,
+      "startTimeOffsetInSeconds": 7200,
+      "lastNightAvg": 61.24,
+      "lastNight5MinHigh": 97.888,
+      "hrvValues": {
+        "300": 56.789,
+        "600": 58.765
+      }
+    },
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "x-hrv-2026-10-11",
+      "calendarDate": "2026-10-11",
+      "startTimeInSeconds": 1791651600,
+      "durationInSeconds": 25200,
+      "startTimeOffsetInSeconds": 7200,
+      "lastNightAvg": 65,
+      "lastNight5MinHigh": 97.888,
+      "hrvValues": {
+        "300": 56.789,
+        "600": 58.765
+      }
+    }
+  ]
+}

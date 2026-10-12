@@ -16,6 +16,7 @@ from app.api.deps import (
     DbDep,
     KnowledgeBaseDep,
     NowDep,
+    ProvidersDep,
     RateLimitersDep,
     SettingsDep,
 )
@@ -79,8 +80,9 @@ def delete_account(
     limiters: RateLimitersDep,
     client_ip: ClientIpDep,
     now: NowDep,
+    providers: ProvidersDep,
 ) -> None:
     """Delete the signed-in user's account and everything about them, immediately and
     irreversibly, after the password is re-entered and `confirm` is exactly `DELETE`."""
-    account_deletion.delete_account(db, user, payload, limiters.login, client_ip, now)
+    account_deletion.delete_account(db, user, payload, limiters.login, client_ip, now, providers)
     clear_auth_cookie(response, settings)

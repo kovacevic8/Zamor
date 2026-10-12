@@ -88,7 +88,13 @@ def test_recovery_summaries_against_the_own_28_day_baseline(world: World) -> Non
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["today"] == TODAY.isoformat()
-    assert [m["metric"] for m in body["metrics"]] == ["resting_hr", "hrv_sdnn", "sleep_min"]
+    # Integrations J1: the engine's metrics now include HRV (RMSSD), kept apart from SDNN.
+    assert [m["metric"] for m in body["metrics"]] == [
+        "resting_hr",
+        "hrv_sdnn",
+        "hrv_rmssd",
+        "sleep_min",
+    ]
 
     rhr = _metric(body, "resting_hr")["summary"]
     assert rhr["latest_value"] == 60 and rhr["latest_date"] == TODAY.isoformat()

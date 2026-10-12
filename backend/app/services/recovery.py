@@ -1,14 +1,20 @@
 """Recovery metrics (Phase 6 AC6.3; docs/API.md "Recovery"; docs/LOAD_MODEL.md section 11.2).
 
-Resting heart rate, HRV (SDNN) and sleep duration, each described by the engine's
-`recovery_summary` against the athlete's own 28-day baseline (fixed descriptive templates; no
-readiness score, no verdict). Owner-only: recovery is not a sharing category and has no shared
-read path. When two source apps hold a value for the same date, one is used, in the fixed order
-`SOURCE_PREFERENCE` (the engine takes one value per date).
+Resting heart rate, HRV (SDNN, Apple Health), HRV (RMSSD, WHOOP / Garmin / Health Connect) and
+sleep duration, each described by the engine's `recovery_summary` against the athlete's own
+28-day baseline (fixed descriptive templates; no readiness score, no verdict). Owner-only:
+recovery is not a sharing category and has no shared read path.
+
+One source per metric (integrations default 3): when several source apps hold values of a
+metric, the engine's `select_recovery_source` picks the one with the most days in the 28 days
+ending today (ties: whoop, garmin, apple_health, health_connect). The summary, the series, the
+response analyses (`insights`) and the Ask Zamor facts (`coach_facts`) all read that source's
+values only; the other sources stay stored and are listed as `other_sources`.
 """
 
 import datetime as dt
 import logging
+from typing import NamedTuple
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -20,7 +26,9 @@ from app.load_engine.recovery import (
     RecoveryMetric,
     RecoverySummary,
     RecoveryValue,
+    SourceSelection,
     recovery_summary,
+    select_recovery_source,
 )
 from app.schemas.common import Source
 from app.schemas.imports import SourceApp
@@ -29,56 +37,71 @@ from app.services.auth import today_in_timezone
 
 logger = logging.getLogger(__name__)
 
-SOURCE_PREFERENCE: tuple[str, ...] = (SourceApp.APPLE_HEALTH.value, SourceApp.HEALTH_CONNECT.value)
 SERIES_DAYS = 28
+
+
+def _value(row: RecoveryMetricRow) -> RecoveryValue:
+    return RecoveryValue(
+        date=row.date, value=row.value, source=Source(row.source), confidence=row.confidence
+    )
+
+
+def select_source(
+    db: Session, athlete: Athlete, metric: RecoveryMetric, today: dt.date
+) -> tuple[SourceSelection | None, dict[dt.date, RecoveryMetricRow]]:
+    """The engine's source selection for `metric` as of `today` (values up to `today`), and the
+    chosen source's rows by date (one row per date: the table is unique per metric, date and
+    source app). `(None, {})` when the athlete has no value of the metric."""
+    by_source: dict[str, list[RecoveryMetricRow]] = {}
+    query = select(RecoveryMetricRow).where(
+        RecoveryMetricRow.athlete_id == athlete.id,
+        RecoveryMetricRow.metric == metric,
+        RecoveryMetricRow.date <= today,
+    )
+    for row in db.scalars(query):
+        by_source.setdefault(row.source_app, []).append(row)
+    selection = select_recovery_source(
+        {app: [_value(row) for row in rows] for app, rows in by_source.items()},
+        metric=metric,
+        latest_date=today,
+    )
+    if selection is None:
+        return None, {}
+    chosen = {row.date: row for row in by_source[selection.source_app]}
+    return selection, dict(sorted(chosen.items()))
 
 
 def daily_rows(
     db: Session,
     athlete: Athlete,
     metric: RecoveryMetric,
+    today: dt.date,
     first: dt.date | None = None,
-    last: dt.date | None = None,
 ) -> dict[dt.date, RecoveryMetricRow]:
-    """One row per date (the preferred source app's), filtered by athlete."""
-    query = select(RecoveryMetricRow).where(
-        RecoveryMetricRow.athlete_id == athlete.id, RecoveryMetricRow.metric == metric
-    )
-    if first is not None:
-        query = query.where(RecoveryMetricRow.date >= first)
-    if last is not None:
-        query = query.where(RecoveryMetricRow.date <= last)
-    rank = {app: index for index, app in enumerate(SOURCE_PREFERENCE)}
-    chosen: dict[dt.date, RecoveryMetricRow] = {}
-    for row in db.scalars(query):
-        current = chosen.get(row.date)
-        if current is None or rank.get(row.source_app, len(rank)) < rank.get(
-            current.source_app, len(rank)
-        ):
-            chosen[row.date] = row
-    return dict(sorted(chosen.items()))
+    """The selected source's rows (as of `today`) from `first` to `today`, filtered by athlete."""
+    _selection, rows = select_source(db, athlete, metric, today)
+    if first is None:
+        return rows
+    return {day: row for day, row in rows.items() if day >= first}
 
 
 def summary_of(rows: dict[dt.date, RecoveryMetricRow], metric: RecoveryMetric) -> RecoverySummary:
-    return recovery_summary(
-        metric,
-        [
-            RecoveryValue(
-                date=day, value=row.value, source=Source(row.source), confidence=row.confidence
-            )
-            for day, row in rows.items()
-        ],
-    )
+    return recovery_summary(metric, [_value(row) for row in rows.values()])
 
 
-def summaries(
-    db: Session, athlete: Athlete, today: dt.date
-) -> dict[RecoveryMetric, tuple[RecoverySummary, dict[dt.date, RecoveryMetricRow]]]:
-    """Every metric's summary over the values up to `today`, with the rows it read."""
-    out: dict[RecoveryMetric, tuple[RecoverySummary, dict[dt.date, RecoveryMetricRow]]] = {}
+class MetricView(NamedTuple):
+    summary: RecoverySummary
+    rows: dict[dt.date, RecoveryMetricRow]
+    selection: SourceSelection | None
+
+
+def summaries(db: Session, athlete: Athlete, today: dt.date) -> dict[RecoveryMetric, MetricView]:
+    """Every metric's summary over the selected source's values up to `today`, with the rows
+    it read and the engine's selection."""
+    out: dict[RecoveryMetric, MetricView] = {}
     for metric in RECOVERY_METRICS:
-        rows = daily_rows(db, athlete, metric, last=today)
-        out[metric] = (summary_of(rows, metric), rows)
+        selection, rows = select_source(db, athlete, metric, today)
+        out[metric] = MetricView(summary_of(rows, metric), rows, selection)
     return out
 
 
@@ -86,16 +109,25 @@ def get_recovery(db: Session, athlete: Athlete, now: dt.datetime) -> RecoveryRes
     today = today_in_timezone(athlete.timezone, now)
     first = today - dt.timedelta(days=SERIES_DAYS - 1)
     metrics: list[RecoveryMetricOut] = []
-    for metric, (summary, rows) in summaries(db, athlete, today).items():
+    for metric, view in summaries(db, athlete, today).items():
+        selection = view.selection
         metrics.append(
             RecoveryMetricOut(
                 metric=metric,
-                summary=summary,
+                summary=view.summary,
                 series=[
                     RecoveryPoint(date=day, value=row.value, source_app=SourceApp(row.source_app))
-                    for day, row in rows.items()
+                    for day, row in view.rows.items()
                     if day >= first
                 ],
+                source_app=SourceApp(selection.source_app) if selection is not None else None,
+                selected_source=selection,
+                selection_reason=selection.reason if selection is not None else None,
+                other_sources=(
+                    [SourceApp(app) for app in selection.other_sources]
+                    if selection is not None
+                    else []
+                ),
             )
         )
     return RecoveryResponse(today=today, metrics=metrics, engine_version=ENGINE_VERSION)

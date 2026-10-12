@@ -6,6 +6,11 @@ is described with Spearman's rank correlation and its sample size n. A result is
 a minimum sample and when neither series is constant. Wording is fixed: "in your data ...
 tended to ...", always with n and a fixed caveat. No p-values, no predictions, no causal verbs.
 
+Recovery series (engine 0.5.0): a series is always one metric from one source app, the one
+`recovery.select_recovery_source` chose; the caller passes it, the engine never merges sources.
+No analysis uses HRV yet; any future HRV analysis is metric-specific (`hrv_sdnn` or `hrv_rmssd`,
+never both in one series).
+
 Minimum samples and strength bands are expert defaults, not yet reviewed by a sport scientist
 (pre-launch checklist).
 """

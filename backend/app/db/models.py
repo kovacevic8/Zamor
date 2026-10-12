@@ -824,6 +824,9 @@ class WearableWorkout(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     import_batch_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("import_batches.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    source_deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    """Integrations (migration 0016): when the provider deleted this workout after the athlete
+    had linked or added it (the row and its session stay; docs/INTEGRATIONS.md section 5)."""
 
 
 class RecoveryMetricRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -856,6 +859,82 @@ class RecoveryMetricRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     import_batch_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("import_batches.id", ondelete="SET NULL"), nullable=True, index=True
     )
+
+
+# --- Integrations: provider connections (docs/DATA_MODEL.md "Integrations", docs/INTEGRATIONS.md)
+
+
+class ProviderConnection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One athlete's connection to one provider (`whoop`, `garmin`). Owner-only
+    (`OWNER_ONLY_TABLES`).
+
+    Tokens are stored only as Fernet ciphertext (`app.integrations.crypto`): never logged,
+    returned or exported (`DROPPED_COLUMNS`). `external_user_id` is the provider's opaque user
+    id, used to route webhooks; unique per provider among `active` rows. `status`: `active`,
+    `error` (repeated authorization failures: reconnect) or `revoked` (the provider ended
+    access). `last_error_code` is a fixed code, never a message. `auth_failures` counts
+    consecutive authorization failures (`error` at 3)."""
+
+    __tablename__ = "provider_connections"
+    __table_args__ = (
+        UniqueConstraint(
+            "athlete_id", "provider", name="uq_provider_connections_athlete_id_provider"
+        ),
+        Index(
+            "uq_provider_connections_provider_external_user_id_active",
+            "provider",
+            "external_user_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(16), nullable=False)
+    external_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    access_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    refresh_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    token_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    scopes: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    connected_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    last_sync_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    last_error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    auth_failures: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+
+    def __repr__(self) -> str:  # never the token columns
+        return (
+            f"ProviderConnection(id={self.id!s}, provider={self.provider!r}, "
+            f"status={self.status!r})"
+        )
+
+
+class OAuthState(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One started connect flow (docs/INTEGRATIONS.md section 3). `state_hash` is the SHA-256 of
+    the random state (the state itself is never stored); single use (`used_at`), 10 minutes
+    (`expires_at`), bound to the athlete and provider. `code_verifier_enc` is the encrypted PKCE
+    verifier (Garmin; null for WHOOP). `redirect_after` is a validated app path. Pruned by the
+    daily job once expired. Owner-only."""
+
+    __tablename__ = "oauth_states"
+
+    state_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(16), nullable=False)
+    code_verifier_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    redirect_after: Mapped[str] = mapped_column(String(80), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, index=True)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    def __repr__(self) -> str:
+        return f"OAuthState(id={self.id!s}, provider={self.provider!r})"
 
 
 class CoachQAAudit(UUIDPrimaryKeyMixin, TimestampMixin, Base):

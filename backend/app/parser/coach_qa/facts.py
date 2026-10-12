@@ -44,7 +44,11 @@ def match_fact_id(n: int) -> str:
 
 
 def recovery_fact_id(metric: str) -> str:
-    """`r.{metric}`: resting_hr, hrv_sdnn, sleep_duration."""
+    """`r.{metric}`: resting_hr, hrv_sdnn, hrv_rmssd, sleep_duration.
+
+    `hrv_sdnn` (SDNN, Apple Health) and `hrv_rmssd` (RMSSD, WHOOP / Garmin / Health Connect) are
+    different statistics: each gets its own fact and the two are never mixed or compared.
+    """
     return f"r.{metric}"
 
 

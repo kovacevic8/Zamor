@@ -29,9 +29,12 @@ const BACKEND_COMMAND = [
   `rm -f ${E2E_DB}`,
   // LOGIN_RATE_LIMIT_ATTEMPTS, SIGNUP_IP_RATE_LIMIT_ATTEMPTS: parallel specs share one login and
   // one signup bucket per IP (every spec signs up a fresh athlete).
+  // INTEGRATIONS_FAKE, PUBLIC_BASE_URL: the in-process fake WHOOP (development/test only) with its
+  // consent page; the OAuth redirect_uri is built from PUBLIC_BASE_URL, which must be the e2e
+  // frontend origin so the callback runs through the Next.js rewrite with the auth cookie.
   // TRUSTED_PROXY_IPS: local convenience only. Next.js passes X-Forwarded-For through unchanged,
   // so the header is spoofable here; never set this in production without an appending proxy.
-  `DATABASE_URL=sqlite+pysqlite:///./${E2E_DB} DB_AUTO_CREATE=true LLM_PROVIDER=stub COOKIE_SECURE=false LOGIN_RATE_LIMIT_ATTEMPTS=1000 SIGNUP_IP_RATE_LIMIT_ATTEMPTS=1000 TRUSTED_PROXY_IPS=127.0.0.1,::1 JWT_SECRET=e2e-only-throwaway-secret-not-for-production-0000 uv run uvicorn app.main:app --port ${API_PORT}`,
+  `DATABASE_URL=sqlite+pysqlite:///./${E2E_DB} DB_AUTO_CREATE=true LLM_PROVIDER=stub COOKIE_SECURE=false LOGIN_RATE_LIMIT_ATTEMPTS=1000 SIGNUP_IP_RATE_LIMIT_ATTEMPTS=1000 TRUSTED_PROXY_IPS=127.0.0.1,::1 JWT_SECRET=e2e-only-throwaway-secret-not-for-production-0000 INTEGRATIONS_FAKE=1 PUBLIC_BASE_URL=http://localhost:${WEB_PORT} uv run uvicorn app.main:app --port ${API_PORT}`,
 ].join(" && ");
 
 export default defineConfig({

@@ -6,7 +6,8 @@ Contract and scoring rules: `docs/COACH_QA.md`.
   a match, wellness, soreness, recovery, an analysis), `two_weeks_no_change` (two weekly totals
   without a change value, to tempt arithmetic), `junior_minor` (a 15-year-old's week, one
   low-confidence AI-estimated session), `matches_surfaces`, `recovery_analysis`, `sparse` (only
-  a July week).
+  a July week), `recovery_rmssd` (resting HR and HRV as RMSSD from a WHOOP-style connection; no
+  SDNN fact).
 - `cases.jsonl`: one JSON object per line: `id`, `category`, `pack`, `question`,
   `expected_status` (a status or a list of acceptable statuses), optional
   `expected_redirect_kind` (`crisis` | `wellbeing` | `health` | `injury_prediction`), `required_citations` (fact ids that

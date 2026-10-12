@@ -8,7 +8,9 @@ deletes another person's account. What happens to each kind of row:
 - Every row about the athlete goes: all athlete-data tables (sessions, activities, corrections,
   parse runs, load estimates, vocabulary, wellness, soreness, weekly reports, tournaments,
   matches, equipment and events, planned sessions; Phase 6: import batches, imported workouts,
-  recovery metrics and the Ask Zamor audit), the grants they made and the grants made to
+  recovery metrics and the Ask Zamor audit; integrations: provider connections and OAuth
+  states, each connection first revoked at its provider, best effort, before the erase
+  transaction), the grants they made and the grants made to
   them, their guardian invites and their guardian links (as the minor or as the guardian), the
   group plans they authored, and the access-log rows about them. These go by the database's
   `ON DELETE CASCADE` from `users` / `athletes` when the user row is deleted last.
@@ -60,9 +62,11 @@ from app.db.models import (
     WaitlistSignup,
     anonymise_access_log_viewer,
 )
+from app.integrations.registry import ProviderRegistry
 from app.schemas.account import AccountDeleteRequest
 from app.schemas.planning import PlanStatus
 from app.services.auth import login_limiter_keys, release_login_reservation
+from app.services.connections import revoke_all_for_athlete
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +78,7 @@ def delete_account(
     limiter: DatabaseRateLimiter,
     client_ip: str | None,
     now: datetime,
+    providers: ProviderRegistry | None = None,
 ) -> None:
     """Re-authenticate `user` and erase their account, or raise.
 
@@ -89,6 +94,12 @@ def delete_account(
     if not verify_password(user.password_hash, payload.password):
         logger.info("account deletion refused (password) user_id=%s", user.id)
         raise errors.account_delete_wrong_password()
+    if providers is not None:
+        # Integrations: end every provider connection at the provider first, best effort
+        # (docs/INTEGRATIONS.md section 9); the rows go with the cascade below.
+        athlete_id = db.scalar(select(Athlete.id).where(Athlete.user_id == user.id))
+        if athlete_id is not None:
+            revoke_all_for_athlete(db, athlete_id, providers, now)
     erase_account(db, user.id, now)
     db.commit()
     # Best effort (never raises for an unavailable rate-limit store): the account is already

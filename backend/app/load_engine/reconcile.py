@@ -71,14 +71,19 @@ WORKOUT_TYPE_FAMILY: Mapping[str, WorkoutFamily] = {
     "strength_training": "strength",
     "weightlifting": "strength",
     "core_training": "strength",
+    "powerlifting": "strength",  # WHOOP
     # running
     "running": "running",
     "running_treadmill": "running",
+    "treadmill_running": "running",  # Garmin
+    "trail_running": "running",  # Garmin
     # cycling
     "cycling": "cycling",
     "biking": "cycling",
     "biking_stationary": "cycling",
     "hand_cycling": "cycling",
+    "indoor_cycling": "cycling",  # Garmin
+    "spin": "cycling",  # WHOOP
     # walking
     "walking": "walking",
     "hiking": "walking",
@@ -89,6 +94,9 @@ WORKOUT_TYPE_FAMILY: Mapping[str, WorkoutFamily] = {
     "jump_rope": "hiit",
     "boot_camp": "hiit",
     "calisthenics": "hiit",
+    "hiit": "hiit",  # WHOOP, Garmin
+    "functional_fitness": "hiit",  # WHOOP (mixed strength and conditioning)
+    "cardio": "hiit",  # Garmin (generic cardio, like Apple's mixed cardio)
     # mobility / yoga
     "yoga": "mobility",
     "pilates": "mobility",
@@ -101,8 +109,21 @@ WORKOUT_TYPE_FAMILY: Mapping[str, WorkoutFamily] = {
     "swimming": "swimming",
     "swimming_pool": "swimming",
     "swimming_open_water": "swimming",
+    "lap_swimming": "swimming",  # Garmin
+    "open_water_swimming": "swimming",  # Garmin
+    # explicitly generic: WHOOP `activity`, Garmin `OTHER`, and rowing (no rowing family; same
+    # as Apple Health's rowing, which is unmapped)
+    "activity": "other",
+    "other": "other",
+    "rowing": "other",
 }
-"""Normalized workout type (see `normalize_workout_type`) -> family. Anything else is `other`."""
+"""Normalized workout type (see `normalize_workout_type`) -> family. Anything else is `other`.
+
+Sources: Apple Health `HKWorkoutActivityType*`, Health Connect `EXERCISE_TYPE_*`, WHOOP API v2
+`sport_name` (lowercase, e.g. `functional fitness`) and Garmin activity types (uppercase, e.g.
+`TREADMILL_RUNNING`). Names shared by several sources (`tennis`, `running`, `cycling`, `yoga`,
+`walking`, `hiking`, `padel`, `pickleball`, `squash`, `badminton`, `weightlifting`,
+`strength_training`, `pilates`, `stretching`, `swimming`) map once."""
 
 FAMILY_COMPATIBILITY: Mapping[WorkoutFamily, frozenset[SessionFamily]] = {
     "tennis": frozenset({"tennis"}),
@@ -130,7 +151,9 @@ _PREFIXES = ("hk_workout_activity_type_", "exercise_type_")
 
 def normalize_workout_type(workout_type: str) -> str:
     """`HKWorkoutActivityTypeTraditionalStrengthTraining` -> `traditional_strength_training`;
-    `EXERCISE_TYPE_TENNIS` -> `tennis`; `Table Tennis` -> `table_tennis`."""
+    `EXERCISE_TYPE_TENNIS` -> `tennis`; `Table Tennis` -> `table_tennis`; WHOOP
+    `functional fitness` -> `functional_fitness`; Garmin `TREADMILL_RUNNING` ->
+    `treadmill_running`. Lowercase, any run of non-alphanumerics -> one underscore."""
     text = workout_type.strip()
     text = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", text)  # HKWorkout -> HK_Workout
     text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", text)  # CamelCase -> Camel_Case

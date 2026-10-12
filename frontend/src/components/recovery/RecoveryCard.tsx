@@ -7,8 +7,8 @@ import {
   SHOW_VALUES,
   SPARKLINE_CAPTION,
   SPARKLINE_EMPTY,
-  fromSourceApps,
   notEnoughDataLine,
+  sourceLine,
   sparklineSummary,
   usualRangeLine,
 } from "@/lib/recovery/copy";
@@ -26,7 +26,7 @@ const PILL = "inline-flex items-center rounded-full border border-border bg-surf
 /**
  * One recovery metric (docs/LOAD_MODEL.md section 11.2, AC6.3): the latest measured value, the
  * engine's descriptive sentence verbatim, the usual range (or "not enough data"), "Measured",
- * the source app and the confidence, and a 28-day sparkline whose values are also listed as
+ * the source app (the API's selection, plus "also from" the other stored sources) and the confidence, and a 28-day sparkline whose values are also listed as
  * text. Neutral styling throughout: no colour says good or bad.
  */
 export function RecoveryCard({ metric, today }: RecoveryCardProps) {
@@ -34,7 +34,7 @@ export function RecoveryCard({ metric, today }: RecoveryCardProps) {
   const title = METRIC_TITLES[metric.metric];
   const headingId = `recovery-${metric.metric}-heading`;
   const range = rangeText(metric.metric, summary.usual_low, summary.usual_high);
-  const source = fromSourceApps(series.map((point) => point.source_app));
+  const source = sourceLine(metric.source_app, metric.other_sources);
   const hasLatest = summary.latest_value !== null && summary.latest_date !== null;
   const band = summary.usual_low !== null && summary.usual_high !== null ? { low: summary.usual_low, high: summary.usual_high } : null;
 

@@ -1,0 +1,54 @@
+{
+  "activities": [
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "5001968355",
+      "activityId": 5001968355,
+      "activityName": "Club tennis SENTINEL-NAME",
+      "activityDescription": "SENTINEL-DESCRIPTION",
+      "activityType": "TENNIS",
+      "startTimeInSeconds": 1791561600,
+      "startTimeOffsetInSeconds": 7200,
+      "durationInSeconds": 5400,
+      "averageHeartRateInBeatsPerMinute": 142,
+      "maxHeartRateInBeatsPerMinute": 178,
+      "activeKilocalories": 912.345,
+      "deviceName": "forerunner-SENTINEL-DEVICE",
+      "steps": 7012.5,
+      "averageSpeedInMetersPerSecond": 2.468,
+      "manual": false
+    },
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "5001968356",
+      "activityId": 5001968356,
+      "activityType": "RUNNING",
+      "startTimeInSeconds": 1791615600,
+      "startTimeOffsetInSeconds": 7200,
+      "durationInSeconds": 2400,
+      "averageHeartRateInBeatsPerMinute": 150,
+      "maxHeartRateInBeatsPerMinute": 182,
+      "distanceInMeters": 6012.5,
+      "activeKilocalories": 411.111,
+      "averagePaceInMinutesPerKilometer": 4.987,
+      "totalElevationGainInMeters": 33.321
+    },
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "x153a9f3-5a9478d4-6",
+      "activityType": "STRENGTH_TRAINING",
+      "startTimeInSeconds": 1791482400,
+      "startTimeOffsetInSeconds": 7200,
+      "durationInSeconds": 3000,
+      "averageHeartRateInBeatsPerMinute": 118,
+      "maxHeartRateInBeatsPerMinute": 160
+    },
+    {
+      "userId": "a4b3c2d1-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "summaryId": "5001968357",
+      "activityType": "TENNIS",
+      "startTimeInSeconds": 1791655200,
+      "durationInSeconds": 0
+    }
+  ]
+}

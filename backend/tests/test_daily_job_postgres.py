@@ -69,6 +69,8 @@ def test_full_run_on_postgres_and_idempotent(
         "coach_qa_pending_released": 1,
         "job_runs_pruned": 1,
         "account_deletions_pruned": 1,
+        "oauth_states_pruned": 1,
+        "provider_connections_synced": 0,
     }
     assert second.status == "success"
     assert set(second.counts.values()) == {0}

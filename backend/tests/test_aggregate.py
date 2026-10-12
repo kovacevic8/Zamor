@@ -319,7 +319,7 @@ def test_week_with_monday_and_thursday_sessions_hand_computed(kb: KnowledgeBase)
     assert s.stale_estimates == 0
     assert s.unmapped == []
     assert s.kb_version == kb.version
-    assert s.engine_version == "0.4.0"
+    assert s.engine_version == "0.5.0"
 
     # one reference per session, in date order; confidence = 0.8 x 0.75 = 0.6 for the default drill
     assert [
@@ -603,12 +603,14 @@ def test_change_pct_edge_cases() -> None:
 # --- per-region comparisons (engine 0.2.4, LOAD_MODEL.md 6.9) ----------------------------------
 
 
-def test_engine_version_is_0_4_0_and_older_rows_are_stale() -> None:
+def test_engine_version_is_0_5_0_and_older_rows_are_stale() -> None:
     """The per-region deltas were an output-shape change (0.2.4); the surface modifier of 0.3.0
     is a formula change; 0.3.1 adds `surface_adjusted` (output shape); 0.3.2 changes the
     week-level 4-week baseline rule and adds per-load-type deltas and the session-RPE
-    confidence; 0.4.0 adds the Phase 6 outputs (section 11). Every older row is stale."""
-    assert ENGINE_VERSION == "0.4.0"
+    confidence; 0.4.0 adds the Phase 6 outputs (section 11); 0.5.0 adds `hrv_rmssd`, WHOOP and
+    Garmin workout types and recovery source selection. Every older row is stale."""
+    assert ENGINE_VERSION == "0.5.0"
+    assert is_stale("0.1.0", "0.4.0", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.3.2", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.3.1", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.3.0", "0.1.0", ENGINE_VERSION) is True

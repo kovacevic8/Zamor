@@ -15,8 +15,19 @@ The orchestrator updates this file at the end of every task and phase.
 | 6 — Integrations & twin | ✅ built, review-approved, live eval PASS, merged to main (2026-10-11); counsel, safeguarding-lead and sport-scientist reviews pending (pre-launch checklist); native companion app not built | phase-6 -> main | 3757 backend + 18 Postgres tests, 872 frontend unit, 47 Playwright; engine 0.4.0; coach Q&A prompt 1.1.1; migration 0011 |
 | L — Launch readiness | ✅ built, review-approved, merged to main (2026-10-11); ops trial runs (backup, restore) and counsel items pending | launch-readiness -> main | 3897 backend + 37 Postgres tests, 879 frontend unit, 48 Playwright, prod smoke 34/34; migrations 0012-0014; narrative prompt 1.1.1 |
 | H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
+| I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
 
 ## Decisions
+- 2026-10-12 (integrations J1/J2, orchestrator under delegated authority): engine 0.5.0 adds
+  `hrv_rmssd` (label "heart rate variability (RMSSD)", never mixed with SDNN), WHOOP and Garmin
+  workout types (rowing stays unmapped like Apple's), and `select_recovery_source` (most days in
+  28, ties whoop > garmin > apple_health > health_connect; a source with only older values stays a
+  candidate and simply shows not-enough-data). WHOOP: workout `local_date` in the athlete's profile
+  timezone (same matching as Apple); sleep, resting HR and HRV dated by the sleep's wake-up date;
+  `workout.deleted` removes unreviewed, ignored or orphaned rows and flags linked/added ones with
+  `source_deleted_at`; sleep/recovery events re-sync the last 7 days; a validly signed webhook
+  always gets 204 and failures are caught up by the daily job; confidence resting HR 0.9, RMSSD
+  0.85, sleep 0.8; `user_calibrating` dropped; three auth failures in a row -> `reauthorize`.
 - 2026-10-11 (launch readiness review round 1, orchestrator under delegated authority, protective):
   account deletion writes a minimal ledger row (the deleted user's random id and time only), kept 35
   days (longer than the 14-day backup window) and pruned by the daily job; after any restore,
@@ -571,6 +582,26 @@ The orchestrator updates this file at the end of every task and phase.
       athlete who leaves the page during a pause loses the unparsed text.
 - [ ] Ops: `KEEP=1 make prod-smoke` leaves a temp directory with throwaway smoke secrets under
       the system temp dir (`zamor-smoke.*`); delete it after use.
+- [ ] WHOOP: register an app in the WHOOP Developer Dashboard (needs a WHOOP account), set the
+      redirect URI and webhook URL, put the client id/secret in `.env.production`, and verify the
+      live flow (connect, backfill, a webhook, disconnect) against a real account; WHOOP's app
+      review if publishing to more than test users.
+- [ ] Garmin: apply to the Garmin Connect Developer Program (business approval; commercial use needs
+      a licence fee), confirm the OAuth 2.0 PKCE endpoints, summary field names and push/ping
+      setup against Garmin's specification, then verify live with the evaluation environment.
+- [ ] Counsel: WHOOP and Garmin data terms (allowed uses, display and attribution rules, deletion
+      on disconnect, keeping data by default after disconnect); minors (13-17) connecting
+      third-party health accounts with only an advisory line, and whether a guardian should be
+      notified or approve; privacy notice for connected apps, including that provider scores reach
+      the server and are discarded.
+- [ ] Live check: WHOOP's consent wording for `read:recovery` and Garmin's permission toggles match
+      the final "keeps / doesn't keep" copy.
+- [ ] Ops: access logs stay off (or `/api/v1/webhooks/garmin/*` is redacted) at Caddy and uvicorn;
+      rotate `GARMIN_WEBHOOK_PATH_SECRET` if logs were ever on.
+- [ ] Sport scientist: provider confidence defaults (resting HR 0.9, RMSSD 0.85, sleep 0.8) and the
+      most-days-in-28 source rule.
+- [ ] Safeguarding lead: acknowledge that provider data is owner-only and invisible to coaches and
+      guardians, including for minors.
 - [ ] Real email delivery for guardian invites and confirmations; consider a club-verified tier.
 - [ ] A named safeguarding lead to review the no-messaging policy before any communication feature.
 - [ ] Counsel review of the under-13 / COPPA posture and of docs/SAFETY_AND_LANGUAGE.md
@@ -667,6 +698,83 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## WHOOP and Garmin integrations — plan (2026-10-12)
+
+Branch `integrations`. Requested by the product owner: connect WHOOP and Garmin accounts, retrieve
+their data and use it. Both are server-side APIs (unlike Apple Health): WHOOP API v2 (OAuth 2.0
+authorization code, `https://api.prod.whoop.com/developer/v2`, paged `cycle`, `recovery`,
+`activity/sleep`, `activity/workout`, webhooks for recovery/sleep/workout updates, `DELETE
+/v2/user/access`); Garmin Connect Developer Program Health/Activity API (OAuth 2.0 PKCE, push or
+ping/pull JSON summaries; access needs Garmin's approval and a commercial licence). Neither app can
+be registered from here: the code is built against the documented formats with recorded fixtures,
+every provider URL is configurable, and live verification is on the pre-launch checklist.
+
+### Defaults (orchestrator under delegated authority, protective)
+1. Data kept: workouts (type, start/end, average/max heart rate, distance), resting heart rate,
+   HRV and sleep duration only, last 30 days on connect then ongoing. Never stored: WHOOP Recovery,
+   Strain, sleep performance/need, calories/kilojoules, SpO2, skin temperature; Garmin Body
+   Battery, stress, training readiness, calories. Zamor shows no readiness verdicts.
+2. WHOOP and Garmin HRV is RMSSD (`hrv_rmssd`), kept separate from Apple's SDNN (`hrv_sdnn`); the
+   two are never mixed in a baseline.
+3. One value per metric per day: when several sources report the same metric, the summary uses the
+   source with the most days in the last 28 (ties: fixed order whoop, garmin, apple_health);
+   other sources stay stored and visible as "also from". Deterministic, engine-side.
+4. Imported workouts go through the existing review (nothing counts until the athlete confirms).
+5. Tokens encrypted at rest with a dedicated key (`PROVIDER_TOKEN_KEY`, required in production when
+   a provider is enabled), never logged, exported or shown; refresh handled server-side; disconnect
+   revokes at the provider and deletes tokens, with an option to delete imported data.
+6. A provider is enabled only when its client credentials are configured; otherwise the UI shows
+   it as unavailable. Webhooks: WHOOP HMAC-SHA256 signature checked; Garmin push/ping on a secret
+   path, payload user ids must map to a connection, ping callback URLs only on Garmin's API host.
+   Duplicates idempotent; a daily reconciliation pull covers missed webhooks.
+7. Owner-only, like Apple Health data (not a grant category). Minors may connect (counsel item).
+
+### Acceptance criteria
+- I-1 Connect/disconnect: OAuth with `state` (and PKCE for Garmin), tokens encrypted, refresh,
+  revoke on disconnect, optional data deletion; provider disabled without credentials (tests with a
+  fake provider server).
+- I-2 Retrieval: initial 30-day backfill, webhooks (signed, idempotent, unknown users ignored),
+  daily reconciliation, mapping into `wearable_workouts` and `recovery_metrics` with only the
+  listed fields (fixture tests from documented payloads; sentinel test that dropped fields never
+  reach storage).
+- I-3 Use: workouts appear in review with source; recovery cards include `hrv_rmssd`; source
+  selection rule deterministic; Ask Zamor facts and associations use the selected series (tests).
+- I-4 Privacy: tokens never in logs/exports/responses; export lists connections without secrets;
+  account deletion revokes and removes connections; owner-only (tests).
+- I-5 Frontend: Connected apps screen (connect, status, last sync, disconnect with data choice),
+  sources shown on recovery and workouts; e2e with the fake provider.
+- I-6 code-reviewer APPROVE; safety-reviewer APPROVE.
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| J1 | Engine: `hrv_rmssd`, WHOOP/Garmin workout type mapping, source selection | load-engine-engineer | - | J2 |
+| J2 | Contract doc `docs/INTEGRATIONS.md`, provider framework, migration, WHOOP adapter, OAuth, webhooks, sync | backend-engineer | - | J1 |
+| J3 | Garmin adapter (OAuth PKCE, push/ping, backfill, deregistration) | backend-engineer | J2 | J4 |
+| J4 | Use: recovery/insights/Ask Zamor on selected series; export/deletion | backend-engineer | J1, J2 | - |
+| J5 | Frontend Connected apps + sources + e2e (fake provider) | frontend-engineer | J2 | J3 |
+| J6 | Adversarial tests, reviews, evidence, merge | test-engineer, reviewers, orchestrator | all | - |
+
+### WHOOP and Garmin — acceptance evidence (2026-10-12)
+| AC | Evidence |
+|---|---|
+| I-1 | `test_connections_api.py`, `test_connections_garmin_api.py`, `test_edge_integrations_oauth.py`, `test_edge_integrations_tokens.py`, `test_connections_postgres.py`: OAuth state (256-bit, hashed, single use, 10 min, bound to athlete and provider), Garmin PKCE S256, `return_to` open-redirect cases, Fernet tokens with key rotation, refresh races, revoke on disconnect and account deletion (skipped when another athlete holds the same provider account), optional data deletion, providers disabled without credentials, fake mode refused outside dev/test. |
+| I-2 | WHOOP v2 paging backfill (30 days, 60 s budget, daily reconciliation), signed webhooks (HMAC, ±5 min, deferred 7-day resync), Garmin push and ping (secret path, SSRF guard with 59 refused URLs), deregistration and permission changes, idempotent by provider id; dropped-field sentinel tests (Recovery, Strain, kJ, SpO2, skin temperature, Body Battery, stress, calories never stored); `test_connections_budget.py`. |
+| I-3 | `test_engine_source_selection.py`, `test_connections_recovery_selection.py`: `hrv_rmssd` separate from SDNN, one source per metric (most days in 28), recovery, associations and Ask Zamor facts use the selected series; imported workouts reviewed like Apple Health; live Ask Zamor eval 111 cases incl. an RMSSD case, all gates 100%. |
+| I-4 | `test_edge_integrations_lifecycle.py`: no tokens, codes, verifiers, path secret or provider ids in logs (incl. DEBUG), responses, redirects or exports; owner-only; account deletion revokes and removes connections; settings errors never echo values (`test_config.py`). |
+| I-5 | `ConnectedApps.test.tsx`, `ProviderSources.test.tsx`, `connectionsCopy.test.ts`, `e2e/integrations.spec.ts` (WHOOP connect, deny, sync, delete values, disconnect with deletion; Garmin connect and two-source recovery). |
+| I-6 | code-reviewer APPROVE (round 2); safety-reviewer APPROVE (round 2). |
+
+### WHOOP and Garmin — review log
+- J6 adversarial tests (366) found 7 bugs (provider-wide revoke on `account_in_use`, deregistering
+  another athlete's shared account, 500s on undecodable responses, timestamp overflow and nested
+  JSON, webhook vs disconnect race, `expires_in` overflow): fixed in a2e4fb3.
+- Round 1: code-reviewer APPROVE with should-fixes (fetch time budget, migration 0016 test, Garmin
+  permission recovery); safety-reviewer CHANGES REQUIRED (consent copy said "doesn't read" scores
+  that providers do send and Zamor discards). Fixed in 5ba4366 and 019d412.
+- Round 2: both APPROVE. Not verified live: every Garmin field and endpoint (docs/INTEGRATIONS.md
+  12.8) and WHOOP refresh with `offline`, filter semantics and revoke status code.
 
 ## Hardening — plan (2026-10-12)
 
