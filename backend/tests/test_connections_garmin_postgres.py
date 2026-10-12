@@ -45,7 +45,7 @@ def _connection(engine: Engine, athlete_id: uuid.UUID, external: str, status: st
             status=status,
             connected_at=NOW,
             access_token_enc="x",
-            last_error_code="reauthorize" if status == "error" else None,
+            last_error_code="permissions_missing" if status == "error" else None,
         )
         db.add(conn)
         db.commit()

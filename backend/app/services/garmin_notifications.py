@@ -9,7 +9,7 @@ is on the configured Garmin API host over https (`safe_callback_url`, the SSRF g
 
 Idempotent: activities are keyed by `summaryId` (`source_key`); a recovery value replaces the
 stored value of the same metric and date. Deregistration -> `revoked` with the tokens deleted;
-a permission change that removes a required permission -> `error` / `reauthorize`.
+a permission change that removes a required permission -> `error` / `permissions_missing`.
 Log lines carry connection ids, kinds and counts only: never Garmin user ids, URLs, tokens or
 bodies.
 """
@@ -51,6 +51,7 @@ from app.services.connections import (
     apply_garmin_permissions,
 )
 from app.services.imports import (
+    ConnectionGoneError,
     NormalizedRecovery,
     NormalizedWorkout,
     ProviderStoreOptions,
@@ -147,16 +148,19 @@ def _store(
         skipped += mapped.skipped
     if not workouts and not recovery and not skipped:
         return 0
-    store_import(
-        db,
-        athlete,
-        SourceApp.GARMIN,
-        "webhook",
-        workouts,
-        recovery,
-        skipped,
-        ProviderStoreOptions(refresh_unreviewed=True),
-    )
+    try:
+        store_import(
+            db,
+            athlete,
+            SourceApp.GARMIN,
+            "webhook",
+            workouts,
+            recovery,
+            skipped,
+            ProviderStoreOptions(refresh_unreviewed=True, connection_id=conn_id),
+        )
+    except ConnectionGoneError:
+        return 0  # disconnected or deactivated meanwhile: nothing stored
     stored = db.get(ProviderConnection, conn_id)
     if stored is not None:
         _record_success(db, stored, now)
@@ -181,7 +185,8 @@ def handle_notification(
         raise errors.payload_too_large()
     try:
         parsed = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        # RecursionError: deeply nested arrays (well under the size limit) exhaust the parser.
         raise errors.invalid_webhook() from None
     note = parse_notification(parsed)
     if note is None:
@@ -273,13 +278,17 @@ def fetch_pings(
             records = adapter.fetch_ping(
                 ConnectionTokens(db, conn, adapter, registry, now), ping.kind, ping.url
             )
-            stored_items += _store(db, athlete, conn.id, {ping.kind: records}, settings, now)
+            stored_items += _store(
+                db, athlete, ping.connection_id, {ping.kind: records}, settings, now
+            )
         except (ProviderError, TokenUnreadableError) as exc:
-            _record_failure(db, conn.id, exc, now)
+            _record_failure(db, ping.connection_id, exc, now)
         except Exception as exc:  # a background task: never let one ping stop the others
             db.rollback()
             logger.error(
-                "garmin ping failed connection_id=%s error=%s", conn.id, type(exc).__name__
+                "garmin ping failed connection_id=%s error=%s",
+                ping.connection_id,
+                type(exc).__name__,
             )
     return stored_items
 

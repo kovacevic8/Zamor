@@ -355,3 +355,24 @@ def test_fake_garmin_consent_page_checks_its_inputs(fake_mode_client: TestClient
 def test_fake_garmin_routes_do_not_exist_outside_fake_mode(client: TestClient) -> None:
     assert client.get("/api/v1/fake-providers/garmin/authorize").status_code == 404
     assert GARMIN_USER  # (the fixture user id is only used by the API suite)
+
+
+def test_connection_error_codes_are_the_contract() -> None:
+    """Decision (d): `permissions_missing` (Garmin) is a contract code next to the J2 ones."""
+    from typing import get_args
+
+    from app.schemas.connections import ConnectionErrorCode
+    from app.services.connections import _ERROR_CODES
+
+    assert (
+        set(get_args(ConnectionErrorCode))
+        == set(_ERROR_CODES)
+        == {
+            "provider_unavailable",
+            "auth_failed",
+            "reauthorize",
+            "token_unreadable",
+            "invalid_response",
+            "permissions_missing",
+        }
+    )

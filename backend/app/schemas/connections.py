@@ -14,8 +14,15 @@ from app.schemas.imports import ImportCounts
 ProviderName = Literal["whoop", "garmin"]
 ConnectionStatus = Literal["not_connected", "active", "error", "revoked"]
 ConnectionErrorCode = Literal[
-    "provider_unavailable", "auth_failed", "reauthorize", "token_unreadable", "invalid_response"
+    "provider_unavailable",
+    "auth_failed",
+    "reauthorize",
+    "token_unreadable",
+    "invalid_response",
+    "permissions_missing",
 ]
+"""`permissions_missing` (Garmin, J6): the athlete withdrew a permission Zamor needs (status
+`error`); distinct from `reauthorize` (repeated authorization failures)."""
 AppPath = Annotated[str, StringConstraints(pattern=r"^/([A-Za-z0-9_-][A-Za-z0-9/_-]{0,78})?$")]
 DEFAULT_RETURN_PATH = "/you/connections"
 

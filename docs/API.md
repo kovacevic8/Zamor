@@ -2676,7 +2676,10 @@ here ever returns a token, scope list or the provider's user id.
 `enabled`: false when the server has no credentials for the provider (show it as unavailable).
 `status`: `not_connected` | `active` | `error` (reconnect needed) | `revoked` (the provider ended
 access). `last_error_code`: null, or `provider_unavailable` | `auth_failed` | `reauthorize` |
-`token_unreadable` | `invalid_response` (docs/INTEGRATIONS.md section 8).
+`token_unreadable` | `invalid_response` | `permissions_missing` (J6, additive: Garmin, status
+`error`, the athlete withdrew a permission Zamor needs; ask them to grant it in Garmin Connect
+or reconnect; `reauthorize` stays the code for repeated authorization failures)
+(docs/INTEGRATIONS.md section 8).
 
 ### `GET /connections` -> `200 {providers: [ConnectionOut]}`
 Every known provider in a fixed order (`whoop`, `garmin`).

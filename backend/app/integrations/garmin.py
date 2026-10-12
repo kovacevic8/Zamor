@@ -38,6 +38,7 @@ from app.integrations.http import (
     ProviderNotFoundError,
     ProviderResponseError,
     json_object,
+    token_expiry,
 )
 from app.schemas.imports import RECOVERY_BOUNDS
 from app.services.imports import NormalizedRecovery, NormalizedWorkout, known_workout_type
@@ -199,9 +200,10 @@ def map_summaries(
 ) -> MappedSummaries:
     """Normalize one summary type. Recovery values are dated by `calendarDate` and kept only in
     [first, last] (the import window as local dates); a later summary for the same metric and
-    date replaces an earlier one in the same delivery (Garmin re-sends updated summaries).
+    date replaces an earlier one in the same delivery (Garmin re-sends updated summaries), and
+    so does a later activity with the same `summaryId`.
     `skipped` counts items of a kept type that were unreadable or implausible."""
-    workouts: list[NormalizedWorkout] = []
+    by_key: dict[str, NormalizedWorkout] = {}
     by_day: dict[tuple[str, dt.date], NormalizedRecovery] = {}
     skipped = 0
     for record in records:
@@ -210,7 +212,8 @@ def map_summaries(
             if mapped is None:
                 skipped += 1
             else:
-                workouts.append(mapped)
+                by_key.pop(mapped.source_key, None)
+                by_key[mapped.source_key] = mapped  # a repeated summaryId: the last one wins
             continue
         day = _calendar_date(record.get("calendarDate"))
         if day is None:
@@ -236,7 +239,7 @@ def map_summaries(
             skipped += 1
             continue
         by_day[(metric, day)] = NormalizedRecovery(metric, day, value, CONFIDENCE[metric])
-    return MappedSummaries(workouts, list(by_day.values()), skipped)
+    return MappedSummaries(list(by_key.values()), list(by_day.values()), skipped)
 
 
 # --- notifications ----------------------------------------------------------------------------
@@ -432,7 +435,7 @@ class GarminProvider:
         return TokenSet(
             access_token=access,
             refresh_token=refresh if isinstance(refresh, str) and refresh else None,
-            expires_at=now + dt.timedelta(seconds=expires_in) if expires_in else None,
+            expires_at=token_expiry(now, expires_in),
             scopes=str(body.get("scope") or "")[:255],
         )
 

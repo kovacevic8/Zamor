@@ -76,7 +76,14 @@ provider; `DELETE` still deletes them locally).
    `connected=whoop`; the connection then shows `last_error_code` and the next sync or the daily
    job fills the gap. A user who denies consent comes back with `error=access_denied`.
 4. Reconnecting (start + callback again) replaces the tokens of the existing row and sets it
-   `active` again.
+   `active` again. Reconnecting with a **different** provider account (J6 decision a): once
+   the new connection is stored, the old account's access is revoked at the provider, best
+   effort with its last access token (no refresh), unless another athlete's connection is
+   `active` for that old account; data imported from the old account stays under the same
+   source (`source_app`), like any imported data, until the athlete deletes it.
+5. `account_in_use` (J6): the refused connect's new tokens are simply dropped, **never
+   revoked**: a provider revocation is account-wide (WHOOP `DELETE /v2/user/access`, Garmin
+   deregistration) and would end the other athlete's working connection.
 
 `redirect_after` is `/you/connections` unless the start request names another app path
 (`^/([A-Za-z0-9_-][A-Za-z0-9/_-]{0,78})?$`: relative, never another host). Redirects are relative, so the
@@ -160,7 +167,10 @@ complete; only dates from the window start on are written or deleted.
 
 **Failures.** Each HTTP call has a timeout (`INTEGRATION_HTTP_TIMEOUT_SECONDS`, 10 s) and up
 to 2 retries with exponential backoff on `429` (honouring `Retry-After` up to 30 s), `5xx` and
-transport errors; then `provider_unavailable`. An authorization failure (the refresh token is
+transport errors; then `provider_unavailable`. A response that arrives but cannot be read
+(any other `httpx2` error, e.g. a body that does not match its `Content-Encoding`) is
+`invalid_response` at once, without retries. `expires_in` is clamped to at most one year.
+An authorization failure (the refresh token is
 refused, or a `401` survives a refresh) counts against the connection: after
 `AUTH_FAILURES_BEFORE_ERROR` (3) consecutive ones the status becomes `error` with
 `reauthorize`, and only a new connect clears it. A token that cannot be decrypted (a lost or
@@ -210,17 +220,29 @@ provider), `access_denied` (the athlete declined), `not_signed_in`, `provider_di
 
 `last_error_code` values: `provider_unavailable`, `auth_failed` (one authorization failure),
 `reauthorize` (status `error`), `token_unreadable` (status `error`), `invalid_response` (the
-provider sent something we could not read).
+provider sent something we could not read), `permissions_missing` (Garmin, status `error`: the
+athlete withdrew a permission Zamor needs; J6 decision d, distinct from `reauthorize`, which
+follows repeated authorization failures).
 
 ## 9. Disconnect and deletion
 
 `DELETE /connections/{provider}?delete_data=false|true`: revoke at the provider first, best
-effort (`DELETE /v2/user/access`; a failure is logged with a code and does not stop the
-disconnect), then delete the connection row (tokens with it). With `delete_data=true` also delete
+effort (`DELETE /v2/user/access`; any failure, of any kind, is logged by code / class name and
+does not stop the disconnect or an account deletion), **skipped** when another athlete's
+connection to the same provider account is `active` (a revocation is account-wide); then lock
+the connection row (`SELECT ... FOR UPDATE`) and delete it (tokens with it). With `delete_data=true` also delete
 that source's `unreviewed`, `ignored` and orphaned workouts, all its `recovery_metrics` rows and
 its `import_batches` (counts only). Workouts the athlete linked to or added as a session stay:
 those sessions are the athlete's own record (they can unlink and delete the workout from the
 review screen). Idempotent: `204` when nothing is connected (the data deletion still runs).
+
+**Store vs disconnect (J6).** Every provider store (sync, backfill, daily job, WHOOP webhook,
+Garmin push and ping) runs in one transaction that first locks the connection row and stores
+only while it exists and is `active` (`ProviderStoreOptions.connection_id`); disconnect takes
+the same lock before deleting. Data fetched while the athlete disconnects is therefore either
+stored before the disconnect (and then deleted with `delete_data=true`) or not stored at all;
+the webhook / ping is answered normally. Handlers keep connection ids, never attributes of a
+row that may have been deleted.
 
 **Account deletion** revokes every connection of an enabled provider at the provider (best effort,
 before the erase transaction, after the password check), then the `ON DELETE CASCADE` from
@@ -248,7 +270,7 @@ backup restore) does not call providers: those tokens were already revoked.
 | `GARMIN_AUTHORIZE_URL` | `https://connect.garmin.com/oauth2Confirm` | |
 | `GARMIN_TOKEN_URL` | `https://diauth.garmin.com/di-oauth2-service/oauth/token` | Garmin's PDF also links `https://connectapi.garmin.com/di-oauth2-service/oauth/token` (unverified which is current). |
 | `GARMIN_API_BASE_URL` | `https://apis.garmin.com` | Every API path is `/wellness-api/rest/...`. Its host is the only host a ping `callbackURL` may name. Deployed: the three Garmin URLs must be https. |
-| `GARMIN_REQUIRED_PERMISSIONS` | `ACTIVITY_EXPORT,HEALTH_EXPORT` | Without all of them the connection is `error` / `reauthorize` (unverified names). |
+| `GARMIN_REQUIRED_PERMISSIONS` | `ACTIVITY_EXPORT,HEALTH_EXPORT` | Without all of them the connection is `error` / `permissions_missing` (unverified names). |
 | `INTEGRATIONS_FAKE` | false | Sections 11 and 12.9. Refused unless `APP_ENV` is `development` or `test`. |
 
 ## 11. Fake provider (tests and e2e)
@@ -296,14 +318,17 @@ Same routes, state rules, redirects and error codes as WHOOP (section 3), plus P
    JSON array of names; an object with a `permissions` array is accepted too, **unverified**
    shape), then the backfill request (12.4). `last_sync_at` stays null until data arrives.
 3. Refresh: `grant_type=refresh_token`, `client_id`, `client_secret`, `refresh_token`, with
-   the same lock-and-recheck as WHOOP; a new refresh token in the response replaces the stored
+   the same lock-and-recheck as WHOOP; the new tokens are committed in their own transaction
+   as soon as the provider answers, before any other work, so a later failure in the same
+   request never loses a rotated refresh token (J6 decision c, test-guarded); a new refresh token in the response replaces the stored
    one (Garmin's rotation behaviour is **unverified**; both cases work). Access tokens are
    treated as expiring at `expires_in` (about 24 h, **unverified**).
 4. Missing permissions (any of `GARMIN_REQUIRED_PERMISSIONS` not granted, at connect, in the
    daily check or by a permission-change notification): status `error`, `last_error_code
-   reauthorize`, no backfill requested and no data stored. A later notification granting them
-   all again sets the connection `active` (only when its `error` came from permissions, not
-   from authorization failures, and no other athlete's connection is active for that Garmin
+   permissions_missing` (J6; the UI asks the athlete to grant the permission in Garmin
+   Connect or reconnect), no backfill requested and no data stored. A later notification
+   granting them all again sets the connection `active` (only when its `last_error_code` is
+   `permissions_missing`, and no other athlete's connection is active for that Garmin
    user).
 
 ### 12.2 Data mapping
@@ -311,7 +336,8 @@ Same routes, state rules, redirects and error codes as WHOOP (section 3), plus P
 Only these fields are read (default 1). Recovery values are dated by `calendarDate` and kept
 when that date is inside the import window (`IMPORT_MAX_AGE_DAYS` back to tomorrow, athlete's
 timezone). Within one notification a later summary for the same metric and date replaces an
-earlier one (Garmin re-sends updated summaries); across notifications the newest value
+earlier one (Garmin re-sends updated summaries), and so does a later activity with the same
+`summaryId` (J6 decision b: last wins for both); across notifications the newest value
 replaces the stored one (provider update rule, section 4 "Updates").
 
 | Garmin summary | Kept | Stored as | Dropped (never stored) |

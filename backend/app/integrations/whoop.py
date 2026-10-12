@@ -29,6 +29,7 @@ from app.integrations.http import (
     ProviderNotFoundError,
     ProviderResponseError,
     json_object,
+    token_expiry,
 )
 from app.schemas.imports import RECOVERY_BOUNDS
 from app.services.imports import NormalizedRecovery, NormalizedWorkout, known_workout_type
@@ -261,9 +262,18 @@ def verify_webhook(
 ) -> None:
     """Raise `WebhookSignatureError` unless the signature matches (constant time) and the
     timestamp (milliseconds since the epoch) is within `WEBHOOK_MAX_AGE` of `now`."""
-    if not signature or not timestamp or not timestamp.isdigit() or len(timestamp) > 15:
+    if (
+        not signature
+        or not timestamp
+        or not timestamp.isascii()
+        or not timestamp.isdigit()
+        or len(timestamp) > 13
+    ):
         raise WebhookSignatureError()
-    sent = dt.datetime.fromtimestamp(int(timestamp) / 1000.0, tz=dt.UTC)
+    try:
+        sent = dt.datetime.fromtimestamp(int(timestamp) / 1000.0, tz=dt.UTC)
+    except (ValueError, OverflowError, OSError):
+        raise WebhookSignatureError() from None
     if abs(now - sent) > WEBHOOK_MAX_AGE:
         raise WebhookSignatureError()
     expected = webhook_signature(secret, timestamp, body)
@@ -351,7 +361,7 @@ class WhoopProvider:
         return TokenSet(
             access_token=access,
             refresh_token=refresh if isinstance(refresh, str) and refresh else None,
-            expires_at=now + dt.timedelta(seconds=expires_in) if expires_in else None,
+            expires_at=token_expiry(now, expires_in),
             scopes=str(body.get("scope") or self.scopes)[:255],
         )
 

@@ -248,7 +248,7 @@ def test_missing_permissions_at_connect_need_a_reconnect(
     res = connect(auth_client, fake_garmin, deliver=False)
     assert res.headers["location"] == "/you/connections?connected=garmin"
     conn = garmin_connection(auth_client)
-    assert (conn["status"], conn["last_error_code"]) == ("error", "reauthorize")
+    assert (conn["status"], conn["last_error_code"]) == ("error", "permissions_missing")
     assert fake_garmin.count("GET", "/backfill/") == 0
     assert fake_garmin.outbox == []
     res = auth_client.post(f"{CONNECTIONS}/garmin/sync")
@@ -556,7 +556,7 @@ def test_permission_changes(
     }
     assert post_notification(auth_client, removed).status_code == 200
     conn = garmin_connection(auth_client)
-    assert (conn["status"], conn["last_error_code"]) == ("error", "reauthorize")
+    assert (conn["status"], conn["last_error_code"]) == ("error", "permissions_missing")
     assert post_notification(auth_client, _push("dailies")).status_code == 200
     assert _recovery(db_session) == {}  # not active: nothing stored
     restored = {
@@ -654,7 +654,7 @@ def test_daily_job_refreshes_tokens_and_checks_permissions_without_pulling(
     result = run_daily(session_factory, clock=lambda: later, providers=garmin_providers)
     assert result.counts["provider_connections_synced"] == 0
     conn = garmin_connection(auth_client)
-    assert (conn["status"], conn["last_error_code"]) == ("error", "reauthorize")
+    assert (conn["status"], conn["last_error_code"]) == ("error", "permissions_missing")
 
 
 def test_export_lists_the_garmin_connection_without_secrets(
@@ -743,3 +743,73 @@ def test_tokens_and_secrets_never_reach_logs_or_responses(
         assert value not in text_out
     assert "fake-garmin-access-" not in server_log and "token=" not in server_log
     assert any(record.name.startswith("app.") for record in caplog.records)
+
+
+# --- J6 decisions -----------------------------------------------------------------------------
+
+
+def test_reconnecting_with_a_different_garmin_account_ends_the_old_ones_access(
+    auth_client: TestClient,
+    garmin_providers: ProviderRegistry,
+    fake_garmin: FakeGarmin,
+    clock: MutableClock,
+    db_session: Session,
+) -> None:
+    """Decision (a): the old account is deregistered (best effort; nobody else holds it) and
+    the data imported from it stays under the same source."""
+    connect(auth_client, fake_garmin)
+    second = fake_garmin.add_user("second-garmin-user")
+    assert second.user_id == "second-garmin-user"
+    res = connect(auth_client, fake_garmin, user_id="second-garmin-user")
+    assert res.headers["location"] == "/you/connections?connected=garmin"
+    assert GARMIN_USER in fake_garmin.deregistered
+    assert "second-garmin-user" not in fake_garmin.deregistered
+    [conn] = _rows(db_session, ProviderConnection)
+    assert (conn.external_user_id, conn.status) == ("second-garmin-user", "active")
+    assert len(_rows(db_session, WearableWorkout)) == 3  # the first account's data stays
+    assert _recovery(db_session) == EXPECTED_RECOVERY
+
+
+def test_a_repeated_summary_id_in_one_push_keeps_the_last(
+    auth_client: TestClient,
+    garmin_providers: ProviderRegistry,
+    fake_garmin: FakeGarmin,
+    clock: MutableClock,
+    db_session: Session,
+) -> None:
+    """Decision (b): last wins, for activities (by `summaryId`) as for recovery values."""
+    connect(auth_client, fake_garmin, deliver=False)
+    fake_garmin.drain()
+    body = _push("activities")
+    later = dict(body["activities"][0], averageHeartRateInBeatsPerMinute=131)
+    body["activities"].append(later)
+    dailies = _push("dailies")
+    dailies["dailies"].append(dict(dailies["dailies"][-1], restingHeartRateInBeatsPerMinute=47))
+    assert post_notification(auth_client, {**body, **dailies}).status_code == 200
+    tennis = [w for w in _rows(db_session, WearableWorkout) if w.source_key == TENNIS_ID]
+    assert len(tennis) == 1 and tennis[0].avg_hr == 131.0
+    assert _recovery(db_session)[("resting_hr", "2026-10-11")] == 47.0
+
+
+def test_a_rotated_refresh_token_is_committed_before_any_other_work(
+    auth_client: TestClient,
+    garmin_providers: ProviderRegistry,
+    fake_garmin: FakeGarmin,
+    clock: MutableClock,
+    db_session: Session,
+) -> None:
+    """Decision (c): the refresh's new tokens are committed in their own transaction as soon
+    as the provider answers, so a later failure in the same request never loses them."""
+    connect(auth_client, fake_garmin)
+    [before] = _rows(db_session, ProviderConnection)
+    old_refresh = garmin_providers.cipher.decrypt(before.refresh_token_enc)
+    fake_garmin.expire_access_tokens()
+    fake_garmin.fail("/backfill/dailies", 503, times=3)  # fails after the refresh
+    clock.now = NOW + dt.timedelta(hours=1)
+    assert auth_client.post(f"{CONNECTIONS}/garmin/sync").status_code == 503
+    [after] = _rows(db_session, ProviderConnection)
+    new_refresh = garmin_providers.cipher.decrypt(after.refresh_token_enc)
+    assert new_refresh != old_refresh
+    assert fake_garmin.count("POST", "/oauth/token") == 2
+    clock.now = NOW + dt.timedelta(hours=2)
+    assert auth_client.post(f"{CONNECTIONS}/garmin/sync").status_code == 200  # still works

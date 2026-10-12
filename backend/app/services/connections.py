@@ -11,7 +11,6 @@ Tokens: encrypted at rest (`app.integrations.crypto`), decrypted only to make a 
 never logged, returned or exported. Log lines carry ids, codes and counts only.
 """
 
-import contextlib
 import datetime as dt
 import hashlib
 import logging
@@ -58,7 +57,12 @@ from app.schemas.connections import (
     WhoopWebhookEvent,
 )
 from app.schemas.imports import ImportCounts, ImportResult, SourceApp, WorkoutStatus
-from app.services.imports import ProviderStoreOptions, import_window, store_import
+from app.services.imports import (
+    ConnectionGoneError,
+    ProviderStoreOptions,
+    import_window,
+    store_import,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +92,14 @@ CallbackError = Literal[
 ]
 
 _ERROR_CODES: frozenset[str] = frozenset(
-    {"provider_unavailable", "auth_failed", "reauthorize", "token_unreadable", "invalid_response"}
+    {
+        "provider_unavailable",
+        "auth_failed",
+        "reauthorize",
+        "token_unreadable",
+        "invalid_response",
+        "permissions_missing",
+    }
 )
 
 
@@ -332,7 +343,9 @@ def _sync_window(
     include_recovery: bool = True,
 ) -> ImportResult:
     """Fetch [start, now + 1 day) from the provider (all network first), then store it in one
-    transaction and mark the connection synced. Provider errors propagate to the caller."""
+    transaction and mark the connection synced. Provider errors propagate to the caller;
+    `ConnectionGoneError` when the connection was deleted or deactivated meanwhile."""
+    connection_id = conn.id
     tokens = ConnectionTokens(db, conn, adapter, registry, now)
     not_before, not_after = import_window(now, settings)
     data = adapter.fetch_window(
@@ -354,10 +367,13 @@ def _sync_window(
         data.recovery,
         data.skipped,
         ProviderStoreOptions(
-            refresh_unreviewed=True, replace_window=data.recovery_window, complete=data.complete
+            refresh_unreviewed=True,
+            replace_window=data.recovery_window,
+            complete=data.complete,
+            connection_id=connection_id,
         ),
     )
-    stored = db.get(ProviderConnection, conn.id)
+    stored = db.get(ProviderConnection, connection_id)
     if stored is not None:
         _record_success(db, stored, now)
     return result
@@ -512,6 +528,7 @@ def callback(
         return _location(back, provider, "exchange_failed")
 
     conn = _connection(db, athlete.id, provider)
+    previous = _previous_account(conn, external_id, registry)
     if conn is None:
         conn = ProviderConnection(athlete_id=athlete.id, provider=provider)
         db.add(conn)
@@ -529,9 +546,12 @@ def callback(
         logger.info(
             "connection refused athlete_id=%s provider=%s reason=in_use", athlete.id, provider
         )
-        with contextlib.suppress(ProviderError):
-            adapter.revoke(_StaticTokens(tokens))  # we will not keep these tokens
+        # The new tokens are simply dropped. Never revoke them: a provider revocation is
+        # account-wide (WHOOP `DELETE /v2/user/access`, Garmin deregistration) and would end
+        # the other athlete's working connection to the same account.
         return _location(back, provider, "account_in_use")
+    if previous is not None:
+        _revoke_previous_account(db, adapter, provider, previous)
     logger.info(
         "connection created athlete_id=%s provider=%s connection_id=%s",
         athlete.id,
@@ -539,6 +559,7 @@ def callback(
         conn.id,
     )
 
+    connection_id = conn.id
     backfill_start = now - dt.timedelta(days=settings.integration_backfill_days)
     try:
         if isinstance(adapter, GarminProvider):
@@ -555,8 +576,10 @@ def callback(
                 start=backfill_start,
                 kind="backfill",
             )
+    except ConnectionGoneError:
+        pass  # disconnected while the backfill ran: nothing stored
     except (ProviderError, TokenUnreadableError) as exc:
-        _record_failure(db, conn.id, exc, now)
+        _record_failure(db, connection_id, exc, now)
     return _location(back, provider, None)
 
 
@@ -571,23 +594,22 @@ def apply_garmin_permissions(
     now: dt.datetime,
 ) -> bool:
     """Apply the user's current Garmin permissions to the connection (no commit). A required
-    permission missing -> `error` / `reauthorize` (nothing more is stored until the athlete
-    grants it again or reconnects). All present again -> a connection that is in `error` only
-    because of permissions (no authorization failures) becomes `active`, unless another
-    athlete's connection is active for the same Garmin user. Returns True when the required
+    permission missing -> `error` / `permissions_missing` (nothing more is stored until the
+    athlete grants it again or reconnects). All present again -> a connection that is in
+    `error` only because of permissions (`permissions_missing`) becomes `active`, unless
+    another athlete's connection is active for the same Garmin user. Returns True when the required
     permissions are all granted."""
     missing = adapter.missing_permissions(granted)
     if missing:
         if conn.status != STATUS_REVOKED:
             conn.status = STATUS_ERROR
-            conn.last_error_code = "reauthorize"
+            conn.last_error_code = "permissions_missing"
             conn.updated_at = now
         logger.info("garmin permissions missing connection_id=%s missing=%d", conn.id, len(missing))
         return False
     if (
         conn.status == STATUS_ERROR
-        and conn.last_error_code == "reauthorize"
-        and conn.auth_failures < AUTH_FAILURES_BEFORE_ERROR
+        and conn.last_error_code == "permissions_missing"
         and conn.access_token_enc is not None
     ):
         other = db.scalar(
@@ -674,6 +696,7 @@ def sync(
         raise errors.not_connected()
     if conn.status != STATUS_ACTIVE:
         raise errors.reconnect_required()
+    connection_id = conn.id
     retry_after = limiter.consume(db, f"user:{athlete.user_id}")
     if retry_after is not None:
         raise errors.connection_rate_limited(retry_after)
@@ -703,8 +726,10 @@ def sync(
         result = _sync_window(
             db, athlete, conn, adapter, registry, settings, now, start=since, kind="sync"
         )
+    except ConnectionGoneError:
+        raise errors.not_connected() from None
     except (ProviderError, TokenUnreadableError) as exc:
-        code = _record_failure(db, conn.id, exc, now)
+        code = _record_failure(db, connection_id, exc, now)
         if code == "provider_unavailable":
             raise errors.provider_unavailable() from None
         if code in ("reauthorize", "token_unreadable"):
@@ -720,22 +745,86 @@ def _revoke_quietly(
     registry: ProviderRegistry,
     now: dt.datetime,
 ) -> bool:
-    """Best-effort revocation at the provider; True when the provider confirmed it."""
-    adapter = registry.get(conn.provider)  # type: ignore[arg-type]
+    """Best-effort revocation at the provider; True when the provider confirmed it. Skipped
+    when another athlete's `active` connection uses the same provider account (a revocation
+    is account-wide). Never raises: disconnect and account deletion must not depend on the
+    provider (any error is logged by class name only)."""
+    connection_id, provider = conn.id, conn.provider
+    adapter = registry.get(provider)  # type: ignore[arg-type]
     if adapter is None or not adapter.enabled or conn.access_token_enc is None:
+        return False
+    if _held_elsewhere(db, provider, conn.external_user_id, exclude=connection_id):
+        logger.info(
+            "provider revoke skipped connection_id=%s provider=%s reason=account_in_use",
+            connection_id,
+            provider,
+        )
         return False
     try:
         adapter.revoke(ConnectionTokens(db, conn, adapter, registry, now))
-    except (ProviderError, TokenUnreadableError) as exc:
-        code = getattr(exc, "code", "token_unreadable")
+    except Exception as exc:
+        db.rollback()
         logger.info(
-            "provider revoke failed connection_id=%s provider=%s code=%s",
-            conn.id,
-            conn.provider,
-            code,
+            "provider revoke failed connection_id=%s provider=%s code=%s error=%s",
+            connection_id,
+            provider,
+            getattr(exc, "code", "unexpected"),
+            type(exc).__name__,
         )
         return False
     return True
+
+
+def _held_elsewhere(db: Session, provider: str, external_id: str, *, exclude: uuid.UUID) -> bool:
+    """True when another connection (another athlete's) is `active` for this provider account."""
+    return (
+        db.scalar(
+            select(ProviderConnection.id).where(
+                ProviderConnection.provider == provider,
+                ProviderConnection.external_user_id == external_id,
+                ProviderConnection.status == STATUS_ACTIVE,
+                ProviderConnection.id != exclude,
+            )
+        )
+        is not None
+    )
+
+
+def _previous_account(
+    conn: ProviderConnection | None, external_id: str, registry: ProviderRegistry
+) -> tuple[uuid.UUID, str, TokenSet] | None:
+    """When a reconnect brings a *different* provider account: the old account's id and its
+    last access token (decrypted now, before the row is overwritten), else None."""
+    if conn is None or conn.access_token_enc is None or conn.external_user_id == external_id:
+        return None
+    try:
+        access = registry.cipher.decrypt(conn.access_token_enc)
+    except TokenUnreadableError:
+        return None
+    return conn.id, conn.external_user_id, TokenSet(access, None, None, "")
+
+
+def _revoke_previous_account(
+    db: Session,
+    adapter: AnyProvider,
+    provider: ProviderName,
+    previous: tuple[uuid.UUID, str, TokenSet],
+) -> None:
+    """Reconnect with a different account: end the old account's access at the provider,
+    best effort (its last access token; no refresh), unless another athlete's connection is
+    active for it. Data imported from the old account stays under the same source."""
+    connection_id, old_external, tokens = previous
+    if _held_elsewhere(db, provider, old_external, exclude=connection_id):
+        return
+    try:
+        adapter.revoke(_StaticTokens(tokens))
+    except Exception as exc:
+        logger.info(
+            "previous account revoke failed connection_id=%s provider=%s error=%s",
+            connection_id,
+            provider,
+            type(exc).__name__,
+        )
 
 
 def delete_source_data(db: Session, athlete_id: uuid.UUID, source_app: str) -> dict[str, int]:
@@ -792,12 +881,22 @@ def disconnect(
     """Revoke at the provider (best effort), delete the connection and its tokens, and with
     `delete_data` the source's data the athlete has not built on. Idempotent."""
     conn = _connection(db, athlete.id, provider)
+    had_connection = conn is not None
     revoked = False
     if conn is not None:
+        connection_id = conn.id
         revoked = _revoke_quietly(db, conn, registry, now)
+        # The same row lock a provider store takes (`ProviderStoreOptions.connection_id`): a
+        # store in flight finishes first (its rows are then deleted below), a later one finds
+        # no connection and stores nothing.
+        db.execute(
+            select(ProviderConnection.id)
+            .where(ProviderConnection.id == connection_id)
+            .with_for_update()
+        )
         db.execute(
             delete(ProviderConnection)
-            .where(ProviderConnection.id == conn.id)
+            .where(ProviderConnection.id == connection_id)
             .execution_options(synchronize_session=False)
         )
     counts = delete_source_data(db, athlete.id, provider) if delete_data else {}
@@ -808,7 +907,7 @@ def disconnect(
         "delete_data=%s workouts=%d recovery=%d",
         athlete.id,
         provider,
-        conn is not None,
+        had_connection,
         revoked,
         delete_data,
         counts.get("workouts", 0),
@@ -871,6 +970,7 @@ def handle_whoop_webhook(
     if athlete is None:
         return "ignored"
     record_id = str(event.id).lower()
+    connection_id = conn.id
     outcome = "ignored"
     try:
         if event.type == "workout.updated":
@@ -905,12 +1005,14 @@ def handle_whoop_webhook(
                 include_workouts=False,
             )
             outcome = "resynced"
+    except ConnectionGoneError:
+        outcome = "ignored"  # disconnected meanwhile: nothing stored
     except (ProviderError, TokenUnreadableError) as exc:
-        _record_failure(db, conn.id, exc, now)
+        _record_failure(db, connection_id, exc, now)
         outcome = "failed"
     logger.info(
         "whoop webhook handled connection_id=%s type=%s outcome=%s",
-        conn.id,
+        connection_id,
         event.type[:32],
         outcome,
     )
@@ -927,6 +1029,7 @@ def _webhook_workout_updated(
     now: dt.datetime,
     record_id: str,
 ) -> str:
+    connection_id = conn.id
     not_before, not_after = import_window(now, settings)
     tokens = ConnectionTokens(db, conn, adapter, registry, now)
     workout = adapter.fetch_workout(tokens, record_id, not_before=not_before, not_after=not_after)
@@ -940,9 +1043,9 @@ def _webhook_workout_updated(
         [workout],
         [],
         0,
-        ProviderStoreOptions(refresh_unreviewed=True),
+        ProviderStoreOptions(refresh_unreviewed=True, connection_id=connection_id),
     )
-    stored = db.get(ProviderConnection, conn.id)
+    stored = db.get(ProviderConnection, connection_id)
     if stored is not None:
         _record_success(db, stored, now)
     return "stored"
@@ -1036,6 +1139,8 @@ def reconcile_connections(
                     kind="daily",
                 )
                 synced += 1
+            except ConnectionGoneError:
+                continue  # disconnected while it was being synced
             except (ProviderError, TokenUnreadableError) as exc:
                 _record_failure(db, connection_id, exc, now)
             except Exception as exc:

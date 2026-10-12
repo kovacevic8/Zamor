@@ -7,6 +7,7 @@ response is returned to the adapter, which interprets it. Tests and the fake mod
 `httpx2.MockTransport`; nothing here ever logs a header, a body or a token.
 """
 
+import datetime as dt
 import logging
 import time
 from collections.abc import Callable, Mapping
@@ -22,6 +23,9 @@ its query string (docs/INTEGRATIONS.md section 12.7), so its request lines are n
 MAX_RETRIES = 2
 BASE_BACKOFF_SECONDS = 0.5
 MAX_BACKOFF_SECONDS = 30.0
+MAX_TOKEN_LIFETIME_SECONDS = 365 * 24 * 3600
+"""An `expires_in` above this (a year) is clamped: no real token lives longer, and an absurd
+value must not overflow the expiry computation."""
 
 
 class ProviderError(Exception):
@@ -109,6 +113,11 @@ class ProviderHttpClient:
                     raise ProviderUnavailableError() from None
                 self._sleep(backoff)
                 continue
+            except httpx2.HTTPError as exc:
+                # Not a transport problem: the response arrived but cannot be read (e.g. a
+                # `Content-Encoding` the body does not match). Not retried.
+                logger.info("provider response unreadable error=%s", type(exc).__name__)
+                raise ProviderResponseError() from None
             if response.status_code == 429 or response.status_code >= 500:
                 logger.info("provider call status=%d attempt=%d", response.status_code, attempt + 1)
                 if last:
@@ -118,6 +127,14 @@ class ProviderHttpClient:
                 continue
             return response
         raise ProviderUnavailableError()  # pragma: no cover - the loop always returns or raises
+
+
+def token_expiry(now: dt.datetime, expires_in: float | None) -> dt.datetime | None:
+    """`now + expires_in` seconds, with `expires_in` clamped to (0, one year]; None when the
+    provider gave no positive lifetime."""
+    if expires_in is None or expires_in <= 0:
+        return None
+    return now + dt.timedelta(seconds=min(expires_in, MAX_TOKEN_LIFETIME_SECONDS))
 
 
 def json_object(response: httpx2.Response) -> dict[str, Any]:

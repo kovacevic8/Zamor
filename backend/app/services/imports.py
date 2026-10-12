@@ -43,6 +43,7 @@ from app.db.models import (
     Athlete,
     Correction,
     ImportBatch,
+    ProviderConnection,
     RecoveryMetricRow,
     TrainingSession,
     WearableWorkout,
@@ -234,6 +235,15 @@ class ProviderStoreOptions:
     refresh_unreviewed: bool = True
     replace_window: tuple[dt.date, dt.date] | None = None
     complete: bool = False
+    connection_id: uuid.UUID | None = None
+    """The provider connection the data came through. The store first locks that row
+    (`SELECT ... FOR UPDATE`) and stores only while it exists and is `active`, in the same
+    transaction; `disconnect` takes the same lock before deleting, so data fetched while the
+    athlete disconnects never reappears afterwards (`ConnectionGoneError`)."""
+
+
+class ConnectionGoneError(Exception):
+    """The provider connection was deleted or is no longer `active`: nothing was stored."""
 
 
 def _refresh_workout(row: WearableWorkout, item: NormalizedWorkout, tz: ZoneInfo) -> bool:
@@ -267,6 +277,21 @@ def _store_once(
     skipped: int,
     provider: ProviderStoreOptions | None = None,
 ) -> ImportResult:
+    if provider is not None and provider.connection_id is not None:
+        live = db.scalar(
+            select(ProviderConnection.id)
+            .where(
+                ProviderConnection.id == provider.connection_id,
+                ProviderConnection.status == "active",
+            )
+            .with_for_update()
+        )
+        if live is None:
+            db.rollback()
+            logger.info(
+                "import skipped connection_id=%s reason=connection_gone", provider.connection_id
+            )
+            raise ConnectionGoneError()
     tz = ZoneInfo(athlete.timezone)
     batch = ImportBatch(athlete_id=athlete.id, source_app=source_app.value, kind=kind, counts={})
     db.add(batch)
