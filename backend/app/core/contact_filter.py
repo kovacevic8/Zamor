@@ -32,7 +32,8 @@ _DIGIT_WORDS = frozenset(
 )
 _SPELLED_DIGIT_RUN = 5
 """A run of this many digits in a row, written as words and digit groups ("nine one two three
-four", "nine 1 two 3 four"), counts as a number when at least `_MIN_SPELLED` of them are words.
+four", "nine 1 two 3 four"), counts as a number when at least `_MIN_SPELLED` of them are words,
+or when one is a word and the run has more than `MAX_DIGITS` digits ("091 two 345 678").
 Bare digits alone are only the `MAX_DIGITS` rule ("Ana 12345" is allowed)."""
 _MIN_SPELLED = 2
 _TOKEN_RE = re.compile(r"[a-z]+|\d+")
@@ -196,7 +197,9 @@ def _spelled_digits(text: str) -> bool:
         else:
             count = spelled = 0
             continue
-        if count >= _SPELLED_DIGIT_RUN and spelled >= _MIN_SPELLED:
+        if (count >= _SPELLED_DIGIT_RUN and spelled >= _MIN_SPELLED) or (
+            spelled >= 1 and count > MAX_DIGITS
+        ):
             return True
     return False
 

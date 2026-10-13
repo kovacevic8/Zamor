@@ -71,6 +71,12 @@ CAUGHT_EVASIONS = {
     "scheme without host": "https://ana",
     "www without scheme": "www . ana . hr",
     "phone with plus": "Ana +385912345",
+    # Final review regression: one spelled digit inside a long run.
+    "one spelled digit in a phone number": "091 two 345 678",
+    "spelled digit between dashes": "091-234-five-678",
+    "call then spelled digit": "call 091 234 five 678",
+    "spelled digit after a group": "0912 three 45678",
+    "spelled digit then single digits": "nine 1 2 3 4 5 6",
 }
 
 
@@ -158,6 +164,11 @@ ORDINARY_NAMES = [
     "Ana \U0001f3be",
     "Ana \u2764\ufe0f",
     "Five",
+    "Paola",
+    "Ana 12345",
+    "Mia 2010 22",
+    "Team 22 Ana 2010",
+    "Five 2010",
 ]
 
 
