@@ -82,7 +82,8 @@ def test_signup_returns_profile_and_sets_secure_httponly_cookie(
 
 
 def test_me_returns_current_user_after_signup(client: TestClient) -> None:
-    signup_body = signup(client).json()
+    # verify=False: following the verification link would (rightly) flip `email_verified`.
+    signup_body = signup(client, verify=False).json()
     res = client.get(ME)
     assert res.status_code == 200
     assert res.json() == signup_body
@@ -118,7 +119,7 @@ def test_logout_is_idempotent_without_cookie(client: TestClient) -> None:
 
 def test_login_works_and_sets_cookie(fastapi_app: FastAPI, settings: Settings) -> None:
     with make_client(fastapi_app) as first:
-        signup_body = signup(first).json()
+        signup_body = signup(first, verify=False).json()
     with make_client(fastapi_app) as second:
         assert second.get(ME).status_code == 401
         res = second.post(LOGIN, json={"email": "ana@example.com", "password": DEFAULT_PASSWORD})

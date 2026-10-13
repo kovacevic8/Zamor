@@ -106,6 +106,15 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("invalid_signature", errors.invalid_signature),
     ("payload_too_large", errors.payload_too_large),
     ("invalid_webhook", errors.invalid_webhook),
+    # Launch final L1 (docs/API.md "Auth endpoints", "Display names", "Legal").
+    ("email_not_verified", errors.email_not_verified),
+    ("invalid_token", errors.invalid_token),
+    ("email_unavailable", errors.email_unavailable),
+    ("rate_limited", lambda: errors.email_rate_limited(3600)),
+    ("display_name_not_allowed", errors.display_name_not_allowed),
+    ("legal_not_accepted", errors.legal_not_accepted),
+    ("email_taken", errors.email_change_taken),
+    ("email_unchanged", errors.email_unchanged),
 ]
 
 
@@ -150,6 +159,9 @@ def test_every_documented_error_code_has_a_factory() -> None:
         # Integrations J2 (docs/API.md "Connections").
         "provider_disabled", "not_connected", "reconnect_required", "provider_unavailable",
         "invalid_signature", "payload_too_large", "invalid_webhook",
+        # Launch final L1 (docs/API.md "Auth endpoints", "Display names", "Legal").
+        "email_not_verified", "invalid_token", "email_unavailable", "display_name_not_allowed",
+        "legal_not_accepted", "email_unchanged",
     }  # fmt: skip
     constants = {
         value

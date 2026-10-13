@@ -19,6 +19,7 @@ from app.api.deps import (
     NowDep,
     RateLimitersDep,
     SettingsDep,
+    VerifiedUser,
 )
 from app.api.errors import error_responses
 from app.schemas.planning import GuardianProposalListResponse
@@ -39,11 +40,11 @@ router = APIRouter(prefix="/api/v1/guardian", tags=["guardian"])
     "/redeem",
     status_code=201,
     response_model=GuardianMinorOut,
-    responses=error_responses(401, 404, 409, 422, 429),
+    responses=error_responses(401, 403, 404, 409, 422, 429),
 )
 def redeem_invite(
     payload: GuardianRedeemRequest,
-    user: CurrentUser,
+    user: VerifiedUser,
     db: DbDep,
     settings: SettingsDep,
     now: NowDep,
@@ -52,7 +53,8 @@ def redeem_invite(
 ) -> GuardianMinorOut:
     """Redeem a minor's invite code (adults only). The link waits for the minor to accept.
     Rate limited per user and per client IP (`429 rate_limited`); a minor has at most 2
-    guardians linked or waiting (`409 guardian_limit`)."""
+    guardians linked or waiting (`409 guardian_limit`). Needs a confirmed email
+    (`403 email_not_verified`)."""
     guardian_service.check_redeem_rate(db, limiters.guardian_redeem, user.id, client_ip)
     return guardian_service.redeem(db, user, payload.code, settings, now)
 

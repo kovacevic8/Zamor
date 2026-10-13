@@ -17,7 +17,7 @@ per-session `load_estimates` are). People appear only by display name: every col
 references `users.id` or `athletes.id` is replaced by `<name>_display_name` (null when that
 account no longer exists), so no other person's id or email is in the file. Never exported:
 `password_hash`, `token_version`, `guardian_invites.code_hash`, provider tokens, OAuth state
-hashes and PKCE verifiers (`DROPPED_COLUMNS`). A test
+hashes and PKCE verifiers, emailed link token hashes (`DROPPED_COLUMNS`). A test
 fails when a table in the metadata is neither exported nor listed in `NOT_EXPORTED`.
 """
 
@@ -62,10 +62,23 @@ DROPPED_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("provider_connections", "refresh_token_enc"),
         ("oauth_states", "state_hash"),
         ("oauth_states", "code_verifier_enc"),
+        # Emailed link tokens (launch final): the hash of a secret; the row itself (purpose,
+        # requested new email, times) is exported.
+        ("auth_tokens", "token_hash"),
     }
 )
 
-PROFILE_USER_COLUMNS: tuple[str, ...] = ("id", "email", "is_active", "created_at", "updated_at")
+PROFILE_USER_COLUMNS: tuple[str, ...] = (
+    "id",
+    "email",
+    "is_active",
+    "created_at",
+    "updated_at",
+    "email_verified_at",
+    "terms_accepted_at",
+    "terms_version",
+    "privacy_version",
+)
 """`users` columns in the profile (the account's own email; never the hash or token version)."""
 
 NOT_EXPORTED: dict[str, str] = {
@@ -161,6 +174,10 @@ def _group_plans(table: Table, subject: Subject) -> ColumnElement[bool]:
     return table.c.coach_user_id == subject.user_id
 
 
+def _by_user(table: Table, subject: Subject) -> ColumnElement[bool]:
+    return table.c.user_id == subject.user_id
+
+
 TABLE_EXPORTS: tuple[TableExport, ...] = (
     *(TableExport(name, _by_athlete) for name in _OWN_ROWS_BY_ATHLETE_ID),
     TableExport("activities", _activities),
@@ -169,6 +186,7 @@ TABLE_EXPORTS: tuple[TableExport, ...] = (
     TableExport("guardian_links", _guardian_links, extras=("your_role",)),
     TableExport("access_log", _access_log, extras=("role",)),
     TableExport("group_plans", _group_plans),
+    TableExport("auth_tokens", _by_user),
 )
 """Every exported table, in output order (a table's position does not change its content)."""
 
@@ -341,6 +359,10 @@ def collect(
         "email": user.email,
         "is_active": user.is_active,
         "account_created_at": user.created_at.isoformat(),
+        "email_verified_at": _jsonable(user.email_verified_at),
+        "terms_accepted_at": _jsonable(user.terms_accepted_at),
+        "terms_version": user.terms_version,
+        "privacy_version": user.privacy_version,
         "athlete_id": str(athlete.id),
         "display_name": athlete.display_name,
         "date_of_birth": athlete.date_of_birth.isoformat(),
@@ -492,6 +514,7 @@ TABLE_LABELS: dict[str, str] = {
     "coach_qa_audit": "Ask Zamor questions (counts only, no text)",
     "provider_connections": "Connected apps (no access keys)",
     "oauth_states": "App connection attempts",
+    "auth_tokens": "Email links (verification, password reset, email change)",
 }
 
 

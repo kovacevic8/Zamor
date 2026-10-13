@@ -103,8 +103,8 @@ saved session), (2) prune `rate_limit_events`, (3) delete upload temp files
 (`zamor-import-*.upload` directly in `IMPORT_TMP_DIR`, regular files only, never following a
 symlink) older than one hour, (4) turn Ask Zamor audit rows stuck `pending` for over an hour into
 `unavailable`, (5) prune `job_runs` after 90 days, (6) prune the deletion ledger
-(`account_deletions`) after 35 days, (7) prune expired provider OAuth states, (8) the provider
-reconciliation pull: the last 3 days for every `active` connection of an enabled provider, each
+(`account_deletions`) after 35 days, (7) prune expired provider OAuth states, (8) prune emailed
+link tokens (`auth_tokens`) a day after they expire, (9) the provider reconciliation pull: the last 3 days for every `active` connection of an enabled provider, each
 in its own session (a failing connection records its error code; three authorization failures
 in a row set it to `error`), no network in a dry run. Windows: docs/DATA_MODEL.md "Retention
 windows". A failing step is logged with its exception type only and the others still run; the
@@ -131,6 +131,25 @@ After a backup restore, `python -m app.jobs.reapply_deletions` (`make reapply-de
 again every account listed in the deletion ledger that the restored database still holds, with
 the same erasure as a user-initiated deletion; idempotent, counts only in its output
 (docs/DEPLOYMENT.md "Restore").
+
+## Accounts: email, verification, legal acceptance (launch final)
+`app.core.email` is the one provider-agnostic sender: SMTP with STARTTLS or implicit TLS in
+production (`EMAIL_BACKEND=smtp`, refused otherwise), a console backend for development and the
+staging smoke test (logs the template name and a hashed recipient only), an in-memory backend
+for tests. Templates are plain text plus minimal HTML with no images or tracking.
+`app.services.account_email` issues single-use link tokens (256-bit, only the SHA-256 stored in
+`auth_tokens`, the token in the link's URL fragment) for email verification (24 h), password
+reset (30 min) and email change (24 h); services return the messages and the route sends them
+after the commit as a background task, so a mail-server failure never breaks a request (it is
+logged by exception class). Unverified accounts can log training but cannot create grants or
+guardian invites, redeem invites or connect WHOOP/Garmin (`VerifiedUser` / `VerifiedAthlete`
+dependencies, `403 email_not_verified`). Display names go through a deterministic
+contact-detail filter (`app.core.contact_filter`). The privacy notice and terms are Markdown
+files (`legal/`, `app.core.legal`) read once at startup, versioned by content hash; signup must
+accept the current versions, and production refuses to start while either is still the
+template. Support requests use the operator CLI `python -m app.cli` (export, delete, resend
+verification, account status; counts only in its output; docs/DEPLOYMENT.md "Support
+requests").
 
 ## Deployment (launch readiness R5)
 `docker-compose.prod.yml` (details: docs/DEPLOYMENT.md): a Caddy reverse proxy (`deploy/Caddyfile`,

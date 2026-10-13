@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import CurrentAthlete, DbDep, NowDep, SettingsDep
+from app.api.deps import CurrentAthlete, DbDep, NowDep, SettingsDep, VerifiedAthlete
 from app.api.errors import error_responses
 from app.schemas.sharing import (
     AccessLogResponse,
@@ -40,11 +40,14 @@ def list_grants(athlete: CurrentAthlete, db: DbDep, now: NowDep) -> GrantListRes
     "/grants",
     status_code=201,
     response_model=GrantOut,
-    responses=error_responses(401, 409, 422),
+    responses=error_responses(401, 403, 409, 422),
 )
-def create_grant(payload: GrantCreate, athlete: CurrentAthlete, db: DbDep, now: NowDep) -> GrantOut:
+def create_grant(
+    payload: GrantCreate, athlete: VerifiedAthlete, db: DbDep, now: NowDep
+) -> GrantOut:
     """Share named categories with one account in one role until `ends_at` (at most 365
-    days). Under 18: a coach / S&C / physio grant waits for a verified guardian's approval."""
+    days). Under 18: a coach / S&C / physio grant waits for a verified guardian's approval.
+    Needs a confirmed email (`403 email_not_verified`)."""
     return sharing_service.create_grant(db, athlete, payload, now)
 
 
@@ -89,12 +92,13 @@ def access_log(
     "/guardian-invites",
     status_code=201,
     response_model=GuardianInviteCreated,
-    responses=error_responses(401, 422),
+    responses=error_responses(401, 403, 422),
 )
 def create_guardian_invite(
-    athlete: CurrentAthlete, db: DbDep, settings: SettingsDep, now: NowDep
+    athlete: VerifiedAthlete, db: DbDep, settings: SettingsDep, now: NowDep
 ) -> GuardianInviteCreated:
-    """Under 18 only: a one-time code (shown once, valid 7 days) for a guardian to redeem."""
+    """Under 18 only: a one-time code (shown once, valid 7 days) for a guardian to redeem.
+    Needs a confirmed email (`403 email_not_verified`)."""
     return sharing_service.create_invite(db, athlete, settings, now)
 
 

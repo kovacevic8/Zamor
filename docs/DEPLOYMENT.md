@@ -77,7 +77,14 @@ alias zc='docker compose --env-file .env.production -f docker-compose.prod.yml'
 | `UVICORN_WORKERS` | backend | API processes (default 2). Mind the Postgres connection budget: "Database connections". |
 | `RATE_LIMIT_POOL_SIZE`, `RATE_LIMIT_MAX_OVERFLOW`, `RATE_LIMIT_POOL_TIMEOUT_SECONDS` | backend | The rate limiter's own connection pool per API process (defaults 5, 5, 5 s). See "Database connections". |
 | `JOBS_DAILY_HOUR_UTC` | jobs | Hour the daily retention job runs (default 3). |
-| `PUBLIC_BASE_URL` | backend, jobs | The public https origin (`https://zamor.example`); provider OAuth redirect URIs are built from it. Required (https) when a provider is enabled. |
+| `PUBLIC_BASE_URL` | backend, jobs | The public https origin (`https://zamor.example`); provider OAuth redirect URIs and the links in account emails are built from it. **Required (https) in production**, and in staging when a provider is enabled. |
+| `EMAIL_BACKEND` | backend, jobs | `smtp` (**required in production**). `console` (staging smoke test, development) only logs that an email would be sent; `memory` is for tests and refused outside development and test. "Email" below. |
+| `SMTP_HOST`, `SMTP_PORT` | backend, jobs | The mail provider's SMTP submission host and port (587 with STARTTLS, 465 with `SMTP_SSL`). `SMTP_HOST` required with `smtp`. |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | backend, jobs | SMTP credentials (the password is a secret: `SecretStr`, never logged). A username needs a password. |
+| `SMTP_STARTTLS`, `SMTP_SSL` | backend, jobs | `SMTP_STARTTLS=true` (default, port 587) or `SMTP_SSL=true` (port 465), never both; one of them is required in deployed environments (no plain-text SMTP). |
+| `SMTP_TIMEOUT_SECONDS` | backend, jobs | Connect and read timeout per message (default 10, at most 60). |
+| `EMAIL_FROM`, `EMAIL_REPLY_TO` | backend, jobs | From header (`Zamor <no-reply@zamor.example>`, required with `smtp`; use a domain with SPF, DKIM and DMARC set up at the provider) and an optional monitored Reply-To. |
+| `LEGAL_DIR` | backend | Directory holding `privacy.md` and `terms.md` (default: the repository's `legal/`). "Legal documents" below. |
 | `PROVIDER_TOKEN_KEY` | backend, jobs | Fernet key(s) encrypting provider tokens at rest (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Several comma-separated keys rotate (the first encrypts). **Required when a provider is enabled.** Losing it makes every stored token unreadable: athletes must reconnect. |
 | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | backend, jobs | Enable WHOOP (docs/INTEGRATIONS.md). Unset: WHOOP is shown as unavailable. |
 | `GARMIN_CLIENT_ID`, `GARMIN_CLIENT_SECRET`, `GARMIN_WEBHOOK_PATH_SECRET` | backend, jobs | Enable Garmin (all three; docs/INTEGRATIONS.md section 12). The path secret: at least 32 URL-safe characters (`python -c "import secrets; print(secrets.token_urlsafe(32))"`). Unset: Garmin is shown as unavailable. |
@@ -99,7 +106,12 @@ true; `COOKIE_SECURE` is false; `CORS_ORIGINS` contains `*`; `TRUSTED_PROXY_IPS`
 `LLM_PROVIDER=stub` or the Anthropic key is missing. With a provider enabled (WHOOP client id
 and secret set, or the three Garmin settings), also when `PROVIDER_TOKEN_KEY` is missing,
 malformed or a placeholder, a WHOOP or Garmin credential contains `REPLACE_ME`, or
-`PUBLIC_BASE_URL` is not `https://`, or (WHOOP enabled) a WHOOP URL is not https. Garmin credentials without `GARMIN_WEBHOOK_PATH_SECRET`, a
+`PUBLIC_BASE_URL` is not `https://`, or (WHOOP enabled) a WHOOP URL is not https. Email (launch
+final): in `production` when `EMAIL_BACKEND` is not `smtp` or `PUBLIC_BASE_URL` is not the https
+origin; in both, with `smtp`, when `SMTP_HOST` or `EMAIL_FROM` is missing, neither
+`SMTP_STARTTLS` nor `SMTP_SSL` is on, or an email setting contains `REPLACE_ME`; everywhere when
+`EMAIL_BACKEND=memory` outside development/test, both TLS modes are on, or a username has no
+password. Garmin credentials without `GARMIN_WEBHOOK_PATH_SECRET`, a
 path secret shorter than 32 URL-safe characters or with `REPLACE_ME`, or a non-https Garmin URL
 are refused too; `INTEGRATIONS_FAKE` is
 refused in both. `migrate` and `jobs` load the same settings, so a bad env file stops
@@ -113,6 +125,52 @@ zc run --rm --no-deps migrate python -c "from app.core.config import Settings; S
 `staging` applies every production check except the LLM ones and the required pepper. It exists so the local smoke test
 can run the real stack with the stub parser; never use it for a deployment that real users
 reach.
+
+## Email
+Account emails (verification, password reset, email-change confirmation and notice, "password
+changed") go through one SMTP connection per message with TLS (`app.core.email`). Choose a
+provider with an SMTP submission endpoint, verify the sending domain there (SPF, DKIM, DMARC),
+and set the `SMTP_*` and `EMAIL_FROM` variables above. Messages are plain text plus minimal HTML
+with no images or tracking; links point at `PUBLIC_BASE_URL` with the token in the URL fragment.
+A send failure is logged as `email not sent template=<name> error=<ExceptionClass>` (no address,
+no link) and never fails the request; resend-verification answers `503 email_unavailable`. After
+the first deploy, check delivery with the operator CLI ("Support requests":
+`resend-verification` on a test account) and watch for those log lines. Staging (the smoke test)
+uses `EMAIL_BACKEND=console` and logs a warning at startup.
+
+## Legal documents
+The privacy notice and terms are `legal/privacy.md` and `legal/terms.md` (Markdown, written by
+the owner with counsel; the repository holds templates with section guidance). The API reads them
+once at startup from `LEGAL_DIR` and serves them at `GET /api/v1/legal/{privacy,terms}`; each
+document's version is a hash of its content, and signup records the versions accepted. **The API
+refuses to start in production while either file is missing or still contains the marker line
+`<!-- ZAMOR-LEGAL-TEMPLATE: replace before launch -->`** (staging starts with a warning; the
+smoke test runs on the templates). The backend image is built from `backend/` only, so mount the
+files read-only into the `backend` service and point `LEGAL_DIR` at them, e.g.
+`volumes: ["./legal:/app/legal:ro"]` and `LEGAL_DIR=/app/legal`. Editing a file changes its
+version: restart the backend to serve it, and new signups accept the new version (existing
+accounts keep the version they accepted on record).
+
+## Support requests
+`python -m app.cli` handles account requests that arrive by email (run it only after checking
+the request came from the account's own address, or from a guardian through the safeguarding
+process). Output and logs carry counts and yes/no flags only, never the address, names, athlete
+data, tokens or links.
+
+```bash
+zc run --rm --no-deps -v "$PWD/exports:/exports" backend \
+  python -m app.cli export-account --email person@example.com --format json --out /exports/export.json
+zc run --rm --no-deps backend python -m app.cli delete-account --email person@example.com --confirm
+zc run --rm --no-deps backend python -m app.cli resend-verification --email person@example.com
+zc run --rm --no-deps backend python -m app.cli list-account-status --email person@example.com
+```
+
+`export-account` (`--format json` or `csv`) writes the same export the athlete can download, mode
+0600, and never overwrites a file unless `--force`; send it to the person over a secure channel
+and delete your copy. `delete-account` is the same immediate, irreversible erasure as in-app
+deletion (provider connections revoked first, deletion ledger written) and needs `--confirm`.
+Locally: `make account-export EMAIL=... OUT=...`, `make account-delete EMAIL=... CONFIRM=yes`,
+`make account-resend EMAIL=...`, `make account-status EMAIL=...`.
 
 ## Build and first deploy
 ```bash
@@ -427,7 +485,8 @@ Postgres advisory lock makes an overlapping run skip. Check it with
 ## What remains for humans
 The engineering side ends here. Before real users: the pre-launch checklist in docs/PROGRESS.md
 (production settings, counsel review of docs/SAFETY_AND_LANGUAGE.md and the privacy posture,
-sport-scientist review of the knowledge base, safeguarding lead, email delivery), plus
+sport-scientist review of the knowledge base, safeguarding lead, the SMTP provider account and
+sending-domain records, the final `legal/` texts), plus
 operations this repo cannot do: the domain and DNS, the host and its OS updates, firewall
 (only 80/443 inbound; SSH restricted), off-host encrypted backup storage, uptime monitoring of
 `/api/v1/health`, alerting on `jobs` failures (`status=failed` lines), and who holds the

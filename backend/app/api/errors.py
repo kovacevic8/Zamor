@@ -95,6 +95,12 @@ PROVIDER_UNAVAILABLE = "provider_unavailable"
 INVALID_SIGNATURE = "invalid_signature"
 PAYLOAD_TOO_LARGE = "payload_too_large"
 INVALID_WEBHOOK = "invalid_webhook"
+EMAIL_NOT_VERIFIED = "email_not_verified"
+INVALID_TOKEN = "invalid_token"
+EMAIL_UNAVAILABLE = "email_unavailable"
+DISPLAY_NAME_NOT_ALLOWED = "display_name_not_allowed"
+LEGAL_NOT_ACCEPTED = "legal_not_accepted"
+EMAIL_UNCHANGED = "email_unchanged"
 
 
 def not_authenticated() -> ApiError:
@@ -603,6 +609,75 @@ def invalid_webhook() -> ApiError:
 
 def payload_too_large() -> ApiError:
     return ApiError(413, PAYLOAD_TOO_LARGE, "Payload too large.")
+
+
+# --- Launch final: email, verification, password reset, legal (docs/API.md "Auth endpoints") ---
+
+
+def email_not_verified() -> ApiError:
+    """A gated action (sharing, guardian invites, connecting an app) before the account's email
+    address is confirmed (launch-final default 2)."""
+    return ApiError(
+        403,
+        EMAIL_NOT_VERIFIED,
+        "Please confirm your email address first. You can ask for a new link in Settings.",
+    )
+
+
+def invalid_token() -> ApiError:
+    """One answer for an unknown, expired, already used or mismatched emailed link."""
+    return ApiError(
+        400, INVALID_TOKEN, "This link is invalid or has expired. Please ask for a new one."
+    )
+
+
+def email_unavailable() -> ApiError:
+    """A requested email (resend verification) could not be handed to the mail server."""
+    return ApiError(
+        503,
+        EMAIL_UNAVAILABLE,
+        "We couldn't send the email just now. Please try again in a few minutes.",
+        headers={"Retry-After": "60"},
+    )
+
+
+def email_rate_limited(retry_after_seconds: int) -> ApiError:
+    """Resend verification, password reset requests and email changes beyond their limits."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many emails requested. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def display_name_not_allowed() -> ApiError:
+    """A display name that looks like it carries contact details. Never echoes the value."""
+    return ApiError(
+        422,
+        DISPLAY_NAME_NOT_ALLOWED,
+        "Names can't include contact details like phone numbers, emails or social handles.",
+    )
+
+
+def legal_not_accepted() -> ApiError:
+    """Signup without accepting the current terms and privacy notice versions."""
+    return ApiError(
+        422,
+        LEGAL_NOT_ACCEPTED,
+        "Please read and accept the current terms and privacy notice to create an account.",
+    )
+
+
+def email_change_taken() -> ApiError:
+    """Confirming an email change to an address another account now uses. Neutral wording."""
+    return ApiError(
+        409, EMAIL_TAKEN, "That email address can't be used. Please choose a different one."
+    )
+
+
+def email_unchanged() -> ApiError:
+    return ApiError(422, EMAIL_UNCHANGED, "That's already the email address on your account.")
 
 
 def error_responses(*status_codes: int) -> dict[int | str, dict[str, object]]:

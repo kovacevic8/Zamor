@@ -10,7 +10,7 @@ import os
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import FastAPI
@@ -26,6 +26,9 @@ from app.knowledge.loader import load_knowledge_base
 from app.knowledge.models import KnowledgeBase
 from app.parser.client import FakeLLMClient
 
+if TYPE_CHECKING:
+    from app.core.email import InMemoryEmailSender
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 POSTGRES_URL_FROM_ENV: str | None = os.environ.get("DATABASE_URL")
@@ -39,6 +42,8 @@ TEST_ENV: dict[str, str] = {
     "LLM_PROVIDER": "stub",
     "DB_AUTO_CREATE": "false",
     "TRUSTED_PROXY_IPS": "",  # the TestClient's peer host is the client unless a test says so
+    "EMAIL_BACKEND": "memory",  # every app keeps its sent emails in `app.state.email_sender`
+    "PASSWORD_RESET_MIN_RESPONSE_SECONDS": "0",  # timing floor tested explicitly
 }
 os.environ.update(TEST_ENV)
 get_settings.cache_clear()
@@ -185,6 +190,17 @@ def fake_llm(fastapi_app: FastAPI) -> FakeLLMProvider:
 # --- payload helpers ------------------------------------------------------------------------
 
 
+def legal_versions() -> dict[str, str]:
+    """The current `accepted_*_version` values signup needs (launch final, `app.core.legal`)."""
+    from app.core.legal import load_legal_documents
+
+    documents = load_legal_documents(get_settings())
+    return {
+        "accepted_terms_version": documents.terms.version,
+        "accepted_privacy_version": documents.privacy.version,
+    }
+
+
 def signup_payload(**overrides: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "email": "ana@example.com",
@@ -192,13 +208,50 @@ def signup_payload(**overrides: Any) -> dict[str, Any]:
         "display_name": "Ana",
         "date_of_birth": ADULT_DOB,
         "timezone": "UTC",
+        **legal_versions(),
     }
     base.update(overrides)
     return base
 
 
-def signup(client: TestClient, **overrides: Any) -> Any:
-    return client.post("/api/v1/auth/signup", json=signup_payload(**overrides))
+def outbox(application: Any) -> "InMemoryEmailSender":
+    """The app's in-memory email backend (`EMAIL_BACKEND=memory` in tests)."""
+    from app.core.email import InMemoryEmailSender
+
+    sender = application.state.email_sender
+    assert isinstance(sender, InMemoryEmailSender)
+    return sender
+
+
+def link_token(link: str | None) -> str:
+    """The token in an emailed link (`...#token=<token>`)."""
+    assert link is not None and "#token=" in link, "not a token link"
+    return link.split("#token=", 1)[1]
+
+
+def last_token(application: Any, email: str, template: str) -> str:
+    """The token of the newest `template` email sent to `email`."""
+    sent = [m for m in outbox(application).to(email) if m.template == template]
+    assert sent, f"no {template} email sent"
+    return link_token(sent[-1].link)
+
+
+def verify_email_of(client: TestClient, email: str) -> None:
+    """Follow the newest verification link sent to `email` (no sign-in needed)."""
+    token = last_token(client.app, email, "verify_email")
+    res = client.post("/api/v1/auth/verify-email", json={"token": token})
+    assert res.status_code == 204, res.text
+
+
+def signup(client: TestClient, *, verify: bool = True, **overrides: Any) -> Any:
+    """`POST /auth/signup`; on 201 the account's email is then verified through its emailed link
+    unless `verify=False` (launch final: sharing, invites and connections need it). Returns the
+    signup response (whose `email_verified` is still false)."""
+    payload = signup_payload(**overrides)
+    res = client.post("/api/v1/auth/signup", json=payload)
+    if verify and res.status_code == 201:
+        verify_email_of(client, str(res.json()["user"]["email"]))
+    return res
 
 
 def athlete_id_of(client: TestClient) -> str:

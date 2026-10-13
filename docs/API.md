@@ -130,6 +130,14 @@ Two shapes, and only two:
 | `invalid_signature` | 401 | `POST /webhooks/whoop` with a missing or wrong signature, a timestamp more than 5 minutes off, or WHOOP not configured | "Invalid signature." (not shown to athletes) |
 | `payload_too_large` | 413 | `POST /webhooks/whoop` body over 64 KiB; `POST /webhooks/garmin/{secret}` body over 2 MiB | "Payload too large." (not shown to athletes) |
 | `invalid_webhook` | 422 | `POST /webhooks/whoop`: correctly signed but malformed body; `POST /webhooks/garmin/{secret}`: body not a JSON object | "Malformed webhook payload." (not shown to athletes) |
+| `email_not_verified` | 403 | Launch final: `POST /sharing/grants`, `POST /sharing/guardian-invites`, `POST /guardian/redeem` or `POST /connections/{provider}/start` by an account whose email is not confirmed (`user.email_verified: false`), after authentication and before anything else | "Please confirm your email address first. You can ask for a new link in Settings." |
+| `invalid_token` | 400 | `POST /auth/verify-email`, `/auth/password-reset/confirm` or `/auth/confirm-email-change` with an unknown, expired, already used or wrong-purpose token (one identical answer) | "This link is invalid or has expired. Please ask for a new one." |
+| `email_unavailable` | 503 | `POST /auth/resend-verification` when the mail server refused or could not be reached; `Retry-After: 60` | "We couldn't send the email just now. Please try again in a few minutes." |
+| `rate_limited` | 429 | More than 3 `POST /auth/resend-verification` per user, 3 `POST /auth/password-reset/request` per email or 10 per client IP, or 3 link-sending `POST /auth/change-email` per user, per hour | "Too many emails requested. Please try again later." |
+| `display_name_not_allowed` | 422 | Signup or `PATCH /auth/profile` with a display name that contains contact details (phone number, email, URL or domain, @handle, messaging/social handle; "Display names"); the value is never echoed and nothing is stored | "Names can't include contact details like phone numbers, emails or social handles." |
+| `legal_not_accepted` | 422 | Signup whose `accepted_terms_version` / `accepted_privacy_version` is not the current version (`GET /legal`); nothing is stored | "Please read and accept the current terms and privacy notice to create an account." |
+| `email_taken` | 409 | `POST /auth/confirm-email-change` when another account uses the new address by now (the token stays unused) | "That email address can't be used. Please choose a different one." |
+| `email_unchanged` | 422 | `POST /auth/change-email` with the account's current address | "That's already the email address on your account." |
 
 `429` responses include a `Retry-After` header (whole seconds, at least 1); for
 `regenerate_limit` and `coach_qa_limit` it is the time until the next UTC midnight.
@@ -176,6 +184,9 @@ bucket applies.
 | Ask Zamor | athlete | 20 per UTC day | questions that reach the model | `COACH_QA_DAILY_LIMIT` | `429 coach_qa_limit` |
 | Connect start | user | 10 per hour | every request past the provider check | `CONNECTION_START_RATE_LIMIT_ATTEMPTS`, `CONNECTION_START_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 | Connection sync | user | 6 per hour | every sync that reaches the provider | `CONNECTION_SYNC_RATE_LIMIT_ATTEMPTS`, `CONNECTION_SYNC_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Resend verification | user | 3 per hour | every request | `RESEND_VERIFICATION_RATE_LIMIT_ATTEMPTS`, `RESEND_VERIFICATION_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Password reset request | email; client IP | 3 per hour per email, 10 per hour per IP | every request past body validation, whether or not the account exists | `PASSWORD_RESET_EMAIL_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_IP_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Email change | user | 3 per hour | requests with the correct password (the password check counts like a login) | `CHANGE_EMAIL_RATE_LIMIT_ATTEMPTS`, `CHANGE_EMAIL_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 
 Ask Zamor counts its own `coach_qa_audit` rows under a lock on the athlete row (docs/API.md
 "Ask Zamor"), also in the database, so it too holds across processes and restarts.
@@ -188,7 +199,9 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 
 | Model | File | Used by |
 |---|---|---|
-| `SignupRequest`, `LoginRequest`, `ChangePasswordRequest`, `ProfilePatch` | `schemas/auth.py` | request bodies |
+| `SignupRequest`, `LoginRequest`, `ChangePasswordRequest`, `ProfilePatch`, `VerifyEmailRequest`, `PasswordResetRequest`, `PasswordResetConfirm`, `ChangeEmailRequest`, `ConfirmEmailChangeRequest` | `schemas/auth.py` | request bodies |
+| `RequestAccepted` | `schemas/auth.py` | `202` of `POST /auth/password-reset/request` and `POST /auth/change-email` |
+| `LegalDocumentOut`, `LegalVersionsOut` | `schemas/legal.py` | `GET /legal`, `GET /legal/{privacy,terms}` |
 | `UserOut`, `AthleteOut`, `AuthResponse`, `ErrorDetail` | `schemas/auth.py` | responses |
 | `ParseRequest`, `ParseResponse` | `schemas/session.py` | `POST /sessions/parse` |
 | `SessionCreateRequest` | `schemas/session.py` | `POST /sessions` |
@@ -234,7 +247,9 @@ Body: `SignupRequest`.
   "primary_sport": "tennis",
   "handedness": "right",
   "timezone": "Europe/Zagreb",
-  "units": "metric"
+  "units": "metric",
+  "accepted_terms_version": "3f9c1a0b7d2e",
+  "accepted_privacy_version": "8b41c0de92aa"
 }
 ```
 
@@ -248,7 +263,17 @@ Rules:
 - A `date_of_birth` in the future (UTC date) is a validation error (`422`), not `signup_under_13`.
 - `timezone` must be an IANA name (`zoneinfo.available_timezones()`), default `"UTC"`.
 - `handedness` may be null (unknown). `units` only affects display; stored values are metric.
-- On success the response sets the auth cookie; the client is logged in immediately.
+- Launch final: `accepted_terms_version` and `accepted_privacy_version` are required and must
+  equal the current `version`s (`GET /legal`); otherwise `422 legal_not_accepted` and nothing is
+  stored. The acceptance time and both versions are stored with the account
+  (`users.terms_accepted_at`, `terms_version`, `privacy_version`).
+- Launch final: `display_name` must not contain contact details (`422 display_name_not_allowed`,
+  "Display names").
+- Order of checks: rate limits, legal versions, display name, age, existing email.
+- On success the response sets the auth cookie; the client is logged in immediately. The account
+  starts **unverified** (`user.email_verified: false`) and a verification email is sent after
+  the response ("Email links"). Unverified accounts can log and see their own training; sharing,
+  guardian invites and connecting apps answer `403 email_not_verified` until the link is opened.
 - Rate limited before anything else (launch readiness): 3 requests per hour per email and 10
   per hour per client IP when it is known, every request past body validation whatever its
   outcome (`201`, `403`, `409`) -> `429 rate_limited` ("Too many sign-up attempts. Please try
@@ -258,7 +283,7 @@ Response (`AuthResponse`):
 
 ```json
 {
-  "user": {"id": "6f1c2b4e-0d3a-4b7f-9c1e-2a5d8f0b3c71", "email": "ana.k@example.com", "created_at": "2026-09-28T10:00:00Z"},
+  "user": {"id": "6f1c2b4e-0d3a-4b7f-9c1e-2a5d8f0b3c71", "email": "ana.k@example.com", "created_at": "2026-09-28T10:00:00Z", "email_verified": false},
   "athlete": {
     "id": "9a2b7c1d-5e4f-4a3b-8c2d-1e0f9a8b7c65",
     "display_name": "Ana",
@@ -304,21 +329,106 @@ on every device) and clears the cookie.
 ### `POST /auth/change-password` -> `200 AuthResponse` + fresh cookie
 Requires auth. Body: `ChangePasswordRequest` (`{"current_password": "...", "new_password": "..."}`,
 new password 8..128). Wrong current password -> `400 wrong_password`. On success: new hash stored,
-`token_version` incremented, a fresh cookie issued so the current device stays logged in.
+`token_version` incremented, a fresh cookie issued so the current device stays logged in. Launch
+final: a "password changed" notice is emailed after the response, and a pending email change is
+cancelled (its link stops working).
 
 ### `GET /auth/me` -> `200 AuthResponse`
 Requires auth. Returns the current user and athlete profile.
 
-### `PATCH /auth/profile` -> `200 AuthResponse` (Phase 4)
-Requires auth (`401 not_authenticated` otherwise). Sets or clears the caller's **own**
-`handedness`, so athletes who signed up without it can add it later. Body: `ProfilePatch`,
-exactly `{"handedness": "left" | "right" | null}`. The field is required (`{}` is a `422`) so
-"leave unchanged" and "clear" are never confused: `null` clears it. Every other field (display
-name, date of birth, minor status, email, ids) is rejected with `422` (`extra="forbid"`);
-nothing else about the profile is editable here. Returns the same shape as `GET /auth/me`; no
-cookie is issued. Handedness is not part of any stored load estimate (docs/LOAD_MODEL.md section
-8.1), so changing it makes nothing stale: the next `GET /load/weekly` and
-`GET /load/sessions/{id}` use the new value for `side_split`.
+### `PATCH /auth/profile` -> `200 AuthResponse` (Phase 4, display name: launch final)
+Requires auth (`401 not_authenticated` otherwise). Changes the caller's **own** `handedness`
+and/or `display_name`. Body: `ProfilePatch`, any of `{"handedness": "left" | "right" | null,
+"display_name": "..."}`; at least one field must be present (`{}` is a `422`). A field that is
+absent stays unchanged; `handedness: null` clears it; `display_name` (1-80 characters after
+trimming) cannot be null and goes through the contact-detail filter (`422
+display_name_not_allowed`, nothing changes). Every other field (date of birth, minor status,
+email, ids) is rejected with `422` (`extra="forbid"`). Returns the same shape as
+`GET /auth/me`; no cookie is issued. Handedness is not part of any stored load estimate
+(docs/LOAD_MODEL.md section 8.1), so changing it makes nothing stale: the next
+`GET /load/weekly` and `GET /load/sessions/{id}` use the new value for `side_split`. A new
+display name is what people the athlete shares with see from the next read.
+
+### Display names (launch final)
+Signup and `PATCH /auth/profile` refuse a display name that looks like it carries contact
+details (`app.core.contact_filter`): more than 6 digits anywhere (after Unicode normalisation:
+full-width and other scripts' digits count, zero-width characters are ignored), 5 or more
+spelled-out digits in a row, any `@`, an email address including "at"/"dot" spelled out or
+bracketed, a common email provider name, a URL or `www.`, a domain with a common top-level
+domain, or a messaging/social app name (snap, insta, ig, tiktok, whatsapp, telegram, discord,
+...) followed by a handle or a colon. `422 display_name_not_allowed`, never echoing the value. A
+deterministic filter, not a guarantee; an ordinary name that trips it can be changed.
+
+### Email links (launch final)
+Every emailed link is `{PUBLIC_BASE_URL}{path}#token={token}`: the token is in the URL
+**fragment**, so it never reaches a server, proxy log or `Referer`. The frontend page reads it
+from `location.hash` and POSTs it. Paths: `/verify-email` (24 hours), `/reset-password` (30
+minutes), `/confirm-email-change` (24 hours). Tokens are 256-bit random, stored only as SHA-256
+(`auth_tokens`), single use, and bound to their purpose; any unknown, expired, used or
+wrong-purpose token is the same `400 invalid_token`. Emails are sent after the request's
+transaction commits (a background task after the response); a mail-server failure is logged by
+exception class only and never fails the request, except for resend-verification, which reports
+it (`503 email_unavailable`). Plain text plus minimal HTML, no images or tracking.
+
+### `POST /auth/verify-email` -> `204`
+Body `VerifyEmailRequest` `{"token": "..."}`. No sign-in needed. Marks the account's current
+email verified and consumes every outstanding verification token of the account. `400
+invalid_token` otherwise.
+
+### `POST /auth/resend-verification` -> `204`
+Requires auth. Sends a new verification link now (earlier unexpired links keep working until
+one is used). Already verified: `204` and nothing is sent. `429 rate_limited` after 3 per hour
+per user; `503 email_unavailable` when the mail server failed.
+
+### `POST /auth/password-reset/request` -> `202 RequestAccepted`
+Body `PasswordResetRequest` `{"email": "..."}` (lowercased). **Always** `202
+{"status": "accepted"}`, whether or not an active account has this email; the response never
+reveals it. Both branches query and hash, the email is sent after the response, and the answer
+is never faster than `PASSWORD_RESET_MIN_RESPONSE_SECONDS` (0.4 s), so timing is comparable
+(best effort). An existing active account gets a 30-minute single-use link (earlier reset links
+stay valid until one is used or they expire). Rate limited per email (keyed hash) and per client
+IP, any outcome: `429 rate_limited` ("Too many emails requested. Please try again later.").
+
+### `POST /auth/password-reset/confirm` -> `204`
+Body `PasswordResetConfirm` `{"token": "...", "new_password": "..."}` (8..128; a `422` does not
+consume the token). Sets the new password, increments `token_version` (every device is signed
+out, including this browser: its cookie is cleared), consumes every outstanding reset and
+email-change token, marks the email verified (the link proved control of the address) and emails
+a "password changed" notice. `400 invalid_token` otherwise. Sign in again with the new password.
+
+### `POST /auth/change-email` -> `202 RequestAccepted`
+Requires auth. Body `ChangeEmailRequest` `{"new_email": "...", "password": "..."}`. The password
+is checked like a login (same limiter: `429 rate_limited` "Too many attempts. Please try again in
+a few minutes."; wrong: `400 wrong_password`). The current address: `422 email_unchanged`. Then
+(3 per hour per user, `429`) a 24-hour confirmation link goes to the **new** address and a notice
+(without the new address) to the current one; any earlier change link stops working. Whether
+another account uses the new address is not revealed here. Nothing changes until the link is
+opened.
+
+### `POST /auth/confirm-email-change` -> `204`
+Body `ConfirmEmailChangeRequest` `{"token": "..."}`. No sign-in needed. The account's email
+becomes the new address, marked verified; outstanding verification and email-change tokens are
+consumed; sessions stay signed in. Another account uses the address by now: `409 email_taken`
+("That email address can't be used. Please choose a different one."; the token stays unused).
+`400 invalid_token` otherwise.
+
+## Legal (launch final)
+
+Public, no sign-in. The privacy notice and terms are Markdown files the owner writes
+(`legal/privacy.md`, `legal/terms.md`, or `LEGAL_DIR`), read once at startup. A document's
+`version` is the first 12 hex characters of the SHA-256 of the file, so any edit is a new
+version. `is_template` is true while the file still contains
+`<!-- ZAMOR-LEGAL-TEMPLATE: replace before launch -->`: the frontend shows a placeholder
+banner. Production refuses to start while either file is missing or still a template
+(docs/DEPLOYMENT.md "Legal documents"). Responses carry `Cache-Control: no-cache`.
+
+### `GET /legal` -> `200 LegalVersionsOut`
+`{"terms_version": "3f9c1a0b7d2e", "privacy_version": "8b41c0de92aa", "is_template": true}`: the
+values signup must send.
+
+### `GET /legal/{kind}` -> `200 LegalDocumentOut`
+`kind` is `privacy` or `terms` (anything else: `422`).
+`{"version": "8b41c0de92aa", "content_markdown": "# Privacy notice\n...", "is_template": true}`.
 
 ## Session endpoints
 
@@ -1890,7 +2000,8 @@ otherwise. The grantee's email is never returned.
 Body `GrantCreate`: `grantee_email`, `role`, `categories` (1-5, unique, grantable), `purpose`
 (1-120 characters after trimming), `ends_at` (timezone-aware; after now and `<= now + 365
 days`), `digest` (default false; for minors it is part of what the guardian approves).
-`starts_at` is now. Errors: `422 grantee_not_eligible` (one identical response for an unknown
+`starts_at` is now. Launch final: the caller's email must be verified (`403
+email_not_verified`, checked first). Errors: `422 grantee_not_eligible` (one identical response for an unknown
 email, the caller's own, a deactivated or an under-18 account; for `guardian`: the grantee is
 not the caller's active guardian), `422 guardian_not_applicable` (`guardian` role by an adult),
 `422 family_not_applicable` (`family` role by a minor),
@@ -1932,7 +2043,8 @@ grant of the minor (they return to `pending_guardian`; a re-linked guardian must
 `{"code": "K7QM-3TXH-PWA9", "expires_at": "2026-10-18T12:00:00Z"}`. The code (12 symbols, about
 59 bits) is shown **once**; only an HMAC-SHA256 hash keyed with the server secret is stored, and
 it is never logged. Valid 7 days; a new invite closes the caller's earlier open ones. Adults:
-`422 guardian_not_applicable`.
+`422 guardian_not_applicable`. Launch final: the caller's email must be verified (`403
+email_not_verified`, checked first).
 
 ### `GET /sharing/guardian-links` -> `200 GuardianLinkListResponse` (minor)
 `items[]`: `id`, `guardian_display_name`, `status`, `accepted_at`, `active_from`, `ended_at`,
@@ -1946,7 +2058,9 @@ it is never logged. Valid 7 days; a new invite closes the caller's earlier open 
 Cancels a pending, cooling-off or active link (`409 invalid_link_state` once cancelled or ended).
 
 ### `POST /guardian/redeem` -> `201 GuardianMinorOut` (adult)
-Body `{"code": "..."}` (case, spaces and dashes ignored). The caller must be 18 or older
+Body `{"code": "..."}` (case, spaces and dashes ignored). Launch final: the caller's email must
+be verified (`403 email_not_verified`, checked right after authentication, before the rate limit
+counts). The caller must be 18 or older
 (`422 guardian_must_be_adult`, checked before the code). Unknown, used or expired code: `404`.
 A live link between the same accounts: `409 guardian_link_exists`. A minor has **at most 2
 guardians** pending acceptance, cooling off or active: a third redemption is `409
@@ -2691,7 +2805,8 @@ Optional body `{"return_to": "/you/connections"}` (an app path matching
 `^/([A-Za-z0-9_-][A-Za-z0-9/_-]{0,78})?$`, default `/you/connections`; anything else `422`).
 Stores a single-use OAuth state for 10 minutes and returns the provider's consent URL; the
 client navigates the browser there (`window.location.assign(authorize_url)`; in the fake mode it
-is a relative URL). `409 provider_disabled`; `429 rate_limited`.
+is a relative URL). `409 provider_disabled`; `429 rate_limited`. Launch final: the caller's
+email must be verified (`403 email_not_verified`, checked first).
 
 ### `GET /connections/{provider}/callback?code&state[&error]` -> `303`
 The provider redirects the browser here; never called by the client directly. Always a `303`

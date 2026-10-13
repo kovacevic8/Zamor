@@ -26,6 +26,9 @@ daily limit, like a provider error). Only `status` and `updated_at` change.
 Job runs: `job_runs` rows (the daily job's own marker) older than `JOB_RUNS_RETENTION_DAYS`
 are deleted.
 
+Emailed link tokens: `auth_tokens` rows (hashes only) are deleted once a day has passed since
+they expired (`AUTH_TOKENS_GRACE`); every token expires within 24 hours of being issued.
+
 Deletion ledger: `account_deletions` rows older than `ACCOUNT_DELETIONS_RETENTION_DAYS` (35,
 longer than the 14-day backup window, so every backup that could still be restored predates no
 pruned row) are deleted.
@@ -38,7 +41,14 @@ from sqlalchemy import ColumnElement, and_, delete, exists, func, null, select, 
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
-from app.db.models import AccountDeletion, CoachQAAudit, JobRun, ParseRun, TrainingSession
+from app.db.models import (
+    AccountDeletion,
+    AuthToken,
+    CoachQAAudit,
+    JobRun,
+    ParseRun,
+    TrainingSession,
+)
 from app.services.coach_qa import STATUS_PENDING, STATUS_UNAVAILABLE
 
 logger = logging.getLogger(__name__)
@@ -183,5 +193,21 @@ def prune_account_deletions(
             db.scalar(select(func.count()).select_from(AccountDeletion).where(criteria)) or 0
         )
     count = _rowcount(db.execute(delete(AccountDeletion).where(criteria)))
+    db.commit()
+    return count
+
+
+AUTH_TOKENS_GRACE = timedelta(days=1)
+"""Expired `auth_tokens` rows are kept this long (a late click still gets `invalid_token` from a
+known row rather than an unknown one; both answers are identical anyway), then deleted."""
+
+
+def prune_auth_tokens(db: Session, *, now: datetime, dry_run: bool = False) -> int:
+    """Delete `auth_tokens` rows that expired more than `AUTH_TOKENS_GRACE` before `now`, used or
+    not. Returns the number of rows (with `dry_run`, that would be). Commits unless `dry_run`."""
+    criteria = AuthToken.expires_at < now - AUTH_TOKENS_GRACE
+    if dry_run:
+        return int(db.scalar(select(func.count()).select_from(AuthToken).where(criteria)) or 0)
+    count = _rowcount(db.execute(delete(AuthToken).where(criteria)))
     db.commit()
     return count

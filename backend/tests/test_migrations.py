@@ -1804,14 +1804,12 @@ def test_migration_0015_detaches_duplicates_adds_the_unique_index_and_is_reversi
         assert "uq_sessions_parse_run_id" not in _index_names(postgres_url, "sessions")
         early = datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
         later = datetime(2026, 10, 2, 8, 0, tzinfo=UTC)
+        # The user and athlete rows by SQL: the head ORM `User` has columns 0014 lacks (0017).
+        mig_ids = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+        _insert_athlete(engine, mig_ids, early, "mig15@example.com")
         with Session(engine) as db:
-            user = User(email="mig15@example.com", password_hash="x", is_active=True)
-            athlete = Athlete(
-                user=user, display_name="Mig", date_of_birth=date(2000, 1, 1), is_minor=False,
-                primary_sport="tennis", handedness=None, timezone="UTC", units="metric",
-            )  # fmt: skip
-            db.add_all([user, athlete])
-            db.flush()
+            athlete = db.get(Athlete, mig_ids["athlete"])
+            assert athlete is not None
             runs = [
                 ParseRun(athlete_id=athlete.id, input_text=f"run {n}", model="fake",
                          prompt_version="1", kb_version="1", status="success", latency_ms=1,
@@ -1937,6 +1935,68 @@ def test_migration_0016_adds_provider_connections_and_is_reversible(postgres_url
         assert "source_deleted_at" not in _columns(postgres_url, "wearable_workouts")
         assert _count(engine, "wearable_workouts") == 2
         assert _count(engine, "recovery_metrics") == 1
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0017: email verification, link tokens, legal acceptance (launch final L1) ------------------
+
+
+def _insert_auth_token(engine: Any, user_id: uuid.UUID, token_hash: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at, "
+                "created_at, updated_at) "
+                "VALUES (:id, :u, 'verify_email', :h, now(), now(), now())"
+            ),
+            {"id": uuid.uuid4(), "u": user_id, "h": token_hash},
+        )
+
+
+def test_migration_0017_adds_verification_and_tokens_and_is_reversible(postgres_url: str) -> None:
+    """0016 -> 0017 adds the nullable `users` columns (an existing account stays unverified
+    with no recorded acceptance) and `auth_tokens` (unique hash, cascades with the user).
+    0017 -> 0016 drops them and keeps every user; head again has no drift."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    ids = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    other = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    stamp = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0016")
+        _insert_athlete(engine, ids, stamp, "mig17@example.com")
+        assert "email_verified_at" not in _columns(postgres_url, "users")
+
+        command.upgrade(cfg, "0017")
+        columns = _columns(postgres_url, "users")
+        for name in ("email_verified_at", "terms_accepted_at", "terms_version", "privacy_version"):
+            assert columns[name]["nullable"], name
+        assert _count(engine, "users", "WHERE email_verified_at IS NULL") == 1
+        assert _count(engine, "users", "WHERE terms_accepted_at IS NULL") == 1
+        assert "auth_tokens" in _tables(postgres_url)
+        assert {"ix_auth_tokens_user_id_purpose", "ix_auth_tokens_expires_at"} <= _index_names(
+            postgres_url, "auth_tokens"
+        )
+
+        _insert_auth_token(engine, ids["user"], "a" * 64)
+        with pytest.raises(IntegrityError):  # the hash is unique
+            _insert_auth_token(engine, ids["user"], "a" * 64)
+        _insert_athlete(engine, other, stamp, "mig17b@example.com")
+        _insert_auth_token(engine, other["user"], "b" * 64)
+        with engine.begin() as conn:  # tokens go with their user
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": other["user"]})
+        assert _count(engine, "auth_tokens") == 1
+
+        command.downgrade(cfg, "0016")
+        assert "auth_tokens" not in _tables(postgres_url)
+        assert "email_verified_at" not in _columns(postgres_url, "users")
+        assert _count(engine, "users") == 1
 
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []

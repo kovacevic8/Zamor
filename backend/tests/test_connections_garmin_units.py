@@ -255,11 +255,11 @@ def _problems(**values: Any) -> str:
 
 
 def test_garmin_is_enabled_only_with_all_three_secrets() -> None:
-    assert Settings(**PROD, **GARMIN).garmin_enabled
+    assert Settings(**{**PROD, **GARMIN}).garmin_enabled
     assert not Settings().garmin_enabled
     assert not Settings(garmin_client_id="id", garmin_client_secret="secret").garmin_enabled
     assert Settings(app_env="test", integrations_fake=True).garmin_enabled
-    assert Settings(**PROD, **GARMIN).any_provider_enabled
+    assert Settings(**{**PROD, **GARMIN}).any_provider_enabled
 
 
 @pytest.mark.parametrize(

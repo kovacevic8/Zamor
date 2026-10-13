@@ -97,7 +97,18 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """argon2id hash. The plain password is never stored, returned or logged."""
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    """Embedded in every JWT as `tv`; incremented by change-password and logout-all."""
+    """Embedded in every JWT as `tv`; incremented by change-password, password reset and
+    logout-all."""
+    email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    """When the current `email` was confirmed through a link (launch final). Null: unverified,
+    including every account created before migration 0017. Grants, guardian invites and
+    provider connections need it (`app.api.deps.VerifiedUser`)."""
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    """When the person accepted the terms and the privacy notice at signup (null for accounts
+    created before migration 0017)."""
+    terms_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    privacy_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """The accepted documents' versions (`app.core.legal.document_version`)."""
 
     athlete: Mapped["Athlete"] = relationship(back_populates="user", uselist=False)
 
@@ -1070,3 +1081,28 @@ class AccountDeletion(UUIDPrimaryKeyMixin, Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     deleted_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+
+class AuthToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A single-use emailed link token (docs/DATA_MODEL.md "auth_tokens", launch final).
+
+    `purpose`: `verify_email` (24 h), `reset_password` (30 min) or `change_email` (24 h, with the
+    requested `new_email`). Only the SHA-256 of the random token is stored (`token_hash`); the
+    token itself exists only in the emailed link. `used_at` marks it consumed (a token is never
+    accepted twice). Owner `user_id` (ON DELETE CASCADE: tokens go with the account). Not
+    exported (secrets); rows expired or used more than a day ago are deleted by the daily job."""
+
+    __tablename__ = "auth_tokens"
+    __table_args__ = (Index("ix_auth_tokens_user_id_purpose", "user_id", "purpose"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    new_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, index=True)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    def __repr__(self) -> str:  # never the hash or the address
+        return f"AuthToken(id={self.id!s}, purpose={self.purpose!r})"

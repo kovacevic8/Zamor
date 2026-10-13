@@ -19,6 +19,13 @@ The orchestrator updates this file at the end of every task and phase.
 | F — Launch final | 🔨 in progress (2026-10-13, "fix all the problems") | launch-final | plan below |
 
 ## Decisions
+- 2026-10-13 (launch final L1, orchestrator under delegated authority): email links carry tokens in
+  the URL fragment (never in server logs); a successful password reset also verifies the email; a
+  password reset or change cancels a pending email change; confirming an email change keeps
+  sessions; the old address is told of a change without seeing the new one; `auth_tokens` hold
+  SHA-256 hashes only, are deleted with the account and pruned one day after expiry; existing
+  accounts start unverified; the display-name contact filter errs towards refusing (e.g. "Dr. No"
+  is refused as a domain-like name; the athlete can choose another name).
 - 2026-10-12 (integrations J1/J2, orchestrator under delegated authority): engine 0.5.0 adds
   `hrv_rmssd` (label "heart rate variability (RMSSD)", never mixed with SDNN), WHOOP and Garmin
   workout types (rowing stays unmapped like Apple's), and `select_recovery_source` (most days in

@@ -16,7 +16,8 @@ Steps, in order, each in its own database session and transaction with its own e
 6. `account_deletions_pruned`: delete deletion-ledger rows older than 35 days (longer than the
    14-day backup window; docs/DEPLOYMENT.md "Restore").
 7. `oauth_states_pruned`: delete expired provider OAuth states (docs/INTEGRATIONS.md).
-8. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
+8. `auth_tokens_pruned`: delete emailed link tokens (hashes) a day after they expired.
+9. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
    connection of an enabled provider (missed webhooks; refreshes tokens; a failing connection
    records its error code and the others still run). The dry run counts them, no network.
 
@@ -50,6 +51,7 @@ from app.integrations.registry import ProviderRegistry, build_providers
 from app.services.connections import prune_oauth_states, reconcile_connections
 from app.services.retention import (
     prune_account_deletions,
+    prune_auth_tokens,
     prune_job_runs,
     release_stale_coach_qa_reservations,
     scrub_stale_parse_runs,
@@ -152,6 +154,11 @@ def _prune_oauth_states(ctx: StepContext) -> int:
         return prune_oauth_states(db, ctx.now, dry_run=ctx.dry_run)
 
 
+def _prune_auth_tokens(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_auth_tokens(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
 def _sync_provider_connections(ctx: StepContext) -> int:
     providers = ctx.providers or build_providers(ctx.settings)
     try:
@@ -171,6 +178,7 @@ STEPS: tuple[Step, ...] = (
     Step("job_runs_pruned", _prune_job_runs),
     Step("account_deletions_pruned", _prune_account_deletions),
     Step("oauth_states_pruned", _prune_oauth_states),
+    Step("auth_tokens_pruned", _prune_auth_tokens),
     Step("provider_connections_synced", _sync_provider_connections),
 )
 

@@ -109,11 +109,22 @@ class World:
         self._clients: list[TestClient] = []
 
     def person(
-        self, name: str, dob: date = ADULT_DOB, timezone: str = "UTC", login: bool = True
+        self,
+        name: str,
+        dob: date = ADULT_DOB,
+        timezone: str = "UTC",
+        login: bool = True,
+        verified: bool = True,
     ) -> Person:
+        """`verified` (launch final): the email is confirmed, as sharing needs."""
         email = f"{name.lower()}-{uuid.uuid4().hex[:6]}@example.com"
         with self.factory() as db:
-            user = User(email=email, password_hash=PASSWORD_HASH, is_active=True)
+            user = User(
+                email=email,
+                password_hash=PASSWORD_HASH,
+                is_active=True,
+                email_verified_at=NOW - timedelta(days=30) if verified else None,
+            )
             age = (NOW.date() - dob).days // 365
             athlete = Athlete(
                 user=user,

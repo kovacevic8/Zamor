@@ -10,7 +10,7 @@ and are filtered by it in every query. Values that can be estimated carry `sourc
 ## Phase 1
 | Table | Key fields |
 |---|---|
-| `users` | email (unique, lowercased), password_hash (argon2id), is_active, token_version (int, default 0; incremented on password change and `logout-all`; embedded in every JWT as `tv` and checked on every request) |
+| `users` | email (unique, lowercased), password_hash (argon2id), is_active, token_version (int, default 0; incremented on password change, password reset and `logout-all`; embedded in every JWT as `tv` and checked on every request); launch final (migration 0017): email_verified_at? (timestamptz; null = unverified, including every account created before 0017), terms_accepted_at?, terms_version? (String 16), privacy_version? (String 16) (set at signup; null for older accounts) |
 | `athletes` | user_id (1:1), display_name, date_of_birth, is_minor, primary_sport (`Sport`), handedness? (`Handedness`: `left|right`), timezone (IANA name), units (`Units`: `metric|imperial`) |
 | `sessions` | athlete_id, session_date, sport, duration_min?, session_rpe?, surface?, notes?, original_text, parse_run_id?, overall_confidence, source; Phase 4: temperature_band?, humidity_band?, indoor? (below) |
 | `activities` | session_id, position (order), name_raw, canonical_id?, kind, duration_min?, sets?, reps?, load_kg?, count?, count_unit?, intensity?, rpe?, side?, confidence, source, assumptions (JSON array) |
@@ -114,6 +114,7 @@ idempotent (a second run changes nothing) and logs counts only.
 | `coach_qa_audit` rows still `pending` | more than 1 hour after `created_at` | `status` -> `unavailable` (the attempt keeps counting toward the daily limit); nothing else changes | daily job step 4 (`app.services.retention.release_stale_coach_qa_reservations`) |
 | `job_runs` | 90 days after `started_at` | rows deleted | daily job step 5 (`app.services.retention.prune_job_runs`) |
 | `account_deletions` (the deletion ledger: a deleted user's random id and the time, nothing else) | 35 days after `deleted_at` (longer than the 14-day backup window) | rows deleted | daily job step 6 (`app.services.retention.prune_account_deletions`) |
+| `auth_tokens` (emailed link token hashes) | 24 h (verify, email change) / 30 min (reset) validity, single use; rows deleted 1 day after `expires_at` | rows deleted | daily job step 8 (`app.services.retention.prune_auth_tokens`); account deletion |
 | `oauth_states` (provider connect flows) | 10 minutes (`expires_at`), single use | expired rows (used or not) deleted | daily job step 7 (`app.services.connections.prune_oauth_states`) |
 | `provider_connections` (encrypted provider tokens) | none while connected | the row and its tokens deleted on disconnect (after revoking at the provider) or with the account | `DELETE /connections/{provider}`; account deletion |
 | `pg_dump` backups (docs/DEPLOYMENT.md "Backups") | no copy older than 14 days (host files deleted at 13 whole days, off-host lifecycle 13 days) | the whole dump file deleted. A dump holds **everything in the database at dump time**, including accounts deleted since; a restore re-applies those deletions from the ledger (docs/DEPLOYMENT.md "Restore") | host cron (`find -mtime +12 -delete`, which also removes saved `zamor-ledger-*` files) and the off-host copy's own expiry |
@@ -222,6 +223,22 @@ beyond `deleted_at`, no `source` or `confidence`, never exported (`NOT_EXPORTED`
 re-application writes no new row. **Retention:** 35 days, longer than the 14-day backup window,
 pruned by the daily job (step 6). Migration `0014_account_deletions.py` creates the table; its
 downgrade drops it.
+
+### Account security: emailed link tokens (launch final, migration 0017)
+| Table | Key fields |
+|---|---|
+| `auth_tokens` | id (uuid), user_id (FK users CASCADE; the owner), purpose (String 16: `verify_email` \| `reset_password` \| `change_email`), token_hash (String 64, **unique**: SHA-256 hex of the random token; the token itself is only in the emailed link and is never stored or logged), new_email? (String 320; `change_email` only: the requested address), expires_at (timestamptz; issue + 24 h for verify and change, + 30 min for reset), used_at? (timestamptz; single use), created_at, updated_at; indexes (user_id, purpose) and (expires_at) |
+
+Single-use emailed link tokens (`app.services.account_email`; docs/API.md "Email links"). Owned
+by the user rather than the athlete (they are about the account, not athlete data), so no
+`athlete_id`, `source` or `confidence`, and no `DataCategory`: no grant can ever include them.
+Verifying consumes every outstanding verification token; a password reset consumes every
+outstanding reset and email-change token; a password change consumes outstanding email-change
+tokens; a new email-change request replaces the previous one. Exported without `token_hash`
+(`DROPPED_COLUMNS`), deleted with the account (`ON DELETE CASCADE`). **Retention:** deleted by
+the daily job one day after `expires_at` (`auth_tokens_pruned`), used or not, so a row lives at
+most about two days. Migration `0017_email_verification_legal.py` creates the table and the
+`users` columns; its downgrade drops them.
 
 ## Phase 3
 | Table | Key fields |
@@ -526,7 +543,7 @@ and 0013's `job_runs` have no reference to anyone and stay until pruned; 0014's
   corrections, load_estimates, vocabulary_entries, wellness_checkins, soreness_entries,
   weekly_reports, tournaments, matches, equipment, equipment_events, planned_sessions, and from
   Phase 6 import_batches, wearable_workouts, recovery_metrics, coach_qa_audit, and from 0016
-  provider_connections, oauth_states);
+  provider_connections, oauth_states); the user's `auth_tokens` (launch final);
   `activities` through their sessions; `grants` where the athlete is the owner or the user the
   grantee; `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
   is the minor or the user the guardian; `access_log` rows about the athlete (rows where the
@@ -534,7 +551,9 @@ and 0013's `job_runs` have no reference to anyone and stay until pruned; 0014's
   authored.
 - Columns: all of them, except `users.password_hash`, `users.token_version`,
   `guardian_invites.code_hash`, `provider_connections.access_token_enc` /
-  `refresh_token_enc` and `oauth_states.state_hash` / `code_verifier_enc` (`DROPPED_COLUMNS`). Every column referencing `users.id` or
+  `refresh_token_enc`, `oauth_states.state_hash` / `code_verifier_enc` and
+  `auth_tokens.token_hash` (`DROPPED_COLUMNS`). The `profile` includes `email_verified_at`,
+  `terms_accepted_at`, `terms_version` and `privacy_version` (launch final). Every column referencing `users.id` or
   `athletes.id` becomes `<name>_display_name` (null when the account no longer exists), so the
   file holds no other person's id or email. Parse runs keep their text only until scrubbed.
 - Raw data only: weekly aggregates computed on read are not exported; the stored per-session
@@ -559,7 +578,8 @@ One transaction, in this order, after password re-entry and the typed confirmati
    best effort, before the transaction),
    grants they made, guardian invites, guardian links as the minor and
    access-log rows about them; and, through `users`, grants made to them (`grantee_user_id`),
-   guardian links as the guardian and the group plans they authored. `ON DELETE SET NULL`
+   guardian links as the guardian, the group plans they authored and their emailed link
+   tokens (`auth_tokens`, so no outstanding link works). `ON DELETE SET NULL`
    clears the remaining references: answered proposals keep the athlete's row with
    `created_by_user_id` and `group_id` null (an accepted proposal's session is the athlete's own
    and is untouched); a grant this user revoked as a guardian stays revoked with

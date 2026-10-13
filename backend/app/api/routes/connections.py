@@ -34,6 +34,7 @@ from app.api.deps import (
     ProvidersDep,
     RateLimitersDep,
     SettingsDep,
+    VerifiedAthlete,
     background_db,
 )
 from app.api.errors import error_responses
@@ -66,11 +67,11 @@ def list_connections(
 @router.post(
     "/connections/{provider}/start",
     response_model=ConnectionStartResponse,
-    responses=error_responses(401, 409, 429),
+    responses=error_responses(401, 403, 409, 429),
 )
 def start_connection(
     provider: ProviderName,
-    athlete: CurrentAthlete,
+    athlete: VerifiedAthlete,
     db: DbDep,
     settings: SettingsDep,
     providers: ProvidersDep,
@@ -78,7 +79,8 @@ def start_connection(
     now: NowDep,
     payload: Annotated[ConnectionStartRequest | None, Body()] = None,
 ) -> ConnectionStartResponse:
-    """Start the provider's consent flow: returns the URL to send the browser to."""
+    """Start the provider's consent flow: returns the URL to send the browser to. Needs a
+    confirmed email (`403 email_not_verified`)."""
     return connections_service.start(
         db,
         athlete,

@@ -38,6 +38,8 @@ def make_signup(**overrides: Any) -> dict[str, Any]:
         "password": "correct horse battery",
         "display_name": "Ana",
         "date_of_birth": "2005-04-12",
+        "accepted_terms_version": "0123456789ab",
+        "accepted_privacy_version": "ba9876543210",
     }
     base.update(overrides)
     return base
@@ -149,14 +151,14 @@ def test_auth_output_models_never_expose_secrets() -> None:
     _collect_names(AuthResponse.model_json_schema(), names)
     for forbidden in ("password", "token_version", "hash"):
         assert not any(forbidden in name.lower() for name in names), names
-    assert set(UserOut.model_fields) == {"id", "email", "created_at"}
+    assert set(UserOut.model_fields) == {"id", "email", "created_at", "email_verified"}
     assert "token_version" not in AthleteOut.model_fields
 
 
 def test_auth_response_round_trip() -> None:
     now = datetime.now(tz=UTC)
     res = AuthResponse(
-        user=UserOut(id=uuid4(), email="ana@example.com", created_at=now),
+        user=UserOut(id=uuid4(), email="ana@example.com", created_at=now, email_verified=False),
         athlete=AthleteOut(
             id=uuid4(),
             display_name="Ana",
@@ -170,7 +172,7 @@ def test_auth_response_round_trip() -> None:
     )
     dumped = res.model_dump(mode="json")
     assert dumped["athlete"]["is_minor"] is True
-    assert set(dumped["user"]) == {"id", "email", "created_at"}
+    assert set(dumped["user"]) == {"id", "email", "created_at", "email_verified"}
 
 
 # --- parse --------------------------------------------------------------------------------

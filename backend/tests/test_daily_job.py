@@ -26,6 +26,7 @@ from app.core.uploads import TEMP_NAME_PATTERN, new_temp_path, remove_stale_temp
 from app.db.models import (
     AccountDeletion,
     Athlete,
+    AuthToken,
     CoachQAAudit,
     JobRun,
     OAuthState,
@@ -50,6 +51,7 @@ STEP_NAMES = [
     "job_runs_pruned",
     "account_deletions_pruned",
     "oauth_states_pruned",
+    "auth_tokens_pruned",
     "provider_connections_synced",
 ]
 
@@ -166,6 +168,17 @@ def seed_world(db: Session, email: str = "jobs@example.com") -> World:
                 expires_at=NOW + timedelta(minutes=minutes),
             )
         )
+    # Launch final: an emailed link token expired over a day ago (pruned) and one that expired
+    # 23 hours ago (kept for now).
+    for hours, marker in ((-25, "1"), (-23, "2")):
+        db.add(
+            AuthToken(
+                user_id=user.id,
+                purpose="verify_email",
+                token_hash=marker * 64,
+                expires_at=NOW + timedelta(hours=hours),
+            )
+        )
     db.add(JobRun(name="daily", started_at=NOW - timedelta(days=91), status="success", counts={}))
     db.add(JobRun(name="daily", started_at=NOW - timedelta(days=89), status="success", counts={}))
     # The deletion ledger: 36 days old is pruned (35-day retention), 34 days old stays.
@@ -250,6 +263,7 @@ def test_full_run_applies_every_step_and_records_the_marker(
         "job_runs_pruned": 1,
         "account_deletions_pruned": 1,
         "oauth_states_pruned": 1,
+        "auth_tokens_pruned": 1,
         "provider_connections_synced": 0,
     }
     assert out == f"status=success dry_run=False {counts_line(**expected)}"
@@ -298,6 +312,8 @@ def test_full_run_applies_every_step_and_records_the_marker(
     assert db_session.scalars(select(AccountDeletion.user_id)).all() == [YOUNG_DELETED_USER]
     # (7) expired OAuth states go; a state still inside its 10 minutes stays.
     assert db_session.scalars(select(OAuthState.state_hash)).all() == ["f" * 64]
+    # (8) emailed link tokens go one day after they expire.
+    assert db_session.scalars(select(AuthToken.token_hash)).all() == ["2" * 64]
 
 
 def test_second_run_changes_nothing(
@@ -337,6 +353,7 @@ def _snapshot(db: Session, upload_dir: Path) -> dict[str, Any]:
         "job_runs": len(db.scalars(select(JobRun)).all()),
         "account_deletions": sorted(str(d.id) for d in db.scalars(select(AccountDeletion))),
         "oauth_states": sorted(str(o.state_hash) for o in db.scalars(select(OAuthState))),
+        "auth_tokens": sorted(str(t.token_hash) for t in db.scalars(select(AuthToken))),
     }
 
 
@@ -361,6 +378,7 @@ def test_dry_run_prints_counts_and_changes_nothing(
         "job_runs_pruned": 1,
         "account_deletions_pruned": 1,
         "oauth_states_pruned": 1,
+        "auth_tokens_pruned": 1,
         "provider_connections_synced": 0,
     }
     assert out == f"status=success dry_run=True {counts_line(**expected)}"

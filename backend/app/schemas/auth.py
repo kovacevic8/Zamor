@@ -5,17 +5,30 @@ Output models never include `password_hash` or `token_version`; a test guards th
 
 from datetime import UTC, date, datetime
 from functools import cache
-from typing import Annotated
+from typing import Annotated, Literal, Self
 from uuid import UUID
 from zoneinfo import available_timezones
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.schemas.common import Handedness, Sport, Units
 
 Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
 """Raw password as submitted. Never stored, returned or logged; only its argon2id hash is kept."""
 DisplayName = Annotated[str, StringConstraints(min_length=1, max_length=80, strip_whitespace=True)]
+"""Also checked by `app.core.contact_filter` in the service (422 `display_name_not_allowed`)."""
+LegalVersion = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+LinkToken = Annotated[str, StringConstraints(min_length=1, max_length=512)]
+"""A token from an emailed link. Any malformed, unknown, expired or used value is the same
+`400 invalid_token`; it is never logged or echoed."""
 
 
 @cache
@@ -45,6 +58,12 @@ class SignupRequest(BaseModel):
     handedness: Handedness | None = None
     timezone: str = Field(default="UTC", description="IANA timezone name, e.g. Europe/Zagreb.")
     units: Units = Units.METRIC
+    accepted_terms_version: LegalVersion = Field(
+        description="The `version` of `GET /legal/terms` the person accepted; must be current."
+    )
+    accepted_privacy_version: LegalVersion = Field(
+        description="The `version` of `GET /legal/privacy` the person accepted; must be current."
+    )
 
     @field_validator("email")
     @classmethod
@@ -85,27 +104,45 @@ class ChangePasswordRequest(BaseModel):
 
 
 class ProfilePatch(BaseModel):
-    """`PATCH /auth/profile` body (Phase 4): only `handedness` can change after signup.
+    """`PATCH /auth/profile` body: `handedness` (Phase 4) and/or `display_name` (launch final).
 
-    The field is required so "absent" and "clear" are never confused: `null` clears it. Any
-    other field is rejected (422); date of birth, minor status and email are not editable here.
+    At least one field must be present (`{}` is a 422). An absent field is left unchanged;
+    `handedness: null` clears it; `display_name` cannot be null and goes through the
+    contact-detail filter (422 `display_name_not_allowed`). Any other field is rejected (422);
+    date of birth, minor status and email are not editable here.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     handedness: Handedness | None = Field(
-        description="`left`, `right`, or null to clear. Names the dominant side of the split."
+        default=None,
+        description="`left`, `right`, or null to clear. Names the dominant side of the split.",
     )
+    display_name: DisplayName | None = Field(
+        default=None, description="1-80 characters, no contact details."
+    )
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("send handedness and/or display_name")
+        if "display_name" in self.model_fields_set and self.display_name is None:
+            raise ValueError("display_name cannot be null")
+        return self
 
 
 class UserOut(BaseModel):
     """Public view of a user. NEVER add password_hash or token_version here."""
 
-    model_config = ConfigDict(extra="forbid", from_attributes=True)
+    model_config = ConfigDict(extra="forbid")
 
     id: UUID
     email: str
     created_at: datetime
+    email_verified: bool = Field(
+        description="The current email address was confirmed through an emailed link. Sharing, "
+        "guardian invites and connecting apps need it (`403 email_not_verified`)."
+    )
 
 
 class AthleteOut(BaseModel):
@@ -126,6 +163,57 @@ class AuthResponse(BaseModel):
 
     user: UserOut
     athlete: AthleteOut
+
+
+class VerifyEmailRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: LinkToken
+
+
+class PasswordResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def _lowercase_email(cls, value: str) -> str:
+        return value.lower()
+
+
+class PasswordResetConfirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: LinkToken
+    new_password: Password
+
+
+class ChangeEmailRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_email: EmailStr
+    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+
+    @field_validator("new_email")
+    @classmethod
+    def _lowercase_email(cls, value: str) -> str:
+        return value.lower()
+
+
+class ConfirmEmailChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: LinkToken
+
+
+class RequestAccepted(BaseModel):
+    """`202` body of requests whose outcome is deliberately not revealed (password reset) or
+    happens later (email change): always exactly `{"status": "accepted"}`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["accepted"] = "accepted"
 
 
 class ErrorDetail(BaseModel):

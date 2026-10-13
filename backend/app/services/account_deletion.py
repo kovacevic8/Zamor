@@ -24,6 +24,8 @@ deletes another person's account. What happens to each kind of row:
   endpoint) with `viewer_user_id` NULL: the one anonymising update the append-only log allows
   (`app.db.models.anonymise_access_log_viewer`). Their `grant_id` becomes NULL when the grant
   goes (SET NULL).
+- The account's emailed link tokens (`auth_tokens`: verification, password reset, email
+  change) go with the `users` row (`ON DELETE CASCADE`), so no outstanding link works.
 - A pre-launch `waitlist_signups` row whose email equals the account's email
   (case-insensitive) is deleted too (decision 2026-10-11, the protective option): the waitlist
   is never joined to athlete data, but the same person asked for their data to go.

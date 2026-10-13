@@ -10,8 +10,11 @@ Clocks are frozen; no test depends on the wall clock.
 """
 
 import logging
+import shutil
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -326,6 +329,11 @@ DEPLOYED_ENV: dict[str, str] = {
     "DATABASE_URL": "postgresql+psycopg://u:p@db:5432/athleteos",
     "LLM_PROVIDER": "anthropic",
     "ANTHROPIC_API_KEY": "sk-test-not-a-real-key",
+    # Launch final: production sends real email and serves final legal documents.
+    "EMAIL_BACKEND": "smtp",
+    "SMTP_HOST": "smtp.mail.example",
+    "EMAIL_FROM": "Zamor <no-reply@zamor.example>",
+    "PUBLIC_BASE_URL": "https://zamor.example",
 }
 
 PEPPER_WARNING = "RATE_LIMIT_PEPPER is not set"
@@ -338,7 +346,10 @@ def _startup_warnings(
     once via a `TestClient` context, then return the warning messages it logged. The lifespan
     never touches the database (`DB_AUTO_CREATE=false`); the settings cache is cleared again on
     the way out so the next test reads the restored environment."""
-    for name, value in {**DEPLOYED_ENV, **env}.items():
+    legal_dir = Path(tempfile.mkdtemp())
+    for name in ("privacy.md", "terms.md"):
+        (legal_dir / name).write_text(f"# {name}\nFinal text.\n", encoding="utf-8")
+    for name, value in {**DEPLOYED_ENV, "LEGAL_DIR": str(legal_dir), **env}.items():
         monkeypatch.setenv(name, value)
     get_settings.cache_clear()
     try:
@@ -346,6 +357,7 @@ def _startup_warnings(
             pass
     finally:
         get_settings.cache_clear()
+        shutil.rmtree(legal_dir, ignore_errors=True)
     return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
 
 
