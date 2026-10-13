@@ -110,6 +110,24 @@ export async function verifyEmailViaApi(page: Page, email: string): Promise<void
   expect(response.status(), await response.text()).toBe(204);
 }
 
+/**
+ * The grantee answers every invitation waiting for them (launch final L3: no grant is live until
+ * its grantee accepts). `grantee` is the page of the grantee's own signed-in browser context (a
+ * verified adult, `signUpViaApi(..., { verified: true })`); listing the invitations also attaches
+ * any made before they had an account. Returns the grant ids answered; expects at least one.
+ */
+export async function acceptInvitationsViaApi(grantee: Page, decision: "accept" | "decline" = "accept"): Promise<string[]> {
+  const listed = await grantee.request.get("/api/v1/sharing/invitations");
+  expect(listed.status(), await listed.text()).toBe(200);
+  const { items } = (await listed.json()) as { items: { id: string }[] };
+  expect(items.length, "the grantee should have an invitation waiting").toBeGreaterThan(0);
+  for (const item of items) {
+    const answered = await grantee.request.post(`/api/v1/sharing/invitations/${item.id}/${decision}`);
+    expect(answered.status(), await answered.text()).toBe(200);
+  }
+  return items.map((item) => item.id);
+}
+
 /** True when nothing pushes the page wider than the 375px viewport. */
 export async function expectFitsViewport(page: Page): Promise<void> {
   const widths = await page.evaluate(() => ({

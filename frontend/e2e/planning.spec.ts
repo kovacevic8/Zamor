@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   RUNNER_TIMEZONE,
+  acceptInvitationsViaApi,
   checkLoadScreen,
   expectFitsViewport,
   expectNoAlarmWording,
@@ -30,6 +31,8 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
     data: { grantee_email: coachAccount.email, role: "coach", categories: ["training", "load"], purpose: "Autumn block", ends_at: endsAt, digest: true },
   });
   expect(grant.status(), await grant.text()).toBe(201);
+  // Nothing is shared until the coach accepts the invitation.
+  await acceptInvitationsViaApi(coach);
 
   // The coach builds the plan: a title from the fixed list (no free text), date, a description, then the review.
   await coach.goto("/coach");

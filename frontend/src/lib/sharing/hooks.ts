@@ -18,6 +18,7 @@ import {
   listGrants,
   listGuardianLinks,
   listGuardianMinors,
+  listInvitations,
   listSharedAthletes,
 } from "@/lib/api/endpoints";
 import type {
@@ -25,6 +26,7 @@ import type {
   GrantListResponse,
   GuardianLinkListResponse,
   GuardianMinorsResponse,
+  InvitationListResponse,
   SharedAthletesResponse,
   SharedMatchListResponse,
   SharedSessionListResponse,
@@ -38,6 +40,7 @@ import {
   GUARDIAN_LINKS_FETCH_ERROR,
   GUARDIAN_MINORS_FETCH_ERROR,
   HISTORY_FETCH_ERROR,
+  INVITATIONS_FETCH_ERROR,
   SHARED_FETCH_ERROR,
   SHARED_VIEW_ERROR,
 } from "./copy";
@@ -72,6 +75,22 @@ export function useGuardianMinors(): AsyncState<GuardianMinorsResponse> {
 
 export function useSharedAthletes(): AsyncState<SharedAthletesResponse> {
   return useLoadRequest("shared-athletes", fetchSharedAthletes, SHARED_FETCH_ERROR);
+}
+
+/** `GET /sharing/invitations`, or `{ gated: true }` while the caller's email is not confirmed (`403 email_not_verified`). */
+export type InvitationsResult = { gated: false; data: InvitationListResponse } | { gated: true };
+
+const fetchInvitations = async (): Promise<InvitationsResult> => {
+  try {
+    return { gated: false, data: await listInvitations() };
+  } catch (cause: unknown) {
+    if (isApiError(cause) && cause.status === 403 && cause.code === "email_not_verified") return { gated: true };
+    throw cause;
+  }
+};
+
+export function useInvitations(): AsyncState<InvitationsResult> {
+  return useLoadRequest("invitations", fetchInvitations, INVITATIONS_FETCH_ERROR);
 }
 
 /** One page of the access log at `offset`. */

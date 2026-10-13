@@ -3,8 +3,13 @@
  * "Guardian links", "Shared reads", "Access log"), served by `fixtureEndpoints.ts`. "Today" is
  * 2026-10-10 as in the other fixtures.
  *
- * - The athlete (Sam) shares training and load with Coach Kim (active, until 9 Jan 2027) and
- *   stopped sharing soreness with Physio Lee (revoked). Summary: shared with 1 person.
+ * - The athlete (Sam) shares training and load with Coach Kim (accepted, active, until 9 Jan
+ *   2027) and stopped sharing soreness with Physio Lee (revoked). Summary: shared with 1 person.
+ *   A new grant is always `pending_acceptance` with no name and a masked email
+ *   (`acceptFixtureGrant` plays the person accepting, `declineFixtureGrant` declining).
+ * - Invitations to the caller (grantee side, launch final L3): one from Ana (coach, training and
+ *   load, until 1 Mar 2027). Accepting adds Ana to the shared list unless
+ *   `setFixtureAcceptNeedsGuardian(true)` (a minor's grant then waits for a guardian).
  * - Two athletes share with the caller: Mia (coach role, every category) and Leo (load only).
  * - The access log has three rows, one from an account that no longer exists.
  * - Guardian side: the caller is linked to Nora (active) who has one coach grant waiting for
@@ -19,6 +24,7 @@ import type {
   GrantOut,
   GuardianLinkOut,
   GuardianMinorOut,
+  InvitationOut,
   SharedAthleteOut,
 } from "@/lib/api/types";
 
@@ -36,9 +42,15 @@ export const SHARING_IDS = {
   noraCoachGrant: "5c1f0000-0000-4000-8000-000000000021",
   noraPhysioGrant: "5c1f0000-0000-4000-8000-000000000022",
   alexLink: "11110000-0000-4000-8000-000000000011",
+  ana: "a1a10000-0000-4000-8000-000000000006",
+  anaInvitation: "5c1f0000-0000-4000-8000-000000000051",
 } as const;
 
-/** Grantee emails the fixture API knows (any other email is `grantee_not_eligible`). */
+/**
+ * Grantee emails the fixture API knows: the display name they get once they accept. Any other
+ * email still gets the same `201 pending_acceptance` (no account enumeration); the athlete's own
+ * email (`FIXTURE_EMAIL`) is `grantee_not_eligible`.
+ */
 export const ELIGIBLE_GRANTEES: Readonly<Record<string, string>> = {
   "kim@example.com": "Coach Kim",
   "lee@example.com": "Physio Lee",
@@ -59,6 +71,7 @@ export function seededGrants(): GrantOut[] {
       categories: ["training", "load"],
       purpose: "Autumn block",
       grantee_display_name: "Coach Kim",
+      grantee_email_hint: "k***@example.com",
       starts_at: STAMP,
       ends_at: "2027-01-09T23:59:00Z",
       status: "active",
@@ -67,6 +80,9 @@ export function seededGrants(): GrantOut[] {
       guardian_approved_at: null,
       revoked_at: null,
       revoked_by: null,
+      ended_reason: null,
+      accepted_at: STAMP,
+      declined_at: null,
       created_at: STAMP,
       updated_at: STAMP,
     },
@@ -76,6 +92,7 @@ export function seededGrants(): GrantOut[] {
       categories: ["soreness"],
       purpose: "Shoulder follow-up",
       grantee_display_name: "Physio Lee",
+      grantee_email_hint: "l***@example.com",
       starts_at: "2026-09-01T09:00:00Z",
       ends_at: "2026-12-01T23:59:00Z",
       status: "revoked",
@@ -84,10 +101,41 @@ export function seededGrants(): GrantOut[] {
       guardian_approved_at: null,
       revoked_at: "2026-09-20T09:00:00Z",
       revoked_by: "athlete",
+      ended_reason: null,
+      accepted_at: "2026-09-01T10:00:00Z",
+      declined_at: null,
       created_at: "2026-09-01T09:00:00Z",
       updated_at: "2026-09-20T09:00:00Z",
     },
   ];
+}
+
+/** `GET /sharing/invitations`: Ana's invitation to the caller as coach. */
+export function seededInvitations(): InvitationOut[] {
+  return [
+    {
+      id: SHARING_IDS.anaInvitation,
+      owner_display_name: "Ana",
+      role: "coach",
+      categories: ["training", "load"],
+      digest: false,
+      ends_at: "2027-03-01T12:00:00Z",
+      created_at: "2026-10-09T09:00:00Z",
+    },
+  ];
+}
+
+/** Ana in `GET /shared/athletes` once the invitation is accepted and active. */
+export function anaSharedAthlete(): SharedAthleteOut {
+  return {
+    athlete_id: SHARING_IDS.ana,
+    display_name: "Ana",
+    grant_id: SHARING_IDS.anaInvitation,
+    role: "coach",
+    categories: ["training", "load"],
+    ends_at: "2027-03-01T12:00:00Z",
+    is_minor: null,
+  };
 }
 
 export function seededSharedAthletes(): SharedAthleteOut[] {

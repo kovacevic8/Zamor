@@ -64,6 +64,8 @@ import type {
   GuardianLinkOut,
   GuardianMinorOut,
   GuardianMinorsResponse,
+  InvitationDecision,
+  InvitationListResponse,
   SharedAthletesResponse,
   SharedMatchListResponse,
   SharedSessionListResponse,
@@ -413,9 +415,27 @@ export function revokeGrant(id: string): Promise<GrantOut> {
   return apiFetch<GrantOut>(`/sharing/grants/${encodeURIComponent(id)}/revoke`, { method: "POST" });
 }
 
-/** "Shared with N people" and the pending / needs-review counts. */
+/** "Shared with N people" and the pending / needs-review / waiting-to-accept counts. */
 export function getSharingSummary(): Promise<SharingSummary> {
   return apiFetch<SharingSummary>("/sharing/summary");
+}
+
+// --- Invitations (launch final L3) ---------------------------------------------------------------
+// docs/API.md "Invitations": the grantee's side. Verified email only (`403 email_not_verified`).
+
+/** Invitations addressed to the caller that wait for an answer, newest first. */
+export function listInvitations(): Promise<InvitationListResponse> {
+  return apiFetch<InvitationListResponse>("/sharing/invitations");
+}
+
+/** Accepts an invitation (the answer never says whether a guardian's approval follows). */
+export function acceptInvitation(id: string): Promise<InvitationDecision> {
+  return apiFetch<InvitationDecision>(`/sharing/invitations/${encodeURIComponent(id)}/accept`, { method: "POST" });
+}
+
+/** Declines an invitation (terminal; the athlete sees "Declined"). */
+export function declineInvitation(id: string): Promise<InvitationDecision> {
+  return apiFetch<InvitationDecision>(`/sharing/invitations/${encodeURIComponent(id)}/decline`, { method: "POST" });
 }
 
 /** "Who viewed what": the caller's own access log, newest first. */

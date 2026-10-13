@@ -960,9 +960,11 @@ export interface paths {
         put?: never;
         /**
          * Create Grant
-         * @description Share named categories with one account in one role until `ends_at` (at most 365
-         *     days). Under 18: a coach / S&C / physio grant waits for a verified guardian's approval.
-         *     Needs a confirmed email (`403 email_not_verified`).
+         * @description Invite one person (by email) to receive named categories in one role until `ends_at`
+         *     (at most 365 days). The answer is the same whether or not the email has an account: the
+         *     grant is `pending_acceptance` until the person accepts. Under 18: after acceptance a coach /
+         *     S&C / physio grant waits for a verified guardian's approval. Needs a confirmed email
+         *     (`403 email_not_verified`); at most 20 attempts per day (`429 rate_limited`).
          */
         post: operations["create_grant_api_v1_sharing_grants_post"];
         delete?: never;
@@ -1005,6 +1007,67 @@ export interface paths {
          * @description Stop sharing now. Idempotent.
          */
         post: operations["revoke_grant_api_v1_sharing_grants__grant_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Invitations
+         * @description Sharing addressed to the caller that waits for their answer (verified email only).
+         */
+        get: operations["list_invitations_api_v1_sharing_invitations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/invitations/{grant_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Invitation
+         * @description Accept an invitation. Sharing starts now, or once a guardian approves it when the
+         *     athlete is under 18 (not revealed here).
+         */
+        post: operations["accept_invitation_api_v1_sharing_invitations__grant_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/invitations/{grant_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Invitation
+         * @description Decline an invitation (final; the athlete sees "Declined").
+         */
+        post: operations["decline_invitation_api_v1_sharing_invitations__grant_id__decline_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3092,7 +3155,7 @@ export interface components {
             /**
              * Grantee Email
              * Format: email
-             * @description The grantee's account email. Never returned or logged.
+             * @description The person's email. The answer is the same whether or not it has an account. Never returned, logged or stored (only a keyed hash and a masked hint).
              */
             grantee_email: string;
             role: components["schemas"]["GrantRole"];
@@ -3140,8 +3203,16 @@ export interface components {
             categories: components["schemas"]["DataCategory"][];
             /** Purpose */
             purpose: string;
-            /** Grantee Display Name */
-            grantee_display_name: string;
+            /**
+             * Grantee Display Name
+             * @description The grantee's display name once they accepted; null before (pending acceptance, declined, or revoked / expired before acceptance) and when the account was deleted.
+             */
+            grantee_display_name: string | null;
+            /**
+             * Grantee Email Hint
+             * @description The email the owner typed, masked (`b•••@example.com`). Null for grants made before launch final.
+             */
+            grantee_email_hint: string | null;
             /**
              * Starts At
              * Format: date-time
@@ -3171,6 +3242,16 @@ export interface components {
              * @description `turned_18` when a guardian-role grant ended (status `expired`) because the athlete turned 18; null otherwise.
              */
             ended_reason?: "turned_18" | null;
+            /**
+             * Accepted At
+             * @description When the grantee accepted.
+             */
+            accepted_at: string | null;
+            /**
+             * Declined At
+             * @description When the grantee declined.
+             */
+            declined_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3207,10 +3288,12 @@ export interface components {
          * GrantStatus
          * @description Effective status. `expired` is derived (`now > ends_at`, or a guardian-role grant once
          *     the athlete is 18); a minor's grant whose guardian approval is no longer backed by an active
-         *     guardian link reads as `pending_guardian`.
+         *     guardian link reads as `pending_guardian`. Launch final: every new grant starts
+         *     `pending_acceptance` until the grantee accepts (then `active`, or `pending_guardian` for a
+         *     minor's coach / S&C / physio grant) or declines (`declined`, terminal).
          * @enum {string}
          */
-        GrantStatus: "active" | "pending_guardian" | "revoked" | "expired";
+        GrantStatus: "active" | "pending_guardian" | "revoked" | "expired" | "pending_acceptance" | "declined";
         /**
          * GroupPlanCreate
          * @description `POST /planning/groups`: one proposal per athlete. Each athlete must grant the caller
@@ -3569,6 +3652,61 @@ export interface components {
          * @enum {string}
          */
         Intensity: "very_low" | "low" | "moderate" | "high" | "very_high";
+        /**
+         * InvitationDecision
+         * @description The answer to accept / decline. Deliberately minimal: whether the grant is now active or
+         *     waits for a guardian's approval is not returned (it would tell an adult the athlete is under
+         *     18); the athlete appears under `GET /shared/athletes` once sharing is active.
+         */
+        InvitationDecision: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accepted" | "declined";
+        };
+        /** InvitationListResponse */
+        InvitationListResponse: {
+            /**
+             * Items
+             * @description Newest first.
+             */
+            items: components["schemas"]["InvitationOut"][];
+        };
+        /**
+         * InvitationOut
+         * @description A grant addressed to the caller that waits for their answer (grantee view,
+         *     `GET /sharing/invitations`). No purpose text, no email, nothing of the owner's data.
+         */
+        InvitationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Owner Display Name */
+            owner_display_name: string;
+            role: components["schemas"]["GrantRole"];
+            /** Categories */
+            categories: components["schemas"]["DataCategory"][];
+            /** Digest */
+            digest: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** KBActivitiesResponse */
         KBActivitiesResponse: {
             /** Kb Version */
@@ -4897,6 +5035,11 @@ export interface components {
             pending_guardian_count: number;
             /** Needs Review Count */
             needs_review_count: number;
+            /**
+             * Pending Acceptance Count
+             * @description Grants still waiting for the person to accept (not expired).
+             */
+            pending_acceptance_count: number;
         };
         /**
          * Side
@@ -8504,6 +8647,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     patch_grant_api_v1_sharing_grants__grant_id__patch: {
@@ -8599,6 +8751,178 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invitations_api_v1_sharing_invitations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    accept_invitation_api_v1_sharing_invitations__grant_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationDecision"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_invitation_api_v1_sharing_invitations__grant_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationDecision"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

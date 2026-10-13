@@ -139,6 +139,10 @@ export type GrantPatch = Schemas["GrantPatch"];
 export type GrantOut = Schemas["GrantOut"];
 export type GrantListResponse = Schemas["GrantListResponse"];
 export type SharingSummary = Schemas["SharingSummary"];
+// Invitations (launch final L3, docs/API.md "Invitations"): the grantee's side of a grant.
+export type InvitationOut = Schemas["InvitationOut"];
+export type InvitationListResponse = Schemas["InvitationListResponse"];
+export type InvitationDecision = Schemas["InvitationDecision"];
 export type GuardianInviteCreated = Schemas["GuardianInviteCreated"];
 export type GuardianLinkStatus = Schemas["GuardianLinkStatus"];
 export type GuardianLinkOut = Schemas["GuardianLinkOut"];

@@ -19,6 +19,26 @@ describe("sharing copy", () => {
     expect(copy.grantStatusText({ status: "revoked", needs_review: false, revoked_by: "guardian" })).toBe("Revoked by your guardian");
   });
 
+  it("names invitations (launch final L3): waiting, declined, the masked email until they accept", () => {
+    const base = { needs_review: false, revoked_by: null } as const;
+    expect(copy.grantStatusText({ ...base, status: "pending_acceptance" })).toBe("Waiting for them to accept");
+    expect(copy.grantStatusText({ ...base, status: "declined" })).toBe("Declined");
+    expect(copy.granteeLabel({ grantee_display_name: null, grantee_email_hint: "b***@example.com" })).toBe("b***@example.com");
+    expect(copy.granteeLabel({ grantee_display_name: "Coach Kim", grantee_email_hint: "k***@example.com" })).toBe("Coach Kim");
+    expect(copy.granteeLabel({ grantee_display_name: null, grantee_email_hint: null })).toBe("Someone you invited");
+    expect(copy.waitingToAcceptLabel(2)).toBe("2 waiting to accept");
+    // Guardian screen: a grantee with no display name is never named.
+    expect(copy.guardianGrantLine("", "coach")).toBe("Someone they invited, coach");
+    expect(copy.INVITATION_SENT_MESSAGE).toBe("Invitation sent. Nothing is shared until they accept.");
+    expect(copy.invitationText("Sam", "coach", ["training", "load"], "Mon, 1 Mar 2027")).toBe(
+      "Sam wants to share their training with you as their coach: Training, Load. Until Mon, 1 Mar 2027.",
+    );
+    // The grantee's words never hint that the athlete is under 18.
+    for (const text of [copy.INVITATION_ACCEPTED_MESSAGE, copy.INVITATIONS_INTRO, copy.invitationText("Sam", "physio", ["soreness"], "x")]) {
+      expect(text).not.toMatch(/guardian|under 18|minor|parent/i);
+    }
+  });
+
   it("keeps the health-related categories in their own group, never with the everyday ones", () => {
     expect(copy.HEALTH_CATEGORIES).toEqual(["wellness", "soreness"]);
     expect(copy.EVERYDAY_CATEGORIES.some((c) => (copy.HEALTH_CATEGORIES as readonly string[]).includes(c))).toBe(false);

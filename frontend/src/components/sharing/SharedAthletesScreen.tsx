@@ -14,15 +14,17 @@ import {
 import { useSharedAthletes } from "@/lib/sharing/hooks";
 import { useHydrated } from "@/lib/useHydrated";
 import { COACH_LINK_LABEL } from "@/lib/planning/copy";
+import { InvitationsSection } from "./InvitationsSection";
 import { CategoryChips } from "./SharingParts";
 import { SHARING_LINK_CLASS } from "./SharingScreen";
 
 export const SHARED_LIST_LABEL = "Athletes who share with you";
 
 /**
- * Shared with you (`/shared`): the athletes who currently share something with the caller (the
- * API lists no one else), each with the role, the categories and the end date; a row opens the
- * read-only view.
+ * Shared with you (`/shared`): invitations waiting for the caller's answer at the top (launch
+ * final L3; the invitation email links here), then the athletes who currently share something
+ * with the caller (the API lists no one else), each with the role, the categories and the end
+ * date; a row opens the read-only view.
  */
 export function SharedAthletesScreen() {
   const hydrated = useHydrated();
@@ -32,6 +34,7 @@ export function SharedAthletesScreen() {
     <div className="flex flex-col gap-4">
       <PageTitle>{SHARED_TITLE}</PageTitle>
       <p className="text-sm text-muted">{SHARED_INTRO}</p>
+      <InvitationsSection hydrated={hydrated} onAccepted={athletes.reload} />
       {items.length > 0 ? (
         <Link href="/coach" className={SHARING_LINK_CLASS}>
           <span>{COACH_LINK_LABEL}</span>

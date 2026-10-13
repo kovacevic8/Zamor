@@ -1,5 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { RUNNER_TIMEZONE, checkLoadScreen, checkScreen, expectNoSeriousAxeViolations, signUpViaApi, uniqueEmail } from "./helpers";
+import {
+  RUNNER_TIMEZONE,
+  acceptInvitationsViaApi,
+  checkLoadScreen,
+  checkScreen,
+  expectNoSeriousAxeViolations,
+  signUpViaApi,
+  uniqueEmail,
+} from "./helpers";
 
 /** A date of birth `years` years before today (minus one day so the birthday has passed). */
 function yearsAgo(years: number): string {
@@ -14,8 +22,9 @@ function yearsAgo(years: number): string {
  * Phase 5 guardian link, end to end with three accounts: a 15-year-old makes a one-time code, an
  * adult redeems it on Guardian, the minor accepts, and both see the 48-hour waiting period
  * ("Active from ..."; the waiting period itself can't be fast-forwarded here, the API tests cover
- * the backdated clock). The minor's grant to a coach waits for guardian approval, and the coach
- * sees nothing: no athlete in the list and the not-found state for the minor's page.
+ * the backdated clock). The minor's grant to a coach waits for the coach to accept, then for
+ * guardian approval, and the coach sees nothing: no athlete in the list and the not-found state
+ * for the minor's page.
  */
 test("minor links a guardian with a code; a coach grant waits for approval and the coach sees nothing", async ({ page, browser }) => {
   const guardianContext = await browser.newContext();
@@ -65,8 +74,14 @@ test("minor links a guardian with a code; a coach grant waits for approval and t
   await form.getByLabel("Their account email").fill(coachAccount.email);
   await form.getByRole("checkbox", { name: /^Load/ }).check();
   await form.getByLabel("What it's for").fill("Club training");
-  await form.getByRole("button", { name: "Share" }).click();
+  await form.getByRole("button", { name: "Send invitation" }).click();
   const card = page.getByRole("list", { name: "People you share with" }).getByTestId("grant-card");
+  await expect(card).toContainText("Waiting for them to accept");
+
+  // The coach accepts (signed in as the coach); the grant then waits for the guardian.
+  await acceptInvitationsViaApi(coach);
+  await page.reload();
+  await expect(card).toContainText("Coach Kim");
   await expect(card).toContainText("Waiting for guardian approval");
   await expect(page.getByTestId("shared-with-indicator")).toHaveCount(0);
 

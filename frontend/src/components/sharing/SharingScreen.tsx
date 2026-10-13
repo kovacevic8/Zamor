@@ -10,6 +10,7 @@ import {
   ACCESS_HISTORY_LINK,
   GRANTS_HEADING,
   GUARDIAN_SCREEN_LINK,
+  INVITATION_SENT_MESSAGE,
   NOT_SHARING_MESSAGE,
   NO_PRESSURE_LINE,
   PAST_GRANTS_HEADING,
@@ -18,10 +19,11 @@ import {
   SHARING_INTRO,
   SHARING_TITLE,
   sharedWithLabel,
+  waitingToAcceptLabel,
 } from "@/lib/sharing/copy";
 import { useGrants } from "@/lib/sharing/hooks";
 import { useHydrated } from "@/lib/useHydrated";
-import { GrantCard } from "./GrantCard";
+import { GrantCard, isLiveGrant } from "./GrantCard";
 import { GrantForm } from "./GrantForm";
 import { GuardianLinkSection } from "./GuardianLinkSection";
 import { useSharingSummary } from "./SharingSummaryProvider";
@@ -43,6 +45,7 @@ export function SharingScreen() {
   const grants = useGrants();
   const { summary, refresh } = useSharingSummary();
   const [creating, setCreating] = useState(false);
+  const [sent, setSent] = useState(false);
 
   function handleChanged() {
     grants.reload();
@@ -50,9 +53,11 @@ export function SharingScreen() {
   }
 
   const items = grants.data?.items ?? [];
-  const live = items.filter((grant) => grant.status === "active" || grant.status === "pending_guardian");
-  const past = items.filter((grant) => grant.status === "revoked" || grant.status === "expired");
+  const live = items.filter(isLiveGrant);
+  const past = items.filter((grant) => grant.status === "revoked" || grant.status === "expired" || grant.status === "declined");
+  // Only accepted, active sharing counts as "Shared with N"; unanswered invitations are shown apart.
   const count = summary?.shared_with_count ?? null;
+  const waiting = summary?.pending_acceptance_count ?? 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -61,6 +66,11 @@ export function SharingScreen() {
         {count !== null && count > 0 ? (
           <p className="text-base font-semibold" data-testid="sharing-count">
             {sharedWithLabel(count)}
+          </p>
+        ) : null}
+        {waiting > 0 ? (
+          <p className="text-sm font-semibold" data-testid="sharing-waiting-count">
+            {waitingToAcceptLabel(waiting)}
           </p>
         ) : null}
         <p className="text-sm text-muted">{SHARING_INTRO}</p>
@@ -94,6 +104,13 @@ export function SharingScreen() {
             ))}
           </ul>
         ) : null}
+        <div role="status" className="empty:hidden">
+          {sent ? (
+            <p className="rounded-card bg-primary-soft px-3 py-2 text-sm font-semibold" data-testid="invitation-sent">
+              {INVITATION_SENT_MESSAGE}
+            </p>
+          ) : null}
+        </div>
         {creating && today ? (
           <GrantForm
             today={today}
@@ -101,12 +118,20 @@ export function SharingScreen() {
             onCancel={() => setCreating(false)}
             onCreated={() => {
               setCreating(false);
+              setSent(true);
               handleChanged();
             }}
           />
         ) : (
           <div>
-            <Button variant="secondary" onClick={() => setCreating(true)} disabled={today === null}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSent(false);
+                setCreating(true);
+              }}
+              disabled={today === null}
+            >
               {SHARE_WITH_SOMEONE_LABEL}
             </Button>
           </div>

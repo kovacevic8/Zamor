@@ -188,7 +188,7 @@ test("unconfirmed accounts get the confirm-email notice on sharing and connectin
   await form.getByLabel("Their account email").fill(uniqueEmail("coach"));
   await form.getByRole("checkbox", { name: /^Training/ }).check();
   await form.getByLabel("What it's for").fill("Autumn block");
-  await form.getByRole("button", { name: "Share" }).click();
+  await form.getByRole("button", { name: "Send invitation" }).click();
   const gate = form.getByTestId("email-gate");
   await expect(gate).toContainText("Confirm your email first");
   await expect(gate).toContainText("To share with others, link a guardian or connect apps, confirm your email address.");
@@ -196,6 +196,12 @@ test("unconfirmed accounts get the confirm-email notice on sharing and connectin
   await expectNoSeriousAxeViolations(page);
   await gate.getByRole("button", { name: "Resend email" }).click();
   await expect(gate.getByRole("status")).toContainText("We sent a new link");
+
+  // Invitations to the caller need a confirmed email too.
+  await page.goto("/shared");
+  const invitations = page.getByRole("region", { name: "Invitations" });
+  await expect(invitations.getByTestId("email-gate")).toContainText("Confirm your email first");
+  await expectNoSeriousAxeViolations(page);
 
   await page.goto("/you/connections");
   await page.getByTestId("provider-whoop").getByRole("button", { name: "Connect WHOOP" }).click();

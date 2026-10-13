@@ -102,7 +102,7 @@ describe("grant form: family role and the weekly overview", () => {
     await user.click(within(form).getByRole("checkbox", { name: /^Load/ }));
     await user.click(within(form).getByRole("checkbox", { name: "Include me in their weekly overview" }));
     await user.type(within(form).getByLabelText("What it's for"), "Club");
-    await user.click(within(form).getByRole("button", { name: "Share" }));
+    await user.click(within(form).getByRole("button", { name: "Send invitation" }));
     await waitFor(() => expect(createGrant).toHaveBeenCalledTimes(1));
     expect(vi.mocked(createGrant).mock.calls[0]![0]).toMatchObject({ role: "coach", digest: true, categories: ["load"] });
     const live = await screen.findByRole("list", { name: "People you share with" }, WAIT);
@@ -118,7 +118,7 @@ describe("grant form: family role and the weekly overview", () => {
     await user.type(within(form).getByLabelText("Their account email"), "jo@example.com");
     await user.click(within(form).getByRole("checkbox", { name: /^Training/ }));
     await user.type(within(form).getByLabelText("What it's for"), "Parents");
-    await user.click(within(form).getByRole("button", { name: "Share" }));
+    await user.click(within(form).getByRole("button", { name: "Send invitation" }));
     expect(await within(form).findByText(FAMILY_NOT_APPLICABLE_MESSAGE, {}, WAIT)).toBeInTheDocument();
   });
 

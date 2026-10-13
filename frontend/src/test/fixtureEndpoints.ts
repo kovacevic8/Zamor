@@ -22,7 +22,11 @@
  * regions and the session explanation carry no split.
  *
  * Phase 5: grants, the sharing summary (people with an active grant), the access log, both sides
- * of the guardian link and the shared reads are stateful too (`sharingFixtures.ts`);
+ * of the guardian link and the shared reads are stateful too (`sharingFixtures.ts`). Launch
+ * final L3: a new grant is `pending_acceptance` with a masked email and no name whatever the
+ * email (own email: `422`; `setFixtureGrantRateLimited(true)`: `429`); `acceptFixtureGrant` /
+ * `declineFixtureGrant` play the person answering; the caller's own invitations (accept /
+ * decline) need a confirmed email;
  * `setFixtureMinor(true)` makes the athlete 15. A shared read for an athlete or category that is
  * not shared is the API's single 404.
  *
@@ -92,6 +96,9 @@ import type {
   GrantPatch,
   GuardianApproveRequest,
   GuardianGrantView,
+  InvitationDecision,
+  InvitationListResponse,
+  InvitationOut,
   GuardianInviteCreated,
   GuardianLinkListResponse,
   GuardianLinkOut,
@@ -160,10 +167,12 @@ import {
   FIXTURE_INVITE_CODE,
   REDEEMED_MINOR,
   SHARING_IDS,
+  anaSharedAthlete,
   seededAccessLog,
   seededGrants,
   seededGuardianLinks,
   seededGuardianMinors,
+  seededInvitations,
   seededSharedAthletes,
 } from "./sharingFixtures";
 import {
@@ -946,6 +955,11 @@ export const deleteEquipmentEvent = vi.fn((id: string): Promise<void> => {
 
 let grants: GrantOut[] = [];
 let sharedAthletes: SharedAthleteOut[] = [];
+let invitations: InvitationOut[] = [];
+let grantRateLimited = false;
+let acceptNeedsGuardian = false;
+/** The typed email of each fixture grant made in this test (the API keeps only a keyed hash). */
+const grantEmails = new Map<string, string>();
 let accessLog: AccessLogItem[] = [];
 let guardianMinors: GuardianMinorOut[] = [];
 let guardianLinks: GuardianLinkOut[] = [];
@@ -964,46 +978,97 @@ const NOW_STAMP = "2026-10-10T12:00:00Z";
 /** `GET /sharing/grants`: newest first. */
 export const listGrants = vi.fn((): Promise<GrantListResponse> => settle({ items: [...grants] }));
 
-/** `POST /sharing/grants`: known emails only; one live grant per grantee; a minor's coach grant waits for a guardian. */
+/** "b***@example.com": the API's mask of the email the owner typed. */
+function emailHint(email: string): string {
+  const [local = "", domain = ""] = email.split("@");
+  return `${local.slice(0, 1)}***@${domain}`;
+}
+
+function isLive(grant: GrantOut): boolean {
+  return grant.status === "active" || grant.status === "pending_guardian" || grant.status === "pending_acceptance";
+}
+
+/** Test helper: the next `POST /sharing/grants` is `429 rate_limited` (or not). */
+export function setFixtureGrantRateLimited(limited: boolean): void {
+  grantRateLimited = limited;
+}
+
+/**
+ * `POST /sharing/grants` (launch final L3): the same `201 pending_acceptance` for any email (no
+ * name, a masked email); only the athlete's own email is refused. One live grant per typed email.
+ */
 export const createGrant = vi.fn((body: GrantCreate): Promise<GrantOut> => {
   if (!emailVerified) return Promise.reject(emailNotVerified());
-  const name = ELIGIBLE_GRANTEES[body.grantee_email.trim().toLowerCase()];
-  if (body.role === "guardian" && !athlete.is_minor) return Promise.reject(invalid("guardian_not_applicable", "Guardian links are for athletes under 18."));
-  if (!name) {
-    return Promise.reject(
-      invalid("grantee_not_eligible", "We couldn't share with that account. The person needs their own AthleteOS account and must be 18 or older. Sharing is always your choice; a coach can never require it."),
-    );
+  if (grantRateLimited) {
+    return Promise.reject(new ApiError({ status: 429, code: "rate_limited", message: "You've sent a lot of sharing invitations today. Please try again later.", retryAfter: 3600 }));
   }
-  if (grants.some((grant) => grant.grantee_display_name === name && (grant.status === "active" || grant.status === "pending_guardian"))) {
+  const email = body.grantee_email.trim().toLowerCase();
+  if (body.role === "guardian" && !athlete.is_minor) return Promise.reject(invalid("guardian_not_applicable", "Guardian links are for athletes under 18."));
+  if (body.role === "family" && athlete.is_minor) return Promise.reject(invalid("family_not_applicable", "Family sharing is for athletes 18 or older."));
+  if (email === FIXTURE_EMAIL) {
+    return Promise.reject(invalid("grantee_not_eligible", "That's your own email. Enter the email of the person you want to share with."));
+  }
+  const existingName = ELIGIBLE_GRANTEES[email];
+  if (grants.some((grant) => isLive(grant) && (grantEmails.get(grant.id) === email || (existingName !== undefined && grant.grantee_display_name === existingName)))) {
     return Promise.reject(conflict("grant_exists", "You already share with this person. Edit that sharing instead."));
   }
   nextId += 1;
   const grant: GrantOut = {
-    id: `5c1f0000-0000-4000-8000-${String(nextId).padStart(12, "0")}`,
+    id: `5c1f0000-0000-4000-8000-9${String(nextId).padStart(11, "0")}`,
     role: body.role,
     categories: [...body.categories],
     purpose: body.purpose,
-    grantee_display_name: name,
+    grantee_display_name: null,
+    grantee_email_hint: emailHint(email),
     starts_at: NOW_STAMP,
     ends_at: body.ends_at,
-    status: athlete.is_minor && body.role !== "guardian" ? "pending_guardian" : "active",
+    status: "pending_acceptance",
     digest: body.digest ?? false,
     needs_review: false,
     guardian_approved_at: null,
     revoked_at: null,
     revoked_by: null,
+    ended_reason: null,
+    accepted_at: null,
+    declined_at: null,
     created_at: NOW_STAMP,
     updated_at: NOW_STAMP,
   };
+  grantEmails.set(grant.id, email);
   grants = [grant, ...grants];
   return settle(grant);
 });
+
+/**
+ * Test helper: the person accepts the athlete's invitation `id` (the name appears; a minor's
+ * coach, S&C or physio grant then waits for a guardian). Returns the grant.
+ */
+export function acceptFixtureGrant(id: string): GrantOut {
+  const current = grants.find((grant) => grant.id === id);
+  if (!current || current.status !== "pending_acceptance") throw new Error("fixture: no invitation to accept");
+  const name = ELIGIBLE_GRANTEES[grantEmails.get(id) ?? ""] ?? "Jo";
+  const waitsForGuardian = athlete.is_minor === true && current.role !== "guardian";
+  const updated: GrantOut = { ...current, grantee_display_name: name, accepted_at: NOW_STAMP, status: waitsForGuardian ? "pending_guardian" : "active", updated_at: NOW_STAMP };
+  grants = grants.map((grant) => (grant.id === id ? updated : grant));
+  return updated;
+}
+
+/** Test helper: the person declines the athlete's invitation `id` (terminal, still no name). */
+export function declineFixtureGrant(id: string): GrantOut {
+  const current = grants.find((grant) => grant.id === id);
+  if (!current || current.status !== "pending_acceptance") throw new Error("fixture: no invitation to decline");
+  const updated: GrantOut = { ...current, status: "declined", declined_at: NOW_STAMP, updated_at: NOW_STAMP };
+  grants = grants.map((grant) => (grant.id === id ? updated : grant));
+  return updated;
+}
 
 /** `PATCH /sharing/grants/{id}`: a minor's widening sends a coach grant back to pending; any PATCH clears needs_review. */
 export const patchGrant = vi.fn((id: string, body: GrantPatch): Promise<GrantOut> => {
   const current = grants.find((grant) => grant.id === id);
   if (!current) return Promise.reject(sharedNotFound());
-  if (current.status === "revoked" || current.status === "expired") return Promise.reject(conflict("invalid_grant_state", "This sharing can't be changed in its current state."));
+  if (current.status === "revoked" || current.status === "expired" || current.status === "declined") {
+    return Promise.reject(conflict("invalid_grant_state", "This sharing can't be changed in its current state."));
+  }
   const categories = body.categories ?? current.categories;
   const endsAt = body.ends_at ?? current.ends_at;
   const widens = categories.some((c) => !current.categories.includes(c)) || endsAt > current.ends_at || (body.digest === true && !current.digest);
@@ -1014,7 +1079,7 @@ export const patchGrant = vi.fn((id: string, body: GrantPatch): Promise<GrantOut
     purpose: body.purpose ?? current.purpose,
     digest: body.digest ?? current.digest,
     needs_review: false,
-    status: athlete.is_minor && current.role !== "guardian" && widens ? "pending_guardian" : current.status,
+    status: athlete.is_minor && current.role !== "guardian" && widens && current.status !== "pending_acceptance" ? "pending_guardian" : current.status,
     updated_at: new Date().toISOString(),
   };
   grants = grants.map((grant) => (grant.id === id ? updated : grant));
@@ -1026,7 +1091,9 @@ export const revokeGrant = vi.fn((id: string): Promise<GrantOut> => {
   const current = grants.find((grant) => grant.id === id);
   if (!current) return Promise.reject(sharedNotFound());
   const updated: GrantOut =
-    current.revoked_at !== null ? current : { ...current, status: "revoked", revoked_at: NOW_STAMP, revoked_by: "athlete", updated_at: new Date().toISOString() };
+    current.revoked_at !== null || current.status === "declined"
+      ? current
+      : { ...current, status: "revoked", revoked_at: NOW_STAMP, revoked_by: "athlete", updated_at: new Date().toISOString() };
   grants = grants.map((grant) => (grant.id === id ? updated : grant));
   return settle(updated);
 });
@@ -1037,8 +1104,44 @@ export const getSharingSummary = vi.fn((): Promise<SharingSummary> =>
     shared_with_count: new Set(grants.filter((grant) => grant.status === "active").map((grant) => grant.grantee_display_name)).size,
     pending_guardian_count: grants.filter((grant) => grant.status === "pending_guardian").length,
     needs_review_count: grants.filter((grant) => grant.needs_review && (grant.status === "active" || grant.status === "pending_guardian")).length,
+    pending_acceptance_count: grants.filter((grant) => grant.status === "pending_acceptance").length,
   }),
 );
+
+// --- Invitations (grantee side, launch final L3) -----------------------------------------------
+
+/** Test helper: accepting makes the invitation wait for a guardian (the athlete is a minor), so nobody appears yet. */
+export function setFixtureAcceptNeedsGuardian(needs: boolean): void {
+  acceptNeedsGuardian = needs;
+}
+
+/** Test helper: replaces the caller's invitations. */
+export function setFixtureInvitations(items: InvitationOut[]): void {
+  invitations = items;
+}
+
+/** `GET /sharing/invitations` (confirmed email only). */
+export const listInvitations = vi.fn((): Promise<InvitationListResponse> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
+  return settle({ items: [...invitations] });
+});
+
+function answerInvitation(id: string, decision: InvitationDecision["decision"]): Promise<InvitationDecision> {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
+  const current = invitations.find((item) => item.id === id);
+  if (!current) return Promise.reject(sharedNotFound());
+  invitations = invitations.filter((item) => item.id !== id);
+  if (decision === "accepted" && !acceptNeedsGuardian && current.id === SHARING_IDS.anaInvitation) {
+    sharedAthletes = [anaSharedAthlete(), ...sharedAthletes];
+  }
+  return settle({ id, decision });
+}
+
+/** `POST /sharing/invitations/{id}/accept` */
+export const acceptInvitation = vi.fn((id: string): Promise<InvitationDecision> => answerInvitation(id, "accepted"));
+
+/** `POST /sharing/invitations/{id}/decline` */
+export const declineInvitation = vi.fn((id: string): Promise<InvitationDecision> => answerInvitation(id, "declined"));
 
 /** `GET /sharing/access-log` */
 export const getAccessLog = vi.fn((limit: number = 50, offset: number = 0): Promise<AccessLogResponse> =>
@@ -1456,6 +1559,10 @@ export function resetFixtureState(): void {
   equipment = seededEquipment();
   grants = seededGrants();
   sharedAthletes = seededSharedAthletes();
+  invitations = seededInvitations();
+  grantRateLimited = false;
+  acceptNeedsGuardian = false;
+  grantEmails.clear();
   accessLog = seededAccessLog();
   guardianMinors = seededGuardianMinors();
   guardianLinks = seededGuardianLinks();
@@ -1506,6 +1613,9 @@ export function resetFixtureState(): void {
     patchGrant,
     revokeGrant,
     getSharingSummary,
+    listInvitations,
+    acceptInvitation,
+    declineInvitation,
     getAccessLog,
     createGuardianInvite,
     listGuardianLinks,

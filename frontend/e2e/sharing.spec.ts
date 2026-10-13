@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   RUNNER_TIMEZONE,
+  acceptInvitationsViaApi,
   checkLoadScreen,
   checkScreen,
   createSessionViaApi,
@@ -12,7 +13,8 @@ import {
 
 /**
  * Phase 5 sharing, end to end on 375x812 against the real API with two accounts: an adult shares
- * load with a coach (each category its own opt-in), the coach sees the athlete and the load view
+ * load with a coach (each category its own opt-in), the invitation waits under the masked email
+ * until the coach accepts it (launch final L3), then the coach sees the athlete and the load view
  * (Estimated, AU, confidence) under a banner that says views are recorded, the athlete sees that
  * view in "Who viewed what", and after "Stop sharing" the coach gets the calm not-found state
  * (the API's single 404).
@@ -46,9 +48,24 @@ test("adult shares load with a coach; the coach's view is recorded; revoking end
   await form.getByLabel("What it's for").fill("Autumn block");
   await checkLoadScreen(page);
   await expectNoSeriousAxeViolations(page);
-  await form.getByRole("button", { name: "Share" }).click();
+  await form.getByRole("button", { name: "Send invitation" }).click();
 
+  // An invitation: the masked email, no name, not counted as sharing until accepted.
+  await expect(page.getByTestId("invitation-sent")).toHaveText("Invitation sent. Nothing is shared until they accept.");
   const card = page.getByRole("list", { name: "People you share with" }).getByTestId("grant-card");
+  const hint = `${coachAccount.email.slice(0, 1)}***@example.com`;
+  await expect(card).toContainText(hint);
+  await expect(card).toContainText("Waiting for them to accept");
+  await expect(card).not.toContainText("Coach Kim");
+  await expect(page.getByTestId("sharing-count")).toHaveCount(0);
+  await expect(page.getByTestId("sharing-waiting-count")).toHaveText("1 waiting to accept");
+  await expect(page.getByTestId("shared-with-indicator")).toHaveText("1 waiting to accept");
+  await checkLoadScreen(page);
+  await expectNoSeriousAxeViolations(page);
+
+  // The coach accepts (signed in as the coach); the athlete then sees the name and the count.
+  await acceptInvitationsViaApi(coach);
+  await page.reload();
   await expect(card).toContainText("Coach Kim");
   await expect(card).toContainText("Active");
   await expect(card.getByRole("list", { name: "Shared with Coach Kim" })).toHaveText("Load");

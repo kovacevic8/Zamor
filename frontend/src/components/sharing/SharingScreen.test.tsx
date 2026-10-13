@@ -10,11 +10,24 @@ vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { AthleteProvider } from "@/components/layout/AthleteProvider";
 import { createGrant, getSharingSummary, patchGrant, revokeGrant } from "@/lib/api/endpoints";
-import { addFixtureUnknownRoleGrant, resetFixtureState, seedFixtureApprovedByGuardian, setFixtureMinor } from "@/test/fixtureEndpoints";
+import {
+  FIXTURE_EMAIL,
+  acceptFixtureGrant,
+  addFixtureUnknownRoleGrant,
+  declineFixtureGrant,
+  resetFixtureState,
+  seedFixtureApprovedByGuardian,
+  setFixtureGrantRateLimited,
+  setFixtureMinor,
+} from "@/test/fixtureEndpoints";
 import {
   ACCEPT_LINK_LABEL,
   ADD_GUARDIAN_LABEL,
-  GRANTEE_NOT_ELIGIBLE_MESSAGE,
+  GRANT_EXISTS_MESSAGE,
+  GRANT_RATE_LIMITED_MESSAGE,
+  INVITATION_SENT_MESSAGE,
+  OWN_EMAIL_MESSAGE,
+  SUBMIT_GRANT_LABEL,
   HEALTH_GROUP_HEADING,
   MINOR_APPROVAL_LINE,
   MINOR_GUARDIAN_ROLE_LINE,
@@ -102,7 +115,7 @@ describe("SharingScreen (adult)", () => {
     expect(await runAxe(container)).toHaveNoViolations();
 
     // Validation first.
-    await user.click(within(form).getByRole("button", { name: "Share" }));
+    await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
     expect(within(form).getByText("Enter the email of their account.")).toBeInTheDocument();
     expect(within(form).getByText("Turn on at least one thing to share.")).toBeInTheDocument();
     expect(createGrant).not.toHaveBeenCalled();
@@ -113,28 +126,123 @@ describe("SharingScreen (adult)", () => {
     await user.click(within(form).getByRole("checkbox", { name: /Soreness and pain/ }));
     await user.type(within(form).getByLabelText("What it's for"), "Shoulder rehab");
     const summaryCalls = vi.mocked(getSharingSummary).mock.calls.length;
-    await user.click(within(form).getByRole("button", { name: "Share" }));
+    await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
 
     expect(createGrant).toHaveBeenCalledWith(
       expect.objectContaining({ grantee_email: "jo@example.com", role: "physio", categories: ["load", "soreness"], purpose: "Shoulder rehab", digest: false }),
     );
+    // An invitation: the masked email (never a name before they accept), not counted as shared.
+    expect(await screen.findByRole("status")).toHaveTextContent(INVITATION_SENT_MESSAGE);
     const live = await screen.findByRole("list", { name: "People you share with" });
-    expect(await within(live).findByText("Jo")).toBeInTheDocument();
-    expect(await screen.findByTestId("sharing-count")).toHaveTextContent("Shared with 2 people");
+    const jo = (await within(live).findByText("j***@example.com")).closest("li")!;
+    expect(jo).toHaveAttribute("data-status", "pending_acceptance");
+    expect(jo).toHaveTextContent("Waiting for them to accept");
+    expect(jo).toHaveTextContent("Nothing is shared until they accept.");
+    expect(within(live).queryByText("Jo")).toBeNull();
+    expect(await screen.findByTestId("sharing-waiting-count")).toHaveTextContent("1 waiting to accept");
+    expect(screen.getByTestId("sharing-count")).toHaveTextContent("Shared with 1 person");
     expect(vi.mocked(getSharingSummary).mock.calls.length).toBeGreaterThan(summaryCalls);
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 
-  it("shows the generic message for an account that can't receive a grant", async () => {
+  it("shows the name and counts the person only once they accept", async () => {
+    const user = userEvent.setup();
+    const first = renderSharing();
+    const form = await openForm(user);
+    await user.type(within(form).getByLabelText("Their account email"), "jo@example.com");
+    await user.click(within(form).getByRole("checkbox", { name: /Training/ }));
+    await user.type(within(form).getByLabelText("What it's for"), "Block");
+    await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
+    await screen.findByText("j***@example.com");
+    const created = await vi.mocked(createGrant).mock.results[0]!.value;
+    first.unmount();
+
+    acceptFixtureGrant(created.id);
+    renderSharing();
+    const live = await screen.findByRole("list", { name: "People you share with" });
+    const jo = (await within(live).findByText("Jo")).closest("li")!;
+    expect(jo).toHaveAttribute("data-status", "active");
+    expect(jo).toHaveTextContent("Active");
+    expect(await screen.findByTestId("sharing-count")).toHaveTextContent("Shared with 2 people");
+    expect(screen.queryByTestId("sharing-waiting-count")).toBeNull();
+  });
+
+  it("answers any email the same way; only the athlete's own email is refused", async () => {
     const user = userEvent.setup();
     renderSharing();
     const form = await openForm(user);
-    await user.type(within(form).getByLabelText("Their account email"), "nobody@example.com");
+    await user.type(within(form).getByLabelText("Their account email"), FIXTURE_EMAIL);
     await user.click(within(form).getByRole("checkbox", { name: /Training/ }));
     await user.type(within(form).getByLabelText("What it's for"), "Block");
-    await user.click(within(form).getByRole("button", { name: "Share" }));
-    expect(await within(form).findByRole("alert")).toHaveTextContent(GRANTEE_NOT_ELIGIBLE_MESSAGE);
-    expect(GRANTEE_NOT_ELIGIBLE_MESSAGE).toContain("Zamor account");
-    expect(GRANTEE_NOT_ELIGIBLE_MESSAGE).toContain(NO_PRESSURE_LINE);
+    await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(OWN_EMAIL_MESSAGE);
+
+    // An address with no account: the same "invitation sent" as any other.
+    const email = within(form).getByLabelText("Their account email");
+    await user.clear(email);
+    await user.type(email, "nobody@example.com");
+    await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
+    expect(await screen.findByTestId("invitation-sent")).toHaveTextContent(INVITATION_SENT_MESSAGE);
+    expect(await screen.findByText("n***@example.com")).toBeInTheDocument();
+  });
+
+  it("says when an invitation already waits for that person, and when too many were sent today", async () => {
+    const user = userEvent.setup();
+    renderSharing();
+    let form = await openForm(user);
+    await user.type(within(form).getByLabelText("Their account email"), "kim@example.com");
+    await user.click(within(form).getByRole("checkbox", { name: /Training/ }));
+    await user.type(within(form).getByLabelText("What it's for"), "Block");
+    await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(GRANT_EXISTS_MESSAGE);
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+
+    setFixtureGrantRateLimited(true);
+    form = await openForm(user);
+    await user.type(within(form).getByLabelText("Their account email"), "lee@example.com");
+    await user.click(within(form).getByRole("checkbox", { name: /Training/ }));
+    await user.type(within(form).getByLabelText("What it's for"), "Block");
+    await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(GRANT_RATE_LIMITED_MESSAGE);
+    expect(screen.queryByTestId("invitation-sent")).toBeNull();
+  });
+
+  it("withdraws an invitation after a confirmation, and lists a declined one as ended", async () => {
+    const user = userEvent.setup();
+    const first = renderSharing();
+    for (const email of ["jo@example.com", "lee@example.com"]) {
+      const form = await openForm(user);
+      await user.type(within(form).getByLabelText("Their account email"), email);
+      await user.click(within(form).getByRole("checkbox", { name: /Training/ }));
+      await user.type(within(form).getByLabelText("What it's for"), "Block");
+      await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
+      await screen.findByText(`${email.slice(0, 1)}***@example.com`);
+    }
+    const [jo, lee] = await Promise.all(vi.mocked(createGrant).mock.results.map((result) => result.value as Promise<{ id: string }>));
+    first.unmount();
+    declineFixtureGrant(lee!.id);
+
+    const { container } = renderSharing();
+    const past = await screen.findByRole("list", { name: "Ended sharing" });
+    const declined = (await within(past).findByText("l***@example.com")).closest("li")!;
+    expect(declined).toHaveAttribute("data-status", "declined");
+    expect(declined).toHaveTextContent("Declined");
+    expect(declined).toHaveTextContent("They declined. Nothing was shared. You can invite them again.");
+    expect(within(declined).queryByRole("button")).toBeNull();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    const live = screen.getByRole("list", { name: "People you share with" });
+    const card = within(live).getByText("j***@example.com").closest("li")!;
+    expect(within(card).queryByRole("button", { name: /Stop sharing/ })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Withdraw invitation to j***@example.com" }));
+    const confirm = within(card).getByRole("group", { name: "Withdraw the invitation to j***@example.com? Nothing has been shared." });
+    await user.click(within(confirm).getByRole("button", { name: "Keep invitation" }));
+    expect(revokeGrant).not.toHaveBeenCalled();
+    await user.click(within(card).getByRole("button", { name: "Withdraw invitation to j***@example.com" }));
+    await user.click(within(within(card).getByRole("group")).getByRole("button", { name: "Withdraw" }));
+    expect(revokeGrant).toHaveBeenCalledWith(jo!.id);
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Ended sharing" })).getByText("j***@example.com")).toBeInTheDocument());
   });
 
   it("edits categories and stops sharing only after a confirmation", async () => {
@@ -212,13 +320,37 @@ describe("SharingScreen (under 18)", () => {
     await user.type(within(form).getByLabelText("Their account email"), "jo@example.com");
     await user.click(within(form).getByRole("checkbox", { name: /Load/ }));
     await user.type(within(form).getByLabelText("What it's for"), "Club");
-    await user.click(within(form).getByRole("button", { name: "Share" }));
+    await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
+    const live = await screen.findByRole("list", { name: "People you share with" });
+    const invited = (await within(live).findByText("j***@example.com")).closest("li")!;
+    expect(invited).toHaveTextContent("Waiting for them to accept");
+    // Before they accept, a minor's edit needs no second approval (it is approved as it is once accepted).
+    await user.click(within(invited).getByRole("button", { name: "Edit sharing with j***@example.com" }));
+    await user.click(within(invited).getByRole("checkbox", { name: /Training/ }));
+    expect(within(invited).queryByText(/needs your guardian's approval again/)).toBeNull();
+    await user.click(within(invited).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("link", { name: /^Guardian/ })).toBeNull();
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("once a coach accepts a minor's invitation, it waits for the guardian", async () => {
+    const user = userEvent.setup();
+    const first = renderSharing();
+    const form = await openForm(user);
+    await user.type(within(form).getByLabelText("Their account email"), "jo@example.com");
+    await user.click(within(form).getByRole("checkbox", { name: /Load/ }));
+    await user.type(within(form).getByLabelText("What it's for"), "Club");
+    await user.click(within(form).getByRole("button", { name: SUBMIT_GRANT_LABEL }));
+    await screen.findByText("j***@example.com");
+    const created = await vi.mocked(createGrant).mock.results[0]!.value;
+    first.unmount();
+    acceptFixtureGrant(created.id);
+
+    renderSharing();
     const live = await screen.findByRole("list", { name: "People you share with" });
     const jo = (await within(live).findByText("Jo")).closest("li")!;
     expect(jo).toHaveTextContent("Waiting for guardian approval");
     expect(jo).toHaveTextContent("Nothing is shared until your guardian approves it.");
-    expect(screen.queryByRole("link", { name: /^Guardian/ })).toBeNull();
-    expect(await runAxe(container)).toHaveNoViolations();
   });
 
   it("makes a one-time guardian code, explains it, and accepts a redeemed link into the waiting period", async () => {
