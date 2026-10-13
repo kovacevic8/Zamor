@@ -126,7 +126,10 @@ const NORDIC = ["nordic_curl", "Nordic hamstring curl"] as const;
 const PALLOF = ["pallof_press", "Pallof press"] as const;
 const COPENHAGEN = ["copenhagen_plank", "Copenhagen plank"] as const;
 
-/** The week's sessions in date order (`WeeklySummary.sessions`). */
+/**
+ * The week's sessions in date order (`WeeklySummary.sessions`), with the knowledge-base ids each
+ * contributed (`canonical_ids`, launch final L4; sorted, unmapped activities add none).
+ */
 export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
   {
     session_id: FIXTURE_SESSION_IDS.monday,
@@ -137,6 +140,7 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     source: "reported",
     stale: false,
     unmapped: 0,
+    canonical_ids: ["tennis_groundstroke_rally", "tennis_serve_practice"],
   },
   {
     session_id: FIXTURE_SESSION_IDS.wednesday,
@@ -147,6 +151,7 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     source: "reported",
     stale: false,
     unmapped: 1,
+    canonical_ids: ["tennis_point_play", "tennis_side_to_side_drill"],
   },
   {
     session_id: FIXTURE_SESSION_IDS.saturday,
@@ -157,6 +162,7 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     source: "reported",
     stale: false,
     unmapped: 0,
+    canonical_ids: ["back_squat", "copenhagen_plank", "nordic_curl", "pallof_press", "romanian_deadlift"],
   },
 ];
 

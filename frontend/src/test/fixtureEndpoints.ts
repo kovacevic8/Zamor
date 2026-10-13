@@ -308,6 +308,40 @@ function withRegionDeltas(week: WeeklySummary, start: string): WeeklySummary {
   };
 }
 
+/**
+ * Launch final L4: `previous_week`, the week before `start` from the same response. Logged
+ * whenever the served week carries a week-level change (the engine computes one only for a logged
+ * previous week), with the total the static +38.2% implies; the empty fixture week itself has no
+ * change, so its previous week is `logged: false` with zeros. After the empty fixture week the
+ * previous week lists no regions (the fixture's region deltas are null there: nothing in both weeks).
+ */
+export const FIXTURE_PREVIOUS_WEEK_TOTAL = 988;
+export function withPreviousWeek(week: WeeklySummary, start: string): WeeklySummary {
+  const previousStart = addDays(start, -7);
+  const logged = week.change_vs_previous_week_pct !== null;
+  const noRegions = !logged || previousStart === FIXTURE_EMPTY_WEEK_START;
+  return {
+    ...week,
+    previous_week: {
+      start: previousStart,
+      end: addDays(start, -1),
+      logged,
+      total_session_rpe_load: logged ? FIXTURE_PREVIOUS_WEEK_TOTAL : 0,
+      days_logged: logged ? 3 : 0,
+      sessions: logged ? 3 : 0,
+      regions: noRegions
+        ? []
+        : WEEKLY_LOAD_FIXTURE.regions
+            .filter((region) => region.total > 0)
+            .map((region) => ({ region_id: region.region_id, name: region.name, total: region.total, by_load_type: { ...region.by_load_type } })),
+      confidence: logged ? 0.6 : null,
+      source: logged ? "reported" : null,
+      unit: "AU",
+      label: "Estimated",
+    },
+  };
+}
+
 /** Resolves on the next macrotask, so `loading` is observable before the data arrives. */
 function settle<T>(value: T): Promise<T> {
   return new Promise((resolve) => {
@@ -372,11 +406,11 @@ function withHandedness(week: WeeklySummary): WeeklySummary {
 
 /** `GET /load/weekly?start=`: the fixture week moved to `start` (empty, stale or with a dropped region for the special starts). */
 export const getWeeklyLoad = vi.fn((start: string): Promise<WeeklySummary> => {
-  if (start === FIXTURE_EMPTY_WEEK_START) return settle(redateWeek(EMPTY_WEEKLY_LOAD_FIXTURE, start));
+  if (start === FIXTURE_EMPTY_WEEK_START) return settle(withPreviousWeek(redateWeek(EMPTY_WEEKLY_LOAD_FIXTURE, start), start));
   if (start === FIXTURE_STALE_WEEK_START) {
-    return settle(withHandedness(withRegionDeltas(withoutMapped(redateWeek(STALE_WEEKLY_LOAD_FIXTURE, start)), start)));
+    return settle(withPreviousWeek(withHandedness(withRegionDeltas(withoutMapped(redateWeek(STALE_WEEKLY_LOAD_FIXTURE, start)), start)), start));
   }
-  const week = withHandedness(withRegionDeltas(withoutMapped(redateWeek(WEEKLY_LOAD_FIXTURE, start)), start));
+  const week = withPreviousWeek(withHandedness(withRegionDeltas(withoutMapped(redateWeek(WEEKLY_LOAD_FIXTURE, start)), start)), start);
   if (start === FIXTURE_SURFACE_WEEK_START) return settle(withSurfaceAdjusted(week));
   return settle(start === FIXTURE_DROPPED_WEEK_START ? withDroppedElbow(week) : week);
 });
@@ -1371,7 +1405,9 @@ export const getSharedSessions = vi.fn(
 
 export const getSharedWeeklyLoad = vi.fn(async (athleteId: string, start: string): Promise<WeeklySummary> => {
   await sharedGate(athleteId, "load");
-  return settle(withRegionDeltas(redateWeek(WEEKLY_LOAD_FIXTURE, start), start));
+  const week = withPreviousWeek(withRegionDeltas(redateWeek(WEEKLY_LOAD_FIXTURE, start), start), start);
+  // Which activities a session held is `training` data, not `load`: empty in the shared view.
+  return settle({ ...week, sessions: week.sessions.map((item) => ({ ...item, canonical_ids: [] })) });
 });
 
 export const getSharedWellness = vi.fn(async (athleteId: string, start: string, end: string): Promise<WellnessRangeResponse> => {

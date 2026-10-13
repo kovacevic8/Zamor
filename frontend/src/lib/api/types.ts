@@ -192,6 +192,11 @@ export type GuardianProposalListResponse = Schemas["GuardianProposalListResponse
 export type SourceApp = Schemas["SourceApp"];
 export type ImportResult = Schemas["ImportResult"];
 export type ImportCounts = Schemas["ImportCounts"];
+/** `202` of `POST /imports/apple-health` (launch final L4): the parse runs in the background. */
+export type ImportJobAccepted = Schemas["ImportJobAccepted"];
+/** `GET /imports/jobs/{id}`: poll until `done` (counts) or `failed` (code and message). */
+export type ImportJobOut = Schemas["ImportJobOut"];
+export type ImportJobStatus = Schemas["ImportJobStatus"];
 export type WorkoutStatus = Schemas["WorkoutStatus"];
 export type WorkoutOut = Schemas["WorkoutOut"];
 export type WorkoutReviewItem = Schemas["WorkoutReviewItem"];

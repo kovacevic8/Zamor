@@ -1677,11 +1677,34 @@ export interface paths {
         put?: never;
         /**
          * Import Apple Health
-         * @description Import an Apple Health export (`.zip` or `export.xml`, multipart field `file`). Keeps
-         *     workouts, resting heart rate, HRV (SDNN) and sleep duration from the last 180 days; the
-         *     upload is deleted right after parsing. Re-importing the same export adds nothing.
+         * @description Upload an Apple Health export (`.zip` or `export.xml`, multipart field `file`). The
+         *     upload is stored in a temporary file and parsed after the `202`; poll
+         *     `GET /imports/jobs/{job_id}`. Keeps workouts, resting heart rate, HRV (SDNN) and sleep
+         *     duration from the last 180 days; the file is deleted right after parsing. Re-importing the
+         *     same export adds nothing.
          */
         post: operations["import_apple_health_api_v1_imports_apple_health_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Import Job
+         * @description The status of one of the caller's background imports (`processing`, `done` with counts,
+         *     or `failed` with an error code). Another athlete's job is a `404`.
+         */
+        get: operations["get_import_job_api_v1_imports_jobs__job_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3637,6 +3660,65 @@ export interface components {
              */
             skipped: number;
         };
+        /**
+         * ImportJobAccepted
+         * @description `202` of `POST /imports/apple-health`: the upload is on the server and is being parsed.
+         */
+        ImportJobAccepted: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Status
+             * @default processing
+             * @constant
+             */
+            status: "processing";
+        };
+        /**
+         * ImportJobOut
+         * @description `GET /imports/jobs/{id}`. Counts and codes only: never a file name or file content.
+         */
+        ImportJobOut: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            status: components["schemas"]["ImportJobStatus"];
+            source_app: components["schemas"]["SourceApp"];
+            /** @description Set when `status` is `done`, else null. */
+            counts: components["schemas"]["ImportCounts"] | null;
+            /**
+             * Batch Id
+             * @description The stored import record when `done` (null once that record is deleted).
+             */
+            batch_id: string | null;
+            /**
+             * Error Code
+             * @description Set when `status` is `failed`, else null.
+             */
+            error_code: ("invalid_import" | "import_too_large" | "import_failed") | null;
+            /**
+             * Error Message
+             * @description Safety-reviewed copy for `error_code` (the same text as the synchronous error of that code), else null.
+             */
+            error_message: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /**
+         * ImportJobStatus
+         * @enum {string}
+         */
+        ImportJobStatus: "processing" | "done" | "failed";
         /** ImportResult */
         ImportResult: {
             /**
@@ -4317,6 +4399,69 @@ export interface components {
             /** Matches */
             matches: number;
             result_summary: components["schemas"]["ResultCounts"];
+        };
+        /**
+         * PreviousWeek
+         * @description The week before a `WeeklySummary` (`start - 7 .. start - 1`), aggregated by the same
+         *     engine call, so "vs last week" needs no second request (launch final L4). Totals only: its
+         *     own comparisons, EWMA and sessions are on `GET /load/weekly?start=<this start>`.
+         */
+        PreviousWeek: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Logged
+             * @description True when at least one session is dated in the week: the engine's rule for computing any `change_vs_previous_week_pct` (null deltas then mean 'no estimate last week' only for a region absent from `regions`).
+             */
+            logged: boolean;
+            /** Total Session Rpe Load */
+            total_session_rpe_load: number;
+            /** Days Logged */
+            days_logged: number;
+            /** Sessions */
+            sessions: number;
+            /**
+             * Regions
+             * @description Regions with exposure that week, in the engine's order (largest first).
+             */
+            regions: components["schemas"]["PreviousWeekRegion"][];
+            /** Confidence */
+            confidence: number | null;
+            source: components["schemas"]["Source"] | null;
+            /**
+             * Unit
+             * @default AU
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Estimated
+             */
+            label: string;
+        };
+        /**
+         * PreviousWeekRegion
+         * @description One region's estimated exposure in the previous week (launch final L4).
+         */
+        PreviousWeekRegion: {
+            /** Region Id */
+            region_id: string;
+            /** Name */
+            name: string;
+            /** Total */
+            total: number;
+            /** By Load Type */
+            by_load_type: {
+                [key: string]: number;
+            };
         };
         /**
          * ProfilePatch
@@ -5846,6 +5991,11 @@ export interface components {
              * @description Number of unmapped activities in this session.
              */
             unmapped: number;
+            /**
+             * Canonical Ids
+             * @description Launch final L4: the distinct knowledge-base activity ids (`canonical_id`) that contributed exposure in this session, sorted. The sessions behind a region's `top_contributors[]` entry are those whose list holds its `canonical_id`. Filled by `GET /load/weekly`; empty in shared views (which activities a session held is `training` data).
+             */
+            canonical_ids?: string[];
         };
         /**
          * WeeklySummary
@@ -5927,6 +6077,8 @@ export interface components {
              * @default false
              */
             surface_adjusted: boolean;
+            /** @description Launch final L4: the previous week's totals. `GET /load/weekly` sets it for every start from 0001-02-05 on (null only for the first week of year 1); the engine's own output leaves it null. */
+            previous_week?: components["schemas"]["PreviousWeek"] | null;
         };
         /**
          * WellnessBaseline
@@ -10394,12 +10546,12 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportResult"];
+                    "application/json": components["schemas"]["ImportJobAccepted"];
                 };
             };
             /** @description Unauthorized */
@@ -10445,6 +10597,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_import_job_api_v1_imports_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

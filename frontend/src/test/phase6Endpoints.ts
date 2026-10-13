@@ -3,8 +3,10 @@
  * screen test that mocks `@/lib/api/endpoints` with it gets them) and reset by its
  * `resetFixtureState()`. Behaviour follows docs/API.md:
  *
- * - `importAppleHealth`: reports upload progress (50%, then 100%) and answers the import result;
- *   the names in `IMPORT_FILE_NAMES` give 413 / 422 / 415 / 429.
+ * - `importAppleHealth`: reports upload progress (50%, then 100%) and answers `202` with a job id;
+ *   `getImportJob` answers that job (`done` with `IMPORT_RESULT_FIXTURE`'s counts on the first
+ *   read). The names in `IMPORT_FILE_NAMES` give 413 / 415 / 429, a failed job, or one that
+ *   stays `processing`; an unknown job id is 404.
  * - Workouts: link / unlink / add / ignore / restore / delete move a workout between statuses
  *   and refuse the wrong state with 409 `invalid_workout_state`; add requires `session_rpe`.
  * - `deleteRecovery(source)` empties the metrics selected from that source (all metrics with no
@@ -20,7 +22,8 @@ import type {
   AssociationsResponse,
   CoachAskResponse,
   CoachQAStatus,
-  ImportResult,
+  ImportJobAccepted,
+  ImportJobOut,
   LinkRequest,
   RecoveryResponse,
   RecoveryMetricOut,
@@ -38,9 +41,11 @@ import {
   COACH_FIXED_TEXTS,
   ENGINE_VERSION,
   IMPORT_FILE_NAMES,
+  IMPORT_INVALID_MESSAGE,
   IMPORT_RESULT_FIXTURE,
   IMPORT_RETRY_AFTER,
   PHASE6_IDS,
+  PHASE6_TODAY,
   TENNIS_SUGGESTION,
   emptyMetric,
   recoveryResponse,
@@ -52,6 +57,8 @@ import {
 let workouts: WorkoutOut[] = seededWorkouts();
 let recoveryMetrics: RecoveryMetricOut[] = seededRecoveryMetrics();
 let coachStatus: CoachQAStatus = seededCoachStatus();
+let importJobs = new Map<string, ImportJobOut>();
+let importJobSeq = 0;
 
 function settle<T>(value: T): Promise<T> {
   return new Promise((resolve) => {
@@ -92,13 +99,10 @@ export function wearableLinkedSessionIds(): Set<string> {
 
 // --- Imports ---------------------------------------------------------------------------------
 
-export const importAppleHealth = vi.fn((file: File, options: ApiUploadOptions = {}): Promise<ImportResult> => {
+export const importAppleHealth = vi.fn((file: File, options: ApiUploadOptions = {}): Promise<ImportJobAccepted> => {
   options.onProgress?.({ loaded: Math.floor(file.size / 2), total: file.size });
   if (file.name === IMPORT_FILE_NAMES.tooLarge) {
     return fail(413, "import_too_large", "That file is too large to import (the limit is 512 MB). Nothing was imported.");
-  }
-  if (file.name === IMPORT_FILE_NAMES.invalid) {
-    return fail(422, "invalid_import", "We couldn't read that file as an Apple Health export. Nothing was imported. Export it again from the Health app and upload the zip or export.xml.");
   }
   if (file.name === IMPORT_FILE_NAMES.unsupported) {
     return fail(415, "unsupported_import_file", "Upload the Apple Health export as a .zip file or as export.xml.");
@@ -107,7 +111,33 @@ export const importAppleHealth = vi.fn((file: File, options: ApiUploadOptions = 
     return fail(429, "rate_limited", "Too many imports. Please try again later.", IMPORT_RETRY_AFTER);
   }
   options.onProgress?.({ loaded: file.size, total: file.size });
-  return settle(IMPORT_RESULT_FIXTURE);
+  importJobSeq += 1;
+  const jobId = `f0000000-0000-4000-8000-${String(importJobSeq).padStart(12, "0")}`;
+  const base: ImportJobOut = {
+    job_id: jobId,
+    status: "processing",
+    source_app: "apple_health",
+    counts: null,
+    batch_id: null,
+    error_code: null,
+    error_message: null,
+    created_at: `${PHASE6_TODAY}T12:00:00Z`,
+    finished_at: null,
+  };
+  const finished = `${PHASE6_TODAY}T12:00:05Z`;
+  const job: ImportJobOut =
+    file.name === IMPORT_FILE_NAMES.processing
+      ? base
+      : file.name === IMPORT_FILE_NAMES.invalid
+        ? { ...base, status: "failed", error_code: "invalid_import", error_message: IMPORT_INVALID_MESSAGE, finished_at: finished }
+        : { ...base, status: "done", counts: { ...IMPORT_RESULT_FIXTURE.counts }, batch_id: IMPORT_RESULT_FIXTURE.batch_id, finished_at: finished };
+  importJobs.set(jobId, job);
+  return settle({ job_id: jobId, status: "processing" });
+});
+
+export const getImportJob = vi.fn((jobId: string): Promise<ImportJobOut> => {
+  const job = importJobs.get(jobId);
+  return job ? settle({ ...job }) : notFound();
 });
 
 // --- Reconciliation --------------------------------------------------------------------------
@@ -262,6 +292,7 @@ export const askCoach = vi.fn((question: string): Promise<CoachAskResponse> => {
 
 export const PHASE6_FIXTURE_FNS = [
   importAppleHealth,
+  getImportJob,
   listWorkouts,
   linkWorkout,
   unlinkWorkout,
@@ -281,5 +312,7 @@ export function resetPhase6FixtureState(): void {
   workouts = seededWorkouts();
   recoveryMetrics = seededRecoveryMetrics();
   coachStatus = seededCoachStatus();
+  importJobs = new Map();
+  importJobSeq = 0;
   for (const fn of PHASE6_FIXTURE_FNS) fn.mockClear();
 }

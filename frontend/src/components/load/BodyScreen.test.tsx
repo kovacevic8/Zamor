@@ -189,7 +189,12 @@ describe("BodyScreen", () => {
 
     await user.click(screen.getByRole("button", { name: /^Hamstrings:/ }));
     const detail = screen.getByRole("region", { name: "Hamstrings" });
-    expect(within(detail).getByRole("region", { name: WHAT_BUILT_IT_HEADING })).toBeInTheDocument();
+    const built = within(detail).getByRole("region", { name: WHAT_BUILT_IT_HEADING });
+    // The week's session refs reach "What built it": the Romanian deadlift came from Saturday's session.
+    expect(within(within(built).getByRole("list", { name: "Sessions with Romanian deadlift" })).getByRole("link")).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/sessions\//),
+    );
     await user.click(within(detail).getByRole("button", { name: EXPLAIN_BUTTON_LABEL }));
     let dialog = screen.getByRole("dialog", { name: EXPLAIN_TITLE });
     expect(within(dialog).getByText("Hamstrings")).toBeInTheDocument();
@@ -310,9 +315,13 @@ describe("BodyScreen", () => {
   it("shows no region deltas when the engine has no previous week, with one request and no error", async () => {
     const user = userEvent.setup();
     // The fixture week after the empty week (every region's change_vs_previous_week_pct is null),
-    // with the week-level change null too, as the engine sends it when last week was not logged.
+    // with the week-level change null too and `previous_week.logged` false, as the engine sends it
+    // when last week was not logged.
     const fixture = weekly.getMockImplementation()!;
-    weekly.mockImplementationOnce(async (start: string) => ({ ...(await fixture(start)), change_vs_previous_week_pct: null }));
+    weekly.mockImplementationOnce(async (start: string) => {
+      const week = await fixture(start);
+      return { ...week, change_vs_previous_week_pct: null, previous_week: week.previous_week ? { ...week.previous_week, logged: false } : null };
+    });
     await renderBody("start=2026-10-05");
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
     expect(weekly).toHaveBeenCalledTimes(1);

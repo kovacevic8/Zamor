@@ -85,11 +85,11 @@ function backend(respond: () => Response) {
 }
 
 describe("proxyUpload", () => {
-  it("streams the body to the backend and passes status, body and every Set-Cookie through", async () => {
+  it("streams the body to the backend and passes status (202), body and every Set-Cookie through", async () => {
     const upstreamHeaders = new Headers({ "content-type": "application/json", "retry-after": "5" });
     upstreamHeaders.append("set-cookie", "a=1; Path=/; HttpOnly");
     upstreamHeaders.append("set-cookie", "b=2; Path=/");
-    const { fetchImpl, seen, spy } = backend(() => new Response(JSON.stringify({ batch_id: "x" }), { status: 201, headers: upstreamHeaders }));
+    const { fetchImpl, seen, spy } = backend(() => new Response(JSON.stringify({ job_id: "j", status: "processing" }), { status: 202, headers: upstreamHeaders }));
     const response = await proxyUpload(upload([new Uint8Array(10), new Uint8Array(20)], { "content-length": "30" }), {
       target: TARGET,
       maxBytes: 100,
@@ -103,8 +103,9 @@ describe("proxyUpload", () => {
     expect(seen.headers?.get("content-type")).toBe("multipart/form-data; boundary=x");
     expect(seen.headers?.get("content-length")).toBe("30");
     expect(seen.headers?.get("x-forwarded-host")).toBe("web.test");
-    expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ batch_id: "x" });
+    // The import answers 202 with a job id since launch final L4; passed through unchanged.
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ job_id: "j", status: "processing" });
     expect(response.headers.getSetCookie()).toEqual(["a=1; Path=/; HttpOnly", "b=2; Path=/"]);
     expect(response.headers.get("retry-after")).toBe("5");
   });

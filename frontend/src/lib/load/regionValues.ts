@@ -82,10 +82,13 @@ export function emptyRegion(regionId: string, start?: string): RegionSummary {
 
 /**
  * True when the week before `week` was logged, so a region without a delta means "no estimate
- * last week" rather than "nothing to compare with". The engine sets the week-level change, or
- * any region's change, only when the previous week has a logged day.
+ * last week" rather than "nothing to compare with". Uses `previous_week.logged` (launch final L4,
+ * the engine's own rule) when the response carries it; otherwise falls back to "the engine set
+ * the week-level change, or some region's change", which it does only for a logged previous week
+ * (that fallback misses a logged week whose load was all 0).
  */
-export function hasPreviousWeek(week: Pick<WeeklySummary, "change_vs_previous_week_pct" | "regions">): boolean {
+export function hasPreviousWeek(week: Pick<WeeklySummary, "change_vs_previous_week_pct" | "regions" | "previous_week">): boolean {
+  if (week.previous_week) return week.previous_week.logged;
   return (
     week.change_vs_previous_week_pct !== null ||
     week.regions.some((region) => region.change_vs_previous_week_pct !== null)

@@ -126,13 +126,21 @@ export const IMPORT_RESULT_FIXTURE: ImportResult = {
   counts: { workouts_new: 4, workouts_existing: 1, recovery_days: 6, recovery_existing: 0, skipped: 2 },
 };
 
-/** File names the fixture import treats specially (everything else with .zip/.xml succeeds). */
+/**
+ * File names the fixture import treats specially (everything else with .zip/.xml is accepted and
+ * its job finishes `done` on the first poll). `tooLarge`, `unsupported` and `rateLimited` fail
+ * synchronously (413 / 415 / 429); `invalid` is accepted and its job fails `invalid_import`;
+ * `processing` is accepted and its job never finishes.
+ */
 export const IMPORT_FILE_NAMES = {
   tooLarge: "too-large.zip",
   invalid: "broken.xml",
   unsupported: "photo.zip",
   rateLimited: "rate-limited.zip",
+  processing: "slow.zip",
 } as const;
+export const IMPORT_INVALID_MESSAGE =
+  "We couldn't read that file as an Apple Health export. Nothing was imported. Export it again from the Health app and upload the zip or export.xml.";
 export const IMPORT_RETRY_AFTER = 1800;
 
 function series(values: ReadonlyArray<[number, number]>): RecoveryPoint[] {

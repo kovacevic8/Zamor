@@ -83,6 +83,26 @@ describe("rankRegions", () => {
     expect(hasPreviousWeek({ change_vs_previous_week_pct: null, regions: WITH_DELTAS })).toBe(true);
   });
 
+  it("hasPreviousWeek: previous_week.logged (launch final L4) wins over the deltas when present", () => {
+    const previous = {
+      start: "2026-09-28",
+      end: "2026-10-04",
+      logged: true,
+      total_session_rpe_load: 0,
+      days_logged: 1,
+      sessions: 1,
+      regions: [],
+      confidence: null,
+      source: null,
+      unit: "AU",
+      label: "Estimated",
+    };
+    // Logged but 0 AU: no delta anywhere, yet last week was logged.
+    expect(hasPreviousWeek({ change_vs_previous_week_pct: null, regions: WEEKLY_LOAD_FIXTURE.regions, previous_week: previous })).toBe(true);
+    expect(hasPreviousWeek({ change_vs_previous_week_pct: 12, regions: WITH_DELTAS, previous_week: { ...previous, logged: false } })).toBe(false);
+    expect(hasPreviousWeek({ change_vs_previous_week_pct: 12, regions: WEEKLY_LOAD_FIXTURE.regions, previous_week: null })).toBe(true);
+  });
+
   it("filters by load type, with levels relative to the filtered maximum", () => {
     const ranked = rankRegions(WEEKLY_LOAD_FIXTURE.regions, { loadType: "deceleration" });
     expect(ranked[0]).toMatchObject({ id: "quadriceps", value: 146, level: "very_high" });

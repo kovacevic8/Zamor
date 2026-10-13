@@ -14,7 +14,8 @@ import type {
   AssociationsResponse,
   CoachAskResponse,
   CoachQAStatus,
-  ImportResult,
+  ImportJobAccepted,
+  ImportJobOut,
   LinkRequest,
   RecoveryResponse,
   SourceApp,
@@ -617,13 +618,19 @@ export function deleteAccount(body: AccountDeleteRequest): Promise<void> {
 
 /**
  * `POST /imports/apple-health` (multipart, field `file`): the Health app's zip or its export.xml.
- * Synchronous: resolves when the file is parsed and stored. 413 `import_too_large`, 415
+ * Resolves with `202 {job_id, status: "processing"}` once the upload is on the server; the parse
+ * runs in the background (poll `getImportJob`). Synchronous errors: 413 `import_too_large`, 415
  * `unsupported_import_file`, 422 `invalid_import`, 429 `rate_limited` (5 an hour).
  */
-export function importAppleHealth(file: File, options: ApiUploadOptions = {}): Promise<ImportResult> {
+export function importAppleHealth(file: File, options: ApiUploadOptions = {}): Promise<ImportJobAccepted> {
   const body = new FormData();
   body.append("file", file, file.name);
-  return apiUpload<ImportResult>("/imports/apple-health", body, options);
+  return apiUpload<ImportJobAccepted>("/imports/apple-health", body, options);
+}
+
+/** `GET /imports/jobs/{id}`: the caller's own import job; another's or an unknown id is 404. */
+export function getImportJob(jobId: string): Promise<ImportJobOut> {
+  return apiFetch<ImportJobOut>(`/imports/jobs/${encodeURIComponent(jobId)}`);
 }
 
 export const WORKOUTS_PAGE_SIZE = 50;
