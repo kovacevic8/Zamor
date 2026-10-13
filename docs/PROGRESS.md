@@ -16,6 +16,7 @@ The orchestrator updates this file at the end of every task and phase.
 | L — Launch readiness | ✅ built, review-approved, merged to main (2026-10-11); ops trial runs (backup, restore) and counsel items pending | launch-readiness -> main | 3897 backend + 37 Postgres tests, 879 frontend unit, 48 Playwright, prod smoke 34/34; migrations 0012-0014; narrative prompt 1.1.1 |
 | H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
+| F — Launch final | 🔨 in progress (2026-10-13, "fix all the problems") | launch-final | plan below |
 
 ## Decisions
 - 2026-10-12 (integrations J1/J2, orchestrator under delegated authority): engine 0.5.0 adds
@@ -698,6 +699,63 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Launch final — plan (2026-10-13)
+
+Branch `launch-final`. The product owner asked to fix every remaining problem on the engineering
+side and list the manual launch steps. Everything here is code; reviews, accounts, keys and legal
+text stay on the pre-launch checklist.
+
+### Defaults (orchestrator under delegated authority, protective)
+1. Email: one provider-agnostic sender (SMTP with TLS; console backend in dev/test, refused in
+   production), templates in plain text + simple HTML, no tracking pixels, no athlete data in
+   emails beyond what the email is about.
+2. Email verification: a signed, single-use, 24 h link at signup and on email change; unverified
+   accounts can log training but cannot create or accept grants, connect WHOOP/Garmin, or invite
+   a guardian until verified (a banner explains). Existing accounts are treated as unverified
+   until they verify.
+3. Password reset: neutral response for any email ("If an account exists, we've sent a link"),
+   single-use 30-minute token stored hashed, all sessions signed out on reset (token_version),
+   rate-limited per email and IP.
+4. Grants: creation always answers the same way whether or not the email has an account; a grant
+   is `pending_acceptance` until the grantee (with a verified email matching) accepts; a grant to
+   an email without an account waits (hashed email) and becomes visible after that person signs up
+   and verifies; the athlete sees the grantee's display name only after acceptance. Minors' grants
+   still need guardian approval after acceptance.
+5. Display names: a contact-detail filter (phone numbers, emails, URLs, social handles) at signup
+   and on change, with a plain message; names stay editable.
+6. Legal: `/privacy` and `/terms` pages render text from files the owner fills in; signup requires
+   accepting both (timestamp and version stored); a placeholder banner shows while the files still
+   contain the template marker, and production refuses to start with the marker present.
+7. Apple Health import becomes a background job with status polling (the upload is still deleted
+   right after parsing).
+8. Operator CLI for support requests: export and delete an account by email (with confirmation),
+   resend verification; logs counts only.
+
+### Acceptance criteria
+- F-1 Email sending, verification, password reset, email change (tests incl. token expiry, reuse,
+  enumeration-neutral responses, rate limits, sign-out on reset).
+- F-2 Grant acceptance and neutral creation (tests incl. enumeration, unknown-email invites, minors).
+- F-3 Display-name contact filter (tests).
+- F-4 Legal pages and acceptance (tests; production refusal with the template marker).
+- F-5 Background Apple Health import with status; waitlist retention step; server-side
+  `previous_week`; activity ids on `WeeklySessionRef` so "What built it" lists sessions; callback
+  calls under the fetch budget (tests).
+- F-6 Frontend: verify/reset/change-email screens, verification banner and gates, grant acceptance
+  UI, legal pages and signup checkbox, async import status, design body figure, friendly
+  validation messages, env-driven privacy contact and social handle (tests + e2e).
+- F-7 Operator CLI (tests); "Known limitations" rewritten to current truth.
+- F-8 code-reviewer APPROVE; safety-reviewer APPROVE.
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| L1 | Email, verification, reset, email change, display-name filter, legal acceptance, operator CLI | backend-engineer | - | L2 |
+| L2 | Frontend independent work: body figure, friendly validation, legal pages, env-driven contact/handle | frontend-engineer | - | L1 |
+| L3 | Grant acceptance + neutral creation | backend-engineer | L1 | - |
+| L4 | Background import, waitlist retention, previous_week, session refs, callback budget | backend-engineer | L3 | L5 |
+| L5 | Frontend for L1/L3/L4 + e2e | frontend-engineer | L1, L3 | L4 |
+| L6 | Adversarial tests, reviews, evidence, limitations rewrite, merge, manual checklist | test-engineer, reviewers, orchestrator | all | - |
 
 ## WHOOP and Garmin integrations — plan (2026-10-12)
 
