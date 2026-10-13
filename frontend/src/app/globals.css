@@ -145,6 +145,18 @@ body {
 
 /* Body map (src/components/load/BodyMap.tsx). Kept here, not in an inline <style> element,
    because the Content-Security-Policy only allows stylesheets from 'self' or with the nonce. */
+.body-figure-fill {
+  fill: var(--surface-muted);
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.body-figure-line {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
 .body-region,
 .body-region-mirror {
   cursor: pointer;

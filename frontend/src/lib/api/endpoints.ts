@@ -79,6 +79,8 @@ import type {
   PlannedSessionListResponse,
   PlannedSessionOut,
   PlannedVsActual,
+  LegalDocument,
+  LegalKind,
 } from "./types";
 import type {
   SorenessCreateRequest,
@@ -94,6 +96,11 @@ import type {
 } from "@/lib/phase3/types";
 
 export const DEFAULT_PAGE_SIZE = 20;
+
+/** `GET /legal/{privacy|terms}` (public): the owner-written document as Markdown. */
+export function getLegalDocument(kind: LegalKind): Promise<LegalDocument> {
+  return apiFetch<LegalDocument>(`/legal/${kind}`);
+}
 
 export function signup(body: SignupRequest): Promise<AuthResponse> {
   return apiFetch<AuthResponse>("/auth/signup", { method: "POST", body });

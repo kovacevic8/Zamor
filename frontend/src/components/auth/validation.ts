@@ -33,6 +33,8 @@ export type SubmitError = {
   message: string;
   /** Seconds until the next attempt is allowed (429 `rate_limited`), when known. */
   retryAfter?: number;
+  /** Plain per-field messages from a 422 validation list (src/lib/api/validation.ts). */
+  fieldErrors?: Readonly<Record<string, string>>;
 };
 
 export type SignupField = keyof SignupValues;

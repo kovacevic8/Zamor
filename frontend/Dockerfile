@@ -12,6 +12,14 @@
 # (src/app/api/v1/imports/apple-health/route.ts), which reads API_URL per request, points at the
 # same backend. Overriding API_URL with `docker run -e` changes only that route; don't.
 #
+# Optional public build arguments (frontend/README.md "Public contact settings"):
+# NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL and NEXT_PUBLIC_INSTAGRAM_HANDLE are inlined into the client
+# bundle by `next build`; unset means the landing page hides those lines. They are public by
+# design, never secrets, and changing them needs a rebuild.
+#
+#   docker build --build-arg NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL=privacy@example.com \
+#                --build-arg NEXT_PUBLIC_INSTAGRAM_HANDLE=zamor.app ... frontend
+#
 # No secrets go into this image: the frontend has none, and .dockerignore keeps .env* out of the
 # build context.
 
@@ -27,7 +35,11 @@ RUN npm ci --no-audit --no-fund
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 ARG API_URL=http://backend:8000
+ARG NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL=""
+ARG NEXT_PUBLIC_INSTAGRAM_HANDLE=""
 ENV API_URL=${API_URL} \
+    NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL=${NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL} \
+    NEXT_PUBLIC_INSTAGRAM_HANDLE=${NEXT_PUBLIC_INSTAGRAM_HANDLE} \
     NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production
 COPY --from=deps /app/node_modules ./node_modules

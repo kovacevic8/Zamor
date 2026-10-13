@@ -153,8 +153,43 @@ so the shoulder's +38% reads "+40% vs last week"); the form posts the generated 
 with `source` "landing", or "instagram" when the page was opened with `?src=instagram`
 (case-insensitive, anything else falls back to "landing"; `waitlistSourceFromSearch`); the small
 print says what is stored and that it is deleted once the beta opens, and adds "To be removed
-sooner, email <address>." only when `PRIVACY_CONTACT_EMAIL` in `src/components/landing/copy.ts`
-is set (null until launch).
+sooner, email <address>." only when `NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL` is set (see "Public
+contact settings"). The footer links `/privacy` and `/terms`, and "Instagram @<handle>" only when
+`NEXT_PUBLIC_INSTAGRAM_HANDLE` is set.
+
+Public contact settings (launch final L2, `src/lib/publicConfig.ts`): two optional **build-time**
+variables, inlined into the client bundle by `next build` (so they are public, must never hold a
+secret, and a change needs a rebuild):
+
+| Variable | Example | Shown |
+|---|---|---|
+| `NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL` | `privacy@zamor.app` | landing small print: "To be removed sooner, email <address>." (a `mailto:` link) |
+| `NEXT_PUBLIC_INSTAGRAM_HANDLE` | `zamor.app` (a leading `@` is dropped) | landing footer: "Instagram @zamor.app", linking to `https://www.instagram.com/<handle>/` |
+
+Unset, empty or malformed values (not an email; not 1-30 letters, digits, dots or underscores)
+hide the line instead of showing a placeholder. Locally put them in `frontend/.env.local`
+(git-ignored); for the image pass `--build-arg NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL=...
+--build-arg NEXT_PUBLIC_INSTAGRAM_HANDLE=...` (the Dockerfile declares both).
+
+Legal pages (launch final L2): `/privacy` and `/terms` (`src/app/(legal)/`, public, outside the
+auth gate, also open when signed in) fetch `GET /api/v1/legal/{privacy|terms}` (`{version,
+content_markdown, is_template}`; the type in `src/lib/api/types.ts` is a temporary mirror of the
+backend's `LegalDocumentOut` until `schema.d.ts` is regenerated) and render the Markdown with the
+small allowlisted renderer in `src/lib/legal/markdown.ts` + `src/components/legal/Markdown.tsx`:
+headings, paragraphs, lists, quotes, rules, code, bold, italic and links to `https:`, `http:`,
+`mailto:`, `/...` or `#...` only; no `dangerouslySetInnerHTML`, raw HTML stays literal text, no
+dependency and nothing that needs a CSP change. A leading `# Title` becomes the page's `<h1>`.
+While `is_template` is true the page shows "This is a draft and will be replaced before launch."
+The signup form links both pages (new tab); the required acceptance checkbox and the accepted
+versions arrive in L5 (hook comment in `SignupForm.tsx`).
+
+Validation errors (`src/lib/api/validation.ts`): a FastAPI 422 list never reaches the screen as
+Pydantic wording. `toApiError` maps each `{loc, type}` to a plain sentence for its field
+("Password needs at least 8 characters.", "Duration must be more than 0."), exposed as
+`ApiError.fieldErrors`; `ApiError.message` is that sentence when exactly one field has a known
+problem, else "Something in this form isn't right. Check the highlighted fields." Only a number
+(a length or bound) is ever read out of `msg`. The signup form highlights fields from
+`fieldErrors`.
 
 Phase 4 (tennis depth, T5a on fixtures; `src/components/tennis/`, `src/lib/tennis/`):
 Decode session gains a Matches card (tennis sessions, or when the parser proposed matches;

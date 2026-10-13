@@ -106,3 +106,23 @@ test("a 429 rate_limited shows the server message, keeps the text and pauses Par
   await expect(page.getByText(LIMIT_MESSAGE)).toHaveCount(0);
   expect(calls).toBe(1);
 });
+
+test("a 422 validation list shows plain wording, never the Pydantic message", async ({ page }) => {
+  await signUpViaApi(page);
+  await page.route("**/api/v1/sessions/parse", (route) =>
+    route.fulfill({
+      status: 422,
+      contentType: "application/json",
+      body: JSON.stringify({
+        detail: [{ loc: ["body", "text"], msg: "String should have at most 4000 characters", type: "string_too_long" }],
+      }),
+    }),
+  );
+
+  await typeAndParse(page);
+
+  await expect(page.getByRole("alert").filter({ hasText: "The description can be at most 4000 characters." })).toBeVisible();
+  await expect(page.getByText("String should have", { exact: false })).toHaveCount(0);
+  await expect(page.getByLabel("What did you do today?")).toHaveValue(ATHLETE_TEXT);
+  await checkLoadScreen(page);
+});

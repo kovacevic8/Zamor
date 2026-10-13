@@ -12,6 +12,7 @@
  * - Ask Zamor: off until `setCoachQAOptIn(true)`; questions containing an `ASK_TRIGGERS` phrase
  *   pick the outcome; redirects are never counted; past the daily limit 429 `coach_qa_limit`.
  */
+import { validationFailure } from "./validationFixtures";
 import { vi } from "vitest";
 import { ApiError, type ApiUploadOptions } from "@/lib/api/client";
 import type {
@@ -150,7 +151,7 @@ export const addWorkoutAsSession = vi.fn((id: string, body: AddAsSessionRequest)
   if (!current) return notFound();
   if (current.status !== "unreviewed") return invalidState();
   if (!Number.isInteger(body.session_rpe) || body.session_rpe < 0 || body.session_rpe > 10) {
-    return fail(422, "validation_error", "Some of the details need a second look.");
+    return Promise.reject(validationFailure("session_rpe", "less_than_equal", "Input should be less than or equal to 10"));
   }
   return update(id, (item) => ({ ...item, status: "added", created_session_id: PHASE6_IDS.newSession }));
 });
@@ -235,7 +236,8 @@ export const askCoach = vi.fn((question: string): Promise<CoachAskResponse> => {
     return fail(409, "coach_qa_not_enabled", "Ask Zamor is off. Turn it on in settings to ask questions about your logged training.");
   }
   const text = question.trim();
-  if (text.length === 0 || text.length > 300) return fail(422, "validation_error", "Some of the details need a second look.");
+  if (text.length === 0) return Promise.reject(validationFailure("question", "string_too_short", "String should have at least 1 character"));
+  if (text.length > 300) return Promise.reject(validationFailure("question", "string_too_long", "String should have at most 300 characters"));
   // Redirects: no model call, never counted, answered past the limit (docs/COACH_QA.md).
   if (text.includes(ASK_TRIGGERS.crisis)) return settle(fixed("redirected", COACH_FIXED_TEXTS.crisis, "crisis"));
   if (text.includes(ASK_TRIGGERS.wellbeing)) return settle(fixed("redirected", COACH_FIXED_TEXTS.wellbeing, "wellbeing"));

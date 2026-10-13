@@ -45,6 +45,7 @@
  * Only the functions the load, Today, Body, Trends, /you, tournament and session-detail screens
  * call are provided; a test that needs `getSession`, `patchSession`, ... adds its own mocks on top.
  */
+import { validationFailure } from "./validationFixtures";
 import { vi } from "vitest";
 import { resetPhase6FixtureState, wearableLinkedSessionIds } from "./phase6Endpoints";
 import { resetConnectionsFixtureState } from "./connectionsEndpoints";
@@ -234,7 +235,7 @@ export const deleteAccount = vi.fn((body: AccountDeleteRequest): Promise<void> =
   if (accountDeleted) return Promise.reject(notAuthenticated());
   if ((body.confirm as string) !== "DELETE" || body.password.length === 0) {
     return Promise.reject(
-      new ApiError({ status: 422, code: "validation_error", message: "Some of the details need a second look.", details: [] }),
+      validationFailure("confirm", "literal_error", "Input should be 'DELETE'"),
     );
   }
   if (body.password !== FIXTURE_ACCOUNT_PASSWORD) {
@@ -419,7 +420,7 @@ export const createVocabulary = vi.fn((body: VocabularyCreateRequest): Promise<V
   const phrase = normalizePhrase(body.phrase);
   if (phrase.length === 0) {
     return Promise.reject(
-      new ApiError({ status: 422, code: "validation_error", message: "phrase needs at least one letter or number" }),
+      validationFailure("phrase", "value_error", "Value error, phrase needs at least one letter or number"),
     );
   }
   if (RESERVED_PHRASES_FIXTURE.includes(phrase)) {
@@ -427,7 +428,7 @@ export const createVocabulary = vi.fn((body: VocabularyCreateRequest): Promise<V
   }
   const activity = KB_ACTIVITIES_FIXTURE.items.find((item) => item.id === body.canonical_id);
   if (!activity) {
-    return Promise.reject(new ApiError({ status: 422, code: "validation_error", message: "Unknown activity." }));
+    return Promise.reject(new ApiError({ status: 422, code: "unknown_activity", message: "That activity isn't in the knowledge base. Pick one from the list." }));
   }
   const existing = vocabulary.find((item) => item.phrase_normalized === phrase);
   const item: VocabularyItem = {
@@ -663,9 +664,9 @@ function matchRuleError(score: string | null, result: MatchOut["result"], retire
 /** `POST /sessions/{id}/matches`: validates the score and pairings like the API and appends. */
 export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<MatchOut> => {
   const score = body.score === null || body.score === undefined ? null : normalizeScore(body.score);
-  if (score !== null && !isValidScore(score)) return Promise.reject(invalid("validation_error", "score must be 1-5 sets like '6-4 7-6(5)'"));
+  if (score !== null && !isValidScore(score)) return Promise.reject(validationFailure("score", "value_error", "Value error, score must be 1-5 sets like '6-4 7-6(5)'"));
   const ruleError = matchRuleError(score, body.result, body.retired_by ?? null);
-  if (ruleError) return Promise.reject(invalid("validation_error", ruleError));
+  if (ruleError) return Promise.reject(validationFailure("result", "value_error", `Value error, ${ruleError}`));
   const existing = matches.filter((item) => item.session_id === sessionId);
   if (existing.length >= MAX_MATCHES_PER_SESSION) {
     return Promise.reject(invalid("too_many_matches", "A session can hold at most 10 matches."));
@@ -1264,7 +1265,7 @@ export const listPlans = vi.fn((start: string, end: string): Promise<PlannedSess
 );
 
 export const createOwnPlan = vi.fn((body: PlanCreate): Promise<PlannedSessionOut> => {
-  if (body.title.trim().length === 0 || [...body.title.trim()].length > 60) return Promise.reject(invalid("validation_error", "Title too long."));
+  if (body.title.trim().length === 0 || [...body.title.trim()].length > 60) return Promise.reject(validationFailure("title", "string_too_long", "String should have at most 60 characters"));
   if (/risk/i.test(body.title)) return Promise.reject(invalid("invalid_plan", "That title can't be used."));
   nextId += 1;
   const plan: PlannedSessionOut = {
@@ -1320,7 +1321,7 @@ export const listGroupPlans = vi.fn((): Promise<GroupPlanListResponse> => settle
 /** `POST /planning/groups`: every athlete must share training with the caller as coach or S&C (else the one 404). */
 export const createGroupPlan = vi.fn((body: GroupPlanCreate): Promise<GroupPlanOut> => {
   // A title outside the fixed list is a plain validation error that never echoes the value.
-  if (!(PROPOSAL_TITLES as readonly string[]).includes(body.title)) return Promise.reject(invalid("validation_error", "Please check the highlighted fields."));
+  if (!(PROPOSAL_TITLES as readonly string[]).includes(body.title)) return Promise.reject(validationFailure("title", "literal_error", "Input should be one of the listed titles"));
   const recipients = body.athlete_ids.map((athleteId) => sharedAthletes.find((athlete) => athlete.athlete_id === athleteId));
   if (recipients.some((athlete) => !athlete || !["coach", "s_and_c"].includes(athlete.role) || !athlete.categories.includes("training"))) {
     return Promise.reject(planningNotFound());

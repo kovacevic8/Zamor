@@ -86,7 +86,7 @@ describe("RecoveryScreen", () => {
     expect(screen.getByRole("region", { name: "Heart rate variability (SDNN)" })).toBeInTheDocument();
     expect(screen.getAllByTestId("hrv-two-cards-note")).toHaveLength(1);
     expect(screen.getByTestId("hrv-two-cards-note")).toHaveTextContent(
-      "Apple Health and WHOOP or Garmin measure heart rate variability in different ways, so each has its own card. Don't compare the numbers.",
+      "Apple Health and your connected apps measure heart rate variability in different ways, so each has its own card. Don't compare the numbers.",
     );
     // RMSSD from WHOOP, also stored from Garmin.
     expect(screen.getByRole("region", { name: "Heart rate variability (RMSSD)" })).toHaveTextContent("From WHOOP · also from Garmin");

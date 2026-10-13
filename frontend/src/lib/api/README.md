@@ -47,7 +47,8 @@
 
 Errors: every failure is an `ApiError { status, code, message, details, retryAfter }`. `code`
 is one of the documented business codes (`invalid_credentials`, `signup_under_13`, ...),
-`validation_error` (FastAPI 422 list), `network_error` (fetch failed) or `http_error` (anything
+`validation_error` (FastAPI 422 list; `message` and `fieldErrors` are plain wording from
+`validation.ts`, never Pydantic text), `network_error` (fetch failed) or `http_error` (anything
 else). `retryAfter` is the `Retry-After` header in seconds when the server sent one (429
 `rate_limited`). Switch on `code`, never on `message`.
 

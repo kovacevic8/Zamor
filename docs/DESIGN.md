@@ -272,8 +272,9 @@ Confidence 0.7, source `reported`.
   (`usePreviousWeek`), and the region detail and 4-weeks grid fetch two more (`useRegionHistory`).
   Moving this server-side is a possible optimisation.
 - Base text keeps the existing Tailwind sizes (inputs stay 16px to avoid iOS zoom).
-- The body silhouette is still the simplified Phase 2 geometry; redrawing it closer to the design
-  is a follow-up that must keep AC2.5 (numbers on every shape, accessible names with "AU").
+- The body figure was redrawn on 2026-10-13 (smooth front and back outlines, 16 body-shaped
+  regions); it keeps AC2.5 (numbers on every shape, accessible names with "AU") and the same
+  region ids and keyboard behaviour.
 - Trends has no "Season" segment; Decode chips use primary/secondary tiers (§7); stat cards are
   "Most loaded / Next highest / Least loaded" (§4).
 

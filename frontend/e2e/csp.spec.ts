@@ -130,3 +130,27 @@ test("main flows run under the nonce CSP with no violations and no failed router
   expect(collected.violations, "CSP violations").toEqual([]);
   expect(collected.failedRequests, "failed page or router requests").toEqual([]);
 });
+
+test("the public legal pages render under the CSP with no violations", async ({ page }) => {
+  const collected = await collect(page);
+  // The legal endpoint lands with L1; mock it so the rendering (not the backend) is under test.
+  await page.route("**/api/v1/legal/*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        version: "a1b2c3d4e5f6",
+        is_template: true,
+        content_markdown: "# Privacy policy\n\n**Bold**, *italic*, `code` and [terms](/terms).\n\n<style>body{display:none}</style>",
+      }),
+    }),
+  );
+  for (const path of ["/privacy", "/terms"]) {
+    await expectPolicy(page, path);
+    await expect(page.getByRole("note")).toBeVisible();
+    // Raw <style> in the document stays text: no inline style element is created.
+    expect(await page.locator("main style").count()).toBe(0);
+  }
+  expect(collected.violations).toEqual([]);
+  expect(collected.failedRequests).toEqual([]);
+});

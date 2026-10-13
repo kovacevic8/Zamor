@@ -5,16 +5,19 @@
  *   the httpOnly auth cookie is first-party. `credentials: "same-origin"` sends it.
  * - Every failure is an `ApiError` with a stable `code` (clients switch on code, never on
  *   message). Business errors arrive as `{"detail": {"code", "message"}}`; FastAPI request
- *   validation arrives as a 422 with `detail` as a list and becomes `validation_error`;
+ *   validation arrives as a 422 with `detail` as a list and becomes `validation_error` with
+ *   plain wording from `friendlyValidation` (never the Pydantic text) and `fieldErrors`;
  *   fetch failures become `network_error`.
  */
 
 import { APP_NAME } from "@/lib/brand";
+import { VALIDATION_FALLBACK_MESSAGE, friendlyValidation } from "./validation";
 
 export const API_BASE = "/api/v1";
 
 export const NETWORK_ERROR_MESSAGE = `Couldn't reach ${APP_NAME}. Check your connection and try again.`;
-export const VALIDATION_ERROR_MESSAGE = "Some of the details need a second look.";
+/** Form-level message for a 422 validation list that can't be put more precisely (validation.ts). */
+export const VALIDATION_ERROR_MESSAGE = VALIDATION_FALLBACK_MESSAGE;
 
 export type ApiErrorInit = {
   status: number;
@@ -24,6 +27,8 @@ export type ApiErrorInit = {
   details?: unknown;
   /** Seconds from the `Retry-After` header (429 `rate_limited`), when the server sent one. */
   retryAfter?: number;
+  /** Plain message per request field (`validation_error` only; validation.ts). */
+  fieldErrors?: Readonly<Record<string, string>>;
   cause?: unknown;
 };
 
@@ -32,14 +37,17 @@ export class ApiError extends Error {
   readonly code: string;
   readonly details: unknown;
   readonly retryAfter: number | undefined;
+  /** Plain message per request field for `validation_error`; empty otherwise. */
+  readonly fieldErrors: Readonly<Record<string, string>>;
 
-  constructor({ status, code, message, details, retryAfter, cause }: ApiErrorInit) {
+  constructor({ status, code, message, details, retryAfter, fieldErrors, cause }: ApiErrorInit) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
     this.retryAfter = retryAfter;
+    this.fieldErrors = fieldErrors ?? {};
   }
 }
 
@@ -52,17 +60,8 @@ export type ApiFetchInit = Omit<RequestInit, "body"> & {
   body?: unknown;
 };
 
-type ValidationEntry = { loc?: unknown; msg?: unknown; type?: unknown };
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function validationMessage(entries: unknown[]): string {
-  const messages = entries
-    .map((entry) => (isRecord(entry) ? (entry as ValidationEntry).msg : undefined))
-    .filter((msg): msg is string => typeof msg === "string" && msg.length > 0);
-  return messages.length > 0 ? messages.join(" ") : VALIDATION_ERROR_MESSAGE;
 }
 
 /** Parses a `Retry-After` header given in seconds; `undefined` for missing or non-numeric values. */
@@ -86,11 +85,13 @@ export function toApiError(status: number, payload: unknown, retryAfter?: number
     });
   }
   if (Array.isArray(detail)) {
+    const friendly = friendlyValidation(detail);
     return new ApiError({
       status,
       code: "validation_error",
-      message: validationMessage(detail),
+      message: friendly.message,
       details: detail,
+      fieldErrors: friendly.fieldErrors,
       retryAfter,
     });
   }

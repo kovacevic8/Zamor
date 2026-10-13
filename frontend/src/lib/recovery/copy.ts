@@ -53,7 +53,7 @@ function listText(names: readonly string[]): string {
 
 /** Shown on Recovery when both heart rate variability cards (SDNN and RMSSD) have values. */
 export const HRV_TWO_CARDS_NOTE =
-  "Apple Health and WHOOP or Garmin measure heart rate variability in different ways, so each has its own card. Don't compare the numbers.";
+  "Apple Health and your connected apps measure heart rate variability in different ways, so each has its own card. Don't compare the numbers.";
 
 export function usualRangeLine(range: string): string {
   return `Your usual range: ${range} (the 28 days before your latest value).`;

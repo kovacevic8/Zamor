@@ -223,3 +223,16 @@ export type CoachAnswer = Schemas["CoachAnswer"];
 export type AnswerParagraph = Schemas["AnswerParagraph"];
 export type CitationOut = Schemas["CitationOut"];
 export type RedirectKind = NonNullable<CoachAnswer["redirect_kind"]>;
+
+// Legal (launch final L1, docs/API.md "Legal"): public, no auth.
+// TEMPORARY hand-written mirror of backend/app/schemas/legal.py `LegalDocumentOut`, because the
+// backend endpoint is landing in parallel (L1) and schema.d.ts is regenerated in L5. Replace with
+// `Schemas["LegalDocumentOut"]` then; a field change will surface as a type error.
+export type LegalDocument = {
+  /** First 12 hex characters of the file's SHA-256; signup sends it as the accepted version (L5). */
+  version: string;
+  content_markdown: string;
+  /** True while the file is the unfilled template: show the draft notice. */
+  is_template: boolean;
+};
+export type LegalKind = "privacy" | "terms";

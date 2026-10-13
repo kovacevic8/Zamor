@@ -3,7 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SignupForm } from "./SignupForm";
 import { UNDER_13_MESSAGE } from "./SubmitErrorMessage";
+import { toSubmitError } from "./submitError";
 import { todayIso } from "./validation";
+import { toApiError } from "@/lib/api/client";
+import { VALIDATION_FALLBACK_MESSAGE } from "@/lib/api/validation";
 
 /** `YYYY-MM-DD` exactly `years` years before today on the device (same month and day). */
 function yearsAgo(years: number): string {
@@ -158,6 +161,34 @@ describe("SignupForm", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("An account with this email already exists.");
     expect(screen.getByRole("link", { name: "Log in instead" })).toHaveAttribute("href", "/login");
+  });
+
+  it("shows a server validation list as plain field messages, never Pydantic wording", async () => {
+    const user = userEvent.setup();
+    const submitError = toSubmitError(
+      toApiError(422, {
+        detail: [
+          { loc: ["body", "display_name"], msg: "String should have at most 80 characters", type: "string_too_long" },
+          { loc: ["body", "timezone"], msg: "Value error, unknown timezone", type: "value_error" },
+        ],
+      }),
+    );
+    render(<SignupForm onSubmit={vi.fn()} submitError={submitError} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(VALIDATION_FALLBACK_MESSAGE);
+    expect(screen.getByLabelText("Name")).toHaveAccessibleDescription(/Name can be at most 80 characters\./);
+    expect(screen.getByLabelText(/^Timezone/)).toHaveAttribute("aria-invalid", "true");
+    expect(document.body.textContent).not.toMatch(/String should|Value error|unknown timezone/);
+
+    // Editing the field hides its server message.
+    await user.type(screen.getByLabelText("Name"), "A");
+    expect(screen.queryByText("Name can be at most 80 characters.")).not.toBeInTheDocument();
+  });
+
+  it("links the privacy policy and terms (new tab, announced)", () => {
+    render(<SignupForm onSubmit={vi.fn()} />);
+    expect(screen.getByRole("link", { name: "privacy policy (opens in a new tab)" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: "terms of use (opens in a new tab)" })).toHaveAttribute("href", "/terms");
   });
 
   it("clears a field's error once the athlete edits it", async () => {

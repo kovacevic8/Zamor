@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
+import { validationFailure } from "@/test/validationFixtures";
 import { WAITLIST_COPY, describeWaitlistError, joinWaitlist, waitlistSourceFromSearch } from "./joinWaitlist";
 import { validateWaitlist } from "./validate";
 
@@ -97,12 +98,7 @@ describe("describeWaitlistError", () => {
   });
 
   it("maps a FastAPI validation error on age_confirmed to the age message", () => {
-    const error = new ApiError({
-      status: 422,
-      code: "validation_error",
-      message: "Input should be a valid boolean",
-      details: [{ loc: ["body", "age_confirmed"], msg: "Input should be a valid boolean", type: "bool_parsing" }],
-    });
+    const error = validationFailure("age_confirmed", "bool_parsing", "Input should be a valid boolean");
     expect(describeWaitlistError(error)).toEqual({ field: "ageConfirmed", message: WAITLIST_COPY.ageRequired });
   });
 

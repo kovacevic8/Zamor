@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, toApiError } from "@/lib/api/client";
 import type { ParseResponse, ParsedSession } from "@/lib/api/types";
 import { runAxe } from "@/test/axe";
 import {
@@ -131,12 +131,11 @@ describe("problemFrom", () => {
     });
     expect(problemFrom(unavailable).message).toBe(unavailable.message);
 
-    const validation = new ApiError({
-      status: 422,
-      code: "validation_error",
-      message: "String should have at most 4000 characters",
+    // A 422 list as it arrives from the API: the athlete sees plain wording, never Pydantic's.
+    const validation = toApiError(422, {
+      detail: [{ loc: ["body", "text"], msg: "String should have at most 4000 characters", type: "string_too_long" }],
     });
-    expect(problemFrom(validation).message).toBe("String should have at most 4000 characters");
+    expect(problemFrom(validation).message).toBe("The description can be at most 4000 characters.");
   });
 
   it("falls back to the retry copy for other API errors, runtime errors and unknown objects", () => {

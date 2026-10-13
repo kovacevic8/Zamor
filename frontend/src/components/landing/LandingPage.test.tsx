@@ -13,6 +13,8 @@ import { WAITLIST_COPY } from "@/lib/waitlist";
 import { runAxe } from "@/test/axe";
 import { BANNED_WORDING } from "@/test/wording";
 import { LANDING_COPY, PRIVACY_CONTACT_EMAIL, VISUAL_COPY } from "./copy";
+import { EarlyAccess } from "./EarlyAccess";
+import { LandingFooter } from "./LandingFooter";
 import { LandingPage } from "./LandingPage";
 
 /** Later-phase features the landing page must not promise (docs/DESIGN.md section 1.5, 1.6). */
@@ -76,6 +78,7 @@ describe("LandingPage", () => {
     expect(smallPrint).toHaveTextContent(
       "We store your email, your age confirmation, when you signed up and which link you came from, nothing else. We'll delete it once the beta opens.",
     );
+    // Unset in tests (no NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL): the sentence is hidden, never a placeholder.
     expect(PRIVACY_CONTACT_EMAIL).toBeNull();
     expect(within(smallPrint).queryByRole("link")).not.toBeInTheDocument();
     expect(smallPrint).not.toHaveTextContent("To be removed sooner");
@@ -165,5 +168,38 @@ describe("LandingPage", () => {
     expect(document.body.textContent).toContain("Estimated");
     expect(document.body.textContent).toMatch(/\d AU\b/);
     expect(await runAxe(container)).toHaveNoViolations();
+  });
+});
+
+describe("Landing footer and contact settings (build-time env)", () => {
+  it("links the privacy policy and terms pages and hides Instagram when no handle is set", async () => {
+    const { container } = render(<LandingFooter instagramHandle={null} />);
+    const nav = screen.getByRole("navigation", { name: "Footer" });
+    expect(within(nav).getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
+    expect(within(nav).getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+    expect(within(nav).queryByRole("link", { name: /Instagram/ })).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/@|INSTAGRAM|handle/i);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("shows the Instagram account when a handle is configured", () => {
+    render(<LandingFooter instagramHandle="zamor.app" />);
+    const link = screen.getByRole("link", { name: "Instagram @zamor.app" });
+    expect(link).toHaveAttribute("href", "https://www.instagram.com/zamor.app/");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("adds the removal sentence with a mailto link only when a privacy contact is configured", () => {
+    const { unmount } = render(<EarlyAccess privacyContactEmail="privacy@zamor.app" />);
+    const smallPrint = screen.getByTestId("small-print");
+    expect(smallPrint).toHaveTextContent("To be removed sooner, email privacy@zamor.app.");
+    expect(within(smallPrint).getByRole("link", { name: "privacy@zamor.app" })).toHaveAttribute(
+      "href",
+      "mailto:privacy@zamor.app",
+    );
+    unmount();
+
+    render(<EarlyAccess privacyContactEmail={null} />);
+    expect(screen.getByTestId("small-print")).not.toHaveTextContent("To be removed sooner");
   });
 });

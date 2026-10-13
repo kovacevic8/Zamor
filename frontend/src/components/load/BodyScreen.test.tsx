@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
+import { validationFailure } from "@/test/validationFixtures";
 import { dayShort } from "@/lib/load/week";
 import { navigationMock, resetNavigation, router, setPathname, setSearch } from "@/test/navigation";
 import { runAxe } from "@/test/axe";
@@ -294,12 +295,10 @@ describe("BodyScreen", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(PICK_SAVE_ERROR);
     expect(screen.getByText("red-ball footwork")).toBeInTheDocument();
 
-    patch.mockRejectedValueOnce(
-      new ApiError({ status: 422, code: "validation_error", message: "Unknown activity." }),
-    );
+    patch.mockRejectedValueOnce(validationFailure("canonical_id", "string_too_short", "String should have at least 1 character"));
     await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
     await user.click(await within(screen.getByRole("dialog")).findByRole("button", { name: /Serve practice/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Unknown activity.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Activity can't be empty.");
   });
 
   it("shows the stale notice for a stale week", async () => {

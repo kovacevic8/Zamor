@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { APP_NAME } from "@/lib/brand";
 import { Button, FieldError, Input, Select } from "@/components/ui";
@@ -18,6 +19,8 @@ import {
   type SignupValues,
   type SubmitError,
 } from "./validation";
+
+const LEGAL_LINK_CLASS = "inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-2";
 
 const FIELDS: readonly SignupField[] = [
   "display_name",
@@ -41,6 +44,11 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
   // A whole-form problem found before any request (under 13): rendered like a server error.
   const [formError, setFormError] = useState<SubmitError | undefined>(undefined);
   const [pending, setPending] = useState(false);
+  // Fields the athlete has edited since `submitError` arrived; its field message is then hidden.
+  const [dismissed, setDismissed] = useState<{ source: SubmitError | undefined; fields: ReadonlySet<string> }>({
+    source: undefined,
+    fields: new Set(),
+  });
   const timezoneRef = useRef<HTMLInputElement>(null);
 
   // The browser's timezone is only known on the client; fill it in after mount so the server
@@ -76,9 +84,22 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
     }
   }
 
+  /** A client-side error first, else the server's plain field message (422 validation list). */
+  function fieldError(field: SignupField): string | undefined {
+    if (errors[field]) return errors[field];
+    if (dismissed.source === submitError && dismissed.fields.has(field)) return undefined;
+    return submitError?.fieldErrors?.[field];
+  }
+
   function clearError(event: FormEvent<HTMLFormElement>) {
     const target = event.target as HTMLInputElement | HTMLSelectElement;
     const field = target.name as SignupField;
+    if (submitError?.fieldErrors?.[field]) {
+      setDismissed((current) => ({
+        source: submitError,
+        fields: new Set([...(current.source === submitError ? current.fields : []), field]),
+      }));
+    }
     if (errors[field]) {
       setErrors((current) => ({ ...current, [field]: undefined }));
     }
@@ -95,7 +116,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         autoComplete="name"
         maxLength={DISPLAY_NAME_MAX}
         required
-        error={errors.display_name}
+        error={fieldError("display_name")}
       />
       <Input
         id="signup-email"
@@ -106,7 +127,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         autoCapitalize="none"
         inputMode="email"
         required
-        error={errors.email}
+        error={fieldError("email")}
       />
       <Input
         id="signup-password"
@@ -118,7 +139,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         minLength={PASSWORD_MIN}
         maxLength={PASSWORD_MAX}
         required
-        error={errors.password}
+        error={fieldError("password")}
       />
       <Input
         id="signup-date-of-birth"
@@ -129,7 +150,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         autoComplete="bday"
         max={todayIso()}
         required
-        error={errors.date_of_birth}
+        error={fieldError("date_of_birth")}
       />
       <Select
         id="signup-primary-sport"
@@ -137,7 +158,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         label="Main sport"
         options={SPORT_OPTIONS}
         defaultValue="tennis"
-        error={errors.primary_sport}
+        error={fieldError("primary_sport")}
       />
       <fieldset className="flex flex-col gap-1">
         <legend className="text-sm font-medium">
@@ -146,7 +167,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         <div
           className="flex flex-wrap gap-2"
           role="radiogroup"
-          aria-describedby={errors.handedness ? "signup-handedness-error" : undefined}
+          aria-describedby={fieldError("handedness") ? "signup-handedness-error" : undefined}
         >
           {[
             { value: "", label: "Not sure" },
@@ -168,7 +189,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
             </label>
           ))}
         </div>
-        <FieldError id="signup-handedness-error">{errors.handedness}</FieldError>
+        <FieldError id="signup-handedness-error">{fieldError("handedness")}</FieldError>
       </fieldset>
       <Input
         ref={timezoneRef}
@@ -179,7 +200,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         autoComplete="off"
         autoCapitalize="none"
         required
-        error={errors.timezone}
+        error={fieldError("timezone")}
       />
       <Select
         id="signup-units"
@@ -187,8 +208,25 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         label="Units"
         options={UNITS_OPTIONS}
         defaultValue="metric"
-        error={errors.units}
+        error={fieldError("units")}
       />
+
+      {/*
+        Legal links (launch final L2). L5 hook: once the backend's signup takes
+        `accepted_terms_version` / `accepted_privacy_version`, this paragraph becomes the required
+        acceptance checkbox, and the current versions (`GET /legal`) are sent with the form.
+      */}
+      <p className="text-sm text-muted" data-testid="signup-legal">
+        Read our{" "}
+        <Link href="/privacy" target="_blank" rel="noopener" className={LEGAL_LINK_CLASS}>
+          privacy policy <span className="sr-only">(opens in a new tab)</span>
+        </Link>{" "}
+        and{" "}
+        <Link href="/terms" target="_blank" rel="noopener" className={LEGAL_LINK_CLASS}>
+          terms of use <span className="sr-only">(opens in a new tab)</span>
+        </Link>
+        .
+      </p>
 
       <SubmitErrorMessage error={formError ?? submitError} />
 
