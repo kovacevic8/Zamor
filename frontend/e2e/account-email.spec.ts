@@ -54,10 +54,17 @@ test("signup through the form, the banner, then the emailed link confirms the em
 
   const token = issueAuthToken(email, "verify_email");
   await page.goto(`/verify-email#token=${token}`);
-  await expect(page.getByRole("heading", { level: 1, name: "Email confirmed" })).toBeFocused();
-  // The token is gone from the address bar.
+  const confirm = page.getByRole("button", { name: "Confirm my email" });
+  await expect(confirm).toBeVisible();
+  // The token is gone from the address bar, and opening the page confirmed nothing.
   expect(page.url()).not.toContain(token);
   expect(new URL(page.url()).hash).toBe("");
+  const before = (await (await page.request.get("/api/v1/auth/me")).json()) as { user: { email_verified: boolean } };
+  expect(before.user.email_verified).toBe(false);
+  await checkScreen(page);
+  await expectNoSeriousAxeViolations(page);
+  await confirm.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Email confirmed" })).toBeFocused();
   await checkScreen(page);
   await expectNoSeriousAxeViolations(page);
 
@@ -68,6 +75,7 @@ test("signup through the form, the banner, then the emailed link confirms the em
 
   // A used link gets the one invalid-link answer.
   await page.goto(`/verify-email#token=${token}`);
+  await page.getByRole("button", { name: "Confirm my email" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "This link doesn't work" })).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "This link is invalid or has expired. Please ask for a new one." })).toBeVisible();
 });
@@ -142,8 +150,13 @@ test("change email with the password, then the link on the new address switches 
 
   const token = issueAuthToken(account.email, "change_email", newEmail);
   await page.goto(`/confirm-email-change#token=${token}`);
-  await expect(page.getByRole("heading", { level: 1, name: "Email changed" })).toBeFocused();
+  const confirmChange = page.getByRole("button", { name: "Confirm new email" });
+  await expect(confirmChange).toBeVisible();
   expect(page.url()).not.toContain(token);
+  await checkScreen(page);
+  await expectNoSeriousAxeViolations(page);
+  await confirmChange.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Email changed" })).toBeFocused();
   await checkScreen(page);
   await expectNoSeriousAxeViolations(page);
   await page.getByRole("link", { name: "Go to your account" }).click();

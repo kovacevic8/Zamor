@@ -53,6 +53,8 @@ export const GATE_TEXT =
   "To share with others, link a guardian or connect apps, confirm your email address. Open the link we emailed you, or ask for a new one.";
 
 export const VERIFY_TITLE = "Confirm your email";
+export const VERIFY_INTRO = "Tap the button to confirm this is your email address.";
+export const VERIFY_BUTTON = "Confirm my email";
 export const VERIFY_CHECKING = "Confirming your email…";
 export const VERIFY_DONE_TITLE = "Email confirmed";
 export const VERIFY_DONE_TEXT = "Thanks. You can now share with others and connect apps.";
@@ -120,6 +122,8 @@ export const NAME_FAILED = "Couldn't save your name. Please try again.";
 // --- /confirm-email-change ----------------------------------------------------------------------
 
 export const CONFIRM_CHANGE_TITLE = "Change your email";
+export const CONFIRM_CHANGE_INTRO = "Tap the button to make this new address your account's email.";
+export const CONFIRM_CHANGE_BUTTON = "Confirm new email";
 export const CONFIRM_CHANGE_CHECKING = "Changing your email…";
 export const CONFIRM_CHANGE_DONE_TITLE = "Email changed";
 export const CONFIRM_CHANGE_DONE_TEXT = "Your account now uses your new email address. Use it the next time you log in.";

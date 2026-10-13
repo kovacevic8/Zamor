@@ -10,7 +10,7 @@ vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { AthleteProvider } from "@/components/layout/AthleteProvider";
 import { ApiError } from "@/lib/api/client";
-import { changeEmail, resendVerification, updateProfile } from "@/lib/api/endpoints";
+import { changeEmail, me, resendVerification, updateProfile } from "@/lib/api/endpoints";
 import {
   DISPLAY_NAME_NOT_ALLOWED,
   EMAIL_CONFIRMED,
@@ -125,6 +125,9 @@ describe("AccountSettings", () => {
 
     await user.clear(name);
     await user.type(name, "Sammy");
+    // The `GET /auth/me` refresh after saving never answers here, so the field must show the saved
+    // name on its own (it used to fall back to the old name until the refresh landed).
+    vi.mocked(me).mockImplementationOnce(() => new Promise(() => {}));
     await user.click(screen.getByRole("button", { name: "Save name" }));
     expect(updateProfile).toHaveBeenLastCalledWith({ display_name: "Sammy" });
     expect(await screen.findByRole("status")).toHaveTextContent(NAME_SAVED);

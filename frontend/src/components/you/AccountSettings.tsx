@@ -197,8 +197,9 @@ function DisplayNameSetting({ current }: { current: string }) {
     setSaved(false);
     if (invalid) return input.focus();
     setPending(true);
+    let savedName: string;
     try {
-      await updateProfile({ display_name: name.trim() });
+      savedName = (await updateProfile({ display_name: name.trim() })).athlete.display_name;
     } catch (cause) {
       setPending(false);
       if (redirectIfUnauthorized(cause)) return;
@@ -216,7 +217,9 @@ function DisplayNameSetting({ current }: { current: string }) {
       return;
     }
     setPending(false);
-    setValue(null);
+    // Keep showing the name the API stored. Falling back to `current` here would flash the old
+    // name until the `GET /auth/me` refresh below lands (that race made the field jump back).
+    setValue(savedName);
     setSaved(true);
     refresh();
   }

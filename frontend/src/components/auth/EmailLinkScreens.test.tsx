@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, toApiError } from "@/lib/api/client";
 import {
+  CONFIRM_CHANGE_BUTTON,
+  VERIFY_BUTTON,
   CONFIRM_CHANGE_DONE_TITLE,
   CONFIRM_CHANGE_TAKEN,
   FORGOT_SENT_TEXT,
@@ -51,14 +53,22 @@ afterEach(() => {
 });
 
 describe("VerifyEmailScreen", () => {
-  it("sends the token once, clears it from the address bar and says the email is confirmed", async () => {
+  it("sends nothing on open; the tap sends the token once, cleared from the address bar", async () => {
     verifyEmail.mockResolvedValue(undefined);
     openLink("/verify-email", "tok-verify");
+    const user = userEvent.setup();
     const { container } = render(
       <main>
         <VerifyEmailScreen />
       </main>,
     );
+
+    const button = await screen.findByRole("button", { name: VERIFY_BUTTON });
+    // Opening the page (as a mail scanner would) confirms nothing.
+    expect(verifyEmail).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe("");
+    expect(await runAxe(container)).toHaveNoViolations();
+    await user.click(button);
 
     const heading = await screen.findByRole("heading", { level: 1, name: VERIFY_DONE_TITLE });
     expect(verifyEmail).toHaveBeenCalledTimes(1);
@@ -75,6 +85,7 @@ describe("VerifyEmailScreen", () => {
     verifyEmail.mockRejectedValue(invalidToken());
     openLink("/verify-email", "used");
     render(<VerifyEmailScreen />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: VERIFY_BUTTON }));
 
     expect(await screen.findByRole("heading", { level: 1, name: LINK_INVALID_TITLE })).toHaveFocus();
     expect(screen.getByRole("alert")).toHaveTextContent(LINK_INVALID_TEXT);
@@ -85,15 +96,19 @@ describe("VerifyEmailScreen", () => {
     openLink("/verify-email", null);
     render(<VerifyEmailScreen />);
     expect(await screen.findByRole("heading", { level: 1, name: LINK_INVALID_TITLE })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: VERIFY_BUTTON })).not.toBeInTheDocument();
     expect(verifyEmail).not.toHaveBeenCalled();
   });
 });
 
 describe("ConfirmEmailChangeScreen", () => {
-  it("confirms the change", async () => {
+  it("confirms the change only on the tap", async () => {
     confirmEmailChange.mockResolvedValue(undefined);
     openLink("/confirm-email-change", "tok-change");
     render(<ConfirmEmailChangeScreen />);
+    const button = await screen.findByRole("button", { name: CONFIRM_CHANGE_BUTTON });
+    expect(confirmEmailChange).not.toHaveBeenCalled();
+    await userEvent.setup().click(button);
     expect(await screen.findByRole("heading", { level: 1, name: CONFIRM_CHANGE_DONE_TITLE })).toHaveFocus();
     expect(confirmEmailChange).toHaveBeenCalledWith({ token: "tok-change" });
     expect(window.location.hash).toBe("");
@@ -105,6 +120,7 @@ describe("ConfirmEmailChangeScreen", () => {
     );
     openLink("/confirm-email-change", "tok");
     render(<ConfirmEmailChangeScreen />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: CONFIRM_CHANGE_BUTTON }));
     expect(await screen.findByRole("alert")).toHaveTextContent(CONFIRM_CHANGE_TAKEN);
   });
 
@@ -112,6 +128,7 @@ describe("ConfirmEmailChangeScreen", () => {
     confirmEmailChange.mockRejectedValue(invalidToken());
     openLink("/confirm-email-change", "old");
     render(<ConfirmEmailChangeScreen />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: CONFIRM_CHANGE_BUTTON }));
     expect(await screen.findByRole("heading", { level: 1, name: LINK_INVALID_TITLE })).toBeInTheDocument();
   });
 });
