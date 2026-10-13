@@ -81,6 +81,13 @@ import type {
   PlannedVsActual,
   LegalDocument,
   LegalKind,
+  LegalVersions,
+  VerifyEmailRequest,
+  PasswordResetRequest,
+  PasswordResetConfirm,
+  ChangeEmailRequest,
+  ConfirmEmailChangeRequest,
+  RequestAccepted,
 } from "./types";
 import type {
   SorenessCreateRequest,
@@ -102,6 +109,11 @@ export function getLegalDocument(kind: LegalKind): Promise<LegalDocument> {
   return apiFetch<LegalDocument>(`/legal/${kind}`);
 }
 
+/** `GET /legal` (public): the current terms and privacy versions signup must send. */
+export function getLegalVersions(): Promise<LegalVersions> {
+  return apiFetch<LegalVersions>("/legal");
+}
+
 export function signup(body: SignupRequest): Promise<AuthResponse> {
   return apiFetch<AuthResponse>("/auth/signup", { method: "POST", body });
 }
@@ -117,6 +129,39 @@ export function logout(): Promise<void> {
 
 export function me(): Promise<AuthResponse> {
   return apiFetch<AuthResponse>("/auth/me");
+}
+
+/** `POST /auth/verify-email` (public): 204; `400 invalid_token` for any unusable link. */
+export function verifyEmail(body: VerifyEmailRequest): Promise<void> {
+  return apiFetch<void>("/auth/verify-email", { method: "POST", body });
+}
+
+/** `POST /auth/resend-verification`: 204; `429 rate_limited`, `503 email_unavailable`. */
+export function resendVerification(): Promise<void> {
+  return apiFetch<void>("/auth/resend-verification", { method: "POST" });
+}
+
+/** `POST /auth/password-reset/request` (public): always 202 (never reveals an account); 429. */
+export function requestPasswordReset(body: PasswordResetRequest): Promise<RequestAccepted> {
+  return apiFetch<RequestAccepted>("/auth/password-reset/request", { method: "POST", body });
+}
+
+/**
+ * `POST /auth/password-reset/confirm` (public): 204, every device is signed out (this browser's
+ * cookie is cleared); `400 invalid_token`.
+ */
+export function confirmPasswordReset(body: PasswordResetConfirm): Promise<void> {
+  return apiFetch<void>("/auth/password-reset/confirm", { method: "POST", body });
+}
+
+/** `POST /auth/change-email`: 202 (a link goes to the new address); 400 `wrong_password`, 422 `email_unchanged`, 429. */
+export function changeEmail(body: ChangeEmailRequest): Promise<RequestAccepted> {
+  return apiFetch<RequestAccepted>("/auth/change-email", { method: "POST", body });
+}
+
+/** `POST /auth/confirm-email-change` (public): 204; `409 email_taken`, `400 invalid_token`. */
+export function confirmEmailChange(body: ConfirmEmailChangeRequest): Promise<void> {
+  return apiFetch<void>("/auth/confirm-email-change", { method: "POST", body });
 }
 
 /**

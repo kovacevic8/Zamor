@@ -38,6 +38,11 @@
  * marks the account deleted (`isFixtureAccountDeleted()`), after which every account call is a
  * 401 `not_authenticated`.
  *
+ * Launch final: `me` reports `email_verified` (true unless `setFixtureEmailVerified(false)`, when
+ * creating a grant, a guardian invite or redeeming a code is `403 email_not_verified`);
+ * `updateProfile` takes a display name (contact details: `422 display_name_not_allowed`);
+ * `resendVerification` and `changeEmail` (wrong password, same address) answer like the API.
+ *
  * Phase 6 imports, reconciliation, recovery, analyses and Ask Zamor: `phase6Endpoints.ts`
  * (re-exported here, reset with everything else). Provider connections (WHOOP, Garmin):
  * `connectionsEndpoints.ts`, likewise.
@@ -634,13 +639,58 @@ export function setFixtureMinor(minor: boolean): void {
   athlete = minor ? { ...athlete, date_of_birth: "2011-03-01", is_minor: true } : { ...athlete, date_of_birth: ATHLETE_FIXTURE.date_of_birth, is_minor: false };
 }
 
-/** `GET /auth/me` */
-export const me = vi.fn(() => settle(authResponse(athlete)));
+// --- Account emails (launch final) ------------------------------------------------------------
 
-/** `PATCH /auth/profile`: stores the dominant hand. */
+/** The fixture account's email; confirmed unless `setFixtureEmailVerified(false)`. */
+export const FIXTURE_EMAIL = "sam@example.com";
+let emailVerified = true;
+
+/** Makes the fixture account unconfirmed (gated actions answer `403 email_not_verified`) or confirmed again. */
+export function setFixtureEmailVerified(verified: boolean): void {
+  emailVerified = verified;
+}
+
+function emailNotVerified(): ApiError {
+  return new ApiError({
+    status: 403,
+    code: "email_not_verified",
+    message: "Please confirm your email address first. You can ask for a new link in Settings.",
+  });
+}
+
+/** `GET /auth/me` */
+export const me = vi.fn(() => settle(authResponse(athlete, emailVerified, FIXTURE_EMAIL)));
+
+/** The backend's display-name filter, roughly: an `@`, a URL/domain or 7+ digits is refused. */
+const CONTACT_LIKE = /@|https?:|www\.|\.(?:com|net|org|io)\b|(?:\d[\s-]?){7,}/i;
+
+/** `PATCH /auth/profile`: stores the dominant hand and/or the display name (contact details: 422). */
 export const updateProfile = vi.fn((body: ProfilePatch): Promise<AuthResponse> => {
-  athlete = { ...athlete, handedness: body.handedness };
-  return settle(authResponse(athlete));
+  if (typeof body.display_name === "string" && CONTACT_LIKE.test(body.display_name)) {
+    return Promise.reject(
+      invalid("display_name_not_allowed", "Names can't include contact details like phone numbers, emails or social handles."),
+    );
+  }
+  athlete = {
+    ...athlete,
+    ...(body.handedness !== undefined ? { handedness: body.handedness } : {}),
+    ...(typeof body.display_name === "string" ? { display_name: body.display_name.trim() } : {}),
+  };
+  return settle(authResponse(athlete, emailVerified, FIXTURE_EMAIL));
+});
+
+/** `POST /auth/resend-verification`: 204. */
+export const resendVerification = vi.fn((): Promise<void> => settle(undefined));
+
+/** `POST /auth/change-email`: wrong password 400, the same address 422, else 202. */
+export const changeEmail = vi.fn((body: { new_email: string; password: string }): Promise<{ status: "accepted" }> => {
+  if (body.password !== FIXTURE_ACCOUNT_PASSWORD) {
+    return Promise.reject(new ApiError({ status: 400, code: "wrong_password", message: "Password is incorrect." }));
+  }
+  if (body.new_email.trim().toLowerCase() === FIXTURE_EMAIL) {
+    return Promise.reject(invalid("email_unchanged", "That's already the email address on your account."));
+  }
+  return settle({ status: "accepted" as const });
 });
 
 // --- Matches (Phase 4) -----------------------------------------------------------------------
@@ -916,6 +966,7 @@ export const listGrants = vi.fn((): Promise<GrantListResponse> => settle({ items
 
 /** `POST /sharing/grants`: known emails only; one live grant per grantee; a minor's coach grant waits for a guardian. */
 export const createGrant = vi.fn((body: GrantCreate): Promise<GrantOut> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
   const name = ELIGIBLE_GRANTEES[body.grantee_email.trim().toLowerCase()];
   if (body.role === "guardian" && !athlete.is_minor) return Promise.reject(invalid("guardian_not_applicable", "Guardian links are for athletes under 18."));
   if (!name) {
@@ -1001,6 +1052,7 @@ export function setFixtureAccessLog(items: AccessLogItem[]): void {
 
 /** `POST /sharing/guardian-invites` (minor only). */
 export const createGuardianInvite = vi.fn((): Promise<GuardianInviteCreated> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
   if (!athlete.is_minor) return Promise.reject(invalid("guardian_not_applicable", "Guardian links are for athletes under 18."));
   return settle({ code: FIXTURE_INVITE_CODE, expires_at: "2026-10-17T12:00:00Z" });
 });
@@ -1045,6 +1097,7 @@ function normalizeCode(code: string): string {
 
 /** `POST /guardian/redeem`: adults only; `FIXTURE_GUARDIAN_CODE` works once, anything else is a 404. */
 export const redeemGuardianCode = vi.fn((code: string): Promise<GuardianMinorOut> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
   if (athlete.is_minor) return Promise.reject(invalid("guardian_must_be_adult", "Only an adult (18 or older) with their own account can be a guardian."));
   if (normalizeCode(code) !== normalizeCode(FIXTURE_GUARDIAN_CODE)) return Promise.reject(sharedNotFound());
   if (guardianMinors.some((minor) => minor.link_id === REDEEMED_MINOR.link_id)) return Promise.reject(conflict("guardian_link_exists", "You are already linked to this athlete."));
@@ -1397,6 +1450,7 @@ export function resetFixtureState(): void {
   regenerations.clear();
   nextId = 0;
   athlete = { ...ATHLETE_FIXTURE };
+  emailVerified = true;
   matches = [];
   tournaments = [OCTOBER_OPEN, SEPTEMBER_OPEN];
   equipment = seededEquipment();
@@ -1429,6 +1483,8 @@ export function resetFixtureState(): void {
     regenerateWeeklyReport,
     me,
     updateProfile,
+    resendVerification,
+    changeEmail,
     listSessions,
     createMatch,
     patchMatch,

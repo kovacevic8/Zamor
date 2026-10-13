@@ -7,7 +7,7 @@ import { ErrorMessage, PageTitle, ViewToggle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { createSession, parseSession } from "@/lib/api/endpoints";
 import { findSavedSession } from "@/lib/session/alreadySaved";
-import type { ParseFailure, ParsedSession, SessionCreateRequest, SessionExtras } from "@/lib/api/types";
+import type { ParsedSession, SessionCreateRequest, SessionExtras } from "@/lib/api/types";
 import { todayIso } from "@/components/auth/validation";
 import { useViewMode } from "@/lib/load/useViewMode";
 import { mondayOf } from "@/lib/load/week";
@@ -32,8 +32,12 @@ const BODY_PANEL_ID = "today-body-panel";
 
 export const PARSE_RETRY_MESSAGE =
   "We couldn't parse that right now. Your text is still here; please try again.";
+/**
+ * A parse that produced no draft. The parser's own validation messages are never shown (they are
+ * model/Pydantic wording, launch final L5): one plain line with an example instead.
+ */
 export const PARSE_FAILURE_MESSAGE =
-  "We couldn't structure that. Your text is still here; try adding a little more detail (what you did, for how long) and parse again.";
+  "We couldn't read that. Try describing it differently, for example: “60 min tennis, felt hard”. Your text is still here.";
 export const CLARIFICATION_TOO_LONG_MESSAGE =
   "Your log is at the length limit, so the answer could not be added. You can still save this draft.";
 
@@ -64,17 +68,16 @@ export const COMPOSER_PHRASE_CHIPS = 3;
 
 /**
  * A parse that completed without a draft (`status: "failure"`). Our own type, so it is the only
- * thrown `Error` whose message reaches the screen; `failure.raw_text` is never carried here.
+ * thrown `Error` whose message reaches the screen; neither `failure.raw_text` nor
+ * `failure.errors` (parser validation wording) is ever carried here.
  */
 export class ParseProblem extends Error {
-  readonly details: string[] | undefined;
   /** Seconds until parsing is allowed again (429 `rate_limited` with `Retry-After`). */
   readonly retryAfter: number | undefined;
 
-  constructor(message: string, details?: string[], retryAfter?: number) {
+  constructor(message: string, retryAfter?: number) {
     super(message);
     this.name = "ParseProblem";
-    this.details = details;
     this.retryAfter = retryAfter;
   }
 
@@ -100,7 +103,7 @@ export function problemFrom(error: unknown): ParseProblem {
     const retryAfter = error.code === "rate_limited" && error.retryAfter !== undefined && error.retryAfter > 0
       ? error.retryAfter
       : undefined;
-    return new ParseProblem(error.message, undefined, retryAfter);
+    return new ParseProblem(error.message, retryAfter);
   }
   return new ParseProblem(PARSE_RETRY_MESSAGE);
 }
@@ -176,17 +179,13 @@ export function TodayScreen() {
   const { paused } = parsePause;
   const problem = storedProblem?.rateLimited && !paused ? null : storedProblem;
 
-  function describeFailure(failure: ParseFailure | null | undefined): ParseProblem {
-    return new ParseProblem(PARSE_FAILURE_MESSAGE, failure?.errors);
-  }
-
   async function runParse(textToParse: string): Promise<Stage | null> {
     const response = await parseSession({
       text: textToParse,
       session_date: sessionDate.length > 0 ? sessionDate : null,
     });
     if (response.status !== "success" || !response.draft) {
-      throw describeFailure(response.failure);
+      throw new ParseProblem(PARSE_FAILURE_MESSAGE);
     }
     return {
       kind: "review",
@@ -317,19 +316,7 @@ export function TodayScreen() {
                 {problem.message}
               </p>
             ) : problem ? (
-              <ErrorMessage>
-                <p>{problem.message}</p>
-                {problem.details && problem.details.length > 0 ? (
-                  <details className="mt-2">
-                    <summary className="cursor-pointer text-xs font-semibold">Details</summary>
-                    <ul className="mt-1 list-disc pl-4 text-xs">
-                      {problem.details.map((detail) => (
-                        <li key={detail}>{detail}</li>
-                      ))}
-                    </ul>
-                  </details>
-                ) : null}
-              </ErrorMessage>
+              <ErrorMessage>{problem.message}</ErrorMessage>
             ) : undefined
           }
           onParse={() => void handleParse()}

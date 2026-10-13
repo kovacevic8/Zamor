@@ -24,7 +24,7 @@ async function startWhoopConsent(page: Page): Promise<void> {
 }
 
 test("connect WHOOP, review its workouts and recovery values, sync now, then disconnect and delete its data", async ({ page }) => {
-  await signUpViaApi(page, { display_name: "Whoop Wren", timezone: "UTC" });
+  await signUpViaApi(page, { verified: true, display_name: "Whoop Wren", timezone: "UTC" });
   await page.goto("/you/connections");
   await expect(page.getByRole("heading", { level: 2, name: "Connected apps" })).toBeVisible();
   // Garmin is listed with what it reads; whether it is available depends on the server (J3).
@@ -115,7 +115,7 @@ async function connectViaFake(page: Page, provider: "whoop" | "garmin", name: st
 }
 
 test("connect Garmin, review its workouts and RMSSD, sync now, then disconnect and delete its data", async ({ page }) => {
-  await signUpViaApi(page, { display_name: "Garmin Gale", timezone: "UTC" });
+  await signUpViaApi(page, { verified: true, display_name: "Garmin Gale", timezone: "UTC" });
   await page.goto("/you/connections");
   const garmin = page.getByTestId("provider-garmin");
   await expect(garmin.getByTestId("provider-status")).toHaveText("Not connected");
@@ -193,7 +193,7 @@ test("connect Garmin, review its workouts and RMSSD, sync now, then disconnect a
 });
 
 test("denying access at WHOOP comes back with a plain message and nothing connected", async ({ page }) => {
-  await signUpViaApi(page, { display_name: "Deny Dara", timezone: "UTC" });
+  await signUpViaApi(page, { verified: true, display_name: "Deny Dara", timezone: "UTC" });
   await startWhoopConsent(page);
   await page.locator("#deny").click();
   await expect(page.getByTestId("connection-notice").getByRole("alert")).toContainText("WHOOP wasn't connected because access wasn't allowed. You can try again any time.");

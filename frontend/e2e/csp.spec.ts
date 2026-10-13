@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Response } from "@playwright/test";
-import { uniqueEmail } from "./helpers";
+import { agreeAndCreateAccount, uniqueEmail } from "./helpers";
 
 /**
  * H4 and H5 (docs/PROGRESS.md, "Hardening"): the main flows run under the nonce-based
@@ -86,7 +86,7 @@ test("main flows run under the nonce CSP with no violations and no failed router
   await page.getByLabel("Email").fill(uniqueEmail("csp"));
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByLabel("Date of birth").fill("1995-05-05");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await agreeAndCreateAccount(page);
   await expect(page).toHaveURL(/\/today$/);
   await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
 

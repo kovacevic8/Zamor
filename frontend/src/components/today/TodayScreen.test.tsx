@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, toApiError } from "@/lib/api/client";
@@ -167,10 +167,10 @@ describe("problemFrom", () => {
     );
   });
 
-  it("passes our own ParseProblem through with its details", () => {
-    const problem = new ParseProblem(PARSE_FAILURE_MESSAGE, ["activities: List should have at least 1 item"]);
+  it("passes our own ParseProblem through unchanged", () => {
+    const problem = new ParseProblem(PARSE_FAILURE_MESSAGE);
     expect(problemFrom(problem)).toBe(problem);
-    expect(problemFrom(problem).details).toEqual(["activities: List should have at least 1 item"]);
+    expect(problemFrom(problem).message).toBe(PARSE_FAILURE_MESSAGE);
   });
 });
 
@@ -332,7 +332,7 @@ describe("TodayScreen", () => {
     expect(screen.getByRole("button", { name: ADD_TO_BODY_LOAD })).toBeEnabled();
   });
 
-  it("shows the structure message with details for a failure parse and never the raw output", async () => {
+  it("shows one plain line for a failure parse and never the parser's errors or raw output", async () => {
     parseSession.mockResolvedValueOnce(failure());
     render(<TodayScreen />);
 
@@ -340,7 +340,9 @@ describe("TodayScreen", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(PARSE_FAILURE_MESSAGE);
-    expect(within(alert).getByText("activities: List should have at least 1 item")).toBeInTheDocument();
+    expect(alert).toHaveTextContent("60 min tennis, felt hard");
+    expect(screen.queryByText("Details")).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("List should have at least 1 item");
     expect(document.body.innerHTML).not.toContain("marker_raw_output");
     expect(textarea()).toHaveValue("45 min rallying");
   });

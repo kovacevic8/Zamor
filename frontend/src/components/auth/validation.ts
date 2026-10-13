@@ -21,8 +21,16 @@ export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
 export const DISPLAY_NAME_MAX = 80;
 
-/** Body of `POST /auth/signup`: the generated `SignupRequest` with every field filled in. */
-export type SignupValues = Required<Pick<SignupRequest, "handedness">> & Omit<SignupRequest, "handedness">;
+/** The legal versions signup sends; they come from `GET /legal`, not from a form field. */
+export type LegalAcceptance = Pick<SignupRequest, "accepted_terms_version" | "accepted_privacy_version">;
+
+type SignupFields = Omit<SignupRequest, keyof LegalAcceptance>;
+
+/**
+ * What the signup form collects: the generated `SignupRequest` with every field filled in,
+ * minus the accepted legal versions (added by the screen from `GET /legal` when the box is ticked).
+ */
+export type SignupValues = Required<Pick<SignupFields, "handedness">> & Omit<SignupFields, "handedness">;
 
 /** Body of `POST /auth/login` (LoginRequest). */
 export type LoginValues = LoginRequest;

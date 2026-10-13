@@ -140,7 +140,10 @@ export interface paths {
         put?: never;
         /**
          * Signup
-         * @description Rate limited per email and per client IP, any outcome (`429 rate_limited`).
+         * @description Rate limited per email and per client IP, any outcome (`429 rate_limited`). Needs the
+         *     current legal versions (`422 legal_not_accepted`) and a display name without contact details
+         *     (`422 display_name_not_allowed`). Sends a verification email; the account starts
+         *     unverified.
          */
         post: operations["signup_api_v1_auth_signup_post"];
         delete?: never;
@@ -215,7 +218,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change Password */
+        /**
+         * Change Password
+         * @description Signs out other devices and emails a "password changed" notice; a pending email change
+         *     is cancelled.
+         */
         post: operations["change_password_api_v1_auth_change_password_post"];
         delete?: never;
         options?: never;
@@ -255,9 +262,176 @@ export interface paths {
         head?: never;
         /**
          * Update Profile
-         * @description Set or clear the caller's own `handedness` (Phase 4). No other field is editable.
+         * @description Change the caller's own `handedness` and/or `display_name` (no contact details:
+         *     `422 display_name_not_allowed`). No other field is editable.
          */
         patch: operations["update_profile_api_v1_auth_profile_patch"];
+        trace?: never;
+    };
+    "/api/v1/auth/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Email
+         * @description Confirm the address from the emailed link (no sign-in needed). Unknown, expired, used
+         *     tokens: `400 invalid_token`, one message.
+         */
+        post: operations["verify_email_api_v1_auth_verify_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/resend-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resend Verification
+         * @description Send a new verification link (3 per hour). Already verified: 204, nothing sent. The mail
+         *     server failed: `503 email_unavailable`.
+         */
+        post: operations["resend_verification_api_v1_auth_resend_verification_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password-reset/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Password Reset
+         * @description Always `202 {"status": "accepted"}`, whether or not an account has this email. An
+         *     existing active account gets a 30-minute single-use link.
+         */
+        post: operations["request_password_reset_api_v1_auth_password_reset_request_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password-reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Password Reset
+         * @description Set a new password from the emailed link. Signs out every device (and clears this
+         *     browser's cookie); sign in again with the new password.
+         */
+        post: operations["confirm_password_reset_api_v1_auth_password_reset_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/change-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Email
+         * @description Re-enter the password; a confirmation link goes to the new address and a notice to the
+         *     current one. The email changes only when the link is opened.
+         */
+        post: operations["change_email_api_v1_auth_change_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/confirm-email-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Email Change
+         * @description Apply the change from the emailed link (no sign-in needed); the new address counts as
+         *     verified. Another account uses it by now: `409 email_taken`.
+         */
+        post: operations["confirm_email_change_api_v1_auth_confirm_email_change_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Legal Versions
+         * @description The current versions, for the signup form's acceptance fields.
+         */
+        get: operations["legal_versions_api_v1_legal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legal/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Legal Document
+         * @description `privacy` or `terms` as Markdown, with its version and whether it is still a template.
+         */
+        get: operations["legal_document_api_v1_legal__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/sessions/parse": {
@@ -788,6 +962,7 @@ export interface paths {
          * Create Grant
          * @description Share named categories with one account in one role until `ends_at` (at most 365
          *     days). Under 18: a coach / S&C / physio grant waits for a verified guardian's approval.
+         *     Needs a confirmed email (`403 email_not_verified`).
          */
         post: operations["create_grant_api_v1_sharing_grants_post"];
         delete?: never;
@@ -888,6 +1063,7 @@ export interface paths {
         /**
          * Create Guardian Invite
          * @description Under 18 only: a one-time code (shown once, valid 7 days) for a guardian to redeem.
+         *     Needs a confirmed email (`403 email_not_verified`).
          */
         post: operations["create_guardian_invite_api_v1_sharing_guardian_invites_post"];
         delete?: never;
@@ -969,7 +1145,8 @@ export interface paths {
          * Redeem Invite
          * @description Redeem a minor's invite code (adults only). The link waits for the minor to accept.
          *     Rate limited per user and per client IP (`429 rate_limited`); a minor has at most 2
-         *     guardians linked or waiting (`409 guardian_limit`).
+         *     guardians linked or waiting (`409 guardian_limit`). Needs a confirmed email
+         *     (`403 email_not_verified`).
          */
         post: operations["redeem_invite_api_v1_guardian_redeem_post"];
         delete?: never;
@@ -1734,7 +1911,8 @@ export interface paths {
         put?: never;
         /**
          * Start Connection
-         * @description Start the provider's consent flow: returns the URL to send the browser to.
+         * @description Start the provider's consent flow: returns the URL to send the browser to. Needs a
+         *     confirmed email (`403 email_not_verified`).
          */
         post: operations["start_connection_api_v1_connections__provider__start_post"];
         delete?: never;
@@ -2333,6 +2511,16 @@ export interface components {
             /** Matches */
             matches: number;
         };
+        /** ChangeEmailRequest */
+        ChangeEmailRequest: {
+            /**
+             * New Email
+             * Format: email
+             */
+            new_email: string;
+            /** Password */
+            password: string;
+        };
         /** ChangePasswordRequest */
         ChangePasswordRequest: {
             /** Current Password */
@@ -2474,6 +2662,11 @@ export interface components {
         CoachQuestionIn: {
             /** Question */
             question: string;
+        };
+        /** ConfirmEmailChangeRequest */
+        ConfirmEmailChangeRequest: {
+            /** Token */
+            token: string;
         };
         /** ConnectionOut */
         ConnectionOut: {
@@ -3429,6 +3622,47 @@ export interface components {
              */
             weight: number;
         };
+        /**
+         * LegalDocumentKind
+         * @enum {string}
+         */
+        LegalDocumentKind: "privacy" | "terms";
+        /**
+         * LegalDocumentOut
+         * @description `GET /legal/{privacy|terms}`.
+         */
+        LegalDocumentOut: {
+            /**
+             * Version
+             * @description First 12 hex characters of the SHA-256 of the file. Signup must send the current value as `accepted_privacy_version` / `accepted_terms_version`.
+             */
+            version: string;
+            /**
+             * Content Markdown
+             * @description The document as Markdown, owner-written.
+             */
+            content_markdown: string;
+            /**
+             * Is Template
+             * @description True while the file is still the unfilled template: show a placeholder banner. Production never serves a template (it refuses to start).
+             */
+            is_template: boolean;
+        };
+        /**
+         * LegalVersionsOut
+         * @description `GET /legal`: the current versions only (for the signup form).
+         */
+        LegalVersionsOut: {
+            /** Terms Version */
+            terms_version: string;
+            /** Privacy Version */
+            privacy_version: string;
+            /**
+             * Is Template
+             * @description True while either document is still a template.
+             */
+            is_template: boolean;
+        };
         /** LinkRequest */
         LinkRequest: {
             /**
@@ -3742,6 +3976,21 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** PasswordResetConfirm */
+        PasswordResetConfirm: {
+            /** Token */
+            token: string;
+            /** New Password */
+            new_password: string;
+        };
+        /** PasswordResetRequest */
+        PasswordResetRequest: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+        };
         /**
          * PlanAcceptRequest
          * @description `POST /planning/proposals/{id}/accept`: log the planned session as the caller's own.
@@ -3933,14 +4182,21 @@ export interface components {
         };
         /**
          * ProfilePatch
-         * @description `PATCH /auth/profile` body (Phase 4): only `handedness` can change after signup.
+         * @description `PATCH /auth/profile` body: `handedness` (Phase 4) and/or `display_name` (launch final).
          *
-         *     The field is required so "absent" and "clear" are never confused: `null` clears it. Any
-         *     other field is rejected (422); date of birth, minor status and email are not editable here.
+         *     At least one field must be present (`{}` is a 422). An absent field is left unchanged;
+         *     `handedness: null` clears it; `display_name` cannot be null and goes through the
+         *     contact-detail filter (422 `display_name_not_allowed`). Any other field is rejected (422);
+         *     date of birth, minor status and email are not editable here.
          */
         ProfilePatch: {
             /** @description `left`, `right`, or null to clear. Names the dominant side of the split. */
-            handedness: components["schemas"]["Handedness"] | null;
+            handedness?: components["schemas"]["Handedness"] | null;
+            /**
+             * Display Name
+             * @description 1-80 characters, no contact details.
+             */
+            display_name?: string | null;
         };
         /** RecomputeResponse */
         RecomputeResponse: {
@@ -4257,6 +4513,19 @@ export interface components {
              * @default Estimated relative exposure
              */
             label: string;
+        };
+        /**
+         * RequestAccepted
+         * @description `202` body of requests whose outcome is deliberately not revealed (password reset) or
+         *     happens later (email change): always exactly `{"status": "accepted"}`.
+         */
+        RequestAccepted: {
+            /**
+             * Status
+             * @default accepted
+             * @constant
+             */
+            status: "accepted";
         };
         /**
          * ResultCounts
@@ -4699,6 +4968,16 @@ export interface components {
             timezone: string;
             /** @default metric */
             units: components["schemas"]["Units"];
+            /**
+             * Accepted Terms Version
+             * @description The `version` of `GET /legal/terms` the person accepted; must be current.
+             */
+            accepted_terms_version: string;
+            /**
+             * Accepted Privacy Version
+             * @description The `version` of `GET /legal/privacy` the person accepted; must be current.
+             */
+            accepted_privacy_version: string;
         };
         /**
          * SorenessCreateResponse
@@ -5187,6 +5466,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Email Verified
+             * @description The current email address was confirmed through an emailed link. Sharing, guardian invites and connecting apps need it (`403 email_not_verified`).
+             */
+            email_verified: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -5200,6 +5484,11 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VerifyEmailRequest */
+        VerifyEmailRequest: {
+            /** Token */
+            token: string;
         };
         /** VocabularyEntryIn */
         VocabularyEntryIn: {
@@ -5935,13 +6224,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Entity */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Too Many Requests */
@@ -6160,6 +6449,333 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verify_email_api_v1_auth_verify_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resend_verification_api_v1_auth_resend_verification_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    request_password_reset_api_v1_auth_password_reset_request_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestAccepted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirm_password_reset_api_v1_auth_password_reset_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_email_api_v1_auth_change_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestAccepted"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirm_email_change_api_v1_auth_confirm_email_change_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmEmailChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    legal_versions_api_v1_legal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalVersionsOut"];
+                };
+            };
+        };
+    };
+    legal_document_api_v1_legal__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["LegalDocumentKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalDocumentOut"];
                 };
             };
             /** @description Validation Error */
@@ -7861,6 +8477,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -8089,6 +8714,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -8269,6 +8903,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10220,6 +10863,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -6,6 +6,7 @@ import { todayIso } from "@/components/auth/validation";
 import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { Button, Card, ErrorMessage, Input, PageTitle, Spinner } from "@/components/ui";
 import { approveGuardianGrant, cancelGuardianSideLink, redeemGuardianCode, revokeGuardianGrant } from "@/lib/api/endpoints";
+import { EMAIL_NOT_VERIFIED, EmailGateNotice } from "@/components/auth/EmailGateNotice";
 import type { GuardianGrantView, GuardianMinorOut } from "@/lib/api/types";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { toIsoDate } from "@/lib/load/week";
@@ -308,7 +309,7 @@ export function GuardianScreen() {
                 redeem.clearError();
               }}
             />
-            {redeem.error ? <ErrorMessage>{redeem.error}</ErrorMessage> : null}
+            {redeem.code === EMAIL_NOT_VERIFIED ? <EmailGateNotice /> : redeem.error ? <ErrorMessage>{redeem.error}</ErrorMessage> : null}
             <div>
               <Button type="submit" loading={redeem.busy}>
                 {REDEEM_LABEL}

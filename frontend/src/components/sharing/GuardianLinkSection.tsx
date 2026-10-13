@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button, Card, ErrorMessage, Spinner } from "@/components/ui";
 import { acceptGuardianLink, cancelGuardianLink, createGuardianInvite } from "@/lib/api/endpoints";
+import { EMAIL_NOT_VERIFIED, EmailGateNotice } from "@/components/auth/EmailGateNotice";
 import type { GuardianInviteCreated, GuardianLinkOut } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/format";
 import { useMutation } from "@/lib/phase3/hooks";
@@ -144,7 +145,7 @@ export function GuardianLinkSection({ onChanged }: { onChanged?: () => void }) {
           <p className="text-sm">{GUARDIAN_CODE_HOW}</p>
         </div>
       ) : null}
-      {invite.error ? <ErrorMessage>{invite.error}</ErrorMessage> : null}
+      {invite.code === EMAIL_NOT_VERIFIED ? <EmailGateNotice /> : invite.error ? <ErrorMessage>{invite.error}</ErrorMessage> : null}
       <div>
         <Button variant="secondary" loading={invite.busy} onClick={() => void handleInvite()}>
           {ADD_GUARDIAN_LABEL}

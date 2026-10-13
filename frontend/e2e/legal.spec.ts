@@ -70,8 +70,9 @@ test("the landing footer and the signup form link the legal pages", async ({ pag
   await expect(page.getByText("Version a1b2c3d4e5f6")).toBeVisible();
 
   await page.goto("/signup");
-  await expect(page.getByRole("link", { name: "privacy policy (opens in a new tab)" })).toHaveAttribute("href", "/privacy");
-  await expect(page.getByRole("link", { name: "terms of use (opens in a new tab)" })).toHaveAttribute("href", "/terms");
+  await expect(page.getByRole("link", { name: "Privacy Policy (opens in a new tab)" })).toHaveAttribute("href", "/privacy");
+  await expect(page.getByRole("link", { name: "Terms (opens in a new tab)" })).toHaveAttribute("href", "/terms");
+  await expect(page.getByRole("checkbox", { name: /I agree to the Terms .*and the Privacy Policy/ })).not.toBeChecked();
 });
 
 test("the real backend's legal documents render (skipped until L1's endpoint exists)", async ({ page, request }) => {

@@ -39,6 +39,7 @@ import {
   type GrantFormErrors,
 } from "@/lib/sharing/grantForm";
 import { CategoryToggles, DigestToggle } from "./SharingParts";
+import { EMAIL_NOT_VERIFIED, EmailGateNotice } from "@/components/auth/EmailGateNotice";
 
 type GrantFormProps = {
   today: string;
@@ -158,7 +159,7 @@ export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProp
         error={errors.endDate}
         onChange={(event) => update("endDate", event.target.value)}
       />
-      {save.error ? <ErrorMessage>{save.error}</ErrorMessage> : null}
+      {save.code === EMAIL_NOT_VERIFIED ? <EmailGateNotice /> : save.error ? <ErrorMessage>{save.error}</ErrorMessage> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" loading={save.busy}>
           {SUBMIT_GRANT_LABEL}

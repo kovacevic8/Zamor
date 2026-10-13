@@ -96,6 +96,15 @@ a client-supplied `X-Forwarded-For` through unchanged, so this makes the header 
 dev; in production list the Next.js address only behind an appending reverse proxy, see
 `docs/API.md` "Trusted proxies").
 
+Account emails in e2e (launch final L5): every signup sends the current `GET /legal` versions
+(`signUpViaApi`, or `agreeAndCreateAccount` for the form). New accounts are unconfirmed; specs that
+share, link a guardian or connect an app sign up with `verified: true`. The e2e backend logs
+account emails without their links, so `issueAuthToken(email, purpose, newEmail?)` stands in for
+the inbox: `e2e/scripts/issue_auth_token.py` issues a token with the backend's own `issue_token`
+straight into the e2e SQLite file (`backend/e2e.db` or `e2e-<port>.db`) and the spec opens
+`/verify-email#token=...`, `/reset-password#token=...` or `/confirm-email-change#token=...`
+(`e2e/account-email.spec.ts`; skipped with `E2E_BASE_URL`).
+
 Backend connection: the browser only ever calls this origin. `next.config.ts` rewrites
 `/api/:path*` to `${API_URL}/api/:path*` (default `http://localhost:8000`), so the httpOnly
 auth cookie set by FastAPI is first-party. `API_URL` is read on the Next.js server only
@@ -136,6 +145,9 @@ buffers the body before the handler.
 Auth gating: `src/proxy.ts` (Next 16 request proxy) redirects `/today`, `/body`, `/trends`,
 `/week`, `/history`, `/sessions/*`, `/tournaments/*`, `/you` to `/login?next=<path>` when the `athleteos_access` cookie is
 absent, and `/login` / `/signup` **and the landing root `/`** to `/today` when it is present
+(the emailed-link pages `/verify-email`, `/reset-password`, `/confirm-email-change` and
+`/forgot-password` are public and work signed in or out; they read the token from
+`location.hash` once, clear it with `history.replaceState`, and keep it in memory only)
 (without the cookie `/` passes through untouched: it is the public landing page). This is a
 presence check only; the backend validates the token, and any 401 from the API clears the
 cookie (`POST /auth/logout`) and redirects to `/login`.

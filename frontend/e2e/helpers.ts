@@ -1,5 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { BANNED_WORDING, withoutSafeFallback } from "../src/test/wording";
 
 /** Unique per run so tests never collide on the "email already exists" rule. */
@@ -9,9 +12,25 @@ export function uniqueEmail(prefix = "e2e"): string {
 
 export const E2E_PASSWORD = "correct horse battery";
 
+/** `GET /legal`: the versions every signup must accept (launch final L1). */
+export type LegalVersions = { terms_version: string; privacy_version: string; is_template: boolean };
+
+/** The current legal versions, read from the backend (cached per worker; the files never change mid-run). */
+let legalVersions: LegalVersions | null = null;
+export async function currentLegalVersions(request: APIRequestContext): Promise<LegalVersions> {
+  if (legalVersions) return legalVersions;
+  const response = await request.get("/api/v1/legal");
+  expect(response.status(), await response.text()).toBe(200);
+  legalVersions = (await response.json()) as LegalVersions;
+  return legalVersions;
+}
+
 /**
  * Creates an account through the API using the page's request context, so the auth cookie
- * from the response lands in the browser context and the next `page.goto` is signed in.
+ * from the response lands in the browser context and the next `page.goto` is signed in. Sends
+ * the current legal versions like the signup form does. New accounts start unverified;
+ * `verified: true` confirms the email through a real verification token (`issueAuthToken`), for
+ * specs that share, link a guardian or connect apps (`403 email_not_verified` otherwise).
  */
 export async function signUpViaApi(
   page: Page,
@@ -21,10 +40,12 @@ export async function signUpViaApi(
     date_of_birth: string;
     timezone: string;
     handedness: "right" | "left" | null;
+    verified: boolean;
   }> = {},
 ): Promise<{ email: string; password: string; display_name: string }> {
   const email = overrides.email ?? uniqueEmail();
   const display_name = overrides.display_name ?? "Ana";
+  const legal = await currentLegalVersions(page.request);
   const response = await page.request.post("/api/v1/auth/signup", {
     data: {
       email,
@@ -35,10 +56,58 @@ export async function signUpViaApi(
       handedness: overrides.handedness === undefined ? "right" : overrides.handedness,
       timezone: overrides.timezone ?? "UTC",
       units: "metric",
+      accepted_terms_version: legal.terms_version,
+      accepted_privacy_version: legal.privacy_version,
     },
   });
   expect(response.status(), await response.text()).toBe(201);
+  if (overrides.verified) await verifyEmailViaApi(page, email);
   return { email, password: E2E_PASSWORD, display_name };
+}
+
+/**
+ * Ticks "I agree to the Terms and the Privacy Policy" and submits the signup form, for specs
+ * that sign up through the UI (the form then sends the current `GET /legal` versions).
+ */
+export async function agreeAndCreateAccount(page: Page): Promise<void> {
+  await page.getByRole("checkbox", { name: /I agree to the Terms/ }).check();
+  await page.getByRole("button", { name: "Create account" }).click();
+}
+
+export type AuthTokenPurpose = "verify_email" | "reset_password" | "change_email";
+
+const BACKEND_DIR = path.resolve(__dirname, "../../backend");
+const API_PORT = process.env.E2E_API_PORT ?? "8000";
+/** The e2e backend's SQLite file (playwright.config.ts `E2E_DB`). */
+const E2E_DB = path.join(BACKEND_DIR, API_PORT === "8000" ? "e2e.db" : `e2e-${API_PORT}.db`);
+
+/**
+ * The "inbox" of the e2e run: the backend sends account emails to its console backend, which
+ * never logs a link, so this issues a token for `email` with the backend's own `issue_token`
+ * straight into the e2e SQLite database (`e2e/scripts/issue_auth_token.py`) and returns it, as
+ * if the spec had opened the email. Only for the local e2e stack (not `E2E_BASE_URL`).
+ */
+export function issueAuthToken(email: string, purpose: AuthTokenPurpose, newEmail?: string): string {
+  if (process.env.E2E_BASE_URL) throw new Error("issueAuthToken needs the local e2e backend (no E2E_BASE_URL)");
+  const venvPython = path.join(BACKEND_DIR, ".venv", "bin", "python");
+  const script = path.resolve(__dirname, "scripts", "issue_auth_token.py");
+  const args = [script, E2E_DB, email, purpose, ...(newEmail ? [newEmail] : [])];
+  const [command, commandArgs] = existsSync(venvPython)
+    ? [venvPython, args]
+    : ["uv", ["run", "--project", BACKEND_DIR, "python", ...args]];
+  const output = execFileSync(command, commandArgs, {
+    cwd: BACKEND_DIR,
+    env: { ...process.env, PYTHONPATH: BACKEND_DIR },
+    encoding: "utf8",
+  });
+  return output.trim();
+}
+
+/** Confirms the account's email with a fresh verification token (`POST /auth/verify-email`). */
+export async function verifyEmailViaApi(page: Page, email: string): Promise<void> {
+  const token = issueAuthToken(email, "verify_email");
+  const response = await page.request.post("/api/v1/auth/verify-email", { data: { token } });
+  expect(response.status(), await response.text()).toBe(204);
 }
 
 /** True when nothing pushes the page wider than the 375px viewport. */

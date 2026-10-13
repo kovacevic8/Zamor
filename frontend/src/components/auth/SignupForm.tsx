@@ -3,6 +3,15 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { APP_NAME } from "@/lib/brand";
+import {
+  DISPLAY_NAME_NOT_ALLOWED,
+  LEGAL_AGREE_PREFIX,
+  LEGAL_AND,
+  LEGAL_PRIVACY_LINK,
+  LEGAL_REQUIRED_ERROR,
+  LEGAL_TERMS_LINK,
+  NEW_TAB_NOTE,
+} from "@/lib/auth/copy";
 import { Button, FieldError, Input, Select } from "@/components/ui";
 import { focusFirstInvalid, readFields } from "./formUtils";
 import { SubmitErrorMessage } from "./SubmitErrorMessage";
@@ -20,7 +29,9 @@ import {
   type SubmitError,
 } from "./validation";
 
-const LEGAL_LINK_CLASS = "inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-2";
+const LEGAL_LINK_CLASS = "font-semibold text-primary underline underline-offset-2";
+const AGREE_ID = "signup-accept-legal";
+const AGREE_ERROR_ID = `${AGREE_ID}-error`;
 
 const FIELDS: readonly SignupField[] = [
   "display_name",
@@ -50,6 +61,19 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
     fields: new Set(),
   });
   const timezoneRef = useRef<HTMLInputElement>(null);
+  const agreeRef = useRef<HTMLInputElement>(null);
+  // The "I agree" box. A `legal_not_accepted` answer (the documents changed meanwhile) unticks
+  // it until the athlete ticks it again for that answer.
+  const [agree, setAgree] = useState<{ checked: boolean; source: SubmitError | undefined }>({ checked: false, source: undefined });
+  const [agreeError, setAgreeError] = useState<string | undefined>(undefined);
+  const legalChanged = submitError?.code === "legal_not_accepted" && agree.source !== submitError;
+  const agreed = agree.checked && !legalChanged;
+
+  // Server answers that belong to one field get the focus there, like a client-side error.
+  useEffect(() => {
+    if (submitError?.code === "legal_not_accepted") agreeRef.current?.focus();
+    if (submitError?.code === "display_name_not_allowed") document.getElementById("signup-display-name")?.focus();
+  }, [submitError]);
 
   // The browser's timezone is only known on the client; fill it in after mount so the server
   // and client render the same markup.
@@ -64,6 +88,8 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
     event.preventDefault();
     const form = event.currentTarget;
     const result = validateSignup(readFields(form, FIELDS));
+    const missingAgreement = agreed ? undefined : LEGAL_REQUIRED_ERROR;
+    setAgreeError(missingAgreement);
     if (!result.ok) {
       setErrors(result.errors);
       setFormError(result.formError);
@@ -72,6 +98,12 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         ? { ...result.errors, date_of_birth: result.errors.date_of_birth ?? result.formError.message }
         : result.errors;
       focusFirstInvalid(form, focusErrors, FIELDS);
+      return;
+    }
+    if (missingAgreement) {
+      setErrors({});
+      setFormError(undefined);
+      agreeRef.current?.focus();
       return;
     }
     setErrors({});
@@ -88,13 +120,16 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
   function fieldError(field: SignupField): string | undefined {
     if (errors[field]) return errors[field];
     if (dismissed.source === submitError && dismissed.fields.has(field)) return undefined;
+    if (field === "display_name" && submitError?.code === "display_name_not_allowed") return DISPLAY_NAME_NOT_ALLOWED;
     return submitError?.fieldErrors?.[field];
   }
 
   function clearError(event: FormEvent<HTMLFormElement>) {
     const target = event.target as HTMLInputElement | HTMLSelectElement;
     const field = target.name as SignupField;
-    if (submitError?.fieldErrors?.[field]) {
+    const serverFieldError =
+      submitError?.fieldErrors?.[field] ?? (field === "display_name" && submitError?.code === "display_name_not_allowed");
+    if (serverFieldError) {
       setDismissed((current) => ({
         source: submitError,
         fields: new Set([...(current.source === submitError ? current.fields : []), field]),
@@ -211,22 +246,38 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         error={fieldError("units")}
       />
 
-      {/*
-        Legal links (launch final L2). L5 hook: once the backend's signup takes
-        `accepted_terms_version` / `accepted_privacy_version`, this paragraph becomes the required
-        acceptance checkbox, and the current versions (`GET /legal`) are sent with the form.
-      */}
-      <p className="text-sm text-muted" data-testid="signup-legal">
-        Read our{" "}
-        <Link href="/privacy" target="_blank" rel="noopener" className={LEGAL_LINK_CLASS}>
-          privacy policy <span className="sr-only">(opens in a new tab)</span>
-        </Link>{" "}
-        and{" "}
-        <Link href="/terms" target="_blank" rel="noopener" className={LEGAL_LINK_CLASS}>
-          terms of use <span className="sr-only">(opens in a new tab)</span>
-        </Link>
-        .
-      </p>
+      <div className="flex flex-col gap-1" data-testid="signup-legal">
+        <div className="flex items-start gap-3">
+          {/* The 44px tap target is the label row; the box itself sits at its start. */}
+          <input
+            ref={agreeRef}
+            id={AGREE_ID}
+            name="accept_legal"
+            type="checkbox"
+            checked={agreed}
+            onChange={(event) => {
+              setAgree({ checked: event.target.checked, source: submitError });
+              if (event.target.checked) setAgreeError(undefined);
+            }}
+            aria-invalid={agreeError || legalChanged ? true : undefined}
+            aria-describedby={agreeError ? AGREE_ERROR_ID : undefined}
+            className="mt-2.5 h-6 w-6 shrink-0 accent-primary"
+          />
+          <label htmlFor={AGREE_ID} className="flex min-h-11 flex-1 items-center text-sm">
+            <span>
+              {LEGAL_AGREE_PREFIX}{" "}
+              <Link href="/terms" target="_blank" rel="noopener" className={LEGAL_LINK_CLASS}>
+                {LEGAL_TERMS_LINK} <span className="sr-only">{NEW_TAB_NOTE}</span>
+              </Link>{" "}
+              {LEGAL_AND}{" "}
+              <Link href="/privacy" target="_blank" rel="noopener" className={LEGAL_LINK_CLASS}>
+                {LEGAL_PRIVACY_LINK} <span className="sr-only">{NEW_TAB_NOTE}</span>
+              </Link>
+            </span>
+          </label>
+        </div>
+        <FieldError id={AGREE_ERROR_ID}>{agreeError}</FieldError>
+      </div>
 
       <SubmitErrorMessage error={formError ?? submitError} />
 

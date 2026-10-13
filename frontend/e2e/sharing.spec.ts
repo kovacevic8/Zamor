@@ -20,9 +20,9 @@ import {
 test("adult shares load with a coach; the coach's view is recorded; revoking ends access", async ({ page, browser }) => {
   const coachContext = await browser.newContext();
   const coach = await coachContext.newPage();
-  const coachAccount = await signUpViaApi(coach, { display_name: "Coach Kim", email: uniqueEmail("coach") });
+  const coachAccount = await signUpViaApi(coach, { verified: true, display_name: "Coach Kim", email: uniqueEmail("coach") });
 
-  await signUpViaApi(page, { display_name: "Ana", timezone: RUNNER_TIMEZONE });
+  await signUpViaApi(page, { verified: true, display_name: "Ana", timezone: RUNNER_TIMEZONE });
   await createSessionViaApi(page, { session_date: localIsoDate(0), duration_min: 60, session_rpe: 6 });
   const athleteId = ((await (await page.request.get("/api/v1/auth/me")).json()) as { athlete: { id: string } }).athlete.id;
 

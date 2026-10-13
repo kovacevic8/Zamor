@@ -22,10 +22,10 @@ test("minor links a guardian with a code; a coach grant waits for approval and t
   const guardian = await guardianContext.newPage();
   const coachContext = await browser.newContext();
   const coach = await coachContext.newPage();
-  await signUpViaApi(guardian, { display_name: "Alex", email: uniqueEmail("guardian") });
-  const coachAccount = await signUpViaApi(coach, { display_name: "Coach Kim", email: uniqueEmail("coach") });
+  await signUpViaApi(guardian, { verified: true, display_name: "Alex", email: uniqueEmail("guardian") });
+  const coachAccount = await signUpViaApi(coach, { verified: true, display_name: "Coach Kim", email: uniqueEmail("coach") });
 
-  await signUpViaApi(page, { display_name: "Nora", date_of_birth: yearsAgo(15), timezone: RUNNER_TIMEZONE });
+  await signUpViaApi(page, { verified: true, display_name: "Nora", date_of_birth: yearsAgo(15), timezone: RUNNER_TIMEZONE });
   const minorId = ((await (await page.request.get("/api/v1/auth/me")).json()) as { athlete: { id: string } }).athlete.id;
 
   // The minor makes a code and sees how to use it.

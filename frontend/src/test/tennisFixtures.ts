@@ -224,9 +224,9 @@ export const ATHLETE_FIXTURE: AthleteOut = {
   units: "metric",
 };
 
-export function authResponse(athlete: AthleteOut): AuthResponse {
+export function authResponse(athlete: AthleteOut, emailVerified = true, email = "sam@example.com"): AuthResponse {
   return {
-    user: { id: "u7000000-0000-4000-8000-000000000001", email: "sam@example.com", created_at: "2026-08-01T10:00:00Z" },
+    user: { id: "u7000000-0000-4000-8000-000000000001", email, created_at: "2026-08-01T10:00:00Z", email_verified: emailVerified },
     athlete,
   };
 }

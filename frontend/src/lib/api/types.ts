@@ -25,6 +25,13 @@ export type AuthResponse = Schemas["AuthResponse"];
 export type UserOut = Schemas["UserOut"];
 export type AthleteOut = Schemas["AthleteOut"];
 export type ErrorDetail = Schemas["ErrorDetail"];
+// Account emails (launch final L1, docs/API.md "Email links"): verification, reset, email change.
+export type VerifyEmailRequest = Schemas["VerifyEmailRequest"];
+export type PasswordResetRequest = Schemas["PasswordResetRequest"];
+export type PasswordResetConfirm = Schemas["PasswordResetConfirm"];
+export type ChangeEmailRequest = Schemas["ChangeEmailRequest"];
+export type ConfirmEmailChangeRequest = Schemas["ConfirmEmailChangeRequest"];
+export type RequestAccepted = Schemas["RequestAccepted"];
 
 // Account (Phase 6, docs/API.md "Account (Phase 6)"): export and deletion of the caller's own account.
 export type ExportFormat = Schemas["ExportFormat"];
@@ -119,7 +126,7 @@ export type ServeDay = Schemas["ServeDay"];
 /** Engine 0.3.0: dominant/non-dominant split of an upper-limb region (expert estimate). */
 export type SideSplit = Schemas["SideSplit"];
 
-/** `PATCH /auth/profile` body (Phase 4): only `handedness` (null clears). */
+/** `PATCH /auth/profile` body: `handedness` (null clears, Phase 4) and/or `display_name` (launch final). */
 export type ProfilePatch = Schemas["ProfilePatch"];
 
 // Sharing (Phase 5, docs/API.md "Sharing (Phase 5)", "Guardian links", "Shared reads",
@@ -225,14 +232,7 @@ export type CitationOut = Schemas["CitationOut"];
 export type RedirectKind = NonNullable<CoachAnswer["redirect_kind"]>;
 
 // Legal (launch final L1, docs/API.md "Legal"): public, no auth.
-// TEMPORARY hand-written mirror of backend/app/schemas/legal.py `LegalDocumentOut`, because the
-// backend endpoint is landing in parallel (L1) and schema.d.ts is regenerated in L5. Replace with
-// `Schemas["LegalDocumentOut"]` then; a field change will surface as a type error.
-export type LegalDocument = {
-  /** First 12 hex characters of the file's SHA-256; signup sends it as the accepted version (L5). */
-  version: string;
-  content_markdown: string;
-  /** True while the file is the unfilled template: show the draft notice. */
-  is_template: boolean;
-};
+export type LegalDocument = Schemas["LegalDocumentOut"];
+/** `GET /legal`: the current versions signup must send as accepted. */
+export type LegalVersions = Schemas["LegalVersionsOut"];
 export type LegalKind = "privacy" | "terms";

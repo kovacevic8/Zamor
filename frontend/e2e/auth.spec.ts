@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { checkScreen, signUpViaApi, uniqueEmail } from "./helpers";
+import { agreeAndCreateAccount, checkScreen, signUpViaApi, uniqueEmail } from "./helpers";
 
 test("visiting the app unauthenticated redirects to /login with next=", async ({ page }) => {
   await page.goto("/today");
@@ -54,7 +54,7 @@ test("signup form creates the account and lands on /today", async ({ page }) => 
   await page.getByLabel("Email").fill(uniqueEmail("signup"));
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByLabel("Date of birth").fill("1995-05-05");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await agreeAndCreateAccount(page);
 
   await expect(page).toHaveURL(/\/today$/);
   await expect(page.getByTestId("athlete-name")).toHaveText("Ana");

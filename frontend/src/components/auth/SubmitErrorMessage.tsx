@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ErrorMessage } from "@/components/ui";
+import { LEGAL_CHANGED_ERROR } from "@/lib/auth/copy";
 import { UNDER_13_MESSAGE, type SubmitError } from "./validation";
 
 // The under-13 copy lives in validation.ts so the client-side pre-check shows the same text.
@@ -31,6 +32,11 @@ export function SubmitErrorMessage({ error }: SubmitErrorMessageProps) {
   if (!error) return null;
 
   switch (error.code) {
+    // Shown on the name field itself (SignupForm), never twice.
+    case "display_name_not_allowed":
+      return null;
+    case "legal_not_accepted":
+      return <ErrorMessage>{LEGAL_CHANGED_ERROR}</ErrorMessage>;
     case "signup_under_13":
       return <ErrorMessage title="Not quite yet">{UNDER_13_MESSAGE}</ErrorMessage>;
     case "email_taken":

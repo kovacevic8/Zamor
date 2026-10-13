@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { checkLoadScreen, checkScreen, uniqueEmail } from "./helpers";
+import { agreeAndCreateAccount, checkLoadScreen, checkScreen, uniqueEmail } from "./helpers";
 
 /**
  * AC1.10: log -> review -> correct -> save -> see in history, end to end on 375x812, against the
@@ -13,7 +13,7 @@ test("log, review, correct, save, and see the session in history", async ({ page
   await page.getByLabel("Email").fill(uniqueEmail("flow"));
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByLabel("Date of birth").fill("1995-05-05");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await agreeAndCreateAccount(page);
   await expect(page).toHaveURL(/\/today$/);
   await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "What did you do today?" })).toBeVisible();
@@ -115,7 +115,7 @@ test("a clarification answer re-parses and the draft stays saveable", async ({ p
   await page.getByLabel("Email").fill(uniqueEmail("clarify"));
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByLabel("Date of birth").fill("1995-05-05");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await agreeAndCreateAccount(page);
   await expect(page).toHaveURL(/\/today$/);
 
   await page.getByLabel("What did you do today?").fill("1h serves");
@@ -144,7 +144,7 @@ test("session detail 404 shows a not-found state with a link back to history", a
   await page.getByLabel("Email").fill(uniqueEmail("notfound"));
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByLabel("Date of birth").fill("1995-05-05");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await agreeAndCreateAccount(page);
   await expect(page).toHaveURL(/\/today$/);
 
   await page.goto("/sessions/00000000-0000-0000-0000-000000000000");
