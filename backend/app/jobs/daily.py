@@ -22,8 +22,8 @@ Steps, in order, each in its own database session and transaction with its own e
 8. `oauth_states_pruned`: delete expired provider OAuth states (docs/INTEGRATIONS.md).
 9. `auth_tokens_pruned`: delete emailed link tokens (hashes) a day after they expired.
 10. `waitlist_signups_pruned`: delete waitlist rows older than `WAITLIST_RETENTION_DAYS` (180).
-11. `unattached_invitations_pruned`: delete grant invitations never attached to an account 30
-   days after they ended (revoked, declined or past `ends_at`).
+11. `unattached_invitations_pruned`: delete grant invitations never accepted (whether or not
+   they reached an account) 30 days after they ended (revoked, declined or past `ends_at`).
 12. `import_jobs_pruned`: delete finished import jobs 30 days after they were created.
 13. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
    connection of an enabled provider (missed webhooks; refreshes tokens; a failing connection

@@ -49,7 +49,7 @@ test("a coach accepts one invitation and declines another on Shared with you", a
   await expect(cards).toHaveCount(2);
   const anaCard = cards.filter({ hasText: "Ana" });
   await expect(anaCard.getByTestId("invitation-text")).toHaveText(
-    /^Ana wants to share their training with you as their coach: Training, Load\. Until .+\.$/,
+    /^Ana wants to share some of their data with you as their coach: Training, Load\. Until .+\.$/,
   );
   await expect(coach.getByText("No one is sharing with you right now.")).toBeVisible();
   // The category names include "Load", so the load-screen wording rules apply.

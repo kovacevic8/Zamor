@@ -31,15 +31,33 @@ figures. The estimates are not medical advice and do not diagnose or predict inj
 - *Training you log: the text you type, the sessions, activities and corrections made from it,
   matches, tournaments, equipment, wellness check-ins, soreness and pain entries, and the load
   estimates Zamor calculates from them.*
-- *Wearable imports: Apple Health files you upload (the file is deleted right after it is read;
-  only workouts and resting heart rate, heart-rate variability and sleep duration from the last
-  180 days are kept).*
+- *Wearable imports: Apple Health files you upload. The file is deleted as soon as it has been
+  read; if reading is interrupted (for example a server restart) it is removed by the daily
+  cleanup once it is more than an hour old, so at most about a day later. Only workouts and
+  resting heart rate, heart-rate variability and sleep duration from the last 180 days are kept.
+  A record of each import (its status, error code and counts only, no file name and no content)
+  is kept for 30 days.*
 - *Connected apps (WHOOP, Garmin), only if you connect them: workouts (type, times, heart rate,
   distance), resting heart rate, heart-rate variability and sleep duration from the last 30 days
   and then ongoing. Access tokens are stored encrypted. Explain what the provider sends that Zamor
   discards (for example recovery and strain scores, calories, stress, Body Battery).*
 - *Sharing records: who you share with, what, until when, guardian links, and a log of each
-  time a person you share with viewed your data.*
+  time a person you share with viewed your data (kept as long as your account exists).*
+- *Sharing invitations: when you invite someone by email, Zamor does not store the address. It
+  keeps a keyed hash of it (to recognise the person when they sign up and confirm that address)
+  and a masked form for your own list (first letter and domain, for example `b***@example.com`).
+  An invitation that was never accepted is deleted 30 days after it ended (withdrawn, declined
+  or past its end date). Only an address that already belongs to a confirmed adult account
+  receives an invitation email.*
+- *Pending email change: when you ask to change your email address, the new address is stored
+  with the single-use confirmation link record until the change is confirmed or the record is
+  deleted, at most about 48 hours.*
+- *Waitlist (before launch): an email address, an "I'm 13 or older" confirmation and where the
+  sign-up came from (for example a campaign tag). Deleted after 180 days, or with the account of
+  the same email.*
+- *Dictation: if you use the microphone button to dictate a session, your browser's speech
+  recognition service turns speech into text (on some browsers this sends audio to the browser
+  maker, for example Google or Apple). Zamor receives only the resulting text.*
 - *Security records: rate-limit counters (keyed hashes of an email address or IP address, never
   the address itself, kept up to about two days), and single-use email link records (stored as
   hashes, expire within 24 hours).*
@@ -47,9 +65,11 @@ figures. The estimates are not medical advice and do not diagnose or predict inj
 ## Ask Zamor and other processing by service providers
 
 *Name each processor and what it receives. Facts to cover: when you parse a session, the text you
-typed is sent to the AI model provider to turn it into a structured session; the weekly summary
-and Ask Zamor (only if you turn it on) send structured summaries of your logged training to the
-same provider. Say who the provider is, where it processes data, whether it may retain or train on
+typed is sent to the AI model provider to turn it into a structured session. The weekly summary
+sends structured summaries of your logged training and the averages of your wellness check-ins
+(sleep quality, fatigue, stress and soreness: health data) to the same provider. Ask Zamor (only if you
+turn it on) sends the text of your question and structured summaries of your training, wellness
+and recovery data. Say who the provider is, where it processes data, whether it may retain or train on
 it under your contract, and the transfer safeguards. Also list hosting, email delivery and backup
 storage providers.*
 

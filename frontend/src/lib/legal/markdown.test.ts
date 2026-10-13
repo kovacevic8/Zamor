@@ -79,6 +79,11 @@ describe("safeHref", () => {
     ["//evil.example", null],
     ["vbscript:x", null],
     ["https://a b", null],
+    // Backslashes count as slashes in browsers: these would leave the site.
+    ["/\\evil.example", null],
+    ["\\\\evil.example", null],
+    ["\\evil.example", null],
+    ["https://zamor.app\\@evil.example", null],
   ])("%s -> %s", (input, expected) => {
     expect(safeHref(input)).toBe(expected);
   });

@@ -45,7 +45,6 @@ from app.services.retention import (
 )
 from tests import imports_helpers
 from tests.imports_helpers import (
-    FIXTURE_COUNTS,
     JOBS,
     NOW,
     SettingsBox,
@@ -149,13 +148,15 @@ def test_a_killed_worker_is_cleaned_up_by_the_daily_job(
     assert again.counts == {"import_jobs_failed": 0, "upload_temp_files_removed": 0}
 
 
-def test_a_worker_finishing_after_the_stuck_sweep_reports_what_it_stored(
+def test_a_worker_finishing_after_the_stuck_sweep_stores_nothing_and_keeps_the_failure(
     world: World,
     session_factory: sessionmaker[Session],
     upload_dir: Path,
 ) -> None:
-    """The job and the stored rows never disagree: if the slow worker's rows commit after the
-    sweep marked the job failed, the job says `done` with those counts."""
+    """The job and the stored rows never disagree. Deliberate rule change (final review, item
+    7): once the sweep has marked a job failed (after an hour, and the person was told it
+    failed), a slow worker no longer overwrites that record. It checks the job, locked, before
+    its rows commit, and discards them; the person can upload again."""
     ana = berlin(world)
     job_id = _job(session_factory, ana, age=timedelta(hours=2))
     with session_factory() as db:
@@ -167,8 +168,9 @@ def test_a_worker_finishing_after_the_stuck_sweep_reports_what_it_stored(
     with session_factory() as db:
         import_service.run_apple_health_job(db, accepted, get_settings(), NOW)
     body = ana.client.get(f"{JOBS}/{job_id}").json()
-    assert body["status"] == "done" and body["counts"] == FIXTURE_COUNTS
-    assert body["error_code"] is None and body["error_message"] is None
+    assert body["status"] == "failed" and body["counts"] is None
+    assert body["error_code"] == "import_failed"
+    assert _stored_rows(session_factory) == 0
     assert not path.exists()
 
 
@@ -249,7 +251,7 @@ def _grant(
         return grant.id
 
 
-def test_invitation_pruning_deletes_only_long_ended_unattached_invitations(
+def test_invitation_pruning_deletes_only_long_ended_unaccepted_invitations(
     world: World,
     session_factory: sessionmaker[Session],
 ) -> None:
@@ -264,12 +266,6 @@ def test_invitation_pruning_deletes_only_long_ended_unattached_invitations(
         "ended exactly 30 days ago": _grant(
             world, owner, grantee=None, ends_at=NOW - timedelta(days=30)
         ),
-        "attached, revoked long ago": _grant(
-            world, owner, grantee=coach, status="revoked", revoked_at=NOW - timedelta(days=300)
-        ),
-        "attached, declined long ago": _grant(
-            world, owner, grantee=coach, status="declined", declined_at=long_ago
-        ),
         "attached, accepted and expired": _grant(
             world,
             owner,
@@ -278,11 +274,28 @@ def test_invitation_pruning_deletes_only_long_ended_unattached_invitations(
             accepted_at=NOW - timedelta(days=399),
             ends_at=NOW - timedelta(days=200),
         ),
+        "attached, accepted, revoked long ago": _grant(
+            world,
+            owner,
+            grantee=coach,
+            status="revoked",
+            accepted_at=NOW - timedelta(days=399),
+            revoked_at=NOW - timedelta(days=300),
+        ),
+    }
+    # Deliberate rule change (final review): the rule is "never accepted and ended 30+ days ago"
+    # whatever `grantee_user_id` is. Deciding on the attach let an owner learn, from which of
+    # their old invitations disappeared, whether the address had an account.
+    drop = {
+        "attached, revoked long ago": _grant(
+            world, owner, grantee=coach, status="revoked", revoked_at=NOW - timedelta(days=300)
+        ),
+        "attached, declined long ago": _grant(
+            world, owner, grantee=coach, status="declined", declined_at=long_ago
+        ),
         "attached, pending and expired": _grant(
             world, owner, grantee=coach, ends_at=NOW - timedelta(days=200)
         ),
-    }
-    drop = {
         "revoked 31 days ago": _grant(
             world, owner, grantee=None, status="revoked", revoked_at=long_ago
         ),

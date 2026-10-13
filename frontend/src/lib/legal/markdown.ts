@@ -30,6 +30,8 @@ export type Block =
 export function safeHref(raw: string): string | null {
   const href = raw.trim();
   if (href.length === 0 || /[\s<>"']/.test(href)) return null;
+  // Browsers read "\" as "/" in URLs, so "/\evil.example" or "\\evil.example" would leave the site.
+  if (href.includes("\\")) return null;
   if (href.startsWith("#")) return href;
   if (href.startsWith("/") && !href.startsWith("//")) return href;
   if (/^(https?:\/\/|mailto:)/i.test(href)) return href;

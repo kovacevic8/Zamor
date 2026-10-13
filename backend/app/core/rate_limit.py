@@ -451,6 +451,7 @@ class RateLimiters:
     password_reset_ip: DatabaseRateLimiter
     change_email: DatabaseRateLimiter
     grant_create: DatabaseRateLimiter
+    profile: DatabaseRateLimiter
     narrative_total: DatabaseDailyQuota
     narrative_regenerate: DatabaseDailyQuota
     narrative_auto: DatabaseDailyQuota
@@ -549,6 +550,11 @@ def build_rate_limiters(settings: Settings) -> RateLimiters:
             settings.grant_create_rate_limit_attempts,
             settings.grant_create_rate_limit_window_seconds,
         ),
+        profile=single(
+            "profile",
+            settings.profile_rate_limit_attempts,
+            settings.profile_rate_limit_window_seconds,
+        ),
         narrative_total=DatabaseDailyQuota(
             "narrative_total", settings.narrative_daily_limit, pepper=pepper
         ),
@@ -582,6 +588,7 @@ def retention_seconds(settings: Settings) -> float:
             limiters.password_reset_ip,
             limiters.change_email,
             limiters.grant_create,
+            limiters.profile,
         )
     ]
     return max([float(DAY_SECONDS), *windows])

@@ -725,7 +725,7 @@ def test_accepting_an_invitation_changed_since_it_was_shown_is_409(
     res = coach.client.post(f"{INVITATIONS}/{grant_id}/accept", json=shown)
     assert res.status_code == 409
     assert res.json()["detail"] == {
-        "code": "invalid_grant_state",
+        "code": "invitation_changed",
         "message": "This invitation has changed since you opened it. Please review it again.",
     }
     assert stored(world, grant_id).status == "pending_acceptance"
@@ -741,7 +741,7 @@ def test_the_accept_body_must_name_the_shown_role_and_every_field(world: World) 
     shown = world.invitation_seen(grant_id)
     url = f"{INVITATIONS}/{grant_id}/accept"
     res = coach.client.post(url, json={**shown, "role": "physio"})
-    assert res.status_code == 409 and res.json()["detail"]["code"] == "invalid_grant_state"
+    assert res.status_code == 409 and res.json()["detail"]["code"] == "invitation_changed"
     for missing in ("role", "categories", "digest", "ends_at"):
         partial = {k: v for k, v in shown.items() if k != missing}
         assert coach.client.post(url, json=partial).status_code == 422, missing
@@ -828,3 +828,68 @@ def test_an_unverified_coach_cannot_send_group_proposals(world: World) -> None:
     _unverify(world, coach)
     res = propose(coach, [athlete])
     assert res.status_code == 403 and res.json()["detail"]["code"] == "email_not_verified"
+
+
+def test_a_coachs_export_of_a_minors_grant_shows_only_what_the_coach_sees(
+    world: World,
+) -> None:
+    """Final review: a received grant carries only the grantee-side fields. After accepting a
+    minor's invitation (stored `pending_guardian`, then approved by a guardian) the coach's
+    export says `accepted`, with no purpose, no guardian and nothing that dates the approval."""
+    teen = world.person("Teen", MINOR_DOB)
+    parent = world.person("ParentGuardian")
+    coach = world.person("Coach")
+    world.link(parent, teen)
+    grant_id = teen.client.post(
+        GRANTS, json=body(coach.email, purpose="Secret Purpose Text")
+    ).json()["id"]
+    world.accept(coach, grant_id)
+    assert stored(world, grant_id).status == "pending_guardian"
+
+    def received() -> dict[str, Any]:
+        res = coach.client.get(EXPORT)
+        assert res.status_code == 200
+        assert "pending_guardian" not in res.text
+        assert "Secret Purpose Text" not in res.text and "ParentGuardian" not in res.text
+        (row,) = res.json()["tables"]["grants"]
+        return dict(row)
+
+    row = received()
+    assert row["direction"] == "received" and row["status"] == "accepted"
+    assert row["owner_athlete_display_name"] == "Teen" and row["role"] == "coach"
+    for withheld in (
+        "purpose",
+        "guardian_approved_by_display_name",
+        "guardian_approved_at",
+        "revoked_by_display_name",
+        "revoked_at",
+        "reviewed_at",
+        "updated_at",
+        "grantee_email_hint",
+    ):
+        assert row[withheld] is None, withheld
+    assert world.approve(parent, grant_id).status_code == 200
+    after = received()
+    assert after["status"] == "accepted" and after["guardian_approved_at"] is None
+    assert after == row  # the approval changes nothing the coach can see
+
+
+def test_at_most_one_invitation_email_per_owner_and_address_per_week(
+    world: World, fastapi_app: FastAPI, clock: Clock
+) -> None:
+    """Final review: revoking and inviting again creates the grant every time, but the same
+    address hears from the same owner at most once in 7 days."""
+    owner = world.person("Owner")
+    other = world.person("Other")
+    coach = world.person("Coach")
+    outbox(fastapi_app).clear()
+    for _ in range(3):
+        grant_id = owner.client.post(GRANTS, json=body(coach.email)).json()["id"]
+        assert owner.client.post(f"{GRANTS}/{grant_id}/revoke").status_code == 200
+    assert len(outbox(fastapi_app).to(coach.email)) == 1
+    assert other.client.post(GRANTS, json=body(coach.email)).status_code == 201
+    assert len(outbox(fastapi_app).to(coach.email)) == 2  # another owner is another sender
+    clock.now = NOW + timedelta(days=7, seconds=1)
+    new_body = body(coach.email, ends_at=(clock.now + timedelta(days=30)).isoformat())
+    assert owner.client.post(GRANTS, json=new_body).status_code == 201
+    assert len(outbox(fastapi_app).to(coach.email)) == 3

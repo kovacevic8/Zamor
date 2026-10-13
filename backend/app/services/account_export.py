@@ -328,6 +328,45 @@ def _hidden_grantee(
     )
 
 
+RECEIVED_GRANT_KEYS: frozenset[str] = frozenset(
+    {
+        "id",
+        "owner_athlete_display_name",
+        "grantee_display_name",
+        "role",
+        "categories",
+        "digest",
+        "starts_at",
+        "ends_at",
+        "accepted_at",
+        "declined_at",
+        "created_at",
+        "status",
+        "direction",
+    }
+)
+"""The columns of a grant made TO the user that carry a value in their export: what the grantee
+sees in the app. Everything else (purpose, the guardian's approval, who revoked, the owner's
+review, `updated_at`, the masked email) is null, so a grantee's export never says that the
+athlete is a minor or who their guardian is."""
+
+RECEIVED_STATUS = {
+    "active": "accepted",
+    "pending_guardian": "accepted",
+    "pending_acceptance": "pending_acceptance",
+    "declined": "declined",
+}
+"""A received grant's status as the grantee knows it; anything else (revoked, unknown) is
+`ended`. `pending_guardian` reads `accepted`: the grantee is never told about the guardian
+step."""
+
+
+def _received_view(out: dict[str, Any]) -> dict[str, Any]:
+    view = {key: (value if key in RECEIVED_GRANT_KEYS else None) for key, value in out.items()}
+    view["status"] = RECEIVED_STATUS.get(str(out.get("status")), "ended")
+    return view
+
+
 def _grant_roles(db: Session, grant_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     if not grant_ids:
         return {}
@@ -392,6 +431,8 @@ def collect(
                 else:
                     out[column.name] = _jsonable(value)
             out.update(_extra_values(spec, row, subject, grant_roles))
+            if spec.name == "grants" and out["direction"] == "received":
+                out = _received_view(out)
             out_rows.append(out)
         tables[spec.name] = out_rows
         columns[spec.name] = output_columns(spec)

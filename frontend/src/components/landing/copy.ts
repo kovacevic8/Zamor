@@ -92,8 +92,8 @@ export const LANDING_COPY = {
   footer: {
     label: "Footer",
     copyright: `© 2026 ${APP_NAME}.`,
-    privacyPolicy: "Privacy policy",
-    terms: "Terms",
+    privacyPolicy: "Privacy notice",
+    terms: "Terms of use",
     /** Shown only when `NEXT_PUBLIC_INSTAGRAM_HANDLE` is set: "Instagram @<handle>". */
     instagram: "Instagram",
   },

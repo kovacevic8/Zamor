@@ -51,7 +51,7 @@ test("adult shares load with a coach; the coach's view is recorded; revoking end
   await form.getByRole("button", { name: "Send invitation" }).click();
 
   // An invitation: the masked email, no name, not counted as sharing until accepted.
-  await expect(page.getByTestId("invitation-sent")).toHaveText("Invitation sent. Nothing is shared until they accept.");
+  await expect(page.getByTestId("invitation-sent")).toHaveText("Saved. They'll see your invitation when they sign in to Zamor with this email. Nothing is shared until they accept.");
   const card = page.getByRole("list", { name: "People you share with" }).getByTestId("grant-card");
   const hint = `${coachAccount.email.slice(0, 1)}***@example.com`;
   await expect(card).toContainText(hint);

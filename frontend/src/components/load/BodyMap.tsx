@@ -379,7 +379,9 @@ export function BodyMap({
                         {formatAuNumber(total)}
                       </text>
                       {marker ? (
-                        <g role="img" aria-label={marker} data-testid={`region-marker-${id}`}>
+                        // Children of a button are presentational: the marker is already in the
+                        // button's name above, so the drawing itself is hidden from assistive tech.
+                        <g aria-hidden="true" data-testid={`region-marker-${id}`}>
                           <circle cx={cx + geometry.label.dx + 13} cy={geometry.label.y - 10} r={6.5} fill="var(--primary-strong)" stroke="var(--surface)" strokeWidth={1.5} />
                           <text
                             x={cx + geometry.label.dx + 13}
@@ -387,7 +389,6 @@ export function BodyMap({
                             textAnchor="middle"
                             dominantBaseline="central"
                             className="body-region-marker"
-                            aria-hidden="true"
                           >
                             i
                           </text>

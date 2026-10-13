@@ -1176,7 +1176,7 @@ function answerInvitation(id: string, decision: InvitationDecision["decision"], 
   if (seen) {
     const sameCategories = seen.categories.length === current.categories.length && seen.categories.every((c) => current.categories.includes(c));
     if (seen.role !== current.role || !sameCategories || seen.digest !== current.digest || seen.ends_at !== current.ends_at) {
-      return Promise.reject(conflict("invalid_grant_state", "This invitation has changed since you opened it. Please review it again."));
+      return Promise.reject(conflict("invitation_changed", "This invitation has changed since you opened it. Please review it again."));
     }
   }
   invitations = invitations.filter((item) => item.id !== id);

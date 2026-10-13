@@ -5,6 +5,7 @@
  * required or expected. Status is always printed as words (never colour alone).
  */
 import type { DataCategory, GrantOut, GrantRole } from "@/lib/api/types";
+import { APP_NAME } from "@/lib/brand";
 import { DATA_CATEGORY_LABELS, GRANT_ROLE_LABELS } from "@/lib/labels";
 
 // --- Shared everywhere ------------------------------------------------------------------------
@@ -48,8 +49,8 @@ export const GRANT_REVOKE_ERROR = "Couldn't stop this sharing. Please try again.
 // Grant form
 export const GRANT_FORM_HEADING = "Share with someone";
 export const GRANTEE_EMAIL_LABEL = "Their account email";
-export const GRANTEE_EMAIL_HINT =
-  "They get an invitation in their own account and must be 18 or older. Nothing is shared until they accept.";
+// Never promises a notification: an address without a confirmed account is never emailed.
+export const GRANTEE_EMAIL_HINT = `They'll see your invitation when they sign in to ${APP_NAME} with this email. They must be 18 or older, and nothing is shared until they accept.`;
 export const ROLE_LABEL = "They are your";
 export const CATEGORIES_LABEL = "What they can see";
 export const CATEGORIES_HINT = "Turn on each thing you want to share. Everything else stays private.";
@@ -60,7 +61,7 @@ export const END_DATE_LABEL = "Ends on";
 export const END_DATE_HINT = "Up to 12 months from today. Sharing stops by itself on this date.";
 export const SUBMIT_GRANT_LABEL = "Send invitation";
 /** After `POST /sharing/grants` (always `pending_acceptance`): the same words whoever the email belongs to. */
-export const INVITATION_SENT_MESSAGE = "Invitation sent. Nothing is shared until they accept.";
+export const INVITATION_SENT_MESSAGE = `Saved. They'll see your invitation when they sign in to ${APP_NAME} with this email. Nothing is shared until they accept.`;
 export const CANCEL_LABEL = "Cancel";
 export const MINOR_APPROVAL_LINE = "Your guardian needs to approve this before it starts.";
 /** A plain line under the role chips for roles whose name alone is not enough. */
@@ -383,10 +384,10 @@ export const INVITATION_ACCEPTED_MESSAGE = "Accepted. It will appear here once i
 export const INVITATION_DECLINED_MESSAGE = "Declined. Nothing is shared.";
 export const INVITATION_DIGEST_NOTE = "They would also appear in your weekly overview.";
 
-/** "Sam wants to share their training with you as their coach: Training, Load. Until Mon, 1 Mar 2027." */
+/** "Sam wants to share some of their data with you as their coach: Training, Load. Until Mon, 1 Mar 2027." */
 export function invitationText(name: string, role: GrantRole, categories: readonly DataCategory[] = [], until = ""): string {
   const what = categories.map(categoryLabel).join(", ");
-  return `${name} wants to share their training with you as their ${roleLabel(role).toLowerCase()}: ${what}. Until ${until}.`;
+  return `${name} wants to share some of their data with you as their ${roleLabel(role).toLowerCase()}: ${what}. Until ${until}.`;
 }
 
 export function declineInvitationQuestion(name: string): string {

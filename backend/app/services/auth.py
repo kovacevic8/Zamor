@@ -244,6 +244,15 @@ def logout_all(db: Session, user: User) -> User:
     return user
 
 
+def check_profile_rate(db: Session, limiter: DatabaseRateLimiter, user: User) -> None:
+    """Count one profile change for `user`, or raise `429 rate_limited` (every attempt counts,
+    so the display-name filter cannot be probed at length)."""
+    retry_after = limiter.consume(db, f"user:{user.id}")
+    if retry_after is not None:
+        logger.info("profile update rate limited user_id=%s", user.id)
+        raise errors.profile_rate_limited(retry_after)
+
+
 def update_profile(db: Session, user: User, payload: ProfilePatch) -> Athlete:
     """Change the calling user's own `handedness` and/or `display_name` (fields absent from the
     body stay unchanged; `handedness: null` clears it).

@@ -11,7 +11,7 @@ const TEMPLATE = {
   version: "a1b2c3d4e5f6",
   is_template: true,
   content_markdown: [
-    "# Privacy policy",
+    "# Privacy notice",
     "",
     "Zamor keeps your training data **private by default**.",
     "",
@@ -40,7 +40,7 @@ test("privacy and terms are public, render Markdown safely and show the draft no
   await page.goto("/privacy");
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByText("Version a1b2c3d4e5f6")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Privacy policy" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy notice" })).toBeVisible();
   await expect(page.getByRole("note")).toHaveText("This is a draft and will be replaced before launch.");
   await expect(page.getByRole("heading", { level: 2, name: "What we store" })).toBeVisible();
   // Raw HTML is literal text; an unsafe link keeps only its text.
@@ -65,14 +65,14 @@ test("the landing footer and the signup form link the legal pages", async ({ pag
   await mockLegal(page);
   await page.goto("/");
   const footer = page.getByRole("navigation", { name: "Footer" });
-  await footer.getByRole("link", { name: "Privacy policy" }).click();
+  await footer.getByRole("link", { name: "Privacy notice" }).click();
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByText("Version a1b2c3d4e5f6")).toBeVisible();
 
   await page.goto("/signup");
-  await expect(page.getByRole("link", { name: "Privacy Policy (opens in a new tab)" })).toHaveAttribute("href", "/privacy");
+  await expect(page.getByRole("link", { name: "Privacy notice (opens in a new tab)" })).toHaveAttribute("href", "/privacy");
   await expect(page.getByRole("link", { name: "Terms (opens in a new tab)" })).toHaveAttribute("href", "/terms");
-  await expect(page.getByRole("checkbox", { name: /I agree to the Terms .*and the Privacy Policy/ })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /I agree to the Terms .*and the Privacy notice/ })).not.toBeChecked();
 });
 
 test("the real backend's legal documents render (skipped until L1's endpoint exists)", async ({ page, request }) => {

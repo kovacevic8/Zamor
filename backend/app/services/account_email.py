@@ -303,7 +303,7 @@ def request_email_change(
     keys = login_limiter_keys(user.email, client_ip)
     retry_after = limiters.login.consume(db, *keys)
     if retry_after is not None:
-        raise errors.account_delete_rate_limited(retry_after)
+        raise errors.password_check_rate_limited(retry_after)
     if not verify_password(user.password_hash, payload.password):
         logger.info("email change refused (password) user_id=%s", user.id)
         raise errors.wrong_password()

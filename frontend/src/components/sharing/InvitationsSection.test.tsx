@@ -58,7 +58,7 @@ describe("Invitations on Shared with you", () => {
     const card = within(section).getByTestId("invitation");
     expect(within(card).getByRole("heading", { level: 3 })).toHaveTextContent("Ana");
     expect(within(card).getByTestId("invitation-text")).toHaveTextContent(
-      "Ana wants to share their training with you as their coach: Training, Load. Until Mon, 1 Mar 2027.",
+      "Ana wants to share some of their data with you as their coach: Training, Load. Until Mon, 1 Mar 2027.",
     );
     expect(within(card).getByRole("button", { name: "Accept Ana's invitation" })).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Decline Ana's invitation" })).toBeInTheDocument();
@@ -157,6 +157,17 @@ describe("Invitations on Shared with you", () => {
     await user.click(within(card).getByRole("button", { name: "Accept Ana's invitation" }));
     expect(vi.mocked(acceptInvitation).mock.calls[1]?.[1]).toEqual(expect.objectContaining({ categories: ["training", "load", "wellness"] }));
     expect(await screen.findByTestId("invitation-notice")).toHaveTextContent(INVITATION_ACCEPTED_MESSAGE);
+  });
+
+  it("also recognises a backend that answers the change as invalid_grant_state with the same words", async () => {
+    const user = userEvent.setup();
+    vi.mocked(acceptInvitation).mockRejectedValueOnce(new ApiError({ status: 409, code: "invalid_grant_state", message: INVITATION_CHANGED_MESSAGE }));
+    renderShared();
+    const section = await screen.findByRole("region", { name: INVITATIONS_HEADING });
+    await user.click(within(section).getByRole("button", { name: "Accept Ana's invitation" }));
+    const card = within(section).getByTestId("invitation");
+    expect(await within(card).findByRole("alert")).toHaveTextContent(INVITATION_CHANGED_MESSAGE);
+    expect(screen.queryByTestId("invitation-notice")).toBeNull();
   });
 
   it("shows the confirm-email notice on the card when accepting needs a confirmed email", async () => {

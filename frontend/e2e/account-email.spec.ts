@@ -19,7 +19,7 @@ import {
  */
 test.skip(!!process.env.E2E_BASE_URL, "needs the local e2e backend's database for the emailed tokens");
 
-const BANNER = "Confirm your email to share with others and connect apps.";
+const BANNER = "Confirm your email so your account is fully set up.";
 
 test("signup through the form, the banner, then the emailed link confirms the email", async ({ page }) => {
   const email = uniqueEmail("verify");
@@ -32,7 +32,7 @@ test("signup through the form, the banner, then the emailed link confirms the em
   await page.getByRole("button", { name: "Create account" }).click();
   const agree = page.getByRole("checkbox", { name: /I agree to the Terms/ });
   await expect(agree).toBeFocused();
-  await expect(page.getByText("Please agree to the Terms and the Privacy Policy to create an account.")).toBeVisible();
+  await expect(page.getByText("Please agree to the Terms and the Privacy notice to create an account.")).toBeVisible();
   await expect(page).toHaveURL(/\/signup$/);
   await agree.check();
   await page.getByRole("button", { name: "Create account" }).click();

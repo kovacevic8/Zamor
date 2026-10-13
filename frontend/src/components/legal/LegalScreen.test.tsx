@@ -22,10 +22,10 @@ describe("LegalScreen", () => {
 
     // The loading state already shows the fixed title; wait for the document itself.
     expect(await screen.findByText(`Version ${LEGAL_PRIVACY_TEMPLATE_FIXTURE.version}`)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Privacy policy" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Privacy notice" })).toBeInTheDocument();
     expect(getLegalDocument).toHaveBeenCalledWith("privacy");
     expect(screen.getByRole("note")).toHaveTextContent("This is a draft and will be replaced before launch.");
-    // The leading "# Privacy policy" became the page's h1; "##" sections are h2 under it.
+    // The leading "# Privacy notice" became the page's h1; "##" sections are h2 under it.
     expect(screen.getByRole("heading", { level: 2, name: "What we store" })).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     const list = screen.getByRole("list");

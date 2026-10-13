@@ -2,7 +2,7 @@ import type { LegalKind } from "@/lib/api/types";
 
 /** Copy for the public legal pages (`/privacy`, `/terms`). */
 export const LEGAL_COPY = {
-  titles: { privacy: "Privacy policy", terms: "Terms of use" } satisfies Record<LegalKind, string>,
+  titles: { privacy: "Privacy notice", terms: "Terms of use" } satisfies Record<LegalKind, string>,
   /** Shown while the backend still serves the unfilled template (`is_template: true`). */
   draftNotice: "This is a draft and will be replaced before launch.",
   loading: "Loading",

@@ -141,7 +141,7 @@ test("the public legal pages render under the CSP with no violations", async ({ 
       body: JSON.stringify({
         version: "a1b2c3d4e5f6",
         is_template: true,
-        content_markdown: "# Privacy policy\n\n**Bold**, *italic*, `code` and [terms](/terms).\n\n<style>body{display:none}</style>",
+        content_markdown: "# Privacy notice\n\n**Bold**, *italic*, `code` and [terms](/terms).\n\n<style>body{display:none}</style>",
       }),
     }),
   );

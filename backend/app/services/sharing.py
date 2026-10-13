@@ -24,7 +24,7 @@ import secrets
 import time
 import uuid
 from collections.abc import Callable, Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import func, select, update
@@ -87,6 +87,8 @@ CODE_LENGTH = 12
 
 ADULT_GRANTEE_ROLE_VALUES = frozenset(role.value for role in ADULT_GRANTEE_ROLES)
 _EMAIL_HASH_LABEL = b"athleteos/grant-invite-email/v1"
+INVITATION_EMAIL_INTERVAL = timedelta(days=7)
+"""At most one invitation email per owner and invited address in this period."""
 INVITATIONS_PATH = "/shared"
 """Where the invitation email points (the app's "Shared with you" area; no token, no data)."""
 
@@ -322,10 +324,25 @@ def create_grant(
         created_at=now,
         updated_at=now,
     )
+    # At most one invitation email per owner and address per 7 days (final review): an owner who
+    # revokes and re-invites cannot flood someone's inbox. Asked for every email, known or not.
+    recently_invited = db.scalar(
+        select(Grant.id)
+        .where(
+            Grant.owner_athlete_id == owner.id,
+            Grant.grantee_email_hash == email_hash,
+            Grant.created_at > now - INVITATION_EMAIL_INTERVAL,
+        )
+        .limit(1)
+    )
     db.add(grant)
     db.commit()
     messages: list[OutgoingEmail] = []
-    if attach_to is not None and attach_to.email_verified_at is not None:
+    if (
+        attach_to is not None
+        and attach_to.email_verified_at is not None
+        and recently_invited is None
+    ):
         messages.append(
             grant_invitation_email(attach_to.email, f"{settings.public_base_url}{INVITATIONS_PATH}")
         )

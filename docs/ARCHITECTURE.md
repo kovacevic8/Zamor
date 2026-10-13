@@ -110,8 +110,8 @@ includes the files of the jobs failed in step 3 and skips the upload of a job st
 for over an hour into `unavailable`, (6) prune `job_runs` after 90 days, (7) prune the deletion
 ledger (`account_deletions`) after 35 days, (8) prune expired provider OAuth states, (9) prune
 emailed link tokens (`auth_tokens`) a day after they expire, (10) delete waitlist signups older
-than `WAITLIST_RETENTION_DAYS` (180), (11) delete grant invitations never attached to an account
-30 days after they ended (revoked, declined or past `ends_at`), (12) delete finished import jobs
+than `WAITLIST_RETENTION_DAYS` (180), (11) delete grant invitations never accepted (attached to an
+account or not, so the owner learns nothing from it) 30 days after they ended (revoked, declined or past `ends_at`), (12) delete finished import jobs
 after 30 days, (13) the provider reconciliation pull: the last 3 days for every `active`
 connection of an enabled provider, each in its own session (a failing connection records its error code; three authorization failures
 in a row set it to `error`), no network in a dry run. Windows: docs/DATA_MODEL.md "Retention

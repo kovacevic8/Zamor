@@ -17,13 +17,13 @@ import { APP_NAME } from "@/lib/brand";
 export const LEGAL_AGREE_PREFIX = "I agree to the";
 export const LEGAL_TERMS_LINK = "Terms";
 export const LEGAL_AND = "and the";
-export const LEGAL_PRIVACY_LINK = "Privacy Policy";
+export const LEGAL_PRIVACY_LINK = "Privacy notice";
 export const NEW_TAB_NOTE = "(opens in a new tab)";
 /** Client-side check: the box is not ticked. */
-export const LEGAL_REQUIRED_ERROR = "Please agree to the Terms and the Privacy Policy to create an account.";
+export const LEGAL_REQUIRED_ERROR = "Please agree to the Terms and the Privacy notice to create an account.";
 /** `422 legal_not_accepted`: the documents changed while the form was open; versions are fetched again. */
 export const LEGAL_CHANGED_ERROR =
-  "Our Terms or Privacy Policy changed while you were signing up. Please read them again and tick the box to continue.";
+  "Our Terms or Privacy notice changed while you were signing up. Please read them again and tick the box to continue.";
 /** `GET /legal` failed: signup can't be sent without the current versions. */
 export const LEGAL_UNAVAILABLE_ERROR = `Couldn't reach ${APP_NAME} to check the current Terms. Check your connection and try again.`;
 
@@ -35,7 +35,7 @@ export const DISPLAY_NAME_NOT_ALLOWED =
 
 // --- Email verification -------------------------------------------------------------------------
 
-export const VERIFY_BANNER_TEXT = "Confirm your email to share with others and connect apps.";
+export const VERIFY_BANNER_TEXT = "Confirm your email so your account is fully set up.";
 export const RESEND_LABEL = "Resend email";
 
 export function resendSent(email: string | null): string {

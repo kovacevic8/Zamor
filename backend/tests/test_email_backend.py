@@ -1,5 +1,6 @@
 """Launch final F-1: the email sender (`app.core.email`) and its settings (default 1)."""
 
+import hashlib
 import logging
 import re
 import ssl
@@ -76,9 +77,13 @@ def test_repr_never_shows_address_or_link() -> None:
 
 def test_console_backend_logs_template_and_hash_only(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.DEBUG):
-        ConsoleEmailSender().send(TEMPLATES[0])
+        ConsoleEmailSender(b"k" * 32).send(TEMPLATES[0])
     assert "template=verify_email" in caplog.text
-    assert recipient_hash("ana@example.com") in caplog.text
+    assert recipient_hash("ana@example.com", b"k" * 32) in caplog.text
+    # Keyed: another key gives another hash, and no plain SHA-256 of the address appears.
+    assert recipient_hash("ana@example.com", b"x" * 32) not in caplog.text
+    plain = hashlib.sha256(b"ana@example.com").hexdigest()[:12]
+    assert plain not in caplog.text
     for secret in ("ana@example.com", LINK, "secret-token-value"):
         assert secret not in caplog.text
 

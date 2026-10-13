@@ -219,6 +219,10 @@ class Settings(BaseSettings):
     password_reset_min_response_seconds: Annotated[float, Field(ge=0, le=5)] = 0.4
     """`POST /auth/password-reset/request` never answers faster than this, whether or not the
     account exists (best-effort timing neutrality; the email is sent after the response)."""
+    profile_rate_limit_attempts: Annotated[int, Field(ge=1)] = 30
+    profile_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`PATCH /api/v1/auth/profile` per user within the window, any outcome (final review: bounds
+    probing of the display-name filter)."""
     grant_create_rate_limit_attempts: Annotated[int, Field(ge=1)] = 20
     grant_create_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 86_400
     """`POST /api/v1/sharing/grants` per owner within the window, any outcome (launch final L3:

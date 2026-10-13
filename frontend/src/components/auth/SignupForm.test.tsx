@@ -189,11 +189,11 @@ describe("SignupForm", () => {
     expect(screen.queryByText("Name can be at most 80 characters.")).not.toBeInTheDocument();
   });
 
-  it("links the Terms and the Privacy Policy from the agreement (new tab, announced)", () => {
+  it("links the Terms and the Privacy notice from the agreement (new tab, announced)", () => {
     render(<SignupForm onSubmit={vi.fn()} />);
-    expect(screen.getByRole("link", { name: "Privacy Policy (opens in a new tab)" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: "Privacy notice (opens in a new tab)" })).toHaveAttribute("href", "/privacy");
     expect(screen.getByRole("link", { name: "Terms (opens in a new tab)" })).toHaveAttribute("href", "/terms");
-    const box = screen.getByRole("checkbox", { name: /I agree to the Terms .*and the Privacy Policy/ });
+    const box = screen.getByRole("checkbox", { name: /I agree to the Terms .*and the Privacy notice/ });
     expect(box).not.toBeChecked();
   });
 

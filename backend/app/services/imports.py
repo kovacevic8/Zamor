@@ -30,7 +30,7 @@ from typing import cast
 from zoneinfo import ZoneInfo
 
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from starlette.requests import Request
@@ -592,15 +592,23 @@ async def accept_apple_health_upload(
 def _finish_job(
     db: Session, job_id: uuid.UUID, status: ImportJobStatus, error_code: str | None
 ) -> None:
-    job = db.get(ImportJob, job_id, populate_existing=True)
-    if job is None:  # the account was deleted meanwhile
-        return
+    # Only a job still `processing`: one the stuck-job sweep (or a status read) already marked
+    # failed keeps that record (final review). A deleted account's job matches nothing.
     finished = utcnow()
-    job.status = status.value
-    job.error_code = error_code
-    job.finished_at = finished
-    job.updated_at = finished
+    db.execute(
+        update(ImportJob)
+        .where(ImportJob.id == job_id, ImportJob.status == ImportJobStatus.PROCESSING.value)
+        .values(
+            status=status.value, error_code=error_code, finished_at=finished, updated_at=finished
+        )
+        .execution_options(synchronize_session=False)
+    )
     db.commit()
+
+
+class JobNoLongerProcessingError(Exception):
+    """Raised inside the store transaction when the job was marked failed meanwhile: the
+    transaction (the stored rows) is rolled back and the job keeps its `failed` record."""
 
 
 def run_apple_health_job(
@@ -616,9 +624,14 @@ def run_apple_health_job(
             return
 
         def mark_done(session: Session, batch: ImportBatch, counts: ImportCounts) -> None:
-            job = session.get(ImportJob, upload.job_id)
-            if job is None:
-                return
+            # Locked and re-read: the worker checks the job is still `processing` before its
+            # rows commit. One the sweep failed after an hour stays failed, and nothing is
+            # stored (the person was told it failed and can upload again).
+            job = session.get(
+                ImportJob, upload.job_id, with_for_update=True, populate_existing=True
+            )
+            if job is None or job.status != ImportJobStatus.PROCESSING.value:
+                raise JobNoLongerProcessingError
             finished = utcnow()
             job.status = ImportJobStatus.DONE.value
             job.counts = counts.model_dump()
@@ -635,6 +648,12 @@ def run_apple_health_job(
             db.rollback()
             code = exc.code if exc.code in JOB_ERROR_CODES else errors.IMPORT_FAILED
             _finish_job(db, upload.job_id, ImportJobStatus.FAILED, code)
+            return
+        except JobNoLongerProcessingError:
+            db.rollback()
+            logger.info(
+                "apple health import discarded (job already ended) job_id=%s", upload.job_id
+            )
             return
         logger.info("apple health import done job_id=%s", upload.job_id)
     except Exception as exc:

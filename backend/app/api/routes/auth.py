@@ -153,10 +153,14 @@ def me(user: CurrentUser, db: DbDep) -> AuthResponse:
     return _auth_response(user, athlete)
 
 
-@router.patch("/profile", response_model=AuthResponse, responses=error_responses(401, 422))
-def update_profile(payload: ProfilePatch, user: CurrentUser, db: DbDep) -> AuthResponse:
+@router.patch("/profile", response_model=AuthResponse, responses=error_responses(401, 422, 429))
+def update_profile(
+    payload: ProfilePatch, user: CurrentUser, db: DbDep, limiters: RateLimitersDep
+) -> AuthResponse:
     """Change the caller's own `handedness` and/or `display_name` (no contact details:
-    `422 display_name_not_allowed`). No other field is editable."""
+    `422 display_name_not_allowed`). No other field is editable. At most 30 changes per hour,
+    refused ones included (`429 rate_limited`)."""
+    auth_service.check_profile_rate(db, limiters.profile, user)
     athlete = auth_service.update_profile(db, user, payload)
     return _auth_response(user, athlete)
 

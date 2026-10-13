@@ -29,9 +29,9 @@ describe("sharing copy", () => {
     expect(copy.waitingToAcceptLabel(2)).toBe("2 waiting to accept");
     // Guardian screen: a grantee with no display name is never named.
     expect(copy.guardianGrantLine("", "coach")).toBe("Someone they invited, coach");
-    expect(copy.INVITATION_SENT_MESSAGE).toBe("Invitation sent. Nothing is shared until they accept.");
+    expect(copy.INVITATION_SENT_MESSAGE).toBe("Saved. They'll see your invitation when they sign in to Zamor with this email. Nothing is shared until they accept.");
     expect(copy.invitationText("Sam", "coach", ["training", "load"], "Mon, 1 Mar 2027")).toBe(
-      "Sam wants to share their training with you as their coach: Training, Load. Until Mon, 1 Mar 2027.",
+      "Sam wants to share some of their data with you as their coach: Training, Load. Until Mon, 1 Mar 2027.",
     );
     // The grantee's words never hint that the athlete is under 18.
     for (const text of [copy.INVITATION_ACCEPTED_MESSAGE, copy.INVITATIONS_INTRO, copy.invitationText("Sam", "physio", ["soreness"], "x")]) {

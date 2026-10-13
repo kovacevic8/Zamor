@@ -160,11 +160,21 @@ describe("BodyMap markers (Phase 3)", () => {
       />,
     );
     const marker = screen.getByTestId("region-marker-shoulder");
-    expect(marker).toHaveAttribute("role", "img");
-    expect(marker).toHaveAttribute("aria-label", "see note below");
+    // Inside the button the drawing is presentational: its words are in the button's name instead.
+    expect(marker).toHaveAttribute("aria-hidden", "true");
+    expect(marker).not.toHaveAttribute("role");
     // A neutral "i", never an exclamation mark (no alarm framing).
     expect(marker.textContent).toBe("i");
     expect(screen.getByRole("button", { name: "Shoulder: 300 AU estimated, high, medium confidence, see note below" })).toBeInTheDocument();
     expect(screen.queryByTestId("region-marker-quadriceps")).not.toBeInTheDocument();
+  });
+
+  it("keeps axe green with a marker inside a region button", async () => {
+    const { container } = render(
+      <main>
+        <BodyMap regions={WEEKLY_LOAD_FIXTURE.regions} selectedRegion={null} onSelect={vi.fn()} markers={{ shoulder: "see note below" }} />
+      </main>,
+    );
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 });

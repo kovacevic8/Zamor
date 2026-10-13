@@ -99,6 +99,7 @@ Two shapes, and only two:
 | `grantee_not_eligible` | 422 | `POST /sharing/grants` with the caller's own email; or a `guardian` grant to someone who is not the caller's active guardian (launch final L3: any other email gets `201 pending_acceptance`, whether or not it has an account) | "That's your own email. Enter the email of the person you want to share with." / (guardian) "You can share with a guardian once they are linked to your account and the 48-hour waiting period is over. Sharing is always your choice; a coach can never require it." |
 | `invalid_grant_period` | 422 | `ends_at` not after now, or more than 365 days after the grant's `starts_at` (create and PATCH) | "The end date must be in the future and at most 365 days after sharing starts." |
 | `grant_exists` | 409 | `POST /sharing/grants` while a live (pending acceptance, pending guardian or active; not revoked, declined or expired) grant to the same typed email exists; or `POST /sharing/invitations/{id}/accept` while the same athlete already shares with the caller through another accepted live grant | "You already share with this person. Edit that sharing instead." / (accept) "This athlete already shares with you. You can decline this one; they can edit the sharing you already have." |
+| `invitation_changed` | 409 | `POST /sharing/invitations/{id}/accept` whose body (`role`, `categories`, `digest`, `ends_at`) no longer matches the invitation (the athlete changed it after the list was read); it stays pending | "This invitation has changed since you opened it. Please review it again." |
 | `rate_limited` | 429 | More than `GRANT_CREATE_RATE_LIMIT_ATTEMPTS` (20) `POST /sharing/grants` by the same owner per 24 hours, any outcome | "You've sent a lot of sharing invitations today. Please try again later." |
 | `invalid_grant_state` | 409 | PATCH of a revoked, declined or expired grant (incl. a guardian-role grant ended at 18); guardian approval of a grant that is not `pending_guardian`; accepting or declining an invitation that no longer waits (launch final L3) | "This sharing can't be changed in its current state." |
 | `invalid_grant_state` | 409 | Guardian approval whose body (`categories`, `digest`, `ends_at`) no longer matches the grant (the minor changed it after the guardian looked); the grant stays pending | "This sharing has changed since you opened it. Please review it again." |
@@ -189,6 +190,7 @@ bucket applies.
 | Resend verification | user | 3 per hour | every request | `RESEND_VERIFICATION_RATE_LIMIT_ATTEMPTS`, `RESEND_VERIFICATION_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 | Password reset request | email; client IP | 3 per hour per email, 10 per hour per IP | every request past body validation, whether or not the account exists | `PASSWORD_RESET_EMAIL_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_IP_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 | Email change | user | 3 per hour | requests with the correct password (the password check counts like a login) | `CHANGE_EMAIL_RATE_LIMIT_ATTEMPTS`, `CHANGE_EMAIL_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Profile changes (final review) | user | 30 per hour | every request past body validation, refused names included | `PROFILE_RATE_LIMIT_ATTEMPTS`, `PROFILE_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 | Grant creation (launch final L3) | owner athlete | 20 per 24 h | every request past authentication, verification and body validation, whatever the outcome | `GRANT_CREATE_RATE_LIMIT_ATTEMPTS`, `GRANT_CREATE_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 
 Ask Zamor counts its own `coach_qa_audit` rows under a lock on the athlete row (docs/API.md
@@ -357,7 +359,11 @@ email, ids) is rejected with `422` (`extra="forbid"`). Returns the same shape as
 `GET /auth/me`; no cookie is issued. Handedness is not part of any stored load estimate
 (docs/LOAD_MODEL.md section 8.1), so changing it makes nothing stale: the next
 `GET /load/weekly` and `GET /load/sessions/{id}` use the new value for `side_split`. A new
-display name is what people the athlete shares with see from the next read.
+display name is what people the athlete shares with see from the next read. Rate limited
+(final review): 30 requests per hour per user past body validation, refused names included
+(`PROFILE_RATE_LIMIT_ATTEMPTS`, `PROFILE_RATE_LIMIT_WINDOW_SECONDS`), so the contact filter
+cannot be probed at length: `429 rate_limited` "Too many profile changes. Please try again
+later." with `Retry-After`.
 
 ### Display names (launch final)
 Signup and `PATCH /auth/profile` refuse a display name that looks like it carries contact
@@ -367,8 +373,11 @@ stored as typed): NFKD, combining marks (strikethrough, underline, accents) drop
 characters removed, lower case, and a small table of Cyrillic and Greek letters that look Latin
 folded to Latin. Refused: more than 6 digits in one run (digits separated by at most three
 non-letters, or by a single letter, count as one run: "091 - 234 - 5678", "5a5b5c1d2e3f4"; a
-year and a squad number further apart do not), 5 or more spelled-out digits in a row, any `@`,
-an email address including "at"/"dot" spelled out or bracketed, a common email provider name, a
+year and a squad number further apart do not; "Ana 123456" is allowed), 5 or more digits in a
+row written as words and digit groups with at least two digit words ("nine one two three four",
+"nine 1 two 3 four"; "Five 2010" is allowed), any `@`, an email address including "at"/"dot"
+spelled out or bracketed, a common email provider name as a whole word ("gmail", "aol"; not
+"Paola" or "Kaolin"), a
 URL or `www.`, a domain with a common top-level domain ("example.com", "example . com",
 "example dot com"; not an abbreviation such as "Ma. De La Cruz"), a link host or shortener
 (`t.me`, `x.com`, `linktr.ee`, `wa.me`, `bit.ly`, `discord.gg`, ...) or any `label.tld/path`,
@@ -377,7 +386,9 @@ an app name that is not an ordinary word (snapchat, insta, tiktok, whatsapp, tel
 fb, threads, signal) followed by a handle-like token (with a digit, `_` or `.`) or by an
 explicit separator (`:`, `->`, `=>`, `=`, `>`, `/`, `@`), so "Snap Dragon" and "Ig Nobel" are
 allowed. `422 display_name_not_allowed`, never echoing the value. A deterministic filter, not a
-guarantee; an ordinary name that trips it can be changed.
+guarantee; an ordinary name that trips it can be changed. Matching is linear-time: spelled
+"at"/"dot" forms are first rewritten to `@` / `.` in one pass, and no pattern has nested
+repetition (final review; regression-tested on 80-character worst cases).
 
 ### Email links (launch final)
 Every emailed link is `{PUBLIC_BASE_URL}{path}#token={token}`: the token is in the URL
@@ -2096,7 +2107,9 @@ The invitation is attached at once only to an active account with a **verified**
 is 18 or older; that person, and only that person, gets one email after the response ("Someone
 would like to share some of their training information with you on Zamor. Open the app to see
 who it is and to accept or decline", linking to `{PUBLIC_BASE_URL}/shared`, no name and no data). An
-unknown or unverified address is **never emailed** (no spam or side channel). Otherwise the
+unknown or unverified address is **never emailed** (no spam or side channel). At most one
+invitation email per owner and address in 7 days (final review): an owner who withdraws and
+invites again creates the grant each time, but the person is emailed once a week at most. Otherwise the
 invitation waits under the email's keyed hash and is attached when an account with that
 verified email exists (on verification, password reset or email change confirmation, or when
 the person opens their invitations).
@@ -2151,7 +2164,7 @@ Body `InvitationAcceptRequest` (required, accept "as seen", L6 decision b): what
 list showed, `{"role": "coach", "categories": ["training", "load"], "digest": false, "ends_at":
 "2027-01-09T12:00:00Z"}` (categories in any order; a missing field, a naive datetime or an
 unknown field is a `422`). When the stored role, categories (as a set), `digest` or `ends_at`
-differ (the athlete edited it after the list was read): `409 invalid_grant_state` "This
+differ (the athlete edited it after the list was read): `409 invitation_changed` "This
 invitation has changed since you opened it. Please review it again." and it stays pending; the
 client re-reads `GET /sharing/invitations` and asks again. Then
 `{"id": "5c1f...", "decision": "accepted"}`. The grant becomes `active`, or waits for a
@@ -2499,6 +2512,14 @@ filename="zamor-export-YYYY-MM-DD.<ext>"` (the date in the athlete's timezone) a
   `guardian_invites.code_hash` is never exported. Extra columns: `grants.direction`
   (`made|received`), `guardian_links.your_role` (`minor|guardian`), `access_log.role` (the
   role of the grant used, null if that grant no longer exists).
+- Grants made **to** the user (`direction: "received"`) carry only what the grantee sees in the
+  app: `id`, `owner_athlete_display_name`, `grantee_display_name`, `role`, `categories`,
+  `digest`, `starts_at`, `ends_at`, `accepted_at`, `declined_at`, `created_at`, and `status`
+  as the grantee knows it (`accepted` for both active and waiting for a guardian,
+  `pending_acceptance`, `declined`, else `ended`). Every other column is null: never the
+  purpose, the guardian's approval, who revoked, the owner's review time, `updated_at` or the
+  masked email (final review). A grant the user made that was never accepted has a null
+  `grantee_display_name`; `grantee_email_hash` is never exported.
 - Which rows: the athlete's own rows of every athlete-data table; grants they made and grants
   made to them; their own guardian invites; guardian links where they are the minor or the
   guardian; access-log rows about them (who viewed their data; reads they made of other
@@ -2661,7 +2682,9 @@ after the `202` (for example every 2 seconds) until `status` is `done` or `faile
 }
 ```
 
-- `status`: `processing` | `done` | `failed`.
+- `status`: `processing` | `done` | `failed`. Once `failed` (including a job still
+  `processing` an hour after it was accepted), it never changes: a slow worker that finishes
+  later stores nothing and does not overwrite the failure (final review); upload again.
 - `counts` (`ImportCounts`, as in `ImportResult`) and `batch_id` (null once that import record
   is deleted): set only when `done`.
 - `error_code` (`invalid_import` | `import_too_large` | `import_failed`) and `error_message`

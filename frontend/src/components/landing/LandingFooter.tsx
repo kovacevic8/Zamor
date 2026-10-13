@@ -10,7 +10,7 @@ type LandingFooterProps = {
 };
 
 /**
- * docs/DESIGN.md section 8.8: wordmark, Features, Privacy (the trust cards), the privacy policy
+ * docs/DESIGN.md section 8.8: wordmark, Features, Privacy (the trust cards), the privacy notice
  * and terms pages, the campaign's Instagram account when configured, copyright.
  */
 export function LandingFooter({ instagramHandle = INSTAGRAM_HANDLE }: LandingFooterProps = {}) {

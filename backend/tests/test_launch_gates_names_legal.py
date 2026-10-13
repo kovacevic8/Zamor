@@ -376,3 +376,63 @@ def test_create_app_refuses_production_with_templates(monkeypatch: pytest.Monkey
 def test_signup_with_a_minor_still_needs_acceptance(client: TestClient) -> None:
     payload = signup_payload(date_of_birth=MINOR_DOB, accepted_terms_version="x")
     assert client.post(SIGNUP, json=payload).json()["detail"]["code"] == "legal_not_accepted"
+
+
+# --- final review: linear-time filter, fewer false positives, profile rate limit ----------------
+
+WORST_CASES = [
+    "1at1" + "dot1" * 19,
+    "1 at " + "1dot" * 18 + "1!",
+    "a" * 80,
+    "1." * 40,
+    "snap " + "a" * 75,
+    "ig " + "a_" * 38,
+    " " * 79 + "x",
+    "at " * 26,
+    "dot " * 20,
+    "(at)" * 20,
+    "a-" * 40,
+]
+
+
+@pytest.mark.parametrize("name", WORST_CASES)
+def test_the_filter_runs_in_bounded_time_on_adversarial_names(name: str) -> None:
+    """The earlier email pattern backtracked catastrophically on "1at1dot1dot1..." (ReDoS on an
+    unauthenticated signup field). Every 80-character worst case now takes well under 20 ms
+    (best of three, so a busy machine does not make it flaky)."""
+    import time
+
+    timings = []
+    for _ in range(3):
+        started = time.perf_counter()
+        contains_contact_details(name)
+        timings.append(time.perf_counter() - started)
+    assert min(timings) < 0.02, (name, min(timings))
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Paola", "Paolo Rossi", "Kaolin", "Ana 12345", "Ana 123456", "Five 2010", "Nine Lives 7"],
+)
+def test_provider_fragments_and_short_digit_runs_are_allowed(name: str) -> None:
+    """Provider names count only as whole words; bare digits only when more than 6 in a run;
+    the spelled-digit rule needs at least two digit words."""
+    assert not contains_contact_details(name), name
+
+
+@pytest.mark.parametrize("name", ["ana aol", "Ana gmail", "ana at aol dot com", "Ana 1234567"])
+def test_whole_word_providers_and_long_runs_are_still_refused(name: str) -> None:
+    assert contains_contact_details(name), name
+
+
+def test_profile_changes_are_rate_limited_per_user(
+    auth_client: TestClient, other_client: TestClient
+) -> None:
+    for n in range(30):
+        res = auth_client.patch(PROFILE, json={"display_name": f"Ana {n}"})
+        assert res.status_code == 200, (n, res.text)
+    res = auth_client.patch(PROFILE, json={"display_name": "Ana again"})
+    assert res.status_code == 429 and res.json()["detail"]["code"] == "rate_limited"
+    assert int(res.headers["Retry-After"]) > 0
+    assert auth_client.get(ME).json()["athlete"]["display_name"] == "Ana 29"
+    assert other_client.patch(PROFILE, json={"display_name": "Bo 2"}).status_code == 200

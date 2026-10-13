@@ -259,8 +259,8 @@ def prune_waitlist_signups(
 
 
 UNATTACHED_INVITATION_RETENTION_DAYS = 30
-"""Days an ended grant invitation that never reached an account is kept (the owner still sees
-it as revoked / expired in their list for a while), then deleted."""
+"""Days an ended grant invitation that was never accepted is kept (the owner still sees it as
+revoked / declined / expired in their list for a while), then deleted."""
 
 
 def prune_unattached_invitations(
@@ -270,14 +270,16 @@ def prune_unattached_invitations(
     retention_days: int = UNATTACHED_INVITATION_RETENTION_DAYS,
     dry_run: bool = False,
 ) -> int:
-    """Delete grants with no grantee account (`grantee_user_id` NULL) that ended more than
-    `retention_days` before `now`: revoked, declined or past `ends_at`, whichever came first.
-    A live invitation (still within its period, not revoked) is never touched, nor is any grant
-    attached to an account. Returns the number of rows (with `dry_run`, that would be). Commits
+    """Delete grants never accepted (`accepted_at` NULL) that ended more than `retention_days`
+    before `now`: revoked, declined or past `ends_at`, whichever came first. The rule ignores
+    `grantee_user_id` on purpose (final review): deciding on whether the invitation reached an
+    account would let the owner learn that from which of their old invitations disappear. A
+    live invitation is never touched, nor is any grant that was accepted (its access-log rows
+    keep their reference). Returns the number of rows (with `dry_run`, that would be). Commits
     unless `dry_run`."""
     cutoff = now - timedelta(days=retention_days)
     criteria = and_(
-        Grant.grantee_user_id.is_(None),
+        Grant.accepted_at.is_(None),
         or_(
             Grant.ends_at < cutoff,
             and_(Grant.revoked_at.is_not(None), Grant.revoked_at < cutoff),

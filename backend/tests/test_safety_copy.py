@@ -69,6 +69,8 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("grant_exists", errors.grant_exists),
     # Launch final L3 (docs/API.md "Sharing (Phase 5)", "Invitations").
     ("grant_exists", errors.invitation_duplicate),
+    ("invitation_changed", errors.invitation_changed),
+    ("rate_limited", lambda: errors.profile_rate_limited(3600)),
     ("rate_limited", lambda: errors.grant_create_rate_limited(3600)),
     ("invalid_grant_state", errors.invalid_grant_state),
     ("guardian_not_applicable", errors.guardian_not_applicable),
@@ -169,6 +171,8 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "legal_not_accepted", "email_unchanged",
         # Launch final L4 (docs/API.md "Imports"): a background import job's error code only.
         "import_failed",
+        # Final review (docs/API.md "Invitations"): accept "as seen" on a changed invitation.
+        "invitation_changed",
     }  # fmt: skip
     constants = {
         value

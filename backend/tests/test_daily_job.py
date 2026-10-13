@@ -169,6 +169,7 @@ def _invitation(
     ends_ago: timedelta,
     revoked_ago: timedelta | None = None,
     grantee: uuid.UUID | None = None,
+    accepted: bool = False,
 ) -> uuid.UUID:
     """A grant invitation; `ends_ago` negative means it ends in the future."""
     ends_at = NOW - ends_ago
@@ -185,6 +186,7 @@ def _invitation(
         status="revoked" if revoked_ago is not None else "pending_acceptance",
         revoked_at=None if revoked_ago is None else NOW - revoked_ago,
         created_by_user_id=owner_user_id,
+        accepted_at=ends_at - timedelta(days=89) if accepted else None,
     )
     db.add(grant)
     db.flush()
@@ -246,15 +248,16 @@ def seed_world(db: Session, email: str = "jobs@example.com") -> World:
                 updated_at=NOW - timedelta(days=days),
             )
         )
-    # Grant invitations never attached to an account: deleted 30 days after they end.
+    # Grant invitations never accepted: deleted 30 days after they end.
     _invitation(db, aid, user.id, ends_ago=timedelta(days=31))  # expired 31 days ago
     _invitation(db, aid, user.id, ends_ago=-timedelta(days=60), revoked_ago=timedelta(days=31))
     world.kept_invitations += [
         _invitation(db, aid, user.id, ends_ago=timedelta(days=29)),  # expired 29 days ago
         _invitation(db, aid, user.id, ends_ago=-timedelta(days=60)),  # live
         _invitation(db, aid, user.id, ends_ago=-timedelta(days=60), revoked_ago=timedelta(days=2)),
-        # Attached to an account (the owner's own id stands in): never deleted here.
-        _invitation(db, aid, user.id, ends_ago=timedelta(days=200), grantee=user.id),
+        # Accepted (the owner's own id stands in for the grantee): never deleted here. Final
+        # review: the rule is "never accepted", not "never attached".
+        _invitation(db, aid, user.id, ends_ago=timedelta(days=200), grantee=user.id, accepted=True),
     ]
     for age in (timedelta(days=3), timedelta(days=2)):
         db.add(RateLimitEvent(bucket="a" * 64, scope="login", created_at=NOW - age))

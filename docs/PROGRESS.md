@@ -35,15 +35,16 @@ The orchestrator updates this file at the end of every task and phase.
   only verified adult addresses get the (data-free) invitation email; one live grant per typed
   email; editing a pending grant keeps it pending; at 18 pending non-guardian invites are flagged
   `needs_review`, guardian-role invites expire; the accept response never reveals whether a
-  guardian step follows (it would reveal a minor). Invitations never attached to an account are
-  deleted 30 days after they end (L4).
+  guardian step follows (it would reveal a minor). Invitations never accepted are deleted 30 days
+  after they end, whether or not they reached an account (final review: deciding on "attached"
+  would have revealed which emails have accounts).
 - 2026-10-13 (launch final L1, orchestrator under delegated authority): email links carry tokens in
   the URL fragment (never in server logs); a successful password reset also verifies the email; a
   password reset or change cancels a pending email change; confirming an email change keeps
   sessions; the old address is told of a change without seeing the new one; `auth_tokens` hold
   SHA-256 hashes only, are deleted with the account and pruned one day after expiry; existing
-  accounts start unverified; the display-name contact filter errs towards refusing (e.g. "Dr. No"
-  is refused as a domain-like name; the athlete can choose another name).
+  accounts start unverified; the display-name contact filter errs towards refusing contact
+  details while ordinary names pass (refined in the L6 and final-review fixes).
 - 2026-10-12 (integrations J1/J2, orchestrator under delegated authority): engine 0.5.0 adds
   `hrv_rmssd` (label "heart rate variability (RMSSD)", never mixed with SDNN), WHOOP and Garmin
   workout types (rowing stays unmapped like Apple's), and `select_recovery_source` (most days in
@@ -460,6 +461,9 @@ Data and privacy
   phone numbers, emails, links and handles, but no filter is complete (Chinese numerals, glued
   spelled digits and non-Latin domains can pass).
 - Plan structure (counts, durations) could in theory encode digits.
+- An adult who accepts a minor's invitation can infer the athlete is a minor if they never appear
+  in "Shared with you" (the guardian step comes after acceptance). The accept response and the
+  export never say so.
 - Deleted data stays in encrypted backups for up to 14 days; restores re-apply deletions from the
   35-day ledger, but deletions made after the last dump are lost if the live database itself is
   lost.

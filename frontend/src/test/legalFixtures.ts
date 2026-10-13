@@ -8,7 +8,7 @@ export const LEGAL_PRIVACY_TEMPLATE_FIXTURE: LegalDocument = {
   version: "a1b2c3d4e5f6",
   is_template: true,
   content_markdown: [
-    "# Privacy policy",
+    "# Privacy notice",
     "",
     "<!-- TEMPLATE: replace before launch -->",
     "",

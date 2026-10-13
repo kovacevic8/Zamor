@@ -96,3 +96,26 @@ def test_the_api_names_an_accepted_upload_for_its_job(tmp_path: Path) -> None:
     assert renamed.parent == tmp_path and not path.exists() and renamed.exists()
     match = JOB_NAME_PATTERN.fullmatch(renamed.name)
     assert match is not None and match.group(1) == job_id.hex
+
+
+def test_a_late_worker_failure_does_not_overwrite_the_sweeps_record(
+    world: World, tmp_path: Path
+) -> None:
+    """Final review item 7: a job's final write only applies while it is still `processing`."""
+    from app.services import imports as import_service
+
+    ana = world.person("Ana")
+    job_id = _job(world, ana, age=timedelta(hours=2), status="processing")
+    assert _run(world, tmp_path)["import_jobs_failed"] == 1
+    path = _file(tmp_path, age=timedelta(minutes=1), job_id=job_id)
+    path.write_bytes(b"<?xml version='1.0'?><Other/>")  # not an export: invalid_import
+    accepted = import_service.AcceptedUpload(
+        job_id=job_id, athlete_id=ana.athlete_id, path=path, kind="xml"
+    )
+    with world.factory() as db:
+        import_service.run_apple_health_job(db, accepted, get_settings(), NOW)
+    with world.factory() as db:
+        job = db.get(ImportJob, job_id)
+        assert job is not None
+        assert (job.status, job.error_code) == ("failed", "import_failed")
+    assert not path.exists()

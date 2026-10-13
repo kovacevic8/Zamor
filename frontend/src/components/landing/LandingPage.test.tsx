@@ -172,11 +172,11 @@ describe("LandingPage", () => {
 });
 
 describe("Landing footer and contact settings (build-time env)", () => {
-  it("links the privacy policy and terms pages and hides Instagram when no handle is set", async () => {
+  it("links the privacy notice and terms pages and hides Instagram when no handle is set", async () => {
     const { container } = render(<LandingFooter instagramHandle={null} />);
     const nav = screen.getByRole("navigation", { name: "Footer" });
-    expect(within(nav).getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
-    expect(within(nav).getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+    expect(within(nav).getByRole("link", { name: "Privacy notice" })).toHaveAttribute("href", "/privacy");
+    expect(within(nav).getByRole("link", { name: "Terms of use" })).toHaveAttribute("href", "/terms");
     expect(within(nav).queryByRole("link", { name: /Instagram/ })).not.toBeInTheDocument();
     expect(container.textContent).not.toMatch(/@|INSTAGRAM|handle/i);
     expect(await runAxe(container)).toHaveNoViolations();

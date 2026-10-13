@@ -30,7 +30,10 @@ import { InlineConfirm } from "./SharingParts";
 /** Maps the answer errors of `POST /sharing/invitations/{id}/accept|decline` to calm words. */
 function describeAnswerError(status: number, code: string, message: string): string | null {
   // Accept "as seen": the athlete changed it after the list was read; it still waits, fetched again.
-  if (status === 409 && code === "invalid_grant_state" && message === INVITATION_CHANGED_MESSAGE) return INVITATION_CHANGED_MESSAGE;
+  // (`invalid_grant_state` with the same words: a backend from before the dedicated code.)
+  if (status === 409 && (code === "invitation_changed" || (code === "invalid_grant_state" && message === INVITATION_CHANGED_MESSAGE))) {
+    return INVITATION_CHANGED_MESSAGE;
+  }
   if (status === 404 || (status === 409 && code === "invalid_grant_state")) return INVITATION_GONE_MESSAGE;
   if (status === 409 && code === "grant_exists") return INVITATION_DUPLICATE_MESSAGE;
   return null;

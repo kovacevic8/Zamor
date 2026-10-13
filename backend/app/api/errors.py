@@ -69,6 +69,7 @@ INVALID_MATCH = "invalid_match"
 GRANTEE_NOT_ELIGIBLE = "grantee_not_eligible"
 INVALID_GRANT_PERIOD = "invalid_grant_period"
 GRANT_EXISTS = "grant_exists"
+INVITATION_CHANGED = "invitation_changed"
 INVALID_GRANT_STATE = "invalid_grant_state"
 GUARDIAN_NOT_APPLICABLE = "guardian_not_applicable"
 GUARDIAN_MUST_BE_ADULT = "guardian_must_be_adult"
@@ -358,12 +359,22 @@ def invitation_duplicate() -> ApiError:
     )
 
 
+def profile_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`PATCH /auth/profile` beyond the user's changes of the window (any outcome)."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many profile changes. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
 def invitation_changed() -> ApiError:
-    """`invalid_grant_state` when a grantee accepts an invitation that the athlete changed after
+    """`invitation_changed` when a grantee accepts an invitation that the athlete changed after
     the grantee looked at it (role, categories, digest or end date differ)."""
     return ApiError(
         409,
-        INVALID_GRANT_STATE,
+        INVITATION_CHANGED,
         "This invitation has changed since you opened it. Please review it again.",
     )
 
@@ -506,6 +517,11 @@ def account_delete_rate_limited(retry_after_seconds: int) -> ApiError:
         "Too many attempts. Please try again in a few minutes.",
         headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
     )
+
+
+password_check_rate_limited = account_delete_rate_limited
+"""The same answer for every password re-check that shares the login limiter: account
+deletion and `POST /auth/change-email`."""
 
 
 # --- Phase 6 imports, reconciliation, Ask Zamor (docs/API.md "Imports", "Ask Zamor") -------

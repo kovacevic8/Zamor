@@ -66,7 +66,7 @@ export async function signUpViaApi(
 }
 
 /**
- * Ticks "I agree to the Terms and the Privacy Policy" and submits the signup form, for specs
+ * Ticks "I agree to the Terms and the Privacy notice" and submits the signup form, for specs
  * that sign up through the UI (the form then sends the current `GET /legal` versions).
  */
 export async function agreeAndCreateAccount(page: Page): Promise<void> {

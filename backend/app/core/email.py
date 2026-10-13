@@ -19,8 +19,10 @@ logged by exception class name only (`deliver`), never with the message.
 """
 
 import hashlib
+import hmac
 import html
 import logging
+import secrets
 import smtplib
 import ssl
 import threading
@@ -61,21 +63,36 @@ class EmailSender(Protocol):
         """Hand `message` to the transport or raise (any exception counts as a failure)."""
 
 
-def recipient_hash(address: str) -> str:
-    """A short, unkeyed hash of the lowercased address, for correlating console log lines in
-    development. Not a privacy control on its own: the console backend is never used in
-    production."""
-    return hashlib.sha256(address.strip().lower().encode()).hexdigest()[:12]
+def recipient_hash(address: str, key: bytes) -> str:
+    """A short keyed hash (HMAC-SHA256) of the lowercased address, for correlating console log
+    lines in development. Keyed so a log line cannot be checked against a guessed address
+    without the key (final review)."""
+    digest = hmac.new(key, address.strip().lower().encode(), hashlib.sha256).hexdigest()
+    return digest[:12]
+
+
+_CONSOLE_KEY_LABEL = b"athleteos/console-email-recipient/v1"
+
+
+def console_key(settings: Settings) -> bytes:
+    """The console backend's key: derived from `RATE_LIMIT_PEPPER` (else `JWT_SECRET`) under its
+    own label, never the secret itself."""
+    secret = settings.rate_limit_pepper or settings.jwt_secret
+    return hmac.new(secret.get_secret_value().encode(), _CONSOLE_KEY_LABEL, hashlib.sha256).digest()
 
 
 class ConsoleEmailSender:
-    """Development: logs that a message would be sent (template and hashed recipient only)."""
+    """Development: logs that a message would be sent (template and keyed recipient hash only).
+    Without a key, a random one per process (hashes still correlate within one run)."""
+
+    def __init__(self, key: bytes | None = None) -> None:
+        self._key = key if key is not None else secrets.token_bytes(32)
 
     def send(self, message: OutgoingEmail) -> None:
         logger.info(
             "email (console backend, not sent) template=%s to_hash=%s",
             message.template,
-            recipient_hash(message.to),
+            recipient_hash(message.to, self._key),
         )
 
 
@@ -155,7 +172,7 @@ def build_email_sender(settings: Settings) -> EmailSender:
         return SmtpEmailSender(settings)
     if settings.email_backend == "memory":
         return InMemoryEmailSender()
-    return ConsoleEmailSender()
+    return ConsoleEmailSender(console_key(settings))
 
 
 def deliver(sender: EmailSender, messages: list[OutgoingEmail]) -> bool:
