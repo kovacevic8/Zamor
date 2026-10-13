@@ -38,6 +38,7 @@ from tests.test_permissions import (
     NOT_FOUND,
     NOW,
     Clock,
+    Person,
     World,
     seed_owner_data,
     shared_get,
@@ -264,7 +265,9 @@ def test_accept_makes_an_adults_grant_active_and_shows_the_name(world: World) ->
     }
     assert "Autumn block" not in coach.client.get(INVITATIONS).text  # no purpose text
 
-    res = coach.client.post(f"{INVITATIONS}/{grant_id}/accept")
+    res = coach.client.post(
+        f"{INVITATIONS}/{grant_id}/accept", json=world.invitation_seen(grant_id)
+    )
     assert res.status_code == 200 and res.json() == {"id": grant_id, "decision": "accepted"}
     assert coach.client.get(INVITATIONS).json() == {"items": []}
     (grant,) = owner.client.get(GRANTS).json()["items"]
@@ -273,7 +276,9 @@ def test_accept_makes_an_adults_grant_active_and_shows_the_name(world: World) ->
     assert shared_get(coach, owner.athlete_id, DataCategory.TRAINING).status_code == 200
     # Answered: neither answer is possible again.
     for action in ("accept", "decline"):
-        res = coach.client.post(f"{INVITATIONS}/{grant_id}/{action}")
+        res = coach.client.post(
+            f"{INVITATIONS}/{grant_id}/{action}", json=world.invitation_seen(grant_id)
+        )
         assert res.status_code == 409 and res.json()["detail"]["code"] == "invalid_grant_state"
 
 
@@ -288,7 +293,12 @@ def test_decline_is_terminal_and_the_owner_may_invite_again(world: World) -> Non
     assert grant["status"] == "declined" and grant["grantee_display_name"] is None
     assert grant["declined_at"] is not None and grant["needs_review"] is False
     assert shared_get(coach, owner.athlete_id, DataCategory.TRAINING).json() == NOT_FOUND
-    assert coach.client.post(f"{INVITATIONS}/{grant_id}/accept").status_code == 409
+    assert (
+        coach.client.post(
+            f"{INVITATIONS}/{grant_id}/accept", json=world.invitation_seen(grant_id)
+        ).status_code
+        == 409
+    )
     # Declined is final: not editable, revoke keeps it declined.
     assert owner.client.patch(f"{GRANTS}/{grant_id}", json={}).status_code == 409
     assert owner.client.post(f"{GRANTS}/{grant_id}/revoke").json()["status"] == "declined"
@@ -309,7 +319,9 @@ def test_invitations_are_only_for_the_addressee(world: World) -> None:
         assert person.client.get(INVITATIONS).json() == {"items": []}
         for gid in (grant_id, waiting, str(uuid.uuid4())):
             for action in ("accept", "decline"):
-                res = person.client.post(f"{INVITATIONS}/{gid}/{action}")
+                res = person.client.post(
+                    f"{INVITATIONS}/{gid}/{action}", json=world.invitation_seen(gid)
+                )
                 assert res.status_code == 404 and res.json() == NOT_FOUND
     assert stored(world, grant_id).status == "pending_acceptance"
 
@@ -350,7 +362,12 @@ def test_revoked_or_expired_invitations_disappear_and_cannot_be_accepted(
     revoked = owner.client.post(GRANTS, json=body(coach.email)).json()["id"]
     assert owner.client.post(f"{GRANTS}/{revoked}/revoke").json()["status"] == "revoked"
     assert coach.client.get(INVITATIONS).json() == {"items": []}
-    assert coach.client.post(f"{INVITATIONS}/{revoked}/accept").status_code == 409
+    assert (
+        coach.client.post(
+            f"{INVITATIONS}/{revoked}/accept", json=world.invitation_seen(revoked)
+        ).status_code
+        == 409
+    )
 
     ends = NOW + timedelta(days=1)
     expiring = owner.client.post(
@@ -358,7 +375,12 @@ def test_revoked_or_expired_invitations_disappear_and_cannot_be_accepted(
     ).json()["id"]
     clock.now = ends + timedelta(seconds=1)
     assert physio.client.get(INVITATIONS).json() == {"items": []}
-    assert physio.client.post(f"{INVITATIONS}/{expiring}/accept").status_code == 409
+    assert (
+        physio.client.post(
+            f"{INVITATIONS}/{expiring}/accept", json=world.invitation_seen(expiring)
+        ).status_code
+        == 409
+    )
     statuses = {g["id"]: g["status"] for g in owner.client.get(GRANTS).json()["items"]}
     assert statuses == {revoked: "revoked", expiring: "expired"}
 
@@ -385,7 +407,7 @@ def test_a_second_accepted_grant_from_the_same_athlete_is_refused(world: World) 
     first = owner.client.post(GRANTS, json=body(coach.email)).json()["id"]
     world.accept(coach, first)
     second = world.grant(owner, coach, "physio", ["soreness"], status="pending_acceptance")
-    res = coach.client.post(f"{INVITATIONS}/{second}/accept")
+    res = coach.client.post(f"{INVITATIONS}/{second}/accept", json=world.invitation_seen(second))
     assert res.status_code == 409 and res.json()["detail"]["code"] == "grant_exists"
     assert coach.client.post(f"{INVITATIONS}/{second}/decline").status_code == 200
 
@@ -417,7 +439,12 @@ def test_an_invite_to_an_unknown_email_waits_for_signup_and_verification(
         res = newcomer.get(f"/api/v1/shared/athletes/{owner.athlete_id}/sessions")
         assert res.json() == NOT_FOUND
         assert owner.client.get(GRANTS).json()["items"][0]["grantee_display_name"] is None
-        assert newcomer.post(f"{INVITATIONS}/{grant_id}/accept").status_code == 200
+        assert (
+            newcomer.post(
+                f"{INVITATIONS}/{grant_id}/accept", json=world.invitation_seen(grant_id)
+            ).status_code
+            == 200
+        )
         assert (
             newcomer.get(f"/api/v1/shared/athletes/{owner.athlete_id}/sessions").status_code == 200
         )
@@ -466,7 +493,12 @@ def test_a_minor_account_gets_the_invite_only_once_18(world: World, clock: Clock
     teen = world.person("Nearly", soon)
     grant_id = owner.client.post(GRANTS, json=body(teen.email)).json()["id"]
     assert teen.client.get(INVITATIONS).json() == {"items": []}
-    assert teen.client.post(f"{INVITATIONS}/{grant_id}/accept").json() == NOT_FOUND
+    assert (
+        teen.client.post(
+            f"{INVITATIONS}/{grant_id}/accept", json=world.invitation_seen(grant_id)
+        ).json()
+        == NOT_FOUND
+    )
     clock.now = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
     assert [i["id"] for i in teen.client.get(INVITATIONS).json()["items"]] == [grant_id]
     world.accept(teen, grant_id)
@@ -503,7 +535,9 @@ def test_a_minors_grant_goes_through_the_guardian_after_acceptance(world: World)
     assert world.approve(parent, grant_id).status_code == 409
     assert stored(world, grant_id).guardian_approved_by_user_id is None
 
-    res = coach.client.post(f"{INVITATIONS}/{grant_id}/accept")
+    res = coach.client.post(
+        f"{INVITATIONS}/{grant_id}/accept", json=world.invitation_seen(grant_id)
+    )
     # The response does not reveal that the athlete is a minor.
     assert res.json() == {"id": grant_id, "decision": "accepted"}
     assert teen.client.get(GRANTS).json()["items"][0]["status"] == "pending_guardian"
@@ -546,7 +580,12 @@ def test_a_pending_invite_made_by_a_minor_who_turns_18(world: World, clock: Cloc
     assert grants[coach_grant]["needs_review"] is True
     assert grants[guardian_grant]["status"] == "expired"
     assert grants[guardian_grant]["ended_reason"] == "turned_18"
-    assert parent.client.post(f"{INVITATIONS}/{guardian_grant}/accept").status_code == 409
+    assert (
+        parent.client.post(
+            f"{INVITATIONS}/{guardian_grant}/accept", json=world.invitation_seen(guardian_grant)
+        ).status_code
+        == 409
+    )
     world.accept(coach, coach_grant)
     assert {g["id"]: g["status"] for g in teen.client.get(GRANTS).json()["items"]}[
         coach_grant
@@ -641,6 +680,151 @@ def test_export_hides_unaccepted_grantees_and_includes_waiting_invitations(
         assert email not in export_text
         assert sharing_service.grantee_email_hash(email, get_settings()) not in export_text
 
-    # The invitee's export lists the waiting invitation addressed to their verified email.
-    received = teen.client.get(EXPORT).json()["tables"]["grants"]
+    # A minor's export never lists invitations waiting for their email (L6 decision c).
+    assert teen.client.get(EXPORT).json()["tables"]["grants"] == []
+
+
+def test_an_adults_export_lists_invitations_waiting_for_their_verified_email(
+    world: World,
+) -> None:
+    owner = world.person("Owner")
+    adult = world.person("Late", verified=False)
+    waiting = owner.client.post(GRANTS, json=body(adult.email)).json()["id"]
+    assert adult.client.get(EXPORT).json()["tables"]["grants"] == []  # unverified: not theirs
+    with world.factory() as db:  # verified without the attach hook (e.g. a restored backup)
+        user = db.get(User, adult.user_id)
+        assert user is not None
+        user.email_verified_at = NOW
+        db.commit()
+    assert stored(world, waiting).grantee_user_id is None
+    received = adult.client.get(EXPORT).json()["tables"]["grants"]
     assert [(g["id"], g["direction"]) for g in received] == [(waiting, "received")]
+
+
+# --- accept "as seen" (L6 decision b) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"categories": ["training", "load", "wellness"]},  # wider
+        {"categories": ["training"]},  # narrower changes it too
+        {"digest": True},
+        {"ends_at": (NOW + timedelta(days=30)).isoformat()},
+    ],
+)
+def test_accepting_an_invitation_changed_since_it_was_shown_is_409(
+    world: World, change: dict[str, Any]
+) -> None:
+    owner = world.person("Owner")
+    seed_owner_data(owner)
+    coach = world.person("Coach")
+    grant_id = owner.client.post(GRANTS, json=body(coach.email)).json()["id"]
+    shown = world.invitation_seen(grant_id)
+    assert owner.client.patch(f"{GRANTS}/{grant_id}", json=change).status_code == 200
+    res = coach.client.post(f"{INVITATIONS}/{grant_id}/accept", json=shown)
+    assert res.status_code == 409
+    assert res.json()["detail"] == {
+        "code": "invalid_grant_state",
+        "message": "This invitation has changed since you opened it. Please review it again.",
+    }
+    assert stored(world, grant_id).status == "pending_acceptance"
+    assert shared_get(coach, owner.athlete_id, DataCategory.TRAINING).json() == NOT_FOUND
+    # Looking again and accepting what is there now works.
+    world.accept(coach, grant_id)
+
+
+def test_the_accept_body_must_name_the_shown_role_and_every_field(world: World) -> None:
+    owner = world.person("Owner")
+    coach = world.person("Coach")
+    grant_id = owner.client.post(GRANTS, json=body(coach.email)).json()["id"]
+    shown = world.invitation_seen(grant_id)
+    url = f"{INVITATIONS}/{grant_id}/accept"
+    res = coach.client.post(url, json={**shown, "role": "physio"})
+    assert res.status_code == 409 and res.json()["detail"]["code"] == "invalid_grant_state"
+    for missing in ("role", "categories", "digest", "ends_at"):
+        partial = {k: v for k, v in shown.items() if k != missing}
+        assert coach.client.post(url, json=partial).status_code == 422, missing
+    assert coach.client.post(url).status_code == 422
+    assert coach.client.post(url, json={**shown, "extra": 1}).status_code == 422
+    reordered = {**shown, "categories": list(reversed(shown["categories"]))}
+    assert coach.client.post(url, json=reordered).status_code == 200
+
+
+# --- verification gates on widening (L6 decision a) ---------------------------------------------
+
+
+def _unverify(world: World, person: Person) -> None:
+    with world.factory() as db:
+        user = db.get(User, person.user_id)
+        assert user is not None
+        user.email_verified_at = None
+        db.commit()
+
+
+@pytest.mark.parametrize(
+    "widen",
+    [
+        {"categories": ["training", "load", "wellness"]},
+        {"digest": True},
+        {"ends_at": (NOW + timedelta(days=120)).isoformat()},
+        {"categories": ["soreness"], "ends_at": (NOW + timedelta(days=30)).isoformat()},
+    ],
+)
+def test_an_unverified_owner_cannot_widen_a_grant(world: World, widen: dict[str, Any]) -> None:
+    owner = world.person("Owner")
+    coach = world.person("Coach")
+    grant_id = owner.client.post(GRANTS, json=body(coach.email)).json()["id"]
+    world.accept(coach, grant_id)
+    before = stored(world, grant_id)
+    _unverify(world, owner)
+    res = owner.client.patch(f"{GRANTS}/{grant_id}", json=widen)
+    assert res.status_code == 403 and res.json()["detail"]["code"] == "email_not_verified"
+    after = stored(world, grant_id)
+    assert (after.categories, after.digest, after.ends_at, after.updated_at) == (
+        before.categories,
+        before.digest,
+        before.ends_at,
+        before.updated_at,
+    )
+    # Narrowing, the purpose and an empty review stay open.
+    for narrow in ({"categories": ["training"]}, {"purpose": "Shorter"}, {}):
+        assert owner.client.patch(f"{GRANTS}/{grant_id}", json=narrow).status_code == 200
+
+
+def test_unverified_guardians_cannot_approve_and_minors_cannot_accept_links(
+    world: World,
+) -> None:
+    teen = world.person("Teen", MINOR_DOB)
+    parent = world.person("Parent")
+    coach = world.person("Coach")
+    world.link(parent, teen)
+    grant_id = teen.client.post(GRANTS, json=body(coach.email)).json()["id"]
+    world.accept(coach, grant_id)
+    _unverify(world, parent)
+    res = world.approve(parent, grant_id)
+    assert res.status_code == 403 and res.json()["detail"]["code"] == "email_not_verified"
+    assert stored(world, grant_id).status == "pending_guardian"
+    # Revoking stays open.
+    assert parent.client.post(f"/api/v1/guardian/grants/{grant_id}/revoke").status_code == 200
+
+    other_teen = world.person("Other", MINOR_DOB)
+    other_parent = world.person("OtherParent")
+    code = other_teen.client.post("/api/v1/sharing/guardian-invites").json()["code"]
+    link_id = other_parent.client.post("/api/v1/guardian/redeem", json={"code": code}).json()[
+        "link_id"
+    ]
+    _unverify(world, other_teen)
+    res = other_teen.client.post(f"/api/v1/sharing/guardian-links/{link_id}/accept")
+    assert res.status_code == 403 and res.json()["detail"]["code"] == "email_not_verified"
+    res = other_teen.client.post(f"/api/v1/sharing/guardian-links/{link_id}/cancel")
+    assert res.status_code == 200
+
+
+def test_an_unverified_coach_cannot_send_group_proposals(world: World) -> None:
+    athlete = world.person("Athlete")
+    coach = world.person("Coach")
+    world.grant(athlete, coach, "coach", ["training"])
+    _unverify(world, coach)
+    res = propose(coach, [athlete])
+    assert res.status_code == 403 and res.json()["detail"]["code"] == "email_not_verified"

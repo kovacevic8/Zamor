@@ -111,7 +111,7 @@ idempotent (a second run changes nothing) and logs counts only.
 | `parse_runs` referenced by a session (at most one, `uq_sessions_parse_run_id`) | none while the session exists | scrubbed when the session goes | `DELETE /sessions/{id}` |
 | `rate_limit_events` | eligible for deletion once older than the longest configured limiter window (at least 24 h); the job runs once a day, so a row lives up to about 48 h | rows deleted | daily job step 2 (`app.core.rate_limit.prune_rate_limit_events`) |
 | `import_jobs` still `processing` (a background Apple Health import whose worker died: a restart or a crash) | more than 1 hour after `created_at` | `status` -> `failed`, `error_code` `import_failed`, `finished_at` set; its upload file is older than an hour too and goes in the next step. `GET /imports/jobs/{id}` applies the same rule when it reads such a job | daily job step 3 (`app.services.retention.fail_stuck_import_jobs`) |
-| Upload temp files `zamor-import-*.upload` in `IMPORT_TMP_DIR` (else the system temp dir) | more than 1 hour since last write | file deleted (normally already deleted in `finally` right after parsing; this catches a killed worker). Only regular files directly in the directory whose whole name matches; never a symlink, a directory or another name | daily job step 4 (`app.core.uploads.remove_stale_temp_files`) |
+| Upload temp files `zamor-import-*.upload` in `IMPORT_TMP_DIR` (else the system temp dir) | more than 1 hour since last write | file deleted (normally already deleted in `finally` right after parsing; this catches a killed worker). Only regular files directly in the directory whose whole name matches; never a symlink, a directory or another name. Never the upload of an import job still `processing` (renamed `zamor-import-job_<job id hex>.upload` once its job row exists; the stuck-job sweep, step 3, fails jobs older than an hour first) | daily job step 4 (`app.core.uploads.remove_stale_temp_files`) |
 | `coach_qa_audit` rows still `pending` | more than 1 hour after `created_at` | `status` -> `unavailable` (the attempt keeps counting toward the daily limit); nothing else changes | daily job step 5 (`app.services.retention.release_stale_coach_qa_reservations`) |
 | `job_runs` | 90 days after `started_at` | rows deleted | daily job step 6 (`app.services.retention.prune_job_runs`) |
 | `account_deletions` (the deletion ledger: a deleted user's random id and the time, nothing else) | 35 days after `deleted_at` (longer than the 14-day backup window) | rows deleted | daily job step 7 (`app.services.retention.prune_account_deletions`) |
@@ -418,7 +418,12 @@ Notes:
   when an account with that verified email exists: on email verification, password-reset
   confirmation (which verifies), email-change confirmation, and whenever that person lists or
   answers invitations (covers an account that turns 18 later). An owner's own grant is never
-  attached to the owner.
+  attached to the owner. Attaching changes `grantee_user_id` only (a Core UPDATE that keeps
+  `updated_at`), so the owner's list and export cannot show when it happened (L6).
+- Acceptance is "as seen": the grantee's accept repeats the role, categories, digest and end
+  date they were shown, and a grant changed since stays pending (409), like guardian approval.
+  The owner's athlete row is locked while another accepted live grant from that owner is
+  looked for.
 - `grantee_email_hash` key: HMAC-SHA256 keyed with a key derived from `RATE_LIMIT_PEPPER` (else
   `JWT_SECRET`) under its own label (`athleteos/grant-invite-email/v1`), over the trimmed,
   lowercased email. Rotating that secret orphans invitations still waiting for an account
@@ -585,7 +590,8 @@ and 0013's `job_runs` have no reference to anyone and stay until pruned; 0014's
   provider_connections, oauth_states); the user's `auth_tokens` (launch final);
   `activities` through their sessions; `grants` where the athlete is the owner or the user the
   grantee, plus (launch final L3) invitations addressed to the user's email by hash and not yet
-  attached, when that email is verified; `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
+  attached, when that email is verified and the athlete is 18 or older (never in a minor's
+  export, L6 decision c); `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
   is the minor or the user the guardian; `access_log` rows about the athlete (rows where the
   user was the viewer are other athletes' records and are not exported); `group_plans` the user
   authored.

@@ -38,7 +38,7 @@ from starlette.requests import Request
 from app.api import errors
 from app.core.config import Settings
 from app.core.rate_limit import DatabaseRateLimiter
-from app.core.uploads import new_temp_path, receive_file, remove_quietly
+from app.core.uploads import job_temp_path, new_temp_path, receive_file, remove_quietly
 from app.db.base import utcnow
 from app.db.models import (
     Activity,
@@ -583,6 +583,8 @@ async def accept_apple_health_upload(
     except BaseException:
         remove_quietly(path)
         raise
+    # Named for its job, so the daily cleanup never removes it while the job is processing.
+    path = job_temp_path(path, job.id.hex)
     logger.info("apple health import accepted athlete_id=%s job_id=%s", athlete.id, job.id)
     return AcceptedUpload(job_id=job.id, athlete_id=athlete.id, path=path, kind=kind)
 

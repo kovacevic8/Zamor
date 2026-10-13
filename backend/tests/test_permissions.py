@@ -101,6 +101,29 @@ class Person:
     client: TestClient
 
 
+def invitation_seen(factory: sessionmaker[Session], grant_id: uuid.UUID | str) -> dict[str, Any]:
+    """`POST /sharing/invitations/{id}/accept` body for the stored grant (role, categories,
+    digest, ends_at), or a well-formed placeholder for an unknown id."""
+    try:
+        key = uuid.UUID(str(grant_id))
+    except ValueError:
+        key = uuid.uuid4()
+    with factory() as db:
+        grant = db.get(Grant, key)
+        if grant is None:
+            return {"role": "coach", **APPROVE_PLACEHOLDER}
+        known = {category.value for category in DataCategory}
+        ends_at = grant.ends_at
+        if ends_at.tzinfo is None:
+            ends_at = ends_at.replace(tzinfo=UTC)
+        return {
+            "role": grant.role,
+            "categories": [c for c in grant.categories if c in known] or ["training"],
+            "digest": grant.digest,
+            "ends_at": ends_at.isoformat(),
+        }
+
+
 class World:
     """Creates people and rows for one test."""
 
@@ -236,9 +259,17 @@ class World:
             f"{GUARDIAN_GRANTS}/{grant_id}/approve", json=self.seen(grant_id)
         )
 
+    def invitation_seen(self, grant_id: uuid.UUID | str) -> dict[str, Any]:
+        """The accept body (`InvitationAcceptRequest`): the invitation as the grantee's list
+        shows it right now. An unknown id gets a well-formed placeholder."""
+        return invitation_seen(self.factory, grant_id)
+
     def accept(self, grantee: Person, grant_id: uuid.UUID | str) -> None:
-        """Launch final L3: the grantee accepts the invitation (a grant is not live before)."""
-        res = grantee.client.post(f"{INVITATIONS}/{grant_id}/accept")
+        """Launch final L3: the grantee accepts the invitation as it is now (a grant is not
+        live before)."""
+        res = grantee.client.post(
+            f"{INVITATIONS}/{grant_id}/accept", json=self.invitation_seen(grant_id)
+        )
         assert res.status_code == 200, res.text
         assert res.json() == {"id": str(grant_id), "decision": "accepted"}
 

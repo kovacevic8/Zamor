@@ -12,7 +12,8 @@ Steps, in order, each in its own database session and transaction with its own e
    they were accepted (a worker that died) become `failed` (`import_failed`). Runs before the
    temp-file step, which removes their upload files (every one is older than an hour).
 4. `upload_temp_files_removed`: delete upload temp files (`zamor-import-*.upload`) older than
-   one hour in `IMPORT_TMP_DIR` (or the system temporary directory).
+   one hour in `IMPORT_TMP_DIR` (or the system temporary directory), except the upload of a job
+   still `processing` (named `zamor-import-job_<id>.upload` once its job exists).
 5. `coach_qa_pending_released`: Ask Zamor audit rows stuck `pending` for over an hour become
    `unavailable`.
 6. `job_runs_pruned`: delete this job's own `job_runs` markers older than 90 days.
@@ -46,15 +47,16 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import prune_rate_limit_events
 from app.core.uploads import remove_stale_temp_files, temp_dir
 from app.db.base import utcnow
-from app.db.models import JobRun
+from app.db.models import ImportJob, JobRun
 from app.integrations.registry import ProviderRegistry, build_providers
+from app.schemas.imports import ImportJobStatus
 from app.services.connections import prune_oauth_states, reconcile_connections
 from app.services.retention import (
     fail_stuck_import_jobs,
@@ -137,11 +139,19 @@ def _prune_rate_limit_events(ctx: StepContext) -> int:
 
 
 def _remove_upload_temp_files(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        processing = frozenset(
+            job_id.hex
+            for job_id in db.scalars(
+                select(ImportJob.id).where(ImportJob.status == ImportJobStatus.PROCESSING.value)
+            )
+        )
     return remove_stale_temp_files(
         temp_dir(ctx.settings.import_tmp_dir),
         now_timestamp=ctx.now.timestamp(),
         max_age_seconds=UPLOAD_TEMP_MAX_AGE.total_seconds(),
         dry_run=ctx.dry_run,
+        keep_jobs=processing,
     )
 
 

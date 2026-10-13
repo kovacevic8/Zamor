@@ -153,7 +153,7 @@ The privacy notice and terms are `legal/privacy.md` and `legal/terms.md` (Markdo
 the owner with counsel; the repository holds templates with section guidance). The API reads them
 once at startup from `LEGAL_DIR` and serves them at `GET /api/v1/legal/{privacy,terms}`; each
 document's version is a hash of its content, and signup records the versions accepted. **The API
-refuses to start in production while either file is missing or still contains the marker line
+refuses to start in production while either file is missing, empty (or whitespace only) or still contains the marker line
 `<!-- ZAMOR-LEGAL-TEMPLATE: replace before launch -->`** (staging starts with a warning; the
 smoke test runs on the templates). The backend image is built from `backend/` only, so
 `docker-compose.prod.yml` mounts the checkout's `./legal` read-only at `/app/legal` in the

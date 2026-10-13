@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.config import get_settings
+from app.core.permissions import is_adult_at
 from app.core.rate_limit import DatabaseRateLimiter
 from app.db.base import Base
 from app.db.models import Athlete, User
@@ -130,8 +131,9 @@ class Subject:
     user_id: uuid.UUID
     athlete_id: uuid.UUID
     invite_hash: str | None = None
-    """`grantee_email_hash` of the account's email when it is verified: invitations addressed to
-    that email and not yet attached to the account are exported as received grants."""
+    """`grantee_email_hash` of the account's email when it is verified and the athlete is an
+    adult: invitations addressed to that email and not yet attached to the account are exported
+    as received grants."""
 
 
 @dataclass(frozen=True)
@@ -342,9 +344,11 @@ def collect(
     db: Session, user: User, athlete: Athlete, kb: KnowledgeBase, now: datetime
 ) -> ExportSnapshot:
     """Everything about `user` / `athlete`, JSON-ready (UUIDs and dates as strings)."""
+    # Waiting invitations addressed to this email: only for a verified adult (the same accounts
+    # they can ever be attached to; a minor's export never lists them, L6 decision c).
     invite_hash = (
         grantee_email_hash(user.email, get_settings())
-        if user.email_verified_at is not None
+        if user.email_verified_at is not None and is_adult_at(athlete, now)
         else None
     )
     subject = Subject(user_id=user.id, athlete_id=athlete.id, invite_hash=invite_hash)

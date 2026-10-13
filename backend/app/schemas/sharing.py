@@ -24,14 +24,13 @@ from pydantic import (
     AwareDatetime,
     BaseModel,
     ConfigDict,
-    EmailStr,
     Field,
     StringConstraints,
     field_validator,
 )
 
 from app.core.sharing import GRANTABLE_CATEGORIES, DataCategory
-from app.schemas.common import Source, Sport, Surface
+from app.schemas.common import NormalisedEmail, Source, Sport, Surface
 from app.schemas.session import ActivityOut
 from app.schemas.tennis import HumidityBand, MatchOut, TemperatureBand
 
@@ -103,7 +102,7 @@ class GrantCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    grantee_email: EmailStr = Field(
+    grantee_email: NormalisedEmail = Field(
         description=(
             "The person's email. The answer is the same whether or not it has an account. Never "
             "returned, logged or stored (only a keyed hash and a masked hint)."
@@ -248,6 +247,24 @@ class InvitationListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[InvitationOut] = Field(description="Newest first.")
+
+
+class InvitationAcceptRequest(BaseModel):
+    """`POST /sharing/invitations/{id}/accept`: what the grantee saw when they decided. The
+    invitation is accepted only when its role, categories (as a set), `digest` and `ends_at`
+    still match; otherwise 409 `invalid_grant_state` and it stays pending (the athlete changed
+    it since)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: GrantRole
+    categories: list[DataCategory] = Field(
+        min_length=1,
+        max_length=len(DataCategory),
+        description="The categories shown in the invitation (order does not matter).",
+    )
+    digest: bool
+    ends_at: AwareDatetime
 
 
 class InvitationDecision(BaseModel):

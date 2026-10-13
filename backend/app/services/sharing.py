@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api import errors
@@ -71,6 +71,7 @@ from app.schemas.sharing import (
     GuardianLinkListResponse,
     GuardianLinkOut,
     GuardianLinkStatus,
+    InvitationAcceptRequest,
     InvitationDecision,
     InvitationListResponse,
     InvitationOut,
@@ -344,7 +345,13 @@ def create_grant(
 
 
 def patch_grant(
-    db: Session, owner: Athlete, grant_id: uuid.UUID, payload: GrantPatch, now: datetime
+    db: Session,
+    owner: Athlete,
+    grant_id: uuid.UUID,
+    payload: GrantPatch,
+    now: datetime,
+    *,
+    verified: bool = True,
 ) -> GrantOut:
     """Edit categories, end date, purpose or digest; any PATCH marks the grant reviewed.
 
@@ -383,6 +390,11 @@ def patch_grant(
         widened = widened or (payload.digest and not grant.digest)
         grant.digest = payload.digest
 
+    if widened and not verified:
+        # L6 decision (a): widening sharing needs a confirmed email, like creating it;
+        # narrowing and reviewing never do (a pre-launch account can always reduce sharing).
+        db.rollback()
+        raise errors.email_not_verified()
     owner_minor = is_minor_at(owner, now)
     if grant.status == STORED_GRANT_PENDING_ACCEPTANCE:
         # Not accepted yet: the edit changes what the person is asked to accept; the guardian
@@ -469,18 +481,30 @@ def attach_invitations(db: Session, user: User, settings: Settings, now: datetim
             Grant.status == STORED_GRANT_PENDING_ACCEPTANCE,
         )
     ).all()
-    attached = 0
+    ids = [
+        grant.id
+        for grant in waiting
+        if (athlete is None or grant.owner_athlete_id != athlete.id) and now <= grant.ends_at
+    ]
+    if not ids:
+        return 0
+    # Only `grantee_user_id` changes: `updated_at` is set to itself so its `onupdate` does not
+    # fire. The owner reads `updated_at` (list, export), and a bump would tell them when the
+    # invited person signed up or verified (L6). Core UPDATE, re-checked in its WHERE clause.
+    result = db.execute(
+        update(Grant)
+        .where(
+            Grant.id.in_(ids),
+            Grant.grantee_user_id.is_(None),
+            Grant.status == STORED_GRANT_PENDING_ACCEPTANCE,
+        )
+        .values(grantee_user_id=user.id, updated_at=Grant.updated_at)
+        .execution_options(synchronize_session=False)
+    )
     for grant in waiting:
-        if athlete is not None and grant.owner_athlete_id == athlete.id:
-            continue
-        if now > grant.ends_at:
-            continue
-        grant.grantee_user_id = user.id
-        grant.updated_at = now
-        attached += 1
-    if attached:
-        db.flush()
-        logger.info("grant invitations attached user_id=%s count=%d", user.id, attached)
+        db.expire(grant)
+    attached = int(getattr(result, "rowcount", 0) or 0)
+    logger.info("grant invitations attached user_id=%s count=%d", user.id, attached)
     return attached
 
 
@@ -548,13 +572,38 @@ def _invitation_for(
     return grant, owner
 
 
+def _matches_invitation(grant: Grant, seen: InvitationAcceptRequest) -> bool:
+    """The grant still has the role, categories (as a set), digest and end date the grantee
+    saw in `GET /sharing/invitations`."""
+    return (
+        grant.role == seen.role.value
+        and set(grant.categories) == {category.value for category in seen.categories}
+        and grant.digest == seen.digest
+        and grant.ends_at == seen.ends_at
+    )
+
+
 def accept_invitation(
-    db: Session, user: User, grant_id: uuid.UUID, settings: Settings, now: datetime
+    db: Session,
+    user: User,
+    grant_id: uuid.UUID,
+    seen: InvitationAcceptRequest,
+    settings: Settings,
+    now: datetime,
 ) -> InvitationDecision:
-    """Accept: `active`, or `pending_guardian` when the owner is under 18 now and the role is
-    coach / S&C / physio (a verified guardian then approves it as before). 409 `grant_exists`
-    when the same owner already shares with the caller through an accepted live grant."""
+    """Accept exactly what the grantee saw: `active`, or `pending_guardian` when the owner is
+    under 18 now and the role is coach / S&C / physio (a verified guardian then approves it as
+    before). 409 `invalid_grant_state` when the role, categories, digest or end date differ from
+    `seen` (the owner changed it after the grantee looked; it stays pending). 409 `grant_exists`
+    when the same owner already shares with the caller through an accepted live grant: checked
+    with the owner's athlete row locked (as `create_grant`), so two invitations from one owner
+    accepted at the same moment leave one live grant."""
     grant, owner = _invitation_for(db, user, grant_id, settings, now)
+    if not _matches_invitation(grant, seen):
+        db.rollback()
+        logger.info("grant acceptance refused (changed) grant_id=%s", grant_id)
+        raise errors.invitation_changed()
+    db.get(Athlete, owner.id, with_for_update=True, populate_existing=True)
     others = db.scalars(
         select(Grant).where(
             Grant.owner_athlete_id == owner.id,

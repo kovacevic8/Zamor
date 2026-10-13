@@ -105,7 +105,8 @@ saved session), (2) prune `rate_limit_events`, (3) mark background Apple Health 
 (`import_jobs`) still `processing` an hour after they were accepted as `failed`
 (`import_failed`), (4) delete upload temp files (`zamor-import-*.upload` directly in
 `IMPORT_TMP_DIR`, regular files only, never following a symlink) older than one hour, which
-includes the files of the jobs failed in step 3, (5) turn Ask Zamor audit rows stuck `pending`
+includes the files of the jobs failed in step 3 and skips the upload of a job still `processing`
+(`zamor-import-job_<id>.upload`), (5) turn Ask Zamor audit rows stuck `pending`
 for over an hour into `unavailable`, (6) prune `job_runs` after 90 days, (7) prune the deletion
 ledger (`account_deletions`) after 35 days, (8) prune expired provider OAuth states, (9) prune
 emailed link tokens (`auth_tokens`) a day after they expire, (10) delete waitlist signups older

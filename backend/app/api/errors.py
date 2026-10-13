@@ -358,6 +358,16 @@ def invitation_duplicate() -> ApiError:
     )
 
 
+def invitation_changed() -> ApiError:
+    """`invalid_grant_state` when a grantee accepts an invitation that the athlete changed after
+    the grantee looked at it (role, categories, digest or end date differ)."""
+    return ApiError(
+        409,
+        INVALID_GRANT_STATE,
+        "This invitation has changed since you opened it. Please review it again.",
+    )
+
+
 def grant_create_rate_limited(retry_after_seconds: int) -> ApiError:
     """`POST /sharing/grants` beyond the owner's attempts of the window (any outcome)."""
     return ApiError(

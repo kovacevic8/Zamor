@@ -13,6 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, Query
 
 from app.api.deps import (
     CurrentAthlete,
+    CurrentUser,
     DbDep,
     EmailSenderDep,
     NowDep,
@@ -32,6 +33,7 @@ from app.schemas.sharing import (
     GuardianInviteCreated,
     GuardianLinkListResponse,
     GuardianLinkOut,
+    InvitationAcceptRequest,
     InvitationDecision,
     InvitationListResponse,
     SharingSummary,
@@ -80,13 +82,22 @@ def create_grant(
 @router.patch(
     "/grants/{grant_id}",
     response_model=GrantOut,
-    responses=error_responses(401, 404, 409, 422),
+    responses=error_responses(401, 403, 404, 409, 422),
 )
 def patch_grant(
-    grant_id: uuid.UUID, payload: GrantPatch, athlete: CurrentAthlete, db: DbDep, now: NowDep
+    grant_id: uuid.UUID,
+    payload: GrantPatch,
+    user: CurrentUser,
+    athlete: CurrentAthlete,
+    db: DbDep,
+    now: NowDep,
 ) -> GrantOut:
-    """Edit categories, end date, purpose or digest; any PATCH marks the grant reviewed."""
-    return sharing_service.patch_grant(db, athlete, grant_id, payload, now)
+    """Edit categories, end date, purpose or digest; any PATCH marks the grant reviewed. A change
+    that widens the grant (a new category, digest on, a later end date) needs a confirmed email
+    (`403 email_not_verified`); narrowing, the purpose and an empty review never do."""
+    return sharing_service.patch_grant(
+        db, athlete, grant_id, payload, now, verified=user.email_verified_at is not None
+    )
 
 
 @router.post(
@@ -113,11 +124,17 @@ def list_invitations(
     responses=error_responses(401, 403, 404, 409),
 )
 def accept_invitation(
-    grant_id: uuid.UUID, user: VerifiedUser, db: DbDep, settings: SettingsDep, now: NowDep
+    grant_id: uuid.UUID,
+    seen: InvitationAcceptRequest,
+    user: VerifiedUser,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
 ) -> InvitationDecision:
-    """Accept an invitation. Sharing starts now, or once a guardian approves it when the
-    athlete is under 18 (not revealed here)."""
-    return sharing_service.accept_invitation(db, user, grant_id, settings, now)
+    """Accept an invitation exactly as shown (body: its role, categories, digest and end date;
+    `409 invalid_grant_state` when it changed since). Sharing starts now, or once a guardian
+    approves it when the athlete is under 18 (not revealed here)."""
+    return sharing_service.accept_invitation(db, user, grant_id, seen, settings, now)
 
 
 @router.post(
@@ -176,12 +193,13 @@ def list_guardian_links(
 @router.post(
     "/guardian-links/{link_id}/accept",
     response_model=GuardianLinkOut,
-    responses=error_responses(401, 404, 409),
+    responses=error_responses(401, 403, 404, 409),
 )
 def accept_guardian_link(
-    link_id: uuid.UUID, athlete: CurrentAthlete, db: DbDep, now: NowDep
+    link_id: uuid.UUID, athlete: VerifiedAthlete, db: DbDep, now: NowDep
 ) -> GuardianLinkOut:
-    """Accept a redeemed link; it becomes active after a 48-hour cooling-off period."""
+    """Accept a redeemed link; it becomes active after a 48-hour cooling-off period. Needs a
+    confirmed email (`403 email_not_verified`); cancelling does not."""
     return sharing_service.accept_link(db, athlete, link_id, now)
 
 

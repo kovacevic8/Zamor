@@ -553,3 +553,47 @@ def test_auth_tokens_reference_their_owner_only() -> None:
         "created_at",
         "updated_at",
     }
+
+
+# --- NFKC email normalisation (L6 decision e) --------------------------------------------------
+
+FULLWIDTH_ANA = (
+    "".join(chr(0xFF41 - 0x61 + ord(c)) for c in "ana") + "@example.com"
+)  # full-width "ana" in the local part
+
+
+@pytest.mark.parametrize(
+    "schema_email",
+    [
+        ("app.schemas.auth", "SignupRequest", "email"),
+        ("app.schemas.auth", "LoginRequest", "email"),
+        ("app.schemas.auth", "PasswordResetRequest", "email"),
+        ("app.schemas.auth", "ChangeEmailRequest", "new_email"),
+        ("app.schemas.sharing", "GrantCreate", "grantee_email"),
+        ("app.schemas.waitlist", "WaitlistRequest", "email"),
+    ],
+)
+def test_every_email_field_uses_the_normalised_type(schema_email: tuple[str, str, str]) -> None:
+    import importlib
+    from typing import Annotated
+
+    from pydantic import TypeAdapter
+
+    module, model, field = schema_email
+    info = getattr(importlib.import_module(module), model).model_fields[field]
+    adapter: TypeAdapter[str] = TypeAdapter(Annotated[info.annotation, *info.metadata])
+    assert adapter.validate_python(FULLWIDTH_ANA) == "ana@example.com", (model, field)
+    assert adapter.validate_python("  Ana@Example.COM ") == "ana@example.com"
+
+
+def test_a_full_width_local_part_is_the_same_account(fastapi_app: FastAPI) -> None:
+    with make_client(fastapi_app) as client, make_client(fastapi_app) as other:
+        res = signup(client, email=FULLWIDTH_ANA, display_name="Ana")
+        assert res.status_code == 201, res.text
+        assert res.json()["user"]["email"] == "ana@example.com"
+        assert signup(other, email="ana@example.com", display_name="Ana 2").status_code == 409
+        res = other.post(
+            "/api/v1/auth/login",
+            json={"email": FULLWIDTH_ANA.upper(), "password": DEFAULT_PASSWORD},
+        )
+        assert res.status_code == 200

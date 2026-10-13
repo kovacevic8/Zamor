@@ -132,7 +132,7 @@ Two shapes, and only two:
 | `invalid_signature` | 401 | `POST /webhooks/whoop` with a missing or wrong signature, a timestamp more than 5 minutes off, or WHOOP not configured | "Invalid signature." (not shown to athletes) |
 | `payload_too_large` | 413 | `POST /webhooks/whoop` body over 64 KiB; `POST /webhooks/garmin/{secret}` body over 2 MiB | "Payload too large." (not shown to athletes) |
 | `invalid_webhook` | 422 | `POST /webhooks/whoop`: correctly signed but malformed body; `POST /webhooks/garmin/{secret}`: body not a JSON object | "Malformed webhook payload." (not shown to athletes) |
-| `email_not_verified` | 403 | Launch final: `POST /sharing/grants`, `POST /sharing/guardian-invites`, `POST /guardian/redeem` or `POST /connections/{provider}/start` by an account whose email is not confirmed (`user.email_verified: false`), after authentication and before anything else | "Please confirm your email address first. You can ask for a new link in Settings." |
+| `email_not_verified` | 403 | Launch final: `POST /sharing/grants`, `GET /sharing/invitations`, `POST /sharing/invitations/{id}/accept` and `/decline`, `POST /sharing/guardian-invites`, `POST /sharing/guardian-links/{id}/accept`, `POST /guardian/redeem`, `POST /guardian/grants/{id}/approve`, `POST /planning/groups`, `POST /connections/{provider}/start`, and a `PATCH /sharing/grants/{id}` that widens a grant (L6 decision a; narrowing, revoking and cancelling never need it) by an account whose email is not confirmed (`user.email_verified: false`), after authentication and before anything else | "Please confirm your email address first. You can ask for a new link in Settings." |
 | `invalid_token` | 400 | `POST /auth/verify-email`, `/auth/password-reset/confirm` or `/auth/confirm-email-change` with an unknown, expired, already used or wrong-purpose token (one identical answer) | "This link is invalid or has expired. Please ask for a new one." |
 | `email_unavailable` | 503 | `POST /auth/resend-verification` when the mail server refused or could not be reached; `Retry-After: 60` | "We couldn't send the email just now. Please try again in a few minutes." |
 | `rate_limited` | 429 | More than 3 `POST /auth/resend-verification` per user, 3 `POST /auth/password-reset/request` per email or 10 per client IP, or 3 link-sending `POST /auth/change-email` per user, per hour | "Too many emails requested. Please try again later." |
@@ -257,7 +257,12 @@ Body: `SignupRequest`.
 ```
 
 Rules:
-- `email` is lowercased before validation and storage; duplicates -> `409 email_taken`.
+- `email` is normalised before storage and every comparison, the same way in every request
+  that accepts an email (signup, login, password reset, email change, grants, waitlist) and in
+  the operator CLI (`NormalisedEmail`, L6 decision e): trimmed, NFKC (a full-width local part
+  becomes ASCII; a full-width or small at sign is never accepted as the separator), validated
+  (an IDNA/punycode domain becomes its Unicode form), lowercased. Duplicates -> `409
+  email_taken`.
 - `password` 8..128 chars, hashed with argon2id. It is never returned, stored in plain text, or
   written to any log (test-guarded).
 - `date_of_birth` is required. Age is computed against today's date **in the given `timezone`**.
@@ -275,8 +280,10 @@ Rules:
 - Order of checks: rate limits, legal versions, display name, age, existing email.
 - On success the response sets the auth cookie; the client is logged in immediately. The account
   starts **unverified** (`user.email_verified: false`) and a verification email is sent after
-  the response ("Email links"). Unverified accounts can log and see their own training; sharing,
-  guardian invites and connecting apps answer `403 email_not_verified` until the link is opened.
+  the response ("Email links"). Unverified accounts can log and see their own training; creating
+  or widening sharing, answering invitations, guardian invites, link acceptance and approval,
+  group proposals and connecting apps answer `403 email_not_verified` until the link is opened
+  (stopping or narrowing sharing always works).
 - Rate limited before anything else (launch readiness): 3 requests per hour per email and 10
   per hour per client IP when it is known, every request past body validation whatever its
   outcome (`201`, `403`, `409`) -> `429 rate_limited` ("Too many sign-up attempts. Please try
@@ -354,13 +361,23 @@ display name is what people the athlete shares with see from the next read.
 
 ### Display names (launch final)
 Signup and `PATCH /auth/profile` refuse a display name that looks like it carries contact
-details (`app.core.contact_filter`): more than 6 digits anywhere (after Unicode normalisation:
-full-width and other scripts' digits count, zero-width characters are ignored), 5 or more
-spelled-out digits in a row, any `@`, an email address including "at"/"dot" spelled out or
-bracketed, a common email provider name, a URL or `www.`, a domain with a common top-level
-domain, or a messaging/social app name (snap, insta, ig, tiktok, whatsapp, telegram, discord,
-...) followed by a handle or a colon. `422 display_name_not_allowed`, never echoing the value. A
-deterministic filter, not a guarantee; an ordinary name that trips it can be changed.
+details (`app.core.contact_filter`). The name is first normalised for matching only (it is
+stored as typed): NFKD, combining marks (strikethrough, underline, accents) dropped, NFKC
+(full-width forms become ASCII), every script's digits become ASCII digits, zero-width
+characters removed, lower case, and a small table of Cyrillic and Greek letters that look Latin
+folded to Latin. Refused: more than 6 digits in one run (digits separated by at most three
+non-letters, or by a single letter, count as one run: "091 - 234 - 5678", "5a5b5c1d2e3f4"; a
+year and a squad number further apart do not), 5 or more spelled-out digits in a row, any `@`,
+an email address including "at"/"dot" spelled out or bracketed, a common email provider name, a
+URL or `www.`, a domain with a common top-level domain ("example.com", "example . com",
+"example dot com"; not an abbreviation such as "Ma. De La Cruz"), a link host or shortener
+(`t.me`, `x.com`, `linktr.ee`, `wa.me`, `bit.ly`, `discord.gg`, ...) or any `label.tld/path`,
+an app name that is not an ordinary word (snapchat, insta, tiktok, whatsapp, telegram, discord,
+...) followed by a handle, and a short app name that is also a word or initials (snap, ig, tg,
+fb, threads, signal) followed by a handle-like token (with a digit, `_` or `.`) or by an
+explicit separator (`:`, `->`, `=>`, `=`, `>`, `/`, `@`), so "Snap Dragon" and "Ig Nobel" are
+allowed. `422 display_name_not_allowed`, never echoing the value. A deterministic filter, not a
+guarantee; an ordinary name that trips it can be changed.
 
 ### Email links (launch final)
 Every emailed link is `{PUBLIC_BASE_URL}{path}#token={token}`: the token is in the URL
@@ -410,9 +427,11 @@ opened.
 
 ### `POST /auth/confirm-email-change` -> `204`
 Body `ConfirmEmailChangeRequest` `{"token": "..."}`. No sign-in needed. The account's email
-becomes the new address, marked verified; outstanding verification and email-change tokens are
-consumed; sessions stay signed in. Another account uses the address by now: `409 email_taken`
-("That email address can't be used. Please choose a different one."; the token stays unused).
+becomes the new address, marked verified; outstanding verification, email-change and
+password-reset tokens are consumed (a reset link sent to the old address stops working);
+sessions stay signed in. Another account uses the address by now, including one that moves to
+it at the same moment: `409 email_taken` ("That email address can't be used. Please choose a
+different one."; the token stays unused).
 `400 invalid_token` otherwise.
 
 ## Legal (launch final)
@@ -421,8 +440,9 @@ Public, no sign-in. The privacy notice and terms are Markdown files the owner wr
 (`legal/privacy.md`, `legal/terms.md`, or `LEGAL_DIR`), read once at startup. A document's
 `version` is the first 12 hex characters of the SHA-256 of the file, so any edit is a new
 version. `is_template` is true while the file still contains
-`<!-- ZAMOR-LEGAL-TEMPLATE: replace before launch -->`: the frontend shows a placeholder
-banner. Production refuses to start while either file is missing or still a template
+`<!-- ZAMOR-LEGAL-TEMPLATE: replace before launch -->`, or is empty or whitespace only: the
+frontend shows a placeholder banner. Production refuses to start while either file is missing,
+empty or still a template
 (docs/DEPLOYMENT.md "Legal documents"). Responses carry `Cache-Control: no-cache`.
 
 ### `GET /legal` -> `200 LegalVersionsOut`
@@ -2084,7 +2104,9 @@ the person opens their invitations).
 ### `PATCH /sharing/grants/{id}` -> `200 GrantOut`
 Any of `categories`, `ends_at`, `purpose`, `digest` (none may be null). `ends_at` stays within
 `starts_at + 365 days`. A grant still `pending_acceptance` stays so (the person accepts it as it
-is when they answer); a `declined` grant is `409 invalid_grant_state`. While the athlete is a minor, a change that widens a coach / S&C /
+is when they answer); a `declined` grant is `409 invalid_grant_state`. A change that widens the
+grant (a new category, `digest` turned on, a later `ends_at`) needs a confirmed email (`403
+email_not_verified`, nothing applied; L6 decision a); narrowing, `purpose` and `{}` never do. While the athlete is a minor, a change that widens a coach / S&C /
 physio grant (a new category, `digest` turned on, a later `ends_at`) sends it back to
 `pending_guardian` and clears the approval; narrowing keeps it active. A revoked or expired
 grant (including a guardian-role grant ended at 18) is `409 invalid_grant_state`. The grant row
@@ -2125,6 +2147,13 @@ Grants addressed to the caller that wait for their answer and have not expired, 
 No purpose text, no email and nothing of the athlete's data.
 
 ### `POST /sharing/invitations/{id}/accept` -> `200 InvitationDecision`
+Body `InvitationAcceptRequest` (required, accept "as seen", L6 decision b): what the invitation
+list showed, `{"role": "coach", "categories": ["training", "load"], "digest": false, "ends_at":
+"2027-01-09T12:00:00Z"}` (categories in any order; a missing field, a naive datetime or an
+unknown field is a `422`). When the stored role, categories (as a set), `digest` or `ends_at`
+differ (the athlete edited it after the list was read): `409 invalid_grant_state` "This
+invitation has changed since you opened it. Please review it again." and it stays pending; the
+client re-reads `GET /sharing/invitations` and asks again. Then
 `{"id": "5c1f...", "decision": "accepted"}`. The grant becomes `active`, or waits for a
 verified guardian's approval when the athlete is under 18 and the role is coach / S&C / physio.
 Which one is **not** returned (it would tell an adult that the athlete is a minor); the athlete
@@ -2133,8 +2162,9 @@ person's, unknown id, or not attached to the caller): `404`. No longer waiting (
 declined, revoked, expired, a guardian-role grant ended at 18): `409 invalid_grant_state`. The
 same athlete already shares with the caller through another accepted, live grant (e.g. invited
 again under a second email): `409 grant_exists` ("This athlete already shares with you. You can
-decline this one; they can edit the sharing you already have."). The grant row is locked while
-this is decided.
+decline this one; they can edit the sharing you already have."). The grant row and the
+athlete's row are locked while this is decided, so two invitations from one athlete accepted at
+the same moment leave one live grant.
 
 ### `POST /sharing/invitations/{id}/decline` -> `200 InvitationDecision`
 `{"id": "5c1f...", "decision": "declined"}`. Terminal: the owner sees `declined` (and still no
@@ -2166,7 +2196,8 @@ email_not_verified`, checked first).
 
 ### `POST /sharing/guardian-links/{id}/accept` -> `200 GuardianLinkOut` (minor)
 `pending_acceptance` -> `cooling_off` with `active_from = now + 48 h`. Other states:
-`409 invalid_link_state`; someone else's link: `404`.
+`409 invalid_link_state`; someone else's link: `404`. Needs a confirmed email (`403
+email_not_verified`; cancelling never does).
 
 ### `POST /sharing/guardian-links/{id}/cancel` -> `200 GuardianLinkOut` (minor)
 Cancels a pending, cooling-off or active link (`409 invalid_link_state` once cancelled or ended).
@@ -2215,6 +2246,7 @@ link pending acceptance, cooling off, cancelled or ended, or an athlete now 18: 
 minor's proposal list tells them "Your guardian can see proposals sent to you." (frontend copy).
 
 ### `POST /guardian/grants/{id}/approve` -> `200 GuardianGrantView`
+Needs a confirmed email (`403 email_not_verified`, checked first; revoking never does).
 Body `GuardianApproveRequest` (required, content-bound approval): what the guardian saw in
 `GET /guardian/minors`:
 
@@ -2344,6 +2376,7 @@ title or "Planned session"), `planned_date`, `plan` (`ParsedSession`),
 `created_at`, `updated_at`.
 
 ### `POST /planning/groups` -> `201 GroupPlanOut` (coach)
+Needs a confirmed email (`403 email_not_verified`, checked first; withdrawing never does).
 Body `GroupPlanCreate`: `title` (one of the fixed proposal titles above), `planned_date`, `plan`
 (`ParsedSession`), `athlete_ids` (1-50,
 unique; `422` otherwise). Creates one `group_plans` row and one `proposed` planned session per

@@ -19,6 +19,14 @@ The orchestrator updates this file at the end of every task and phase.
 | F — Launch final | 🔨 in progress (2026-10-13, "fix all the problems") | launch-final | plan below |
 
 ## Decisions
+- 2026-10-13 (launch final L6 fixes, orchestrator under delegated authority): widening a grant,
+  approving as a guardian, accepting a guardian link and sending group proposals need a verified
+  email (narrowing, revoking and withdrawing never do); accepting an invitation must match what the
+  invitee saw (409 if the owner changed it); unattached invitations appear only in an adult's
+  export; display names refuse more than 6 digits in a run, 5+ spelled digits, link hosts,
+  look-alike letters and app names followed by a handle, while ordinary names ("Snap Dragon",
+  "Ma. De La Cruz") pass; emails are NFKC-normalised when they contain an ASCII "@"; the operator
+  CLI answers `status=not_found` for a value that is not an address.
 - 2026-10-13 (launch final L3, orchestrator under delegated authority): grant creation is
   enumeration-neutral (same 201, `pending_acceptance`, no grantee name until accepted, 0.3 s floor,
   20 creates per owner per day); the typed email is never stored: a keyed hash (key derived from

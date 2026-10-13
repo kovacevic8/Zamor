@@ -12,14 +12,13 @@ from zoneinfo import available_timezones
 from pydantic import (
     BaseModel,
     ConfigDict,
-    EmailStr,
     Field,
     StringConstraints,
     field_validator,
     model_validator,
 )
 
-from app.schemas.common import Handedness, Sport, Units
+from app.schemas.common import Handedness, NormalisedEmail, Sport, Units
 
 Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
 """Raw password as submitted. Never stored, returned or logged; only its argon2id hash is kept."""
@@ -45,7 +44,7 @@ def _validate_timezone(value: str) -> str:
 class SignupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    email: EmailStr
+    email: NormalisedEmail
     password: Password
     display_name: DisplayName
     date_of_birth: date = Field(
@@ -87,7 +86,7 @@ class SignupRequest(BaseModel):
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    email: EmailStr
+    email: NormalisedEmail
     password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
     @field_validator("email")
@@ -174,7 +173,7 @@ class VerifyEmailRequest(BaseModel):
 class PasswordResetRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    email: EmailStr
+    email: NormalisedEmail
 
     @field_validator("email")
     @classmethod
@@ -192,7 +191,7 @@ class PasswordResetConfirm(BaseModel):
 class ChangeEmailRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    new_email: EmailStr
+    new_email: NormalisedEmail
     password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
     @field_validator("new_email")

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.models import Athlete, Grant, User
+from app.schemas.sharing import InvitationAcceptRequest
 from app.services import sharing as sharing_service
 from tests.test_hardening_postgres import (  # noqa: F401 (fixture)
     NOW,
@@ -59,8 +60,25 @@ def _invitation(engine: Engine) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
         return grant.id, owner_id, coach_id
 
 
+def seen_as_stored(db: Session, grant_id: uuid.UUID) -> InvitationAcceptRequest:
+    """What the grantee's invitation list shows for the stored grant (the accept body)."""
+    grant = db.get_one(Grant, grant_id)
+    return InvitationAcceptRequest.model_validate(
+        {
+            "role": grant.role,
+            "categories": grant.categories,
+            "digest": grant.digest,
+            "ends_at": grant.ends_at,
+        }
+    )
+
+
 def _accept(db: Session, coach_id: uuid.UUID, grant_id: uuid.UUID) -> None:
-    sharing_service.accept_invitation(db, db.get_one(User, coach_id), grant_id, get_settings(), NOW)
+    seen = seen_as_stored(db, grant_id)
+    db.rollback()  # end the read; the service takes its own locks
+    sharing_service.accept_invitation(
+        db, db.get_one(User, coach_id), grant_id, seen, get_settings(), NOW
+    )
 
 
 def _revoke(db: Session, owner_id: uuid.UUID, grant_id: uuid.UUID) -> None:

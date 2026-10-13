@@ -179,6 +179,12 @@ ALLOWED_NAMES = [
     "Snap",
     "\u674e\u5a1c",
     "Ana the 3rd",
+    # L6 decision (d): social words used as names, abbreviations, year plus squad number.
+    "Snap Dragon",
+    "Ig Nobel",
+    "Ma. De La Cruz",
+    "Ana 2010 U14 Team 22",
+    "Signal Hill",
 ]
 
 

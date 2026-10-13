@@ -78,7 +78,9 @@ def _load(directory: Path, kind: LegalDocumentKind) -> LegalDocument:
         kind=kind,
         version=document_version(raw),
         content_markdown=text,
-        is_template=TEMPLATE_MARKER in text,
+        # An empty file is no more a final document than the template (placeholder banner;
+        # production refuses it).
+        is_template=TEMPLATE_MARKER in text or not text.strip(),
         present=True,
     )
 
@@ -98,13 +100,16 @@ def legal_problems(documents: LegalDocuments) -> list[str]:
         name = f"{document.kind.value}.md"
         if not document.present:
             problems.append(f"{name} is missing from LEGAL_DIR")
+        elif not document.content_markdown.strip():
+            problems.append(f"{name} is empty")
         elif document.is_template:
             problems.append(f"{name} still contains the legal template marker")
     return problems
 
 
 def check_legal_documents(settings: Settings, documents: LegalDocuments) -> None:
-    """Refuse to start production with a missing or template legal document; warn in staging."""
+    """Refuse to start production with a missing, empty or template legal document; warn in
+    staging."""
     problems = legal_problems(documents)
     if not problems:
         return

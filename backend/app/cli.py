@@ -29,6 +29,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -49,6 +50,7 @@ from app.db.models import (
 )
 from app.integrations.registry import ProviderRegistry, build_providers
 from app.schemas.account import ExportFormat
+from app.schemas.common import NormalisedEmail
 from app.services import account_email, account_export
 from app.services.account_deletion import erase_account
 from app.services.connections import revoke_all_for_athlete
@@ -82,8 +84,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_EMAIL: TypeAdapter[str] = TypeAdapter(NormalisedEmail)
+
+
 def _find(db: Session, email: str) -> tuple[User, Athlete] | None:
-    user = db.scalar(select(User).where(User.email == email.strip().lower()))
+    """`email` is already normalised (`main`)."""
+    user = db.scalar(select(User).where(User.email == email))
     if user is None:
         return None
     athlete = db.scalar(select(Athlete).where(Athlete.user_id == user.id))
@@ -228,6 +234,14 @@ def main(
 ) -> int:
     """Entry point; everything is injectable for tests."""
     args = build_parser().parse_args(argv)
+    try:
+        # The same normalisation as every request schema (IDNA domain to Unicode, NFKC, lower
+        # case), so an address copied from raw mail headers or with a decomposed accent finds
+        # the account (L6).
+        args.email = _EMAIL.validate_python(args.email)
+    except ValidationError:
+        print("status=not_found")  # not an address, so no account has it
+        return 1
     settings = settings or get_settings()
     if session_factory is None:
         from app.db.session import get_session_factory

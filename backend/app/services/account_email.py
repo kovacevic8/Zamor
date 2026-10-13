@@ -324,9 +324,10 @@ def request_email_change(
 
 def confirm_email_change(db: Session, token: str, settings: Settings, now: datetime) -> User:
     """Apply a confirmed email change: the address must still be free (`409 email_taken`, the
-    token stays unused), it becomes the account's verified email, every outstanding
-    verification and email-change token is consumed, and sharing invitations waiting for the
-    new address are attached."""
+    token stays unused, also when another account takes it concurrently), it becomes the
+    account's verified email, every outstanding verification, email-change and password-reset
+    token is consumed (a reset link sent to the old address stops working), and sharing
+    invitations waiting for the new address are attached."""
     row = _valid_token(db, token, TokenPurpose.CHANGE_EMAIL, now)
     user = _locked_user(db, row.user_id)
     new_email = row.new_email
@@ -338,13 +339,21 @@ def confirm_email_change(db: Session, token: str, settings: Settings, now: datet
     if taken is not None:
         db.rollback()
         raise errors.email_change_taken()
-    user.email = new_email
-    user.email_verified_at = now
-    consume_outstanding(db, user.id, (TokenPurpose.VERIFY_EMAIL, TokenPurpose.CHANGE_EMAIL), now)
-    attach_invitations(db, user, settings, now)
     try:
+        user.email = new_email
+        user.email_verified_at = now
+        # A reset link already sent to the old address must not outlive the move (L6).
+        consume_outstanding(
+            db,
+            user.id,
+            (TokenPurpose.VERIFY_EMAIL, TokenPurpose.CHANGE_EMAIL, TokenPurpose.RESET_PASSWORD),
+            now,
+        )
+        attach_invitations(db, user, settings, now)
         db.commit()
-    except IntegrityError:  # lost a race with a signup or another change to the same address
+    except IntegrityError:
+        # Lost a race with a signup or another change to the same address: the unique index
+        # fires at the first flush (an autoflush inside the updates above, or the commit).
         db.rollback()
         raise errors.email_change_taken() from None
     db.refresh(user)

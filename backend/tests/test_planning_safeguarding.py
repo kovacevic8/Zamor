@@ -510,7 +510,10 @@ def test_family_grantee_must_be_an_adult(world: World) -> None:
     assert res.status_code == 201
     assert res.json()["status"] == "pending_acceptance"
     assert sibling.client.get("/api/v1/sharing/invitations").json() == {"items": []}
-    res = sibling.client.post(f"/api/v1/sharing/invitations/{res.json()['id']}/accept")
+    grant_id = res.json()["id"]
+    res = sibling.client.post(
+        f"/api/v1/sharing/invitations/{grant_id}/accept", json=world.invitation_seen(grant_id)
+    )
     assert res.json() == NOT_FOUND
     assert sibling.client.get(f"{SHARED}/{owner.athlete_id}/sessions").json() == NOT_FOUND
 

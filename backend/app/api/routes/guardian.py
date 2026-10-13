@@ -84,19 +84,20 @@ def list_minor_proposals(
 @router.post(
     "/grants/{grant_id}/approve",
     response_model=GuardianGrantView,
-    responses=error_responses(401, 404, 409, 422),
+    responses=error_responses(401, 403, 404, 409, 422),
 )
 def approve_grant(
     grant_id: uuid.UUID,
     payload: GuardianApproveRequest,
-    user: CurrentUser,
+    user: VerifiedUser,
     db: DbDep,
     now: NowDep,
 ) -> GuardianGrantView:
     """Approve a linked minor's pending grant to a coach, S&C coach or physio, as seen: the body
     repeats the grant view's `categories`, `digest` and `ends_at`. 409 `invalid_grant_state`
     (nothing changes) when the grant is not pending, was changed since (any of the three
-    differs), or names the caller as grantee (`is_you`: another guardian must approve)."""
+    differs), or names the caller as grantee (`is_you`: another guardian must approve). Needs
+    a confirmed email (`403 email_not_verified`); revoking does not."""
     return guardian_service.approve_grant(db, user, grant_id, payload, now)
 
 
