@@ -84,7 +84,12 @@ alias zc='docker compose --env-file .env.production -f docker-compose.prod.yml'
 | `SMTP_STARTTLS`, `SMTP_SSL` | backend, jobs | `SMTP_STARTTLS=true` (default, port 587) or `SMTP_SSL=true` (port 465), never both; one of them is required in deployed environments (no plain-text SMTP). |
 | `SMTP_TIMEOUT_SECONDS` | backend, jobs | Connect and read timeout per message (default 10, at most 60). |
 | `EMAIL_FROM`, `EMAIL_REPLY_TO` | backend, jobs | From header (`Zamor <no-reply@zamor.example>`, required with `smtp`; use a domain with SPF, DKIM and DMARC set up at the provider) and an optional monitored Reply-To. |
-| `LEGAL_DIR` | backend | Directory holding `privacy.md` and `terms.md` (default: the repository's `legal/`). "Legal documents" below. |
+| `LEGAL_DIR` | backend | Directory holding `privacy.md` and `terms.md`. **Set by the compose file** to `/app/legal`, where `./legal` is mounted read-only into `backend` ("Legal documents" below); outside compose the default is the repository's `legal/`. |
+| `NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL`, `NEXT_PUBLIC_INSTAGRAM_HANDLE` | frontend (build) | Public values inlined into the browser bundle at **build** time (compose passes them as build args from this file): the privacy contact shown on the legal pages and the footer's social handle (without `@`). Empty hides them. Rebuild the frontend image (`zc up -d --build frontend`) after changing either. Not secrets. |
+| `GRANT_CREATE_RATE_LIMIT_ATTEMPTS`, `GRANT_CREATE_RATE_LIMIT_WINDOW_SECONDS` | backend | `POST /api/v1/sharing/grants` per owner per window, any outcome (defaults 20 per 86 400 s: limits invitation spam and probing). |
+| `GRANT_CREATE_MIN_RESPONSE_SECONDS` | backend | A created grant is never answered faster than this (default 0.3, at most 5): best-effort timing neutrality whether or not the email has an account. |
+| `RESEND_VERIFICATION_RATE_LIMIT_ATTEMPTS` / `_WINDOW_SECONDS`, `PASSWORD_RESET_EMAIL_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_IP_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS`, `CHANGE_EMAIL_RATE_LIMIT_ATTEMPTS` / `_WINDOW_SECONDS`, `PASSWORD_RESET_MIN_RESPONSE_SECONDS` | backend | Optional email-flow limits (defaults 3 per hour per user or email, 10 per hour per IP for reset requests, reset answered in at least 0.4 s); names and defaults in `backend/app/core/config.py` and docs/API.md "Rate limits". |
+| `WAITLIST_RETENTION_DAYS` | jobs | Days a waitlist signup is kept before the daily job deletes it (default 180). |
 | `PROVIDER_TOKEN_KEY` | backend, jobs | Fernet key(s) encrypting provider tokens at rest (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Several comma-separated keys rotate (the first encrypts). **Required when a provider is enabled.** Losing it makes every stored token unreadable: athletes must reconnect. |
 | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | backend, jobs | Enable WHOOP (docs/INTEGRATIONS.md). Unset: WHOOP is shown as unavailable. |
 | `GARMIN_CLIENT_ID`, `GARMIN_CLIENT_SECRET`, `GARMIN_WEBHOOK_PATH_SECRET` | backend, jobs | Enable Garmin (all three; docs/INTEGRATIONS.md section 12). The path secret: at least 32 URL-safe characters (`python -c "import secrets; print(secrets.token_urlsafe(32))"`). Unset: Garmin is shown as unavailable. |
@@ -94,7 +99,12 @@ alias zc='docker compose --env-file .env.production -f docker-compose.prod.yml'
 
 Set by the compose file and ignored if present in the env file: `TRUSTED_PROXY_IPS` (the proxy's
 fixed address), `DATABASE_URL`, `IMPORT_TMP_DIR` (`/var/lib/zamor/imports`, volume
-`imports_tmp`, shared by `backend` and `jobs`), `DB_AUTO_CREATE=false`.
+`imports_tmp`, shared by `backend` and `jobs`), `DB_AUTO_CREATE=false`, `LEGAL_DIR=/app/legal`.
+
+Fixed retention windows (not settings; docs/DATA_MODEL.md "Retention windows"): grant
+invitations never attached to an account are deleted 30 days after they ended; Apple Health
+import jobs still `processing` after an hour are marked failed, finished ones are deleted after
+30 days.
 
 **The API refuses to start with unsafe settings.** With `APP_ENV=production` (or `staging`)
 `Settings` validation fails, listing every problem by setting name and never by value (`hide_input_in_errors`: no validation error, in any environment, echoes an input value, so a startup error in the logs never carries a secret or the `DATABASE_URL` password; code that serialises a `ValidationError` itself must use `errors(include_input=False)`), when:
@@ -145,10 +155,11 @@ once at startup from `LEGAL_DIR` and serves them at `GET /api/v1/legal/{privacy,
 document's version is a hash of its content, and signup records the versions accepted. **The API
 refuses to start in production while either file is missing or still contains the marker line
 `<!-- ZAMOR-LEGAL-TEMPLATE: replace before launch -->`** (staging starts with a warning; the
-smoke test runs on the templates). The backend image is built from `backend/` only, so mount the
-files read-only into the `backend` service and point `LEGAL_DIR` at them, e.g.
-`volumes: ["./legal:/app/legal:ro"]` and `LEGAL_DIR=/app/legal`. Editing a file changes its
-version: restart the backend to serve it, and new signups accept the new version (existing
+smoke test runs on the templates). The backend image is built from `backend/` only, so
+`docker-compose.prod.yml` mounts the checkout's `./legal` read-only at `/app/legal` in the
+`backend` service and sets `LEGAL_DIR=/app/legal`: fill in the two files in the checkout on the
+server. Editing a file changes its version: restart the backend (`zc restart backend`) to serve
+it, and new signups accept the new version (existing
 accounts keep the version they accepted on record).
 
 ## Support requests
@@ -222,15 +233,22 @@ make prod-smoke    # deploy/smoke.sh
 
 `deploy/smoke.sh` never reads a repository `.env`. It writes a throwaway env file with fresh
 random secrets into a private temporary directory (`APP_ENV=staging`, `LLM_PROVIDER=stub`,
-`SITE_ADDRESS=localhost`, ports 18080/18443, subnet 172.30.59.0/24, project `zamor-smoke`, signup
-per-IP limit 3), builds and starts the stack, and checks: `/` and `/api/v1/health` answer 200 through
+`EMAIL_BACKEND=console` (allowed in staging, refused in production), `SITE_ADDRESS=localhost`,
+ports 18080/18443, subnet 172.30.59.0/24, project `zamor-smoke`, signup per-IP limit 3), builds
+and starts the stack on the repository's template legal files (staging starts on them with a
+warning), and checks: `/` and `/api/v1/health` answer 200 through
 the proxy over HTTPS; HTTP redirects to HTTPS; the security headers are set and HSTS is off on
 localhost; a page has exactly one Content-Security-Policy, the frontend's nonce policy (nonce and
 `'strict-dynamic'`, no `'unsafe-inline'` in `script-src`, a different nonce per request), while
-`/api/v1/health` and `/icon.svg` get the proxy's `default-src 'none'` fallback; FastAPI's `/docs` is not exposed; signup sets an `HttpOnly`, `Secure` cookie, login and
-`/auth/me` work with it; a spoofed `X-Forwarded-For` does not escape the per-IP signup limit; a
-3 MB JSON body to `/api/v1/auth/login` is refused by the proxy (413) while a 3 MB upload to the
-import route reaches the backend (its own `422 invalid_import`); `migrate` exited 0; `jobs` is
+`/api/v1/health` and `/icon.svg` get the proxy's `default-src 'none'` fallback; FastAPI's `/docs` is not exposed;
+`GET /api/v1/legal` answers 200 with two 12-hex versions and `is_template: true`, and both
+documents are served; signup (sending those versions as `accepted_terms_version` /
+`accepted_privacy_version`) sets an `HttpOnly`, `Secure` cookie, login and `/auth/me` work with
+it; a spoofed `X-Forwarded-For` does not escape the per-IP signup limit; a 3 MB JSON body to
+`/api/v1/auth/login` is refused by the proxy (413) while a 3 MB upload to the import route
+reaches the backend (`202` with a job id; the job then fails as `invalid_import`); a minimal
+`export.xml` upload's job finishes `done` with counts; an unknown job id is a 404 and a job read
+without a cookie a 401; no upload temp file is left in the imports volume; `migrate` exited 0; `jobs` is
 running and ran the daily job at start; backend and frontend run as non-root; only the proxy
 publishes ports; the proxy's root filesystem is read-only and `db` drops all capabilities but
 the five it adds back; the same configuration with `APP_ENV=production` refuses to start (stub
@@ -476,6 +494,11 @@ Postgres advisory lock makes an overlapping run skip. Check it with
 - More backend containers (`zc up -d --scale backend=N`) also work behind Caddy's
   `reverse_proxy backend:8000` (Docker DNS round robin), but the proxy's view of upstream health
   is basic; a second host needs an external load balancer and a fresh look at "Client IP" above.
+- Apple Health imports parse in a background task of the API process that received the upload
+  (docs/ARCHITECTURE.md "Background work"), reading the file from the `imports_tmp` volume.
+  Several backend containers on one host share that volume, so this holds; a second host needs
+  a shared volume or a real job queue. A restart while an import is parsing loses that import:
+  its job reads as `failed` (`import_failed`) after an hour and the athlete uploads again.
 - The scheduler should stay one replica. A second one is safe (the job takes an advisory lock)
   but useless.
 - Postgres is a single container with a local volume. For managed Postgres, drop the `db`

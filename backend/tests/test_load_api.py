@@ -1005,3 +1005,62 @@ def test_row_stored_by_engine_0_2_2_is_stale_and_recomputes_to_the_same_numbers(
     after = weekly(auth_client, MONDAY).json()
     assert after["stale_estimates"] == 0
     assert after["regions"] == body["regions"]
+
+
+# --- launch final L4: previous_week and the sessions behind a contributor -------------------------
+
+
+def test_weekly_carries_the_previous_weeks_totals(auth_client: TestClient) -> None:
+    api_create_session(auth_client, session_date=iso(MONDAY - D(days=5)), duration_min=60,
+                       session_rpe=6)  # fmt: skip
+    api_create_session(
+        auth_client,
+        activities=[make_activity(), make_activity(name_raw="run", canonical_id="easy_run",
+                                                   kind="conditioning", duration_min=20)],
+        session_date=iso(MONDAY + D(days=1)),
+    )  # fmt: skip
+    body = weekly(auth_client, MONDAY).json()
+    earlier = weekly(auth_client, MONDAY - D(days=7)).json()
+    previous = body["previous_week"]
+    assert previous["start"] == iso(MONDAY - D(days=7)) and previous["end"] == iso(
+        MONDAY - D(days=1)
+    )
+    assert previous["logged"] is True and previous["sessions"] == 1
+    assert previous["total_session_rpe_load"] == earlier["total_session_rpe_load"] == 360.0
+    assert previous["days_logged"] == earlier["days_logged"] == 1
+    assert previous["regions"] == [
+        {k: r[k] for k in ("region_id", "name", "total", "by_load_type")}
+        for r in earlier["regions"]
+    ]
+    assert (previous["confidence"], previous["source"]) == (
+        earlier["confidence"],
+        earlier["source"],
+    )
+    assert (previous["unit"], previous["label"]) == ("AU", "Estimated")
+    # The week before that has no session: logged false, zero totals, no regions.
+    assert earlier["previous_week"]["logged"] is False
+    assert earlier["previous_week"]["regions"] == [] and earlier["previous_week"]["sessions"] == 0
+
+    # The sessions behind each contributor are the refs naming its canonical id.
+    (ref,) = body["sessions"]
+    assert ref["canonical_ids"] == ["easy_run", "tennis_side_to_side_drill"]
+    for region in body["regions"]:
+        for contributor in region["top_contributors"]:
+            assert contributor["canonical_id"] in ref["canonical_ids"]
+
+
+def test_unmapped_activities_add_no_canonical_id(auth_client: TestClient) -> None:
+    api_create_session(
+        auth_client,
+        activities=[make_activity(name_raw="mystery", canonical_id=None)],
+        session_date=iso(MONDAY),
+    )
+    (ref,) = weekly(auth_client, MONDAY).json()["sessions"]
+    assert ref["canonical_ids"] == [] and ref["unmapped"] == 1
+
+
+def test_previous_week_is_null_only_for_the_first_week_of_year_one(
+    auth_client: TestClient,
+) -> None:
+    assert weekly(auth_client, "0001-01-29").json()["previous_week"] is None
+    assert weekly(auth_client, "0001-02-05").json()["previous_week"]["start"] == "0001-01-29"

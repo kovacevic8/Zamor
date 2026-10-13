@@ -699,6 +699,7 @@ def test_shared_weekly_replaces_unmapped_names(world: World) -> None:
     assert [u["name_raw"] for u in shared["unmapped"]] == ["Unrecognised activity"]
     assert "SENTINEL-UNMAPPED" not in res.text
     assert shared["unmapped"][0]["reason_code"] == own["unmapped"][0]["reason_code"]
+    own["sessions"] = [{**ref, "canonical_ids": []} for ref in own["sessions"]]
     assert {k: v for k, v in shared.items() if k != "unmapped"} == {
         k: v for k, v in own.items() if k != "unmapped"
     }

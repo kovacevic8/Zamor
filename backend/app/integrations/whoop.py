@@ -348,8 +348,10 @@ class WhoopProvider:
         separator = "&" if "?" in self.endpoints.authorize_url else "?"
         return f"{self.endpoints.authorize_url}{separator}{query}"
 
-    def _token_request(self, form: dict[str, str], now: dt.datetime) -> TokenSet:
-        response = self.http.request("POST", self.endpoints.token_url, data=form)
+    def _token_request(
+        self, form: dict[str, str], now: dt.datetime, budget: FetchBudget | None = None
+    ) -> TokenSet:
+        response = self.http.request("POST", self.endpoints.token_url, data=form, budget=budget)
         if response.status_code in (400, 401, 403):
             raise ProviderAuthError()
         if response.status_code != 200:
@@ -374,6 +376,7 @@ class WhoopProvider:
         redirect_uri: str,
         code_verifier: str | None,
         now: dt.datetime | None = None,
+        budget: FetchBudget | None = None,
     ) -> TokenSet:
         return self._token_request(
             {
@@ -384,6 +387,7 @@ class WhoopProvider:
                 "client_secret": self._secret(),
             },
             now or dt.datetime.now(dt.UTC),
+            budget,
         )
 
     def refresh(self, refresh_token: str, now: dt.datetime | None = None) -> TokenSet:
@@ -437,12 +441,12 @@ class WhoopProvider:
             raise ProviderAuthError()
         raise ProviderResponseError()
 
-    def revoke(self, auth: TokenSource) -> None:
+    def revoke(self, auth: TokenSource, budget: FetchBudget | None = None) -> None:
         """`DELETE /v2/user/access`: ends this app's access for the user."""
-        self._call("DELETE", auth, "/v2/user/access")
+        self._call("DELETE", auth, "/v2/user/access", budget=budget)
 
-    def fetch_user_id(self, auth: TokenSource) -> str:
-        body = self._call("GET", auth, "/v2/user/profile/basic")
+    def fetch_user_id(self, auth: TokenSource, budget: FetchBudget | None = None) -> str:
+        body = self._call("GET", auth, "/v2/user/profile/basic", budget=budget)
         user_id = body.get("user_id")
         if isinstance(user_id, bool) or not isinstance(user_id, int | str):
             raise ProviderResponseError()

@@ -25,10 +25,10 @@ from tests.imports_helpers import (  # noqa: F401  (fixtures)
     clock,
     create_session,
     fixture_bytes,
+    imported,
     only_workouts,
     post_batch,
     settings_box,
-    upload,
     upload_dir,
     world,
 )
@@ -79,7 +79,7 @@ def test_weekly_and_session_loads_are_identical_until_the_athlete_confirms(world
     weekly_before = _weekly(ana)
     explain_before = _explain(ana, tennis)
 
-    assert upload(ana, fixture_bytes()).status_code == 201
+    imported(ana, fixture_bytes())
     assert _weekly(ana) == weekly_before
     assert _explain(ana, tennis) == explain_before
 
@@ -111,7 +111,7 @@ def test_add_as_session_is_the_only_other_way_into_the_load(
 ) -> None:
     ana = berlin(world)
     weekly_before = _weekly(ana)
-    assert upload(ana, fixture_bytes()).status_code == 201
+    imported(ana, fixture_bytes())
     assert _weekly(ana) == weekly_before
     workout = _workout_id(ana, "tennis")
     res = _post(ana, workout, "add", {"session_rpe": 7})
@@ -146,7 +146,7 @@ def test_add_with_a_chosen_compatible_activity(
     world: World, session_factory: sessionmaker[Session]
 ) -> None:
     ana = berlin(world)
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     running = _workout_id(ana, "running")
     res = _post(ana, running, "add", {"session_rpe": 5, "canonical_id": "interval_run"})
     assert res.status_code == 200, res.text
@@ -171,7 +171,7 @@ def test_add_with_a_chosen_compatible_activity(
 )
 def test_add_rejects_an_incompatible_activity(world: World, canonical_id: str) -> None:
     ana = berlin(world)
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     workout = _workout_id(ana, "tennis")
     res = _post(ana, workout, "add", {"session_rpe": 6, "canonical_id": canonical_id})
     assert res.status_code == 422
@@ -182,7 +182,7 @@ def test_add_rejects_an_incompatible_activity(world: World, canonical_id: str) -
 @pytest.mark.parametrize("rpe", [-1, 11, "high", None])
 def test_add_requires_a_valid_rpe(world: World, rpe: Any) -> None:
     ana = berlin(world)
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     workout = _workout_id(ana, "tennis")
     assert _post(ana, workout, "add", {"session_rpe": rpe}).status_code == 422
 
@@ -210,7 +210,7 @@ def test_suggestions_are_deterministic_and_one_to_one(world: World) -> None:
     create_session(ana, dt.date(2026, 10, 5), duration=30)
     create_session(ana, dt.date(2026, 10, 8), sport="running", canonical_id="easy_run",
                    kind="conditioning", duration=40)  # fmt: skip
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     # Two tennis workouts on 5 Oct compete for the sessions of that day.
     post_batch(ana, [batch_workout("second", TENNIS_START + dt.timedelta(hours=3), 30)])
 
@@ -238,7 +238,7 @@ def test_suggestions_are_deterministic_and_one_to_one(world: World) -> None:
 def test_a_linked_session_is_no_longer_suggested(world: World) -> None:
     ana = berlin(world)
     tennis = create_session(ana, dt.date(2026, 10, 5), duration=90)
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     post_batch(ana, [batch_workout("second", TENNIS_START + dt.timedelta(hours=3), 90)])
     items = ana.client.get(WORKOUTS).json()["items"]
     suggested = [i for i in items if i["suggestion"] is not None]
@@ -251,7 +251,7 @@ def test_a_linked_session_is_no_longer_suggested(world: World) -> None:
 
 def test_status_filters_and_pagination(world: World) -> None:
     ana = berlin(world)
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     workout = _workout_id(ana, "running")
     _post(ana, workout, "ignore")
     assert len(only_workouts(ana, "unreviewed")) == 3
@@ -270,7 +270,7 @@ def test_links_are_one_to_one(world: World) -> None:
     ana = berlin(world)
     tennis = create_session(ana, dt.date(2026, 10, 5))
     other = create_session(ana, dt.date(2026, 10, 6))
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     a = _workout_id(ana, "tennis")
     b = _workout_id(ana, "running")
     c = _workout_id(ana, "other")
@@ -293,7 +293,7 @@ def test_the_database_enforces_one_workout_per_session(
 ) -> None:
     ana = berlin(world)
     session = create_session(ana, dt.date(2026, 10, 5))
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     for column in ("linked_session_id", "created_session_id"):
         with session_factory() as db:
             rows = list(db.scalars(select(WearableWorkout).limit(2)))
@@ -308,7 +308,7 @@ def test_unlink_keeps_a_duration_the_athlete_edited_since(
 ) -> None:
     ana = berlin(world)
     tennis = create_session(ana, dt.date(2026, 10, 5), duration=60)
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     workout = _workout_id(ana, "tennis")
     _post(ana, workout, "link", {"session_id": tennis, "use_wearable_duration": True})
     res = ana.client.patch(f"/api/v1/sessions/{tennis}", json={"duration_min": 80})
@@ -331,7 +331,7 @@ def test_unlink_keeps_a_duration_the_athlete_edited_since(
 def test_restore_and_delete_rules(world: World, session_factory: sessionmaker[Session]) -> None:
     ana = berlin(world)
     tennis = create_session(ana, dt.date(2026, 10, 5))
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     a = _workout_id(ana, "tennis")
     b = _workout_id(ana, "running")
     assert _post(ana, a, "restore").status_code == 409  # unreviewed already
@@ -362,7 +362,7 @@ def test_reconciliation_is_owner_only(world: World) -> None:
     bo = berlin(world, "Bo")
     anas_session = create_session(ana, dt.date(2026, 10, 5))
     bos_session = create_session(bo, dt.date(2026, 10, 5))
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     workout = _workout_id(ana, "tennis")
     assert only_workouts(bo) == []
     for action, body in (

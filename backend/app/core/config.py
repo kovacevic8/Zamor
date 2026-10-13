@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     `python -m app.jobs.scrub_parse_runs` alone) scrubs the text columns of a `parse_runs` row
     that no saved session references (docs/DATA_MODEL.md "Retention windows"). Rows linked to a
     session are scrubbed when that session is deleted instead."""
+    waitlist_retention_days: Annotated[int, Field(ge=1)] = 180
+    """Age in days after which the daily job deletes a `waitlist_signups` row (launch final L4,
+    docs/DATA_MODEL.md "Retention windows")."""
     jobs_daily_hour_utc: Annotated[int, Field(ge=0, le=23)] = 3
     """UTC hour at which `python -m app.jobs.scheduler` starts the daily job
     (`app.jobs.daily`: retention and cleanup, docs/ARCHITECTURE.md "Scheduled jobs")."""

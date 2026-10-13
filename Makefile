@@ -63,8 +63,9 @@ scrub-parse-runs:
 	$(BACKEND) uv run python -m app.jobs.scrub_parse_runs $(SCRUB_ARGS)
 
 # The daily retention and cleanup job (docs/ARCHITECTURE.md "Scheduled jobs"): parse-run scrub,
-# rate-limit pruning, stale upload temp files, stuck Ask Zamor reservations. Exit code 1 if any
-# step failed. Pass flags with JOBS_ARGS, e.g. `make jobs-daily JOBS_ARGS=--dry-run`.
+# rate-limit pruning, stuck import jobs and stale upload temp files, stuck Ask Zamor reservations,
+# old waitlist rows, ended unattached grant invitations, finished import jobs, provider pulls.
+# Exit code 1 if any step failed. Pass flags with JOBS_ARGS, e.g. `make jobs-daily JOBS_ARGS=--dry-run`.
 jobs-daily:
 	$(BACKEND) uv run python -m app.jobs.daily $(JOBS_ARGS)
 

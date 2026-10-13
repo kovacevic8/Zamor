@@ -227,6 +227,14 @@ def weekly_load(
     summary = load_service.weekly(db, owner, start, kb)
     if owner.user_id != viewer.id:
         summary = without_unmapped_names(summary)
+        # Which activities each session held is `training` data, not `load` (launch final L4).
+        summary = summary.model_copy(
+            update={
+                "sessions": [
+                    ref.model_copy(update={"canonical_ids": []}) for ref in summary.sessions
+                ]
+            }
+        )
     db.commit()
     return summary
 

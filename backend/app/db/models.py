@@ -794,6 +794,35 @@ class ImportBatch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     counts: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
 
 
+class ImportJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One background Apple Health file import (docs/DATA_MODEL.md "import_jobs", launch final
+    L4, migration 0019). Created once the upload is on disk; the parse runs after the `202`.
+
+    Holds no file name and no file content: only the owner, the source, `status`
+    (`processing`, `done`, `failed`), the outcome `counts` (the JSON of `ImportCounts`, done
+    only), a stable `error_code` (failed only), the resulting `batch_id` and `finished_at`.
+    Owner-only (`app.core.sharing.OWNER_ONLY_TABLES`), exported and deleted with the account.
+    The daily job marks a job still `processing` after an hour as `failed` (`import_failed`)
+    and deletes finished jobs after `IMPORT_JOBS_RETENTION_DAYS`."""
+
+    __tablename__ = "import_jobs"
+    __table_args__ = (Index("ix_import_jobs_status_created_at", "status", "created_at"),)
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_app: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    counts: Mapped[dict[str, Any] | None] = mapped_column(
+        json_type(none_as_null=True), nullable=True
+    )
+    error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("import_batches.id", ondelete="SET NULL"), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
 class WearableWorkout(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """One imported workout (docs/DATA_MODEL.md "Phase 6", docs/LOAD_MODEL.md section 11.1).
 

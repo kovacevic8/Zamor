@@ -30,6 +30,7 @@ WEDNESDAY = date(2026, 10, 7)
 D = timedelta
 REASON_CODES = {"no_match", "unknown_id", "missing_quantity"}
 SESSION_REF_KEYS = {
+    "canonical_ids",
     "session_id",
     "session_date",
     "sport",
@@ -122,6 +123,22 @@ def assert_week_invariants(body: dict[str, Any]) -> None:
         body["total_session_rpe_load"]
     )
     assert sum(r["unmapped"] for r in refs) == len(body["unmapped"])
+    # Launch final L4: the sessions behind a contributor are the refs naming its canonical id.
+    for ref in refs:
+        assert ref["canonical_ids"] == sorted(set(ref["canonical_ids"]))
+    for summary in body["regions"]:
+        for contributor in summary["top_contributors"]:
+            behind = [r for r in refs if contributor["canonical_id"] in r["canonical_ids"]]
+            assert len(behind) >= contributor["sessions"]
+    previous = body["previous_week"]
+    if previous is not None:
+        assert previous["start"] == iso(start - D(days=7))
+        assert previous["end"] == iso(start - D(days=1))
+        assert previous["total_session_rpe_load"] >= 0
+        assert previous["logged"] == (previous["sessions"] > 0)
+        assert previous["days_logged"] <= previous["sessions"]
+        totals = [(-r["total"], r["region_id"]) for r in previous["regions"]]
+        assert totals == sorted(totals) and all(r["total"] > 0 for r in previous["regions"])
     assert sum(1 for r in refs if r["stale"]) == body["stale_estimates"]
     assert all(set(u) == UNMAPPED_REF_KEYS for u in body["unmapped"])
     assert all(u["reason_code"] in REASON_CODES for u in body["unmapped"])

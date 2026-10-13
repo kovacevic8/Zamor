@@ -26,6 +26,7 @@ from tests.imports_helpers import (  # noqa: F401  (fixtures)
     APPLE,
     BATCH,
     FIXTURE_COUNTS,
+    JOBS,
     NOW,
     RECOVERY,
     SettingsBox,
@@ -35,6 +36,8 @@ from tests.imports_helpers import (  # noqa: F401  (fixtures)
     create_session,
     export_xml,
     fixture_bytes,
+    import_failed,
+    imported,
     only_workouts,
     post_batch,
     settings_box,
@@ -116,8 +119,8 @@ def test_record_offsets_are_honoured_and_local_dates_follow_the_athletes_zone(
     body = _rhr("2026-10-01 20:00:00 +0200", "50")
     kiwi = world.person("Kiwi", timezone="Pacific/Auckland")
     ana = berlin(world)
-    assert _ok(upload(kiwi, export_xml(body)))["recovery_days"] == 1
-    assert _ok(upload(ana, export_xml(body)))["recovery_days"] == 1
+    assert imported(kiwi, export_xml(body))["counts"]["recovery_days"] == 1
+    assert imported(ana, export_xml(body))["counts"]["recovery_days"] == 1
     assert _stored_recovery(session_factory, kiwi) == {
         ("resting_hr", dt.date(2026, 10, 2)): (50.0, 0.9)
     }
@@ -133,7 +136,7 @@ def test_workout_times_keep_their_own_offsets(
     own zone; its duration is end - start whatever the offsets."""
     ana = berlin(world)
     data = export_xml(workout_xml("2026-10-04 21:30:00 -0400", "2026-10-04 23:00:00 -0400"))
-    assert _ok(upload(ana, data))["workouts_new"] == 1
+    assert imported(ana, data)["counts"]["workouts_new"] == 1
     (row,) = _stored_workouts(session_factory)
     assert row.start_at == dt.datetime(2026, 10, 5, 1, 30, tzinfo=dt.UTC)
     assert row.local_date == dt.date(2026, 10, 5)  # 03:30 in Berlin
@@ -146,7 +149,7 @@ def test_workout_whose_offsets_differ_between_start_and_end(
     """Start written at +0200 and end at +0100 (a DST change mid-workout): 60 real minutes."""
     ana = berlin(world)
     data = export_xml(workout_xml("2026-10-05 17:00:00 +0200", "2026-10-05 17:00:00 +0100"))
-    assert _ok(upload(ana, data))["workouts_new"] == 1
+    assert imported(ana, data)["counts"]["workouts_new"] == 1
     assert _stored_workouts(session_factory)[0].duration_min == 60.0
 
 
@@ -163,7 +166,7 @@ def test_workout_whose_offsets_differ_between_start_and_end(
 def test_dates_not_in_apples_format_are_skipped(start: str, world: World) -> None:
     ana = berlin(world)
     body = workout_xml(start, "2026-10-05 18:00:00 +0200") + _rhr(start, "50")
-    counts = _ok(upload(ana, export_xml(body)))
+    counts = imported(ana, export_xml(body))["counts"]
     assert counts["workouts_new"] == 0 and counts["recovery_days"] == 0
     assert counts["skipped"] == 2
 
@@ -175,7 +178,7 @@ def test_spring_forward_night_counts_real_minutes_asleep(
     settings_box.update(import_max_age_days=400)
     ana = berlin(world)
     body = _sleep("2026-03-28 23:00:00 +0100", "2026-03-29 07:00:00 +0200")
-    assert _ok(upload(ana, export_xml(body)))["recovery_days"] == 1
+    assert imported(ana, export_xml(body))["counts"]["recovery_days"] == 1
     assert _stored_recovery(session_factory) == {("sleep_min", dt.date(2026, 3, 29)): (420.0, 0.8)}
 
 
@@ -186,7 +189,7 @@ def test_fall_back_night_counts_real_minutes_asleep(
     settings_box.update(import_max_age_days=400)
     ana = berlin(world)
     body = _sleep("2025-10-25 23:00:00 +0200", "2025-10-26 07:00:00 +0100")
-    assert _ok(upload(ana, export_xml(body)))["recovery_days"] == 1
+    assert imported(ana, export_xml(body))["counts"]["recovery_days"] == 1
     assert _stored_recovery(session_factory) == {("sleep_min", dt.date(2025, 10, 26)): (540.0, 0.8)}
 
 
@@ -196,7 +199,7 @@ def test_sleep_recorded_abroad_is_dated_by_the_wake_up_in_the_athletes_zone(
     """Asleep 23:00-07:00 in New York (-0400) is 05:00-13:00 on 10 Oct in Berlin."""
     ana = berlin(world)
     body = _sleep("2026-10-09 23:00:00 -0400", "2026-10-10 07:00:00 -0400")
-    _ok(upload(ana, export_xml(body)))
+    imported(ana, export_xml(body))["counts"]
     assert _stored_recovery(session_factory) == {("sleep_min", dt.date(2026, 10, 10)): (480.0, 0.8)}
 
 
@@ -217,7 +220,7 @@ def test_overlapping_sleep_from_two_devices_counts_once(
             _sleep("2026-10-09 23:00:00 +0200", "2026-10-10 07:00:00 +0200"),
         ]
     )  # fmt: skip
-    _ok(upload(ana, export_xml(body)))
+    imported(ana, export_xml(body))["counts"]
     assert _stored_recovery(session_factory) == {("sleep_min", dt.date(2026, 10, 10)): (510.0, 0.8)}
 
 
@@ -231,7 +234,7 @@ def test_nested_sleep_record_inside_another_counts_once(
             _sleep("2026-10-10 01:00:00 +0200", "2026-10-10 02:00:00 +0200", UNSPECIFIED, "Ring"),
         ]
     )
-    _ok(upload(ana, export_xml(body)))
+    imported(ana, export_xml(body))["counts"]
     assert _stored_recovery(session_factory)[("sleep_min", dt.date(2026, 10, 10))][0] == 480.0
 
 
@@ -245,7 +248,7 @@ def test_in_bed_is_ignored_on_a_night_with_asleep_stages_even_from_another_devic
             _sleep("2026-10-10 00:00:00 +0200", "2026-10-10 06:00:00 +0200"),
         ]
     )
-    _ok(upload(ana, export_xml(body)))
+    imported(ana, export_xml(body))["counts"]
     assert _stored_recovery(session_factory) == {("sleep_min", dt.date(2026, 10, 10)): (360.0, 0.8)}
 
 
@@ -260,7 +263,7 @@ def test_a_nap_adds_to_the_night_ending_the_same_day(
             _sleep("2026-10-10 14:00:00 +0200", "2026-10-10 14:40:00 +0200"),
         ]
     )
-    _ok(upload(ana, export_xml(body)))
+    imported(ana, export_xml(body))["counts"]
     assert _stored_recovery(session_factory) == {("sleep_min", dt.date(2026, 10, 10)): (460.0, 0.8)}
 
 
@@ -276,7 +279,7 @@ def test_awake_and_unknown_sleep_values_are_never_sleep(
                    "HKCategoryValueSleepAnalysisSomethingNew"),
         ]
     )  # fmt: skip
-    counts = _ok(upload(ana, export_xml(body)))
+    counts = imported(ana, export_xml(body))["counts"]
     assert counts["recovery_days"] == 0
     assert _stored_recovery(session_factory) == {}
 
@@ -284,7 +287,7 @@ def test_awake_and_unknown_sleep_values_are_never_sleep(
 def test_sleep_with_end_before_start_is_skipped(world: World) -> None:
     ana = berlin(world)
     body = _sleep("2026-10-10 07:00:00 +0200", "2026-10-09 23:00:00 +0200")
-    counts = _ok(upload(ana, export_xml(body)))
+    counts = imported(ana, export_xml(body))["counts"]
     assert counts["recovery_days"] == 0 and counts["skipped"] == 1
 
 
@@ -316,7 +319,7 @@ def test_several_hrv_values_a_day_are_the_median_by_local_date(
             _hrv("2026-10-10 21:00:00 +0200", "100"),
         ]
     )
-    _ok(upload(ana, export_xml(body)))
+    imported(ana, export_xml(body))["counts"]
     assert _stored_recovery(session_factory) == {
         ("hrv_sdnn", dt.date(2026, 10, 9)): (70.0, 0.8),
         ("hrv_sdnn", dt.date(2026, 10, 10)): (52.5, 0.8),  # median of 40, 45, 60, 100
@@ -348,7 +351,7 @@ def test_implausible_or_unexpected_quantity_records_are_skipped(
     record: str, why: str, world: World, session_factory: sessionmaker[Session]
 ) -> None:
     ana = berlin(world)
-    counts = _ok(upload(ana, export_xml(record)))
+    counts = imported(ana, export_xml(record))["counts"]
     assert (counts["recovery_days"], counts["skipped"]) == (0, 1), why
     assert _stored_recovery(session_factory) == {}
 
@@ -365,7 +368,7 @@ def test_quantity_range_boundaries_are_kept(
             _hrv("2026-10-09 08:00:00 +0200", "500"),
         ]
     )
-    assert _ok(upload(ana, export_xml(body)))["recovery_days"] == 4
+    assert imported(ana, export_xml(body))["counts"]["recovery_days"] == 4
 
 
 def test_records_without_a_type_or_of_other_types_are_ignored_not_counted(world: World) -> None:
@@ -380,7 +383,7 @@ def test_records_without_a_type_or_of_other_types_are_ignored_not_counted(world:
                     unit="count/min", value="50"),
         ]
     )  # fmt: skip
-    counts = _ok(upload(ana, export_xml(body)))
+    counts = imported(ana, export_xml(body))["counts"]
     assert counts == {
         "workouts_new": 0,
         "workouts_existing": 0,
@@ -401,7 +404,7 @@ def test_records_nested_below_the_top_level_are_not_read(world: World) -> None:
         + workout_xml("2026-10-05 17:00:00 +0200", "2026-10-05 18:00:00 +0200")
         + "</Correlation>"
     )
-    counts = _ok(upload(ana, export_xml(body)))
+    counts = imported(ana, export_xml(body))["counts"]
     assert counts["recovery_days"] == 0 and counts["workouts_new"] == 0
 
 
@@ -423,7 +426,7 @@ def test_unknown_or_missing_workout_types_are_stored_as_other(
             'startDate="2026-10-05 14:00:00 +0200" endDate="2026-10-05 15:00:00 +0200"/>',
         ]
     )  # fmt: skip
-    assert _ok(upload(ana, export_xml(body)))["workouts_new"] == 4
+    assert imported(ana, export_xml(body))["counts"]["workouts_new"] == 4
     rows = _stored_workouts(session_factory)
     assert [(r.workout_type, r.family) for r in rows] == [("other", "other")] * 4
 
@@ -457,7 +460,7 @@ def test_workout_values_in_unexpected_units_or_out_of_range_are_dropped_not_the_
                               'totalEnergyBurned="4184" totalEnergyBurnedUnit="kJ"'),
         ]
     )  # fmt: skip
-    assert _ok(upload(ana, export_xml(body)))["workouts_new"] == 3
+    assert imported(ana, export_xml(body))["counts"]["workouts_new"] == 3
     first, second, third = _stored_workouts(session_factory)
     assert (first.avg_hr, first.max_hr, first.distance_m) == (None, None, None)
     assert (second.avg_hr, second.max_hr, second.distance_m) == (None, None, None)
@@ -475,7 +478,7 @@ def test_workout_exactly_24_hours_is_kept_and_a_second_longer_is_skipped(world: 
             workout_xml("2026-10-09 06:00:00 +0200", "2026-10-09 06:00:00 +0200"),  # zero
         ]
     )
-    counts = _ok(upload(ana, export_xml(body)))
+    counts = imported(ana, export_xml(body))["counts"]
     assert (counts["workouts_new"], counts["skipped"]) == (1, 2)
 
 
@@ -487,8 +490,8 @@ def test_uuid_keys_are_case_insensitive_across_imports(world: World) -> None:
                                    children=meta))  # fmt: skip
     again = export_xml(workout_xml("2026-10-05 17:00:00 +0200", "2026-10-05 18:00:00 +0200",
                                    children=meta.replace(uid, uid.lower())))  # fmt: skip
-    assert _ok(upload(ana, first))["workouts_new"] == 1
-    counts = _ok(upload(ana, again))
+    assert imported(ana, first)["counts"]["workouts_new"] == 1
+    counts = imported(ana, again)["counts"]
     assert (counts["workouts_new"], counts["workouts_existing"]) == (0, 1)
 
 
@@ -497,7 +500,7 @@ def test_duplicate_workouts_inside_one_file_are_stored_once(
 ) -> None:
     ana = berlin(world)
     one = workout_xml("2026-10-05 17:00:00 +0200", "2026-10-05 18:00:00 +0200")
-    counts = _ok(upload(ana, export_xml(one + one)))
+    counts = imported(ana, export_xml(one + one))["counts"]
     assert counts["workouts_new"] == 1
     assert len(_stored_workouts(session_factory)) == 1
 
@@ -511,8 +514,7 @@ def test_zip_with_the_export_in_an_extra_parent_folder_is_invalid(
     """Documented: only `apple_health_export/export.xml` or a top-level `export.xml`."""
     ana = berlin(world)
     data = zip_bytes({"Downloads/apple_health_export/export.xml": fixture_bytes()})
-    res = upload(ana, data, "export.zip")
-    assert res.status_code == 422 and res.json()["detail"]["code"] == "invalid_import"
+    assert import_failed(ana, data, "export.zip")["error_code"] == "invalid_import"
     assert _stored_workouts(session_factory) == []
     assert list(upload_dir.iterdir()) == []
 
@@ -521,7 +523,7 @@ def test_zip_with_both_documented_members_reads_the_apple_folder_one(world: Worl
     ana = berlin(world)
     apple = export_xml(workout_xml("2026-10-05 17:00:00 +0200", "2026-10-05 18:00:00 +0200"))
     data = zip_bytes({"export.xml": b"<not-health/>", "apple_health_export/export.xml": apple})
-    counts = _ok(upload(ana, data, "export.zip"))
+    counts = imported(ana, data, "export.zip")["counts"]
     assert counts["workouts_new"] == 1
 
 
@@ -531,8 +533,8 @@ def test_zip_whose_export_member_is_a_directory_is_invalid(world: World) -> None
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr(zipfile.ZipInfo("apple_health_export/"), b"")
         archive.writestr(zipfile.ZipInfo("apple_health_export/export.xml/"), b"")
-    res = upload(ana, buffer.getvalue(), "export.zip")
-    assert res.status_code == 422 and res.json()["detail"]["code"] == "invalid_import"
+    job = import_failed(ana, buffer.getvalue(), "export.zip")
+    assert job["error_code"] == "invalid_import"
 
 
 def _encrypted_flag(data: bytes) -> bytes:
@@ -547,16 +549,14 @@ def _encrypted_flag(data: bytes) -> bytes:
     return bytes(out)
 
 
-def test_encrypted_zip_member_is_422_and_nothing_is_stored(
+def test_encrypted_zip_member_fails_as_invalid_and_nothing_is_stored(
     world: World, session_factory: sessionmaker[Session], upload_dir: Path
 ) -> None:
     ana = berlin(world)
     data = _encrypted_flag(zip_bytes({"apple_health_export/export.xml": fixture_bytes()}))
     with zipfile.ZipFile(io.BytesIO(data)) as check:
         assert check.infolist()[0].flag_bits & 0x1
-    res = upload(ana, data, "export.zip")
-    assert res.status_code == 422, res.text
-    assert res.json()["detail"]["code"] == "invalid_import"
+    assert import_failed(ana, data, "export.zip")["error_code"] == "invalid_import"
     assert _stored_workouts(session_factory) == []
     assert list(upload_dir.iterdir()) == []
 
@@ -564,9 +564,10 @@ def test_encrypted_zip_member_is_422_and_nothing_is_stored(
 def test_empty_zip_archive_is_rejected(world: World) -> None:
     ana = berlin(world)
     res = upload(ana, zip_bytes({}), "export.zip")
-    # An empty archive starts with the end-of-central-directory signature, not a local header.
-    assert res.status_code in (415, 422), res.text
-    assert res.json()["detail"]["code"] in ("unsupported_import_file", "invalid_import")
+    # An empty archive starts with the end-of-central-directory signature, not a local header:
+    # refused before any job exists.
+    assert res.status_code == 415, res.text
+    assert res.json()["detail"]["code"] == "unsupported_import_file"
 
 
 @pytest.mark.parametrize("filename", ["export.xml", "export.zip"])
@@ -602,7 +603,7 @@ def test_declared_content_type_is_not_trusted(world: World) -> None:
     """A valid export with a misleading part Content-Type is decided by its bytes and name."""
     ana = berlin(world)
     res = ana.client.post(APPLE, files={"file": ("export.xml", fixture_bytes(), "image/png")})
-    assert res.status_code == 201, res.text
+    assert res.status_code == 202, res.text
     res = ana.client.post(APPLE, files={"file": ("photo.png", fixture_bytes(), "application/xml")})
     assert res.status_code == 415
 
@@ -610,9 +611,9 @@ def test_declared_content_type_is_not_trusted(world: World) -> None:
 @pytest.mark.parametrize(
     ("filename", "status"),
     [
-        ("EXPORT.XML", 201),  # extension is case-insensitive
-        ("../../etc/export.xml", 201),  # path parts of the client name are never used
-        ("export.zip.xml", 201),
+        ("EXPORT.XML", 202),  # extension is case-insensitive
+        ("../../etc/export.xml", 202),  # path parts of the client name are never used
+        ("export.zip.xml", 202),
         ("export.xml.zip", 415),  # XML bytes under a .zip extension
         ("export.xml ", 415),
         (".xml", 415),  # a dotfile has no extension
@@ -637,8 +638,9 @@ def test_only_the_first_file_part_is_read(world: World) -> None:
             ("file", ("evil.xml", b"<!DOCTYPE x SYSTEM 'http://x'><x/>", "application/xml")),
         ],
     )
-    assert res.status_code == 201, res.text
-    assert res.json()["counts"] == FIXTURE_COUNTS
+    assert res.status_code == 202, res.text
+    job = ana.client.get(f"{JOBS}/{res.json()['job_id']}").json()
+    assert job["counts"] == FIXTURE_COUNTS
 
 
 def test_multipart_without_a_boundary_is_415(world: World) -> None:
@@ -669,12 +671,16 @@ def test_response_never_names_the_file(world: World) -> None:
     res = ana.client.post(
         APPLE, files={"file": ("SECRET_NAME_123.xml", fixture_bytes(), "application/xml")}
     )
-    assert res.status_code == 201
+    assert res.status_code == 202
     assert "SECRET_NAME_123" not in res.text
+    assert "SECRET_NAME_123" not in ana.client.get(f"{JOBS}/{res.json()['job_id']}").text
     bad = ana.client.post(
         APPLE, files={"file": ("SECRET_NAME_123.xml", b"<HealthData>", "application/xml")}
     )
-    assert bad.status_code == 422 and "SECRET_NAME_123" not in bad.text
+    assert bad.status_code == 202 and "SECRET_NAME_123" not in bad.text
+    failed = ana.client.get(f"{JOBS}/{bad.json()['job_id']}")
+    assert failed.json()["error_code"] == "invalid_import"
+    assert "SECRET_NAME_123" not in failed.text
 
 
 # --- batch limits and per-field validation -------------------------------------------------------
@@ -855,8 +861,10 @@ def test_two_athletes_importing_the_same_file_each_get_their_own_rows(
 ) -> None:
     ana = berlin(world)
     bo = berlin(world, "Bo")
-    assert _ok(upload(ana, fixture_bytes())) == FIXTURE_COUNTS
-    assert _ok(upload(bo, fixture_bytes())) == FIXTURE_COUNTS  # Ana's rows do not dedupe Bo's
+    assert imported(ana, fixture_bytes())["counts"] == FIXTURE_COUNTS
+    assert (
+        imported(bo, fixture_bytes())["counts"] == FIXTURE_COUNTS
+    )  # Ana's rows do not dedupe Bo's
     ana_ids = {i["workout"]["id"] for i in only_workouts(ana)}
     bo_ids = {i["workout"]["id"] for i in only_workouts(bo)}
     assert len(ana_ids) == len(bo_ids) == 4 and ana_ids.isdisjoint(bo_ids)
@@ -878,7 +886,7 @@ def test_another_athletes_import_never_changes_my_recovery_view_or_suggestions(
     ana = berlin(world)
     bo = berlin(world, "Bo")
     create_session(bo, dt.date(2026, 10, 5))  # Bo has a session on Ana's workout date
-    _ok(upload(ana, fixture_bytes()))
+    imported(ana, fixture_bytes())["counts"]
     for item in only_workouts(ana, "unreviewed"):
         assert item["suggestion"] is None  # never Bo's session
     _ok(post_batch(bo, recovery=[{"metric": "resting_hr", "date": "2026-10-10", "value": 99}]))
@@ -895,6 +903,6 @@ def test_rate_limits_are_per_user_and_separate_for_file_and_batch(
     ana = berlin(world)
     small = export_xml("")
     for _ in range(5):
-        assert upload(ana, small).status_code == 201
+        assert upload(ana, small).status_code == 202
     assert upload(ana, small).status_code == 429
     assert post_batch(ana).status_code == 201  # the batch budget is its own

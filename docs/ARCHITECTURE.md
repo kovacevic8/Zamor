@@ -33,7 +33,9 @@ app may query. Phase 6 therefore has two entry points into the same storage
    file under a size cap (`app/core/uploads.py`), the zip member is streamed (never extracted),
    the XML is parsed streaming with defusedxml (`app/services/apple_health.py`), only workouts,
    resting HR, HRV (SDNN) and sleep from the last 180 days are kept, and the file is deleted in
-   `finally`. One transaction per import; re-imports are idempotent. The request's database
+   `finally`. Since launch final L4 the parse runs after a `202` in a background task and the
+   client polls `GET /imports/jobs/{id}` ("Background work" below). One transaction per import;
+   re-imports are idempotent. The request's database
    transaction is committed before the body is streamed, so a slow upload does not hold a
    pooled connection.
 
@@ -99,13 +101,18 @@ chosen by the engine's `select_recovery_source` (`app/services/recovery.py`).
 One daily job, `python -m app.jobs.daily [--dry-run]` (`make jobs-daily`), runs every retention
 and cleanup step, each in its own database session and transaction with its own error handling:
 (1) scrub parse runs no session references after 30 days (this includes runs that never led to a
-saved session), (2) prune `rate_limit_events`, (3) delete upload temp files
-(`zamor-import-*.upload` directly in `IMPORT_TMP_DIR`, regular files only, never following a
-symlink) older than one hour, (4) turn Ask Zamor audit rows stuck `pending` for over an hour into
-`unavailable`, (5) prune `job_runs` after 90 days, (6) prune the deletion ledger
-(`account_deletions`) after 35 days, (7) prune expired provider OAuth states, (8) prune emailed
-link tokens (`auth_tokens`) a day after they expire, (9) the provider reconciliation pull: the last 3 days for every `active` connection of an enabled provider, each
-in its own session (a failing connection records its error code; three authorization failures
+saved session), (2) prune `rate_limit_events`, (3) mark background Apple Health import jobs
+(`import_jobs`) still `processing` an hour after they were accepted as `failed`
+(`import_failed`), (4) delete upload temp files (`zamor-import-*.upload` directly in
+`IMPORT_TMP_DIR`, regular files only, never following a symlink) older than one hour, which
+includes the files of the jobs failed in step 3, (5) turn Ask Zamor audit rows stuck `pending`
+for over an hour into `unavailable`, (6) prune `job_runs` after 90 days, (7) prune the deletion
+ledger (`account_deletions`) after 35 days, (8) prune expired provider OAuth states, (9) prune
+emailed link tokens (`auth_tokens`) a day after they expire, (10) delete waitlist signups older
+than `WAITLIST_RETENTION_DAYS` (180), (11) delete grant invitations never attached to an account
+30 days after they ended (revoked, declined or past `ends_at`), (12) delete finished import jobs
+after 30 days, (13) the provider reconciliation pull: the last 3 days for every `active`
+connection of an enabled provider, each in its own session (a failing connection records its error code; three authorization failures
 in a row set it to `error`), no network in a dry run. Windows: docs/DATA_MODEL.md "Retention
 windows". A failing step is logged with its exception type only and the others still run; the
 exit code is 1 when any step failed. Every step is idempotent. Each step logs one line and the
@@ -131,6 +138,19 @@ After a backup restore, `python -m app.jobs.reapply_deletions` (`make reapply-de
 again every account listed in the deletion ledger that the restored database still holds, with
 the same erasure as a user-initiated deletion; idempotent, counts only in its output
 (docs/DEPLOYMENT.md "Restore").
+
+## Background work (launch final L4)
+Single host, no queue: work that must not hold an HTTP request runs as a FastAPI background task
+in the API process that received the request, after the response is sent, with its own database
+session (`app.api.deps.background_db`), never the request's. Used for the Apple Health import
+(`POST /imports/apple-health` answers `202` with a job id once the upload is on disk; the task
+parses and stores it, records the outcome on its `import_jobs` row and deletes the file in
+`finally`), the WHOOP sleep/recovery webhook resync and Garmin ping fetches, and account emails.
+Each task runs in the worker's thread pool (a sync function), catches and records its own
+failures (ids and codes in logs only) and never retries. A worker restart or crash loses a
+running task: the import job then reads as `failed` (`import_failed`) once it is an hour old
+(`GET /imports/jobs/{id}` and the daily job's step 3), and its upload file is deleted by step 4.
+More than one host would need a shared temp volume or a real queue (out of scope).
 
 ## Accounts: email, verification, legal acceptance (launch final)
 `app.core.email` is the one provider-agnostic sender: SMTP with STARTTLS or implicit TLS in

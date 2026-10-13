@@ -379,6 +379,16 @@ class WeeklySessionRef(BaseModel):
     )
     stale: bool
     unmapped: int = Field(ge=0, description="Number of unmapped activities in this session.")
+    canonical_ids: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Launch final L4: the distinct knowledge-base activity ids (`canonical_id`) that "
+            "contributed exposure in this session, sorted. The sessions behind a region's "
+            "`top_contributors[]` entry are those whose list holds its `canonical_id`. Filled by "
+            "`GET /load/weekly`; empty in shared views (which activities a session held is "
+            "`training` data)."
+        ),
+    )
 
 
 class ServeDay(BaseModel):
@@ -410,6 +420,45 @@ class WeeklyServes(BaseModel):
     source: Source | None = Field(description="Least certain source; null when total is 0.")
     unit: str = "serves"
     label: str = "Reported"
+
+
+class PreviousWeekRegion(BaseModel):
+    """One region's estimated exposure in the previous week (launch final L4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    region_id: str
+    name: str
+    total: float = Field(ge=0.0)
+    by_load_type: dict[str, float]
+
+
+class PreviousWeek(BaseModel):
+    """The week before a `WeeklySummary` (`start - 7 .. start - 1`), aggregated by the same
+    engine call, so "vs last week" needs no second request (launch final L4). Totals only: its
+    own comparisons, EWMA and sessions are on `GET /load/weekly?start=<this start>`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: dt.date
+    end: dt.date
+    logged: bool = Field(
+        description=(
+            "True when at least one session is dated in the week: the engine's rule for "
+            "computing any `change_vs_previous_week_pct` (null deltas then mean 'no estimate "
+            "last week' only for a region absent from `regions`)."
+        )
+    )
+    total_session_rpe_load: float = Field(ge=0.0)
+    days_logged: int = Field(ge=0, le=7)
+    sessions: int = Field(ge=0)
+    regions: list[PreviousWeekRegion] = Field(
+        description="Regions with exposure that week, in the engine's order (largest first)."
+    )
+    confidence: float | None = Field(ge=0.0, le=1.0)
+    source: Source | None
+    unit: str = "AU"
+    label: str = "Estimated"
 
 
 class WeeklySummary(BaseModel):
@@ -455,6 +504,14 @@ class WeeklySummary(BaseModel):
         description=(
             "True when any region's `surface_adjusted` is true (engine 0.3.1, LOAD_MODEL.md "
             "section 7.4): some estimated exposure this week includes a surface multiplier."
+        ),
+    )
+    previous_week: PreviousWeek | None = Field(
+        default=None,
+        description=(
+            "Launch final L4: the previous week's totals. `GET /load/weekly` sets it for every "
+            "start from 0001-02-05 on (null only for the first week of year 1); the engine's "
+            "own output leaves it null."
         ),
     )
 

@@ -44,10 +44,13 @@ from app.schemas.load import (
     KBMovementPattern,
     KBRegionWeight,
     LoadEstimate,
+    PreviousWeek,
+    PreviousWeekRegion,
     RecomputeResponse,
     RegionalLoadResult,
     SessionLoadExplanation,
     SessionLoadInput,
+    WeeklySessionRef,
     WeeklySummary,
 )
 from app.schemas.parsed_session import ParsedActivity, ParsedSession
@@ -336,6 +339,68 @@ def _older_history(
     return inputs, len(computed)
 
 
+def _with_canonical_ids(
+    refs: list[WeeklySessionRef], week: list[SessionLoadInput]
+) -> list[WeeklySessionRef]:
+    """Each session reference with the knowledge-base activity ids that contributed exposure in
+    that session (the ids `Contributor.canonical_id` names), sorted. No load is computed here."""
+    ids = {
+        session.session_id: sorted(
+            {
+                contribution.canonical_id
+                for exposure in session.regional.exposures
+                for contribution in exposure.contributions
+            }
+        )
+        for session in week
+    }
+    return [ref.model_copy(update={"canonical_ids": ids.get(ref.session_id, [])}) for ref in refs]
+
+
+def _previous_week(
+    history: list[SessionLoadInput],
+    start: date,
+    kb: KnowledgeBase,
+    handedness: Handedness | None,
+) -> PreviousWeek | None:
+    """The week `start - 7 .. start - 1` aggregated by the engine (`weekly_summary` over that
+    week's sessions, no history: only its totals are kept), for the "vs last week" UI.
+    `history` already holds every session of that week in full (`FULL_HISTORY_DAYS`). None only
+    at the first accepted starts, where that week's own comparison windows would reach before
+    `date.min` (year 1)."""
+    if (start - date.min).days < FULL_HISTORY_DAYS:
+        return None
+    previous_start = start - timedelta(days=WEEK_DAYS)
+    in_week = [s for s in history if previous_start <= s.session_date < start]
+    summary = weekly_summary(
+        in_week,
+        previous_start,
+        kb=kb,
+        kb_version=kb.version,
+        engine_version=ENGINE_VERSION,
+        handedness=handedness,
+    )
+    return PreviousWeek(
+        start=summary.start,
+        end=summary.end,
+        logged=bool(in_week),
+        total_session_rpe_load=summary.total_session_rpe_load,
+        days_logged=summary.days_logged,
+        sessions=len(summary.sessions),
+        regions=[
+            PreviousWeekRegion(
+                region_id=region.region_id,
+                name=region.name,
+                total=region.total,
+                by_load_type=region.by_load_type,
+            )
+            for region in summary.regions
+        ],
+        confidence=summary.confidence,
+        source=summary.source,
+    )
+
+
 def weekly(db: Session, athlete: Athlete, start: date, kb: KnowledgeBase) -> WeeklySummary:
     """`GET /load/weekly`: the athlete's week `start..start+6` aggregated by the engine.
 
@@ -376,6 +441,12 @@ def weekly(db: Session, athlete: Athlete, start: date, kb: KnowledgeBase) -> Wee
         kb_version=kb.version,
         engine_version=ENGINE_VERSION,
         handedness=athlete_handedness(athlete),
+    )
+    summary = summary.model_copy(
+        update={
+            "sessions": _with_canonical_ids(summary.sessions, week),
+            "previous_week": _previous_week(history, start, kb, athlete_handedness(athlete)),
+        }
     )
     logger.info(
         "weekly load athlete_id=%s start=%s sessions=%d history=%d computed=%d stale=%d",

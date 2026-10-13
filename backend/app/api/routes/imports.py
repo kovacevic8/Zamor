@@ -7,9 +7,10 @@ or session is a 404.
 """
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request, Response
 
 from app.api.deps import (
     CurrentAthlete,
@@ -18,11 +19,16 @@ from app.api.deps import (
     NowDep,
     RateLimitersDep,
     SettingsDep,
+    background_db,
 )
 from app.api.errors import error_responses
+from app.core.config import Settings
+from app.core.uploads import remove_quietly
 from app.schemas.imports import (
     AddAsSessionRequest,
     ImportBatchIn,
+    ImportJobAccepted,
+    ImportJobOut,
     ImportResult,
     LinkRequest,
     WorkoutListResponse,
@@ -58,25 +64,59 @@ _UPLOAD_BODY: dict[str, Any] = {
 
 @router.post(
     "/apple-health",
-    response_model=ImportResult,
-    status_code=201,
+    response_model=ImportJobAccepted,
+    status_code=202,
     responses=error_responses(401, 413, 415, 422, 429),
     openapi_extra=_UPLOAD_BODY,
 )
 async def import_apple_health(
     request: Request,
+    background: BackgroundTasks,
     athlete: CurrentAthlete,
     db: DbDep,
     settings: SettingsDep,
     limiters: RateLimitersDep,
     now: NowDep,
-) -> ImportResult:
-    """Import an Apple Health export (`.zip` or `export.xml`, multipart field `file`). Keeps
-    workouts, resting heart rate, HRV (SDNN) and sleep duration from the last 180 days; the
-    upload is deleted right after parsing. Re-importing the same export adds nothing."""
-    return await import_service.import_apple_health_upload(
+) -> ImportJobAccepted:
+    """Upload an Apple Health export (`.zip` or `export.xml`, multipart field `file`). The
+    upload is stored in a temporary file and parsed after the `202`; poll
+    `GET /imports/jobs/{job_id}`. Keeps workouts, resting heart rate, HRV (SDNN) and sleep
+    duration from the last 180 days; the file is deleted right after parsing. Re-importing the
+    same export adds nothing."""
+    upload = await import_service.accept_apple_health_upload(
         request, db, athlete, settings, limiters.file_import, now
     )
+    background.add_task(_run_import_job, request.app, upload, settings, now)
+    return ImportJobAccepted(job_id=upload.job_id)
+
+
+def _run_import_job(
+    app: FastAPI, upload: import_service.AcceptedUpload, settings: Settings, now: datetime
+) -> None:
+    """Background task (single host: runs in this API process after the response, with its
+    own database session; docs/ARCHITECTURE.md "Background work")."""
+    try:
+        with background_db(app) as db:
+            import_service.run_apple_health_job(db, upload, settings, now)
+    finally:
+        remove_quietly(upload.path)  # also when no session could be opened
+
+
+@router.get(
+    "/jobs/{job_id}",
+    response_model=ImportJobOut,
+    responses=error_responses(401, 404),
+)
+def get_import_job(
+    job_id: uuid.UUID,
+    athlete: CurrentAthlete,
+    db: DbDep,
+    settings: SettingsDep,
+    now: NowDep,
+) -> ImportJobOut:
+    """The status of one of the caller's background imports (`processing`, `done` with counts,
+    or `failed` with an error code). Another athlete's job is a `404`."""
+    return import_service.get_job(db, athlete, job_id, settings, now)
 
 
 @router.post(

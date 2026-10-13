@@ -23,6 +23,7 @@ NOW = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 WEEK = date(2026, 10, 5)
 FIXTURE = BACKEND_DIR / "tests" / "fixtures" / "apple_health" / "export.xml"
 APPLE = "/api/v1/imports/apple-health"
+JOBS = "/api/v1/imports/jobs"
 BATCH = "/api/v1/imports/batch"
 WORKOUTS = "/api/v1/imports/workouts"
 RECOVERY = "/api/v1/recovery"
@@ -112,8 +113,42 @@ def zip_bytes(members: dict[str, bytes]) -> bytes:
 
 
 def upload(person: Person, data: bytes, filename: str = "export.xml") -> Any:
+    """The raw `POST /imports/apple-health` response (`202` with a job, or a synchronous
+    refusal: `413`, `415`, `422` for the multipart body, `429`)."""
     content_type = "application/zip" if filename.endswith(".zip") else "application/xml"
     return person.client.post(APPLE, files={"file": (filename, data, content_type)})
+
+
+def import_job(person: Person, data: bytes, filename: str = "export.xml") -> dict[str, Any]:
+    """Upload (expects `202 {job_id, status: "processing"}`) and return the job's
+    `GET /imports/jobs/{id}` body. The TestClient runs the background task before `post`
+    returns, so the job is already finished."""
+    res = upload(person, data, filename)
+    assert res.status_code == 202, res.text
+    accepted = res.json()
+    assert set(accepted) == {"job_id", "status"} and accepted["status"] == "processing"
+    job = person.client.get(f"{JOBS}/{accepted['job_id']}")
+    assert job.status_code == 200, job.text
+    body: dict[str, Any] = job.json()
+    assert body["job_id"] == accepted["job_id"]
+    return body
+
+
+def imported(person: Person, data: bytes, filename: str = "export.xml") -> dict[str, Any]:
+    """`import_job` that must have succeeded (`done`, with counts)."""
+    job = import_job(person, data, filename)
+    assert job["status"] == "done", job
+    assert job["error_code"] is None and job["error_message"] is None
+    return job
+
+
+def import_failed(person: Person, data: bytes, filename: str = "export.xml") -> dict[str, Any]:
+    """`import_job` that must have failed (`failed`, with an error code, no counts)."""
+    job = import_job(person, data, filename)
+    assert job["status"] == "failed", job
+    assert job["counts"] is None and job["batch_id"] is None
+    assert job["error_code"] is not None and job["error_message"]
+    return job
 
 
 def workout_xml(

@@ -112,8 +112,9 @@ Two shapes, and only two:
 | `invalid_plan_state` | 409 | Accepting or declining a planned session that is not `proposed` | "This planned session has already been answered or withdrawn." |
 | `invalid_plan` | 422 | `POST /planning/plans` (own plan) whose title fails `app.safety.language.find_violations`; nothing is stored or logged. (A group proposal's title is a fixed list: anything else is a plain `422` validation error on `title`, which never echoes the value.) | "Please reword the title. Keep it to a short description of the session." |
 | `family_not_applicable` | 422 | `POST /sharing/grants` with role `family` by an athlete under 18 (minors use a verified guardian link and the `guardian` role) | "Under 18? Share with a parent or guardian once they are linked to your account." |
-| `invalid_import` | 422 | `POST /imports/apple-health`: malformed or unsafe XML, not an Apple Health export, no export.xml in the zip, malformed multipart or no `file` field; nothing is stored | "We couldn't read that file as an Apple Health export. Nothing was imported. Export it again from the Health app and upload the zip or export.xml." |
-| `import_too_large` | 413 | The upload, the zip's member count or its export.xml's uncompressed size is above the configured cap | "That file is too large to import (the limit is {n} MB). Nothing was imported." |
+| `invalid_import` | 422 | `POST /imports/apple-health`: malformed multipart or no `file` field (synchronous); since launch final L4, malformed or unsafe XML, not an Apple Health export or no export.xml in the zip are reported as a failed import job's `error_code`; nothing is stored | "We couldn't read that file as an Apple Health export. Nothing was imported. Export it again from the Health app and upload the zip or export.xml." |
+| `import_too_large` | 413 | The upload is above the configured cap (synchronous); since launch final L4 the zip's member count or its export.xml's uncompressed size above the cap is reported as a failed import job's `error_code` instead | "That file is too large to import (the limit is {n} MB). Nothing was imported." |
+| `import_failed` | (job only) | Never an HTTP status: the `error_code` of a background Apple Health import whose worker failed or was interrupted (or still `processing` after an hour), `GET /imports/jobs/{id}` (launch final L4) | "We couldn't finish importing that file. Please try again; anything already imported is not added twice." |
 | `unsupported_import_file` | 415 | Not multipart, or the file is not a `.zip` / `.xml` whose content matches | "Upload the Apple Health export as a .zip file or as export.xml." |
 | `rate_limited` | 429 | More than 5 file imports or 60 batch imports per hour by the same user | "Too many imports. Please try again later." |
 | `invalid_workout_state` | 409 | A reconciliation action not allowed in the workout's current status | "This workout has already been reviewed. Undo that first to change it." |
@@ -1072,8 +1073,8 @@ window), which is a load-model decision.
     }
   ],
   "sessions": [
-    {"session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58", "session_date": "2026-10-05", "sport": "tennis", "session_rpe_load": 960.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 1},
-    {"session_id": "9b2e6c41-5d7a-4f80-b3c2-1e4d5f6a7b89", "session_date": "2026-10-08", "sport": "tennis", "session_rpe_load": 300.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 0}
+    {"session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58", "session_date": "2026-10-05", "sport": "tennis", "session_rpe_load": 960.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 1, "canonical_ids": ["tennis_footwork_drill", "tennis_side_to_side_drill"]},
+    {"session_id": "9b2e6c41-5d7a-4f80-b3c2-1e4d5f6a7b89", "session_date": "2026-10-08", "sport": "tennis", "session_rpe_load": 300.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 0, "canonical_ids": ["tennis_serve_practice", "tennis_side_to_side_drill"]}
   ],
   "unmapped": [
     {
@@ -1111,7 +1112,22 @@ window), which is a load-model decision.
     "unit": "serves",
     "label": "Reported"
   },
-  "surface_adjusted": true
+  "surface_adjusted": true,
+  "previous_week": {
+    "start": "2026-09-28",
+    "end": "2026-10-04",
+    "logged": true,
+    "total_session_rpe_load": 630.0,
+    "days_logged": 1,
+    "sessions": 1,
+    "regions": [
+      {"region_id": "quadriceps", "name": "Quadriceps", "total": 20.7, "by_load_type": {"deceleration": 12.1, "impact": 8.6}}
+    ],
+    "confidence": 0.6,
+    "source": "reported",
+    "unit": "AU",
+    "label": "Estimated"
+  }
 }
 ```
 
@@ -1186,7 +1202,14 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
 - `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
   `session_rpe_load`, `confidence`, `source` (the stored estimate's), `stale`, `unmapped` = that
   session's unmapped count), ordered by date then id, so the UI can link days, regions and
-  unmapped items back to a session.
+  unmapped items back to a session. **Launch final L4 (additive):** `canonical_ids`, the
+  distinct knowledge-base activity ids that contributed exposure in that session, sorted
+  (unmapped activities add none). The sessions behind a region's `top_contributors[]` entry
+  ("What built it") are the refs whose `canonical_ids` contain its `canonical_id`; their number
+  is at least `Contributor.sessions` (equal unless the activity contributed to other regions
+  only in some session). Filled by the service, not the engine. **Empty (`[]`) in the shared
+  view** `GET /shared/athletes/{id}/load/weekly`: which activities a session held is `training`
+  data, not `load`.
 - `unmapped[]`: every unmapped activity of the week with its session reference, its human
   `reason` and a stable `reason_code` (`no_match`, `unknown_id`, `missing_quantity`) for the UI
   to switch on (AC2.6).
@@ -1207,6 +1230,15 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   null when `total = 0`. Counted: `tennis_serve_practice` `count` (any unit), and
   `tennis_match` `count` whose unit normalises to `serve`/`serves` (a match count in games or
   points is not counted).
+- `previous_week` (`PreviousWeek`, launch final L4, additive): the week `start - 7 .. start - 1`
+  aggregated by the same engine call over that week's sessions only, so the "vs last week" UI
+  needs no second request. `logged` (at least one session dated in it: the engine's rule for
+  computing any previous-week delta), `total_session_rpe_load`, `days_logged`, `sessions`
+  (count), `regions[]` (`region_id`, `name`, `total`, `by_load_type`; only regions with
+  exposure that week, largest first), `confidence`, `source`, `unit` `AU`, label `Estimated`.
+  Identical to the matching fields of `GET /load/weekly?start=<start - 7>` (its `regions` minus
+  those listed at `total: 0`). Null only for `start` before `0001-02-05` (that week's own
+  windows would leave the `date` type). The shared view carries it too (same `load` category).
 
 ### `GET /load/sessions/{id}` -> `200 SessionLoadExplanation`
 
@@ -2488,7 +2520,8 @@ load until the athlete confirms it** ("Reconciliation" below). Every route is th
 (cookie auth, `401` first); no route takes a user or athlete id, and nothing here has a shared
 read path or a grant category.
 
-Response of both imports, `201 ImportResult`:
+Response of `POST /imports/batch` (and, since launch final L4, the `counts` of a finished
+`POST /imports/apple-health` job), `201 ImportResult`:
 
 ```json
 {
@@ -2511,10 +2544,29 @@ than a day in the future, unparseable dates or values, implausible values (resti
 workout longer than 24 h or ending before it starts) and duplicates inside one batch. The
 response never contains file content or the file name.
 
-### `POST /imports/apple-health` -> `201 ImportResult`
+### `POST /imports/apple-health` -> `202 {job_id, status: "processing"}`
+**Breaking change (launch final L4):** this used to answer `201 ImportResult` after parsing. It
+now answers `202` as soon as the upload is on the server and its type is checked; the parse
+runs in a background task (docs/ARCHITECTURE.md "Background work") and the client polls
+`GET /imports/jobs/{job_id}` (below).
+
+```json
+{"job_id": "3f1c9a2e-7b4d-4e8f-9a01-2b3c4d5e6f70", "status": "processing"}
+```
+
 `multipart/form-data` with one file field `file`: the zip from the Health app (Profile > Export
 All Health Data) or the `export.xml` inside it. The type is decided by the file's first bytes
 and must match its `.zip` / `.xml` extension.
+
+Answered **synchronously, before any job exists** (the file is deleted, nothing is stored):
+`401`, `429 rate_limited`, `413 import_too_large` (the upload itself is over the cap),
+`415 unsupported_import_file` (not multipart, wrong extension, or first bytes neither zip nor
+XML, including an empty file or an empty zip) and `422 invalid_import` for a malformed multipart
+body or no `file` field. **Reported on the job** (`status: failed`, `error_code`): everything
+decided by reading the content: `invalid_import` (malformed or hostile XML, not an Apple Health
+export, no single export member in the zip, a corrupted, truncated or encrypted zip member),
+`import_too_large` (more zip members or uncompressed bytes than allowed), and `import_failed`
+(the worker failed or was interrupted). In every failed case nothing is stored.
 
 - Streaming and size: the body is streamed to a temporary file (deleted in `finally`, whatever
   happens; never kept, never logged). Above `IMPORT_MAX_UPLOAD_BYTES` (default 512 MB; also
@@ -2549,11 +2601,43 @@ and must match its `.zip` / `.xml` extension.
   (`other` otherwise). Source and device names, metadata, routes and every other record type
   are ignored.
 - Wrong type (not multipart, not `.zip` / `.xml`, content not a zip or XML) ->
-  `415 unsupported_import_file`; no `file` field -> `422 invalid_import`.
+  `415 unsupported_import_file`; no `file` field -> `422 invalid_import` (both synchronous).
 - Rate limit: 5 file imports per hour per user (`IMPORT_RATE_LIMIT_ATTEMPTS`,
   `IMPORT_RATE_LIMIT_WINDOW_SECONDS`), any outcome -> `429 rate_limited` with `Retry-After`.
-  Database-backed (see "Rate limits").
-- Synchronous: the response arrives when the file is parsed and stored.
+  Database-backed (see "Rate limits"). Unchanged by the background job.
+- Asynchronous (launch final L4): the `202` arrives once the upload is stored in the temporary
+  file; the file is deleted right after the background parse (success or failure). The job row
+  (`import_jobs`, docs/DATA_MODEL.md) holds no file name and no content.
+
+### `GET /imports/jobs/{job_id}` -> `200 ImportJobOut`
+Launch final L4. The caller's own job only: another athlete's job, or an unknown id, is
+`404 not_found` (indistinguishable); a malformed id is a `422`; no cookie is `401`. Poll it
+after the `202` (for example every 2 seconds) until `status` is `done` or `failed`.
+
+```json
+{
+  "job_id": "3f1c9a2e-7b4d-4e8f-9a01-2b3c4d5e6f70",
+  "status": "done",
+  "source_app": "apple_health",
+  "counts": {"workouts_new": 4, "workouts_existing": 0, "recovery_days": 6, "recovery_existing": 0, "skipped": 2},
+  "batch_id": "9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4",
+  "error_code": null,
+  "error_message": null,
+  "created_at": "2026-10-11T12:00:00Z",
+  "finished_at": "2026-10-11T12:00:41Z"
+}
+```
+
+- `status`: `processing` | `done` | `failed`.
+- `counts` (`ImportCounts`, as in `ImportResult`) and `batch_id` (null once that import record
+  is deleted): set only when `done`.
+- `error_code` (`invalid_import` | `import_too_large` | `import_failed`) and `error_message`
+  (the safety-reviewed text of the same code in "Errors"): set only when `failed`.
+- A job still `processing` an hour after it was accepted (its worker died: a restart or a
+  crash) is stored and answered as `failed` / `import_failed`; the daily job does the same and
+  removes its upload file (docs/DATA_MODEL.md "Retention windows"). Finished jobs are deleted
+  after 30 days.
+- Not rate-limited (a cheap owner-only read).
 
 ### `POST /imports/batch` -> `201 ImportResult`
 The contract for a native companion app. Body `ImportBatchIn` (`backend/app/schemas/imports.py`,
@@ -2899,6 +2983,14 @@ to `{return_to}?connected={provider}` or `{return_to}?error=<code>&provider={pro
 `backfill_days` backfill (WHOOP: within the request time budget; whatever it could not fetch in
 time, the daily job fetches, and `last_sync_at` stays null until a fetch completes); if that
 failed, the redirect still says `connected` and the connection carries `last_error_code`.
+Launch final L4: **every** provider call of the callback (the code exchange, the user-id
+lookup, the revocation of a previous account on a reconnect with a different account, and the
+backfill: WHOOP pages, Garmin permissions and backfill requests) shares one time budget of
+`INTEGRATION_REQUEST_BUDGET_SECONDS` (60): no call starts and no retry wait begins once it would
+outlast it. Out of time during the exchange or the lookup -> `provider_unavailable` and nothing
+is stored; during the old account's revocation -> it is skipped (best effort, as on any
+failure); during the backfill -> `connected` with no error code (WHOOP: the daily job fetches
+the rest; Garmin: a sync requests it again).
 
 ### `POST /connections/{provider}/sync` -> `200 {connection: ConnectionOut, counts: ImportCounts, complete}`
 Pulls from two days before `last_sync_at` to now (`counts` as in "Imports"; replaced provider

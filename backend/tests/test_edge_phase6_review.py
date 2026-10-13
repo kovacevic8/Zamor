@@ -28,6 +28,8 @@ from tests.imports_helpers import (  # noqa: F401  (fixtures)
     berlin,
     clock,
     fixture_bytes,
+    import_job,
+    imported,
     only_workouts,
     post_batch,
     settings_box,
@@ -52,9 +54,10 @@ def _stored(factory: sessionmaker[Session], model: Any) -> list[Any]:
         return rows
 
 
-def _assert_invalid_and_nothing_stored(res: Any, factory: sessionmaker[Session]) -> None:
-    assert res.status_code == 422, res.text
-    assert res.json()["detail"]["code"] == "invalid_import"
+def _assert_invalid_and_nothing_stored(job: dict[str, Any], factory: sessionmaker[Session]) -> None:
+    """A background import job that failed as `invalid_import` and stored nothing."""
+    assert job["status"] == "failed", job
+    assert job["error_code"] == "invalid_import"
     assert _stored(factory, WearableWorkout) == []
     assert _stored(factory, ImportBatch) == []
 
@@ -75,7 +78,7 @@ def test_xor_corrupted_deflate_member_is_422_and_nothing_is_stored(
     world: World, session_factory: sessionmaker[Session]
 ) -> None:
     ana = berlin(world)
-    res = upload(ana, _xor_corrupted_zip(), "export.zip")
+    res = import_job(ana, _xor_corrupted_zip(), "export.zip")
     _assert_invalid_and_nothing_stored(res, session_factory)
 
 
@@ -99,7 +102,7 @@ def test_truncated_zip_is_422_and_nothing_is_stored(
 ) -> None:
     ana = berlin(world)
     data = zip_bytes({MEMBER: fixture_bytes()})
-    res = upload(ana, data[: int(len(data) * keep)], "export.zip")
+    res = import_job(ana, data[: int(len(data) * keep)], "export.zip")
     _assert_invalid_and_nothing_stored(res, session_factory)
 
 
@@ -112,7 +115,7 @@ def test_lzma_corrupted_member_is_422(world: World, session_factory: sessionmake
     data_start = 30 + name_len + extra_len
     for i in range(data_start + 4, data_start + 200):
         raw[i] ^= 0x5A
-    res = upload(berlin(world), bytes(raw), "export.zip")
+    res = import_job(berlin(world), bytes(raw), "export.zip")
     _assert_invalid_and_nothing_stored(res, session_factory)
 
 
@@ -143,7 +146,7 @@ def test_db_transaction_is_closed_while_the_upload_streams(
         res = upload(ana, fixture_bytes())
     finally:
         event.remove(session_factory, "after_begin", track)
-    assert res.status_code == 201, res.text
+    assert res.status_code == 202, res.text
     assert sessions, "the request used the database"
     assert observed == [[]]
 
@@ -167,7 +170,7 @@ def test_batch_with_energy_is_422(world: World, session_factory: sessionmaker[Se
 
 def test_imported_workouts_carry_no_energy(world: World) -> None:
     ana = berlin(world)
-    assert upload(ana, fixture_bytes()).status_code == 201
+    imported(ana, fixture_bytes())
     items = only_workouts(ana)
     assert items and all("energy_kcal" not in item["workout"] for item in items)
 
@@ -179,7 +182,7 @@ def test_uppercase_uuid_batch_key_dedupes_with_a_file_import(
     world: World, session_factory: sessionmaker[Session]
 ) -> None:
     ana = berlin(world)
-    assert upload(ana, fixture_bytes()).status_code == 201
+    imported(ana, fixture_bytes())
     running = next(
         i["workout"] for i in only_workouts(ana) if i["workout"]["workout_type"] == "running"
     )

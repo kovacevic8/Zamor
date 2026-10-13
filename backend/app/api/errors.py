@@ -80,6 +80,7 @@ INVALID_PLAN = "invalid_plan"
 FAMILY_NOT_APPLICABLE = "family_not_applicable"
 INVALID_IMPORT = "invalid_import"
 IMPORT_TOO_LARGE = "import_too_large"
+IMPORT_FAILED = "import_failed"
 UNSUPPORTED_IMPORT_FILE = "unsupported_import_file"
 INVALID_WORKOUT_STATE = "invalid_workout_state"
 SESSION_ALREADY_LINKED = "session_already_linked"
@@ -525,6 +526,17 @@ def unsupported_import_file() -> ApiError:
         415,
         UNSUPPORTED_IMPORT_FILE,
         "Upload the Apple Health export as a .zip file or as export.xml.",
+    )
+
+
+def import_failed() -> ApiError:
+    """A background Apple Health import that could not finish (the worker failed or was
+    interrupted). Only ever a job's `error_code`, never an HTTP error."""
+    return ApiError(
+        500,
+        IMPORT_FAILED,
+        "We couldn't finish importing that file. Please try again; anything already imported "
+        "is not added twice.",
     )
 
 

@@ -40,10 +40,10 @@ from tests.imports_helpers import (  # noqa: F401  (fixtures)
     clock,
     create_session,
     fixture_bytes,
+    imported,
     only_workouts,
     post_batch,
     settings_box,
-    upload,
     upload_dir,
     world,
 )
@@ -94,7 +94,7 @@ def _assert_clean(payload: Any, label: object) -> None:
 def _seed_owner(world: World, owner: Person) -> dict[str, str]:
     linked = create_session(owner, dt.date(2026, 10, 5), duration=60, rpe=6)
     create_session(owner, dt.date(2026, 10, 6), duration=30, rpe=4)
-    assert upload(owner, fixture_bytes()).status_code == 201
+    imported(owner, fixture_bytes())
     items = {i["workout"]["workout_type"]: i["workout"]["id"] for i in only_workouts(owner)}
     res = owner.client.post(
         f"{WORKOUTS}/{items['tennis']}/link",

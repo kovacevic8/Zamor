@@ -8,16 +8,23 @@ Steps, in order, each in its own database session and transaction with its own e
 1. `parse_runs_scrubbed`: scrub the text of parse runs no session references, once
    `PARSE_RUN_RETENTION_DAYS` (30) old. This includes runs that never led to a saved session.
 2. `rate_limit_events_pruned`: delete rate-limit rows older than the longest window.
-3. `upload_temp_files_removed`: delete upload temp files (`zamor-import-*.upload`) older than
+3. `import_jobs_failed`: background Apple Health import jobs still `processing` an hour after
+   they were accepted (a worker that died) become `failed` (`import_failed`). Runs before the
+   temp-file step, which removes their upload files (every one is older than an hour).
+4. `upload_temp_files_removed`: delete upload temp files (`zamor-import-*.upload`) older than
    one hour in `IMPORT_TMP_DIR` (or the system temporary directory).
-4. `coach_qa_pending_released`: Ask Zamor audit rows stuck `pending` for over an hour become
+5. `coach_qa_pending_released`: Ask Zamor audit rows stuck `pending` for over an hour become
    `unavailable`.
-5. `job_runs_pruned`: delete this job's own `job_runs` markers older than 90 days.
-6. `account_deletions_pruned`: delete deletion-ledger rows older than 35 days (longer than the
+6. `job_runs_pruned`: delete this job's own `job_runs` markers older than 90 days.
+7. `account_deletions_pruned`: delete deletion-ledger rows older than 35 days (longer than the
    14-day backup window; docs/DEPLOYMENT.md "Restore").
-7. `oauth_states_pruned`: delete expired provider OAuth states (docs/INTEGRATIONS.md).
-8. `auth_tokens_pruned`: delete emailed link tokens (hashes) a day after they expired.
-9. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
+8. `oauth_states_pruned`: delete expired provider OAuth states (docs/INTEGRATIONS.md).
+9. `auth_tokens_pruned`: delete emailed link tokens (hashes) a day after they expired.
+10. `waitlist_signups_pruned`: delete waitlist rows older than `WAITLIST_RETENTION_DAYS` (180).
+11. `unattached_invitations_pruned`: delete grant invitations never attached to an account 30
+   days after they ended (revoked, declined or past `ends_at`).
+12. `import_jobs_pruned`: delete finished import jobs 30 days after they were created.
+13. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
    connection of an enabled provider (missed webhooks; refreshes tokens; a failing connection
    records its error code and the others still run). The dry run counts them, no network.
 
@@ -50,9 +57,13 @@ from app.db.models import JobRun
 from app.integrations.registry import ProviderRegistry, build_providers
 from app.services.connections import prune_oauth_states, reconcile_connections
 from app.services.retention import (
+    fail_stuck_import_jobs,
     prune_account_deletions,
     prune_auth_tokens,
+    prune_import_jobs,
     prune_job_runs,
+    prune_unattached_invitations,
+    prune_waitlist_signups,
     release_stale_coach_qa_reservations,
     scrub_stale_parse_runs,
 )
@@ -159,6 +170,31 @@ def _prune_auth_tokens(ctx: StepContext) -> int:
         return prune_auth_tokens(db, now=ctx.now, dry_run=ctx.dry_run)
 
 
+def _fail_stuck_import_jobs(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return fail_stuck_import_jobs(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
+def _prune_waitlist_signups(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_waitlist_signups(
+            db,
+            now=ctx.now,
+            retention_days=ctx.settings.waitlist_retention_days,
+            dry_run=ctx.dry_run,
+        )
+
+
+def _prune_unattached_invitations(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_unattached_invitations(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
+def _prune_import_jobs(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_import_jobs(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
 def _sync_provider_connections(ctx: StepContext) -> int:
     providers = ctx.providers or build_providers(ctx.settings)
     try:
@@ -173,12 +209,16 @@ def _sync_provider_connections(ctx: StepContext) -> int:
 STEPS: tuple[Step, ...] = (
     Step("parse_runs_scrubbed", _scrub_parse_runs),
     Step("rate_limit_events_pruned", _prune_rate_limit_events),
+    Step("import_jobs_failed", _fail_stuck_import_jobs),
     Step("upload_temp_files_removed", _remove_upload_temp_files),
     Step("coach_qa_pending_released", _release_coach_qa_pending),
     Step("job_runs_pruned", _prune_job_runs),
     Step("account_deletions_pruned", _prune_account_deletions),
     Step("oauth_states_pruned", _prune_oauth_states),
     Step("auth_tokens_pruned", _prune_auth_tokens),
+    Step("waitlist_signups_pruned", _prune_waitlist_signups),
+    Step("unattached_invitations_pruned", _prune_unattached_invitations),
+    Step("import_jobs_pruned", _prune_import_jobs),
     Step("provider_connections_synced", _sync_provider_connections),
 )
 

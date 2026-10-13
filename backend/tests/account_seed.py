@@ -30,6 +30,7 @@ from app.db.models import (
     GuardianInvite,
     GuardianLink,
     ImportBatch,
+    ImportJob,
     LoadEstimateRow,
     Match,
     OAuthState,
@@ -357,11 +358,19 @@ def seed_athlete_data(db: Session, world: World, person: Person, *, about_target
         new_email=f"new-{person.email}",
         expires_at=NOW + timedelta(hours=24),
     )
-    db.add_all([workout, recovery, audit, connection, oauth_state, link_token])
+    import_job = ImportJob(
+        athlete_id=aid,
+        source_app="apple_health",
+        status="done",
+        counts=dict(batch.counts),
+        batch_id=batch.id,
+        finished_at=NOW,
+    )
+    db.add_all([workout, recovery, audit, connection, oauth_state, link_token, import_job])
     db.flush()
     for row in (run, session, activity, correction, estimate, vocab, wellness, soreness, report,
                 tournament, match, equipment, event, own_plan, batch, workout, recovery,
-                audit, connection, oauth_state, link_token):  # fmt: skip
+                audit, connection, oauth_state, link_token, import_job):  # fmt: skip
         world.mark(row, about_target=about_target)
 
 

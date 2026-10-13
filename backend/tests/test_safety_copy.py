@@ -118,6 +118,8 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("legal_not_accepted", errors.legal_not_accepted),
     ("email_taken", errors.email_change_taken),
     ("email_unchanged", errors.email_unchanged),
+    # Launch final L4: a background import job's `error_message`.
+    ("import_failed", errors.import_failed),
 ]
 
 
@@ -165,6 +167,8 @@ def test_every_documented_error_code_has_a_factory() -> None:
         # Launch final L1 (docs/API.md "Auth endpoints", "Display names", "Legal").
         "email_not_verified", "invalid_token", "email_unavailable", "display_name_not_allowed",
         "legal_not_accepted", "email_unchanged",
+        # Launch final L4 (docs/API.md "Imports"): a background import job's error code only.
+        "import_failed",
     }  # fmt: skip
     constants = {
         value

@@ -785,7 +785,12 @@ def test_shared_weekly_load_equals_the_owners_own(world: World) -> None:
     coach = world.person("Coach")
     world.grant(owner, coach, "coach", ["load"])
     own = owner.client.get("/api/v1/load/weekly", params={"start": WEEK.isoformat()}).json()
-    assert shared_get(coach, owner.athlete_id, DataCategory.LOAD).json() == own
+    shared = shared_get(coach, owner.athlete_id, DataCategory.LOAD).json()
+    # Launch final L4: which activities each session held is `training`, not `load` data.
+    assert any(ref["canonical_ids"] for ref in own["sessions"])
+    assert all(ref["canonical_ids"] == [] for ref in shared["sessions"])
+    own["sessions"] = [{**ref, "canonical_ids": []} for ref in own["sessions"]]
+    assert shared == own
 
 
 def test_shared_athletes_lists_exactly_the_athletes_who_granted_me(world: World) -> None:

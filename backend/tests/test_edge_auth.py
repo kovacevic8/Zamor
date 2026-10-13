@@ -547,6 +547,8 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # (docs/API.md "Imports", "Reconciliation", "Recovery", "Insights", "Ask Zamor"). None takes
     # a user or athlete id; none has a shared counterpart.
     ("POST", "/api/v1/imports/apple-health"),
+    # Launch final L4: the status of the caller's own background import (another's is a 404).
+    ("GET", "/api/v1/imports/jobs/{job_id}"),
     ("POST", "/api/v1/imports/batch"),
     ("GET", "/api/v1/imports/workouts"),
     ("POST", "/api/v1/imports/workouts/{workout_id}/link"),

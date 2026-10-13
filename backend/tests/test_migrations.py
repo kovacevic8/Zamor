@@ -2064,7 +2064,11 @@ def test_migration_0018_adds_acceptance_backfills_accepted_and_is_reversible(
                 {"id": old},
             ).one()
         assert row.status == "active" and row.accepted_at == row.created_at
+        # The ORM models are the head schema: compare there (0019 later added `import_jobs`),
+        # and come back to 0018 for the rest of this test.
+        command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0018")
 
         _insert_grant(
             engine, waiting, owner["athlete"], owner["user"], None, "pending_acceptance", stamp
@@ -2091,6 +2095,92 @@ def test_migration_0018_adds_acceptance_backfills_accepted_and_is_reversible(
 
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0019: background import jobs (launch final L4) --------------------------------------------
+
+
+def test_migration_0019_creates_import_jobs_and_is_reversible(postgres_url: str) -> None:
+    """0018 -> 0019 adds `import_jobs` exactly as the ORM declares it (no drift): owner, source,
+    status, JSONB counts, error code, batch (SET NULL) and times; no file name or content
+    column; the athlete and (status, created_at) indexes. Deleting the athlete cascades, deleting
+    the batch nulls `batch_id`. 0019 -> 0018 drops the table and leaves the batch alone."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    ids = {"user": uuid.uuid4(), "athlete": uuid.uuid4(), "batch": uuid.uuid4()}
+    stamp = datetime(2026, 10, 13, 12, 0, tzinfo=UTC)
+    job, other = uuid.uuid4(), uuid.uuid4()
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0018")
+        assert "import_jobs" not in _tables(postgres_url)
+        command.upgrade(cfg, "0019")
+        assert _schema_drift(postgres_url) == []
+        columns = _columns(postgres_url, "import_jobs")
+        assert set(columns) == {
+            "id",
+            "athlete_id",
+            "source_app",
+            "status",
+            "counts",
+            "error_code",
+            "batch_id",
+            "finished_at",
+            "created_at",
+            "updated_at",
+        }
+        nullable = {name for name, column in columns.items() if column["nullable"]}
+        assert nullable == {"counts", "error_code", "batch_id", "finished_at"}
+        assert {"ix_import_jobs_athlete_id", "ix_import_jobs_status_created_at"} <= (
+            _index_names(postgres_url, "import_jobs")
+        )
+        _insert_athlete(engine, ids, stamp, "mig19@example.com")
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO import_batches (id, athlete_id, source_app, kind, counts, "
+                    "created_at, updated_at) VALUES (:id, :a, 'apple_health', 'file', "
+                    "CAST('{}' AS jsonb), :t, :t)"
+                ),
+                {"id": ids["batch"], "a": ids["athlete"], "t": stamp},
+            )
+            for job_id, batch in ((job, ids["batch"]), (other, None)):
+                conn.execute(
+                    text(
+                        "INSERT INTO import_jobs (id, athlete_id, source_app, status, counts, "
+                        "batch_id, finished_at, created_at, updated_at) VALUES (:id, :a, "
+                        "'apple_health', 'done', CAST(:c AS jsonb), :b, :t, :t, :t)"
+                    ),
+                    {"id": job_id, "a": ids["athlete"], "c": '{"skipped": 0}', "b": batch,
+                     "t": stamp},
+                )  # fmt: skip
+            conn.execute(text("DELETE FROM import_batches WHERE id = :id"), {"id": ids["batch"]})
+            assert (
+                conn.execute(
+                    text("SELECT batch_id FROM import_jobs WHERE id = :id"), {"id": job}
+                ).scalar_one()
+                is None
+            )
+        assert _count(engine, "import_jobs") == 2
+
+        command.downgrade(cfg, "0018")
+        assert "import_jobs" not in _tables(postgres_url)
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO import_jobs (id, athlete_id, source_app, status, created_at, "
+                    "updated_at) VALUES (:id, :a, 'apple_health', 'processing', :t, :t)"
+                ),
+                {"id": uuid.uuid4(), "a": ids["athlete"], "t": stamp},
+            )
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": ids["user"]})
+        assert _count(engine, "athletes") == 0
+        assert _count(engine, "import_jobs") == 0  # ON DELETE CASCADE with the athlete
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

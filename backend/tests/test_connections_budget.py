@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
 from app.db.models import ProviderConnection, RecoveryMetricRow, WearableWorkout
+from app.integrations.fake_garmin import FakeGarmin
 from app.integrations.fake_whoop import FakeWhoop
 from app.integrations.http import (
     BudgetExhaustedError,
@@ -26,6 +27,8 @@ from app.integrations.http import (
 from app.integrations.registry import ProviderRegistry, build_providers
 from app.jobs.daily import run_daily
 from app.services import connections as service
+from tests.garmin_helpers import connect as garmin_connect
+from tests.garmin_helpers import fake_garmin, garmin_connection  # noqa: F401  (fixture)
 from tests.whoop_helpers import (  # noqa: F401  (fixtures)
     CONNECTIONS,
     NOW,
@@ -394,3 +397,175 @@ def test_connections_list_carries_backfill_days(
 
 def test_connections_list_still_requires_login(client: TestClient) -> None:
     assert client.get(CONNECTIONS).status_code == 401
+
+
+# --- launch final L4: the whole callback under one budget -------------------------------------
+
+
+def _slow(
+    fake_time: FakeTime, seconds_by_path: dict[str, float]
+) -> Callable[[httpx2.Request], httpx2.Response | None]:
+    """A hook making each call whose path contains a key take that many (fake) seconds."""
+
+    def hook(request: httpx2.Request) -> httpx2.Response | None:
+        for fragment, seconds in seconds_by_path.items():
+            if fragment in request.url.path:
+                fake_time.now += seconds
+        return None
+
+    return hook
+
+
+def test_a_slow_code_exchange_leaves_no_time_for_the_user_lookup(
+    auth_client: TestClient,
+    fastapi_app: FastAPI,
+    fake_whoop: FakeWhoop,
+    fake_time: FakeTime,
+    clock: MutableClock,
+    db_session: Session,
+) -> None:
+    registry = _registry(fake_whoop, fake_time, _slow(fake_time, {"/oauth/oauth2/token": 61}))
+    fastapi_app.state.providers = registry
+    res = connect(auth_client, fake_whoop)
+    assert res.status_code == 303
+    assert res.headers["location"] == "/you/connections?error=provider_unavailable&provider=whoop"
+    assert fake_whoop.count("GET", "/v2/user/profile/basic") == 0  # never started
+    assert _rows(db_session, ProviderConnection) == []
+    registry.close()
+
+
+def test_a_token_endpoint_retry_that_outlasts_the_budget_is_not_made(
+    auth_client: TestClient,
+    fake_whoop: FakeWhoop,
+    timed: ProviderRegistry,
+    fake_time: FakeTime,
+    clock: MutableClock,
+) -> None:
+    # Two 429s with Retry-After 30: the first wait fits in the 60 s budget, the second does not.
+    fake_whoop.fail("/oauth/oauth2/token", 429, times=2, **{"Retry-After": "30"})
+    res = connect(auth_client, fake_whoop)
+    assert res.headers["location"] == "/you/connections?error=provider_unavailable&provider=whoop"
+    assert fake_time.slept == [30.0]  # the second 30 s wait was never started
+    assert fake_whoop.count("POST", "/oauth/oauth2/token") == 2
+
+
+def test_the_backfill_gets_only_what_the_exchange_left(
+    auth_client: TestClient,
+    fastapi_app: FastAPI,
+    fake_whoop: FakeWhoop,
+    fake_time: FakeTime,
+    clock: MutableClock,
+    db_session: Session,
+) -> None:
+    # Exchange 30 s + profile 25 s: 5 s left, and the first workout page takes 10 s.
+    hook = _slow(
+        fake_time,
+        {"/oauth/oauth2/token": 30, "/v2/user/profile/basic": 25, "/v2/activity/workout": 10},
+    )
+    registry = _registry(fake_whoop, fake_time, hook)
+    fastapi_app.state.providers = registry
+    started = fake_time.now
+    res = connect(auth_client, fake_whoop)
+    assert res.headers["location"] == "/you/connections?connected=whoop"
+    conn = whoop_connection(auth_client)
+    assert (conn["status"], conn["last_error_code"], conn["last_sync_at"]) == ("active", None, None)
+    assert fake_whoop.count("GET", "/v2/activity/workout") == 1
+    assert fake_whoop.count("GET", "/v2/activity/sleep") == 0  # out of time: never started
+    assert fake_time.now - started <= 65  # bounded: no call started after the 60 s budget
+    registry.close()
+
+
+def test_the_old_account_revocation_is_under_the_same_budget(
+    auth_client: TestClient,
+    fastapi_app: FastAPI,
+    fake_whoop: FakeWhoop,
+    fake_time: FakeTime,
+    clock: MutableClock,
+) -> None:
+    registry = _registry(fake_whoop, fake_time)
+    fastapi_app.state.providers = registry
+    assert connect(auth_client, fake_whoop).headers["location"].endswith("connected=whoop")
+    registry.close()
+
+    # Reconnect as another WHOOP account; the exchange and lookup use up the budget.
+    other = fake_whoop.add_user()
+    hook = _slow(fake_time, {"/oauth/oauth2/token": 35, "/v2/user/profile/basic": 30})
+    registry = _registry(fake_whoop, fake_time, hook)
+    fastapi_app.state.providers = registry
+    res = connect(auth_client, fake_whoop, other.user_id)
+    assert res.headers["location"] == "/you/connections?connected=whoop"
+    assert fake_whoop.count("DELETE", "/v2/user/access") == 0  # not started: out of time
+    assert WHOOP_USER not in fake_whoop.revoked
+    conn = whoop_connection(auth_client)
+    assert conn["status"] == "active" and conn["last_error_code"] is None
+    registry.close()
+
+
+def test_a_fast_reconnect_still_revokes_the_old_account(
+    auth_client: TestClient,
+    fake_whoop: FakeWhoop,
+    timed: ProviderRegistry,
+    fake_time: FakeTime,
+    clock: MutableClock,
+) -> None:
+    assert connect(auth_client, fake_whoop).headers["location"].endswith("connected=whoop")
+    other = fake_whoop.add_user()
+    assert (
+        connect(auth_client, fake_whoop, other.user_id)
+        .headers["location"]
+        .endswith("connected=whoop")
+    )
+    assert WHOOP_USER in fake_whoop.revoked
+
+
+def _garmin_registry(
+    fake: FakeGarmin, time: FakeTime, seconds_by_path: dict[str, float]
+) -> ProviderRegistry:
+    registry = build_providers(get_settings(), fake_garmin=fake, sleep=time.sleep, clock=time.clock)
+    hook = _slow(time, seconds_by_path)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        hook(request)
+        return fake.handle(request)
+
+    registry.garmin.http.close()
+    registry.garmin.http = ProviderHttpClient(
+        timeout_seconds=5,
+        transport=httpx2.MockTransport(handler),
+        sleep=time.sleep,
+        clock=time.clock,
+    )
+    return registry
+
+
+def test_garmin_callback_slow_exchange_is_provider_unavailable(
+    auth_client: TestClient,
+    fastapi_app: FastAPI,
+    fake_garmin: FakeGarmin,
+    fake_time: FakeTime,
+    clock: MutableClock,
+) -> None:
+    registry = _garmin_registry(fake_garmin, fake_time, {"/oauth/token": 61})
+    fastapi_app.state.providers = registry
+    res = garmin_connect(auth_client, fake_garmin, deliver=False)
+    assert res.headers["location"] == "/you/connections?error=provider_unavailable&provider=garmin"
+    assert fake_garmin.count("GET", "user/id") == 0
+    registry.close()
+
+
+def test_garmin_backfill_out_of_time_still_connects_without_an_error(
+    auth_client: TestClient,
+    fastapi_app: FastAPI,
+    fake_garmin: FakeGarmin,
+    fake_time: FakeTime,
+    clock: MutableClock,
+) -> None:
+    registry = _garmin_registry(fake_garmin, fake_time, {"/backfill/": 25})
+    fastapi_app.state.providers = registry
+    res = garmin_connect(auth_client, fake_garmin, deliver=False)
+    assert res.headers["location"] == "/you/connections?connected=garmin"
+    conn = garmin_connection(auth_client)
+    assert (conn["status"], conn["last_error_code"]) == ("active", None)
+    # 25 s per backfill request: the third would start after the 60 s budget, so it never does.
+    assert fake_garmin.count("GET", "/backfill/") == 3
+    registry.close()
