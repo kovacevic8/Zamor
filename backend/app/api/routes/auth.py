@@ -167,10 +167,12 @@ def update_profile(payload: ProfilePatch, user: CurrentUser, db: DbDep) -> AuthR
 @router.post(
     "/verify-email", status_code=204, response_class=Response, responses=error_responses(400)
 )
-def verify_email(payload: VerifyEmailRequest, db: DbDep, now: NowDep) -> None:
+def verify_email(
+    payload: VerifyEmailRequest, db: DbDep, settings: SettingsDep, now: NowDep
+) -> None:
     """Confirm the address from the emailed link (no sign-in needed). Unknown, expired, used
     tokens: `400 invalid_token`, one message."""
-    account_email.verify_email(db, payload.token, now)
+    account_email.verify_email(db, payload.token, settings, now)
 
 
 @router.post(
@@ -234,7 +236,7 @@ def confirm_password_reset(
 ) -> None:
     """Set a new password from the emailed link. Signs out every device (and clears this
     browser's cookie); sign in again with the new password."""
-    messages = account_email.confirm_password_reset(db, payload, now)
+    messages = account_email.confirm_password_reset(db, payload, settings, now)
     _send_later(background, sender, messages)
     clear_auth_cookie(response, settings)
 
@@ -271,7 +273,9 @@ def change_email(
     response_class=Response,
     responses=error_responses(400, 409),
 )
-def confirm_email_change(payload: ConfirmEmailChangeRequest, db: DbDep, now: NowDep) -> None:
+def confirm_email_change(
+    payload: ConfirmEmailChangeRequest, db: DbDep, settings: SettingsDep, now: NowDep
+) -> None:
     """Apply the change from the emailed link (no sign-in needed); the new address counts as
     verified. Another account uses it by now: `409 email_taken`."""
-    account_email.confirm_email_change(db, payload.token, now)
+    account_email.confirm_email_change(db, payload.token, settings, now)

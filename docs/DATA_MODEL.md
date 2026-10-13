@@ -372,7 +372,7 @@ Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults). AP
 
 | Table | Key fields |
 |---|---|
-| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id (FK users CASCADE), role (String 16: `coach|s_and_c|physio|guardian|family`; `family` only when the owner is 18 or older, any adult grantee, no guardian link; no migration needed, the column is an unconstrained string), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `active|pending_guardian|revoked`; a row with any other stored status or an unknown role is inactive everywhere and listed to the owner as `revoked`, Phase 5 T5; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false; puts the owner in the grantee's coach digest, for adult and minor owners alike), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL; never the grantee: a guardian cannot approve a grant to themselves, and approval must match the grant's categories, digest and ends_at as the guardian saw them), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
+| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id? (FK users CASCADE; nullable from 0018: NULL while an invitation waits for an account with that verified email), grantee_email_hash? (String 64, indexed, 0018: keyed HMAC-SHA256 of the email the owner typed, never the email; NULL on grants made before 0018), grantee_email_hint? (String 320, 0018: the typed email masked, `b***@example.com`, for the owner's own list), accepted_at? / declined_at? (0018; backfilled `accepted_at = created_at` for every earlier grant), role (String 16: `coach|s_and_c|physio|guardian|family`; `family` only when the owner is 18 or older, any adult grantee, no guardian link; no migration needed, the column is an unconstrained string), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `pending_acceptance|declined|active|pending_guardian|revoked`, the first two from launch final L3; a row with any other stored status or an unknown role is inactive everywhere and listed to the owner as `revoked`, Phase 5 T5; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false; puts the owner in the grantee's coach digest, for adult and minor owners alike), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL; never the grantee: a guardian cannot approve a grant to themselves, and approval must match the grant's categories, digest and ends_at as the guardian saw them), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
 | `guardian_invites` | minor_athlete_id (FK athletes CASCADE), code_hash (String 64, **unique**: HMAC-SHA256 of the normalised code keyed with the server secret; the code itself is never stored or logged), expires_at (created + 7 days; set to now when a newer invite closes it), redeemed_by_user_id? (FK users SET NULL), redeemed_at?; index minor_athlete_id |
 | `guardian_links` | guardian_user_id (FK users CASCADE), minor_athlete_id (FK athletes CASCADE), status (String 24, stored `pending_acceptance|cooling_off|cancelled|ended`; `active` is derived when `now >= active_from`, and `ended` with reason `turned_18` is derived from the minor's date of birth and timezone), accepted_at?, active_from? (accepted_at + 48 h), ended_at?, ended_reason? (String 32: `cancelled_by_minor|cancelled_by_guardian|turned_18`); indexes guardian_user_id, minor_athlete_id |
 | `access_log` | owner_athlete_id (FK athletes CASCADE), viewer_user_id? (FK users SET NULL), grant_id? (FK grants SET NULL), category (String 16), endpoint (String 120, the route template), created_at (= the read time); index (owner_athlete_id, created_at) |
@@ -401,6 +401,39 @@ Notes:
 - No `source` / `confidence` columns: these rows are account metadata, not estimates.
 - Grants are never deleted through the API (revoked instead). All Phase 5 rows must be covered by
   account export and deletion (Phase 6, below).
+
+### Grant acceptance (launch final L3, migration 0018)
+- Every new grant is stored `pending_acceptance`. The grantee's accept makes it `active`, or
+  `pending_guardian` when the owner is under 18 at that moment and the role is coach / S&C /
+  physio (the guardian approval that follows is unchanged); decline makes it `declined`
+  (terminal, like `revoked`; the owner may invite the same email again). Neither
+  `pending_acceptance` nor `declined` ever allows a read: `authorize` only uses stored `active`.
+- Creation is enumeration-neutral: the row is identical for an unknown email and an existing
+  account except `grantee_user_id`, which is set only for an active, verified, adult account
+  (and for a `guardian`-role grant, whose grantee is the minor's linked guardian). Any other
+  invitation waits with `grantee_user_id` NULL and is attached (still `pending_acceptance`)
+  when an account with that verified email exists: on email verification, password-reset
+  confirmation (which verifies), email-change confirmation, and whenever that person lists or
+  answers invitations (covers an account that turns 18 later). An owner's own grant is never
+  attached to the owner.
+- `grantee_email_hash` key: HMAC-SHA256 keyed with a key derived from `RATE_LIMIT_PEPPER` (else
+  `JWT_SECRET`) under its own label (`athleteos/grant-invite-email/v1`), over the trimmed,
+  lowercased email. Rotating that secret orphans invitations still waiting for an account
+  (they then expire unanswered); attached grants are unaffected. The raw email is never stored
+  or logged; the masked hint keeps the first character of the local part and the domain.
+- One live grant per typed email: checked by `grantee_email_hash` (so the answer is the same
+  for known and unknown emails); a `guardian`-role grant also checks the guardian's user id.
+  Because of that, an owner can invite one person through two different addresses; the second
+  acceptance is refused (`409 grant_exists`) while the first is live.
+- 18th birthday: a `pending_acceptance` coach / S&C / physio / family grant made while the owner
+  was a minor stays live and is flagged `needs_review` like any other live grant (accepting
+  it after the birthday makes it `active` without guardian approval); a `guardian`-role one
+  ends (`expired`, `turned_18`) like an accepted one. A pending grant past `ends_at` reads
+  `expired` and can no longer be accepted. Cancelling a guardian link revokes that guardian's
+  `guardian`-role grants in any non-terminal state, including `pending_acceptance`.
+- Migration 0018 downgrade: deletes unattached invitations (never readable, no access-log
+  rows), turns attached `pending_acceptance` / `declined` grants into `revoked`, drops the four
+  columns and makes `grantee_user_id` NOT NULL again.
 
 ### Phase 5 planning (T3)
 API: docs/API.md "Planning (Phase 5)", "Coach digest". Migration `0010_phase5_planning.py`
@@ -545,14 +578,17 @@ and 0013's `job_runs` have no reference to anyone and stay until pruned; 0014's
   Phase 6 import_batches, wearable_workouts, recovery_metrics, coach_qa_audit, and from 0016
   provider_connections, oauth_states); the user's `auth_tokens` (launch final);
   `activities` through their sessions; `grants` where the athlete is the owner or the user the
-  grantee; `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
+  grantee, plus (launch final L3) invitations addressed to the user's email by hash and not yet
+  attached, when that email is verified; `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
   is the minor or the user the guardian; `access_log` rows about the athlete (rows where the
   user was the viewer are other athletes' records and are not exported); `group_plans` the user
   authored.
 - Columns: all of them, except `users.password_hash`, `users.token_version`,
   `guardian_invites.code_hash`, `provider_connections.access_token_enc` /
   `refresh_token_enc`, `oauth_states.state_hash` / `code_verifier_enc` and
-  `auth_tokens.token_hash` (`DROPPED_COLUMNS`). The `profile` includes `email_verified_at`,
+  `auth_tokens.token_hash` and `grants.grantee_email_hash` (`DROPPED_COLUMNS`). For a grant the
+  athlete made that was never accepted, `grantee_display_name` is null (the owner learns the
+  person's name only on acceptance, launch final L3); `grantee_email_hint` is exported. The `profile` includes `email_verified_at`,
   `terms_accepted_at`, `terms_version` and `privacy_version` (launch final). Every column referencing `users.id` or
   `athletes.id` becomes `<name>_display_name` (null when the account no longer exists), so the
   file holds no other person's id or email. Parse runs keep their text only until scrubbed.
@@ -577,7 +613,10 @@ One transaction, in this order, after password re-entry and the typed confirmati
    provider connections and OAuth states, the connections first revoked at their providers,
    best effort, before the transaction),
    grants they made, guardian invites, guardian links as the minor and
-   access-log rows about them; and, through `users`, grants made to them (`grantee_user_id`),
+   access-log rows about them; and, through `users`, grants made to them (`grantee_user_id`,
+   including invitations attached to them but not answered; invitations other owners addressed
+   to the deleted email but never attached are those owners' records, hold only a keyed hash,
+   and are left as they are),
    guardian links as the guardian, the group plans they authored and their emailed link
    tokens (`auth_tokens`, so no outstanding link works). `ON DELETE SET NULL`
    clears the remaining references: answered proposals keep the athlete's row with

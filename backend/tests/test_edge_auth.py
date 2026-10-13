@@ -504,6 +504,11 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/sharing/guardian-links"),
     ("POST", "/api/v1/sharing/guardian-links/{link_id}/accept"),
     ("POST", "/api/v1/sharing/guardian-links/{link_id}/cancel"),
+    # Launch final L3: the grantee's side of a grant. Lists only invitations addressed to the
+    # caller (verified email), with the inviting athlete's display name and nothing else.
+    ("GET", "/api/v1/sharing/invitations"),
+    ("POST", "/api/v1/sharing/invitations/{grant_id}/accept"),
+    ("POST", "/api/v1/sharing/invitations/{grant_id}/decline"),
     # Guardian side: act only on minors linked through an ACTIVE link; no grant creation.
     ("POST", "/api/v1/guardian/redeem"),
     ("GET", "/api/v1/guardian/minors"),

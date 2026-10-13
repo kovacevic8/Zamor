@@ -738,7 +738,9 @@ def test_guardian_role_grant_ends_at_18_and_the_parent_can_be_granted_again(
         },
     )
     assert res.status_code == 201, res.text
-    assert res.json()["status"] == "active" and res.json()["ended_reason"] is None
+    assert res.json()["status"] == "pending_acceptance" and res.json()["ended_reason"] is None
+    world.accept(parent, res.json()["id"])
+    assert teen.client.get(GRANTS).json()["items"][0]["status"] == "active"
 
 
 def test_ended_at_18_is_pure_and_only_for_guardian_grants_made_while_minor() -> None:

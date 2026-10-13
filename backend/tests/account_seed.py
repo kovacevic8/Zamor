@@ -406,6 +406,9 @@ def seed_world(db: Session) -> World:
             status=status,
             digest=False,
             created_by_user_id=owner.user_id,
+            # Launch final L3: these grants were accepted (an unaccepted grant hides its
+            # grantee's display name from the owner, in the app and in the export).
+            accepted_at=NOW - timedelta(days=5),
             **kw,
         )
         db.add(row)

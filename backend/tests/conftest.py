@@ -44,6 +44,7 @@ TEST_ENV: dict[str, str] = {
     "TRUSTED_PROXY_IPS": "",  # the TestClient's peer host is the client unless a test says so
     "EMAIL_BACKEND": "memory",  # every app keeps its sent emails in `app.state.email_sender`
     "PASSWORD_RESET_MIN_RESPONSE_SECONDS": "0",  # timing floor tested explicitly
+    "GRANT_CREATE_MIN_RESPONSE_SECONDS": "0",  # timing floor tested explicitly
 }
 os.environ.update(TEST_ENV)
 get_settings.cache_clear()

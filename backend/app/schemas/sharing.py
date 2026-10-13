@@ -5,8 +5,9 @@ docs/DATA_MODEL.md "Phase 5").
 Rules these shapes encode:
 - Nothing is shared by default; a grant names each data category explicitly (no "all" value)
   and only `GRANTABLE_CATEGORIES` (`app.core.sharing`) are accepted.
-- Grantees are identified to the owner by display name only; emails are accepted on create and
-  never returned. Invite codes are returned once, on creation, and never again.
+- Grantees are identified to the owner by display name only, and only once they accepted
+  (launch final L3); emails are accepted on create and never returned or stored (the owner sees
+  a masked hint of what they typed). Invite codes are returned once, on creation, and never again.
 - Shared session and match payloads withhold free text (session notes, original text, parse
   runs, corrections, a match's opponent level); wellness and soreness notes are returned as
   null. Free text belongs to the `journal` category, which Phase 5 does not share.
@@ -56,12 +57,16 @@ ADULT_GRANTEE_ROLES: frozenset[GrantRole] = frozenset(
 class GrantStatus(StrEnum):
     """Effective status. `expired` is derived (`now > ends_at`, or a guardian-role grant once
     the athlete is 18); a minor's grant whose guardian approval is no longer backed by an active
-    guardian link reads as `pending_guardian`."""
+    guardian link reads as `pending_guardian`. Launch final: every new grant starts
+    `pending_acceptance` until the grantee accepts (then `active`, or `pending_guardian` for a
+    minor's coach / S&C / physio grant) or declines (`declined`, terminal)."""
 
     ACTIVE = "active"
     PENDING_GUARDIAN = "pending_guardian"
     REVOKED = "revoked"
     EXPIRED = "expired"
+    PENDING_ACCEPTANCE = "pending_acceptance"
+    DECLINED = "declined"
 
 
 class GuardianLinkStatus(StrEnum):
@@ -99,7 +104,10 @@ class GrantCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     grantee_email: EmailStr = Field(
-        description="The grantee's account email. Never returned or logged."
+        description=(
+            "The person's email. The answer is the same whether or not it has an account. Never "
+            "returned, logged or stored (only a keyed hash and a masked hint)."
+        )
     )
     role: GrantRole
     categories: GrantCategories = Field(
@@ -164,7 +172,18 @@ class GrantOut(BaseModel):
     )
     categories: list[DataCategory]
     purpose: str
-    grantee_display_name: str
+    grantee_display_name: str | None = Field(
+        description=(
+            "The grantee's display name once they accepted; null before (pending acceptance, "
+            "declined, or revoked / expired before acceptance) and when the account was deleted."
+        )
+    )
+    grantee_email_hint: str | None = Field(
+        description=(
+            "The email the owner typed, masked (`b•••@example.com`). Null for grants made before "
+            "launch final."
+        )
+    )
     starts_at: dt.datetime
     ends_at: dt.datetime
     status: GrantStatus
@@ -185,6 +204,8 @@ class GrantOut(BaseModel):
             "turned 18; null otherwise."
         ),
     )
+    accepted_at: dt.datetime | None = Field(description="When the grantee accepted.")
+    declined_at: dt.datetime | None = Field(description="When the grantee declined.")
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -203,6 +224,41 @@ class SharingSummary(BaseModel):
     shared_with_count: int = Field(ge=0, description="People with at least one active grant.")
     pending_guardian_count: int = Field(ge=0)
     needs_review_count: int = Field(ge=0)
+    pending_acceptance_count: int = Field(
+        ge=0, description="Grants still waiting for the person to accept (not expired)."
+    )
+
+
+class InvitationOut(BaseModel):
+    """A grant addressed to the caller that waits for their answer (grantee view,
+    `GET /sharing/invitations`). No purpose text, no email, nothing of the owner's data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    owner_display_name: str
+    role: GrantRole
+    categories: list[DataCategory]
+    digest: bool
+    ends_at: dt.datetime
+    created_at: dt.datetime
+
+
+class InvitationListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[InvitationOut] = Field(description="Newest first.")
+
+
+class InvitationDecision(BaseModel):
+    """The answer to accept / decline. Deliberately minimal: whether the grant is now active or
+    waits for a guardian's approval is not returned (it would tell an adult the athlete is under
+    18); the athlete appears under `GET /shared/athletes` once sharing is active."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    decision: Literal["accepted", "declined"]
 
 
 class AccessLogItem(BaseModel):

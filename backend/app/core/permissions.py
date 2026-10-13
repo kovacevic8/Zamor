@@ -26,6 +26,9 @@ where they are enforced. Default deny everywhere:
 - At the owner's 18th birthday a `guardian`-role grant made while they were a minor ENDS
   (effective status `expired`, `grant_ended_reason` = `turned_18`): an adult's parent keeps no
   silent access. Coach, S&C and physio grants keep working and are flagged `needs_review`.
+- Launch final L3: a grant is stored `pending_acceptance` until its grantee accepts it and
+  `declined` once they decline (terminal). Neither is ever effective; both read as their own
+  status to the owner (an expired `pending_acceptance` grant reads `expired`).
 - `authorize_proposal` is the gate for writing a planning proposal into another athlete's
   inbox (Phase 5 T3): the same rules with the `training` category, logged like a read.
 
@@ -66,9 +69,19 @@ CANCELLED_BY_GUARDIAN = "cancelled_by_guardian"
 STORED_GRANT_ACTIVE = GrantStatus.ACTIVE.value
 STORED_GRANT_PENDING = GrantStatus.PENDING_GUARDIAN.value
 STORED_GRANT_REVOKED = GrantStatus.REVOKED.value
+STORED_GRANT_PENDING_ACCEPTANCE = GrantStatus.PENDING_ACCEPTANCE.value
+STORED_GRANT_DECLINED = GrantStatus.DECLINED.value
 KNOWN_STORED_GRANT_STATES = frozenset(
-    {STORED_GRANT_ACTIVE, STORED_GRANT_PENDING, STORED_GRANT_REVOKED}
+    {
+        STORED_GRANT_ACTIVE,
+        STORED_GRANT_PENDING,
+        STORED_GRANT_REVOKED,
+        STORED_GRANT_PENDING_ACCEPTANCE,
+        STORED_GRANT_DECLINED,
+    }
 )
+TERMINAL_STORED_GRANT_STATES = frozenset({STORED_GRANT_REVOKED, STORED_GRANT_DECLINED})
+"""Stored states a grant never leaves."""
 KNOWN_GRANT_ROLES = frozenset(role.value for role in GrantRole)
 LIVE_LINK_STATES = frozenset(
     {GuardianLinkStatus.PENDING_ACCEPTANCE.value, GuardianLinkStatus.COOLING_OFF.value}
@@ -145,17 +158,22 @@ def effective_grant_status(
 ) -> GrantStatus:
     """The grant's status at `now` given the user ids holding an ACTIVE link to `owner`.
 
-    `revoked` > `expired` (`now > ends_at`, or a `guardian`-role grant once the owner is 18) >
-    stored `pending_guardian` > minor checks: while the owner is a minor, an `active`
-    coach/S&C/physio grant whose approver no longer holds an active link, or a guardian-role
-    grant whose grantee no longer does, reads as `pending_guardian` (and denies). A row with an
+    `revoked` > `declined` > `expired` (`now > ends_at`, or a `guardian`-role grant once the
+    owner is 18) > stored `pending_acceptance` > stored `pending_guardian` > minor checks:
+    while the owner is a minor, an `active` coach/S&C/physio grant whose approver no longer
+    holds an active link, or a guardian-role grant whose grantee no longer does, reads as
+    `pending_guardian` (and denies). A row with an
     unknown stored status or role (`is_known_grant`), and a `family` grant while the owner is a
     minor, read as `revoked` (fail closed).
     """
     if grant.status == STORED_GRANT_REVOKED or not is_known_grant(grant):
         return GrantStatus.REVOKED
+    if grant.status == STORED_GRANT_DECLINED:
+        return GrantStatus.DECLINED
     if now > grant.ends_at or ended_at_18(grant, owner, now):
         return GrantStatus.EXPIRED
+    if grant.status == STORED_GRANT_PENDING_ACCEPTANCE:
+        return GrantStatus.PENDING_ACCEPTANCE
     if grant.status == STORED_GRANT_PENDING:
         return GrantStatus.PENDING_GUARDIAN
     if grant.status != STORED_GRANT_ACTIVE:
@@ -193,16 +211,17 @@ def ended_at_18(grant: Grant, owner: Athlete, now: datetime) -> bool:
 def grant_ended_reason(grant: Grant, owner: Athlete, now: datetime) -> str | None:
     """`turned_18` when the grant ended because the owner turned 18 before its own end date and
     was not revoked first; None otherwise (live, revoked, or expired at its `ends_at`)."""
-    if grant.status == STORED_GRANT_REVOKED or not ended_at_18(grant, owner, now):
+    if grant.status in TERMINAL_STORED_GRANT_STATES or not ended_at_18(grant, owner, now):
         return None
     return TURNED_18 if adult_from(owner) <= grant.ends_at else None
 
 
 def is_live(grant: Grant, owner: Athlete, now: datetime) -> bool:
-    """Known, not revoked, not past `ends_at` and not ended at 18 (it may still be pending)."""
+    """Known, not revoked or declined, not past `ends_at` and not ended at 18 (it may still be
+    pending acceptance or a guardian's approval)."""
     return (
         is_known_grant(grant)
-        and grant.status != STORED_GRANT_REVOKED
+        and grant.status not in TERMINAL_STORED_GRANT_STATES
         and now <= grant.ends_at
         and not ended_at_18(grant, owner, now)
     )

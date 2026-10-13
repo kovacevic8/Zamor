@@ -63,10 +63,13 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
         lambda: errors.invalid_match("score 'w/o' and result 'walkover' go together"),
     ),
     # Phase 5 T1 (docs/API.md "Sharing (Phase 5)", "Guardian links").
-    ("grantee_not_eligible", errors.grantee_not_eligible),
+    ("grantee_not_eligible", errors.grantee_is_self),
     ("grantee_not_eligible", errors.guardian_grantee_not_eligible),
     ("invalid_grant_period", lambda: errors.invalid_grant_period(365)),
     ("grant_exists", errors.grant_exists),
+    # Launch final L3 (docs/API.md "Sharing (Phase 5)", "Invitations").
+    ("grant_exists", errors.invitation_duplicate),
+    ("rate_limited", lambda: errors.grant_create_rate_limited(3600)),
     ("invalid_grant_state", errors.invalid_grant_state),
     ("guardian_not_applicable", errors.guardian_not_applicable),
     ("guardian_must_be_adult", errors.guardian_must_be_adult),

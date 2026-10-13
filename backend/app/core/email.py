@@ -284,3 +284,24 @@ def password_changed_email(to: str) -> OutgoingEmail:
         html=_html(paragraphs),
         template="password_changed",
     )
+
+
+def grant_invitation_email(to: str, link: str) -> OutgoingEmail:
+    """Launch final L3: sent only to an address that already belongs to a verified adult account
+    (never to an unknown address). Names no one and carries no data: who shares what is shown
+    in the app, after sign-in."""
+    paragraphs = [
+        f"Someone would like to share some of their training information with you on "
+        f"{PRODUCT_NAME}. Open the app to see who it is and to accept or decline:",
+        "Nothing is shared with you until you accept. If you don't recognise the person, you "
+        "can decline.",
+        _footer(),
+    ]
+    return OutgoingEmail(
+        to=to,
+        subject=f"Someone wants to share with you on {PRODUCT_NAME}",
+        text=_text(paragraphs, link),
+        html=_html(paragraphs, link, f"Open {PRODUCT_NAME}"),
+        template="grant_invitation",
+        link=link,
+    )

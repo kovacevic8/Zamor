@@ -6,14 +6,24 @@ Only the owner athlete creates, edits and revokes their grants; there is no para
 which anyone else can name an owner. Every lookup is filtered by the caller's athlete id, so
 another athlete's grant or link is a 404. Log lines carry ids only: never emails, invite codes,
 purposes or display names.
+
+Launch final L3 (neutral creation, acceptance): `POST /sharing/grants` answers the same way
+whether or not the typed email has an account. The email is never stored: only a keyed HMAC
+(`grantee_email_hash`) and a masked hint for the owner. A grant starts `pending_acceptance`; it
+is attached to an account (`grantee_user_id`) only when that account is active, adult and has
+verified the same email, at creation or later (`attach_invitations`: on verification and when
+the person opens their invitations), and goes live only when that person accepts
+(`accept_invitation`). Only an already verified adult account is emailed about it; an unknown
+address never is.
 """
 
 import hashlib
 import hmac
 import logging
 import secrets
+import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Literal
 
@@ -22,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.config import Settings
+from app.core.email import OutgoingEmail, grant_invitation_email
 from app.core.permissions import (
     CANCELLED_BY_MINOR,
     COOLING_OFF,
@@ -29,8 +40,11 @@ from app.core.permissions import (
     KNOWN_GRANT_ROLES,
     MAX_GRANT_PERIOD,
     STORED_GRANT_ACTIVE,
+    STORED_GRANT_DECLINED,
     STORED_GRANT_PENDING,
+    STORED_GRANT_PENDING_ACCEPTANCE,
     STORED_GRANT_REVOKED,
+    TERMINAL_STORED_GRANT_STATES,
     active_guardian_ids,
     effective_grant_status,
     effective_link_status,
@@ -40,6 +54,7 @@ from app.core.permissions import (
     is_minor_at,
     needs_review,
 )
+from app.core.rate_limit import DatabaseRateLimiter
 from app.core.sharing import DataCategory
 from app.db.models import AccessLogEntry, Athlete, Grant, GuardianInvite, GuardianLink, User
 from app.schemas.sharing import (
@@ -56,6 +71,9 @@ from app.schemas.sharing import (
     GuardianLinkListResponse,
     GuardianLinkOut,
     GuardianLinkStatus,
+    InvitationDecision,
+    InvitationListResponse,
+    InvitationOut,
     SharingSummary,
 )
 
@@ -65,6 +83,11 @@ CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
 """30 symbols without look-alikes (no I, L, O, U, 0, 1)."""
 CODE_LENGTH = 12
 """12 symbols from 30 is about 59 bits: not guessable within the 7-day validity."""
+
+ADULT_GRANTEE_ROLE_VALUES = frozenset(role.value for role in ADULT_GRANTEE_ROLES)
+_EMAIL_HASH_LABEL = b"athleteos/grant-invite-email/v1"
+INVITATIONS_PATH = "/shared"
+"""Where the invitation email points (the app's "Shared with you" area; no token, no data)."""
 
 
 # --- shared helpers -------------------------------------------------------------------------
@@ -94,6 +117,26 @@ def known_role(value: str) -> GrantRole | None:
     return GrantRole(value) if value in KNOWN_GRANT_ROLES else None
 
 
+def name_of(names: dict[uuid.UUID, str], user_id: uuid.UUID | None) -> str | None:
+    return None if user_id is None else names.get(user_id)
+
+
+def grantee_email_hash(email: str, settings: Settings) -> str:
+    """HMAC-SHA256 (hex) of the trimmed, lowercased email. The key is derived from
+    `RATE_LIMIT_PEPPER` (else `JWT_SECRET`) with its own label, so it differs from every
+    rate-limit bucket key; rotating that secret orphans invitations still waiting for an account
+    (documented in docs/DATA_MODEL.md)."""
+    secret = settings.rate_limit_pepper or settings.jwt_secret
+    key = hmac.new(secret.get_secret_value().encode(), _EMAIL_HASH_LABEL, hashlib.sha256).digest()
+    return hmac.new(key, email.strip().lower().encode(), hashlib.sha256).hexdigest()
+
+
+def mask_email(email: str) -> str:
+    """`bo@example.com` -> `b***@example.com`: what the owner typed, without the address."""
+    local, _, domain = email.strip().lower().partition("@")
+    return f"{local[:1]}***@{domain}"
+
+
 def known_categories(values: Iterable[str]) -> list[DataCategory]:
     """The stored category values that are `DataCategory` members, in stored order."""
     known = {category.value for category in DataCategory}
@@ -115,7 +158,10 @@ def to_grant_out(
         role=known_role(grant.role),
         categories=known_categories(grant.categories),
         purpose=grant.purpose,
-        grantee_display_name=names.get(grant.grantee_user_id, ""),
+        grantee_display_name=(
+            name_of(names, grant.grantee_user_id) if grant.accepted_at is not None else None
+        ),
+        grantee_email_hint=grant.grantee_email_hint,
         starts_at=grant.starts_at,
         ends_at=grant.ends_at,
         status=effective_grant_status(grant, owner, now, guardians),
@@ -125,6 +171,8 @@ def to_grant_out(
         revoked_at=grant.revoked_at,
         revoked_by=revoked_by_label(grant, owner),
         ended_reason="turned_18" if grant_ended_reason(grant, owner, now) else None,
+        accepted_at=grant.accepted_at,
+        declined_at=grant.declined_at,
         created_at=grant.created_at,
         updated_at=grant.updated_at,
     )
@@ -169,60 +217,104 @@ def list_grants(db: Session, owner: Athlete, now: datetime) -> GrantListResponse
     )
 
 
-def create_grant(db: Session, owner: Athlete, payload: GrantCreate, now: datetime) -> GrantOut:
-    """Create a grant from the caller (the owner) to an existing account.
+def _eligible_grantee(db: Session, user: User | None, now: datetime) -> bool:
+    """True for an active account with a verified email whose athlete is 18 or older: the only
+    accounts an invitation is attached to (and emailed). Runs the same queries for None (an
+    unknown email) as for an account, so both take comparable time."""
+    athlete = athlete_of_user(db, user.id if user is not None else uuid.uuid4())
+    return (
+        user is not None
+        and user.is_active
+        and user.email_verified_at is not None
+        and athlete is not None
+        and is_adult_at(athlete, now)
+    )
 
-    coach / s_and_c / physio / family: the grantee must be another existing account aged 18 or
-    older (one generic 422 otherwise). guardian: the owner must be a minor and the grantee must
-    hold an ACTIVE guardian link to them. family: the owner must be an adult (an adult re-granting
-    a parent needs no guardian link; a minor uses `guardian`). A minor's coach / S&C / physio
-    grant starts `pending_guardian`; everything else starts `active`. One live grant per grantee
-    (checked with the owner's row locked).
+
+def create_grant(
+    db: Session,
+    owner: Athlete,
+    payload: GrantCreate,
+    settings: Settings,
+    limiter: DatabaseRateLimiter,
+    now: datetime,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[GrantOut, list[OutgoingEmail]]:
+    """Invite one person (by email) to receive named categories in one role.
+
+    Neutral (launch final L3): for coach / S&C / physio / family the answer, the stored row
+    (apart from `grantee_user_id`) and the timing (`GRANT_CREATE_MIN_RESPONSE_SECONDS` floor)
+    are the same whether the email is unknown, unverified, an under-18 account, a deactivated
+    account or a verified adult. The grant is always `pending_acceptance` with no grantee
+    display name. It is attached to the account at once only when that account is an active,
+    verified adult (who is then emailed, after the response); otherwise it waits
+    (`attach_invitations`). Rate limited per owner, every attempt counted, before anything else.
+
+    Kept from Phase 5: family is adults-only (422 `family_not_applicable`), guardian is
+    minors-only (422 `guardian_not_applicable`) and its grantee must hold an ACTIVE guardian link
+    to the owner (422 otherwise: the minor knows their linked guardians, so this reveals
+    nothing new); the end date rule; one live grant per typed email (409 `grant_exists`, keyed by
+    the email hash, so it answers the same for known and unknown emails). The caller's own email
+    is 422 (compared with the caller's own address only).
     """
+    retry_after = limiter.consume(db, f"athlete:{owner.id}")
+    if retry_after is not None:
+        logger.info("grant create rate limited owner_athlete_id=%s", owner.id)
+        raise errors.grant_create_rate_limited(retry_after)
+    started = clock()
     role = GrantRole(payload.role)
     owner_minor = is_minor_at(owner, now)
     if role is GrantRole.FAMILY and owner_minor:
         raise errors.family_not_applicable()
+    if role is GrantRole.GUARDIAN and not owner_minor:
+        raise errors.guardian_not_applicable()
+    owner_user = db.get(User, owner.user_id)
+    if owner_user is None or payload.grantee_email == owner_user.email.strip().lower():
+        raise errors.grantee_is_self()
+    _check_period(now, payload.ends_at, now)
+
+    email_hash = grantee_email_hash(payload.grantee_email, settings)
     grantee = db.scalar(select(User).where(User.email == payload.grantee_email))
-    grantee_athlete = None if grantee is None else athlete_of_user(db, grantee.id)
+    eligible = _eligible_grantee(db, grantee, now)
     if role is GrantRole.GUARDIAN:
-        if not owner_minor:
-            raise errors.guardian_not_applicable()
         if grantee is None or grantee.id not in active_guardian_ids(db, owner, now):
             raise errors.guardian_grantee_not_eligible()
-    elif (
-        grantee is None
-        or not grantee.is_active
-        or grantee.id == owner.user_id
-        or grantee_athlete is None
-        or not is_adult_at(grantee_athlete, now)
-    ):
-        raise errors.grantee_not_eligible()
+        attach_to: User | None = grantee
+    else:
+        attach_to = grantee if eligible else None
 
-    _check_period(now, payload.ends_at, now)
     # Lock the owner's row (Postgres) so two concurrent creates cannot both pass the
     # one-live-grant-per-grantee check below.
     db.get(Athlete, owner.id, with_for_update=True, populate_existing=True)
+    same_person = Grant.grantee_email_hash == email_hash
+    if role is GrantRole.GUARDIAN and attach_to is not None:
+        # A linked guardian's identity is known to the minor: also match grants made before
+        # emails were hashed.
+        same_person = same_person | (Grant.grantee_user_id == attach_to.id)
     existing = db.scalars(
         select(Grant).where(
             Grant.owner_athlete_id == owner.id,
-            Grant.grantee_user_id == grantee.id,
-            Grant.status != STORED_GRANT_REVOKED,
+            same_person,
+            Grant.status.not_in(TERMINAL_STORED_GRANT_STATES),
         )
     ).all()
     if any(is_live(grant, owner, now) for grant in existing):
+        db.rollback()
         raise errors.grant_exists()
 
-    needs_guardian = owner_minor and role in ADULT_GRANTEE_ROLES
     grant = Grant(
         owner_athlete_id=owner.id,
-        grantee_user_id=grantee.id,
+        grantee_user_id=None if attach_to is None else attach_to.id,
+        grantee_email_hash=email_hash,
+        grantee_email_hint=mask_email(payload.grantee_email),
         role=role.value,
         categories=[category.value for category in payload.categories],
         purpose=payload.purpose,
         starts_at=now,
         ends_at=payload.ends_at,
-        status=STORED_GRANT_PENDING if needs_guardian else STORED_GRANT_ACTIVE,
+        status=STORED_GRANT_PENDING_ACCEPTANCE,
         digest=payload.digest,
         created_by_user_id=owner.user_id,
         reviewed_at=now,
@@ -231,17 +323,24 @@ def create_grant(db: Session, owner: Athlete, payload: GrantCreate, now: datetim
     )
     db.add(grant)
     db.commit()
+    messages: list[OutgoingEmail] = []
+    if attach_to is not None and attach_to.email_verified_at is not None:
+        messages.append(
+            grant_invitation_email(attach_to.email, f"{settings.public_base_url}{INVITATIONS_PATH}")
+        )
     logger.info(
-        "grant created owner_athlete_id=%s grant_id=%s grantee_user_id=%s role=%s status=%s "
-        "categories=%s",
+        "grant created owner_athlete_id=%s grant_id=%s role=%s status=%s categories=%s",
         owner.id,
         grant.id,
-        grantee.id,
         role.value,
         grant.status,
         ",".join(grant.categories),
     )
-    return _single(grant, owner, db, now)
+    out = _single(grant, owner, db, now)
+    remaining = settings.grant_create_min_response_seconds - (clock() - started)
+    if remaining > 0:
+        sleep(remaining)
+    return out, messages
 
 
 def patch_grant(
@@ -249,10 +348,11 @@ def patch_grant(
 ) -> GrantOut:
     """Edit categories, end date, purpose or digest; any PATCH marks the grant reviewed.
 
-    A revoked or expired grant (including a guardian-role grant ended at 18) cannot be edited
-    (409). While the owner is a minor, a change
-    that widens a coach / S&C / physio grant (a new category, digest on, a later end date)
-    sends it back to `pending_guardian` and clears the approval. Once the owner is 18, their
+    A grant still `pending_acceptance` stays so (the person accepts what it says when they
+    answer). A revoked, declined or expired grant (including a guardian-role grant ended at
+    18) cannot be edited (409). While the owner is a minor, a change that widens a coach /
+    S&C / physio grant (a new category, digest on, a later end date) sends it back to
+    `pending_guardian` and clears the approval. Once the owner is 18, their
     PATCH (their own review) activates a grant left `pending_guardian` from their minority.
     The grant row is locked while this is decided and written.
     """
@@ -284,7 +384,11 @@ def patch_grant(
         grant.digest = payload.digest
 
     owner_minor = is_minor_at(owner, now)
-    if owner_minor and grant.role != GrantRole.GUARDIAN.value and widened:
+    if grant.status == STORED_GRANT_PENDING_ACCEPTANCE:
+        # Not accepted yet: the edit changes what the person is asked to accept; the guardian
+        # step (for a minor) comes after acceptance, with the grant as it is then.
+        pass
+    elif owner_minor and grant.role != GrantRole.GUARDIAN.value and widened:
         grant.status = STORED_GRANT_PENDING
         grant.guardian_approved_by_user_id = None
         grant.guardian_approved_at = None
@@ -304,8 +408,9 @@ def patch_grant(
 
 
 def revoke(grant: Grant, by_user_id: uuid.UUID, now: datetime) -> None:
-    """Mark `grant` revoked (no commit). Idempotent: a revoked grant keeps its first record."""
-    if grant.status == STORED_GRANT_REVOKED:
+    """Mark `grant` revoked (no commit). Idempotent: a revoked grant keeps its first record, and a
+    declined one stays declined (both terminal)."""
+    if grant.status in TERMINAL_STORED_GRANT_STATES:
         return
     grant.status = STORED_GRANT_REVOKED
     grant.revoked_by_user_id = by_user_id
@@ -314,7 +419,9 @@ def revoke(grant: Grant, by_user_id: uuid.UUID, now: datetime) -> None:
 
 
 def revoke_grant(db: Session, owner: Athlete, grant_id: uuid.UUID, now: datetime) -> GrantOut:
-    grant = _owned_grant(db, owner, grant_id)
+    """Locked like `accept_invitation`: a revoke racing an acceptance either lands after it
+    (revoked) or before it (the acceptance is then refused); it is never undone."""
+    grant = _owned_grant(db, owner, grant_id, lock=True)
     revoke(grant, owner.user_id, now)
     db.commit()
     logger.info("grant revoked owner_athlete_id=%s grant_id=%s by=owner", owner.id, grant.id)
@@ -327,13 +434,160 @@ def summary(db: Session, owner: Athlete, now: datetime) -> SharingSummary:
     statuses = [(grant, effective_grant_status(grant, owner, now, guardians)) for grant in grants]
     return SharingSummary(
         shared_with_count=len(
-            {grant.grantee_user_id for grant, status in statuses if status is GrantStatus.ACTIVE}
+            {
+                grant.grantee_user_id
+                for grant, status in statuses
+                if status is GrantStatus.ACTIVE and grant.grantee_user_id is not None
+            }
         ),
         pending_guardian_count=sum(
             1 for _, status in statuses if status is GrantStatus.PENDING_GUARDIAN
         ),
         needs_review_count=sum(1 for grant in grants if needs_review(grant, owner, now)),
+        pending_acceptance_count=sum(
+            1 for _, status in statuses if status is GrantStatus.PENDING_ACCEPTANCE
+        ),
     )
+
+
+# --- invitations (the grantee's side, launch final L3) ---------------------------------------
+
+
+def attach_invitations(db: Session, user: User, settings: Settings, now: datetime) -> int:
+    """Attach every waiting invitation addressed to `user`'s email (by hash) to `user`, when the
+    account is active, verified and adult. No commit; returns how many were attached. Called
+    when an email is verified (signup link, password reset, email change) and before the
+    invitations are read or answered (covers an account that has since turned 18). Never
+    attaches an owner's own grant to them. The grant stays `pending_acceptance`."""
+    if not _eligible_grantee(db, user, now):
+        return 0
+    athlete = athlete_of_user(db, user.id)
+    waiting = db.scalars(
+        select(Grant).where(
+            Grant.grantee_user_id.is_(None),
+            Grant.grantee_email_hash == grantee_email_hash(user.email, settings),
+            Grant.status == STORED_GRANT_PENDING_ACCEPTANCE,
+        )
+    ).all()
+    attached = 0
+    for grant in waiting:
+        if athlete is not None and grant.owner_athlete_id == athlete.id:
+            continue
+        if now > grant.ends_at:
+            continue
+        grant.grantee_user_id = user.id
+        grant.updated_at = now
+        attached += 1
+    if attached:
+        db.flush()
+        logger.info("grant invitations attached user_id=%s count=%d", user.id, attached)
+    return attached
+
+
+def _owner_or_none(db: Session, grant: Grant) -> Athlete | None:
+    return db.get(Athlete, grant.owner_athlete_id)
+
+
+def list_invitations(
+    db: Session, user: User, settings: Settings, now: datetime
+) -> InvitationListResponse:
+    """Grants addressed to the caller still waiting for their answer (not expired), newest first:
+    the owner's display name, role, categories, digest flag and end date (no purpose text)."""
+    if attach_invitations(db, user, settings, now):
+        db.commit()
+    rows = db.scalars(
+        select(Grant)
+        .where(
+            Grant.grantee_user_id == user.id,
+            Grant.status == STORED_GRANT_PENDING_ACCEPTANCE,
+        )
+        .order_by(Grant.created_at.desc(), Grant.id)
+    ).all()
+    items: list[InvitationOut] = []
+    for grant in rows:
+        owner = _owner_or_none(db, grant)
+        role = known_role(grant.role)
+        if owner is None or role is None:
+            continue
+        if effective_grant_status(grant, owner, now, ()) is not GrantStatus.PENDING_ACCEPTANCE:
+            continue
+        items.append(
+            InvitationOut(
+                id=grant.id,
+                owner_display_name=owner.display_name,
+                role=role,
+                categories=known_categories(grant.categories),
+                digest=grant.digest,
+                ends_at=grant.ends_at,
+                created_at=grant.created_at,
+            )
+        )
+    return InvitationListResponse(items=items)
+
+
+def _invitation_for(
+    db: Session, user: User, grant_id: uuid.UUID, settings: Settings, now: datetime
+) -> tuple[Grant, Athlete]:
+    """The caller's invitation, locked (Postgres `FOR UPDATE`) and re-read, else 404. Anyone
+    else's grant, an id that does not exist and an invitation not attached to the caller are
+    the same 404. A grant no longer waiting (accepted, declined, revoked, expired) is 409."""
+    attach_invitations(db, user, settings, now)
+    grant = db.scalar(
+        select(Grant)
+        .where(Grant.id == grant_id, Grant.grantee_user_id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    owner = None if grant is None else _owner_or_none(db, grant)
+    if grant is None or owner is None:
+        db.rollback()
+        raise errors.not_found()
+    if effective_grant_status(grant, owner, now, ()) is not GrantStatus.PENDING_ACCEPTANCE:
+        db.rollback()
+        raise errors.invalid_grant_state()
+    return grant, owner
+
+
+def accept_invitation(
+    db: Session, user: User, grant_id: uuid.UUID, settings: Settings, now: datetime
+) -> InvitationDecision:
+    """Accept: `active`, or `pending_guardian` when the owner is under 18 now and the role is
+    coach / S&C / physio (a verified guardian then approves it as before). 409 `grant_exists`
+    when the same owner already shares with the caller through an accepted live grant."""
+    grant, owner = _invitation_for(db, user, grant_id, settings, now)
+    others = db.scalars(
+        select(Grant).where(
+            Grant.owner_athlete_id == owner.id,
+            Grant.grantee_user_id == user.id,
+            Grant.id != grant.id,
+            Grant.status.in_([STORED_GRANT_ACTIVE, STORED_GRANT_PENDING]),
+        )
+    ).all()
+    if any(is_live(other, owner, now) for other in others):
+        db.rollback()
+        raise errors.invitation_duplicate()
+    needs_guardian = is_minor_at(owner, now) and grant.role in ADULT_GRANTEE_ROLE_VALUES
+    grant.status = STORED_GRANT_PENDING if needs_guardian else STORED_GRANT_ACTIVE
+    grant.accepted_at = now
+    grant.updated_at = now
+    db.commit()
+    logger.info(
+        "grant accepted grant_id=%s grantee_user_id=%s status=%s", grant.id, user.id, grant.status
+    )
+    return InvitationDecision(id=grant.id, decision="accepted")
+
+
+def decline_invitation(
+    db: Session, user: User, grant_id: uuid.UUID, settings: Settings, now: datetime
+) -> InvitationDecision:
+    """Decline: `declined` (terminal). The owner sees "Declined" and may invite again."""
+    grant, _ = _invitation_for(db, user, grant_id, settings, now)
+    grant.status = STORED_GRANT_DECLINED
+    grant.declined_at = now
+    grant.updated_at = now
+    db.commit()
+    logger.info("grant declined grant_id=%s grantee_user_id=%s", grant.id, user.id)
+    return InvitationDecision(id=grant.id, decision="declined")
 
 
 # --- access log -----------------------------------------------------------------------------

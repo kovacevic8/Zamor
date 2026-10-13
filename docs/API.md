@@ -96,10 +96,11 @@ Two shapes, and only two:
 | `regenerate_limit` | 429 | A 4th `POST /reports/weekly/regenerate` by the same athlete in one UTC day | "You can refresh this summary 3 times a day. Please try again tomorrow." |
 | `too_many_matches` | 422 | `POST /sessions/{id}/matches` on a session that already holds 10 matches; nothing is stored | "A session can hold at most 10 matches." |
 | `invalid_match` | 422 | `PATCH /matches/{id}` whose merged match fails validation (score `w/o` and result `walkover` go together); nothing is stored | The validation message, e.g. "score 'w/o' and result 'walkover' go together" |
-| `grantee_not_eligible` | 422 | `POST /sharing/grants` to an email with no account, the caller's own, a deactivated or an under-18 account (one identical response, so the endpoint reveals no accounts); or a `guardian` grant to someone who is not the caller's active guardian | "We couldn't share with that account. The person needs their own AthleteOS account and must be 18 or older. Sharing is always your choice; a coach can never require it." / (guardian) "You can share with a guardian once they are linked to your account and the 48-hour waiting period is over. Sharing is always your choice; a coach can never require it." |
+| `grantee_not_eligible` | 422 | `POST /sharing/grants` with the caller's own email; or a `guardian` grant to someone who is not the caller's active guardian (launch final L3: any other email gets `201 pending_acceptance`, whether or not it has an account) | "That's your own email. Enter the email of the person you want to share with." / (guardian) "You can share with a guardian once they are linked to your account and the 48-hour waiting period is over. Sharing is always your choice; a coach can never require it." |
 | `invalid_grant_period` | 422 | `ends_at` not after now, or more than 365 days after the grant's `starts_at` (create and PATCH) | "The end date must be in the future and at most 365 days after sharing starts." |
-| `grant_exists` | 409 | `POST /sharing/grants` while a live (not revoked, not expired) grant to the same person exists | "You already share with this person. Edit that sharing instead." |
-| `invalid_grant_state` | 409 | PATCH of a revoked or expired grant (incl. a guardian-role grant ended at 18); guardian approval of a grant that is not `pending_guardian` | "This sharing can't be changed in its current state." |
+| `grant_exists` | 409 | `POST /sharing/grants` while a live (pending acceptance, pending guardian or active; not revoked, declined or expired) grant to the same typed email exists; or `POST /sharing/invitations/{id}/accept` while the same athlete already shares with the caller through another accepted live grant | "You already share with this person. Edit that sharing instead." / (accept) "This athlete already shares with you. You can decline this one; they can edit the sharing you already have." |
+| `rate_limited` | 429 | More than `GRANT_CREATE_RATE_LIMIT_ATTEMPTS` (20) `POST /sharing/grants` by the same owner per 24 hours, any outcome | "You've sent a lot of sharing invitations today. Please try again later." |
+| `invalid_grant_state` | 409 | PATCH of a revoked, declined or expired grant (incl. a guardian-role grant ended at 18); guardian approval of a grant that is not `pending_guardian`; accepting or declining an invitation that no longer waits (launch final L3) | "This sharing can't be changed in its current state." |
 | `invalid_grant_state` | 409 | Guardian approval whose body (`categories`, `digest`, `ends_at`) no longer matches the grant (the minor changed it after the guardian looked); the grant stays pending | "This sharing has changed since you opened it. Please review it again." |
 | `invalid_grant_state` | 409 | Guardian approval of a grant whose grantee is the caller (`is_you: true`); the grant stays pending until another active guardian approves | "You can't approve sharing with yourself. Another guardian needs to approve it." |
 | `guardian_not_applicable` | 422 | An athlete aged 18+ creates a guardian invite or a `guardian` grant | "Guardian links are for athletes under 18." |
@@ -187,6 +188,7 @@ bucket applies.
 | Resend verification | user | 3 per hour | every request | `RESEND_VERIFICATION_RATE_LIMIT_ATTEMPTS`, `RESEND_VERIFICATION_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 | Password reset request | email; client IP | 3 per hour per email, 10 per hour per IP | every request past body validation, whether or not the account exists | `PASSWORD_RESET_EMAIL_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_IP_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 | Email change | user | 3 per hour | requests with the correct password (the password check counts like a login) | `CHANGE_EMAIL_RATE_LIMIT_ATTEMPTS`, `CHANGE_EMAIL_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Grant creation (launch final L3) | owner athlete | 20 per 24 h | every request past authentication, verification and body validation, whatever the outcome | `GRANT_CREATE_RATE_LIMIT_ATTEMPTS`, `GRANT_CREATE_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 
 Ask Zamor counts its own `coach_qa_audit` rows under a lock on the athlete row (docs/API.md
 "Ask Zamor"), also in the database, so it too holds across processes and restarts.
@@ -225,7 +227,7 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `TournamentIn`, `TournamentPatch`, `TournamentOut`, `TournamentListResponse`, `TournamentDetail`, `TournamentSessionRef`, `TournamentBrief`, `BriefWindow`, `PreviousTournament`, `ResultCounts` | `schemas/tennis.py` | `/tournaments` (Phase 4) |
 | `EquipmentIn`, `EquipmentPatch`, `EquipmentDetails`, `EquipmentOut`, `EquipmentDetail`, `EquipmentListResponse`, `EquipmentEventIn`, `EquipmentEventOut` | `schemas/tennis.py` | `/equipment` (Phase 4) |
 | `TemperatureBand`, `HumidityBand`, `MatchResult`, `EquipmentKind`, `EquipmentEventKind`, `TensionUnit` | `schemas/tennis.py` | Phase 4 enums |
-| `GrantCreate`, `GrantPatch`, `GrantOut`, `GrantListResponse`, `SharingSummary`, `AccessLogItem`, `AccessLogResponse`, `GuardianInviteCreated`, `GuardianLinkOut`, `GuardianLinkListResponse` | `schemas/sharing.py` | `/sharing` (Phase 5) |
+| `GrantCreate`, `GrantPatch`, `GrantOut`, `GrantListResponse`, `SharingSummary`, `AccessLogItem`, `AccessLogResponse`, `GuardianInviteCreated`, `GuardianLinkOut`, `GuardianLinkListResponse`, `InvitationOut`, `InvitationListResponse`, `InvitationDecision` (launch final) | `schemas/sharing.py` | `/sharing` (Phase 5) |
 | `GuardianRedeemRequest`, `GuardianMinorOut`, `GuardianMinorsResponse`, `GuardianGrantView` | `schemas/sharing.py` | `/guardian` (Phase 5) |
 | `SharedAthleteOut`, `SharedAthletesResponse`, `SharedSessionOut`, `SharedSessionListResponse`, `SharedMatchListResponse` | `schemas/sharing.py` | `/shared` (Phase 5; the load, wellness and soreness reads reuse `WeeklySummary`, `WellnessRangeResponse`, `SorenessRangeResponse`) |
 | `GrantRole`, `GrantStatus`, `GuardianLinkStatus` | `schemas/sharing.py` | Phase 5 enums |
@@ -1951,8 +1953,16 @@ but cannot create grants for the minor. Minor status is computed from date of bi
 athlete's timezone at request time (not the stored `is_minor` flag), so the 18th birthday takes
 effect at local midnight.
 
-**Status** (`GrantStatus`, effective at request time): `active`, `pending_guardian`, `revoked`,
-`expired` (derived: `now > ends_at`). `needs_review` is true for a live grant made while the
+**Acceptance (launch final L3).** Creating a grant never says whether the email has an account,
+and no grant goes live until its grantee accepts it (see `POST /sharing/grants` and
+"Invitations" below). Every new grant starts `pending_acceptance`; accepting makes it `active`,
+or `pending_guardian` for a minor's coach / S&C / physio grant (the guardian approval above then
+applies unchanged, with the grant as it is at that point); declining makes it `declined`
+(terminal). Grants made before launch final were backfilled as accepted (migration 0018).
+
+**Status** (`GrantStatus`, effective at request time): `pending_acceptance`, `declined`,
+`active`, `pending_guardian`, `revoked`, `expired` (derived: `now > ends_at`; a pending grant
+past its end date reads `expired` and can no longer be accepted). `needs_review` is true for a live grant made while the
 athlete was under 18 and not reviewed since their 18th birthday; any PATCH (even `{}`) records
 the review. At 18 every guardian link ends (`turned_18`); coach / S&C / physio grants keep
 working and are flagged; a grant still `pending_guardian` stays pending (denied) until the
@@ -1963,9 +1973,9 @@ longer counts as the live grant to that person, so the athlete can share with th
 explicitly.
 
 **`family` role (adults only; safeguarding follow-up).** An adult athlete shares with a parent
-or other family member with role `family`: the grantee is any adult account (same eligibility
-as coach / S&C / physio, same `grantee_not_eligible` response), the same per-category opt-ins
-apply, no guardian link is involved and the grant starts `active`. It is how an athlete who
+or other family member with role `family`: the grantee is any adult account (attached and
+accepted like coach / S&C / physio), the same per-category opt-ins apply, no guardian link is
+involved and the grant becomes `active` when accepted. It is how an athlete who
 turned 18 re-grants a parent after the `guardian` grant ended. An owner under 18 cannot use it
 (`422 family_not_applicable`); they use `guardian`. `authorize` rejects a `family` grant outright
 while the owner is a minor, whatever its stored approval, and the owner's list shows it as
@@ -1985,12 +1995,20 @@ Every grant the caller made (any status), newest first:
 {"items": [{
   "id": "5c1f...", "role": "coach", "categories": ["training", "load"],
   "purpose": "Autumn block", "grantee_display_name": "Coach Kim",
+  "grantee_email_hint": "k***@club.example",
   "starts_at": "2026-10-11T12:00:00Z", "ends_at": "2027-01-09T12:00:00Z",
   "status": "pending_guardian", "digest": false, "needs_review": false,
   "guardian_approved_at": null, "revoked_at": null, "revoked_by": null, "ended_reason": null,
-  "created_at": "2026-10-11T12:00:00Z", "updated_at": "2026-10-11T12:00:00Z"
+  "accepted_at": "2026-10-12T08:00:00Z", "declined_at": null,
+  "created_at": "2026-10-11T12:00:00Z", "updated_at": "2026-10-12T08:00:00Z"
 }]}
 ```
+`grantee_display_name` is set only once the grantee accepted (`accepted_at` not null); before
+that (`pending_acceptance`, `declined`, or revoked / expired before acceptance) it is null, so
+the list never tells the owner whether the email belongs to an account. `grantee_email_hint` is
+the email the owner typed, masked (first character of the local part, then `***@` and the
+domain): the address itself is not stored (only a keyed hash), so it cannot be shown as typed;
+null for grants made before launch final.
 `role` is null only for a row with an unknown stored role (see "Unknown stored values").
 `revoked_by` is `athlete` or `guardian` (who revoked), null otherwise. `ended_reason` is
 `turned_18` for a guardian-role grant that ended at the 18th birthday (status `expired`), null
@@ -2001,15 +2019,40 @@ Body `GrantCreate`: `grantee_email`, `role`, `categories` (1-5, unique, grantabl
 (1-120 characters after trimming), `ends_at` (timezone-aware; after now and `<= now + 365
 days`), `digest` (default false; for minors it is part of what the guardian approves).
 `starts_at` is now. Launch final: the caller's email must be verified (`403
-email_not_verified`, checked first). Errors: `422 grantee_not_eligible` (one identical response for an unknown
-email, the caller's own, a deactivated or an under-18 account; for `guardian`: the grantee is
-not the caller's active guardian), `422 guardian_not_applicable` (`guardian` role by an adult),
+email_not_verified`, checked first). Errors: `422 grantee_not_eligible` (the caller's own
+email; for `guardian`: the grantee is not the caller's active guardian), `422
+guardian_not_applicable` (`guardian` role by an adult),
 `422 family_not_applicable` (`family` role by a minor),
 `422 invalid_grant_period`, `409 grant_exists` (one live grant per grantee), `422` validation.
 
+**Launch final L3: neutral creation.** For `coach`, `s_and_c`, `physio` and `family` the answer
+is always `201` with the same `GrantOut` shape (`status: "pending_acceptance"`,
+`grantee_display_name: null`, `accepted_at: null`) whether the email is unknown, unverified,
+belongs to an under-18 or deactivated account, or to a verified adult; the stored row differs
+only in `grantee_user_id` (never returned), and the answer is never faster than
+`GRANT_CREATE_MIN_RESPONSE_SECONDS` (0.3 s; best effort). `grantee_not_eligible` is now only the
+caller's own email ("That's your own email. Enter the email of the person you want to share
+with.") and, for `guardian`, a grantee who is not the caller's active guardian (the minor knows
+their linked guardians, so this reveals nothing new). `409 grant_exists`: a live grant
+(pending acceptance, pending guardian or active) to the same typed email, matched by its keyed
+hash, so it too answers the same for known and unknown emails. Rate limited per owner, 20 per
+24 hours, every attempt counted (`429 rate_limited`, "You've sent a lot of sharing invitations
+today. Please try again later."). Order: `401`, `403 email_not_verified`, body `422`, `429`,
+then the rules above.
+
+The invitation is attached at once only to an active account with a **verified** email that
+is 18 or older; that person, and only that person, gets one email after the response ("Someone
+would like to share some of their training information with you on Zamor. Open the app to see
+who it is and to accept or decline", linking to `{PUBLIC_BASE_URL}/shared`, no name and no data). An
+unknown or unverified address is **never emailed** (no spam or side channel). Otherwise the
+invitation waits under the email's keyed hash and is attached when an account with that
+verified email exists (on verification, password reset or email change confirmation, or when
+the person opens their invitations).
+
 ### `PATCH /sharing/grants/{id}` -> `200 GrantOut`
 Any of `categories`, `ends_at`, `purpose`, `digest` (none may be null). `ends_at` stays within
-`starts_at + 365 days`. While the athlete is a minor, a change that widens a coach / S&C /
+`starts_at + 365 days`. A grant still `pending_acceptance` stays so (the person accepts it as it
+is when they answer); a `declined` grant is `409 invalid_grant_state`. While the athlete is a minor, a change that widens a coach / S&C /
 physio grant (a new category, `digest` turned on, a later `ends_at`) sends it back to
 `pending_guardian` and clears the approval; narrowing keeps it active. A revoked or expired
 grant (including a guardian-role grant ended at 18) is `409 invalid_grant_state`. The grant row
@@ -2019,12 +2062,51 @@ PATCH, or waits and is refused as changed: a widened grant is never left approve
 H6, `tests/test_hardening_postgres.py`).
 
 ### `POST /sharing/grants/{id}/revoke` -> `200 GrantOut`
-Stops sharing; the grantee is denied on the next request. Idempotent.
+Stops sharing; the grantee is denied on the next request. Idempotent. Also withdraws an
+invitation still `pending_acceptance`; a `declined` grant stays `declined`. The row is locked
+(Postgres `FOR UPDATE`) like an acceptance, so a revoke racing an accept is never undone.
 
 ### `GET /sharing/summary` -> `200 SharingSummary`
-`{"shared_with_count": 2, "pending_guardian_count": 1, "needs_review_count": 0}`.
+`{"shared_with_count": 2, "pending_guardian_count": 1, "needs_review_count": 0,
+"pending_acceptance_count": 1}` (`pending_acceptance_count`, launch final: invitations not yet
+answered and not expired).
 `shared_with_count` = people with at least one effective `active` grant: the "Shared with N
 people" indicator, shown whenever it is above 0.
+
+## Invitations (launch final L3)
+
+The grantee's side of a grant. All three endpoints need the cookie and a **verified** email
+(`401`, then `403 email_not_verified`). Before answering, waiting invitations addressed to the
+caller's verified email are attached to the caller when the caller is 18 or older. Logs carry ids
+only.
+
+### `GET /sharing/invitations` -> `200 InvitationListResponse`
+Grants addressed to the caller that wait for their answer and have not expired, newest first:
+
+```json
+{"items": [{
+  "id": "5c1f...", "owner_display_name": "Ana", "role": "coach",
+  "categories": ["training", "load"], "digest": false,
+  "ends_at": "2027-01-09T12:00:00Z", "created_at": "2026-10-11T12:00:00Z"
+}]}
+```
+No purpose text, no email and nothing of the athlete's data.
+
+### `POST /sharing/invitations/{id}/accept` -> `200 InvitationDecision`
+`{"id": "5c1f...", "decision": "accepted"}`. The grant becomes `active`, or waits for a
+verified guardian's approval when the athlete is under 18 and the role is coach / S&C / physio.
+Which one is **not** returned (it would tell an adult that the athlete is a minor); the athlete
+appears in `GET /shared/athletes` once sharing is active. Not the caller's invitation (another
+person's, unknown id, or not attached to the caller): `404`. No longer waiting (accepted,
+declined, revoked, expired, a guardian-role grant ended at 18): `409 invalid_grant_state`. The
+same athlete already shares with the caller through another accepted, live grant (e.g. invited
+again under a second email): `409 grant_exists` ("This athlete already shares with you. You can
+decline this one; they can edit the sharing you already have."). The grant row is locked while
+this is decided.
+
+### `POST /sharing/invitations/{id}/decline` -> `200 InvitationDecision`
+`{"id": "5c1f...", "decision": "declined"}`. Terminal: the owner sees `declined` (and still no
+display name) and may invite the same email again. Same `404` / `409` rules as accept.
 
 ## Guardian links
 
@@ -2137,8 +2219,8 @@ Grantee side. Every data read goes through `app.core.permissions.authorize(db, v
 category, *, now, endpoint)`, the single gate: allowed only for the owner or through a grant from
 the owner to the caller that is stored `active`, has started, has not ended, names the category
 and, for a minor owner, is backed by an ACTIVE guardian link as above. **Every denial is the same
-`404 not_found` as an unknown athlete id** (no grant, pending, revoked, expired, another
-category, unbacked). Every allowed non-owner read writes one `access_log` row (viewer, grant,
+`404 not_found` as an unknown athlete id** (no grant, pending acceptance, declined, pending
+guardian, revoked, expired, another category, unbacked). Every allowed non-owner read writes one `access_log` row (viewer, grant,
 category, endpoint, time) committed together with the read; a read that fails afterwards (e.g.
 a `422` range) commits no row. Query validation (`start`, `limit`) is a `422` before the gate.
 

@@ -2003,3 +2003,94 @@ def test_migration_0017_adds_verification_and_tokens_and_is_reversible(postgres_
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")
+
+
+# --- 0018: grant acceptance (launch final L3) ---------------------------------------------------
+
+
+def _insert_grant(
+    engine: Any,
+    grant_id: uuid.UUID,
+    owner_athlete: uuid.UUID,
+    owner_user: uuid.UUID,
+    grantee: uuid.UUID | None,
+    status: str,
+    stamp: datetime,
+) -> None:
+    columns = "grantee_email_hash, " if grantee is None else ""
+    values = "'" + "c" * 64 + "', " if grantee is None else ""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO grants (id, owner_athlete_id, grantee_user_id, " + columns + "role, "
+                "categories, purpose, starts_at, ends_at, status, digest, created_by_user_id, "
+                "created_at, updated_at) VALUES (:id, :a, :g, " + values + "'coach', "
+                "CAST('[\"training\"]' AS jsonb), 'Block', :t, :t, :s, false, :u, :t, :t)"
+            ),
+            {"id": grant_id, "a": owner_athlete, "g": grantee, "u": owner_user, "s": status,
+             "t": stamp},
+        )  # fmt: skip
+
+
+def test_migration_0018_adds_acceptance_backfills_accepted_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0017 -> 0018: `grantee_user_id` nullable, the hash / hint / accepted_at / declined_at
+    columns, the hash index, and every existing grant backfilled as accepted at its creation.
+    0018 -> 0017: unattached invitations deleted, attached unanswered or declined grants revoked,
+    accepted grants untouched; head again has no drift."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    owner = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    coach = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    stamp = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
+    old, waiting, pending, declined = (uuid.uuid4() for _ in range(4))
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0017")
+        _insert_athlete(engine, owner, stamp, "mig18@example.com")
+        _insert_athlete(engine, coach, stamp, "mig18c@example.com")
+        _insert_grant(engine, old, owner["athlete"], owner["user"], coach["user"], "active", stamp)
+
+        command.upgrade(cfg, "0018")
+        columns = _columns(postgres_url, "grants")
+        assert columns["grantee_user_id"]["nullable"]
+        for name in ("grantee_email_hash", "grantee_email_hint", "accepted_at", "declined_at"):
+            assert columns[name]["nullable"], name
+        assert "ix_grants_grantee_email_hash" in _index_names(postgres_url, "grants")
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT status, accepted_at, created_at FROM grants WHERE id = :id"),
+                {"id": old},
+            ).one()
+        assert row.status == "active" and row.accepted_at == row.created_at
+        assert _schema_drift(postgres_url) == []
+
+        _insert_grant(
+            engine, waiting, owner["athlete"], owner["user"], None, "pending_acceptance", stamp
+        )
+        _insert_grant(
+            engine,
+            pending,
+            owner["athlete"],
+            owner["user"],
+            coach["user"],
+            "pending_acceptance",
+            stamp,
+        )
+        _insert_grant(
+            engine, declined, owner["athlete"], owner["user"], coach["user"], "declined", stamp
+        )
+
+        command.downgrade(cfg, "0017")
+        assert "accepted_at" not in _columns(postgres_url, "grants")
+        assert not _columns(postgres_url, "grants")["grantee_user_id"]["nullable"]
+        with engine.connect() as conn:
+            statuses = dict(conn.execute(text("SELECT id, status FROM grants")).all())
+        assert statuses == {old: "active", pending: "revoked", declined: "revoked"}
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")

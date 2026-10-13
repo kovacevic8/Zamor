@@ -216,6 +216,14 @@ class Settings(BaseSettings):
     password_reset_min_response_seconds: Annotated[float, Field(ge=0, le=5)] = 0.4
     """`POST /auth/password-reset/request` never answers faster than this, whether or not the
     account exists (best-effort timing neutrality; the email is sent after the response)."""
+    grant_create_rate_limit_attempts: Annotated[int, Field(ge=1)] = 20
+    grant_create_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 86_400
+    """`POST /api/v1/sharing/grants` per owner within the window, any outcome (launch final L3:
+    limits invitation spam and probing)."""
+    grant_create_min_response_seconds: Annotated[float, Field(ge=0, le=5)] = 0.3
+    """`POST /api/v1/sharing/grants` never answers a created grant faster than this, whether or
+    not the email belongs to an account (best-effort timing neutrality; any invitation email is
+    sent after the response)."""
 
     # --- legal documents (docs/DEPLOYMENT.md "Legal documents", app.core.legal) ----------------
     legal_dir: str | None = None

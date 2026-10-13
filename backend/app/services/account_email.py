@@ -45,6 +45,7 @@ from app.core.security import hash_password, verify_password
 from app.db.models import AuthToken, User
 from app.schemas.auth import ChangeEmailRequest, PasswordResetConfirm
 from app.services.auth import login_limiter_keys, release_login_reservation
+from app.services.sharing import attach_invitations
 
 logger = logging.getLogger(__name__)
 
@@ -159,13 +160,15 @@ def issue_verification(db: Session, user: User, settings: Settings, now: datetim
     return message
 
 
-def verify_email(db: Session, token: str, now: datetime) -> User:
-    """Mark the token's account verified and every outstanding verification token used."""
+def verify_email(db: Session, token: str, settings: Settings, now: datetime) -> User:
+    """Mark the token's account verified and every outstanding verification token used, and
+    attach sharing invitations waiting for this email (launch final L3)."""
     row = _valid_token(db, token, TokenPurpose.VERIFY_EMAIL, now)
     user = _locked_user(db, row.user_id)
     if user.email_verified_at is None:
         user.email_verified_at = now
     consume_outstanding(db, user.id, (TokenPurpose.VERIFY_EMAIL,), now)
+    attach_invitations(db, user, settings, now)
     db.commit()
     db.refresh(user)
     logger.info("email verified user_id=%s", user.id)
@@ -251,11 +254,12 @@ def request_password_reset(
 
 
 def confirm_password_reset(
-    db: Session, payload: PasswordResetConfirm, now: datetime
+    db: Session, payload: PasswordResetConfirm, settings: Settings, now: datetime
 ) -> list[OutgoingEmail]:
     """Set the new password, sign out everywhere (`token_version`), consume every outstanding
     reset and email-change token, and mark the email verified (the link proved control of the
-    address). Returns the "password changed" notice."""
+    address; waiting sharing invitations are attached). Returns the "password changed"
+    notice."""
     row = _valid_token(db, payload.token, TokenPurpose.RESET_PASSWORD, now)
     user = _locked_user(db, row.user_id)
     user.password_hash = hash_password(payload.new_password)
@@ -263,6 +267,7 @@ def confirm_password_reset(
     if user.email_verified_at is None:
         user.email_verified_at = now
     consume_outstanding(db, user.id, (TokenPurpose.RESET_PASSWORD, TokenPurpose.CHANGE_EMAIL), now)
+    attach_invitations(db, user, settings, now)
     db.commit()
     db.refresh(user)
     logger.info("password reset user_id=%s token_version=%s", user.id, user.token_version)
@@ -317,10 +322,11 @@ def request_email_change(
     ]
 
 
-def confirm_email_change(db: Session, token: str, now: datetime) -> User:
+def confirm_email_change(db: Session, token: str, settings: Settings, now: datetime) -> User:
     """Apply a confirmed email change: the address must still be free (`409 email_taken`, the
-    token stays unused), it becomes the account's verified email, and every outstanding
-    verification and email-change token is consumed."""
+    token stays unused), it becomes the account's verified email, every outstanding
+    verification and email-change token is consumed, and sharing invitations waiting for the
+    new address are attached."""
     row = _valid_token(db, token, TokenPurpose.CHANGE_EMAIL, now)
     user = _locked_user(db, row.user_id)
     new_email = row.new_email
@@ -335,6 +341,7 @@ def confirm_email_change(db: Session, token: str, now: datetime) -> User:
     user.email = new_email
     user.email_verified_at = now
     consume_outstanding(db, user.id, (TokenPurpose.VERIFY_EMAIL, TokenPurpose.CHANGE_EMAIL), now)
+    attach_invitations(db, user, settings, now)
     try:
         db.commit()
     except IntegrityError:  # lost a race with a signup or another change to the same address

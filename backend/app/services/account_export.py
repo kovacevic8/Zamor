@@ -34,10 +34,11 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from fpdf import FPDF
-from sqlalchemy import ColumnElement, Table, or_, select
+from sqlalchemy import ColumnElement, Table, and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api import errors
+from app.core.config import get_settings
 from app.core.rate_limit import DatabaseRateLimiter
 from app.db.base import Base
 from app.db.models import Athlete, User
@@ -45,6 +46,7 @@ from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
 from app.schemas.account import ExportFormat
 from app.services.auth import today_in_timezone
+from app.services.sharing import grantee_email_hash
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +67,9 @@ DROPPED_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # Emailed link tokens (launch final): the hash of a secret; the row itself (purpose,
         # requested new email, times) is exported.
         ("auth_tokens", "token_hash"),
+        # Launch final L3: a keyed hash of the email an owner typed for an invitation; the
+        # masked hint is exported instead.
+        ("grants", "grantee_email_hash"),
     }
 )
 
@@ -123,6 +128,9 @@ _OWN_ROWS_BY_ATHLETE_ID = (
 class Subject:
     user_id: uuid.UUID
     athlete_id: uuid.UUID
+    invite_hash: str | None = None
+    """`grantee_email_hash` of the account's email when it is verified: invitations addressed to
+    that email and not yet attached to the account are exported as received grants."""
 
 
 @dataclass(frozen=True)
@@ -147,10 +155,18 @@ def _activities(table: Table, subject: Subject) -> ColumnElement[bool]:
 
 
 def _grants(table: Table, subject: Subject) -> ColumnElement[bool]:
-    return or_(
+    clauses = [
         table.c.owner_athlete_id == subject.athlete_id,
         table.c.grantee_user_id == subject.user_id,
-    )
+    ]
+    if subject.invite_hash is not None:
+        clauses.append(
+            and_(
+                table.c.grantee_user_id.is_(None),
+                table.c.grantee_email_hash == subject.invite_hash,
+            )
+        )
+    return or_(*clauses)
 
 
 def _guardian_invites(table: Table, subject: Subject) -> ColumnElement[bool]:
@@ -295,6 +311,20 @@ def _extra_values(
     return {}
 
 
+def _hidden_grantee(
+    spec: TableExport, column: str, row: Mapping[str, Any], subject: Subject
+) -> bool:
+    """True for the grantee of a grant this athlete made that was never accepted: the owner
+    learns the person's display name only once they accept (launch final L3), in the export
+    as in the app."""
+    return (
+        spec.name == "grants"
+        and column == "grantee_user_id"
+        and row["owner_athlete_id"] == subject.athlete_id
+        and row["accepted_at"] is None
+    )
+
+
 def _grant_roles(db: Session, grant_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     if not grant_ids:
         return {}
@@ -311,7 +341,12 @@ def collect(
     db: Session, user: User, athlete: Athlete, kb: KnowledgeBase, now: datetime
 ) -> ExportSnapshot:
     """Everything about `user` / `athlete`, JSON-ready (UUIDs and dates as strings)."""
-    subject = Subject(user_id=user.id, athlete_id=athlete.id)
+    invite_hash = (
+        grantee_email_hash(user.email, get_settings())
+        if user.email_verified_at is not None
+        else None
+    )
+    subject = Subject(user_id=user.id, athlete_id=athlete.id, invite_hash=invite_hash)
     raw: dict[str, list[Mapping[str, Any]]] = {
         spec.name: _rows_about(db, spec, subject) for spec in TABLE_EXPORTS
     }
@@ -345,7 +380,9 @@ def collect(
                 if target is not None:
                     names = by_user if target == "users" else by_athlete
                     out[_display_name_key(column.name)] = (
-                        None if value is None else names.get(value)
+                        None
+                        if value is None or _hidden_grantee(spec, column.name, row, subject)
+                        else names.get(value)
                     )
                 else:
                     out[column.name] = _jsonable(value)

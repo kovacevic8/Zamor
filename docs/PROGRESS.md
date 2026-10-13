@@ -19,6 +19,16 @@ The orchestrator updates this file at the end of every task and phase.
 | F — Launch final | 🔨 in progress (2026-10-13, "fix all the problems") | launch-final | plan below |
 
 ## Decisions
+- 2026-10-13 (launch final L3, orchestrator under delegated authority): grant creation is
+  enumeration-neutral (same 201, `pending_acceptance`, no grantee name until accepted, 0.3 s floor,
+  20 creates per owner per day); the typed email is never stored: a keyed hash (key derived from
+  `RATE_LIMIT_PEPPER`) plus a masked hint (`b***@example.com`); invitations attach only to verified
+  adult accounts (at creation, verification, reset, email change, or when listing invitations);
+  only verified adult addresses get the (data-free) invitation email; one live grant per typed
+  email; editing a pending grant keeps it pending; at 18 pending non-guardian invites are flagged
+  `needs_review`, guardian-role invites expire; the accept response never reveals whether a
+  guardian step follows (it would reveal a minor). Invitations never attached to an account are
+  deleted 30 days after they end (L4).
 - 2026-10-13 (launch final L1, orchestrator under delegated authority): email links carry tokens in
   the URL fragment (never in server logs); a successful password reset also verifies the email; a
   password reset or change cancels a pending email change; confirming an email change keeps
@@ -418,8 +428,7 @@ The orchestrator updates this file at the end of every task and phase.
   exports may time out; import, export and Ask Zamor rate limiters are in memory per process;
   Health Connect needs the native companion app;
   Ask Zamor redirects some ordinary stress questions to the health text (fails safe).
-- Phase 5 (2026-10-11): any athlete can learn whether an email has an adult account by creating
-  and revoking a grant (grantees do not accept grants); display names are free text set at signup
+- Phase 5 (2026-10-11): display names are free text set at signup
   (80 chars) and are the only adult-chosen text an athlete sees; plan structure (counts, durations)
   could in theory encode digits; `core/consent.py` is staged but unused until a country field
   exists; there are no concurrency tests for the `create_grant` and `approve_grant` locks (only

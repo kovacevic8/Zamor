@@ -310,14 +310,14 @@ def invalid_match(message: str) -> ApiError:
 _NO_PRESSURE = "Sharing is always your choice; a coach can never require it."
 
 
-def grantee_not_eligible() -> ApiError:
-    """One response for an unknown email, the caller's own email and an under-18 account, so
-    the endpoint cannot be used to find out who has an account."""
+def grantee_is_self() -> ApiError:
+    """`POST /sharing/grants` with the caller's own email (compared with the caller's own
+    address, so it reveals nothing about other accounts). Launch final L3: every other email
+    gets the same `201 pending_acceptance` whether or not it has an account."""
     return ApiError(
         422,
         GRANTEE_NOT_ELIGIBLE,
-        "We couldn't share with that account. The person needs their own AthleteOS account and "
-        f"must be 18 or older. {_NO_PRESSURE}",
+        "That's your own email. Enter the email of the person you want to share with.",
     )
 
 
@@ -344,6 +344,26 @@ def grant_exists() -> ApiError:
         409,
         GRANT_EXISTS,
         "You already share with this person. Edit that sharing instead.",
+    )
+
+
+def invitation_duplicate() -> ApiError:
+    """Accepting an invitation from an athlete who already shares with the caller."""
+    return ApiError(
+        409,
+        GRANT_EXISTS,
+        "This athlete already shares with you. You can decline this one; they can edit the "
+        "sharing you already have.",
+    )
+
+
+def grant_create_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`POST /sharing/grants` beyond the owner's attempts of the window (any outcome)."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "You've sent a lot of sharing invitations today. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
     )
 
 

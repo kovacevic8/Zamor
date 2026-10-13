@@ -55,6 +55,7 @@ SUMMARY = "/api/v1/sharing/summary"
 REDEEM = "/api/v1/guardian/redeem"
 MINORS = "/api/v1/guardian/minors"
 GUARDIAN_GRANTS = "/api/v1/guardian/grants"
+INVITATIONS = "/api/v1/sharing/invitations"
 APPROVE_PLACEHOLDER: dict[str, Any] = {
     "categories": ["training"],
     "digest": False,
@@ -199,6 +200,12 @@ class World:
                 guardian_approved_at=NOW - timedelta(days=1) if approver else None,
                 revoked_by_user_id=owner.user_id if status == "revoked" else None,
                 revoked_at=NOW - timedelta(days=1) if status == "revoked" else None,
+                accepted_at=(
+                    None
+                    if status in {"pending_acceptance", "declined"}
+                    else created_at or NOW - timedelta(days=10)
+                ),
+                declined_at=NOW - timedelta(days=1) if status == "declined" else None,
                 created_at=created_at or NOW - timedelta(days=10),
                 updated_at=created_at or NOW - timedelta(days=10),
             )
@@ -228,6 +235,12 @@ class World:
         return guardian.client.post(
             f"{GUARDIAN_GRANTS}/{grant_id}/approve", json=self.seen(grant_id)
         )
+
+    def accept(self, grantee: Person, grant_id: uuid.UUID | str) -> None:
+        """Launch final L3: the grantee accepts the invitation (a grant is not live before)."""
+        res = grantee.client.post(f"{INVITATIONS}/{grant_id}/accept")
+        assert res.status_code == 200, res.text
+        assert res.json() == {"id": str(grant_id), "decision": "accepted"}
 
     def log_count(self, owner: Person | None = None) -> int:
         with self.factory() as db:
@@ -339,7 +352,17 @@ CATEGORIES = [
     DataCategory.MATCHES,
     DataCategory.JOURNAL,
 ]
-STATES = ["none", "active", "pending_guardian", "revoked", "expired", "other_category"]
+STATES = [
+    "none",
+    "active",
+    "pending_guardian",
+    "revoked",
+    "expired",
+    "other_category",
+    # Launch final L3: not yet accepted, and declined by the grantee.
+    "pending_acceptance",
+    "declined",
+]
 MINOR_ONLY_STATES = ["unbacked"]
 """Minor owner only: a stored-active grant whose guardian backing is not an ACTIVE link (coach
 roles: approved by a guardian still in cooling-off; guardian role: grantee still in
@@ -401,14 +424,17 @@ def test_permission_matrix(world: World, role: str, owner_kind: str, state: str)
                 "pending_guardian": "pending_guardian",
                 "revoked": "revoked",
                 "expired": "active",
+                "pending_acceptance": "pending_acceptance",
+                "declined": "declined",
             }[state]
+            unapproved = {"pending_guardian", "pending_acceptance", "declined"}
             grant_id = world.grant(
                 owner,
                 grantee,
                 grant_role,
                 categories,
                 status=stored,
-                approver=None if state == "pending_guardian" else approver,
+                approver=None if state in unapproved else approver,
                 ends_at=NOW - timedelta(seconds=1) if state == "expired" else None,
             )
         effective = state in {"active", "other_category"} and role != "stranger"
@@ -439,9 +465,9 @@ def test_permission_matrix(world: World, role: str, owner_kind: str, state: str)
 
 
 def test_matrix_size() -> None:
-    """5 roles x 6 categories x 2 owners x (6 states, 7 for minors) over 5 endpoints."""
-    assert len(MATRIX) == 5 * (6 + 7)
-    assert len(CATEGORIES) * len(ENDPOINTS) * len(MATRIX) == 1950
+    """5 roles x 6 categories x 2 owners x (8 states, 9 for minors) over 5 endpoints."""
+    assert len(MATRIX) == 5 * (8 + 9)
+    assert len(CATEGORIES) * len(ENDPOINTS) * len(MATRIX) == 2550
 
 
 def test_unknown_athlete_is_the_same_404(world: World) -> None:
@@ -513,15 +539,29 @@ def test_adult_creates_lists_edits_and_revokes_a_grant(world: World, clock: Cloc
     res = owner.client.post(GRANTS, json=_grant_body(coach, grantee_email=coach.email.upper()))
     assert res.status_code == 201, res.text
     grant = res.json()
-    assert grant["status"] == "active" and grant["grantee_display_name"] == "Coach"
+    # Launch final L3: nothing is shared, and no name shown, until the coach accepts.
+    assert grant["status"] == "pending_acceptance" and grant["grantee_display_name"] is None
     assert grant["needs_review"] is False and grant["digest"] is False
     assert "grantee_email" not in grant and coach.email not in res.text
+    assert grant["grantee_email_hint"] == coach.email[0] + "***@example.com"
+    assert shared_get(coach, owner.athlete_id, DataCategory.TRAINING).status_code == 404
+    assert owner.client.get(SUMMARY).json() == {
+        "shared_with_count": 0,
+        "pending_guardian_count": 0,
+        "needs_review_count": 0,
+        "pending_acceptance_count": 1,
+    }
+    world.accept(coach, grant["id"])
+    (listed,) = owner.client.get(GRANTS).json()["items"]
+    assert listed["status"] == "active" and listed["grantee_display_name"] == "Coach"
+    assert listed["accepted_at"] is not None
     assert shared_get(coach, owner.athlete_id, DataCategory.TRAINING).status_code == 200
     assert shared_get(coach, owner.athlete_id, DataCategory.WELLNESS).status_code == 404
     assert owner.client.get(SUMMARY).json() == {
         "shared_with_count": 1,
         "pending_guardian_count": 0,
         "needs_review_count": 0,
+        "pending_acceptance_count": 0,
     }
 
     # Health-adjacent categories are separate opt-ins: adding wellness exposes wellness only.
@@ -549,6 +589,7 @@ def test_grant_expires_on_the_next_request(world: World, clock: Clock) -> None:
     ends = NOW + timedelta(days=1)
     res = owner.client.post(GRANTS, json=_grant_body(coach, ends_at=ends.isoformat()))
     assert res.status_code == 201
+    world.accept(coach, res.json()["id"])
     clock.now = ends
     assert shared_get(coach, owner.athlete_id, DataCategory.TRAINING).status_code == 200
     clock.now = ends + timedelta(seconds=1)
@@ -613,27 +654,34 @@ def test_grant_patch_rejects_null(world: World, field: str) -> None:
     assert owner.client.patch(f"{GRANTS}/{grant_id}", json={field: None}).status_code == 422
 
 
-def test_ineligible_grantees_get_one_generic_answer_that_says_sharing_is_optional(
+def test_ineligible_grantees_get_the_same_answer_as_an_adult_account(
     world: World,
 ) -> None:
-    """Unknown email, own email, a minor's account and a deactivated account are
-    indistinguishable (no account enumeration); the copy says a coach can never require it."""
+    """Launch final L3 (AC F-2) replaces the Phase 5 "one generic 422": an unknown email, a
+    minor's account, a deactivated account and a verified adult all get the same `201
+    pending_acceptance` (no account enumeration, also not by status code). Only the caller's
+    own email is refused, which reveals nothing about other accounts. Deeper checks:
+    `test_launch_grant_acceptance.py`."""
     owner = world.person("Owner")
     minor = world.person("Teen", MINOR_DOB)
     inactive = world.person("Gone")
+    adult = world.person("Adult")
     with world.factory() as db:
         user = db.get(User, inactive.user_id)
         assert user is not None
         user.is_active = False
         db.commit()
-    bodies = []
-    for email in ("nobody@example.com", owner.email, minor.email, inactive.email):
+    shapes = []
+    for email in ("nobody@example.com", minor.email, inactive.email, adult.email):
         res = owner.client.post(GRANTS, json=_grant_body(owner, grantee_email=email))
-        assert res.status_code == 422
-        bodies.append(res.json())
-    assert all(body == bodies[0] for body in bodies)
-    assert bodies[0]["detail"]["code"] == "grantee_not_eligible"
-    assert "a coach can never require it" in bodies[0]["detail"]["message"]
+        assert res.status_code == 201, res.text
+        body = res.json()
+        shapes.append({k: v for k, v in body.items() if k not in {"id", "grantee_email_hint"}})
+    assert all(shape == shapes[0] for shape in shapes)
+    assert shapes[0]["status"] == "pending_acceptance"
+    assert shapes[0]["grantee_display_name"] is None
+    res = owner.client.post(GRANTS, json=_grant_body(owner, grantee_email=owner.email))
+    assert res.status_code == 422 and res.json()["detail"]["code"] == "grantee_not_eligible"
 
 
 def test_one_live_grant_per_grantee(world: World) -> None:
@@ -660,7 +708,10 @@ def test_a_physio_grant_gives_a_coach_nothing(world: World) -> None:
     seed_owner_data(owner)
     physio = world.person("Physio")
     coach = world.person("Coach")
-    owner.client.post(GRANTS, json=_grant_body(physio, role="physio", categories=["soreness"]))
+    res = owner.client.post(
+        GRANTS, json=_grant_body(physio, role="physio", categories=["soreness"])
+    )
+    world.accept(physio, res.json()["id"])
     assert shared_get(physio, owner.athlete_id, DataCategory.SORENESS).status_code == 200
     for category in ENDPOINTS:
         assert shared_get(coach, owner.athlete_id, category).status_code == 404
@@ -786,7 +837,12 @@ def test_minor_grant_is_pending_until_an_active_guardian_approves(
     res = teen.client.post(GRANTS, json=_grant_body(coach, digest=True))
     assert res.status_code == 201, res.text
     grant_id = res.json()["id"]
-    assert res.json()["status"] == "pending_guardian"
+    assert res.json()["status"] == "pending_acceptance"
+    # Not shown to the guardian, and not approvable, before the coach accepts.
+    assert parent.client.get(MINORS).json()["items"][0]["grants"] == []
+    assert world.approve(parent, grant_id).status_code == 409
+    world.accept(coach, grant_id)
+    assert teen.client.get(GRANTS).json()["items"][0]["status"] == "pending_guardian"
     assert shared_get(coach, teen.athlete_id, DataCategory.TRAINING).status_code == 404
     assert coach.client.get(SHARED).json() == {"items": []}
     assert teen.client.get(SUMMARY).json()["pending_guardian_count"] == 1
@@ -910,7 +966,10 @@ def test_a_guardian_link_alone_exposes_nothing(world: World) -> None:
     res = teen.client.post(
         GRANTS, json=_grant_body(parent, role="guardian", categories=["wellness"])
     )
-    assert res.status_code == 201 and res.json()["status"] == "active"
+    assert res.status_code == 201 and res.json()["status"] == "pending_acceptance"
+    assert shared_get(parent, teen.athlete_id, DataCategory.WELLNESS).status_code == 404
+    world.accept(parent, res.json()["id"])
+    assert teen.client.get(GRANTS).json()["items"][0]["status"] == "active"
     assert shared_get(parent, teen.athlete_id, DataCategory.WELLNESS).status_code == 200
     assert shared_get(parent, teen.athlete_id, DataCategory.TRAINING).status_code == 404
     (item,) = parent.client.get(SHARED).json()["items"]
@@ -980,6 +1039,7 @@ def test_guardian_link_flow_with_cooling_off(world: World, clock: Clock) -> None
 
     coach = world.person("Coach")
     grant_id = teen.client.post(GRANTS, json=_grant_body(coach)).json()["id"]
+    world.accept(coach, grant_id)
     clock.now = NOW + timedelta(hours=48) - timedelta(seconds=1)
     assert world.approve(parent, grant_id).status_code == 404
     assert parent.client.get(MINORS).json()["items"][0]["status"] == "cooling_off"
@@ -1216,6 +1276,8 @@ def test_logs_carry_ids_only(world: World, caplog: pytest.LogCaptureFixture) -> 
         teen.client.post(f"{LINKS}/{link_id}/accept")
         grant = teen.client.post(GRANTS, json=_grant_body(coach)).json()
         teen.client.post(GRANTS, json=_grant_body(coach, grantee_email="nobody@example.com"))
+        coach.client.get(INVITATIONS)
+        world.accept(coach, grant["id"])
         with world.factory() as db:
             link = db.get(GuardianLink, uuid.UUID(link_id))
             assert link is not None
@@ -1226,7 +1288,7 @@ def test_logs_carry_ids_only(world: World, caplog: pytest.LogCaptureFixture) -> 
             shared_get(coach, teen.athlete_id, category)
         teen.client.get(ACCESS_LOG)
     text = caplog.text
-    assert "shared read allowed" in text and "grant created" in text
+    assert "shared read allowed" in text and "grant created" in text and "grant accepted" in text
     for secret in (
         code,
         code.replace("-", ""),

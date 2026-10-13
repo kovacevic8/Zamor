@@ -22,6 +22,8 @@ from sqlalchemy.orm import Session
 
 from alembic import command
 from app.api.errors import ApiError
+from app.core.config import get_settings
+from app.core.rate_limit import build_rate_limiters
 from app.core.sharing import DataCategory
 from app.db.models import Athlete, Grant, GuardianLink, ParseRun, TrainingSession, User
 from app.schemas.parsed_session import ParsedSession
@@ -58,7 +60,13 @@ def _person(engine: Engine, name: str, dob: date) -> tuple[uuid.UUID, uuid.UUID,
     """(user_id, athlete_id, email) of a new account."""
     email = f"{name.lower()}-{uuid.uuid4().hex[:8]}@example.com"
     with Session(engine) as db:
-        user = User(email=email, password_hash="x", is_active=True)
+        # Verified (launch final): a grant is attached at creation only to a verified adult.
+        user = User(
+            email=email,
+            password_hash="x",
+            is_active=True,
+            email_verified_at=NOW - timedelta(days=1),
+        )
         athlete = Athlete(
             user=user,
             display_name=name,
@@ -234,7 +242,13 @@ def _create(engine: Engine, owner_id: uuid.UUID, email: str) -> None:
         ends_at=NOW + timedelta(days=30),
     )
     with Session(engine) as db:
-        sharing_service.create_grant(db, db.get_one(Athlete, owner_id), payload, NOW)
+        _create_grant(db, owner_id, payload)
+
+
+def _create_grant(db: Session, owner_id: uuid.UUID, payload: GrantCreate) -> None:
+    settings = get_settings()
+    limiter = build_rate_limiters(settings).grant_create
+    sharing_service.create_grant(db, db.get_one(Athlete, owner_id), payload, settings, limiter, NOW)
 
 
 def _live_grants(engine: Engine, owner_id: uuid.UUID, grantee_id: uuid.UUID) -> list[Grant]:
@@ -270,7 +284,7 @@ def test_a_second_create_to_the_same_grantee_waits_for_the_owner_lock_and_is_409
     )
     with Session(pg) as db:
         _pause_before_commit(db, lambda: threads.append(_blocked_thread(second)))
-        sharing_service.create_grant(db, db.get_one(Athlete, owner_id), payload, NOW)
+        _create_grant(db, owner_id, payload)
     threads[0].join(timeout=10)
     assert not threads[0].is_alive()
     assert outcome == {"second": (409, "grant_exists")}

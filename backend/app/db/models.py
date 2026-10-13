@@ -590,13 +590,22 @@ class Grant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     Only the owner creates a grant (never a guardian, never the grantee). `categories` is a JSON
     list of `DataCategory` values; nothing is implied by another category. `status` stores
-    `active`, `pending_guardian` or `revoked`; `expired` is derived (`now > ends_at`) and the
+    `pending_acceptance`, `declined`, `active`, `pending_guardian` or `revoked`; `expired` is
+    derived (`now > ends_at`) and the
     effective status (minor owner, guardian approval still backed by an ACTIVE guardian link) is
     computed by `app.core.permissions.effective_grant_status`. `reviewed_at` is set when the
     owner edits or confirms the grant; a grant created while the owner was a minor and not
     reviewed since their 18th birthday is listed with `needs_review`. Grants are never deleted
     by the API (revoked instead), so the access log keeps its reference. Account metadata:
     `app.core.sharing.ACCOUNT_METADATA_TABLES`, never itself shareable.
+
+    Launch final L3 (migration 0018): a grant starts `pending_acceptance` and goes live only when
+    the grantee accepts it (`accepted_at`; then `active`, or `pending_guardian` for a minor
+    owner's coach / S&C / physio grant) or ends when they decline (`declined`, `declined_at`).
+    The typed email is never stored: `grantee_email_hash` is a keyed HMAC of it
+    (`app.services.sharing.grantee_email_hash`) and `grantee_email_hint` a masked form shown
+    only to the owner. `grantee_user_id` is NULL until an account with that verified email
+    exists (the invitation is then attached to it).
     """
 
     __tablename__ = "grants"
@@ -605,9 +614,16 @@ class Grant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     owner_athlete_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    grantee_user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    grantee_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
     )
+    """NULL while the invitation waits for an account with a verified matching email."""
+    grantee_email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    """HMAC-SHA256 (hex) of the email the owner typed; NULL on grants made before migration 0018."""
+    grantee_email_hint: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    """The typed email masked (`a•••@example.com`) for the owner's own list; never the address."""
+    accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    declined_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     """`coach`, `s_and_c`, `physio`, `guardian` or `family` (`app.schemas.sharing.GrantRole`)."""
     categories: Mapped[list[str]] = mapped_column(json_type(), nullable=False)
