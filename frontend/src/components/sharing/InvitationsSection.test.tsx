@@ -11,6 +11,7 @@ vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 import { acceptInvitation, declineInvitation, listSharedAthletes } from "@/lib/api/endpoints";
 import {
   INVITATION_ACCEPTED_MESSAGE,
+  INVITATION_CHANGED_MESSAGE,
   INVITATION_DECLINED_MESSAGE,
   INVITATION_DUPLICATE_MESSAGE,
   INVITATION_GONE_MESSAGE,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/sharing/copy";
 import { ApiError } from "@/lib/api/client";
 import {
+  changeFixtureInvitation,
   resetFixtureState,
   setFixtureAcceptNeedsGuardian,
   setFixtureEmailVerified,
@@ -73,7 +75,13 @@ describe("Invitations on Shared with you", () => {
     const section = await screen.findByRole("region", { name: INVITATIONS_HEADING });
     const listCalls = vi.mocked(listSharedAthletes).mock.calls.length;
     await user.click(within(section).getByRole("button", { name: "Accept Ana's invitation" }));
-    expect(acceptInvitation).toHaveBeenCalledWith(SHARING_IDS.anaInvitation);
+    // Accept "as seen": the body repeats what the card showed.
+    expect(acceptInvitation).toHaveBeenCalledWith(SHARING_IDS.anaInvitation, {
+      role: "coach",
+      categories: ["training", "load"],
+      digest: false,
+      ends_at: "2027-03-01T12:00:00Z",
+    });
     expect(await screen.findByTestId("invitation-notice")).toHaveTextContent(INVITATION_ACCEPTED_MESSAGE);
     expect(INVITATION_ACCEPTED_MESSAGE).toBe("Accepted. It will appear here once it's active.");
     expect(INVITATION_ACCEPTED_MESSAGE).not.toMatch(MINOR_HINTS);
@@ -131,6 +139,36 @@ describe("Invitations on Shared with you", () => {
     await user.click(within(section).getByRole("button", { name: "Accept Ben's invitation" }));
     expect(await screen.findByTestId("invitation-notice")).toHaveTextContent(INVITATION_GONE_MESSAGE);
     await waitFor(() => expect(within(section).queryByText("Ben")).toBeNull());
+  });
+
+  it("shows a changed invitation again with the API's words, then accepts the new version", async () => {
+    const user = userEvent.setup();
+    const { container } = renderShared();
+    const section = await screen.findByRole("region", { name: INVITATIONS_HEADING });
+    // The athlete adds Wellness after the coach opened the page.
+    changeFixtureInvitation(SHARING_IDS.anaInvitation, { categories: ["training", "load", "wellness"] });
+    await user.click(within(section).getByRole("button", { name: "Accept Ana's invitation" }));
+    const card = within(section).getByTestId("invitation");
+    expect(await within(card).findByRole("alert")).toHaveTextContent(INVITATION_CHANGED_MESSAGE);
+    await waitFor(() => expect(within(card).getByTestId("invitation-text")).toHaveTextContent("Training, Load, Wellness."));
+    expect(screen.queryByTestId("invitation-notice")).toBeNull();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(within(card).getByRole("button", { name: "Accept Ana's invitation" }));
+    expect(vi.mocked(acceptInvitation).mock.calls[1]?.[1]).toEqual(expect.objectContaining({ categories: ["training", "load", "wellness"] }));
+    expect(await screen.findByTestId("invitation-notice")).toHaveTextContent(INVITATION_ACCEPTED_MESSAGE);
+  });
+
+  it("shows the confirm-email notice on the card when accepting needs a confirmed email", async () => {
+    const user = userEvent.setup();
+    renderShared();
+    const section = await screen.findByRole("region", { name: INVITATIONS_HEADING });
+    setFixtureEmailVerified(false);
+    await user.click(within(section).getByRole("button", { name: "Accept Ana's invitation" }));
+    const card = within(section).getByTestId("invitation");
+    expect(await within(card).findByTestId("email-gate")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Resend/ })).toBeInTheDocument();
+    expect(screen.queryByTestId("invitation-notice")).toBeNull();
   });
 
   it("shows nothing when there are no invitations", async () => {

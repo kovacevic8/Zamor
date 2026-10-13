@@ -191,7 +191,7 @@ test("unconfirmed accounts get the confirm-email notice on sharing and connectin
   await form.getByRole("button", { name: "Send invitation" }).click();
   const gate = form.getByTestId("email-gate");
   await expect(gate).toContainText("Confirm your email first");
-  await expect(gate).toContainText("To share with others, link a guardian or connect apps, confirm your email address.");
+  await expect(gate).toContainText("To share or accept sharing, link or approve as a guardian, send proposals or connect apps, confirm your email address.");
   await expect(page.getByText("Please confirm your email address first", { exact: false })).toHaveCount(0);
   await expectNoSeriousAxeViolations(page);
   await gate.getByRole("button", { name: "Resend email" }).click();

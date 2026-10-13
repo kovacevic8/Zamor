@@ -112,17 +112,20 @@ export async function verifyEmailViaApi(page: Page, email: string): Promise<void
 
 /**
  * The grantee answers every invitation waiting for them (launch final L3: no grant is live until
- * its grantee accepts). `grantee` is the page of the grantee's own signed-in browser context (a
+ * its grantee accepts; an accept repeats the role, categories, digest and end date it was shown). `grantee` is the page of the grantee's own signed-in browser context (a
  * verified adult, `signUpViaApi(..., { verified: true })`); listing the invitations also attaches
  * any made before they had an account. Returns the grant ids answered; expects at least one.
  */
 export async function acceptInvitationsViaApi(grantee: Page, decision: "accept" | "decline" = "accept"): Promise<string[]> {
   const listed = await grantee.request.get("/api/v1/sharing/invitations");
   expect(listed.status(), await listed.text()).toBe(200);
-  const { items } = (await listed.json()) as { items: { id: string }[] };
+  type Invitation = { id: string; role: string; categories: string[]; digest: boolean; ends_at: string };
+  const { items } = (await listed.json()) as { items: Invitation[] };
   expect(items.length, "the grantee should have an invitation waiting").toBeGreaterThan(0);
   for (const item of items) {
-    const answered = await grantee.request.post(`/api/v1/sharing/invitations/${item.id}/${decision}`);
+    // Accept "as seen" (L6 decision b): the body repeats what the list showed.
+    const data = decision === "accept" ? { role: item.role, categories: item.categories, digest: item.digest, ends_at: item.ends_at } : undefined;
+    const answered = await grantee.request.post(`/api/v1/sharing/invitations/${item.id}/${decision}`, data ? { data } : {});
     expect(answered.status(), await answered.text()).toBe(200);
   }
   return items.map((item) => item.id);

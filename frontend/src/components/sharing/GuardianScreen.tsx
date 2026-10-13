@@ -148,7 +148,11 @@ function GrantRow({
           </Button>
         </div>
       )}
-      {approve.error ?? revoke.error ? <ErrorMessage>{approve.error ?? revoke.error}</ErrorMessage> : null}
+      {approve.code === EMAIL_NOT_VERIFIED ? (
+        <EmailGateNotice />
+      ) : approve.error ?? revoke.error ? (
+        <ErrorMessage>{approve.error ?? revoke.error}</ErrorMessage>
+      ) : null}
     </li>
   );
 }

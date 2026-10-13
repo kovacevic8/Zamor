@@ -75,7 +75,11 @@ function LinkRow({ link, onChanged }: { link: GuardianLinkOut; onChanged: () => 
           onCancel={() => setConfirming(false)}
         />
       ) : null}
-      {accept.error ?? cancel.error ? <ErrorMessage>{accept.error ?? cancel.error}</ErrorMessage> : null}
+      {accept.code === EMAIL_NOT_VERIFIED ? (
+        <EmailGateNotice />
+      ) : accept.error ?? cancel.error ? (
+        <ErrorMessage>{accept.error ?? cancel.error}</ErrorMessage>
+      ) : null}
       {live && !confirming ? (
         <div className="flex flex-wrap gap-2">
           {link.status === "pending_acceptance" ? (

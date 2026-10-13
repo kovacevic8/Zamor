@@ -51,7 +51,6 @@ describe("sharing endpoints", () => {
     ["getAccessLog", () => getAccessLog(50, 50), "/api/v1/sharing/access-log?limit=50&offset=50", undefined],
     ["revokeGrant", () => revokeGrant("g/1"), "/api/v1/sharing/grants/g%2F1/revoke", "POST"],
     ["listInvitations", () => listInvitations(), "/api/v1/sharing/invitations", undefined],
-    ["acceptInvitation", () => acceptInvitation("g/1"), "/api/v1/sharing/invitations/g%2F1/accept", "POST"],
     ["declineInvitation", () => declineInvitation("g1"), "/api/v1/sharing/invitations/g1/decline", "POST"],
     ["createGuardianInvite", () => createGuardianInvite(), "/api/v1/sharing/guardian-invites", "POST"],
     ["listGuardianLinks", () => listGuardianLinks(), "/api/v1/sharing/guardian-links", undefined],
@@ -71,6 +70,12 @@ describe("sharing endpoints", () => {
     await call();
     expect(lastCall().url).toBe(url);
     expect(lastCall().method).toBe(method);
+  });
+
+  it("acceptInvitation posts what the invitation showed", async () => {
+    const body = { role: "coach" as const, categories: ["training" as const, "load" as const], digest: false, ends_at: "2027-03-01T12:00:00Z" };
+    await acceptInvitation("g/1", body);
+    expect(lastCall()).toEqual({ url: "/api/v1/sharing/invitations/g%2F1/accept", method: "POST", body });
   });
 
   it("createGrant posts the GrantCreate body and patchGrant sends only the given keys", async () => {

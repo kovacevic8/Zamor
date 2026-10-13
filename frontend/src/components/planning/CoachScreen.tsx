@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import { todayIso } from "@/components/auth/validation";
+import { EMAIL_NOT_VERIFIED, EmailGateNotice } from "@/components/auth/EmailGateNotice";
 import { SHARING_LINK_CLASS } from "@/components/sharing/SharingScreen";
+import { GATE_TITLE } from "@/lib/auth/copy";
 import { Button, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, isApiError } from "@/lib/api/client";
 import { createGroupPlan } from "@/lib/api/endpoints";
 import type { SharedAthleteOut } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
@@ -115,6 +117,7 @@ export function CoachScreen() {
   const shared = useSharedAthletes();
   const groups = useGroupPlans();
   const [creating, setCreating] = useState(false);
+  const [gated, setGated] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [athletesError, setAthletesError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | null>(null);
@@ -155,6 +158,7 @@ export function CoachScreen() {
             {notice}
           </p>
         ) : null}
+        {creating && gated ? <EmailGateNotice /> : null}
         {creating && today ? (
           <PlanBuilder
             idPrefix="group-plan"
@@ -173,12 +177,22 @@ export function CoachScreen() {
               )
             }
             validateExtra={validateAthletes}
-            describeError={(error) => (error.status === 404 ? PROPOSE_NOT_FOUND : null)}
-            onCancel={() => setCreating(false)}
+            describeError={(error) => (error.status === 404 ? PROPOSE_NOT_FOUND : error.code === EMAIL_NOT_VERIFIED ? GATE_TITLE : null)}
+            onCancel={() => {
+              setGated(false);
+              setCreating(false);
+            }}
             onSubmit={async (input) => {
               // The builder only offers the fixed titles; anything else never reaches the API.
               if (!isProposalTitle(input.title)) throw new ApiError({ status: 0, code: "unknown", message: PROPOSAL_TITLE_ERROR });
-              await createGroupPlan({ ...input, title: input.title, athlete_ids: chosen });
+              setGated(false);
+              try {
+                await createGroupPlan({ ...input, title: input.title, athlete_ids: chosen });
+              } catch (error) {
+                // An unconfirmed email: the notice with "Resend" above the builder; the review keeps the plan.
+                if (isApiError(error) && error.code === EMAIL_NOT_VERIFIED) setGated(true);
+                throw error;
+              }
               setCreating(false);
               setSelected([]);
               setNotice(PROPOSAL_SENT_NOTICE);

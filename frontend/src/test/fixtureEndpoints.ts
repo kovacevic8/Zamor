@@ -43,7 +43,8 @@
  * 401 `not_authenticated`.
  *
  * Launch final: `me` reports `email_verified` (true unless `setFixtureEmailVerified(false)`, when
- * creating a grant, a guardian invite or redeeming a code is `403 email_not_verified`);
+ * creating a grant, widening one, a guardian invite, redeeming a code, accepting a guardian
+ * link, a guardian's approval, invitations and group proposals are `403 email_not_verified`);
  * `updateProfile` takes a display name (contact details: `422 display_name_not_allowed`);
  * `resendVerification` and `changeEmail` (wrong password, same address) answer like the API.
  *
@@ -96,6 +97,7 @@ import type {
   GrantPatch,
   GuardianApproveRequest,
   GuardianGrantView,
+  InvitationAcceptRequest,
   InvitationDecision,
   InvitationListResponse,
   InvitationOut,
@@ -1106,6 +1108,8 @@ export const patchGrant = vi.fn((id: string, body: GrantPatch): Promise<GrantOut
   const categories = body.categories ?? current.categories;
   const endsAt = body.ends_at ?? current.ends_at;
   const widens = categories.some((c) => !current.categories.includes(c)) || endsAt > current.ends_at || (body.digest === true && !current.digest);
+  // L6 decision a: widening needs a confirmed email; narrowing, purpose and `{}` never do.
+  if (widens && !emailVerified) return Promise.reject(emailNotVerified());
   const updated: GrantOut = {
     ...current,
     categories: [...categories],
@@ -1160,10 +1164,21 @@ export const listInvitations = vi.fn((): Promise<InvitationListResponse> => {
   return settle({ items: [...invitations] });
 });
 
-function answerInvitation(id: string, decision: InvitationDecision["decision"]): Promise<InvitationDecision> {
+/** Test helper: the athlete edits an invitation after the grantee read the list (accept "as seen" then 409s). */
+export function changeFixtureInvitation(id: string, change: Partial<Pick<InvitationOut, "categories" | "digest" | "ends_at">>): void {
+  invitations = invitations.map((item) => (item.id === id ? { ...item, ...change } : item));
+}
+
+function answerInvitation(id: string, decision: InvitationDecision["decision"], seen?: InvitationAcceptRequest): Promise<InvitationDecision> {
   if (!emailVerified) return Promise.reject(emailNotVerified());
   const current = invitations.find((item) => item.id === id);
   if (!current) return Promise.reject(sharedNotFound());
+  if (seen) {
+    const sameCategories = seen.categories.length === current.categories.length && seen.categories.every((c) => current.categories.includes(c));
+    if (seen.role !== current.role || !sameCategories || seen.digest !== current.digest || seen.ends_at !== current.ends_at) {
+      return Promise.reject(conflict("invalid_grant_state", "This invitation has changed since you opened it. Please review it again."));
+    }
+  }
   invitations = invitations.filter((item) => item.id !== id);
   if (decision === "accepted" && !acceptNeedsGuardian && current.id === SHARING_IDS.anaInvitation) {
     sharedAthletes = [anaSharedAthlete(), ...sharedAthletes];
@@ -1171,8 +1186,8 @@ function answerInvitation(id: string, decision: InvitationDecision["decision"]):
   return settle({ id, decision });
 }
 
-/** `POST /sharing/invitations/{id}/accept` */
-export const acceptInvitation = vi.fn((id: string): Promise<InvitationDecision> => answerInvitation(id, "accepted"));
+/** `POST /sharing/invitations/{id}/accept`: as seen (role, categories as a set, digest, end date). */
+export const acceptInvitation = vi.fn((id: string, body: InvitationAcceptRequest): Promise<InvitationDecision> => answerInvitation(id, "accepted", body));
 
 /** `POST /sharing/invitations/{id}/decline` */
 export const declineInvitation = vi.fn((id: string): Promise<InvitationDecision> => answerInvitation(id, "declined"));
@@ -1199,6 +1214,7 @@ export const listGuardianLinks = vi.fn((): Promise<GuardianLinkListResponse> => 
 
 /** `POST /sharing/guardian-links/{id}/accept`: pending_acceptance -> cooling_off for 48 hours. */
 export const acceptGuardianLink = vi.fn((id: string): Promise<GuardianLinkOut> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
   const current = guardianLinks.find((link) => link.id === id);
   if (!current) return Promise.reject(sharedNotFound());
   if (current.status !== "pending_acceptance") return Promise.reject(conflict("invalid_link_state", "This link can't be changed in its current state."));
@@ -1274,7 +1290,7 @@ function sameCategories(a: readonly string[], b: readonly string[]): boolean {
  * Every 409 leaves the grant as it was.
  */
 export const approveGuardianGrant = vi.fn((id: string, body: GuardianApproveRequest): Promise<GuardianGrantView> =>
-  updateGuardianGrant(id, (grant) => {
+  !emailVerified ? Promise.reject(emailNotVerified()) : updateGuardianGrant(id, (grant) => {
     if (grant.status !== "pending_guardian") return conflict("invalid_grant_state", "This sharing can't be changed in its current state.");
     if (grant.is_you) return conflict("invalid_grant_state", "You can't approve sharing with yourself. Another guardian needs to approve it.");
     const matches =
@@ -1512,6 +1528,7 @@ export const listGroupPlans = vi.fn((): Promise<GroupPlanListResponse> => settle
 
 /** `POST /planning/groups`: every athlete must share training with the caller as coach or S&C (else the one 404). */
 export const createGroupPlan = vi.fn((body: GroupPlanCreate): Promise<GroupPlanOut> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
   // A title outside the fixed list is a plain validation error that never echoes the value.
   if (!(PROPOSAL_TITLES as readonly string[]).includes(body.title)) return Promise.reject(validationFailure("title", "literal_error", "Input should be one of the listed titles"));
   const recipients = body.athlete_ids.map((athleteId) => sharedAthletes.find((athlete) => athlete.athlete_id === athleteId));

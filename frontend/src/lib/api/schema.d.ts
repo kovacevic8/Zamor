@@ -988,7 +988,9 @@ export interface paths {
         head?: never;
         /**
          * Patch Grant
-         * @description Edit categories, end date, purpose or digest; any PATCH marks the grant reviewed.
+         * @description Edit categories, end date, purpose or digest; any PATCH marks the grant reviewed. A change
+         *     that widens the grant (a new category, digest on, a later end date) needs a confirmed email
+         *     (`403 email_not_verified`); narrowing, the purpose and an empty review never do.
          */
         patch: operations["patch_grant_api_v1_sharing_grants__grant_id__patch"];
         trace?: never;
@@ -1044,8 +1046,9 @@ export interface paths {
         put?: never;
         /**
          * Accept Invitation
-         * @description Accept an invitation. Sharing starts now, or once a guardian approves it when the
-         *     athlete is under 18 (not revealed here).
+         * @description Accept an invitation exactly as shown (body: its role, categories, digest and end date;
+         *     `409 invalid_grant_state` when it changed since). Sharing starts now, or once a guardian
+         *     approves it when the athlete is under 18 (not revealed here).
          */
         post: operations["accept_invitation_api_v1_sharing_invitations__grant_id__accept_post"];
         delete?: never;
@@ -1166,7 +1169,8 @@ export interface paths {
         put?: never;
         /**
          * Accept Guardian Link
-         * @description Accept a redeemed link; it becomes active after a 48-hour cooling-off period.
+         * @description Accept a redeemed link; it becomes active after a 48-hour cooling-off period. Needs a
+         *     confirmed email (`403 email_not_verified`); cancelling does not.
          */
         post: operations["accept_guardian_link_api_v1_sharing_guardian_links__link_id__accept_post"];
         delete?: never;
@@ -1276,7 +1280,8 @@ export interface paths {
          * @description Approve a linked minor's pending grant to a coach, S&C coach or physio, as seen: the body
          *     repeats the grant view's `categories`, `digest` and `ends_at`. 409 `invalid_grant_state`
          *     (nothing changes) when the grant is not pending, was changed since (any of the three
-         *     differs), or names the caller as grantee (`is_you`: another guardian must approve).
+         *     differs), or names the caller as grantee (`is_you`: another guardian must approve). Needs
+         *     a confirmed email (`403 email_not_verified`); revoking does not.
          */
         post: operations["approve_grant_api_v1_guardian_grants__grant_id__approve_post"];
         delete?: never;
@@ -1467,7 +1472,8 @@ export interface paths {
          *     guardian-approved). One proposal per athlete; any athlete without such a grant makes the
          *     whole request a 404 and nothing is created. Structure only: activity names become the
          *     knowledge-base names; the title is one of the fixed proposal titles (422 otherwise, the value
-         *     is never echoed). A minor's active guardians can read every proposal sent to them.
+         *     is never echoed). A minor's active guardians can read every proposal sent to them. Needs a
+         *     confirmed email (`403 email_not_verified`).
          */
         post: operations["create_group_api_v1_planning_groups_post"];
         delete?: never;
@@ -3734,6 +3740,28 @@ export interface components {
          * @enum {string}
          */
         Intensity: "very_low" | "low" | "moderate" | "high" | "very_high";
+        /**
+         * InvitationAcceptRequest
+         * @description `POST /sharing/invitations/{id}/accept`: what the grantee saw when they decided. The
+         *     invitation is accepted only when its role, categories (as a set), `digest` and `ends_at`
+         *     still match; otherwise 409 `invalid_grant_state` and it stays pending (the athlete changed
+         *     it since).
+         */
+        InvitationAcceptRequest: {
+            role: components["schemas"]["GrantRole"];
+            /**
+             * Categories
+             * @description The categories shown in the invitation (order does not matter).
+             */
+            categories: components["schemas"]["DataCategory"][];
+            /** Digest */
+            digest: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+        };
         /**
          * InvitationDecision
          * @description The answer to accept / decline. Deliberately minimal: whether the grant is now active or
@@ -8843,6 +8871,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -8968,7 +9005,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationAcceptRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -9268,6 +9309,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -9537,6 +9587,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10026,6 +10085,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

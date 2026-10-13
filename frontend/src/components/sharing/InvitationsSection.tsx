@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { EmailGateNotice } from "@/components/auth/EmailGateNotice";
+import { EMAIL_NOT_VERIFIED, EmailGateNotice } from "@/components/auth/EmailGateNotice";
 import { Button, Card, ErrorMessage } from "@/components/ui";
 import { acceptInvitation, declineInvitation } from "@/lib/api/endpoints";
 import type { InvitationOut } from "@/lib/api/types";
@@ -15,6 +15,7 @@ import {
   INVITATIONS_INTRO,
   INVITATION_ACCEPTED_MESSAGE,
   INVITATION_ACTION_ERROR,
+  INVITATION_CHANGED_MESSAGE,
   INVITATION_DECLINED_MESSAGE,
   INVITATION_DIGEST_NOTE,
   INVITATION_DUPLICATE_MESSAGE,
@@ -27,7 +28,9 @@ import { useInvitations } from "@/lib/sharing/hooks";
 import { InlineConfirm } from "./SharingParts";
 
 /** Maps the answer errors of `POST /sharing/invitations/{id}/accept|decline` to calm words. */
-function describeAnswerError(status: number, code: string): string | null {
+function describeAnswerError(status: number, code: string, message: string): string | null {
+  // Accept "as seen": the athlete changed it after the list was read; it still waits, fetched again.
+  if (status === 409 && code === "invalid_grant_state" && message === INVITATION_CHANGED_MESSAGE) return INVITATION_CHANGED_MESSAGE;
   if (status === 404 || (status === 409 && code === "invalid_grant_state")) return INVITATION_GONE_MESSAGE;
   if (status === 409 && code === "grant_exists") return INVITATION_DUPLICATE_MESSAGE;
   return null;
@@ -37,16 +40,18 @@ function InvitationCard({
   invitation,
   hydrated,
   onAnswered,
+  onChanged,
 }: {
   invitation: InvitationOut;
   hydrated: boolean;
   onAnswered: (id: string, message: string) => void;
+  onChanged: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const gone = useRef(false);
-  const describe = (status: number, code: string) => {
-    const message = describeAnswerError(status, code);
-    gone.current = message === INVITATION_GONE_MESSAGE;
+  const outcome = useRef<"gone" | "changed" | null>(null);
+  const describe = (status: number, code: string, error: { message: string }) => {
+    const message = describeAnswerError(status, code, error.message);
+    outcome.current = message === INVITATION_GONE_MESSAGE ? "gone" : message === INVITATION_CHANGED_MESSAGE ? "changed" : null;
     return message;
   };
   const accept = useMutation(acceptInvitation, INVITATION_ACTION_ERROR, describe);
@@ -56,20 +61,28 @@ function InvitationCard({
   const until = hydrated ? formatDate(toIsoDate(new Date(invitation.ends_at))) : "";
 
   async function answer(kind: "accept" | "decline") {
-    gone.current = false;
-    const mutation = kind === "accept" ? accept : decline;
+    outcome.current = null;
     const other = kind === "accept" ? decline : accept;
     other.clearError();
-    const result = await mutation.run(invitation.id);
+    // Accept repeats what this card shows, so the athlete can't widen it in between unseen.
+    const result =
+      kind === "accept"
+        ? await accept.run(invitation.id, { role: invitation.role, categories: invitation.categories, digest: invitation.digest, ends_at: invitation.ends_at })
+        : await decline.run(invitation.id);
     if (result) {
       onAnswered(invitation.id, kind === "accept" ? INVITATION_ACCEPTED_MESSAGE : INVITATION_DECLINED_MESSAGE);
-    } else if (gone.current) {
+    } else if (outcome.current === "gone") {
       // Withdrawn, expired or already answered: say so where the list is, and fetch it again.
       onAnswered(invitation.id, INVITATION_GONE_MESSAGE);
+    } else if (outcome.current === "changed") {
+      // The card stays with its message; the list is fetched again so it shows the new version.
+      setConfirming(false);
+      onChanged();
     }
   }
 
   const error = accept.error ?? decline.error;
+  const gated = accept.code === EMAIL_NOT_VERIFIED || decline.code === EMAIL_NOT_VERIFIED;
   return (
     <Card as="li" className="flex flex-col gap-3" aria-labelledby={headingId} data-testid="invitation">
       <h3 id={headingId} className="font-semibold">
@@ -106,7 +119,7 @@ function InvitationCard({
           </Button>
         </div>
       )}
-      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+      {gated ? <EmailGateNotice /> : error ? <ErrorMessage>{error}</ErrorMessage> : null}
     </Card>
   );
 }
@@ -165,7 +178,13 @@ export function InvitationsSection({ hydrated, onAccepted }: { hydrated: boolean
               <p className="text-sm text-muted">{INVITATIONS_INTRO}</p>
               <ul className="flex flex-col gap-3" aria-label={INVITATIONS_HEADING}>
                 {items.map((invitation) => (
-                  <InvitationCard key={invitation.id} invitation={invitation} hydrated={hydrated} onAnswered={handleAnswered} />
+                  <InvitationCard
+                    key={invitation.id}
+                    invitation={invitation}
+                    hydrated={hydrated}
+                    onAnswered={handleAnswered}
+                    onChanged={invitations.reload}
+                  />
                 ))}
               </ul>
             </>

@@ -143,6 +143,8 @@ export type SharingSummary = Schemas["SharingSummary"];
 export type InvitationOut = Schemas["InvitationOut"];
 export type InvitationListResponse = Schemas["InvitationListResponse"];
 export type InvitationDecision = Schemas["InvitationDecision"];
+/** Accept "as seen": the role, categories, digest and end date the invitation list showed. */
+export type InvitationAcceptRequest = Schemas["InvitationAcceptRequest"];
 export type GuardianInviteCreated = Schemas["GuardianInviteCreated"];
 export type GuardianLinkStatus = Schemas["GuardianLinkStatus"];
 export type GuardianLinkOut = Schemas["GuardianLinkOut"];

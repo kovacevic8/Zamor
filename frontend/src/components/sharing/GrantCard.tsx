@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { EMAIL_NOT_VERIFIED, EmailGateNotice } from "@/components/auth/EmailGateNotice";
 import { Button, Card, ErrorMessage, Input } from "@/components/ui";
 import { patchGrant, revokeGrant } from "@/lib/api/endpoints";
 import type { GrantOut } from "@/lib/api/types";
@@ -178,7 +179,7 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
             onChange={(event) => setForm({ ...form, endDate: event.target.value })}
           />
           {widens ? <p className="rounded-card bg-primary-soft px-3 py-2 text-sm">{MINOR_WIDEN_NOTE}</p> : null}
-          {save.error ? <ErrorMessage>{save.error}</ErrorMessage> : null}
+          {save.code === EMAIL_NOT_VERIFIED ? <EmailGateNotice /> : save.error ? <ErrorMessage>{save.error}</ErrorMessage> : null}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" loading={save.busy}>
               {SAVE_GRANT_LABEL}
@@ -201,7 +202,7 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
         />
       ) : null}
       {revoke.error ? <ErrorMessage>{revoke.error}</ErrorMessage> : null}
-      {mode === "view" && save.error ? <ErrorMessage>{save.error}</ErrorMessage> : null}
+      {mode === "view" && save.error && save.code !== EMAIL_NOT_VERIFIED ? <ErrorMessage>{save.error}</ErrorMessage> : null}
 
       {canOnlyStop && mode === "view" ? (
         <div className="flex flex-wrap gap-2">

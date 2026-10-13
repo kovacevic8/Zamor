@@ -432,117 +432,51 @@ The orchestrator updates this file at the end of every task and phase.
   `make test-db` (added in Phase 1) against docker compose Postgres (ADR 0002).
 
 ## Known limitations
-- Phase 6 (2026-10-11): Apple Health import is synchronous and capped (512 MB upload); very large
-  exports may time out; import, export and Ask Zamor rate limiters are in memory per process;
-  Health Connect needs the native companion app;
-  Ask Zamor redirects some ordinary stress questions to the health text (fails safe).
-- Phase 5 (2026-10-11): display names are free text set at signup
-  (80 chars) and are the only adult-chosen text an athlete sees; plan structure (counts, durations)
-  could in theory encode digits; `core/consent.py` is staged but unused until a country field
-  exists; there are no concurrency tests for the `create_grant` and `approve_grant` locks (only
-  `redeem` has a Postgres concurrency test).
-- All knowledge-base weights are unvalidated expert estimates (KB v0.1.0).
-- `load_kg` does not yet influence regional weights (no 1RM / bodyweight normalization).
-- `parse_run_id` is not single-use: the same run can be attached to two sessions (double
-  submit), and deleting either scrubs the run for both. A parse run whose status is `failure` can
-  also be referenced on save. Both are documented by tests in `tests/test_edge_sessions.py`;
-  revisit when idempotent saves are designed.
-- Parse runs that never led to a saved session are scrubbed after 30 days by the daily job (launch
-  readiness R3); until then they keep `input_text`/`raw_output`.
-- `parse_runs.raw_output` intentionally keeps model text the safety scrub removed, for
-  parser-quality review only. It is internal: never rendered to any user, coach or guardian, never
-  logged, exported, used for evals or training. Operator access only.
-- `name_raw` and `count_unit` are treated as the athlete's own words and are not passed through the
-  language checker (the model can author them; revisit with personal vocabulary in Phase 3).
-- Dictation uses the browser's Web Speech API; the browser vendor may process the audio. AthleteOS
-  receives only the text, and only when the athlete taps Parse.
-- The authoritative under-13 check is server-side; a rejected signup's fields are received
-  transiently (never stored or logged). Counsel review of the COPPA posture is pending (see
-  docs/SAFETY_AND_LANGUAGE.md).
-- Phase 1 has no pain/soreness feature: a pain mention in athlete text may be echoed verbatim in
-  `notes`; the "talk to a qualified professional" copy arrives with Phase 3 wellness features.
-- Signup `409 email_taken` reveals account existence; there is no rate limit on signup or parse
-  (LLM-cost abuse surface) yet.
-- `AthleteOut` returns `date_of_birth` to the athlete themselves; since Phase 5 the UI uses it to
-  pick under-18 copy (`lib/sharing/age.ts`), so it stays (decision 2026-10-12).
-- No account deletion or export until Phase 6; per-session delete is the only erasure path.
-- Per-IP login limiting is not effective behind the Next.js rewrite on its own: the rewrite does
-  not append `X-Forwarded-For`, and with the dev `TRUSTED_PROXY_IPS` setting the header is
-  spoofable. Locally the per-email limit is the effective protection; production needs an
-  appending reverse proxy in front of Next.js (see the decision above).
-- 422 `validation_error` messages are shown verbatim on the Today screen (Pydantic wording; they
-  may quote a non-secret input fragment for malformed ids or emails, never a password or the
-  athlete's text).
-- The client-side under-13 pre-check uses the device date; the server check in the athlete's
-  timezone remains authoritative.
-- Phase 2: the session-RPE load has no confidence of its own; `LoadEstimate.confidence` is the
-  value-weighted mean of regional exposure confidences and is null when no activity is mapped, so
-  the session card then shows "Confidence not available" with the source badge.
-- Phase 2: `GET /load/weekly` loads every session before `start` as history (unbounded; fine at
-  current volumes, bound the window later) and may write (lazy estimate) on read.
-- Phase 2: estimates stored by engine 0.2.0 have no `activity_factors`; until recomputed, their
-  explain rows carry no per-activity factors (the regional totals remain). `POST /load/recompute`
-  refreshes them; the UI offers it from the stale notice.
-- Phase 2: `GET /load/weekly` accepts `start` in `0001-01-29 .. 9999-12-25` only (422 otherwise).
-- Phase 2: week-level `confidence` (the badge on the weekly total, monotony, strain and both
-  rolling averages) is the value-weighted mean of the regional exposure confidences; the
-  session-RPE-derived numbers themselves have no confidence of their own. The weekly explain
-  sheet says so.
-- Phase 2: weekly `source` is the least certain source among the week's sessions regardless of
-  each session's share of the total; one AI-estimated session marks every weekly stat "Estimated
-  by AI". The weekly explain sheet's session rows show which session.
-- Phase 2: the frontend shows an engine `reason` string verbatim only for a `reason_code` unknown
-  to the build (unreachable with the current backend); any new engine reason text must be
-  copy-reviewed before it is added.
-- Phase 2: session-level `notes` corrections store the note text in `corrections.before/after`
-  (deleted with the session); Phase 6 export and deletion must cover it.
-- Phase 3: a week still in progress regenerates its narrative on the next view after every change
-  (one model call per changed view).
-- Phase 3 verification (2026-10-10): under heavy machine load (load average ~20 from unrelated
-  processes) two vitest files and four Playwright specs timed out; all passed on re-run, and
-  `e2e/body-a11y.spec.ts` (failed once on a `toHaveURL` wait) passed 12/12 with `--repeat-each=3`.
-  Treat its URL wait as a flakiness risk under load.
-- Phase 3: the weekly narrative sends the week's wellness averages and their difference from the
-  athlete's usual (no notes, no identity) to the configured model provider. Before launch the
-  privacy notice must disclose this and counsel must review the provider's data-processing and
-  retention terms, particularly for minors.
-- Phase 3: a deleted check-in can live on in that week's stored narrative text until the week is
-  next viewed; Phase 6 export and deletion must cover `weekly_reports.content`.
-- Phase 3: wellness and soreness rows (and their notes) have no retention window; Phase 6 export and
-  deletion must include them.
-- Phase 3: the privacy copy ("Only you can see this", "Nobody else can see them") holds only while
-  no sharing exists; Phase 5 must update it together with the grant UI.
-- Phase 3: the safety checker is a narrow backstop; the narrative relies mainly on its prompt.
-  Review a sample of real narrative outputs periodically.
-- Phase 3: both narrative quotas (automatic rewrites and manual regenerations) are in memory per
-  process; with several workers or after a restart they allow more model calls (and more provider
-  processing of wellness averages) than the stated daily limits. Replace with a shared store with
-  the login limiter.
-- Phase 3: deleting a check-in removes that week's stored narratives; deleting a soreness entry or a
-  session does not (soreness is not in the narrative facts; session changes trigger a rewrite or
-  the guarded stale path). If soreness ever enters the facts, add the same deletion cascade.
-- Phase 3: a stale narrative may describe an edited (not deleted) check-in with the old
-  descriptors until the automatic budget resets (next UTC day); the stale note is shown.
-- Phase 4 -> Phase 5: before any coach or guardian grant can include the `matches` category,
-  review free-text `opponent_level` (third-party or minor names) and equipment notes for sharing;
-  manually typed values are not run through the safety checker (athlete's own text, shown only to
-  them today).
-- Phase 4: surface multipliers and side shares are unreviewed expert estimates; the "surface
-  adjustment" note shows at region-total and week level, not per load type or per session.
-- Phase 4: opponent level is kept only when it appears literally in the athlete's text (synonyms
-  and paraphrases are dropped; the athlete re-enters it on review). "stopped" counts as a
-  retirement word, so "stopped at 4-4 for rain" can accept a proposed "ret" score.
-- Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
-  across workers; replace with a shared store before multi-instance deployment.
+Rewritten 2026-10-13 to current truth (older entries that later work fixed were removed; the
+history stays in the phase sections and Decisions).
 
-- Zamor UI (2026-10-10): the body silhouette is still the simplified Phase 2 geometry, not the
-  design's figure; "vs last week" needs a second `GET /load/weekly` per load screen and the
-  region detail / 4-weeks grid fetch two more (client-side; a server-side `previous_week` field
-  would remove them); "What built it" cannot list the sessions behind a contributor because
-  `WeeklySessionRef` carries no activity ids; the waitlist rate limiter is in-memory per process
-  like login's; waitlist rows are deleted manually (no job); the level words Low/Moderate/High/
-  Very high are relative to the athlete's other regions in the shown period until Phase 3
-  baselines exist.
+Product and science (need people, see the pre-launch checklist)
+- All knowledge-base weights, surface multipliers, side shares, recovery confidences, association
+  thresholds and the reconciliation rules are expert estimates awaiting the sport-scientist review.
+- `load_kg` does not influence regional weights (no 1RM or bodyweight normalisation).
+- The safety checker is a narrow backstop; the parser, the weekly narrative and Ask Zamor rely
+  mainly on their prompts and validators. Review real outputs periodically.
+
+Integrations
+- WHOOP and Garmin are built against documented formats and fake providers only; live behaviour
+  is unverified until the developer apps exist (docs/INTEGRATIONS.md 12.8 lists the Garmin items).
+- Health Connect, and reading Apple Health directly, need a native companion app (not built).
+- Background imports and webhook resyncs run as in-process background tasks: a worker restart
+  loses an import in progress (it shows as failed after an hour; upload again). More than one
+  host needs a shared temp volume or a queue.
+
+Data and privacy
+- `parse_runs.raw_output` keeps model text the safety scrub removed, for operator parser-quality
+  review only; never shown, exported or used for training; scrubbed with the run after 30 days.
+- Dictation uses the browser's speech service; the browser vendor may process the audio.
+- The weekly narrative and Ask Zamor send structured summaries (no notes, no identity) to the
+  model provider; disclosure and the provider's terms are counsel items.
+- Display names are the only adult-chosen text an athlete sees; a contact-detail filter blocks
+  phone numbers, emails, links and handles, but no filter is complete (Chinese numerals, glued
+  spelled digits and non-Latin domains can pass).
+- Plan structure (counts, durations) could in theory encode digits.
+- Deleted data stays in encrypted backups for up to 14 days; restores re-apply deletions from the
+  35-day ledger, but deletions made after the last dump are lost if the live database itself is
+  lost.
+
+Behaviour worth knowing
+- Signup with an existing email answers `409 email_taken` (rate-limited); this reveals that an
+  account exists, as in most apps. Grant creation, password reset and invitations do not.
+- Ask Zamor redirects some ordinary stress questions to the wellbeing text (fails safe).
+- The weekly source badge is the least certain source among the week's sessions.
+- The session-RPE load has no confidence of its own; weekly confidence is the value-weighted mean
+  of the regional exposure confidences.
+- A week in progress regenerates its narrative after each change (within the daily model-call
+  limits).
+- Opponent level is kept only when it appears literally in the athlete's text; "stopped" counts as
+  a retirement word.
+- The client-side under-13 pre-check uses the device date; the server check is authoritative.
+- Under heavy machine load some browser tests have timed out and passed on re-run.
 
 ## Open questions for the product owner
 - For the sport-scientist review (literature review done 2026-10-11, docs/research/

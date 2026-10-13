@@ -17,6 +17,7 @@ import {
   declineFixtureGrant,
   resetFixtureState,
   seedFixtureApprovedByGuardian,
+  setFixtureEmailVerified,
   setFixtureGrantRateLimited,
   setFixtureMinor,
 } from "@/test/fixtureEndpoints";
@@ -269,6 +270,26 @@ describe("SharingScreen (adult)", () => {
     expect(within(screen.getByRole("list", { name: "Ended sharing" })).getAllByTestId("grant-card")).toHaveLength(2);
   });
 
+  it("asks an unconfirmed account to confirm its email before widening a grant; narrowing still works", async () => {
+    setFixtureEmailVerified(false);
+    const user = userEvent.setup();
+    const { container } = renderSharing();
+    const live = await screen.findByRole("list", { name: "People you share with" });
+    await user.click(within(live).getByRole("button", { name: "Edit sharing with Coach Kim" }));
+    await user.click(within(live).getByRole("checkbox", { name: /Wellness/ }));
+    await user.click(within(live).getByRole("button", { name: "Save changes" }));
+    const gate = await within(live).findByTestId("email-gate");
+    expect(within(gate).getByRole("button", { name: /Resend/ })).toBeInTheDocument();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    // Taking Wellness and Training away again is a narrowing: no email needed.
+    await user.click(within(live).getByRole("checkbox", { name: /Wellness/ }));
+    await user.click(within(live).getByRole("checkbox", { name: /Training/ }));
+    await user.click(within(live).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(within(live).getByRole("list", { name: "Shared with Coach Kim" })).toHaveTextContent(/^Load$/));
+    expect(within(live).queryByTestId("email-gate")).toBeNull();
+  });
+
   it("shows a grant with an unknown stored role as Unknown role, offering only Stop sharing", async () => {
     const id = addFixtureUnknownRoleGrant();
     const user = userEvent.setup();
@@ -351,6 +372,19 @@ describe("SharingScreen (under 18)", () => {
     const jo = (await within(live).findByText("Jo")).closest("li")!;
     expect(jo).toHaveTextContent("Waiting for guardian approval");
     expect(jo).toHaveTextContent("Nothing is shared until your guardian approves it.");
+  });
+
+  it("asks an unconfirmed minor to confirm their email before accepting a guardian link", async () => {
+    const user = userEvent.setup();
+    const { container } = renderSharing();
+    const section = await screen.findByTestId("guardian-link-section");
+    const link = await within(section).findByTestId("guardian-link");
+    setFixtureEmailVerified(false);
+    await user.click(within(link).getByRole("button", { name: `${ACCEPT_LINK_LABEL} Alex as your guardian` }));
+    const gate = await within(link).findByTestId("email-gate");
+    expect(within(gate).getByRole("button", { name: /Resend/ })).toBeInTheDocument();
+    expect(link).toHaveAttribute("data-status", "pending_acceptance");
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 
   it("makes a one-time guardian code, explains it, and accepts a redeemed link into the waiting period", async () => {

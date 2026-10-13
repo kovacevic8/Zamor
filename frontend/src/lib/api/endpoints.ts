@@ -65,6 +65,7 @@ import type {
   GuardianLinkOut,
   GuardianMinorOut,
   GuardianMinorsResponse,
+  InvitationAcceptRequest,
   InvitationDecision,
   InvitationListResponse,
   SharedAthletesResponse,
@@ -429,9 +430,12 @@ export function listInvitations(): Promise<InvitationListResponse> {
   return apiFetch<InvitationListResponse>("/sharing/invitations");
 }
 
-/** Accepts an invitation (the answer never says whether a guardian's approval follows). */
-export function acceptInvitation(id: string): Promise<InvitationDecision> {
-  return apiFetch<InvitationDecision>(`/sharing/invitations/${encodeURIComponent(id)}/accept`, { method: "POST" });
+/**
+ * Accepts an invitation as seen: `body` repeats what the list showed (a `409 invalid_grant_state`
+ * if the athlete changed it since). The answer never says whether a guardian's approval follows.
+ */
+export function acceptInvitation(id: string, body: InvitationAcceptRequest): Promise<InvitationDecision> {
+  return apiFetch<InvitationDecision>(`/sharing/invitations/${encodeURIComponent(id)}/accept`, { method: "POST", body });
 }
 
 /** Declines an invitation (terminal; the athlete sees "Declined"). */

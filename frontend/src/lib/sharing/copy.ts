@@ -371,6 +371,8 @@ export const ACCEPT_INVITATION_LABEL = "Accept";
 export const DECLINE_INVITATION_LABEL = "Decline";
 export const KEEP_DECIDING_LABEL = "Not now";
 export const INVITATION_ACTION_ERROR = "Couldn't save your answer. Please try again.";
+/** `409 invalid_grant_state` on accept when the athlete changed it after the list was read (the API's words). */
+export const INVITATION_CHANGED_MESSAGE = "This invitation has changed since you opened it. Please review it again.";
 /** `404` or `409 invalid_grant_state`: withdrawn, expired or already answered. */
 export const INVITATION_GONE_MESSAGE = "This invitation is no longer waiting for an answer.";
 /** `409 grant_exists` on accept, as the API words it. */

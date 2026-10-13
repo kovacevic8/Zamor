@@ -50,7 +50,7 @@ export const RESEND_FAILED = "Couldn't send the email. Please try again.";
 /** Shown in place of the error on a gated action (`403 email_not_verified`). */
 export const GATE_TITLE = "Confirm your email first";
 export const GATE_TEXT =
-  "To share with others, link a guardian or connect apps, confirm your email address. Open the link we emailed you, or ask for a new one.";
+  "To share or accept sharing, link or approve as a guardian, send proposals or connect apps, confirm your email address. Open the link we emailed you, or ask for a new one.";
 
 export const VERIFY_TITLE = "Confirm your email";
 export const VERIFY_INTRO = "Tap the button to confirm this is your email address.";
