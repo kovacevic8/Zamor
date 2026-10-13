@@ -16,7 +16,7 @@ The orchestrator updates this file at the end of every task and phase.
 | L — Launch readiness | ✅ built, review-approved, merged to main (2026-10-11); ops trial runs (backup, restore) and counsel items pending | launch-readiness -> main | 3897 backend + 37 Postgres tests, 879 frontend unit, 48 Playwright, prod smoke 34/34; migrations 0012-0014; narrative prompt 1.1.1 |
 | H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
-| F — Launch final | 🔨 in progress (2026-10-13, "fix all the problems") | launch-final | plan below |
+| F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
 
 ## Decisions
 - 2026-10-13 (launch final L6 fixes, orchestrator under delegated authority): widening a grant,
@@ -718,6 +718,32 @@ text stay on the pre-launch checklist.
 | L4 | Background import, waitlist retention, previous_week, session refs, callback budget | backend-engineer | L3 | L5 |
 | L5 | Frontend for L1/L3/L4 + e2e | frontend-engineer | L1, L3 | L4 |
 | L6 | Adversarial tests, reviews, evidence, limitations rewrite, merge, manual checklist | test-engineer, reviewers, orchestrator | all | - |
+
+### Launch final — acceptance evidence (2026-10-13)
+| AC | Evidence |
+|---|---|
+| F-1 | `test_launch_email_auth.py`, `test_email_backend.py`, `test_edge_launch_email.py`: SMTP/console/memory backends, hashed single-use tokens bound to purpose (verify 24 h, reset 30 min, change 24 h), links in the URL fragment, enumeration-neutral reset with a time floor, sign-out everywhere on reset, email change with notices and race handling, NFKC email normalisation; frontend link pages confirm only on tap (`EmailLinkScreens.test.tsx`, `e2e/account-email.spec.ts`). |
+| F-2 | `test_launch_grant_acceptance.py`, `test_edge_launch_grants.py`, `test_grant_acceptance_postgres.py`, AC5.1 matrix extended to 2550 checks: identical creation for any email, keyed-hash invites, attach rules (never minors, unverified or the owner), accept as seen, owner-row lock, 18th birthday, pruning on never-accepted, grantee export limited to what the app shows; `e2e/invitations.spec.ts`. |
+| F-3 | `test_launch_gates_names_legal.py`, `test_edge_launch_names_legal.py`: contact filter (evasions incl. look-alike letters, link hosts, spelled digits) with ordinary names in many scripts passing; linear-time patterns (80-character worst case < 20 ms); profile rate limit. |
+| F-4 | `/privacy` and `/terms` from `legal/*.md`, versioned acceptance at signup, draft banner, production refuses missing, empty or template files. |
+| F-5 | Background Apple Health import jobs (`test_imports_api.py` 202 + polling, `test_launch_upload_retention.py`), waitlist / invitation / job retention steps, `previous_week` and `canonical_ids` (empty in shared views), whole-callback budget. |
+| F-6 | Frontend: verify/reset/change-email screens, banner and gates, invitations, legal pages and checkbox, async import, redrawn body figure, friendly validation and parse-failure messages, env-driven contact; 1074 unit tests, 64 Playwright. |
+| F-7 | Operator CLI (`test_operator_cli.py`, `test_edge_launch_cli.py`); Known limitations rewritten; owner checklist in `docs/LAUNCH_CHECKLIST.md`. |
+| F-8 | code-reviewer APPROVE (round 2, 5178a64); safety-reviewer APPROVE (round 3, 0fb80aa). |
+
+### Launch final — review log
+- L6 adversarial tests (186) found 7 bugs (filter evasions, reset links surviving an email change,
+  email-change race 500, concurrent accepts, attach visible through `updated_at`, empty legal files,
+  CLI email forms): fixed in 2dbf14e with more verification gates and accept-as-seen.
+- Round 1: code-reviewer REQUEST CHANGES (invitation pruning revealed accounts; ReDoS in the name
+  filter); safety-reviewer CHANGES REQUIRED (grantee export revealed a minor's guardian step,
+  purpose and guardian name; filter refused names like Paola; privacy template facts incomplete).
+  Fixed in 5178a64.
+- Round 2: code-reviewer APPROVE; safety-reviewer found a spelled-digit phone-number regression,
+  fixed in 0fb80aa, then APPROVE.
+- Process note: commit 1dc10da was made with one flaky frontend test failing (the orchestrator's
+  check piped through grep and missed the exit code); the test was fixed deterministically in
+  36f090a and later commits use `set -o pipefail`.
 
 ## WHOOP and Garmin integrations — plan (2026-10-12)
 
