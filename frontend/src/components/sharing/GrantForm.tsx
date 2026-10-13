@@ -17,7 +17,9 @@ import {
   GRANTEE_EMAIL_LABEL,
   GRANT_FORM_HEADING,
   GRANT_SAVE_ERROR,
-  GRANTEE_NOT_ELIGIBLE_MESSAGE,
+  GRANT_EXISTS_MESSAGE,
+  GRANT_RATE_LIMITED_MESSAGE,
+  OWN_EMAIL_MESSAGE,
   MINOR_APPROVAL_LINE,
   MINOR_GUARDIAN_ROLE_LINE,
   NO_PRESSURE_LINE,
@@ -39,6 +41,7 @@ import {
   type GrantFormErrors,
 } from "@/lib/sharing/grantForm";
 import { CategoryToggles, DigestToggle } from "./SharingParts";
+import { EMAIL_NOT_VERIFIED, EmailGateNotice } from "@/components/auth/EmailGateNotice";
 
 type GrantFormProps = {
   today: string;
@@ -51,16 +54,18 @@ type GrantFormProps = {
  * "Share with someone": the grantee's account email, the role, each category as its own
  * opt-in (all off), a purpose and an end date (default 3 months, at most 12). The no-pressure
  * line is always shown; under 18 the form says a guardian approves a coach, S&C or physio
- * grant before it starts. API errors are shown as the API words them (one generic message for
- * any account that can't receive a grant, so nobody learns who has an account).
+ * grant before it starts. Every address gets the same "invitation sent" answer (launch final
+ * L3), so nobody learns who has an account; the only email refused is the athlete's own.
  */
 export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProps) {
   const [form, setForm] = useState<GrantFormState>(() => emptyGrantForm(today));
   const [errors, setErrors] = useState<GrantFormErrors>({});
   // The guardian-role variant of `grantee_not_eligible` explains the link, so it stays as the API words it.
-  const save = useMutation(createGrant, GRANT_SAVE_ERROR, (_status, code) => {
-    if (code === "grantee_not_eligible" && form.role !== "guardian") return GRANTEE_NOT_ELIGIBLE_MESSAGE;
+  const save = useMutation(createGrant, GRANT_SAVE_ERROR, (status, code) => {
+    if (code === "grantee_not_eligible" && form.role !== "guardian") return OWN_EMAIL_MESSAGE;
     if (code === "family_not_applicable") return FAMILY_NOT_APPLICABLE_MESSAGE;
+    if (status === 409 && code === "grant_exists") return GRANT_EXISTS_MESSAGE;
+    if (status === 429) return GRANT_RATE_LIMITED_MESSAGE;
     return null;
   });
   const roleDescription = ROLE_DESCRIPTIONS[form.role];
@@ -158,7 +163,7 @@ export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProp
         error={errors.endDate}
         onChange={(event) => update("endDate", event.target.value)}
       />
-      {save.error ? <ErrorMessage>{save.error}</ErrorMessage> : null}
+      {save.code === EMAIL_NOT_VERIFIED ? <EmailGateNotice /> : save.error ? <ErrorMessage>{save.error}</ErrorMessage> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" loading={save.busy}>
           {SUBMIT_GRANT_LABEL}

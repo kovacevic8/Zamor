@@ -6,6 +6,7 @@ import { SHARING_LINK_CLASS } from "@/components/sharing/SharingScreen";
 import { Button, ErrorMessage, Spinner } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { deleteRecovery, disconnectConnection, startConnection, syncConnection } from "@/lib/api/endpoints";
+import { EMAIL_NOT_VERIFIED, EmailGateNotice } from "@/components/auth/EmailGateNotice";
 import type { ConnectionOut, ConnectionsResponse, ImportCounts, Provider, RecoveryResponse, SourceApp } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { formatDateTime } from "@/lib/format";
@@ -215,6 +216,8 @@ function ProviderCard({ connection, backfillDays, hasStoredValues, onChanged }: 
   const [busy, setBusy] = useState<"start" | "sync" | "disconnect" | "deleteValues" | null>(null);
   const [result, setResult] = useState<Result>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
+  // `403 email_not_verified` on start: the confirm-your-email notice instead of an error.
+  const [needsVerifiedEmail, setNeedsVerifiedEmail] = useState(false);
 
   const { enabled, status } = connection;
   const connected = status === "active";
@@ -241,12 +244,14 @@ function ProviderCard({ connection, backfillDays, hasStoredValues, onChanged }: 
     setPanel(next);
     setDeleteData(false);
     setPanelError(null);
+    setNeedsVerifiedEmail(false);
     if (next !== null) setResult(null);
   }
 
   async function handleContinue() {
     setBusy("start");
     setPanelError(null);
+    setNeedsVerifiedEmail(false);
     try {
       const { authorize_url } = await startConnection(provider);
       setResult({ kind: "status", text: redirectingTo(name) });
@@ -254,6 +259,10 @@ function ProviderCard({ connection, backfillDays, hasStoredValues, onChanged }: 
     } catch (error) {
       setBusy(null);
       if (redirectIfUnauthorized(error)) return;
+      if (isApiError(error) && error.code === EMAIL_NOT_VERIFIED) {
+        setNeedsVerifiedEmail(true);
+        return;
+      }
       setPanelError(isApiError(error) ? startError(name, error.status, error.code, error.retryAfter) : startError(name, 0, "", undefined));
     }
   }
@@ -389,6 +398,7 @@ function ProviderCard({ connection, backfillDays, hasStoredValues, onChanged }: 
               {CONSENT_CANCEL}
             </Button>
           </div>
+          {needsVerifiedEmail ? <EmailGateNotice /> : null}
           {panelError ? <ErrorMessage>{panelError}</ErrorMessage> : null}
         </div>
       ) : null}

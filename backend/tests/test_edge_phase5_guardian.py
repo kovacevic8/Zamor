@@ -145,6 +145,7 @@ def test_cooling_off_ends_at_exactly_48_hours_on_every_guardian_path(
     coach = world.person("Coach")
     linked_by_api(teen, parent)
     coach_grant = teen.client.post(GRANTS, json=grant_body(coach)).json()["id"]
+    world.accept(coach, coach_grant)
 
     clock.now = NOW + timedelta(hours=48) - timedelta(seconds=1)
     res = teen.client.post(GRANTS, json=grant_body(parent, role="guardian"))
@@ -160,7 +161,8 @@ def test_cooling_off_ends_at_exactly_48_hours_on_every_guardian_path(
     res = teen.client.post(
         GRANTS, json=grant_body(parent, role="guardian", categories=["wellness"])
     )
-    assert res.status_code == 201 and res.json()["status"] == "active"
+    assert res.status_code == 201 and res.json()["status"] == "pending_acceptance"
+    world.accept(parent, res.json()["id"])
     assert shared_get(parent, teen.athlete_id, DataCategory.WELLNESS).status_code == 200
     assert parent.client.get(f"{MINORS}/{teen.athlete_id}/proposals").status_code == 200
     (minor,) = parent.client.get(MINORS).json()["items"]
@@ -554,6 +556,7 @@ def test_approval_of_a_grant_changed_after_the_guardian_looked_is_409_and_stays_
     coach = world.person("Coach")
     world.link(parent, teen)
     grant_id = teen.client.post(GRANTS, json=grant_body(coach)).json()["id"]
+    world.accept(coach, grant_id)
     old = seen_body(guardian_view(parent, grant_id))
 
     res = teen.client.patch(f"{GRANTS}/{grant_id}", json=change)
@@ -580,6 +583,7 @@ def test_approval_snapshot_ignores_category_order_and_needs_every_field(world: W
     world.link(parent, teen)
     body = grant_body(coach, categories=["training", "load"])
     grant_id = teen.client.post(GRANTS, json=body).json()["id"]
+    world.accept(coach, grant_id)
     seen = seen_body(guardian_view(parent, grant_id))
     url = f"{GUARDIAN_GRANTS}/{grant_id}/approve"
     for missing in ("categories", "digest", "ends_at"):
@@ -602,8 +606,9 @@ def test_a_guardian_cannot_approve_a_grant_to_themselves(world: World) -> None:
     parent = world.person("ParentCoach")
     world.link(parent, teen)
     res = teen.client.post(GRANTS, json=grant_body(parent))
-    assert res.status_code == 201 and res.json()["status"] == "pending_guardian", res.text
+    assert res.status_code == 201 and res.json()["status"] == "pending_acceptance", res.text
     grant_id = res.json()["id"]
+    world.accept(parent, grant_id)
 
     view = guardian_view(parent, grant_id)
     assert view["is_you"] is True and view["status"] == "pending_guardian"

@@ -1804,14 +1804,12 @@ def test_migration_0015_detaches_duplicates_adds_the_unique_index_and_is_reversi
         assert "uq_sessions_parse_run_id" not in _index_names(postgres_url, "sessions")
         early = datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
         later = datetime(2026, 10, 2, 8, 0, tzinfo=UTC)
+        # The user and athlete rows by SQL: the head ORM `User` has columns 0014 lacks (0017).
+        mig_ids = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+        _insert_athlete(engine, mig_ids, early, "mig15@example.com")
         with Session(engine) as db:
-            user = User(email="mig15@example.com", password_hash="x", is_active=True)
-            athlete = Athlete(
-                user=user, display_name="Mig", date_of_birth=date(2000, 1, 1), is_minor=False,
-                primary_sport="tennis", handedness=None, timezone="UTC", units="metric",
-            )  # fmt: skip
-            db.add_all([user, athlete])
-            db.flush()
+            athlete = db.get(Athlete, mig_ids["athlete"])
+            assert athlete is not None
             runs = [
                 ParseRun(athlete_id=athlete.id, input_text=f"run {n}", model="fake",
                          prompt_version="1", kb_version="1", status="success", latency_ms=1,
@@ -1940,6 +1938,249 @@ def test_migration_0016_adds_provider_connections_and_is_reversible(postgres_url
 
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0017: email verification, link tokens, legal acceptance (launch final L1) ------------------
+
+
+def _insert_auth_token(engine: Any, user_id: uuid.UUID, token_hash: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at, "
+                "created_at, updated_at) "
+                "VALUES (:id, :u, 'verify_email', :h, now(), now(), now())"
+            ),
+            {"id": uuid.uuid4(), "u": user_id, "h": token_hash},
+        )
+
+
+def test_migration_0017_adds_verification_and_tokens_and_is_reversible(postgres_url: str) -> None:
+    """0016 -> 0017 adds the nullable `users` columns (an existing account stays unverified
+    with no recorded acceptance) and `auth_tokens` (unique hash, cascades with the user).
+    0017 -> 0016 drops them and keeps every user; head again has no drift."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    ids = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    other = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    stamp = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0016")
+        _insert_athlete(engine, ids, stamp, "mig17@example.com")
+        assert "email_verified_at" not in _columns(postgres_url, "users")
+
+        command.upgrade(cfg, "0017")
+        columns = _columns(postgres_url, "users")
+        for name in ("email_verified_at", "terms_accepted_at", "terms_version", "privacy_version"):
+            assert columns[name]["nullable"], name
+        assert _count(engine, "users", "WHERE email_verified_at IS NULL") == 1
+        assert _count(engine, "users", "WHERE terms_accepted_at IS NULL") == 1
+        assert "auth_tokens" in _tables(postgres_url)
+        assert {"ix_auth_tokens_user_id_purpose", "ix_auth_tokens_expires_at"} <= _index_names(
+            postgres_url, "auth_tokens"
+        )
+
+        _insert_auth_token(engine, ids["user"], "a" * 64)
+        with pytest.raises(IntegrityError):  # the hash is unique
+            _insert_auth_token(engine, ids["user"], "a" * 64)
+        _insert_athlete(engine, other, stamp, "mig17b@example.com")
+        _insert_auth_token(engine, other["user"], "b" * 64)
+        with engine.begin() as conn:  # tokens go with their user
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": other["user"]})
+        assert _count(engine, "auth_tokens") == 1
+
+        command.downgrade(cfg, "0016")
+        assert "auth_tokens" not in _tables(postgres_url)
+        assert "email_verified_at" not in _columns(postgres_url, "users")
+        assert _count(engine, "users") == 1
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0018: grant acceptance (launch final L3) ---------------------------------------------------
+
+
+def _insert_grant(
+    engine: Any,
+    grant_id: uuid.UUID,
+    owner_athlete: uuid.UUID,
+    owner_user: uuid.UUID,
+    grantee: uuid.UUID | None,
+    status: str,
+    stamp: datetime,
+) -> None:
+    columns = "grantee_email_hash, " if grantee is None else ""
+    values = "'" + "c" * 64 + "', " if grantee is None else ""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO grants (id, owner_athlete_id, grantee_user_id, " + columns + "role, "
+                "categories, purpose, starts_at, ends_at, status, digest, created_by_user_id, "
+                "created_at, updated_at) VALUES (:id, :a, :g, " + values + "'coach', "
+                "CAST('[\"training\"]' AS jsonb), 'Block', :t, :t, :s, false, :u, :t, :t)"
+            ),
+            {"id": grant_id, "a": owner_athlete, "g": grantee, "u": owner_user, "s": status,
+             "t": stamp},
+        )  # fmt: skip
+
+
+def test_migration_0018_adds_acceptance_backfills_accepted_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0017 -> 0018: `grantee_user_id` nullable, the hash / hint / accepted_at / declined_at
+    columns, the hash index, and every existing grant backfilled as accepted at its creation.
+    0018 -> 0017: unattached invitations deleted, attached unanswered or declined grants revoked,
+    accepted grants untouched; head again has no drift."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    owner = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    coach = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    stamp = datetime(2026, 10, 12, 12, 0, tzinfo=UTC)
+    old, waiting, pending, declined = (uuid.uuid4() for _ in range(4))
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0017")
+        _insert_athlete(engine, owner, stamp, "mig18@example.com")
+        _insert_athlete(engine, coach, stamp, "mig18c@example.com")
+        _insert_grant(engine, old, owner["athlete"], owner["user"], coach["user"], "active", stamp)
+
+        command.upgrade(cfg, "0018")
+        columns = _columns(postgres_url, "grants")
+        assert columns["grantee_user_id"]["nullable"]
+        for name in ("grantee_email_hash", "grantee_email_hint", "accepted_at", "declined_at"):
+            assert columns[name]["nullable"], name
+        assert "ix_grants_grantee_email_hash" in _index_names(postgres_url, "grants")
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT status, accepted_at, created_at FROM grants WHERE id = :id"),
+                {"id": old},
+            ).one()
+        assert row.status == "active" and row.accepted_at == row.created_at
+        # The ORM models are the head schema: compare there (0019 later added `import_jobs`),
+        # and come back to 0018 for the rest of this test.
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0018")
+
+        _insert_grant(
+            engine, waiting, owner["athlete"], owner["user"], None, "pending_acceptance", stamp
+        )
+        _insert_grant(
+            engine,
+            pending,
+            owner["athlete"],
+            owner["user"],
+            coach["user"],
+            "pending_acceptance",
+            stamp,
+        )
+        _insert_grant(
+            engine, declined, owner["athlete"], owner["user"], coach["user"], "declined", stamp
+        )
+
+        command.downgrade(cfg, "0017")
+        assert "accepted_at" not in _columns(postgres_url, "grants")
+        assert not _columns(postgres_url, "grants")["grantee_user_id"]["nullable"]
+        with engine.connect() as conn:
+            statuses = dict(conn.execute(text("SELECT id, status FROM grants")).all())
+        assert statuses == {old: "active", pending: "revoked", declined: "revoked"}
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0019: background import jobs (launch final L4) --------------------------------------------
+
+
+def test_migration_0019_creates_import_jobs_and_is_reversible(postgres_url: str) -> None:
+    """0018 -> 0019 adds `import_jobs` exactly as the ORM declares it (no drift): owner, source,
+    status, JSONB counts, error code, batch (SET NULL) and times; no file name or content
+    column; the athlete and (status, created_at) indexes. Deleting the athlete cascades, deleting
+    the batch nulls `batch_id`. 0019 -> 0018 drops the table and leaves the batch alone."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    ids = {"user": uuid.uuid4(), "athlete": uuid.uuid4(), "batch": uuid.uuid4()}
+    stamp = datetime(2026, 10, 13, 12, 0, tzinfo=UTC)
+    job, other = uuid.uuid4(), uuid.uuid4()
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0018")
+        assert "import_jobs" not in _tables(postgres_url)
+        command.upgrade(cfg, "0019")
+        assert _schema_drift(postgres_url) == []
+        columns = _columns(postgres_url, "import_jobs")
+        assert set(columns) == {
+            "id",
+            "athlete_id",
+            "source_app",
+            "status",
+            "counts",
+            "error_code",
+            "batch_id",
+            "finished_at",
+            "created_at",
+            "updated_at",
+        }
+        nullable = {name for name, column in columns.items() if column["nullable"]}
+        assert nullable == {"counts", "error_code", "batch_id", "finished_at"}
+        assert {"ix_import_jobs_athlete_id", "ix_import_jobs_status_created_at"} <= (
+            _index_names(postgres_url, "import_jobs")
+        )
+        _insert_athlete(engine, ids, stamp, "mig19@example.com")
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO import_batches (id, athlete_id, source_app, kind, counts, "
+                    "created_at, updated_at) VALUES (:id, :a, 'apple_health', 'file', "
+                    "CAST('{}' AS jsonb), :t, :t)"
+                ),
+                {"id": ids["batch"], "a": ids["athlete"], "t": stamp},
+            )
+            for job_id, batch in ((job, ids["batch"]), (other, None)):
+                conn.execute(
+                    text(
+                        "INSERT INTO import_jobs (id, athlete_id, source_app, status, counts, "
+                        "batch_id, finished_at, created_at, updated_at) VALUES (:id, :a, "
+                        "'apple_health', 'done', CAST(:c AS jsonb), :b, :t, :t, :t)"
+                    ),
+                    {"id": job_id, "a": ids["athlete"], "c": '{"skipped": 0}', "b": batch,
+                     "t": stamp},
+                )  # fmt: skip
+            conn.execute(text("DELETE FROM import_batches WHERE id = :id"), {"id": ids["batch"]})
+            assert (
+                conn.execute(
+                    text("SELECT batch_id FROM import_jobs WHERE id = :id"), {"id": job}
+                ).scalar_one()
+                is None
+            )
+        assert _count(engine, "import_jobs") == 2
+
+        command.downgrade(cfg, "0018")
+        assert "import_jobs" not in _tables(postgres_url)
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO import_jobs (id, athlete_id, source_app, status, created_at, "
+                    "updated_at) VALUES (:id, :a, 'apple_health', 'processing', :t, :t)"
+                ),
+                {"id": uuid.uuid4(), "a": ids["athlete"], "t": stamp},
+            )
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": ids["user"]})
+        assert _count(engine, "athletes") == 0
+        assert _count(engine, "import_jobs") == 0  # ON DELETE CASCADE with the athlete
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

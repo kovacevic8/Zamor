@@ -18,7 +18,7 @@ import { PICKER_TITLE, describeActivity, filterActivities, pickerRememberLabel }
 import { ALL_MATCHED_MESSAGE, UnmappedList } from "./UnmappedList";
 
 const STRENGTH_ATHLETE: AuthResponse = {
-  user: { id: "u-1", email: "ana@example.com", created_at: "2026-01-01T00:00:00Z" },
+  user: { id: "u-1", email: "ana@example.com", created_at: "2026-01-01T00:00:00Z", email_verified: true },
   athlete: {
     id: "a-1",
     display_name: "Ana",

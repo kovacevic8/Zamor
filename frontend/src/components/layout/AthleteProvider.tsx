@@ -3,21 +3,24 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { isApiError } from "@/lib/api/client";
 import { me } from "@/lib/api/endpoints";
-import type { AthleteOut, Handedness } from "@/lib/api/types";
+import type { AthleteOut, Handedness, UserOut } from "@/lib/api/types";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 
 export type AthleteState =
-  | { status: "loading"; athlete: null }
-  | { status: "ready"; athlete: AthleteOut }
-  | { status: "error"; athlete: null; message: string };
+  | { status: "loading"; athlete: null; user: null }
+  | { status: "ready"; athlete: AthleteOut; user: UserOut }
+  | { status: "error"; athlete: null; user: null; message: string };
 
 type AthleteContextValue = AthleteState & { refresh: () => void };
 
 const AthleteContext = createContext<AthleteContextValue | null>(null);
 
-/** Loads `GET /auth/me` once for the signed-in shell and shares the athlete profile. */
+/**
+ * Loads `GET /auth/me` once for the signed-in shell and shares the athlete profile and the
+ * account (`user`: email and, from launch final, `email_verified`).
+ */
 export function AthleteProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AthleteState>({ status: "loading", athlete: null });
+  const [state, setState] = useState<AthleteState>({ status: "loading", athlete: null, user: null });
   const [attempt, setAttempt] = useState(0);
   const redirectIfUnauthorized = useUnauthorizedRedirect();
 
@@ -25,12 +28,12 @@ export function AthleteProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     me()
       .then((response) => {
-        if (!cancelled) setState({ status: "ready", athlete: response.athlete });
+        if (!cancelled) setState({ status: "ready", athlete: response.athlete, user: response.user });
       })
       .catch((error: unknown) => {
         if (cancelled || redirectIfUnauthorized(error)) return;
         const message = isApiError(error) ? error.message : "Couldn't load your profile.";
-        setState({ status: "error", athlete: null, message });
+        setState({ status: "error", athlete: null, user: null, message });
       });
     return () => {
       cancelled = true;
@@ -55,6 +58,11 @@ export function useAthlete(): AthleteContextValue {
 /** The signed-in athlete when ready, else null (also outside the provider, e.g. in unit tests). */
 export function useOptionalAthlete(): AthleteOut | null {
   return useContext(AthleteContext)?.athlete ?? null;
+}
+
+/** The signed-in account (email, `email_verified`) when ready, else null (also outside the provider). */
+export function useOptionalUser(): UserOut | null {
+  return useContext(AthleteContext)?.user ?? null;
 }
 
 /** Re-fetches `GET /auth/me` (e.g. after the dominant hand changed); a no-op outside the provider. */

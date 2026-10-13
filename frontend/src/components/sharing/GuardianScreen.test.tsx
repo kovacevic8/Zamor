@@ -12,7 +12,7 @@ import { AthleteProvider } from "@/components/layout/AthleteProvider";
 import { ApiError } from "@/lib/api/client";
 import { approveGuardianGrant, listGuardianMinors, redeemGuardianCode, revokeGuardianGrant } from "@/lib/api/endpoints";
 import { GRANT_CHANGED_MESSAGE, IS_YOU_NOTE, REDEEM_MINOR_NOTE, REDEEM_NOT_FOUND, TRAINING_PROPOSALS_NOTE } from "@/lib/sharing/copy";
-import { addFixtureIsYouGrant, changeFixtureGuardianGrant, resetFixtureState, setFixtureMinor } from "@/test/fixtureEndpoints";
+import { addFixtureIsYouGrant, changeFixtureGuardianGrant, resetFixtureState, setFixtureEmailVerified, setFixtureMinor } from "@/test/fixtureEndpoints";
 import { FIXTURE_GUARDIAN_CODE, SHARING_IDS } from "@/test/sharingFixtures";
 import { GuardianScreen } from "./GuardianScreen";
 
@@ -48,6 +48,21 @@ describe("GuardianScreen", () => {
     expect(theo).toHaveTextContent("Waiting for Theo to accept.");
     expect(within(theo!).queryByTestId("guardian-grant")).toBeNull();
     expect(screen.getByText(/Linking shows you nothing by itself/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("asks an unconfirmed guardian to confirm their email before approving", async () => {
+    setFixtureEmailVerified(false);
+    const user = userEvent.setup();
+    const { container } = renderGuardian();
+    const nora = (await screen.findAllByTestId("linked-minor"))[0]!;
+    const waiting = within(nora).getByRole("region", { name: "Waiting for your approval, Nora" });
+    const pending = within(waiting).getByTestId("guardian-grant");
+    await user.click(within(pending).getByRole("button", { name: /^Approve/ }));
+    const gate = await within(pending).findByTestId("email-gate");
+    expect(within(gate).getByRole("button", { name: /Resend/ })).toBeInTheDocument();
+    expect(pending).toHaveAttribute("data-status", "pending_guardian");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
   });

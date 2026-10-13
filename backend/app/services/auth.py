@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.config import Settings
+from app.core.contact_filter import contains_contact_details
+from app.core.legal import LegalDocuments
 from app.core.rate_limit import (
     DatabaseRateLimiter,
     RateLimiters,
@@ -104,10 +106,27 @@ def check_signup_rate(
         raise errors.signup_rate_limited(retry_after)
 
 
+def check_display_name(display_name: str) -> None:
+    """`422 display_name_not_allowed` for a name carrying contact details (launch-final default
+    5, `app.core.contact_filter`). The value is never echoed or logged."""
+    if contains_contact_details(display_name):
+        raise errors.display_name_not_allowed()
+
+
+def check_legal_acceptance(payload: SignupRequest, legal: LegalDocuments) -> None:
+    """`422 legal_not_accepted` unless both accepted versions are the current ones."""
+    if (
+        payload.accepted_terms_version != legal.terms.version
+        or payload.accepted_privacy_version != legal.privacy.version
+    ):
+        raise errors.legal_not_accepted()
+
+
 def signup(
     db: Session,
     payload: SignupRequest,
     settings: Settings,
+    legal: LegalDocuments,
     now: datetime | None = None,
     *,
     limiters: RateLimiters | None = None,
@@ -116,9 +135,15 @@ def signup(
     """Create a user + athlete. Under-13 -> 403 and nothing stored; 13-17 -> `is_minor`.
 
     With `limiters` (the route always passes them) the signup limits are checked first
-    (`check_signup_rate`); direct service callers (seeds, tests) may omit them."""
+    (`check_signup_rate`); direct service callers (seeds, tests) may omit them. Then the
+    accepted legal versions must be current (`422 legal_not_accepted`) and the display name
+    free of contact details (`422 display_name_not_allowed`). The new account is unverified
+    (`email_verified_at` null); the route sends the verification email after the commit."""
     if limiters is not None:
         check_signup_rate(db, limiters, payload.email, client_ip)
+    check_legal_acceptance(payload, legal)
+    check_display_name(payload.display_name)
+    instant = now if now is not None else utcnow()
     today = today_in_timezone(payload.timezone, now)
     age = compute_age(payload.date_of_birth, today)
     if age < MIN_SIGNUP_AGE:
@@ -127,7 +152,13 @@ def signup(
     if db.scalar(select(User.id).where(User.email == payload.email)) is not None:
         raise errors.email_taken()
 
-    user = User(email=payload.email, password_hash=hash_password(payload.password))
+    user = User(
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        terms_accepted_at=instant,
+        terms_version=legal.terms.version,
+        privacy_version=legal.privacy.version,
+    )
     athlete = Athlete(
         user=user,
         display_name=payload.display_name,
@@ -213,14 +244,31 @@ def logout_all(db: Session, user: User) -> User:
     return user
 
 
+def check_profile_rate(db: Session, limiter: DatabaseRateLimiter, user: User) -> None:
+    """Count one profile change for `user`, or raise `429 rate_limited` (every attempt counts,
+    so the display-name filter cannot be probed at length)."""
+    retry_after = limiter.consume(db, f"user:{user.id}")
+    if retry_after is not None:
+        logger.info("profile update rate limited user_id=%s", user.id)
+        raise errors.profile_rate_limited(retry_after)
+
+
 def update_profile(db: Session, user: User, payload: ProfilePatch) -> Athlete:
-    """Set or clear the calling user's own athlete `handedness` (the only editable field).
+    """Change the calling user's own `handedness` and/or `display_name` (fields absent from the
+    body stay unchanged; `handedness: null` clears it).
 
     Handedness is not part of any stored load estimate (LOAD_MODEL.md section 8.1), so nothing
-    becomes stale; the next weekly read and session explanation use the new value.
+    becomes stale; the next weekly read and session explanation use the new value. A display
+    name goes through the contact-detail filter first (nothing changes when it is refused).
     """
+    fields = payload.model_fields_set
+    if "display_name" in fields and payload.display_name is not None:
+        check_display_name(payload.display_name)
     athlete = get_athlete_for_user(db, user)
-    athlete.handedness = payload.handedness.value if payload.handedness is not None else None
+    if "handedness" in fields:
+        athlete.handedness = payload.handedness.value if payload.handedness is not None else None
+    if "display_name" in fields and payload.display_name is not None:
+        athlete.display_name = payload.display_name
     db.commit()
     db.refresh(athlete)
     logger.info("profile updated user_id=%s athlete_id=%s", user.id, athlete.id)

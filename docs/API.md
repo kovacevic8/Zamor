@@ -96,10 +96,12 @@ Two shapes, and only two:
 | `regenerate_limit` | 429 | A 4th `POST /reports/weekly/regenerate` by the same athlete in one UTC day | "You can refresh this summary 3 times a day. Please try again tomorrow." |
 | `too_many_matches` | 422 | `POST /sessions/{id}/matches` on a session that already holds 10 matches; nothing is stored | "A session can hold at most 10 matches." |
 | `invalid_match` | 422 | `PATCH /matches/{id}` whose merged match fails validation (score `w/o` and result `walkover` go together); nothing is stored | The validation message, e.g. "score 'w/o' and result 'walkover' go together" |
-| `grantee_not_eligible` | 422 | `POST /sharing/grants` to an email with no account, the caller's own, a deactivated or an under-18 account (one identical response, so the endpoint reveals no accounts); or a `guardian` grant to someone who is not the caller's active guardian | "We couldn't share with that account. The person needs their own AthleteOS account and must be 18 or older. Sharing is always your choice; a coach can never require it." / (guardian) "You can share with a guardian once they are linked to your account and the 48-hour waiting period is over. Sharing is always your choice; a coach can never require it." |
+| `grantee_not_eligible` | 422 | `POST /sharing/grants` with the caller's own email; or a `guardian` grant to someone who is not the caller's active guardian (launch final L3: any other email gets `201 pending_acceptance`, whether or not it has an account) | "That's your own email. Enter the email of the person you want to share with." / (guardian) "You can share with a guardian once they are linked to your account and the 48-hour waiting period is over. Sharing is always your choice; a coach can never require it." |
 | `invalid_grant_period` | 422 | `ends_at` not after now, or more than 365 days after the grant's `starts_at` (create and PATCH) | "The end date must be in the future and at most 365 days after sharing starts." |
-| `grant_exists` | 409 | `POST /sharing/grants` while a live (not revoked, not expired) grant to the same person exists | "You already share with this person. Edit that sharing instead." |
-| `invalid_grant_state` | 409 | PATCH of a revoked or expired grant (incl. a guardian-role grant ended at 18); guardian approval of a grant that is not `pending_guardian` | "This sharing can't be changed in its current state." |
+| `grant_exists` | 409 | `POST /sharing/grants` while a live (pending acceptance, pending guardian or active; not revoked, declined or expired) grant to the same typed email exists; or `POST /sharing/invitations/{id}/accept` while the same athlete already shares with the caller through another accepted live grant | "You already share with this person. Edit that sharing instead." / (accept) "This athlete already shares with you. You can decline this one; they can edit the sharing you already have." |
+| `invitation_changed` | 409 | `POST /sharing/invitations/{id}/accept` whose body (`role`, `categories`, `digest`, `ends_at`) no longer matches the invitation (the athlete changed it after the list was read); it stays pending | "This invitation has changed since you opened it. Please review it again." |
+| `rate_limited` | 429 | More than `GRANT_CREATE_RATE_LIMIT_ATTEMPTS` (20) `POST /sharing/grants` by the same owner per 24 hours, any outcome | "You've sent a lot of sharing invitations today. Please try again later." |
+| `invalid_grant_state` | 409 | PATCH of a revoked, declined or expired grant (incl. a guardian-role grant ended at 18); guardian approval of a grant that is not `pending_guardian`; accepting or declining an invitation that no longer waits (launch final L3) | "This sharing can't be changed in its current state." |
 | `invalid_grant_state` | 409 | Guardian approval whose body (`categories`, `digest`, `ends_at`) no longer matches the grant (the minor changed it after the guardian looked); the grant stays pending | "This sharing has changed since you opened it. Please review it again." |
 | `invalid_grant_state` | 409 | Guardian approval of a grant whose grantee is the caller (`is_you: true`); the grant stays pending until another active guardian approves | "You can't approve sharing with yourself. Another guardian needs to approve it." |
 | `guardian_not_applicable` | 422 | An athlete aged 18+ creates a guardian invite or a `guardian` grant | "Guardian links are for athletes under 18." |
@@ -111,8 +113,9 @@ Two shapes, and only two:
 | `invalid_plan_state` | 409 | Accepting or declining a planned session that is not `proposed` | "This planned session has already been answered or withdrawn." |
 | `invalid_plan` | 422 | `POST /planning/plans` (own plan) whose title fails `app.safety.language.find_violations`; nothing is stored or logged. (A group proposal's title is a fixed list: anything else is a plain `422` validation error on `title`, which never echoes the value.) | "Please reword the title. Keep it to a short description of the session." |
 | `family_not_applicable` | 422 | `POST /sharing/grants` with role `family` by an athlete under 18 (minors use a verified guardian link and the `guardian` role) | "Under 18? Share with a parent or guardian once they are linked to your account." |
-| `invalid_import` | 422 | `POST /imports/apple-health`: malformed or unsafe XML, not an Apple Health export, no export.xml in the zip, malformed multipart or no `file` field; nothing is stored | "We couldn't read that file as an Apple Health export. Nothing was imported. Export it again from the Health app and upload the zip or export.xml." |
-| `import_too_large` | 413 | The upload, the zip's member count or its export.xml's uncompressed size is above the configured cap | "That file is too large to import (the limit is {n} MB). Nothing was imported." |
+| `invalid_import` | 422 | `POST /imports/apple-health`: malformed multipart or no `file` field (synchronous); since launch final L4, malformed or unsafe XML, not an Apple Health export or no export.xml in the zip are reported as a failed import job's `error_code`; nothing is stored | "We couldn't read that file as an Apple Health export. Nothing was imported. Export it again from the Health app and upload the zip or export.xml." |
+| `import_too_large` | 413 | The upload is above the configured cap (synchronous); since launch final L4 the zip's member count or its export.xml's uncompressed size above the cap is reported as a failed import job's `error_code` instead | "That file is too large to import (the limit is {n} MB). Nothing was imported." |
+| `import_failed` | (job only) | Never an HTTP status: the `error_code` of a background Apple Health import whose worker failed or was interrupted (or still `processing` after an hour), `GET /imports/jobs/{id}` (launch final L4) | "We couldn't finish importing that file. Please try again; anything already imported is not added twice." |
 | `unsupported_import_file` | 415 | Not multipart, or the file is not a `.zip` / `.xml` whose content matches | "Upload the Apple Health export as a .zip file or as export.xml." |
 | `rate_limited` | 429 | More than 5 file imports or 60 batch imports per hour by the same user | "Too many imports. Please try again later." |
 | `invalid_workout_state` | 409 | A reconciliation action not allowed in the workout's current status | "This workout has already been reviewed. Undo that first to change it." |
@@ -130,6 +133,14 @@ Two shapes, and only two:
 | `invalid_signature` | 401 | `POST /webhooks/whoop` with a missing or wrong signature, a timestamp more than 5 minutes off, or WHOOP not configured | "Invalid signature." (not shown to athletes) |
 | `payload_too_large` | 413 | `POST /webhooks/whoop` body over 64 KiB; `POST /webhooks/garmin/{secret}` body over 2 MiB | "Payload too large." (not shown to athletes) |
 | `invalid_webhook` | 422 | `POST /webhooks/whoop`: correctly signed but malformed body; `POST /webhooks/garmin/{secret}`: body not a JSON object | "Malformed webhook payload." (not shown to athletes) |
+| `email_not_verified` | 403 | Launch final: `POST /sharing/grants`, `GET /sharing/invitations`, `POST /sharing/invitations/{id}/accept` and `/decline`, `POST /sharing/guardian-invites`, `POST /sharing/guardian-links/{id}/accept`, `POST /guardian/redeem`, `POST /guardian/grants/{id}/approve`, `POST /planning/groups`, `POST /connections/{provider}/start`, and a `PATCH /sharing/grants/{id}` that widens a grant (L6 decision a; narrowing, revoking and cancelling never need it) by an account whose email is not confirmed (`user.email_verified: false`), after authentication and before anything else | "Please confirm your email address first. You can ask for a new link in Settings." |
+| `invalid_token` | 400 | `POST /auth/verify-email`, `/auth/password-reset/confirm` or `/auth/confirm-email-change` with an unknown, expired, already used or wrong-purpose token (one identical answer) | "This link is invalid or has expired. Please ask for a new one." |
+| `email_unavailable` | 503 | `POST /auth/resend-verification` when the mail server refused or could not be reached; `Retry-After: 60` | "We couldn't send the email just now. Please try again in a few minutes." |
+| `rate_limited` | 429 | More than 3 `POST /auth/resend-verification` per user, 3 `POST /auth/password-reset/request` per email or 10 per client IP, or 3 link-sending `POST /auth/change-email` per user, per hour | "Too many emails requested. Please try again later." |
+| `display_name_not_allowed` | 422 | Signup or `PATCH /auth/profile` with a display name that contains contact details (phone number, email, URL or domain, @handle, messaging/social handle; "Display names"); the value is never echoed and nothing is stored | "Names can't include contact details like phone numbers, emails or social handles." |
+| `legal_not_accepted` | 422 | Signup whose `accepted_terms_version` / `accepted_privacy_version` is not the current version (`GET /legal`); nothing is stored | "Please read and accept the current terms and privacy notice to create an account." |
+| `email_taken` | 409 | `POST /auth/confirm-email-change` when another account uses the new address by now (the token stays unused) | "That email address can't be used. Please choose a different one." |
+| `email_unchanged` | 422 | `POST /auth/change-email` with the account's current address | "That's already the email address on your account." |
 
 `429` responses include a `Retry-After` header (whole seconds, at least 1); for
 `regenerate_limit` and `coach_qa_limit` it is the time until the next UTC midnight.
@@ -176,6 +187,11 @@ bucket applies.
 | Ask Zamor | athlete | 20 per UTC day | questions that reach the model | `COACH_QA_DAILY_LIMIT` | `429 coach_qa_limit` |
 | Connect start | user | 10 per hour | every request past the provider check | `CONNECTION_START_RATE_LIMIT_ATTEMPTS`, `CONNECTION_START_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 | Connection sync | user | 6 per hour | every sync that reaches the provider | `CONNECTION_SYNC_RATE_LIMIT_ATTEMPTS`, `CONNECTION_SYNC_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Resend verification | user | 3 per hour | every request | `RESEND_VERIFICATION_RATE_LIMIT_ATTEMPTS`, `RESEND_VERIFICATION_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Password reset request | email; client IP | 3 per hour per email, 10 per hour per IP | every request past body validation, whether or not the account exists | `PASSWORD_RESET_EMAIL_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_IP_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Email change | user | 3 per hour | requests with the correct password (the password check counts like a login) | `CHANGE_EMAIL_RATE_LIMIT_ATTEMPTS`, `CHANGE_EMAIL_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Profile changes (final review) | user | 30 per hour | every request past body validation, refused names included | `PROFILE_RATE_LIMIT_ATTEMPTS`, `PROFILE_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
+| Grant creation (launch final L3) | owner athlete | 20 per 24 h | every request past authentication, verification and body validation, whatever the outcome | `GRANT_CREATE_RATE_LIMIT_ATTEMPTS`, `GRANT_CREATE_RATE_LIMIT_WINDOW_SECONDS` | `429 rate_limited` |
 
 Ask Zamor counts its own `coach_qa_audit` rows under a lock on the athlete row (docs/API.md
 "Ask Zamor"), also in the database, so it too holds across processes and restarts.
@@ -188,7 +204,9 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 
 | Model | File | Used by |
 |---|---|---|
-| `SignupRequest`, `LoginRequest`, `ChangePasswordRequest`, `ProfilePatch` | `schemas/auth.py` | request bodies |
+| `SignupRequest`, `LoginRequest`, `ChangePasswordRequest`, `ProfilePatch`, `VerifyEmailRequest`, `PasswordResetRequest`, `PasswordResetConfirm`, `ChangeEmailRequest`, `ConfirmEmailChangeRequest` | `schemas/auth.py` | request bodies |
+| `RequestAccepted` | `schemas/auth.py` | `202` of `POST /auth/password-reset/request` and `POST /auth/change-email` |
+| `LegalDocumentOut`, `LegalVersionsOut` | `schemas/legal.py` | `GET /legal`, `GET /legal/{privacy,terms}` |
 | `UserOut`, `AthleteOut`, `AuthResponse`, `ErrorDetail` | `schemas/auth.py` | responses |
 | `ParseRequest`, `ParseResponse` | `schemas/session.py` | `POST /sessions/parse` |
 | `SessionCreateRequest` | `schemas/session.py` | `POST /sessions` |
@@ -212,7 +230,7 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `TournamentIn`, `TournamentPatch`, `TournamentOut`, `TournamentListResponse`, `TournamentDetail`, `TournamentSessionRef`, `TournamentBrief`, `BriefWindow`, `PreviousTournament`, `ResultCounts` | `schemas/tennis.py` | `/tournaments` (Phase 4) |
 | `EquipmentIn`, `EquipmentPatch`, `EquipmentDetails`, `EquipmentOut`, `EquipmentDetail`, `EquipmentListResponse`, `EquipmentEventIn`, `EquipmentEventOut` | `schemas/tennis.py` | `/equipment` (Phase 4) |
 | `TemperatureBand`, `HumidityBand`, `MatchResult`, `EquipmentKind`, `EquipmentEventKind`, `TensionUnit` | `schemas/tennis.py` | Phase 4 enums |
-| `GrantCreate`, `GrantPatch`, `GrantOut`, `GrantListResponse`, `SharingSummary`, `AccessLogItem`, `AccessLogResponse`, `GuardianInviteCreated`, `GuardianLinkOut`, `GuardianLinkListResponse` | `schemas/sharing.py` | `/sharing` (Phase 5) |
+| `GrantCreate`, `GrantPatch`, `GrantOut`, `GrantListResponse`, `SharingSummary`, `AccessLogItem`, `AccessLogResponse`, `GuardianInviteCreated`, `GuardianLinkOut`, `GuardianLinkListResponse`, `InvitationOut`, `InvitationListResponse`, `InvitationDecision` (launch final) | `schemas/sharing.py` | `/sharing` (Phase 5) |
 | `GuardianRedeemRequest`, `GuardianMinorOut`, `GuardianMinorsResponse`, `GuardianGrantView` | `schemas/sharing.py` | `/guardian` (Phase 5) |
 | `SharedAthleteOut`, `SharedAthletesResponse`, `SharedSessionOut`, `SharedSessionListResponse`, `SharedMatchListResponse` | `schemas/sharing.py` | `/shared` (Phase 5; the load, wellness and soreness reads reuse `WeeklySummary`, `WellnessRangeResponse`, `SorenessRangeResponse`) |
 | `GrantRole`, `GrantStatus`, `GuardianLinkStatus` | `schemas/sharing.py` | Phase 5 enums |
@@ -234,12 +252,19 @@ Body: `SignupRequest`.
   "primary_sport": "tennis",
   "handedness": "right",
   "timezone": "Europe/Zagreb",
-  "units": "metric"
+  "units": "metric",
+  "accepted_terms_version": "3f9c1a0b7d2e",
+  "accepted_privacy_version": "8b41c0de92aa"
 }
 ```
 
 Rules:
-- `email` is lowercased before validation and storage; duplicates -> `409 email_taken`.
+- `email` is normalised before storage and every comparison, the same way in every request
+  that accepts an email (signup, login, password reset, email change, grants, waitlist) and in
+  the operator CLI (`NormalisedEmail`, L6 decision e): trimmed, NFKC (a full-width local part
+  becomes ASCII; a full-width or small at sign is never accepted as the separator), validated
+  (an IDNA/punycode domain becomes its Unicode form), lowercased. Duplicates -> `409
+  email_taken`.
 - `password` 8..128 chars, hashed with argon2id. It is never returned, stored in plain text, or
   written to any log (test-guarded).
 - `date_of_birth` is required. Age is computed against today's date **in the given `timezone`**.
@@ -248,7 +273,19 @@ Rules:
 - A `date_of_birth` in the future (UTC date) is a validation error (`422`), not `signup_under_13`.
 - `timezone` must be an IANA name (`zoneinfo.available_timezones()`), default `"UTC"`.
 - `handedness` may be null (unknown). `units` only affects display; stored values are metric.
-- On success the response sets the auth cookie; the client is logged in immediately.
+- Launch final: `accepted_terms_version` and `accepted_privacy_version` are required and must
+  equal the current `version`s (`GET /legal`); otherwise `422 legal_not_accepted` and nothing is
+  stored. The acceptance time and both versions are stored with the account
+  (`users.terms_accepted_at`, `terms_version`, `privacy_version`).
+- Launch final: `display_name` must not contain contact details (`422 display_name_not_allowed`,
+  "Display names").
+- Order of checks: rate limits, legal versions, display name, age, existing email.
+- On success the response sets the auth cookie; the client is logged in immediately. The account
+  starts **unverified** (`user.email_verified: false`) and a verification email is sent after
+  the response ("Email links"). Unverified accounts can log and see their own training; creating
+  or widening sharing, answering invitations, guardian invites, link acceptance and approval,
+  group proposals and connecting apps answer `403 email_not_verified` until the link is opened
+  (stopping or narrowing sharing always works).
 - Rate limited before anything else (launch readiness): 3 requests per hour per email and 10
   per hour per client IP when it is known, every request past body validation whatever its
   outcome (`201`, `403`, `409`) -> `429 rate_limited` ("Too many sign-up attempts. Please try
@@ -258,7 +295,7 @@ Response (`AuthResponse`):
 
 ```json
 {
-  "user": {"id": "6f1c2b4e-0d3a-4b7f-9c1e-2a5d8f0b3c71", "email": "ana.k@example.com", "created_at": "2026-09-28T10:00:00Z"},
+  "user": {"id": "6f1c2b4e-0d3a-4b7f-9c1e-2a5d8f0b3c71", "email": "ana.k@example.com", "created_at": "2026-09-28T10:00:00Z", "email_verified": false},
   "athlete": {
     "id": "9a2b7c1d-5e4f-4a3b-8c2d-1e0f9a8b7c65",
     "display_name": "Ana",
@@ -304,21 +341,128 @@ on every device) and clears the cookie.
 ### `POST /auth/change-password` -> `200 AuthResponse` + fresh cookie
 Requires auth. Body: `ChangePasswordRequest` (`{"current_password": "...", "new_password": "..."}`,
 new password 8..128). Wrong current password -> `400 wrong_password`. On success: new hash stored,
-`token_version` incremented, a fresh cookie issued so the current device stays logged in.
+`token_version` incremented, a fresh cookie issued so the current device stays logged in. Launch
+final: a "password changed" notice is emailed after the response, and a pending email change is
+cancelled (its link stops working).
 
 ### `GET /auth/me` -> `200 AuthResponse`
 Requires auth. Returns the current user and athlete profile.
 
-### `PATCH /auth/profile` -> `200 AuthResponse` (Phase 4)
-Requires auth (`401 not_authenticated` otherwise). Sets or clears the caller's **own**
-`handedness`, so athletes who signed up without it can add it later. Body: `ProfilePatch`,
-exactly `{"handedness": "left" | "right" | null}`. The field is required (`{}` is a `422`) so
-"leave unchanged" and "clear" are never confused: `null` clears it. Every other field (display
-name, date of birth, minor status, email, ids) is rejected with `422` (`extra="forbid"`);
-nothing else about the profile is editable here. Returns the same shape as `GET /auth/me`; no
-cookie is issued. Handedness is not part of any stored load estimate (docs/LOAD_MODEL.md section
-8.1), so changing it makes nothing stale: the next `GET /load/weekly` and
-`GET /load/sessions/{id}` use the new value for `side_split`.
+### `PATCH /auth/profile` -> `200 AuthResponse` (Phase 4, display name: launch final)
+Requires auth (`401 not_authenticated` otherwise). Changes the caller's **own** `handedness`
+and/or `display_name`. Body: `ProfilePatch`, any of `{"handedness": "left" | "right" | null,
+"display_name": "..."}`; at least one field must be present (`{}` is a `422`). A field that is
+absent stays unchanged; `handedness: null` clears it; `display_name` (1-80 characters after
+trimming) cannot be null and goes through the contact-detail filter (`422
+display_name_not_allowed`, nothing changes). Every other field (date of birth, minor status,
+email, ids) is rejected with `422` (`extra="forbid"`). Returns the same shape as
+`GET /auth/me`; no cookie is issued. Handedness is not part of any stored load estimate
+(docs/LOAD_MODEL.md section 8.1), so changing it makes nothing stale: the next
+`GET /load/weekly` and `GET /load/sessions/{id}` use the new value for `side_split`. A new
+display name is what people the athlete shares with see from the next read. Rate limited
+(final review): 30 requests per hour per user past body validation, refused names included
+(`PROFILE_RATE_LIMIT_ATTEMPTS`, `PROFILE_RATE_LIMIT_WINDOW_SECONDS`), so the contact filter
+cannot be probed at length: `429 rate_limited` "Too many profile changes. Please try again
+later." with `Retry-After`.
+
+### Display names (launch final)
+Signup and `PATCH /auth/profile` refuse a display name that looks like it carries contact
+details (`app.core.contact_filter`). The name is first normalised for matching only (it is
+stored as typed): NFKD, combining marks (strikethrough, underline, accents) dropped, NFKC
+(full-width forms become ASCII), every script's digits become ASCII digits, zero-width
+characters removed, lower case, and a small table of Cyrillic and Greek letters that look Latin
+folded to Latin. Refused: more than 6 digits in one run (digits separated by at most three
+non-letters, or by a single letter, count as one run: "091 - 234 - 5678", "5a5b5c1d2e3f4"; a
+year and a squad number further apart do not; "Ana 123456" is allowed), 5 or more digits in a
+row written as words and digit groups with at least two digit words ("nine one two three four",
+"nine 1 two 3 four"; "Five 2010" is allowed), any `@`, an email address including "at"/"dot"
+spelled out or bracketed, a common email provider name as a whole word ("gmail", "aol"; not
+"Paola" or "Kaolin"), a
+URL or `www.`, a domain with a common top-level domain ("example.com", "example . com",
+"example dot com"; not an abbreviation such as "Ma. De La Cruz"), a link host or shortener
+(`t.me`, `x.com`, `linktr.ee`, `wa.me`, `bit.ly`, `discord.gg`, ...) or any `label.tld/path`,
+an app name that is not an ordinary word (snapchat, insta, tiktok, whatsapp, telegram, discord,
+...) followed by a handle, and a short app name that is also a word or initials (snap, ig, tg,
+fb, threads, signal) followed by a handle-like token (with a digit, `_` or `.`) or by an
+explicit separator (`:`, `->`, `=>`, `=`, `>`, `/`, `@`), so "Snap Dragon" and "Ig Nobel" are
+allowed. `422 display_name_not_allowed`, never echoing the value. A deterministic filter, not a
+guarantee; an ordinary name that trips it can be changed. Matching is linear-time: spelled
+"at"/"dot" forms are first rewritten to `@` / `.` in one pass, and no pattern has nested
+repetition (final review; regression-tested on 80-character worst cases).
+
+### Email links (launch final)
+Every emailed link is `{PUBLIC_BASE_URL}{path}#token={token}`: the token is in the URL
+**fragment**, so it never reaches a server, proxy log or `Referer`. The frontend page reads it
+from `location.hash` and POSTs it. Paths: `/verify-email` (24 hours), `/reset-password` (30
+minutes), `/confirm-email-change` (24 hours). Tokens are 256-bit random, stored only as SHA-256
+(`auth_tokens`), single use, and bound to their purpose; any unknown, expired, used or
+wrong-purpose token is the same `400 invalid_token`. Emails are sent after the request's
+transaction commits (a background task after the response); a mail-server failure is logged by
+exception class only and never fails the request, except for resend-verification, which reports
+it (`503 email_unavailable`). Plain text plus minimal HTML, no images or tracking.
+
+### `POST /auth/verify-email` -> `204`
+Body `VerifyEmailRequest` `{"token": "..."}`. No sign-in needed. Marks the account's current
+email verified and consumes every outstanding verification token of the account. `400
+invalid_token` otherwise.
+
+### `POST /auth/resend-verification` -> `204`
+Requires auth. Sends a new verification link now (earlier unexpired links keep working until
+one is used). Already verified: `204` and nothing is sent. `429 rate_limited` after 3 per hour
+per user; `503 email_unavailable` when the mail server failed.
+
+### `POST /auth/password-reset/request` -> `202 RequestAccepted`
+Body `PasswordResetRequest` `{"email": "..."}` (lowercased). **Always** `202
+{"status": "accepted"}`, whether or not an active account has this email; the response never
+reveals it. Both branches query and hash, the email is sent after the response, and the answer
+is never faster than `PASSWORD_RESET_MIN_RESPONSE_SECONDS` (0.4 s), so timing is comparable
+(best effort). An existing active account gets a 30-minute single-use link (earlier reset links
+stay valid until one is used or they expire). Rate limited per email (keyed hash) and per client
+IP, any outcome: `429 rate_limited` ("Too many emails requested. Please try again later.").
+
+### `POST /auth/password-reset/confirm` -> `204`
+Body `PasswordResetConfirm` `{"token": "...", "new_password": "..."}` (8..128; a `422` does not
+consume the token). Sets the new password, increments `token_version` (every device is signed
+out, including this browser: its cookie is cleared), consumes every outstanding reset and
+email-change token, marks the email verified (the link proved control of the address) and emails
+a "password changed" notice. `400 invalid_token` otherwise. Sign in again with the new password.
+
+### `POST /auth/change-email` -> `202 RequestAccepted`
+Requires auth. Body `ChangeEmailRequest` `{"new_email": "...", "password": "..."}`. The password
+is checked like a login (same limiter: `429 rate_limited` "Too many attempts. Please try again in
+a few minutes."; wrong: `400 wrong_password`). The current address: `422 email_unchanged`. Then
+(3 per hour per user, `429`) a 24-hour confirmation link goes to the **new** address and a notice
+(without the new address) to the current one; any earlier change link stops working. Whether
+another account uses the new address is not revealed here. Nothing changes until the link is
+opened.
+
+### `POST /auth/confirm-email-change` -> `204`
+Body `ConfirmEmailChangeRequest` `{"token": "..."}`. No sign-in needed. The account's email
+becomes the new address, marked verified; outstanding verification, email-change and
+password-reset tokens are consumed (a reset link sent to the old address stops working);
+sessions stay signed in. Another account uses the address by now, including one that moves to
+it at the same moment: `409 email_taken` ("That email address can't be used. Please choose a
+different one."; the token stays unused).
+`400 invalid_token` otherwise.
+
+## Legal (launch final)
+
+Public, no sign-in. The privacy notice and terms are Markdown files the owner writes
+(`legal/privacy.md`, `legal/terms.md`, or `LEGAL_DIR`), read once at startup. A document's
+`version` is the first 12 hex characters of the SHA-256 of the file, so any edit is a new
+version. `is_template` is true while the file still contains
+`<!-- ZAMOR-LEGAL-TEMPLATE: replace before launch -->`, or is empty or whitespace only: the
+frontend shows a placeholder banner. Production refuses to start while either file is missing,
+empty or still a template
+(docs/DEPLOYMENT.md "Legal documents"). Responses carry `Cache-Control: no-cache`.
+
+### `GET /legal` -> `200 LegalVersionsOut`
+`{"terms_version": "3f9c1a0b7d2e", "privacy_version": "8b41c0de92aa", "is_template": true}`: the
+values signup must send.
+
+### `GET /legal/{kind}` -> `200 LegalDocumentOut`
+`kind` is `privacy` or `terms` (anything else: `422`).
+`{"version": "8b41c0de92aa", "content_markdown": "# Privacy notice\n...", "is_template": true}`.
 
 ## Session endpoints
 
@@ -960,8 +1104,8 @@ window), which is a load-model decision.
     }
   ],
   "sessions": [
-    {"session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58", "session_date": "2026-10-05", "sport": "tennis", "session_rpe_load": 960.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 1},
-    {"session_id": "9b2e6c41-5d7a-4f80-b3c2-1e4d5f6a7b89", "session_date": "2026-10-08", "sport": "tennis", "session_rpe_load": 300.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 0}
+    {"session_id": "7d0f4a2c-1b3e-4d5f-8a9b-0c1d2e3f4a58", "session_date": "2026-10-05", "sport": "tennis", "session_rpe_load": 960.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 1, "canonical_ids": ["tennis_footwork_drill", "tennis_side_to_side_drill"]},
+    {"session_id": "9b2e6c41-5d7a-4f80-b3c2-1e4d5f6a7b89", "session_date": "2026-10-08", "sport": "tennis", "session_rpe_load": 300.0, "confidence": 0.6, "source": "reported", "stale": false, "unmapped": 0, "canonical_ids": ["tennis_serve_practice", "tennis_side_to_side_drill"]}
   ],
   "unmapped": [
     {
@@ -999,7 +1143,22 @@ window), which is a load-model decision.
     "unit": "serves",
     "label": "Reported"
   },
-  "surface_adjusted": true
+  "surface_adjusted": true,
+  "previous_week": {
+    "start": "2026-09-28",
+    "end": "2026-10-04",
+    "logged": true,
+    "total_session_rpe_load": 630.0,
+    "days_logged": 1,
+    "sessions": 1,
+    "regions": [
+      {"region_id": "quadriceps", "name": "Quadriceps", "total": 20.7, "by_load_type": {"deceleration": 12.1, "impact": 8.6}}
+    ],
+    "confidence": 0.6,
+    "source": "reported",
+    "unit": "AU",
+    "label": "Estimated"
+  }
 }
 ```
 
@@ -1074,7 +1233,14 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
 - `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
   `session_rpe_load`, `confidence`, `source` (the stored estimate's), `stale`, `unmapped` = that
   session's unmapped count), ordered by date then id, so the UI can link days, regions and
-  unmapped items back to a session.
+  unmapped items back to a session. **Launch final L4 (additive):** `canonical_ids`, the
+  distinct knowledge-base activity ids that contributed exposure in that session, sorted
+  (unmapped activities add none). The sessions behind a region's `top_contributors[]` entry
+  ("What built it") are the refs whose `canonical_ids` contain its `canonical_id`; their number
+  is at least `Contributor.sessions` (equal unless the activity contributed to other regions
+  only in some session). Filled by the service, not the engine. **Empty (`[]`) in the shared
+  view** `GET /shared/athletes/{id}/load/weekly`: which activities a session held is `training`
+  data, not `load`.
 - `unmapped[]`: every unmapped activity of the week with its session reference, its human
   `reason` and a stable `reason_code` (`no_match`, `unknown_id`, `missing_quantity`) for the UI
   to switch on (AC2.6).
@@ -1095,6 +1261,15 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   null when `total = 0`. Counted: `tennis_serve_practice` `count` (any unit), and
   `tennis_match` `count` whose unit normalises to `serve`/`serves` (a match count in games or
   points is not counted).
+- `previous_week` (`PreviousWeek`, launch final L4, additive): the week `start - 7 .. start - 1`
+  aggregated by the same engine call over that week's sessions only, so the "vs last week" UI
+  needs no second request. `logged` (at least one session dated in it: the engine's rule for
+  computing any previous-week delta), `total_session_rpe_load`, `days_logged`, `sessions`
+  (count), `regions[]` (`region_id`, `name`, `total`, `by_load_type`; only regions with
+  exposure that week, largest first), `confidence`, `source`, `unit` `AU`, label `Estimated`.
+  Identical to the matching fields of `GET /load/weekly?start=<start - 7>` (its `regions` minus
+  those listed at `total: 0`). Null only for `start` before `0001-02-05` (that week's own
+  windows would leave the `date` type). The shared view carries it too (same `load` category).
 
 ### `GET /load/sessions/{id}` -> `200 SessionLoadExplanation`
 
@@ -1841,8 +2016,16 @@ but cannot create grants for the minor. Minor status is computed from date of bi
 athlete's timezone at request time (not the stored `is_minor` flag), so the 18th birthday takes
 effect at local midnight.
 
-**Status** (`GrantStatus`, effective at request time): `active`, `pending_guardian`, `revoked`,
-`expired` (derived: `now > ends_at`). `needs_review` is true for a live grant made while the
+**Acceptance (launch final L3).** Creating a grant never says whether the email has an account,
+and no grant goes live until its grantee accepts it (see `POST /sharing/grants` and
+"Invitations" below). Every new grant starts `pending_acceptance`; accepting makes it `active`,
+or `pending_guardian` for a minor's coach / S&C / physio grant (the guardian approval above then
+applies unchanged, with the grant as it is at that point); declining makes it `declined`
+(terminal). Grants made before launch final were backfilled as accepted (migration 0018).
+
+**Status** (`GrantStatus`, effective at request time): `pending_acceptance`, `declined`,
+`active`, `pending_guardian`, `revoked`, `expired` (derived: `now > ends_at`; a pending grant
+past its end date reads `expired` and can no longer be accepted). `needs_review` is true for a live grant made while the
 athlete was under 18 and not reviewed since their 18th birthday; any PATCH (even `{}`) records
 the review. At 18 every guardian link ends (`turned_18`); coach / S&C / physio grants keep
 working and are flagged; a grant still `pending_guardian` stays pending (denied) until the
@@ -1853,9 +2036,9 @@ longer counts as the live grant to that person, so the athlete can share with th
 explicitly.
 
 **`family` role (adults only; safeguarding follow-up).** An adult athlete shares with a parent
-or other family member with role `family`: the grantee is any adult account (same eligibility
-as coach / S&C / physio, same `grantee_not_eligible` response), the same per-category opt-ins
-apply, no guardian link is involved and the grant starts `active`. It is how an athlete who
+or other family member with role `family`: the grantee is any adult account (attached and
+accepted like coach / S&C / physio), the same per-category opt-ins apply, no guardian link is
+involved and the grant becomes `active` when accepted. It is how an athlete who
 turned 18 re-grants a parent after the `guardian` grant ended. An owner under 18 cannot use it
 (`422 family_not_applicable`); they use `guardian`. `authorize` rejects a `family` grant outright
 while the owner is a minor, whatever its stored approval, and the owner's list shows it as
@@ -1875,12 +2058,20 @@ Every grant the caller made (any status), newest first:
 {"items": [{
   "id": "5c1f...", "role": "coach", "categories": ["training", "load"],
   "purpose": "Autumn block", "grantee_display_name": "Coach Kim",
+  "grantee_email_hint": "k***@club.example",
   "starts_at": "2026-10-11T12:00:00Z", "ends_at": "2027-01-09T12:00:00Z",
   "status": "pending_guardian", "digest": false, "needs_review": false,
   "guardian_approved_at": null, "revoked_at": null, "revoked_by": null, "ended_reason": null,
-  "created_at": "2026-10-11T12:00:00Z", "updated_at": "2026-10-11T12:00:00Z"
+  "accepted_at": "2026-10-12T08:00:00Z", "declined_at": null,
+  "created_at": "2026-10-11T12:00:00Z", "updated_at": "2026-10-12T08:00:00Z"
 }]}
 ```
+`grantee_display_name` is set only once the grantee accepted (`accepted_at` not null); before
+that (`pending_acceptance`, `declined`, or revoked / expired before acceptance) it is null, so
+the list never tells the owner whether the email belongs to an account. `grantee_email_hint` is
+the email the owner typed, masked (first character of the local part, then `***@` and the
+domain): the address itself is not stored (only a keyed hash), so it cannot be shown as typed;
+null for grants made before launch final.
 `role` is null only for a row with an unknown stored role (see "Unknown stored values").
 `revoked_by` is `athlete` or `guardian` (who revoked), null otherwise. `ended_reason` is
 `turned_18` for a guardian-role grant that ended at the 18th birthday (status `expired`), null
@@ -1890,15 +2081,45 @@ otherwise. The grantee's email is never returned.
 Body `GrantCreate`: `grantee_email`, `role`, `categories` (1-5, unique, grantable), `purpose`
 (1-120 characters after trimming), `ends_at` (timezone-aware; after now and `<= now + 365
 days`), `digest` (default false; for minors it is part of what the guardian approves).
-`starts_at` is now. Errors: `422 grantee_not_eligible` (one identical response for an unknown
-email, the caller's own, a deactivated or an under-18 account; for `guardian`: the grantee is
-not the caller's active guardian), `422 guardian_not_applicable` (`guardian` role by an adult),
+`starts_at` is now. Launch final: the caller's email must be verified (`403
+email_not_verified`, checked first). Errors: `422 grantee_not_eligible` (the caller's own
+email; for `guardian`: the grantee is not the caller's active guardian), `422
+guardian_not_applicable` (`guardian` role by an adult),
 `422 family_not_applicable` (`family` role by a minor),
 `422 invalid_grant_period`, `409 grant_exists` (one live grant per grantee), `422` validation.
 
+**Launch final L3: neutral creation.** For `coach`, `s_and_c`, `physio` and `family` the answer
+is always `201` with the same `GrantOut` shape (`status: "pending_acceptance"`,
+`grantee_display_name: null`, `accepted_at: null`) whether the email is unknown, unverified,
+belongs to an under-18 or deactivated account, or to a verified adult; the stored row differs
+only in `grantee_user_id` (never returned), and the answer is never faster than
+`GRANT_CREATE_MIN_RESPONSE_SECONDS` (0.3 s; best effort). `grantee_not_eligible` is now only the
+caller's own email ("That's your own email. Enter the email of the person you want to share
+with.") and, for `guardian`, a grantee who is not the caller's active guardian (the minor knows
+their linked guardians, so this reveals nothing new). `409 grant_exists`: a live grant
+(pending acceptance, pending guardian or active) to the same typed email, matched by its keyed
+hash, so it too answers the same for known and unknown emails. Rate limited per owner, 20 per
+24 hours, every attempt counted (`429 rate_limited`, "You've sent a lot of sharing invitations
+today. Please try again later."). Order: `401`, `403 email_not_verified`, body `422`, `429`,
+then the rules above.
+
+The invitation is attached at once only to an active account with a **verified** email that
+is 18 or older; that person, and only that person, gets one email after the response ("Someone
+would like to share some of their training information with you on Zamor. Open the app to see
+who it is and to accept or decline", linking to `{PUBLIC_BASE_URL}/shared`, no name and no data). An
+unknown or unverified address is **never emailed** (no spam or side channel). At most one
+invitation email per owner and address in 7 days (final review): an owner who withdraws and
+invites again creates the grant each time, but the person is emailed once a week at most. Otherwise the
+invitation waits under the email's keyed hash and is attached when an account with that
+verified email exists (on verification, password reset or email change confirmation, or when
+the person opens their invitations).
+
 ### `PATCH /sharing/grants/{id}` -> `200 GrantOut`
 Any of `categories`, `ends_at`, `purpose`, `digest` (none may be null). `ends_at` stays within
-`starts_at + 365 days`. While the athlete is a minor, a change that widens a coach / S&C /
+`starts_at + 365 days`. A grant still `pending_acceptance` stays so (the person accepts it as it
+is when they answer); a `declined` grant is `409 invalid_grant_state`. A change that widens the
+grant (a new category, `digest` turned on, a later `ends_at`) needs a confirmed email (`403
+email_not_verified`, nothing applied; L6 decision a); narrowing, `purpose` and `{}` never do. While the athlete is a minor, a change that widens a coach / S&C /
 physio grant (a new category, `digest` turned on, a later `ends_at`) sends it back to
 `pending_guardian` and clears the approval; narrowing keeps it active. A revoked or expired
 grant (including a guardian-role grant ended at 18) is `409 invalid_grant_state`. The grant row
@@ -1908,12 +2129,59 @@ PATCH, or waits and is refused as changed: a widened grant is never left approve
 H6, `tests/test_hardening_postgres.py`).
 
 ### `POST /sharing/grants/{id}/revoke` -> `200 GrantOut`
-Stops sharing; the grantee is denied on the next request. Idempotent.
+Stops sharing; the grantee is denied on the next request. Idempotent. Also withdraws an
+invitation still `pending_acceptance`; a `declined` grant stays `declined`. The row is locked
+(Postgres `FOR UPDATE`) like an acceptance, so a revoke racing an accept is never undone.
 
 ### `GET /sharing/summary` -> `200 SharingSummary`
-`{"shared_with_count": 2, "pending_guardian_count": 1, "needs_review_count": 0}`.
+`{"shared_with_count": 2, "pending_guardian_count": 1, "needs_review_count": 0,
+"pending_acceptance_count": 1}` (`pending_acceptance_count`, launch final: invitations not yet
+answered and not expired).
 `shared_with_count` = people with at least one effective `active` grant: the "Shared with N
 people" indicator, shown whenever it is above 0.
+
+## Invitations (launch final L3)
+
+The grantee's side of a grant. All three endpoints need the cookie and a **verified** email
+(`401`, then `403 email_not_verified`). Before answering, waiting invitations addressed to the
+caller's verified email are attached to the caller when the caller is 18 or older. Logs carry ids
+only.
+
+### `GET /sharing/invitations` -> `200 InvitationListResponse`
+Grants addressed to the caller that wait for their answer and have not expired, newest first:
+
+```json
+{"items": [{
+  "id": "5c1f...", "owner_display_name": "Ana", "role": "coach",
+  "categories": ["training", "load"], "digest": false,
+  "ends_at": "2027-01-09T12:00:00Z", "created_at": "2026-10-11T12:00:00Z"
+}]}
+```
+No purpose text, no email and nothing of the athlete's data.
+
+### `POST /sharing/invitations/{id}/accept` -> `200 InvitationDecision`
+Body `InvitationAcceptRequest` (required, accept "as seen", L6 decision b): what the invitation
+list showed, `{"role": "coach", "categories": ["training", "load"], "digest": false, "ends_at":
+"2027-01-09T12:00:00Z"}` (categories in any order; a missing field, a naive datetime or an
+unknown field is a `422`). When the stored role, categories (as a set), `digest` or `ends_at`
+differ (the athlete edited it after the list was read): `409 invitation_changed` "This
+invitation has changed since you opened it. Please review it again." and it stays pending; the
+client re-reads `GET /sharing/invitations` and asks again. Then
+`{"id": "5c1f...", "decision": "accepted"}`. The grant becomes `active`, or waits for a
+verified guardian's approval when the athlete is under 18 and the role is coach / S&C / physio.
+Which one is **not** returned (it would tell an adult that the athlete is a minor); the athlete
+appears in `GET /shared/athletes` once sharing is active. Not the caller's invitation (another
+person's, unknown id, or not attached to the caller): `404`. No longer waiting (accepted,
+declined, revoked, expired, a guardian-role grant ended at 18): `409 invalid_grant_state`. The
+same athlete already shares with the caller through another accepted, live grant (e.g. invited
+again under a second email): `409 grant_exists` ("This athlete already shares with you. You can
+decline this one; they can edit the sharing you already have."). The grant row and the
+athlete's row are locked while this is decided, so two invitations from one athlete accepted at
+the same moment leave one live grant.
+
+### `POST /sharing/invitations/{id}/decline` -> `200 InvitationDecision`
+`{"id": "5c1f...", "decision": "declined"}`. Terminal: the owner sees `declined` (and still no
+display name) and may invite the same email again. Same `404` / `409` rules as accept.
 
 ## Guardian links
 
@@ -1932,7 +2200,8 @@ grant of the minor (they return to `pending_guardian`; a re-linked guardian must
 `{"code": "K7QM-3TXH-PWA9", "expires_at": "2026-10-18T12:00:00Z"}`. The code (12 symbols, about
 59 bits) is shown **once**; only an HMAC-SHA256 hash keyed with the server secret is stored, and
 it is never logged. Valid 7 days; a new invite closes the caller's earlier open ones. Adults:
-`422 guardian_not_applicable`.
+`422 guardian_not_applicable`. Launch final: the caller's email must be verified (`403
+email_not_verified`, checked first).
 
 ### `GET /sharing/guardian-links` -> `200 GuardianLinkListResponse` (minor)
 `items[]`: `id`, `guardian_display_name`, `status`, `accepted_at`, `active_from`, `ended_at`,
@@ -1940,13 +2209,16 @@ it is never logged. Valid 7 days; a new invite closes the caller's earlier open 
 
 ### `POST /sharing/guardian-links/{id}/accept` -> `200 GuardianLinkOut` (minor)
 `pending_acceptance` -> `cooling_off` with `active_from = now + 48 h`. Other states:
-`409 invalid_link_state`; someone else's link: `404`.
+`409 invalid_link_state`; someone else's link: `404`. Needs a confirmed email (`403
+email_not_verified`; cancelling never does).
 
 ### `POST /sharing/guardian-links/{id}/cancel` -> `200 GuardianLinkOut` (minor)
 Cancels a pending, cooling-off or active link (`409 invalid_link_state` once cancelled or ended).
 
 ### `POST /guardian/redeem` -> `201 GuardianMinorOut` (adult)
-Body `{"code": "..."}` (case, spaces and dashes ignored). The caller must be 18 or older
+Body `{"code": "..."}` (case, spaces and dashes ignored). Launch final: the caller's email must
+be verified (`403 email_not_verified`, checked right after authentication, before the rate limit
+counts). The caller must be 18 or older
 (`422 guardian_must_be_adult`, checked before the code). Unknown, used or expired code: `404`.
 A live link between the same accounts: `409 guardian_link_exists`. A minor has **at most 2
 guardians** pending acceptance, cooling off or active: a third redemption is `409
@@ -1987,6 +2259,7 @@ link pending acceptance, cooling off, cancelled or ended, or an athlete now 18: 
 minor's proposal list tells them "Your guardian can see proposals sent to you." (frontend copy).
 
 ### `POST /guardian/grants/{id}/approve` -> `200 GuardianGrantView`
+Needs a confirmed email (`403 email_not_verified`, checked first; revoking never does).
 Body `GuardianApproveRequest` (required, content-bound approval): what the guardian saw in
 `GET /guardian/minors`:
 
@@ -2023,8 +2296,8 @@ Grantee side. Every data read goes through `app.core.permissions.authorize(db, v
 category, *, now, endpoint)`, the single gate: allowed only for the owner or through a grant from
 the owner to the caller that is stored `active`, has started, has not ended, names the category
 and, for a minor owner, is backed by an ACTIVE guardian link as above. **Every denial is the same
-`404 not_found` as an unknown athlete id** (no grant, pending, revoked, expired, another
-category, unbacked). Every allowed non-owner read writes one `access_log` row (viewer, grant,
+`404 not_found` as an unknown athlete id** (no grant, pending acceptance, declined, pending
+guardian, revoked, expired, another category, unbacked). Every allowed non-owner read writes one `access_log` row (viewer, grant,
 category, endpoint, time) committed together with the read; a read that fails afterwards (e.g.
 a `422` range) commits no row. Query validation (`start`, `limit`) is a `422` before the gate.
 
@@ -2116,6 +2389,7 @@ title or "Planned session"), `planned_date`, `plan` (`ParsedSession`),
 `created_at`, `updated_at`.
 
 ### `POST /planning/groups` -> `201 GroupPlanOut` (coach)
+Needs a confirmed email (`403 email_not_verified`, checked first; withdrawing never does).
 Body `GroupPlanCreate`: `title` (one of the fixed proposal titles above), `planned_date`, `plan`
 (`ParsedSession`), `athlete_ids` (1-50,
 unique; `422` otherwise). Creates one `group_plans` row and one `proposed` planned session per
@@ -2238,6 +2512,14 @@ filename="zamor-export-YYYY-MM-DD.<ext>"` (the date in the athlete's timezone) a
   `guardian_invites.code_hash` is never exported. Extra columns: `grants.direction`
   (`made|received`), `guardian_links.your_role` (`minor|guardian`), `access_log.role` (the
   role of the grant used, null if that grant no longer exists).
+- Grants made **to** the user (`direction: "received"`) carry only what the grantee sees in the
+  app: `id`, `owner_athlete_display_name`, `grantee_display_name`, `role`, `categories`,
+  `digest`, `starts_at`, `ends_at`, `accepted_at`, `declined_at`, `created_at`, and `status`
+  as the grantee knows it (`accepted` for both active and waiting for a guardian,
+  `pending_acceptance`, `declined`, else `ended`). Every other column is null: never the
+  purpose, the guardian's approval, who revoked, the owner's review time, `updated_at` or the
+  masked email (final review). A grant the user made that was never accepted has a null
+  `grantee_display_name`; `grantee_email_hash` is never exported.
 - Which rows: the athlete's own rows of every athlete-data table; grants they made and grants
   made to them; their own guardian invites; guardian links where they are the minor or the
   guardian; access-log rows about them (who viewed their data; reads they made of other
@@ -2292,7 +2574,8 @@ load until the athlete confirms it** ("Reconciliation" below). Every route is th
 (cookie auth, `401` first); no route takes a user or athlete id, and nothing here has a shared
 read path or a grant category.
 
-Response of both imports, `201 ImportResult`:
+Response of `POST /imports/batch` (and, since launch final L4, the `counts` of a finished
+`POST /imports/apple-health` job), `201 ImportResult`:
 
 ```json
 {
@@ -2315,10 +2598,29 @@ than a day in the future, unparseable dates or values, implausible values (resti
 workout longer than 24 h or ending before it starts) and duplicates inside one batch. The
 response never contains file content or the file name.
 
-### `POST /imports/apple-health` -> `201 ImportResult`
+### `POST /imports/apple-health` -> `202 {job_id, status: "processing"}`
+**Breaking change (launch final L4):** this used to answer `201 ImportResult` after parsing. It
+now answers `202` as soon as the upload is on the server and its type is checked; the parse
+runs in a background task (docs/ARCHITECTURE.md "Background work") and the client polls
+`GET /imports/jobs/{job_id}` (below).
+
+```json
+{"job_id": "3f1c9a2e-7b4d-4e8f-9a01-2b3c4d5e6f70", "status": "processing"}
+```
+
 `multipart/form-data` with one file field `file`: the zip from the Health app (Profile > Export
 All Health Data) or the `export.xml` inside it. The type is decided by the file's first bytes
 and must match its `.zip` / `.xml` extension.
+
+Answered **synchronously, before any job exists** (the file is deleted, nothing is stored):
+`401`, `429 rate_limited`, `413 import_too_large` (the upload itself is over the cap),
+`415 unsupported_import_file` (not multipart, wrong extension, or first bytes neither zip nor
+XML, including an empty file or an empty zip) and `422 invalid_import` for a malformed multipart
+body or no `file` field. **Reported on the job** (`status: failed`, `error_code`): everything
+decided by reading the content: `invalid_import` (malformed or hostile XML, not an Apple Health
+export, no single export member in the zip, a corrupted, truncated or encrypted zip member),
+`import_too_large` (more zip members or uncompressed bytes than allowed), and `import_failed`
+(the worker failed or was interrupted). In every failed case nothing is stored.
 
 - Streaming and size: the body is streamed to a temporary file (deleted in `finally`, whatever
   happens; never kept, never logged). Above `IMPORT_MAX_UPLOAD_BYTES` (default 512 MB; also
@@ -2353,11 +2655,45 @@ and must match its `.zip` / `.xml` extension.
   (`other` otherwise). Source and device names, metadata, routes and every other record type
   are ignored.
 - Wrong type (not multipart, not `.zip` / `.xml`, content not a zip or XML) ->
-  `415 unsupported_import_file`; no `file` field -> `422 invalid_import`.
+  `415 unsupported_import_file`; no `file` field -> `422 invalid_import` (both synchronous).
 - Rate limit: 5 file imports per hour per user (`IMPORT_RATE_LIMIT_ATTEMPTS`,
   `IMPORT_RATE_LIMIT_WINDOW_SECONDS`), any outcome -> `429 rate_limited` with `Retry-After`.
-  Database-backed (see "Rate limits").
-- Synchronous: the response arrives when the file is parsed and stored.
+  Database-backed (see "Rate limits"). Unchanged by the background job.
+- Asynchronous (launch final L4): the `202` arrives once the upload is stored in the temporary
+  file; the file is deleted right after the background parse (success or failure). The job row
+  (`import_jobs`, docs/DATA_MODEL.md) holds no file name and no content.
+
+### `GET /imports/jobs/{job_id}` -> `200 ImportJobOut`
+Launch final L4. The caller's own job only: another athlete's job, or an unknown id, is
+`404 not_found` (indistinguishable); a malformed id is a `422`; no cookie is `401`. Poll it
+after the `202` (for example every 2 seconds) until `status` is `done` or `failed`.
+
+```json
+{
+  "job_id": "3f1c9a2e-7b4d-4e8f-9a01-2b3c4d5e6f70",
+  "status": "done",
+  "source_app": "apple_health",
+  "counts": {"workouts_new": 4, "workouts_existing": 0, "recovery_days": 6, "recovery_existing": 0, "skipped": 2},
+  "batch_id": "9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4",
+  "error_code": null,
+  "error_message": null,
+  "created_at": "2026-10-11T12:00:00Z",
+  "finished_at": "2026-10-11T12:00:41Z"
+}
+```
+
+- `status`: `processing` | `done` | `failed`. Once `failed` (including a job still
+  `processing` an hour after it was accepted), it never changes: a slow worker that finishes
+  later stores nothing and does not overwrite the failure (final review); upload again.
+- `counts` (`ImportCounts`, as in `ImportResult`) and `batch_id` (null once that import record
+  is deleted): set only when `done`.
+- `error_code` (`invalid_import` | `import_too_large` | `import_failed`) and `error_message`
+  (the safety-reviewed text of the same code in "Errors"): set only when `failed`.
+- A job still `processing` an hour after it was accepted (its worker died: a restart or a
+  crash) is stored and answered as `failed` / `import_failed`; the daily job does the same and
+  removes its upload file (docs/DATA_MODEL.md "Retention windows"). Finished jobs are deleted
+  after 30 days.
+- Not rate-limited (a cheap owner-only read).
 
 ### `POST /imports/batch` -> `201 ImportResult`
 The contract for a native companion app. Body `ImportBatchIn` (`backend/app/schemas/imports.py`,
@@ -2691,7 +3027,8 @@ Optional body `{"return_to": "/you/connections"}` (an app path matching
 `^/([A-Za-z0-9_-][A-Za-z0-9/_-]{0,78})?$`, default `/you/connections`; anything else `422`).
 Stores a single-use OAuth state for 10 minutes and returns the provider's consent URL; the
 client navigates the browser there (`window.location.assign(authorize_url)`; in the fake mode it
-is a relative URL). `409 provider_disabled`; `429 rate_limited`.
+is a relative URL). `409 provider_disabled`; `429 rate_limited`. Launch final: the caller's
+email must be verified (`403 email_not_verified`, checked first).
 
 ### `GET /connections/{provider}/callback?code&state[&error]` -> `303`
 The provider redirects the browser here; never called by the client directly. Always a `303`
@@ -2702,6 +3039,14 @@ to `{return_to}?connected={provider}` or `{return_to}?error=<code>&provider={pro
 `backfill_days` backfill (WHOOP: within the request time budget; whatever it could not fetch in
 time, the daily job fetches, and `last_sync_at` stays null until a fetch completes); if that
 failed, the redirect still says `connected` and the connection carries `last_error_code`.
+Launch final L4: **every** provider call of the callback (the code exchange, the user-id
+lookup, the revocation of a previous account on a reconnect with a different account, and the
+backfill: WHOOP pages, Garmin permissions and backfill requests) shares one time budget of
+`INTEGRATION_REQUEST_BUDGET_SECONDS` (60): no call starts and no retry wait begins once it would
+outlast it. Out of time during the exchange or the lookup -> `provider_unavailable` and nothing
+is stored; during the old account's revocation -> it is skipped (best effort, as on any
+failure); during the backfill -> `connected` with no error code (WHOOP: the daily job fetches
+the rest; Garmin: a sync requests it again).
 
 ### `POST /connections/{provider}/sync` -> `200 {connection: ConnectionOut, counts: ImportCounts, complete}`
 Pulls from two days before `last_sync_at` to now (`counts` as in "Imports"; replaced provider

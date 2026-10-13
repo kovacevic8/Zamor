@@ -41,7 +41,7 @@ test("a 503 parser_unavailable shows the server message and keeps the text", asy
   await checkLoadScreen(page);
 });
 
-test("a failure parse shows the structure message, keeps the text and hides raw output", async ({
+test("a failure parse shows one plain line, keeps the text and hides the parser's errors and raw output", async ({
   page,
 }) => {
   await signUpViaApi(page);
@@ -64,15 +64,15 @@ test("a failure parse shows the structure message, keeps the text and hides raw 
   await typeAndParse(page);
 
   await expect(
-    page.getByRole("alert").filter({ hasText: "We couldn't structure that. Your text is still here" }),
+    page.getByRole("alert").filter({ hasText: "We couldn't read that. Try describing it differently" }),
   ).toBeVisible();
   await expect(page.getByLabel("What did you do today?")).toHaveValue(ATHLETE_TEXT);
   await expect(page.getByRole("button", { name: "Parse" })).toBeEnabled();
 
-  // The validation errors are offered behind "Details"; the raw model output never is.
-  await page.getByText("Details", { exact: true }).click();
-  await expect(page.getByText("activities: List should have at least 1 item")).toBeVisible();
+  // Neither the parser's validation errors nor the raw model output ever reach the screen.
+  await expect(page.getByText("Details", { exact: true })).toHaveCount(0);
   const html = await page.content();
+  expect(html).not.toContain("List should have at least 1 item");
   expect(html).not.toContain("secret_marker_raw_output");
   expect(html).not.toContain(RAW_TEXT);
   await checkLoadScreen(page);
@@ -105,4 +105,24 @@ test("a 429 rate_limited shows the server message, keeps the text and pauses Par
   await expect(page.getByRole("button", { name: "Parse" })).toBeEnabled({ timeout: 5_000 });
   await expect(page.getByText(LIMIT_MESSAGE)).toHaveCount(0);
   expect(calls).toBe(1);
+});
+
+test("a 422 validation list shows plain wording, never the Pydantic message", async ({ page }) => {
+  await signUpViaApi(page);
+  await page.route("**/api/v1/sessions/parse", (route) =>
+    route.fulfill({
+      status: 422,
+      contentType: "application/json",
+      body: JSON.stringify({
+        detail: [{ loc: ["body", "text"], msg: "String should have at most 4000 characters", type: "string_too_long" }],
+      }),
+    }),
+  );
+
+  await typeAndParse(page);
+
+  await expect(page.getByRole("alert").filter({ hasText: "The description can be at most 4000 characters." })).toBeVisible();
+  await expect(page.getByText("String should have", { exact: false })).toHaveCount(0);
+  await expect(page.getByLabel("What did you do today?")).toHaveValue(ATHLETE_TEXT);
+  await checkLoadScreen(page);
 });

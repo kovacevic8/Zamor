@@ -165,8 +165,34 @@ def test_bounded_weekly_equals_the_unbounded_read_on_long_histories(
             athlete = db.get(Athlete, athlete_id)
             assert athlete is not None
             reference = unbounded_weekly(db, athlete, start, kb)
-        assert bounded.model_dump(mode="json") == reference.model_dump(mode="json"), start
-        assert bounded == reference
+        # Launch final L4: the service adds `previous_week` and each ref's `canonical_ids` on
+        # top of the engine's output; everything else is the engine's, unchanged.
+        engine_part = bounded.model_copy(
+            update={
+                "previous_week": None,
+                "sessions": [r.model_copy(update={"canonical_ids": []}) for r in bounded.sessions],
+            }
+        )
+        assert engine_part.model_dump(mode="json") == reference.model_dump(mode="json"), start
+        assert engine_part == reference
+        # `previous_week` is the earlier week's own summary, totals only.
+        with session_factory() as db:
+            athlete = db.get(Athlete, athlete_id)
+            assert athlete is not None
+            earlier = unbounded_weekly(db, athlete, start - timedelta(days=WEEK_DAYS), kb)
+        previous = bounded.previous_week
+        assert previous is not None
+        assert (previous.start, previous.end) == (earlier.start, earlier.end)
+        assert previous.total_session_rpe_load == earlier.total_session_rpe_load
+        assert previous.days_logged == earlier.days_logged
+        assert previous.sessions == len(earlier.sessions)
+        assert previous.logged == bool(earlier.sessions)
+        assert [(r.region_id, r.total, r.by_load_type) for r in previous.regions] == [
+            (r.region_id, r.total, r.by_load_type) for r in earlier.regions if r.total > 0
+        ]  # the earlier week also lists regions that dropped to 0 against its own last week
+        assert (previous.confidence, previous.source) == (earlier.confidence, earlier.source)
+        for ref in bounded.sessions:
+            assert ref.canonical_ids == sorted(set(ref.canonical_ids))
         compared += 1
         if start - timedelta(days=load_service.FULL_HISTORY_DAYS) > FIRST_DAY:
             with_old_history += 1

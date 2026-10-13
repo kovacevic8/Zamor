@@ -69,6 +69,7 @@ INVALID_MATCH = "invalid_match"
 GRANTEE_NOT_ELIGIBLE = "grantee_not_eligible"
 INVALID_GRANT_PERIOD = "invalid_grant_period"
 GRANT_EXISTS = "grant_exists"
+INVITATION_CHANGED = "invitation_changed"
 INVALID_GRANT_STATE = "invalid_grant_state"
 GUARDIAN_NOT_APPLICABLE = "guardian_not_applicable"
 GUARDIAN_MUST_BE_ADULT = "guardian_must_be_adult"
@@ -80,6 +81,7 @@ INVALID_PLAN = "invalid_plan"
 FAMILY_NOT_APPLICABLE = "family_not_applicable"
 INVALID_IMPORT = "invalid_import"
 IMPORT_TOO_LARGE = "import_too_large"
+IMPORT_FAILED = "import_failed"
 UNSUPPORTED_IMPORT_FILE = "unsupported_import_file"
 INVALID_WORKOUT_STATE = "invalid_workout_state"
 SESSION_ALREADY_LINKED = "session_already_linked"
@@ -95,6 +97,12 @@ PROVIDER_UNAVAILABLE = "provider_unavailable"
 INVALID_SIGNATURE = "invalid_signature"
 PAYLOAD_TOO_LARGE = "payload_too_large"
 INVALID_WEBHOOK = "invalid_webhook"
+EMAIL_NOT_VERIFIED = "email_not_verified"
+INVALID_TOKEN = "invalid_token"
+EMAIL_UNAVAILABLE = "email_unavailable"
+DISPLAY_NAME_NOT_ALLOWED = "display_name_not_allowed"
+LEGAL_NOT_ACCEPTED = "legal_not_accepted"
+EMAIL_UNCHANGED = "email_unchanged"
 
 
 def not_authenticated() -> ApiError:
@@ -304,14 +312,14 @@ def invalid_match(message: str) -> ApiError:
 _NO_PRESSURE = "Sharing is always your choice; a coach can never require it."
 
 
-def grantee_not_eligible() -> ApiError:
-    """One response for an unknown email, the caller's own email and an under-18 account, so
-    the endpoint cannot be used to find out who has an account."""
+def grantee_is_self() -> ApiError:
+    """`POST /sharing/grants` with the caller's own email (compared with the caller's own
+    address, so it reveals nothing about other accounts). Launch final L3: every other email
+    gets the same `201 pending_acceptance` whether or not it has an account."""
     return ApiError(
         422,
         GRANTEE_NOT_ELIGIBLE,
-        "We couldn't share with that account. The person needs their own AthleteOS account and "
-        f"must be 18 or older. {_NO_PRESSURE}",
+        "That's your own email. Enter the email of the person you want to share with.",
     )
 
 
@@ -338,6 +346,46 @@ def grant_exists() -> ApiError:
         409,
         GRANT_EXISTS,
         "You already share with this person. Edit that sharing instead.",
+    )
+
+
+def invitation_duplicate() -> ApiError:
+    """Accepting an invitation from an athlete who already shares with the caller."""
+    return ApiError(
+        409,
+        GRANT_EXISTS,
+        "This athlete already shares with you. You can decline this one; they can edit the "
+        "sharing you already have.",
+    )
+
+
+def profile_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`PATCH /auth/profile` beyond the user's changes of the window (any outcome)."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many profile changes. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def invitation_changed() -> ApiError:
+    """`invitation_changed` when a grantee accepts an invitation that the athlete changed after
+    the grantee looked at it (role, categories, digest or end date differ)."""
+    return ApiError(
+        409,
+        INVITATION_CHANGED,
+        "This invitation has changed since you opened it. Please review it again.",
+    )
+
+
+def grant_create_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`POST /sharing/grants` beyond the owner's attempts of the window (any outcome)."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "You've sent a lot of sharing invitations today. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
     )
 
 
@@ -471,6 +519,11 @@ def account_delete_rate_limited(retry_after_seconds: int) -> ApiError:
     )
 
 
+password_check_rate_limited = account_delete_rate_limited
+"""The same answer for every password re-check that shares the login limiter: account
+deletion and `POST /auth/change-email`."""
+
+
 # --- Phase 6 imports, reconciliation, Ask Zamor (docs/API.md "Imports", "Ask Zamor") -------
 
 
@@ -499,6 +552,17 @@ def unsupported_import_file() -> ApiError:
         415,
         UNSUPPORTED_IMPORT_FILE,
         "Upload the Apple Health export as a .zip file or as export.xml.",
+    )
+
+
+def import_failed() -> ApiError:
+    """A background Apple Health import that could not finish (the worker failed or was
+    interrupted). Only ever a job's `error_code`, never an HTTP error."""
+    return ApiError(
+        500,
+        IMPORT_FAILED,
+        "We couldn't finish importing that file. Please try again; anything already imported "
+        "is not added twice.",
     )
 
 
@@ -603,6 +667,75 @@ def invalid_webhook() -> ApiError:
 
 def payload_too_large() -> ApiError:
     return ApiError(413, PAYLOAD_TOO_LARGE, "Payload too large.")
+
+
+# --- Launch final: email, verification, password reset, legal (docs/API.md "Auth endpoints") ---
+
+
+def email_not_verified() -> ApiError:
+    """A gated action (sharing, guardian invites, connecting an app) before the account's email
+    address is confirmed (launch-final default 2)."""
+    return ApiError(
+        403,
+        EMAIL_NOT_VERIFIED,
+        "Please confirm your email address first. You can ask for a new link in Settings.",
+    )
+
+
+def invalid_token() -> ApiError:
+    """One answer for an unknown, expired, already used or mismatched emailed link."""
+    return ApiError(
+        400, INVALID_TOKEN, "This link is invalid or has expired. Please ask for a new one."
+    )
+
+
+def email_unavailable() -> ApiError:
+    """A requested email (resend verification) could not be handed to the mail server."""
+    return ApiError(
+        503,
+        EMAIL_UNAVAILABLE,
+        "We couldn't send the email just now. Please try again in a few minutes.",
+        headers={"Retry-After": "60"},
+    )
+
+
+def email_rate_limited(retry_after_seconds: int) -> ApiError:
+    """Resend verification, password reset requests and email changes beyond their limits."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "Too many emails requested. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def display_name_not_allowed() -> ApiError:
+    """A display name that looks like it carries contact details. Never echoes the value."""
+    return ApiError(
+        422,
+        DISPLAY_NAME_NOT_ALLOWED,
+        "Names can't include contact details like phone numbers, emails or social handles.",
+    )
+
+
+def legal_not_accepted() -> ApiError:
+    """Signup without accepting the current terms and privacy notice versions."""
+    return ApiError(
+        422,
+        LEGAL_NOT_ACCEPTED,
+        "Please read and accept the current terms and privacy notice to create an account.",
+    )
+
+
+def email_change_taken() -> ApiError:
+    """Confirming an email change to an address another account now uses. Neutral wording."""
+    return ApiError(
+        409, EMAIL_TAKEN, "That email address can't be used. Please choose a different one."
+    )
+
+
+def email_unchanged() -> ApiError:
+    return ApiError(422, EMAIL_UNCHANGED, "That's already the email address on your account.")
 
 
 def error_responses(*status_codes: int) -> dict[int | str, dict[str, object]]:

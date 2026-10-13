@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { navigationMock } from "@/test/navigation";
 
@@ -40,7 +40,7 @@ describe("AppHeader", () => {
   });
 
   it("says who the athlete shares with when anything is shared, and nothing otherwise", async () => {
-    vi.mocked(getSharingSummary).mockResolvedValueOnce({ shared_with_count: 2, pending_guardian_count: 0, needs_review_count: 0 });
+    vi.mocked(getSharingSummary).mockResolvedValueOnce({ shared_with_count: 2, pending_guardian_count: 0, needs_review_count: 0, pending_acceptance_count: 0 });
     const { unmount } = render(
       <AthleteProvider>
         <SharingSummaryProvider>
@@ -54,7 +54,7 @@ describe("AppHeader", () => {
     expect(indicator.className).toContain("min-h-11");
     unmount();
 
-    vi.mocked(getSharingSummary).mockResolvedValueOnce({ shared_with_count: 0, pending_guardian_count: 1, needs_review_count: 0 });
+    vi.mocked(getSharingSummary).mockResolvedValueOnce({ shared_with_count: 0, pending_guardian_count: 1, needs_review_count: 0, pending_acceptance_count: 0 });
     render(
       <AthleteProvider>
         <SharingSummaryProvider>
@@ -65,5 +65,33 @@ describe("AppHeader", () => {
     await screen.findByTestId("athlete-name");
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(screen.queryByTestId("shared-with-indicator")).toBeNull();
+  });
+
+  it("counts only accepted sharing and shows invitations waiting to be accepted apart", async () => {
+    vi.mocked(getSharingSummary).mockResolvedValueOnce({ shared_with_count: 1, pending_guardian_count: 0, needs_review_count: 0, pending_acceptance_count: 2 });
+    const { unmount } = render(
+      <AthleteProvider>
+        <SharingSummaryProvider>
+          <AppHeader />
+        </SharingSummaryProvider>
+      </AthleteProvider>,
+    );
+    const indicator = await screen.findByTestId("shared-with-indicator");
+    expect(within(indicator).getByTestId("shared-with-count")).toHaveTextContent("Shared with 1 person");
+    expect(within(indicator).getByTestId("shared-with-waiting")).toHaveTextContent("2 waiting to accept");
+    unmount();
+
+    // Only invitations, nothing accepted yet: no "Shared with" count at all.
+    vi.mocked(getSharingSummary).mockResolvedValueOnce({ shared_with_count: 0, pending_guardian_count: 0, needs_review_count: 0, pending_acceptance_count: 1 });
+    render(
+      <AthleteProvider>
+        <SharingSummaryProvider>
+          <AppHeader />
+        </SharingSummaryProvider>
+      </AthleteProvider>,
+    );
+    const only = await screen.findByTestId("shared-with-indicator");
+    expect(only).toHaveTextContent("1 waiting to accept");
+    expect(only).not.toHaveTextContent("Shared with");
   });
 });

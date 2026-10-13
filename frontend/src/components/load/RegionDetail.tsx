@@ -1,15 +1,17 @@
+import Link from "next/link";
 import { useAthleteHandedness } from "@/components/layout/AthleteProvider";
 import { SideSplitCard } from "@/components/tennis/SideSplitCard";
 import { SurfaceAdjustedNote } from "@/components/tennis/SurfaceAdjustedNote";
 import { Button, Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import type { RegionSummary, Source } from "@/lib/api/types";
+import type { RegionSummary, Source, WeeklySessionRef } from "@/lib/api/types";
+import { SPORT_LABELS, labelFor } from "@/lib/labels";
 import { formatAu, formatPct, formatSessionCount } from "@/lib/load/format";
 import type { RegionHistory } from "@/lib/load/hooks";
 
 import type { RegionValue } from "@/lib/load/regionValues";
 import { LOAD_TYPE_DESCRIPTIONS, loadTypeLabel, regionName } from "@/lib/load/regions";
-import { formatWeekRange } from "@/lib/load/week";
+import { dayShort, formatWeekRange } from "@/lib/load/week";
 import { LevelPill } from "./LevelPill";
 import { LoadStat } from "./LoadStat";
 import { RegionHistoryCard } from "./RegionHistoryCard";
@@ -24,6 +26,12 @@ type RegionDetailProps = {
   weekStart: string;
   /** The four weeks behind the "Last 28 days" card (`useRegionHistory`); omit to leave it out. */
   history?: RegionHistory;
+  /**
+   * `WeeklySummary.sessions`: "What built it" lists, under each contributor, the sessions whose
+   * `canonical_ids` hold its activity (launch final L4), each linking to the session. Omit it, or
+   * pass refs with empty `canonical_ids` (the shared view), and no list is shown.
+   */
+  sessions?: WeeklySessionRef[];
   onBack: () => void;
   onExplain: () => void;
 };
@@ -39,6 +47,12 @@ export const NO_BREAKDOWN_MESSAGE = "No breakdown available.";
  * not a level, so the load palette is not used here; the legend carries the numbers.
  */
 export const SEGMENT_OPACITY = [1, 0.75, 0.5, 0.3, 0.2] as const;
+
+/** The week's sessions that contributed `canonicalId` (date order, as the API sends them). */
+export function sessionsForContributor(sessions: readonly WeeklySessionRef[] | undefined, canonicalId: string): WeeklySessionRef[] {
+  if (!sessions) return [];
+  return sessions.filter((session) => session.canonical_ids?.includes(canonicalId) ?? false);
+}
 
 function segmentOpacity(index: number): number {
   return SEGMENT_OPACITY[Math.min(index, SEGMENT_OPACITY.length - 1)] ?? 0.2;
@@ -58,7 +72,7 @@ function Bar({ pct }: { pct: number }) {
  * "Type of load" bars and "What built it" stacked bar with its legend, then "How was this
  * calculated?". No AI tip of any kind.
  */
-export function RegionDetail({ region, row, source, weekStart, history, onBack, onExplain }: RegionDetailProps) {
+export function RegionDetail({ region, row, source, weekStart, history, sessions, onBack, onExplain }: RegionDetailProps) {
   const handedness = useAthleteHandedness();
   const name = regionName(region.region_id, region.name);
   const total = region.total > 0 ? region.total : 1;
@@ -163,6 +177,7 @@ export function RegionDetail({ region, row, source, weekStart, history, onBack, 
                       </span>
                     </span>
                     <span className="text-xs text-muted">{formatSessionCount(contributor.sessions)}</span>
+                    <ContributorSessions sessions={sessionsForContributor(sessions, contributor.canonical_id)} activityName={contributor.name} />
                   </span>
                 </li>
               ))}
@@ -171,5 +186,25 @@ export function RegionDetail({ region, row, source, weekStart, history, onBack, 
         )}
       </Card>
     </section>
+  );
+}
+
+/** Links to the sessions behind one contributor ("Mon · Tennis"); nothing when none are known. */
+function ContributorSessions({ sessions, activityName }: { sessions: WeeklySessionRef[]; activityName: string }) {
+  if (sessions.length === 0) return null;
+  return (
+    <ul className="mt-1 flex flex-wrap gap-1.5" aria-label={`Sessions with ${activityName}`} data-testid="contributor-sessions">
+      {sessions.map((session) => (
+        <li key={session.session_id}>
+          <Link
+            href={`/sessions/${encodeURIComponent(session.session_id)}`}
+            className="inline-flex min-h-11 items-center gap-1 rounded-chip border border-border bg-surface px-3 text-xs font-semibold"
+          >
+            {dayShort(session.session_date)} · {labelFor(SPORT_LABELS, session.sport)}
+            <span aria-hidden="true">›</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

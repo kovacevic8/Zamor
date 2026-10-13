@@ -101,6 +101,8 @@ export type MutationState<Args extends unknown[], Result> = {
   error: string | null;
   /** HTTP status of the last failure (0 for a network error), null after a success. */
   status: number | null;
+  /** API error code of the last failure (e.g. `email_not_verified`), null otherwise. */
+  code: string | null;
   clearError: () => void;
 };
 
@@ -118,6 +120,7 @@ export function useMutation<Args extends unknown[], Result>(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<number | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   const fnRef = useRef(fn);
   const describeRef = useRef(describe);
 
@@ -131,6 +134,7 @@ export function useMutation<Args extends unknown[], Result>(
       setBusy(true);
       setError(null);
       setStatus(null);
+      setCode(null);
       try {
         const result = await fnRef.current(...args);
         setBusy(false);
@@ -140,6 +144,7 @@ export function useMutation<Args extends unknown[], Result>(
         if (redirectIfUnauthorized(cause)) return null;
         if (isApiError(cause)) {
           setStatus(cause.status);
+          setCode(cause.code);
           setError(describeRef.current?.(cause.status, cause.code, cause) ?? cause.message);
         } else {
           setStatus(0);
@@ -154,9 +159,10 @@ export function useMutation<Args extends unknown[], Result>(
   const clearError = useCallback(() => {
     setError(null);
     setStatus(null);
+    setCode(null);
   }, []);
 
-  return { run, busy, error, status, clearError };
+  return { run, busy, error, status, code, clearError };
 }
 
 export const CHECKIN_SAVE_ERROR = "Couldn't save your check-in. Please try again.";

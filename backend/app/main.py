@@ -18,6 +18,7 @@ from app.api.routes import (
     health,
     imports,
     kb,
+    legal,
     load,
     matches,
     planning,
@@ -33,6 +34,8 @@ from app.api.routes import (
     wellness,
 )
 from app.core.config import DEPLOYED_ENVS, get_settings
+from app.core.email import build_email_sender
+from app.core.legal import check_legal_documents, load_legal_documents
 from app.core.rate_limit import (
     RateLimitUnavailableError,
     build_rate_limiters,
@@ -52,6 +55,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.warning(
             "RATE_LIMIT_PEPPER is not set; rate-limit buckets use a key derived from JWT_SECRET"
         )
+    if settings.app_env == "staging" and settings.email_backend != "smtp":
+        logger.warning("EMAIL_BACKEND is not smtp: account emails are logged, not sent")
     if settings.db_auto_create:
         # Local SQLite dev / e2e only; production schemas come from Alembic migrations.
         from app.db.session import create_all, get_engine
@@ -87,9 +92,15 @@ def create_app() -> FastAPI:
     app.state.rate_limiters = build_rate_limiters(settings)
     # Provider adapters (docs/INTEGRATIONS.md); a provider is enabled only with credentials.
     app.state.providers = build_providers(settings)
+    # Account emails (app.core.email) and the legal documents, read once (app.core.legal):
+    # production refuses to start while either document is still the template.
+    app.state.email_sender = build_email_sender(settings)
+    app.state.legal = load_legal_documents(settings)
+    check_legal_documents(settings, app.state.legal)
     app.include_router(health.router)
     app.include_router(load.router)
     app.include_router(auth.router)
+    app.include_router(legal.router)
     app.include_router(sessions.router)
     app.include_router(kb.router)
     app.include_router(waitlist.router)

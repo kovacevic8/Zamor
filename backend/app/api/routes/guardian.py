@@ -19,6 +19,7 @@ from app.api.deps import (
     NowDep,
     RateLimitersDep,
     SettingsDep,
+    VerifiedUser,
 )
 from app.api.errors import error_responses
 from app.schemas.planning import GuardianProposalListResponse
@@ -39,11 +40,11 @@ router = APIRouter(prefix="/api/v1/guardian", tags=["guardian"])
     "/redeem",
     status_code=201,
     response_model=GuardianMinorOut,
-    responses=error_responses(401, 404, 409, 422, 429),
+    responses=error_responses(401, 403, 404, 409, 422, 429),
 )
 def redeem_invite(
     payload: GuardianRedeemRequest,
-    user: CurrentUser,
+    user: VerifiedUser,
     db: DbDep,
     settings: SettingsDep,
     now: NowDep,
@@ -52,7 +53,8 @@ def redeem_invite(
 ) -> GuardianMinorOut:
     """Redeem a minor's invite code (adults only). The link waits for the minor to accept.
     Rate limited per user and per client IP (`429 rate_limited`); a minor has at most 2
-    guardians linked or waiting (`409 guardian_limit`)."""
+    guardians linked or waiting (`409 guardian_limit`). Needs a confirmed email
+    (`403 email_not_verified`)."""
     guardian_service.check_redeem_rate(db, limiters.guardian_redeem, user.id, client_ip)
     return guardian_service.redeem(db, user, payload.code, settings, now)
 
@@ -82,19 +84,20 @@ def list_minor_proposals(
 @router.post(
     "/grants/{grant_id}/approve",
     response_model=GuardianGrantView,
-    responses=error_responses(401, 404, 409, 422),
+    responses=error_responses(401, 403, 404, 409, 422),
 )
 def approve_grant(
     grant_id: uuid.UUID,
     payload: GuardianApproveRequest,
-    user: CurrentUser,
+    user: VerifiedUser,
     db: DbDep,
     now: NowDep,
 ) -> GuardianGrantView:
     """Approve a linked minor's pending grant to a coach, S&C coach or physio, as seen: the body
     repeats the grant view's `categories`, `digest` and `ends_at`. 409 `invalid_grant_state`
     (nothing changes) when the grant is not pending, was changed since (any of the three
-    differs), or names the caller as grantee (`is_you`: another guardian must approve)."""
+    differs), or names the caller as grantee (`is_you`: another guardian must approve). Needs
+    a confirmed email (`403 email_not_verified`); revoking does not."""
     return guardian_service.approve_grant(db, user, grant_id, payload, now)
 
 

@@ -10,7 +10,7 @@ and are filtered by it in every query. Values that can be estimated carry `sourc
 ## Phase 1
 | Table | Key fields |
 |---|---|
-| `users` | email (unique, lowercased), password_hash (argon2id), is_active, token_version (int, default 0; incremented on password change and `logout-all`; embedded in every JWT as `tv` and checked on every request) |
+| `users` | email (unique, lowercased), password_hash (argon2id), is_active, token_version (int, default 0; incremented on password change, password reset and `logout-all`; embedded in every JWT as `tv` and checked on every request); launch final (migration 0017): email_verified_at? (timestamptz; null = unverified, including every account created before 0017), terms_accepted_at?, terms_version? (String 16), privacy_version? (String 16) (set at signup; null for older accounts) |
 | `athletes` | user_id (1:1), display_name, date_of_birth, is_minor, primary_sport (`Sport`), handedness? (`Handedness`: `left|right`), timezone (IANA name), units (`Units`: `metric|imperial`) |
 | `sessions` | athlete_id, session_date, sport, duration_min?, session_rpe?, surface?, notes?, original_text, parse_run_id?, overall_confidence, source; Phase 4: temperature_band?, humidity_band?, indoor? (below) |
 | `activities` | session_id, position (order), name_raw, canonical_id?, kind, duration_min?, sets?, reps?, load_kg?, count?, count_unit?, intensity?, rpe?, side?, confidence, source, assumptions (JSON array) |
@@ -110,15 +110,19 @@ idempotent (a second run changes nothing) and logs counts only.
 | `parse_runs` not referenced by any session (never saved, failed, superseded) | 30 days (`PARSE_RUN_RETENTION_DAYS`) after `created_at`, inclusive | `input_text`, `raw_output`, `errors` set to NULL, `scrubbed_at` set; metadata kept | daily job step 1 (`app.services.retention.scrub_stale_parse_runs`) |
 | `parse_runs` referenced by a session (at most one, `uq_sessions_parse_run_id`) | none while the session exists | scrubbed when the session goes | `DELETE /sessions/{id}` |
 | `rate_limit_events` | eligible for deletion once older than the longest configured limiter window (at least 24 h); the job runs once a day, so a row lives up to about 48 h | rows deleted | daily job step 2 (`app.core.rate_limit.prune_rate_limit_events`) |
-| Upload temp files `zamor-import-*.upload` in `IMPORT_TMP_DIR` (else the system temp dir) | more than 1 hour since last write | file deleted (normally already deleted in `finally` right after parsing; this catches a killed worker). Only regular files directly in the directory whose whole name matches; never a symlink, a directory or another name | daily job step 3 (`app.core.uploads.remove_stale_temp_files`) |
-| `coach_qa_audit` rows still `pending` | more than 1 hour after `created_at` | `status` -> `unavailable` (the attempt keeps counting toward the daily limit); nothing else changes | daily job step 4 (`app.services.retention.release_stale_coach_qa_reservations`) |
-| `job_runs` | 90 days after `started_at` | rows deleted | daily job step 5 (`app.services.retention.prune_job_runs`) |
-| `account_deletions` (the deletion ledger: a deleted user's random id and the time, nothing else) | 35 days after `deleted_at` (longer than the 14-day backup window) | rows deleted | daily job step 6 (`app.services.retention.prune_account_deletions`) |
-| `oauth_states` (provider connect flows) | 10 minutes (`expires_at`), single use | expired rows (used or not) deleted | daily job step 7 (`app.services.connections.prune_oauth_states`) |
+| `import_jobs` still `processing` (a background Apple Health import whose worker died: a restart or a crash) | more than 1 hour after `created_at` | `status` -> `failed`, `error_code` `import_failed`, `finished_at` set; its upload file is older than an hour too and goes in the next step. `GET /imports/jobs/{id}` applies the same rule when it reads such a job | daily job step 3 (`app.services.retention.fail_stuck_import_jobs`) |
+| Upload temp files `zamor-import-*.upload` in `IMPORT_TMP_DIR` (else the system temp dir) | more than 1 hour since last write | file deleted (normally already deleted in `finally` right after parsing; this catches a killed worker). Only regular files directly in the directory whose whole name matches; never a symlink, a directory or another name. Never the upload of an import job still `processing` (renamed `zamor-import-job_<job id hex>.upload` once its job row exists; the stuck-job sweep, step 3, fails jobs older than an hour first) | daily job step 4 (`app.core.uploads.remove_stale_temp_files`) |
+| `coach_qa_audit` rows still `pending` | more than 1 hour after `created_at` | `status` -> `unavailable` (the attempt keeps counting toward the daily limit); nothing else changes | daily job step 5 (`app.services.retention.release_stale_coach_qa_reservations`) |
+| `job_runs` | 90 days after `started_at` | rows deleted | daily job step 6 (`app.services.retention.prune_job_runs`) |
+| `account_deletions` (the deletion ledger: a deleted user's random id and the time, nothing else) | 35 days after `deleted_at` (longer than the 14-day backup window) | rows deleted | daily job step 7 (`app.services.retention.prune_account_deletions`) |
+| `auth_tokens` (emailed link token hashes) | 24 h (verify, email change) / 30 min (reset) validity, single use; rows deleted 1 day after `expires_at` | rows deleted | daily job step 9 (`app.services.retention.prune_auth_tokens`); account deletion |
+| `oauth_states` (provider connect flows) | 10 minutes (`expires_at`), single use | expired rows (used or not) deleted | daily job step 8 (`app.services.connections.prune_oauth_states`) |
+| `waitlist_signups` | `WAITLIST_RETENTION_DAYS` (180) after `created_at` | rows deleted | daily job step 10 (`app.services.retention.prune_waitlist_signups`); also deleted with an account of the same email |
+| `grants` never accepted (`accepted_at` NULL), whether or not they were attached to an account (final review: deciding on the attach would let the owner learn from which old invitations disappear whether the address had an account) | 30 days after the invitation ended: revoked (`revoked_at`), declined (`declined_at`) or past `ends_at`, whichever came first | rows deleted (they never allowed a read, so no access-log row points at them). Accepted grants are never deleted (the access log keeps its reference) | daily job step 11 (`app.services.retention.prune_unattached_invitations`) |
+| `import_jobs` finished (`done` or `failed`) | 30 days after `created_at` | rows deleted (the import's record stays in `import_batches`) | daily job step 12 (`app.services.retention.prune_import_jobs`); `DELETE /recovery?source_app=apple_health` and account deletion |
 | `provider_connections` (encrypted provider tokens) | none while connected | the row and its tokens deleted on disconnect (after revoking at the provider) or with the account | `DELETE /connections/{provider}`; account deletion |
 | `pg_dump` backups (docs/DEPLOYMENT.md "Backups") | no copy older than 14 days (host files deleted at 13 whole days, off-host lifecycle 13 days) | the whole dump file deleted. A dump holds **everything in the database at dump time**, including accounts deleted since; a restore re-applies those deletions from the ledger (docs/DEPLOYMENT.md "Restore") | host cron (`find -mtime +12 -delete`, which also removes saved `zamor-ledger-*` files) and the off-host copy's own expiry |
 | Every athlete-owned table (sessions, wellness, soreness, matches, equipment, wearable data, `coach_qa_audit`, ...) | none | kept until the athlete deletes the entry or the account | the delete endpoints; account deletion |
-| `waitlist_signups` | none | deleted with an account of the same email | account deletion |
 | `access_log` | none (append-only) | rows go with the owner; a deleted viewer is anonymised | account deletion |
 
 ## Phase 2
@@ -220,8 +224,24 @@ restored database still holds (docs/DEPLOYMENT.md "Restore"). It holds the user'
 the time only: no email, name, athlete id or any other data, no `created_at`/`updated_at`
 beyond `deleted_at`, no `source` or `confidence`, never exported (`NOT_EXPORTED`). A
 re-application writes no new row. **Retention:** 35 days, longer than the 14-day backup window,
-pruned by the daily job (step 6). Migration `0014_account_deletions.py` creates the table; its
+pruned by the daily job (step 7). Migration `0014_account_deletions.py` creates the table; its
 downgrade drops it.
+
+### Account security: emailed link tokens (launch final, migration 0017)
+| Table | Key fields |
+|---|---|
+| `auth_tokens` | id (uuid), user_id (FK users CASCADE; the owner), purpose (String 16: `verify_email` \| `reset_password` \| `change_email`), token_hash (String 64, **unique**: SHA-256 hex of the random token; the token itself is only in the emailed link and is never stored or logged), new_email? (String 320; `change_email` only: the requested address), expires_at (timestamptz; issue + 24 h for verify and change, + 30 min for reset), used_at? (timestamptz; single use), created_at, updated_at; indexes (user_id, purpose) and (expires_at) |
+
+Single-use emailed link tokens (`app.services.account_email`; docs/API.md "Email links"). Owned
+by the user rather than the athlete (they are about the account, not athlete data), so no
+`athlete_id`, `source` or `confidence`, and no `DataCategory`: no grant can ever include them.
+Verifying consumes every outstanding verification token; a password reset consumes every
+outstanding reset and email-change token; a password change consumes outstanding email-change
+tokens; a new email-change request replaces the previous one. Exported without `token_hash`
+(`DROPPED_COLUMNS`), deleted with the account (`ON DELETE CASCADE`). **Retention:** deleted by
+the daily job one day after `expires_at` (`auth_tokens_pruned`), used or not, so a row lives at
+most about two days. Migration `0017_email_verification_legal.py` creates the table and the
+`users` columns; its downgrade drops them.
 
 ## Phase 3
 | Table | Key fields |
@@ -355,7 +375,7 @@ Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults). AP
 
 | Table | Key fields |
 |---|---|
-| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id (FK users CASCADE), role (String 16: `coach|s_and_c|physio|guardian|family`; `family` only when the owner is 18 or older, any adult grantee, no guardian link; no migration needed, the column is an unconstrained string), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `active|pending_guardian|revoked`; a row with any other stored status or an unknown role is inactive everywhere and listed to the owner as `revoked`, Phase 5 T5; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false; puts the owner in the grantee's coach digest, for adult and minor owners alike), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL; never the grantee: a guardian cannot approve a grant to themselves, and approval must match the grant's categories, digest and ends_at as the guardian saw them), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
+| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id? (FK users CASCADE; nullable from 0018: NULL while an invitation waits for an account with that verified email), grantee_email_hash? (String 64, indexed, 0018: keyed HMAC-SHA256 of the email the owner typed, never the email; NULL on grants made before 0018), grantee_email_hint? (String 320, 0018: the typed email masked, `b***@example.com`, for the owner's own list), accepted_at? / declined_at? (0018; backfilled `accepted_at = created_at` for every earlier grant), role (String 16: `coach|s_and_c|physio|guardian|family`; `family` only when the owner is 18 or older, any adult grantee, no guardian link; no migration needed, the column is an unconstrained string), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `pending_acceptance|declined|active|pending_guardian|revoked`, the first two from launch final L3; a row with any other stored status or an unknown role is inactive everywhere and listed to the owner as `revoked`, Phase 5 T5; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false; puts the owner in the grantee's coach digest, for adult and minor owners alike), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL; never the grantee: a guardian cannot approve a grant to themselves, and approval must match the grant's categories, digest and ends_at as the guardian saw them), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
 | `guardian_invites` | minor_athlete_id (FK athletes CASCADE), code_hash (String 64, **unique**: HMAC-SHA256 of the normalised code keyed with the server secret; the code itself is never stored or logged), expires_at (created + 7 days; set to now when a newer invite closes it), redeemed_by_user_id? (FK users SET NULL), redeemed_at?; index minor_athlete_id |
 | `guardian_links` | guardian_user_id (FK users CASCADE), minor_athlete_id (FK athletes CASCADE), status (String 24, stored `pending_acceptance|cooling_off|cancelled|ended`; `active` is derived when `now >= active_from`, and `ended` with reason `turned_18` is derived from the minor's date of birth and timezone), accepted_at?, active_from? (accepted_at + 48 h), ended_at?, ended_reason? (String 32: `cancelled_by_minor|cancelled_by_guardian|turned_18`); indexes guardian_user_id, minor_athlete_id |
 | `access_log` | owner_athlete_id (FK athletes CASCADE), viewer_user_id? (FK users SET NULL), grant_id? (FK grants SET NULL), category (String 16), endpoint (String 120, the route template), created_at (= the read time); index (owner_athlete_id, created_at) |
@@ -384,6 +404,44 @@ Notes:
 - No `source` / `confidence` columns: these rows are account metadata, not estimates.
 - Grants are never deleted through the API (revoked instead). All Phase 5 rows must be covered by
   account export and deletion (Phase 6, below).
+
+### Grant acceptance (launch final L3, migration 0018)
+- Every new grant is stored `pending_acceptance`. The grantee's accept makes it `active`, or
+  `pending_guardian` when the owner is under 18 at that moment and the role is coach / S&C /
+  physio (the guardian approval that follows is unchanged); decline makes it `declined`
+  (terminal, like `revoked`; the owner may invite the same email again). Neither
+  `pending_acceptance` nor `declined` ever allows a read: `authorize` only uses stored `active`.
+- Creation is enumeration-neutral: the row is identical for an unknown email and an existing
+  account except `grantee_user_id`, which is set only for an active, verified, adult account
+  (and for a `guardian`-role grant, whose grantee is the minor's linked guardian). Any other
+  invitation waits with `grantee_user_id` NULL and is attached (still `pending_acceptance`)
+  when an account with that verified email exists: on email verification, password-reset
+  confirmation (which verifies), email-change confirmation, and whenever that person lists or
+  answers invitations (covers an account that turns 18 later). An owner's own grant is never
+  attached to the owner. Attaching changes `grantee_user_id` only (a Core UPDATE that keeps
+  `updated_at`), so the owner's list and export cannot show when it happened (L6).
+- Acceptance is "as seen": the grantee's accept repeats the role, categories, digest and end
+  date they were shown, and a grant changed since stays pending (409), like guardian approval.
+  The owner's athlete row is locked while another accepted live grant from that owner is
+  looked for.
+- `grantee_email_hash` key: HMAC-SHA256 keyed with a key derived from `RATE_LIMIT_PEPPER` (else
+  `JWT_SECRET`) under its own label (`athleteos/grant-invite-email/v1`), over the trimmed,
+  lowercased email. Rotating that secret orphans invitations still waiting for an account
+  (they then expire unanswered); attached grants are unaffected. The raw email is never stored
+  or logged; the masked hint keeps the first character of the local part and the domain.
+- One live grant per typed email: checked by `grantee_email_hash` (so the answer is the same
+  for known and unknown emails); a `guardian`-role grant also checks the guardian's user id.
+  Because of that, an owner can invite one person through two different addresses; the second
+  acceptance is refused (`409 grant_exists`) while the first is live.
+- 18th birthday: a `pending_acceptance` coach / S&C / physio / family grant made while the owner
+  was a minor stays live and is flagged `needs_review` like any other live grant (accepting
+  it after the birthday makes it `active` without guardian approval); a `guardian`-role one
+  ends (`expired`, `turned_18`) like an accepted one. A pending grant past `ends_at` reads
+  `expired` and can no longer be accepted. Cancelling a guardian link revokes that guardian's
+  `guardian`-role grants in any non-terminal state, including `pending_acceptance`.
+- Migration 0018 downgrade: deletes unattached invitations (never readable, no access-log
+  rows), turns attached `pending_acceptance` / `declined` grants into `revoked`, drops the four
+  columns and makes `grantee_user_id` NOT NULL again.
 
 ### Phase 5 planning (T3)
 API: docs/API.md "Planning (Phase 5)", "Coach digest". Migration `0010_phase5_planning.py`
@@ -429,6 +487,7 @@ the two athlete columns). Every table has `id`, `created_at`, `updated_at` and a
 | Table | Key fields |
 |---|---|
 | `import_batches` | athlete_id, source_app (`apple_health` \| `health_connect`), kind (`file` \| `batch`), counts (JSON `ImportCounts`: workouts_new, workouts_existing, recovery_days, recovery_existing, skipped). **No file name and no file content.** |
+| `import_jobs` (launch final L4, migration `0019_import_jobs.py`) | athlete_id, source_app (`apple_health`), status (`processing` \| `done` \| `failed`), counts? (JSON `ImportCounts`, `done` only), error_code? (`invalid_import` \| `import_too_large` \| `import_failed`, `failed` only), batch_id? (FK import_batches, SET NULL), finished_at?. One row per accepted `POST /imports/apple-health` upload, written after the upload is on disk and its type checked; `done` is written in the same transaction as the stored rows. Every final write applies only while the job is still `processing` (final review): a worker that outlives the one-hour sweep finds its job `failed`, discards its rows (the job row is locked and checked before they commit) and never overwrites the failure. **No file name and no file content.** Index (status, created_at) for the daily job's stuck-job scan. |
 | `wearable_workouts` | athlete_id, source_app, source_key (String(64): the source's UUID when the export has one, else the SHA-256 hex of `type|start|end|duration`; companion apps send their record id; for `apple_health` a UUID-shaped key is lowercased so it dedupes with a file import), workout_type (the engine-normalized type, `normalize_workout_type`, when it is in the engine's `WORKOUT_TYPE_FAMILY`, else `other`: never free text), family (engine family), start_at / end_at (UTC, aware), local_date (date of `start_at` in the athlete's timezone), duration_min (`end_at - start_at`, the engine's workout duration; Apple's own `duration` attribute, which excludes pauses, is used only in the content hash), avg_hr?, max_hr?, distance_m? (no energy / calories: never read or stored, data minimisation), source (`wearable`), confidence (0.9, the engine's `WEARABLE_SESSION_CONFIDENCE`), status (`unreviewed` \| `linked` \| `added` \| `ignored`), linked_session_id? (FK sessions, SET NULL, **unique**), created_session_id? (FK sessions, SET NULL, **unique**), duration_replaced, previous_duration_min?, previous_session_source?, import_batch_id? (FK import_batches, SET NULL). Unique (athlete_id, source_app, source_key); index (athlete_id, local_date). |
 | `recovery_metrics` | athlete_id, metric (`resting_hr` bpm \| `hrv_sdnn` ms \| `hrv_rmssd` ms (integrations: WHOOP, Garmin, Health Connect batch) \| `sleep_min` minutes), date (sleep: the wake-up date), value, source_app, source (`wearable`), confidence, import_batch_id? (SET NULL). Unique (athlete_id, metric, date, source_app). |
 | `coach_qa_audit` | athlete_id, status (`answered` \| `not_in_data` \| `redirected` \| `fallback` \| `unavailable` \| `pending`: a reservation written under a lock on the athlete row before the model call and then filled in; a failure after the reservation marks it `unavailable`), redirect_kind? (only `health` or `injury_prediction`; a `crisis` or `wellbeing` redirect, or any other kind, is stored as `redirected` with redirect_kind NULL so the audit never records that an athlete triggered a crisis or wellbeing redirect; protective decision, Phase 6 review), prompt_version, model?, n_facts, n_citations, latency_ms, attempts. **Never the question, the answer, the facts or a model error.** Index (athlete_id, created_at). |
@@ -460,7 +519,9 @@ the two athlete columns). Every table has `id`, `created_at`, `updated_at` and a
 - Data minimisation: only workouts, resting HR, HRV (SDNN) and sleep are read; items older than
   `IMPORT_MAX_AGE_DAYS` (180) or more than a day in the future are skipped; source and device
   names, metadata, routes and every other record type are never stored. The uploaded file is
-  written to a temporary file (mode 0600) only while it is parsed and deleted in `finally`.
+  written to a temporary file (mode 0600) only while it is parsed and deleted in `finally`
+  (launch final L4: the parse runs in a background task after the `202`; the task owns and
+  deletes the file, and the daily job removes any file a dead worker left).
 - Retention: wearable data is kept until the athlete deletes it (`DELETE
   /imports/workouts/{id}` for a workout not linked to or added as an existing session; `DELETE
   /recovery?source_app=` for imported recovery values) or deletes the account. No retention
@@ -526,15 +587,27 @@ and 0013's `job_runs` have no reference to anyone and stay until pruned; 0014's
   corrections, load_estimates, vocabulary_entries, wellness_checkins, soreness_entries,
   weekly_reports, tournaments, matches, equipment, equipment_events, planned_sessions, and from
   Phase 6 import_batches, wearable_workouts, recovery_metrics, coach_qa_audit, and from 0016
-  provider_connections, oauth_states);
+  provider_connections, oauth_states); the user's `auth_tokens` (launch final);
   `activities` through their sessions; `grants` where the athlete is the owner or the user the
-  grantee; `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
+  grantee, plus (launch final L3) invitations addressed to the user's email by hash and not yet
+  attached, when that email is verified and the athlete is 18 or older (never in a minor's
+  export, L6 decision c); `guardian_invites` of the athlete (as the minor); `guardian_links` where the athlete
   is the minor or the user the guardian; `access_log` rows about the athlete (rows where the
   user was the viewer are other athletes' records and are not exported); `group_plans` the user
   authored.
 - Columns: all of them, except `users.password_hash`, `users.token_version`,
   `guardian_invites.code_hash`, `provider_connections.access_token_enc` /
-  `refresh_token_enc` and `oauth_states.state_hash` / `code_verifier_enc` (`DROPPED_COLUMNS`). Every column referencing `users.id` or
+  `refresh_token_enc`, `oauth_states.state_hash` / `code_verifier_enc` and
+  `auth_tokens.token_hash` and `grants.grantee_email_hash` (`DROPPED_COLUMNS`). For a grant the
+  athlete made that was never accepted, `grantee_display_name` is null (the owner learns the
+  person's name only on acceptance, launch final L3); `grantee_email_hint` is exported. A grant
+  made TO the user keeps only `id`, the owner's display name, the user's own display name,
+  `role`, `categories`, `digest`, `starts_at`, `ends_at`, `accepted_at`, `declined_at`,
+  `created_at` and a grantee-side `status` (`accepted` for `active` and `pending_guardian`,
+  `pending_acceptance`, `declined`, else `ended`); the other columns are null
+  (`account_export.RECEIVED_GRANT_KEYS`), so it never reveals a minor owner, a guardian or a
+  purpose. The `profile` includes `email_verified_at`,
+  `terms_accepted_at`, `terms_version` and `privacy_version` (launch final). Every column referencing `users.id` or
   `athletes.id` becomes `<name>_display_name` (null when the account no longer exists), so the
   file holds no other person's id or email. Parse runs keep their text only until scrubbed.
 - Raw data only: weekly aggregates computed on read are not exported; the stored per-session
@@ -558,8 +631,12 @@ One transaction, in this order, after password re-entry and the typed confirmati
    provider connections and OAuth states, the connections first revoked at their providers,
    best effort, before the transaction),
    grants they made, guardian invites, guardian links as the minor and
-   access-log rows about them; and, through `users`, grants made to them (`grantee_user_id`),
-   guardian links as the guardian and the group plans they authored. `ON DELETE SET NULL`
+   access-log rows about them; and, through `users`, grants made to them (`grantee_user_id`,
+   including invitations attached to them but not answered; invitations other owners addressed
+   to the deleted email but never attached are those owners' records, hold only a keyed hash,
+   and are left as they are),
+   guardian links as the guardian, the group plans they authored and their emailed link
+   tokens (`auth_tokens`, so no outstanding link works). `ON DELETE SET NULL`
    clears the remaining references: answered proposals keep the athlete's row with
    `created_by_user_id` and `group_id` null (an accepted proposal's session is the athlete's own
    and is untouched); a grant this user revoked as a guardian stays revoked with

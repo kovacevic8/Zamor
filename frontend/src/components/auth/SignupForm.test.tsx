@@ -3,7 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SignupForm } from "./SignupForm";
 import { UNDER_13_MESSAGE } from "./SubmitErrorMessage";
+import { toSubmitError } from "./submitError";
 import { todayIso } from "./validation";
+import { toApiError } from "@/lib/api/client";
+import { VALIDATION_FALLBACK_MESSAGE } from "@/lib/api/validation";
+import { DISPLAY_NAME_NOT_ALLOWED, LEGAL_CHANGED_ERROR, LEGAL_REQUIRED_ERROR } from "@/lib/auth/copy";
 
 /** `YYYY-MM-DD` exactly `years` years before today on the device (same month and day). */
 function yearsAgo(years: number): string {
@@ -15,6 +19,7 @@ async function fillAdultFields(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Name"), "Ana");
   await user.type(screen.getByLabelText("Email"), "ana@example.com");
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.click(screen.getByRole("checkbox", { name: /I agree to the Terms/ }));
 }
 
 describe("SignupForm", () => {
@@ -62,6 +67,7 @@ describe("SignupForm", () => {
     await user.type(screen.getByLabelText("Password"), "correct horse battery");
     fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2010-04-12" } });
     await user.click(screen.getByLabelText("Right"));
+    await user.click(screen.getByRole("checkbox", { name: /I agree/ }));
     await user.click(screen.getByRole("button", { name: "Create account" }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -87,6 +93,7 @@ describe("SignupForm", () => {
     await user.type(screen.getByLabelText("Email"), "ana@example.com");
     await user.type(screen.getByLabelText("Password"), "correct horse battery");
     fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2005-01-01" } });
+    await user.click(screen.getByRole("checkbox", { name: /I agree/ }));
     await user.click(screen.getByRole("button", { name: "Create account" }));
 
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ handedness: null }));
@@ -158,6 +165,89 @@ describe("SignupForm", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("An account with this email already exists.");
     expect(screen.getByRole("link", { name: "Log in instead" })).toHaveAttribute("href", "/login");
+  });
+
+  it("shows a server validation list as plain field messages, never Pydantic wording", async () => {
+    const user = userEvent.setup();
+    const submitError = toSubmitError(
+      toApiError(422, {
+        detail: [
+          { loc: ["body", "display_name"], msg: "String should have at most 80 characters", type: "string_too_long" },
+          { loc: ["body", "timezone"], msg: "Value error, unknown timezone", type: "value_error" },
+        ],
+      }),
+    );
+    render(<SignupForm onSubmit={vi.fn()} submitError={submitError} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(VALIDATION_FALLBACK_MESSAGE);
+    expect(screen.getByLabelText("Name")).toHaveAccessibleDescription(/Name can be at most 80 characters\./);
+    expect(screen.getByLabelText(/^Timezone/)).toHaveAttribute("aria-invalid", "true");
+    expect(document.body.textContent).not.toMatch(/String should|Value error|unknown timezone/);
+
+    // Editing the field hides its server message.
+    await user.type(screen.getByLabelText("Name"), "A");
+    expect(screen.queryByText("Name can be at most 80 characters.")).not.toBeInTheDocument();
+  });
+
+  it("links the Terms and the Privacy notice from the agreement (new tab, announced)", () => {
+    render(<SignupForm onSubmit={vi.fn()} />);
+    expect(screen.getByRole("link", { name: "Privacy notice (opens in a new tab)" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: "Terms (opens in a new tab)" })).toHaveAttribute("href", "/terms");
+    const box = screen.getByRole("checkbox", { name: /I agree to the Terms .*and the Privacy notice/ });
+    expect(box).not.toBeChecked();
+  });
+
+  it("does not submit until the agreement is ticked, and says so on the box", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<SignupForm onSubmit={onSubmit} />);
+    await user.type(screen.getByLabelText("Name"), "Ana");
+    await user.type(screen.getByLabelText("Email"), "ana@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse battery");
+    fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2000-04-12" } });
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    const box = screen.getByRole("checkbox", { name: /I agree/ });
+    expect(box).toHaveFocus();
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(box).toHaveAccessibleDescription(LEGAL_REQUIRED_ERROR);
+
+    await user.click(box);
+    expect(screen.queryByText(LEGAL_REQUIRED_ERROR)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("unticks the agreement and focuses it when the documents changed (422 legal_not_accepted)", () => {
+    const { rerender } = render(<SignupForm onSubmit={vi.fn()} />);
+    const box = screen.getByRole("checkbox", { name: /I agree/ });
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+
+    const changed = toSubmitError(
+      toApiError(422, { detail: { code: "legal_not_accepted", message: "Please read and accept the current terms and privacy notice to create an account." } }),
+    );
+    rerender(<SignupForm onSubmit={vi.fn()} submitError={changed} />);
+    expect(box).not.toBeChecked();
+    expect(box).toHaveFocus();
+    expect(screen.getByRole("alert")).toHaveTextContent(LEGAL_CHANGED_ERROR);
+
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+  });
+
+  it("shows a refused display name on the Name field, once", () => {
+    const refused = toSubmitError(
+      toApiError(422, { detail: { code: "display_name_not_allowed", message: "server words" } }),
+    );
+    render(<SignupForm onSubmit={vi.fn()} submitError={refused} />);
+    const name = screen.getByLabelText("Name");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription(expect.stringContaining(DISPLAY_NAME_NOT_ALLOWED));
+    expect(name).toHaveFocus();
+    expect(screen.getAllByText(DISPLAY_NAME_NOT_ALLOWED)).toHaveLength(1);
+    expect(screen.queryByText("server words")).not.toBeInTheDocument();
   });
 
   it("clears a field's error once the athlete edits it", async () => {

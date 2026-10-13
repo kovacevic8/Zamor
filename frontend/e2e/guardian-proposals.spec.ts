@@ -21,7 +21,7 @@ function yearsAgo(years: number): string {
 test("guardian page before the link is active, and the minor's proposal line", async ({ page, browser }) => {
   const guardianContext = await browser.newContext();
   const guardian = await guardianContext.newPage();
-  await signUpViaApi(guardian, { display_name: "Alex", email: uniqueEmail("guardian") });
+  await signUpViaApi(guardian, { verified: true, display_name: "Alex", email: uniqueEmail("guardian") });
 
   // No linked athletes yet: the calm empty state, nothing about proposals.
   await guardian.goto("/guardian");
@@ -30,7 +30,7 @@ test("guardian page before the link is active, and the minor's proposal line", a
   await checkScreen(guardian);
   await expectNoSeriousAxeViolations(guardian);
 
-  await signUpViaApi(page, { display_name: "Nora", date_of_birth: yearsAgo(15), timezone: RUNNER_TIMEZONE });
+  await signUpViaApi(page, { verified: true, display_name: "Nora", date_of_birth: yearsAgo(15), timezone: RUNNER_TIMEZONE });
   const minorId = ((await (await page.request.get("/api/v1/auth/me")).json()) as { athlete: { id: string } }).athlete.id;
   const invite = await page.request.post("/api/v1/sharing/guardian-invites");
   expect(invite.status()).toBe(201);

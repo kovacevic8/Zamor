@@ -17,7 +17,7 @@ per-session `load_estimates` are). People appear only by display name: every col
 references `users.id` or `athletes.id` is replaced by `<name>_display_name` (null when that
 account no longer exists), so no other person's id or email is in the file. Never exported:
 `password_hash`, `token_version`, `guardian_invites.code_hash`, provider tokens, OAuth state
-hashes and PKCE verifiers (`DROPPED_COLUMNS`). A test
+hashes and PKCE verifiers, emailed link token hashes (`DROPPED_COLUMNS`). A test
 fails when a table in the metadata is neither exported nor listed in `NOT_EXPORTED`.
 """
 
@@ -34,10 +34,12 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from fpdf import FPDF
-from sqlalchemy import ColumnElement, Table, or_, select
+from sqlalchemy import ColumnElement, Table, and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api import errors
+from app.core.config import get_settings
+from app.core.permissions import is_adult_at
 from app.core.rate_limit import DatabaseRateLimiter
 from app.db.base import Base
 from app.db.models import Athlete, User
@@ -45,6 +47,7 @@ from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
 from app.schemas.account import ExportFormat
 from app.services.auth import today_in_timezone
+from app.services.sharing import grantee_email_hash
 
 logger = logging.getLogger(__name__)
 
@@ -62,10 +65,26 @@ DROPPED_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("provider_connections", "refresh_token_enc"),
         ("oauth_states", "state_hash"),
         ("oauth_states", "code_verifier_enc"),
+        # Emailed link tokens (launch final): the hash of a secret; the row itself (purpose,
+        # requested new email, times) is exported.
+        ("auth_tokens", "token_hash"),
+        # Launch final L3: a keyed hash of the email an owner typed for an invitation; the
+        # masked hint is exported instead.
+        ("grants", "grantee_email_hash"),
     }
 )
 
-PROFILE_USER_COLUMNS: tuple[str, ...] = ("id", "email", "is_active", "created_at", "updated_at")
+PROFILE_USER_COLUMNS: tuple[str, ...] = (
+    "id",
+    "email",
+    "is_active",
+    "created_at",
+    "updated_at",
+    "email_verified_at",
+    "terms_accepted_at",
+    "terms_version",
+    "privacy_version",
+)
 """`users` columns in the profile (the account's own email; never the hash or token version)."""
 
 NOT_EXPORTED: dict[str, str] = {
@@ -98,6 +117,7 @@ _OWN_ROWS_BY_ATHLETE_ID = (
     "equipment_events",
     "planned_sessions",
     "import_batches",
+    "import_jobs",
     "wearable_workouts",
     "recovery_metrics",
     "coach_qa_audit",
@@ -110,6 +130,10 @@ _OWN_ROWS_BY_ATHLETE_ID = (
 class Subject:
     user_id: uuid.UUID
     athlete_id: uuid.UUID
+    invite_hash: str | None = None
+    """`grantee_email_hash` of the account's email when it is verified and the athlete is an
+    adult: invitations addressed to that email and not yet attached to the account are exported
+    as received grants."""
 
 
 @dataclass(frozen=True)
@@ -134,10 +158,18 @@ def _activities(table: Table, subject: Subject) -> ColumnElement[bool]:
 
 
 def _grants(table: Table, subject: Subject) -> ColumnElement[bool]:
-    return or_(
+    clauses = [
         table.c.owner_athlete_id == subject.athlete_id,
         table.c.grantee_user_id == subject.user_id,
-    )
+    ]
+    if subject.invite_hash is not None:
+        clauses.append(
+            and_(
+                table.c.grantee_user_id.is_(None),
+                table.c.grantee_email_hash == subject.invite_hash,
+            )
+        )
+    return or_(*clauses)
 
 
 def _guardian_invites(table: Table, subject: Subject) -> ColumnElement[bool]:
@@ -161,6 +193,10 @@ def _group_plans(table: Table, subject: Subject) -> ColumnElement[bool]:
     return table.c.coach_user_id == subject.user_id
 
 
+def _by_user(table: Table, subject: Subject) -> ColumnElement[bool]:
+    return table.c.user_id == subject.user_id
+
+
 TABLE_EXPORTS: tuple[TableExport, ...] = (
     *(TableExport(name, _by_athlete) for name in _OWN_ROWS_BY_ATHLETE_ID),
     TableExport("activities", _activities),
@@ -169,6 +205,7 @@ TABLE_EXPORTS: tuple[TableExport, ...] = (
     TableExport("guardian_links", _guardian_links, extras=("your_role",)),
     TableExport("access_log", _access_log, extras=("role",)),
     TableExport("group_plans", _group_plans),
+    TableExport("auth_tokens", _by_user),
 )
 """Every exported table, in output order (a table's position does not change its content)."""
 
@@ -277,6 +314,59 @@ def _extra_values(
     return {}
 
 
+def _hidden_grantee(
+    spec: TableExport, column: str, row: Mapping[str, Any], subject: Subject
+) -> bool:
+    """True for the grantee of a grant this athlete made that was never accepted: the owner
+    learns the person's display name only once they accept (launch final L3), in the export
+    as in the app."""
+    return (
+        spec.name == "grants"
+        and column == "grantee_user_id"
+        and row["owner_athlete_id"] == subject.athlete_id
+        and row["accepted_at"] is None
+    )
+
+
+RECEIVED_GRANT_KEYS: frozenset[str] = frozenset(
+    {
+        "id",
+        "owner_athlete_display_name",
+        "grantee_display_name",
+        "role",
+        "categories",
+        "digest",
+        "starts_at",
+        "ends_at",
+        "accepted_at",
+        "declined_at",
+        "created_at",
+        "status",
+        "direction",
+    }
+)
+"""The columns of a grant made TO the user that carry a value in their export: what the grantee
+sees in the app. Everything else (purpose, the guardian's approval, who revoked, the owner's
+review, `updated_at`, the masked email) is null, so a grantee's export never says that the
+athlete is a minor or who their guardian is."""
+
+RECEIVED_STATUS = {
+    "active": "accepted",
+    "pending_guardian": "accepted",
+    "pending_acceptance": "pending_acceptance",
+    "declined": "declined",
+}
+"""A received grant's status as the grantee knows it; anything else (revoked, unknown) is
+`ended`. `pending_guardian` reads `accepted`: the grantee is never told about the guardian
+step."""
+
+
+def _received_view(out: dict[str, Any]) -> dict[str, Any]:
+    view = {key: (value if key in RECEIVED_GRANT_KEYS else None) for key, value in out.items()}
+    view["status"] = RECEIVED_STATUS.get(str(out.get("status")), "ended")
+    return view
+
+
 def _grant_roles(db: Session, grant_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     if not grant_ids:
         return {}
@@ -293,7 +383,14 @@ def collect(
     db: Session, user: User, athlete: Athlete, kb: KnowledgeBase, now: datetime
 ) -> ExportSnapshot:
     """Everything about `user` / `athlete`, JSON-ready (UUIDs and dates as strings)."""
-    subject = Subject(user_id=user.id, athlete_id=athlete.id)
+    # Waiting invitations addressed to this email: only for a verified adult (the same accounts
+    # they can ever be attached to; a minor's export never lists them, L6 decision c).
+    invite_hash = (
+        grantee_email_hash(user.email, get_settings())
+        if user.email_verified_at is not None and is_adult_at(athlete, now)
+        else None
+    )
+    subject = Subject(user_id=user.id, athlete_id=athlete.id, invite_hash=invite_hash)
     raw: dict[str, list[Mapping[str, Any]]] = {
         spec.name: _rows_about(db, spec, subject) for spec in TABLE_EXPORTS
     }
@@ -327,11 +424,15 @@ def collect(
                 if target is not None:
                     names = by_user if target == "users" else by_athlete
                     out[_display_name_key(column.name)] = (
-                        None if value is None else names.get(value)
+                        None
+                        if value is None or _hidden_grantee(spec, column.name, row, subject)
+                        else names.get(value)
                     )
                 else:
                     out[column.name] = _jsonable(value)
             out.update(_extra_values(spec, row, subject, grant_roles))
+            if spec.name == "grants" and out["direction"] == "received":
+                out = _received_view(out)
             out_rows.append(out)
         tables[spec.name] = out_rows
         columns[spec.name] = output_columns(spec)
@@ -341,6 +442,10 @@ def collect(
         "email": user.email,
         "is_active": user.is_active,
         "account_created_at": user.created_at.isoformat(),
+        "email_verified_at": _jsonable(user.email_verified_at),
+        "terms_accepted_at": _jsonable(user.terms_accepted_at),
+        "terms_version": user.terms_version,
+        "privacy_version": user.privacy_version,
         "athlete_id": str(athlete.id),
         "display_name": athlete.display_name,
         "date_of_birth": athlete.date_of_birth.isoformat(),
@@ -487,11 +592,13 @@ TABLE_LABELS: dict[str, str] = {
     "access_log": "Access history (who viewed your data)",
     "group_plans": "Group plans you proposed",
     "import_batches": "Wearable imports",
+    "import_jobs": "Apple Health import jobs (status and counts only)",
     "wearable_workouts": "Imported workouts",
     "recovery_metrics": "Imported recovery values",
     "coach_qa_audit": "Ask Zamor questions (counts only, no text)",
     "provider_connections": "Connected apps (no access keys)",
     "oauth_states": "App connection attempts",
+    "auth_tokens": "Email links (verification, password reset, email change)",
 }
 
 

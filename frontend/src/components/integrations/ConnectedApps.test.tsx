@@ -21,6 +21,7 @@ import {
   PROVIDER_READS,
 } from "@/lib/integrations/copy";
 import { goToProvider } from "@/lib/integrations/navigate";
+import { GATE_TEXT } from "@/lib/auth/copy";
 import {
   FIXTURE_AUTHORIZE_URL,
   activeConnection,
@@ -107,6 +108,19 @@ describe("Connected apps", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByTestId("consent-step")).toBeNull();
     expect(startConnection).not.toHaveBeenCalled();
+  });
+
+  it("answers a 403 email_not_verified on start with the confirm-email notice and a resend button", async () => {
+    const user = userEvent.setup();
+    queueConnectionError("start", 403, "email_not_verified", undefined);
+    const { container } = renderScreen();
+    await user.click(within(await card("whoop")).getByRole("button", { name: "Connect WHOOP" }));
+    await user.click(screen.getByRole("button", { name: "Continue to WHOOP" }));
+    const gate = await screen.findByTestId("email-gate");
+    expect(gate).toHaveTextContent(GATE_TEXT);
+    expect(within(gate).getByRole("button", { name: "Resend email" })).toBeInTheDocument();
+    expect(goToProvider).not.toHaveBeenCalled();
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 
   it.each([

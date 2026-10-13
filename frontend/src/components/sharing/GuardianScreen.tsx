@@ -6,6 +6,7 @@ import { todayIso } from "@/components/auth/validation";
 import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { Button, Card, ErrorMessage, Input, PageTitle, Spinner } from "@/components/ui";
 import { approveGuardianGrant, cancelGuardianSideLink, redeemGuardianCode, revokeGuardianGrant } from "@/lib/api/endpoints";
+import { EMAIL_NOT_VERIFIED, EmailGateNotice } from "@/components/auth/EmailGateNotice";
 import type { GuardianGrantView, GuardianMinorOut } from "@/lib/api/types";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { toIsoDate } from "@/lib/load/week";
@@ -24,6 +25,7 @@ import {
   GUARDIAN_INTRO,
   GUARDIAN_LIMIT_MESSAGE,
   GUARDIAN_TITLE,
+  GUARDIAN_UNNAMED_GRANTEE,
   IS_YOU_NOTE,
   KEEP_LINK_LABEL,
   KEEP_SHARING_LABEL,
@@ -86,7 +88,9 @@ function GrantRow({
   const revoke = useMutation(revokeGuardianGrant, GUARDIAN_ACTION_ERROR);
   const pending = grant.status === "pending_guardian";
   const canApprove = pending && !grant.is_you;
-  const line = guardianGrantLine(grant.grantee_display_name, grant.role);
+  // No display name yet (an invitation not accepted): never a guess, a neutral "Someone they invited".
+  const granteeName = grant.grantee_display_name || GUARDIAN_UNNAMED_GRANTEE;
+  const line = guardianGrantLine(granteeName, grant.role);
 
   async function handleApprove() {
     conflict.current = null;
@@ -110,7 +114,7 @@ function GrantRow({
   return (
     <li className="flex flex-col gap-2 rounded-card border border-border p-3" data-testid="guardian-grant" data-status={grant.status}>
       <p className="font-semibold">{line}</p>
-      <CategoryChips categories={grant.categories} label={`Shared with ${grant.grantee_display_name}`} />
+      <CategoryChips categories={grant.categories} label={`Shared with ${granteeName}`} />
       <p className="text-sm text-muted">{endsOnText(formatDate(toIsoDate(new Date(grant.ends_at))), false)}</p>
       {grant.digest ? <p className="text-sm">{GUARDIAN_DIGEST_NOTE}</p> : null}
       {canApprove && allowsProposals(grant) ? (
@@ -125,7 +129,7 @@ function GrantRow({
       ) : null}
       {confirming ? (
         <InlineConfirm
-          question={pending ? declineQuestion(grant.grantee_display_name) : revokeQuestion(grant.grantee_display_name)}
+          question={pending ? declineQuestion(granteeName) : revokeQuestion(granteeName)}
           confirmLabel={pending ? DECLINE_LABEL : REVOKE_LABEL}
           cancelLabel={KEEP_SHARING_LABEL}
           busy={revoke.busy}
@@ -144,7 +148,11 @@ function GrantRow({
           </Button>
         </div>
       )}
-      {approve.error ?? revoke.error ? <ErrorMessage>{approve.error ?? revoke.error}</ErrorMessage> : null}
+      {approve.code === EMAIL_NOT_VERIFIED ? (
+        <EmailGateNotice />
+      ) : approve.error ?? revoke.error ? (
+        <ErrorMessage>{approve.error ?? revoke.error}</ErrorMessage>
+      ) : null}
     </li>
   );
 }
@@ -308,7 +316,7 @@ export function GuardianScreen() {
                 redeem.clearError();
               }}
             />
-            {redeem.error ? <ErrorMessage>{redeem.error}</ErrorMessage> : null}
+            {redeem.code === EMAIL_NOT_VERIFIED ? <EmailGateNotice /> : redeem.error ? <ErrorMessage>{redeem.error}</ErrorMessage> : null}
             <div>
               <Button type="submit" loading={redeem.busy}>
                 {REDEEM_LABEL}

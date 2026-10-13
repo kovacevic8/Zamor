@@ -45,6 +45,10 @@ RATE_LIMIT_PEPPER=$(rand 32)
 COOKIE_SECURE=true
 CORS_ORIGINS=["$BASE"]
 LLM_PROVIDER=stub
+# Staging allows the console email backend (it logs a template name and a hashed recipient,
+# never a link); production requires smtp. The repository's template legal files are mounted:
+# staging starts on them with a warning, production refuses.
+EMAIL_BACKEND=console
 UVICORN_WORKERS=2
 SIGNUP_IP_RATE_LIMIT_ATTEMPTS=3
 ENV
@@ -131,9 +135,23 @@ check "static file (/icon.svg) gets the proxy's fallback policy" \
 
 check "FastAPI docs not exposed (/docs is the frontend's 404)" 404 "$(code "$BASE/docs")"
 
+# Legal documents: the current versions, which signup must accept (launch final).
+legal_out="$(curl -sk -w '\n%{http_code}' "$BASE/api/v1/legal")"
+check "GET /api/v1/legal" 200 "$(tail -n1 <<<"$legal_out")"
+json_field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" <<<"$2" | head -n1; }
+terms_version="$(json_field terms_version "$legal_out")"
+privacy_version="$(json_field privacy_version "$legal_out")"
+if [[ "$terms_version" =~ ^[0-9a-f]{12}$ && "$privacy_version" =~ ^[0-9a-f]{12}$ ]]; then
+  pass "legal versions are 12 hex characters"; else fail "legal versions are 12 hex characters"; fi
+if grep -q '"is_template":true' <<<"$legal_out"; then
+  pass "staging serves the template legal files (is_template true)"; else
+  fail "staging serves the template legal files (is_template true)"; fi
+check "GET /api/v1/legal/privacy" 200 "$(code "$BASE/api/v1/legal/privacy")"
+check "GET /api/v1/legal/terms" 200 "$(code "$BASE/api/v1/legal/terms")"
+
 email="smoke-$(rand 4)@example.com"
 password="smoke-$(rand 8)"
-signup_body() { printf '{"email":"%s","password":"%s","display_name":"Smoke","date_of_birth":"1990-01-01","timezone":"UTC"}' "$1" "$password"; }
+signup_body() { printf '{"email":"%s","password":"%s","display_name":"Smoke","date_of_birth":"1990-01-01","timezone":"UTC","accepted_terms_version":"%s","accepted_privacy_version":"%s"}' "$1" "$password" "$terms_version" "$privacy_version"; }
 
 check "signup (sets cookie)" 201 "$(code -c "$COOKIES" -H 'content-type: application/json' \
   --data "$(signup_body "$email")" "$BASE/api/v1/auth/signup")"
@@ -162,15 +180,40 @@ check "spoofed X-Forwarded-For shares the real client's signup bucket" "201 201 
 head -c $((3 * 1024 * 1024)) /dev/zero | tr '\0' 'a' | sed 's/^/{"email":"/; s/$/"}/' >"$WORK/big.json"
 check "3 MB JSON to /api/v1/auth/login is rejected at the proxy" 413 "$(code \
   -H 'content-type: application/json' --data-binary "@$WORK/big.json" "$BASE/api/v1/auth/login")"
-# Zip magic followed by 3 MB of noise: accepted as a zip upload, streamed in full, then refused as
-# not a readable export (the backend's own 422, proving the body passed the proxy).
+# The Apple Health import is a background job (launch final L4): 202 {job_id, status}, then
+# GET /api/v1/imports/jobs/{id} until done or failed.
+wait_job() { # wait_job <job_id> -> prints the final job body
+  local body=""
+  for _ in $(seq 1 30); do
+    body="$(curl -sk -b "$COOKIES" "$BASE/api/v1/imports/jobs/$1")"
+    grep -q '"status":"processing"' <<<"$body" || break
+    sleep 1
+  done
+  printf '%s' "$body"
+}
+# Zip magic followed by 3 MB of noise: accepted as a zip upload and streamed in full past the
+# proxy (202, not 413), then the job fails as not a readable export.
 { printf 'PK\003\004'; head -c $((3 * 1024 * 1024)) /dev/urandom; } >"$WORK/export.zip"
 import_out="$(curl -sk -b "$COOKIES" -w '\n%{http_code}' -F "file=@$WORK/export.zip;type=application/zip" \
   "$BASE/api/v1/imports/apple-health")"
-import_code="$(tail -n1 <<<"$import_out")"
-check "3 MB upload to the import route reaches the backend (422 invalid_import, not 413)" 422 "$import_code"
-if grep -q '"invalid_import"' <<<"$import_out"; then pass "import answer is the backend's error body"; else
-  fail "import answer is the backend's error body"; fi
+check "3 MB upload to the import route reaches the backend (202, not 413)" 202 "$(tail -n1 <<<"$import_out")"
+job_id="$(json_field job_id "$import_out")"
+job="$(wait_job "$job_id")"
+if grep -q '"status":"failed"' <<<"$job" && grep -q '"error_code":"invalid_import"' <<<"$job"; then
+  pass "the noise upload's job failed with invalid_import"; else fail "the noise upload's job failed with invalid_import"; fi
+# A minimal real export: the job finishes as done with counts.
+printf '<?xml version="1.0" encoding="UTF-8"?>\n<HealthData locale="en_GB">\n</HealthData>\n' >"$WORK/export.xml"
+import_out="$(curl -sk -b "$COOKIES" -w '\n%{http_code}' -F "file=@$WORK/export.xml;type=application/xml" \
+  "$BASE/api/v1/imports/apple-health")"
+check "export.xml upload answers 202" 202 "$(tail -n1 <<<"$import_out")"
+job="$(wait_job "$(json_field job_id "$import_out")")"
+if grep -q '"status":"done"' <<<"$job" && grep -q '"counts":{' <<<"$job"; then
+  pass "the export.xml job is done with counts"; else fail "the export.xml job is done with counts"; fi
+check "an unknown job id is a 404" 404 \
+  "$(code -b "$COOKIES" "$BASE/api/v1/imports/jobs/00000000-0000-4000-8000-000000000000")"
+check "job status without a cookie is a 401" 401 "$(code "$BASE/api/v1/imports/jobs/$job_id")"
+if [[ -z "$(compose exec -T backend sh -c 'ls -A /var/lib/zamor/imports' | tr -d '\r')" ]]; then
+  pass "no upload temp file is left behind"; else fail "no upload temp file is left behind"; fi
 
 check "migrate exited 0" 0 "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -a -q migrate)")"
 check "jobs service running" running "$(docker inspect -f '{{.State.Status}}' "$(compose ps -q jobs)")"

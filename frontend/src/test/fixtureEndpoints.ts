@@ -22,7 +22,11 @@
  * regions and the session explanation carry no split.
  *
  * Phase 5: grants, the sharing summary (people with an active grant), the access log, both sides
- * of the guardian link and the shared reads are stateful too (`sharingFixtures.ts`);
+ * of the guardian link and the shared reads are stateful too (`sharingFixtures.ts`). Launch
+ * final L3: a new grant is `pending_acceptance` with a masked email and no name whatever the
+ * email (own email: `422`; `setFixtureGrantRateLimited(true)`: `429`); `acceptFixtureGrant` /
+ * `declineFixtureGrant` play the person answering; the caller's own invitations (accept /
+ * decline) need a confirmed email;
  * `setFixtureMinor(true)` makes the athlete 15. A shared read for an athlete or category that is
  * not shared is the API's single 404.
  *
@@ -38,6 +42,12 @@
  * marks the account deleted (`isFixtureAccountDeleted()`), after which every account call is a
  * 401 `not_authenticated`.
  *
+ * Launch final: `me` reports `email_verified` (true unless `setFixtureEmailVerified(false)`, when
+ * creating a grant, widening one, a guardian invite, redeeming a code, accepting a guardian
+ * link, a guardian's approval, invitations and group proposals are `403 email_not_verified`);
+ * `updateProfile` takes a display name (contact details: `422 display_name_not_allowed`);
+ * `resendVerification` and `changeEmail` (wrong password, same address) answer like the API.
+ *
  * Phase 6 imports, reconciliation, recovery, analyses and Ask Zamor: `phase6Endpoints.ts`
  * (re-exported here, reset with everything else). Provider connections (WHOOP, Garmin):
  * `connectionsEndpoints.ts`, likewise.
@@ -45,6 +55,7 @@
  * Only the functions the load, Today, Body, Trends, /you, tournament and session-detail screens
  * call are provided; a test that needs `getSession`, `patchSession`, ... adds its own mocks on top.
  */
+import { validationFailure } from "./validationFixtures";
 import { vi } from "vitest";
 import { resetPhase6FixtureState, wearableLinkedSessionIds } from "./phase6Endpoints";
 import { resetConnectionsFixtureState } from "./connectionsEndpoints";
@@ -86,6 +97,10 @@ import type {
   GrantPatch,
   GuardianApproveRequest,
   GuardianGrantView,
+  InvitationAcceptRequest,
+  InvitationDecision,
+  InvitationListResponse,
+  InvitationOut,
   GuardianInviteCreated,
   GuardianLinkListResponse,
   GuardianLinkOut,
@@ -154,10 +169,12 @@ import {
   FIXTURE_INVITE_CODE,
   REDEEMED_MINOR,
   SHARING_IDS,
+  anaSharedAthlete,
   seededAccessLog,
   seededGrants,
   seededGuardianLinks,
   seededGuardianMinors,
+  seededInvitations,
   seededSharedAthletes,
 } from "./sharingFixtures";
 import {
@@ -234,7 +251,7 @@ export const deleteAccount = vi.fn((body: AccountDeleteRequest): Promise<void> =
   if (accountDeleted) return Promise.reject(notAuthenticated());
   if ((body.confirm as string) !== "DELETE" || body.password.length === 0) {
     return Promise.reject(
-      new ApiError({ status: 422, code: "validation_error", message: "Some of the details need a second look.", details: [] }),
+      validationFailure("confirm", "literal_error", "Input should be 'DELETE'"),
     );
   }
   if (body.password !== FIXTURE_ACCOUNT_PASSWORD) {
@@ -290,6 +307,40 @@ function withRegionDeltas(week: WeeklySummary, start: string): WeeklySummary {
         Object.entries(region.by_load_type).map(([type, value]) => [type, previousEmpty || value <= 0 ? null : 0]),
       ),
     })),
+  };
+}
+
+/**
+ * Launch final L4: `previous_week`, the week before `start` from the same response. Logged
+ * whenever the served week carries a week-level change (the engine computes one only for a logged
+ * previous week), with the total the static +38.2% implies; the empty fixture week itself has no
+ * change, so its previous week is `logged: false` with zeros. After the empty fixture week the
+ * previous week lists no regions (the fixture's region deltas are null there: nothing in both weeks).
+ */
+export const FIXTURE_PREVIOUS_WEEK_TOTAL = 988;
+export function withPreviousWeek(week: WeeklySummary, start: string): WeeklySummary {
+  const previousStart = addDays(start, -7);
+  const logged = week.change_vs_previous_week_pct !== null;
+  const noRegions = !logged || previousStart === FIXTURE_EMPTY_WEEK_START;
+  return {
+    ...week,
+    previous_week: {
+      start: previousStart,
+      end: addDays(start, -1),
+      logged,
+      total_session_rpe_load: logged ? FIXTURE_PREVIOUS_WEEK_TOTAL : 0,
+      days_logged: logged ? 3 : 0,
+      sessions: logged ? 3 : 0,
+      regions: noRegions
+        ? []
+        : WEEKLY_LOAD_FIXTURE.regions
+            .filter((region) => region.total > 0)
+            .map((region) => ({ region_id: region.region_id, name: region.name, total: region.total, by_load_type: { ...region.by_load_type } })),
+      confidence: logged ? 0.6 : null,
+      source: logged ? "reported" : null,
+      unit: "AU",
+      label: "Estimated",
+    },
   };
 }
 
@@ -357,11 +408,11 @@ function withHandedness(week: WeeklySummary): WeeklySummary {
 
 /** `GET /load/weekly?start=`: the fixture week moved to `start` (empty, stale or with a dropped region for the special starts). */
 export const getWeeklyLoad = vi.fn((start: string): Promise<WeeklySummary> => {
-  if (start === FIXTURE_EMPTY_WEEK_START) return settle(redateWeek(EMPTY_WEEKLY_LOAD_FIXTURE, start));
+  if (start === FIXTURE_EMPTY_WEEK_START) return settle(withPreviousWeek(redateWeek(EMPTY_WEEKLY_LOAD_FIXTURE, start), start));
   if (start === FIXTURE_STALE_WEEK_START) {
-    return settle(withHandedness(withRegionDeltas(withoutMapped(redateWeek(STALE_WEEKLY_LOAD_FIXTURE, start)), start)));
+    return settle(withPreviousWeek(withHandedness(withRegionDeltas(withoutMapped(redateWeek(STALE_WEEKLY_LOAD_FIXTURE, start)), start)), start));
   }
-  const week = withHandedness(withRegionDeltas(withoutMapped(redateWeek(WEEKLY_LOAD_FIXTURE, start)), start));
+  const week = withPreviousWeek(withHandedness(withRegionDeltas(withoutMapped(redateWeek(WEEKLY_LOAD_FIXTURE, start)), start)), start);
   if (start === FIXTURE_SURFACE_WEEK_START) return settle(withSurfaceAdjusted(week));
   return settle(start === FIXTURE_DROPPED_WEEK_START ? withDroppedElbow(week) : week);
 });
@@ -419,7 +470,7 @@ export const createVocabulary = vi.fn((body: VocabularyCreateRequest): Promise<V
   const phrase = normalizePhrase(body.phrase);
   if (phrase.length === 0) {
     return Promise.reject(
-      new ApiError({ status: 422, code: "validation_error", message: "phrase needs at least one letter or number" }),
+      validationFailure("phrase", "value_error", "Value error, phrase needs at least one letter or number"),
     );
   }
   if (RESERVED_PHRASES_FIXTURE.includes(phrase)) {
@@ -427,7 +478,7 @@ export const createVocabulary = vi.fn((body: VocabularyCreateRequest): Promise<V
   }
   const activity = KB_ACTIVITIES_FIXTURE.items.find((item) => item.id === body.canonical_id);
   if (!activity) {
-    return Promise.reject(new ApiError({ status: 422, code: "validation_error", message: "Unknown activity." }));
+    return Promise.reject(new ApiError({ status: 422, code: "unknown_activity", message: "That activity isn't in the knowledge base. Pick one from the list." }));
   }
   const existing = vocabulary.find((item) => item.phrase_normalized === phrase);
   const item: VocabularyItem = {
@@ -633,13 +684,58 @@ export function setFixtureMinor(minor: boolean): void {
   athlete = minor ? { ...athlete, date_of_birth: "2011-03-01", is_minor: true } : { ...athlete, date_of_birth: ATHLETE_FIXTURE.date_of_birth, is_minor: false };
 }
 
-/** `GET /auth/me` */
-export const me = vi.fn(() => settle(authResponse(athlete)));
+// --- Account emails (launch final) ------------------------------------------------------------
 
-/** `PATCH /auth/profile`: stores the dominant hand. */
+/** The fixture account's email; confirmed unless `setFixtureEmailVerified(false)`. */
+export const FIXTURE_EMAIL = "sam@example.com";
+let emailVerified = true;
+
+/** Makes the fixture account unconfirmed (gated actions answer `403 email_not_verified`) or confirmed again. */
+export function setFixtureEmailVerified(verified: boolean): void {
+  emailVerified = verified;
+}
+
+function emailNotVerified(): ApiError {
+  return new ApiError({
+    status: 403,
+    code: "email_not_verified",
+    message: "Please confirm your email address first. You can ask for a new link in Settings.",
+  });
+}
+
+/** `GET /auth/me` */
+export const me = vi.fn(() => settle(authResponse(athlete, emailVerified, FIXTURE_EMAIL)));
+
+/** The backend's display-name filter, roughly: an `@`, a URL/domain or 7+ digits is refused. */
+const CONTACT_LIKE = /@|https?:|www\.|\.(?:com|net|org|io)\b|(?:\d[\s-]?){7,}/i;
+
+/** `PATCH /auth/profile`: stores the dominant hand and/or the display name (contact details: 422). */
 export const updateProfile = vi.fn((body: ProfilePatch): Promise<AuthResponse> => {
-  athlete = { ...athlete, handedness: body.handedness };
-  return settle(authResponse(athlete));
+  if (typeof body.display_name === "string" && CONTACT_LIKE.test(body.display_name)) {
+    return Promise.reject(
+      invalid("display_name_not_allowed", "Names can't include contact details like phone numbers, emails or social handles."),
+    );
+  }
+  athlete = {
+    ...athlete,
+    ...(body.handedness !== undefined ? { handedness: body.handedness } : {}),
+    ...(typeof body.display_name === "string" ? { display_name: body.display_name.trim() } : {}),
+  };
+  return settle(authResponse(athlete, emailVerified, FIXTURE_EMAIL));
+});
+
+/** `POST /auth/resend-verification`: 204. */
+export const resendVerification = vi.fn((): Promise<void> => settle(undefined));
+
+/** `POST /auth/change-email`: wrong password 400, the same address 422, else 202. */
+export const changeEmail = vi.fn((body: { new_email: string; password: string }): Promise<{ status: "accepted" }> => {
+  if (body.password !== FIXTURE_ACCOUNT_PASSWORD) {
+    return Promise.reject(new ApiError({ status: 400, code: "wrong_password", message: "Password is incorrect." }));
+  }
+  if (body.new_email.trim().toLowerCase() === FIXTURE_EMAIL) {
+    return Promise.reject(invalid("email_unchanged", "That's already the email address on your account."));
+  }
+  return settle({ status: "accepted" as const });
 });
 
 // --- Matches (Phase 4) -----------------------------------------------------------------------
@@ -663,9 +759,9 @@ function matchRuleError(score: string | null, result: MatchOut["result"], retire
 /** `POST /sessions/{id}/matches`: validates the score and pairings like the API and appends. */
 export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<MatchOut> => {
   const score = body.score === null || body.score === undefined ? null : normalizeScore(body.score);
-  if (score !== null && !isValidScore(score)) return Promise.reject(invalid("validation_error", "score must be 1-5 sets like '6-4 7-6(5)'"));
+  if (score !== null && !isValidScore(score)) return Promise.reject(validationFailure("score", "value_error", "Value error, score must be 1-5 sets like '6-4 7-6(5)'"));
   const ruleError = matchRuleError(score, body.result, body.retired_by ?? null);
-  if (ruleError) return Promise.reject(invalid("validation_error", ruleError));
+  if (ruleError) return Promise.reject(validationFailure("result", "value_error", `Value error, ${ruleError}`));
   const existing = matches.filter((item) => item.session_id === sessionId);
   if (existing.length >= MAX_MATCHES_PER_SESSION) {
     return Promise.reject(invalid("too_many_matches", "A session can hold at most 10 matches."));
@@ -895,6 +991,11 @@ export const deleteEquipmentEvent = vi.fn((id: string): Promise<void> => {
 
 let grants: GrantOut[] = [];
 let sharedAthletes: SharedAthleteOut[] = [];
+let invitations: InvitationOut[] = [];
+let grantRateLimited = false;
+let acceptNeedsGuardian = false;
+/** The typed email of each fixture grant made in this test (the API keeps only a keyed hash). */
+const grantEmails = new Map<string, string>();
 let accessLog: AccessLogItem[] = [];
 let guardianMinors: GuardianMinorOut[] = [];
 let guardianLinks: GuardianLinkOut[] = [];
@@ -913,48 +1014,102 @@ const NOW_STAMP = "2026-10-10T12:00:00Z";
 /** `GET /sharing/grants`: newest first. */
 export const listGrants = vi.fn((): Promise<GrantListResponse> => settle({ items: [...grants] }));
 
-/** `POST /sharing/grants`: known emails only; one live grant per grantee; a minor's coach grant waits for a guardian. */
+/** "b***@example.com": the API's mask of the email the owner typed. */
+function emailHint(email: string): string {
+  const [local = "", domain = ""] = email.split("@");
+  return `${local.slice(0, 1)}***@${domain}`;
+}
+
+function isLive(grant: GrantOut): boolean {
+  return grant.status === "active" || grant.status === "pending_guardian" || grant.status === "pending_acceptance";
+}
+
+/** Test helper: the next `POST /sharing/grants` is `429 rate_limited` (or not). */
+export function setFixtureGrantRateLimited(limited: boolean): void {
+  grantRateLimited = limited;
+}
+
+/**
+ * `POST /sharing/grants` (launch final L3): the same `201 pending_acceptance` for any email (no
+ * name, a masked email); only the athlete's own email is refused. One live grant per typed email.
+ */
 export const createGrant = vi.fn((body: GrantCreate): Promise<GrantOut> => {
-  const name = ELIGIBLE_GRANTEES[body.grantee_email.trim().toLowerCase()];
-  if (body.role === "guardian" && !athlete.is_minor) return Promise.reject(invalid("guardian_not_applicable", "Guardian links are for athletes under 18."));
-  if (!name) {
-    return Promise.reject(
-      invalid("grantee_not_eligible", "We couldn't share with that account. The person needs their own AthleteOS account and must be 18 or older. Sharing is always your choice; a coach can never require it."),
-    );
+  if (!emailVerified) return Promise.reject(emailNotVerified());
+  if (grantRateLimited) {
+    return Promise.reject(new ApiError({ status: 429, code: "rate_limited", message: "You've sent a lot of sharing invitations today. Please try again later.", retryAfter: 3600 }));
   }
-  if (grants.some((grant) => grant.grantee_display_name === name && (grant.status === "active" || grant.status === "pending_guardian"))) {
+  const email = body.grantee_email.trim().toLowerCase();
+  if (body.role === "guardian" && !athlete.is_minor) return Promise.reject(invalid("guardian_not_applicable", "Guardian links are for athletes under 18."));
+  if (body.role === "family" && athlete.is_minor) return Promise.reject(invalid("family_not_applicable", "Family sharing is for athletes 18 or older."));
+  if (email === FIXTURE_EMAIL) {
+    return Promise.reject(invalid("grantee_not_eligible", "That's your own email. Enter the email of the person you want to share with."));
+  }
+  const existingName = ELIGIBLE_GRANTEES[email];
+  if (grants.some((grant) => isLive(grant) && (grantEmails.get(grant.id) === email || (existingName !== undefined && grant.grantee_display_name === existingName)))) {
     return Promise.reject(conflict("grant_exists", "You already share with this person. Edit that sharing instead."));
   }
   nextId += 1;
   const grant: GrantOut = {
-    id: `5c1f0000-0000-4000-8000-${String(nextId).padStart(12, "0")}`,
+    id: `5c1f0000-0000-4000-8000-9${String(nextId).padStart(11, "0")}`,
     role: body.role,
     categories: [...body.categories],
     purpose: body.purpose,
-    grantee_display_name: name,
+    grantee_display_name: null,
+    grantee_email_hint: emailHint(email),
     starts_at: NOW_STAMP,
     ends_at: body.ends_at,
-    status: athlete.is_minor && body.role !== "guardian" ? "pending_guardian" : "active",
+    status: "pending_acceptance",
     digest: body.digest ?? false,
     needs_review: false,
     guardian_approved_at: null,
     revoked_at: null,
     revoked_by: null,
+    ended_reason: null,
+    accepted_at: null,
+    declined_at: null,
     created_at: NOW_STAMP,
     updated_at: NOW_STAMP,
   };
+  grantEmails.set(grant.id, email);
   grants = [grant, ...grants];
   return settle(grant);
 });
+
+/**
+ * Test helper: the person accepts the athlete's invitation `id` (the name appears; a minor's
+ * coach, S&C or physio grant then waits for a guardian). Returns the grant.
+ */
+export function acceptFixtureGrant(id: string): GrantOut {
+  const current = grants.find((grant) => grant.id === id);
+  if (!current || current.status !== "pending_acceptance") throw new Error("fixture: no invitation to accept");
+  const name = ELIGIBLE_GRANTEES[grantEmails.get(id) ?? ""] ?? "Jo";
+  const waitsForGuardian = athlete.is_minor === true && current.role !== "guardian";
+  const updated: GrantOut = { ...current, grantee_display_name: name, accepted_at: NOW_STAMP, status: waitsForGuardian ? "pending_guardian" : "active", updated_at: NOW_STAMP };
+  grants = grants.map((grant) => (grant.id === id ? updated : grant));
+  return updated;
+}
+
+/** Test helper: the person declines the athlete's invitation `id` (terminal, still no name). */
+export function declineFixtureGrant(id: string): GrantOut {
+  const current = grants.find((grant) => grant.id === id);
+  if (!current || current.status !== "pending_acceptance") throw new Error("fixture: no invitation to decline");
+  const updated: GrantOut = { ...current, status: "declined", declined_at: NOW_STAMP, updated_at: NOW_STAMP };
+  grants = grants.map((grant) => (grant.id === id ? updated : grant));
+  return updated;
+}
 
 /** `PATCH /sharing/grants/{id}`: a minor's widening sends a coach grant back to pending; any PATCH clears needs_review. */
 export const patchGrant = vi.fn((id: string, body: GrantPatch): Promise<GrantOut> => {
   const current = grants.find((grant) => grant.id === id);
   if (!current) return Promise.reject(sharedNotFound());
-  if (current.status === "revoked" || current.status === "expired") return Promise.reject(conflict("invalid_grant_state", "This sharing can't be changed in its current state."));
+  if (current.status === "revoked" || current.status === "expired" || current.status === "declined") {
+    return Promise.reject(conflict("invalid_grant_state", "This sharing can't be changed in its current state."));
+  }
   const categories = body.categories ?? current.categories;
   const endsAt = body.ends_at ?? current.ends_at;
   const widens = categories.some((c) => !current.categories.includes(c)) || endsAt > current.ends_at || (body.digest === true && !current.digest);
+  // L6 decision a: widening needs a confirmed email; narrowing, purpose and `{}` never do.
+  if (widens && !emailVerified) return Promise.reject(emailNotVerified());
   const updated: GrantOut = {
     ...current,
     categories: [...categories],
@@ -962,7 +1117,7 @@ export const patchGrant = vi.fn((id: string, body: GrantPatch): Promise<GrantOut
     purpose: body.purpose ?? current.purpose,
     digest: body.digest ?? current.digest,
     needs_review: false,
-    status: athlete.is_minor && current.role !== "guardian" && widens ? "pending_guardian" : current.status,
+    status: athlete.is_minor && current.role !== "guardian" && widens && current.status !== "pending_acceptance" ? "pending_guardian" : current.status,
     updated_at: new Date().toISOString(),
   };
   grants = grants.map((grant) => (grant.id === id ? updated : grant));
@@ -974,7 +1129,9 @@ export const revokeGrant = vi.fn((id: string): Promise<GrantOut> => {
   const current = grants.find((grant) => grant.id === id);
   if (!current) return Promise.reject(sharedNotFound());
   const updated: GrantOut =
-    current.revoked_at !== null ? current : { ...current, status: "revoked", revoked_at: NOW_STAMP, revoked_by: "athlete", updated_at: new Date().toISOString() };
+    current.revoked_at !== null || current.status === "declined"
+      ? current
+      : { ...current, status: "revoked", revoked_at: NOW_STAMP, revoked_by: "athlete", updated_at: new Date().toISOString() };
   grants = grants.map((grant) => (grant.id === id ? updated : grant));
   return settle(updated);
 });
@@ -985,8 +1142,55 @@ export const getSharingSummary = vi.fn((): Promise<SharingSummary> =>
     shared_with_count: new Set(grants.filter((grant) => grant.status === "active").map((grant) => grant.grantee_display_name)).size,
     pending_guardian_count: grants.filter((grant) => grant.status === "pending_guardian").length,
     needs_review_count: grants.filter((grant) => grant.needs_review && (grant.status === "active" || grant.status === "pending_guardian")).length,
+    pending_acceptance_count: grants.filter((grant) => grant.status === "pending_acceptance").length,
   }),
 );
+
+// --- Invitations (grantee side, launch final L3) -----------------------------------------------
+
+/** Test helper: accepting makes the invitation wait for a guardian (the athlete is a minor), so nobody appears yet. */
+export function setFixtureAcceptNeedsGuardian(needs: boolean): void {
+  acceptNeedsGuardian = needs;
+}
+
+/** Test helper: replaces the caller's invitations. */
+export function setFixtureInvitations(items: InvitationOut[]): void {
+  invitations = items;
+}
+
+/** `GET /sharing/invitations` (confirmed email only). */
+export const listInvitations = vi.fn((): Promise<InvitationListResponse> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
+  return settle({ items: [...invitations] });
+});
+
+/** Test helper: the athlete edits an invitation after the grantee read the list (accept "as seen" then 409s). */
+export function changeFixtureInvitation(id: string, change: Partial<Pick<InvitationOut, "categories" | "digest" | "ends_at">>): void {
+  invitations = invitations.map((item) => (item.id === id ? { ...item, ...change } : item));
+}
+
+function answerInvitation(id: string, decision: InvitationDecision["decision"], seen?: InvitationAcceptRequest): Promise<InvitationDecision> {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
+  const current = invitations.find((item) => item.id === id);
+  if (!current) return Promise.reject(sharedNotFound());
+  if (seen) {
+    const sameCategories = seen.categories.length === current.categories.length && seen.categories.every((c) => current.categories.includes(c));
+    if (seen.role !== current.role || !sameCategories || seen.digest !== current.digest || seen.ends_at !== current.ends_at) {
+      return Promise.reject(conflict("invitation_changed", "This invitation has changed since you opened it. Please review it again."));
+    }
+  }
+  invitations = invitations.filter((item) => item.id !== id);
+  if (decision === "accepted" && !acceptNeedsGuardian && current.id === SHARING_IDS.anaInvitation) {
+    sharedAthletes = [anaSharedAthlete(), ...sharedAthletes];
+  }
+  return settle({ id, decision });
+}
+
+/** `POST /sharing/invitations/{id}/accept`: as seen (role, categories as a set, digest, end date). */
+export const acceptInvitation = vi.fn((id: string, body: InvitationAcceptRequest): Promise<InvitationDecision> => answerInvitation(id, "accepted", body));
+
+/** `POST /sharing/invitations/{id}/decline` */
+export const declineInvitation = vi.fn((id: string): Promise<InvitationDecision> => answerInvitation(id, "declined"));
 
 /** `GET /sharing/access-log` */
 export const getAccessLog = vi.fn((limit: number = 50, offset: number = 0): Promise<AccessLogResponse> =>
@@ -1000,6 +1204,7 @@ export function setFixtureAccessLog(items: AccessLogItem[]): void {
 
 /** `POST /sharing/guardian-invites` (minor only). */
 export const createGuardianInvite = vi.fn((): Promise<GuardianInviteCreated> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
   if (!athlete.is_minor) return Promise.reject(invalid("guardian_not_applicable", "Guardian links are for athletes under 18."));
   return settle({ code: FIXTURE_INVITE_CODE, expires_at: "2026-10-17T12:00:00Z" });
 });
@@ -1009,6 +1214,7 @@ export const listGuardianLinks = vi.fn((): Promise<GuardianLinkListResponse> => 
 
 /** `POST /sharing/guardian-links/{id}/accept`: pending_acceptance -> cooling_off for 48 hours. */
 export const acceptGuardianLink = vi.fn((id: string): Promise<GuardianLinkOut> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
   const current = guardianLinks.find((link) => link.id === id);
   if (!current) return Promise.reject(sharedNotFound());
   if (current.status !== "pending_acceptance") return Promise.reject(conflict("invalid_link_state", "This link can't be changed in its current state."));
@@ -1044,6 +1250,7 @@ function normalizeCode(code: string): string {
 
 /** `POST /guardian/redeem`: adults only; `FIXTURE_GUARDIAN_CODE` works once, anything else is a 404. */
 export const redeemGuardianCode = vi.fn((code: string): Promise<GuardianMinorOut> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
   if (athlete.is_minor) return Promise.reject(invalid("guardian_must_be_adult", "Only an adult (18 or older) with their own account can be a guardian."));
   if (normalizeCode(code) !== normalizeCode(FIXTURE_GUARDIAN_CODE)) return Promise.reject(sharedNotFound());
   if (guardianMinors.some((minor) => minor.link_id === REDEEMED_MINOR.link_id)) return Promise.reject(conflict("guardian_link_exists", "You are already linked to this athlete."));
@@ -1083,7 +1290,7 @@ function sameCategories(a: readonly string[], b: readonly string[]): boolean {
  * Every 409 leaves the grant as it was.
  */
 export const approveGuardianGrant = vi.fn((id: string, body: GuardianApproveRequest): Promise<GuardianGrantView> =>
-  updateGuardianGrant(id, (grant) => {
+  !emailVerified ? Promise.reject(emailNotVerified()) : updateGuardianGrant(id, (grant) => {
     if (grant.status !== "pending_guardian") return conflict("invalid_grant_state", "This sharing can't be changed in its current state.");
     if (grant.is_you) return conflict("invalid_grant_state", "You can't approve sharing with yourself. Another guardian needs to approve it.");
     const matches =
@@ -1214,7 +1421,9 @@ export const getSharedSessions = vi.fn(
 
 export const getSharedWeeklyLoad = vi.fn(async (athleteId: string, start: string): Promise<WeeklySummary> => {
   await sharedGate(athleteId, "load");
-  return settle(withRegionDeltas(redateWeek(WEEKLY_LOAD_FIXTURE, start), start));
+  const week = withPreviousWeek(withRegionDeltas(redateWeek(WEEKLY_LOAD_FIXTURE, start), start), start);
+  // Which activities a session held is `training` data, not `load`: empty in the shared view.
+  return settle({ ...week, sessions: week.sessions.map((item) => ({ ...item, canonical_ids: [] })) });
 });
 
 export const getSharedWellness = vi.fn(async (athleteId: string, start: string, end: string): Promise<WellnessRangeResponse> => {
@@ -1264,7 +1473,7 @@ export const listPlans = vi.fn((start: string, end: string): Promise<PlannedSess
 );
 
 export const createOwnPlan = vi.fn((body: PlanCreate): Promise<PlannedSessionOut> => {
-  if (body.title.trim().length === 0 || [...body.title.trim()].length > 60) return Promise.reject(invalid("validation_error", "Title too long."));
+  if (body.title.trim().length === 0 || [...body.title.trim()].length > 60) return Promise.reject(validationFailure("title", "string_too_long", "String should have at most 60 characters"));
   if (/risk/i.test(body.title)) return Promise.reject(invalid("invalid_plan", "That title can't be used."));
   nextId += 1;
   const plan: PlannedSessionOut = {
@@ -1319,8 +1528,9 @@ export const listGroupPlans = vi.fn((): Promise<GroupPlanListResponse> => settle
 
 /** `POST /planning/groups`: every athlete must share training with the caller as coach or S&C (else the one 404). */
 export const createGroupPlan = vi.fn((body: GroupPlanCreate): Promise<GroupPlanOut> => {
+  if (!emailVerified) return Promise.reject(emailNotVerified());
   // A title outside the fixed list is a plain validation error that never echoes the value.
-  if (!(PROPOSAL_TITLES as readonly string[]).includes(body.title)) return Promise.reject(invalid("validation_error", "Please check the highlighted fields."));
+  if (!(PROPOSAL_TITLES as readonly string[]).includes(body.title)) return Promise.reject(validationFailure("title", "literal_error", "Input should be one of the listed titles"));
   const recipients = body.athlete_ids.map((athleteId) => sharedAthletes.find((athlete) => athlete.athlete_id === athleteId));
   if (recipients.some((athlete) => !athlete || !["coach", "s_and_c"].includes(athlete.role) || !athlete.categories.includes("training"))) {
     return Promise.reject(planningNotFound());
@@ -1396,11 +1606,16 @@ export function resetFixtureState(): void {
   regenerations.clear();
   nextId = 0;
   athlete = { ...ATHLETE_FIXTURE };
+  emailVerified = true;
   matches = [];
   tournaments = [OCTOBER_OPEN, SEPTEMBER_OPEN];
   equipment = seededEquipment();
   grants = seededGrants();
   sharedAthletes = seededSharedAthletes();
+  invitations = seededInvitations();
+  grantRateLimited = false;
+  acceptNeedsGuardian = false;
+  grantEmails.clear();
   accessLog = seededAccessLog();
   guardianMinors = seededGuardianMinors();
   guardianLinks = seededGuardianLinks();
@@ -1428,6 +1643,8 @@ export function resetFixtureState(): void {
     regenerateWeeklyReport,
     me,
     updateProfile,
+    resendVerification,
+    changeEmail,
     listSessions,
     createMatch,
     patchMatch,
@@ -1449,6 +1666,9 @@ export function resetFixtureState(): void {
     patchGrant,
     revokeGrant,
     getSharingSummary,
+    listInvitations,
+    acceptInvitation,
+    declineInvitation,
     getAccessLog,
     createGuardianInvite,
     listGuardianLinks,

@@ -24,6 +24,7 @@ import { AskZamorLink } from "@/components/ask/AskZamorLink";
 import { HandednessSetting } from "@/components/tennis/HandednessSetting";
 import { SAVED_PHRASES_HEADING, VocabularyList } from "./VocabularyList";
 import { WELLNESS_HEADING, WellnessTable } from "./WellnessTable";
+import { AccountSettings } from "./AccountSettings";
 
 export const YOU_TITLE = "You";
 export const SORENESS_HEADING = "Soreness and pain";
@@ -55,7 +56,8 @@ function SectionError({ message, onRetry }: { message: string; onRetry: () => vo
  * (Phase 5) "Shared with N people" and the links to Sharing, the access history, athletes who
  * share with the caller and (adults) Guardian, (Phase 6) "Your data" (export and account
  * deletion, `/you/data`), Connected data (Apple Health import, `/you/connections`) and Ask
- * Zamor, and "Log out". No weight or body-composition fields.
+ * Zamor, (launch final) account settings (email, its confirmation, email change and the display
+ * name), and "Log out". No weight or body-composition fields.
  */
 export function YouScreen() {
   const router = useRouter();
@@ -204,6 +206,8 @@ export function YouScreen() {
         </Link>
         <AskZamorLink />
       </section>
+
+      <AccountSettings />
 
       <section aria-labelledby="you-data-heading" className="flex flex-col gap-2">
         <h2 id="you-data-heading" className="text-lg font-bold">

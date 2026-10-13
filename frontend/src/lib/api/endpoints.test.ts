@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  changeEmail,
+  confirmEmailChange,
+  confirmPasswordReset,
+  getLegalVersions,
+  requestPasswordReset,
+  resendVerification,
+  verifyEmail,
   createSession,
   deleteSession,
   getSession,
@@ -57,9 +64,42 @@ describe("endpoints", () => {
       handedness: null,
       timezone: "UTC",
       units: "metric" as const,
+      accepted_terms_version: "3f9c1a0b7d2e",
+      accepted_privacy_version: "8b41c0de92aa",
     };
     await signup(body);
     expect(lastCall()).toEqual({ url: "/api/v1/auth/signup", method: "POST", body });
+  });
+
+  it("the launch-final account calls hit the documented paths", async () => {
+    await getLegalVersions();
+    expect(lastCall()).toMatchObject({ url: "/api/v1/legal", method: undefined });
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(verifyEmail({ token: "t1" })).resolves.toBeUndefined();
+    expect(lastCall()).toEqual({ url: "/api/v1/auth/verify-email", method: "POST", body: { token: "t1" } });
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await resendVerification();
+    expect(lastCall()).toMatchObject({ url: "/api/v1/auth/resend-verification", method: "POST" });
+
+    await requestPasswordReset({ email: "ana@example.com" });
+    expect(lastCall()).toEqual({ url: "/api/v1/auth/password-reset/request", method: "POST", body: { email: "ana@example.com" } });
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await confirmPasswordReset({ token: "t2", new_password: "a new password" });
+    expect(lastCall()).toEqual({
+      url: "/api/v1/auth/password-reset/confirm",
+      method: "POST",
+      body: { token: "t2", new_password: "a new password" },
+    });
+
+    await changeEmail({ new_email: "new@example.com", password: "pw" });
+    expect(lastCall()).toEqual({ url: "/api/v1/auth/change-email", method: "POST", body: { new_email: "new@example.com", password: "pw" } });
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await confirmEmailChange({ token: "t3" });
+    expect(lastCall()).toEqual({ url: "/api/v1/auth/confirm-email-change", method: "POST", body: { token: "t3" } });
   });
 
   it("login, logout and me hit the documented auth paths", async () => {

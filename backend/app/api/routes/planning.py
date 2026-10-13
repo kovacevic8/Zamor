@@ -14,7 +14,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import CurrentAthlete, CurrentUser, DbDep, KnowledgeBaseDep, NowDep
+from app.api.deps import (
+    CurrentAthlete,
+    CurrentUser,
+    DbDep,
+    KnowledgeBaseDep,
+    NowDep,
+    VerifiedUser,
+)
 from app.api.errors import error_responses
 from app.schemas.load import PlannedVsActual
 from app.schemas.planning import (
@@ -41,16 +48,17 @@ RangeDate = Annotated[dt.date, Query(description="YYYY-MM-DD, inclusive.")]
     "/groups",
     status_code=201,
     response_model=GroupPlanOut,
-    responses=error_responses(401, 404, 422),
+    responses=error_responses(401, 403, 404, 422),
 )
 def create_group(
-    payload: GroupPlanCreate, user: CurrentUser, db: DbDep, kb: KnowledgeBaseDep, now: NowDep
+    payload: GroupPlanCreate, user: VerifiedUser, db: DbDep, kb: KnowledgeBaseDep, now: NowDep
 ) -> GroupPlanOut:
     """Propose a planned session to athletes who grant the caller `training` (for minors:
     guardian-approved). One proposal per athlete; any athlete without such a grant makes the
     whole request a 404 and nothing is created. Structure only: activity names become the
     knowledge-base names; the title is one of the fixed proposal titles (422 otherwise, the value
-    is never echoed). A minor's active guardians can read every proposal sent to them."""
+    is never echoed). A minor's active guardians can read every proposal sent to them. Needs a
+    confirmed email (`403 email_not_verified`)."""
     return planning_service.create_group(db, user, payload, kb, now)
 
 

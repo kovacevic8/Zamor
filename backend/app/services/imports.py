@@ -23,13 +23,14 @@ and counts only.
 import datetime as dt
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 from zoneinfo import ZoneInfo
 
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from starlette.requests import Request
@@ -37,12 +38,14 @@ from starlette.requests import Request
 from app.api import errors
 from app.core.config import Settings
 from app.core.rate_limit import DatabaseRateLimiter
-from app.core.uploads import new_temp_path, receive_file, remove_quietly
+from app.core.uploads import job_temp_path, new_temp_path, receive_file, remove_quietly
+from app.db.base import utcnow
 from app.db.models import (
     Activity,
     Athlete,
     Correction,
     ImportBatch,
+    ImportJob,
     ProviderConnection,
     RecoveryMetricRow,
     TrainingSession,
@@ -71,6 +74,9 @@ from app.schemas.imports import (
     BatchSourceApp,
     ImportBatchIn,
     ImportCounts,
+    ImportJobErrorCode,
+    ImportJobOut,
+    ImportJobStatus,
     ImportResult,
     LinkRequest,
     LinkSuggestionOut,
@@ -87,6 +93,9 @@ from app.services import sessions as sessions_service
 from app.services.shared_reads import shared_activity_name
 
 logger = logging.getLogger(__name__)
+
+OnStored = Callable[[Session, ImportBatch, ImportCounts], None]
+"""Called by `store_import` inside its transaction, just before the commit."""
 
 WEARABLE = Source.WEARABLE.value
 FUTURE_TOLERANCE = dt.timedelta(days=1)
@@ -276,6 +285,7 @@ def _store_once(
     recovery: Sequence[NormalizedRecovery],
     skipped: int,
     provider: ProviderStoreOptions | None = None,
+    on_stored: OnStored | None = None,
 ) -> ImportResult:
     if provider is not None and provider.connection_id is not None:
         live = db.scalar(
@@ -387,6 +397,8 @@ def _store_once(
         skipped=skipped,
     )
     batch.counts = counts.model_dump()
+    if on_stored is not None:
+        on_stored(db, batch, counts)
     db.commit()
     logger.info(
         "import stored athlete_id=%s batch_id=%s source_app=%s kind=%s workouts_new=%d "
@@ -415,16 +427,20 @@ def store_import(
     recovery: Sequence[NormalizedRecovery],
     skipped: int,
     provider: ProviderStoreOptions | None = None,
+    on_stored: OnStored | None = None,
 ) -> ImportResult:
     """Store one import in a single transaction (all or nothing). A concurrent import of the
     same items loses the unique-constraint race; it is retried once and then sees them as
     existing. `provider` (provider connections only) enables the update rules of
-    `ProviderStoreOptions`; file and batch imports never change a stored row."""
+    `ProviderStoreOptions`; file and batch imports never change a stored row. `on_stored` runs
+    in the same transaction just before the commit (the background file import marks its job
+    `done` there, so the job and the stored rows commit together)."""
+    args = (db, athlete, source_app, kind, workouts, recovery, skipped, provider, on_stored)
     try:
-        return _store_once(db, athlete, source_app, kind, workouts, recovery, skipped, provider)
+        return _store_once(*args)
     except IntegrityError:
         db.rollback()
-        return _store_once(db, athlete, source_app, kind, workouts, recovery, skipped, provider)
+        return _store_once(*args)
 
 
 # --- Apple Health file ------------------------------------------------------------------------
@@ -438,18 +454,27 @@ def check_import_rate(db: Session, limiter: DatabaseRateLimiter, user_id: uuid.U
         raise errors.import_rate_limited(retry_after)
 
 
+def check_apple_health_file(path: Path, extension: str | None) -> str:
+    """The export kind (`zip` or `xml`) of the upload at `path`, decided by its first bytes and
+    matching the client's extension, else `415 unsupported_import_file`."""
+    kind = apple_health.sniff_kind(path)
+    if kind is None or extension not in (".zip", ".xml") or extension != f".{kind}":
+        raise errors.unsupported_import_file()
+    return kind
+
+
 def import_apple_health_file(
     db: Session,
     athlete: Athlete,
     path: Path,
-    extension: str | None,
+    kind: str,
     settings: Settings,
     now: dt.datetime,
+    on_stored: OnStored | None = None,
 ) -> ImportResult:
-    """Parse the uploaded file at `path` (already on disk) and store what it keeps."""
-    kind = apple_health.sniff_kind(path)
-    if kind is None or extension not in (".zip", ".xml") or extension != f".{kind}":
-        raise errors.unsupported_import_file()
+    """Parse the export at `path` (already on disk, `kind` from `check_apple_health_file`) and
+    store what it keeps. `422 invalid_import` / `413 import_too_large` when the content is not
+    a readable export or passes a cap; nothing is stored then."""
     not_before, not_after = import_window(now, settings)
     try:
         with apple_health.open_export(
@@ -492,33 +517,217 @@ def import_apple_health_file(
         for v in parsed.recovery
     ]
     return store_import(
-        db, athlete, SourceApp.APPLE_HEALTH, "file", workouts, recovery, parsed.skipped
+        db,
+        athlete,
+        SourceApp.APPLE_HEALTH,
+        "file",
+        workouts,
+        recovery,
+        parsed.skipped,
+        on_stored=on_stored,
     )
 
 
-async def import_apple_health_upload(
+# --- Apple Health file: background job (launch final L4) --------------------------------------
+
+IMPORT_JOB_MAX_AGE = dt.timedelta(hours=1)
+"""A job still `processing` this long after it was accepted belongs to a worker that died (a
+restart or a crash): it is reported and stored as `failed` (`import_failed`)."""
+IMPORT_JOBS_RETENTION_DAYS = 30
+"""Finished jobs (counts and codes only) are deleted this long after they were created; the
+import record itself stays in `import_batches`."""
+JOB_ERROR_CODES = frozenset({errors.INVALID_IMPORT, errors.IMPORT_TOO_LARGE})
+"""Error codes a failed parse keeps; anything else is stored as `import_failed`."""
+
+
+@dataclass(frozen=True)
+class AcceptedUpload:
+    """An upload on disk with its job row: the background worker owns (and deletes) `path`."""
+
+    job_id: uuid.UUID
+    athlete_id: uuid.UUID
+    path: Path
+    kind: str
+
+
+async def accept_apple_health_upload(
     request: Request,
     db: Session,
     athlete: Athlete,
     settings: Settings,
     limiter: DatabaseRateLimiter,
     now: dt.datetime,
-) -> ImportResult:
-    """`POST /imports/apple-health`: rate limit, stream the upload to a temporary file under
-    the size cap, parse and store it, and delete the file whatever happens."""
+) -> AcceptedUpload:
+    """`POST /imports/apple-health` up to the `202`: rate limit, stream the upload to a
+    temporary file under the size cap, check its type, and record a `processing` job. Every
+    refusal (`429`, `413`, `415`, `422`) happens here, before a job exists, and deletes the
+    file; on success the caller hands the file to `run_apple_health_job`."""
     check_import_rate(db, limiter, athlete.user_id)
     # Release the pooled connection before the (possibly long) upload: the auth dependency's
     # reads opened a transaction, and holding it while a slow client streams hundreds of MB
-    # would pin a connection per upload. The session reconnects for the store step.
+    # would pin a connection per upload. The session reconnects for the job row.
     db.commit()
     path = new_temp_path(settings.import_tmp_dir)
     try:
         extension = await receive_file(request, path, settings.import_max_upload_bytes)
-        return await run_in_threadpool(
-            import_apple_health_file, db, athlete, path, extension, settings, now
+        kind = await run_in_threadpool(check_apple_health_file, path, extension)
+        job = ImportJob(
+            athlete_id=athlete.id,
+            source_app=SourceApp.APPLE_HEALTH.value,
+            status=ImportJobStatus.PROCESSING.value,
+            created_at=now,
+            updated_at=now,
         )
-    finally:
+        db.add(job)
+        db.commit()
+    except BaseException:
         remove_quietly(path)
+        raise
+    # Named for its job, so the daily cleanup never removes it while the job is processing.
+    path = job_temp_path(path, job.id.hex)
+    logger.info("apple health import accepted athlete_id=%s job_id=%s", athlete.id, job.id)
+    return AcceptedUpload(job_id=job.id, athlete_id=athlete.id, path=path, kind=kind)
+
+
+def _finish_job(
+    db: Session, job_id: uuid.UUID, status: ImportJobStatus, error_code: str | None
+) -> None:
+    # Only a job still `processing`: one the stuck-job sweep (or a status read) already marked
+    # failed keeps that record (final review). A deleted account's job matches nothing.
+    finished = utcnow()
+    db.execute(
+        update(ImportJob)
+        .where(ImportJob.id == job_id, ImportJob.status == ImportJobStatus.PROCESSING.value)
+        .values(
+            status=status.value, error_code=error_code, finished_at=finished, updated_at=finished
+        )
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+
+
+class JobNoLongerProcessingError(Exception):
+    """Raised inside the store transaction when the job was marked failed meanwhile: the
+    transaction (the stored rows) is rolled back and the job keeps its `failed` record."""
+
+
+def run_apple_health_job(
+    db: Session, upload: AcceptedUpload, settings: Settings, now: dt.datetime
+) -> None:
+    """The background half of `POST /imports/apple-health`: parse and store the upload, record
+    the outcome on the job (`done` with counts in the same transaction as the stored rows, or
+    `failed` with a code) and delete the file, whatever happens. Never raises. Log lines carry
+    ids and codes only."""
+    try:
+        athlete = db.get(Athlete, upload.athlete_id)
+        if athlete is None:  # the account was deleted while the job waited
+            return
+
+        def mark_done(session: Session, batch: ImportBatch, counts: ImportCounts) -> None:
+            # Locked and re-read: the worker checks the job is still `processing` before its
+            # rows commit. One the sweep failed after an hour stays failed, and nothing is
+            # stored (the person was told it failed and can upload again).
+            job = session.get(
+                ImportJob, upload.job_id, with_for_update=True, populate_existing=True
+            )
+            if job is None or job.status != ImportJobStatus.PROCESSING.value:
+                raise JobNoLongerProcessingError
+            finished = utcnow()
+            job.status = ImportJobStatus.DONE.value
+            job.counts = counts.model_dump()
+            job.batch_id = batch.id
+            job.error_code = None
+            job.finished_at = finished
+            job.updated_at = finished
+
+        try:
+            import_apple_health_file(
+                db, athlete, upload.path, upload.kind, settings, now, on_stored=mark_done
+            )
+        except errors.ApiError as exc:
+            db.rollback()
+            code = exc.code if exc.code in JOB_ERROR_CODES else errors.IMPORT_FAILED
+            _finish_job(db, upload.job_id, ImportJobStatus.FAILED, code)
+            return
+        except JobNoLongerProcessingError:
+            db.rollback()
+            logger.info(
+                "apple health import discarded (job already ended) job_id=%s", upload.job_id
+            )
+            return
+        logger.info("apple health import done job_id=%s", upload.job_id)
+    except Exception as exc:
+        # Type only: a message could carry data.
+        logger.error(
+            "apple health import failed job_id=%s error=%s", upload.job_id, type(exc).__name__
+        )
+        try:
+            db.rollback()
+            _finish_job(db, upload.job_id, ImportJobStatus.FAILED, errors.IMPORT_FAILED)
+        except Exception as inner:
+            logger.error(
+                "apple health import could not record its failure job_id=%s error=%s",
+                upload.job_id,
+                type(inner).__name__,
+            )
+    finally:
+        remove_quietly(upload.path)
+
+
+def _job_error_message(code: str | None, settings: Settings) -> str | None:
+    if code is None:
+        return None
+    if code == errors.INVALID_IMPORT:
+        return errors.invalid_import().message
+    if code == errors.IMPORT_TOO_LARGE:
+        return errors.import_too_large(settings.import_max_uncompressed_bytes).message
+    return errors.import_failed().message
+
+
+def _expire_if_stuck(db: Session, job: ImportJob, now: dt.datetime) -> None:
+    if job.status == ImportJobStatus.PROCESSING.value and job.created_at < now - IMPORT_JOB_MAX_AGE:
+        job.status = ImportJobStatus.FAILED.value
+        job.error_code = errors.IMPORT_FAILED
+        job.finished_at = now
+        job.updated_at = now
+        db.commit()
+        logger.info("apple health import timed out job_id=%s", job.id)
+
+
+def get_job(
+    db: Session, athlete: Athlete, job_id: uuid.UUID, settings: Settings, now: dt.datetime
+) -> ImportJobOut:
+    """`GET /imports/jobs/{id}`: the caller's own job, else `404 not_found` (another athlete's
+    job is indistinguishable from a missing one). A job still `processing` after
+    `IMPORT_JOB_MAX_AGE` is recorded and answered as `failed` (`import_failed`)."""
+    job = db.scalar(
+        select(ImportJob).where(ImportJob.id == job_id, ImportJob.athlete_id == athlete.id)
+    )
+    if job is None:
+        raise errors.not_found()
+    _expire_if_stuck(db, job, now)
+    status = ImportJobStatus(job.status)
+    return ImportJobOut(
+        job_id=job.id,
+        status=status,
+        source_app=SourceApp(job.source_app),
+        counts=(
+            ImportCounts.model_validate(job.counts)
+            if status is ImportJobStatus.DONE and job.counts is not None
+            else None
+        ),
+        batch_id=job.batch_id if status is ImportJobStatus.DONE else None,
+        error_code=(
+            cast(ImportJobErrorCode, job.error_code) if status is ImportJobStatus.FAILED else None
+        ),
+        error_message=(
+            _job_error_message(job.error_code, settings)
+            if status is ImportJobStatus.FAILED
+            else None
+        ),
+        created_at=job.created_at,
+        finished_at=job.finished_at,
+    )
 
 
 # --- batch ------------------------------------------------------------------------------------

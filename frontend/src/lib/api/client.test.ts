@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   NETWORK_ERROR_MESSAGE,
+  VALIDATION_ERROR_MESSAGE,
   apiFetch,
   isApiError,
   parseRetryAfter,
@@ -93,7 +94,9 @@ describe("apiFetch", () => {
     expect(error).toMatchObject({
       status: 422,
       code: "validation_error",
-      message: "String should have at least 8 characters",
+      // Plain wording from src/lib/api/validation.ts; the Pydantic text is never the message.
+      message: "Password needs at least 8 characters.",
+      fieldErrors: { password: "Password needs at least 8 characters." },
     });
     expect((error as ApiError).details).toEqual(detail);
   });
@@ -153,7 +156,7 @@ describe("toApiError", () => {
   it("uses a generic message when the validation list has no msg entries", () => {
     const error = toApiError(422, { detail: [{ loc: ["body"] }] });
     expect(error.code).toBe("validation_error");
-    expect(error.message.length).toBeGreaterThan(0);
+    expect(error.message).toBe(VALIDATION_ERROR_MESSAGE);
   });
 });
 

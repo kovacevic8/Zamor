@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.config import Settings, get_settings
+from app.core.email import EmailSender
+from app.core.legal import LegalDocuments
 from app.core.rate_limit import RateLimiters
 from app.core.security import decode_access_token
 from app.db.base import utcnow
@@ -74,6 +76,45 @@ def get_current_athlete(user: CurrentUser, db: DbDep) -> Athlete:
 
 
 CurrentAthlete = Annotated[Athlete, Depends(get_current_athlete)]
+
+
+def get_verified_user(user: CurrentUser) -> User:
+    """`get_current_user`, refused with `403 email_not_verified` until the account's email is
+    confirmed (launch-final default 2): sharing, guardian invites and connecting apps."""
+    if user.email_verified_at is None:
+        raise errors.email_not_verified()
+    return user
+
+
+VerifiedUser = Annotated[User, Depends(get_verified_user)]
+
+
+def get_verified_athlete(user: VerifiedUser, db: DbDep) -> Athlete:
+    athlete = db.scalar(select(Athlete).where(Athlete.user_id == user.id))
+    if athlete is None:
+        raise errors.not_authenticated()
+    return athlete
+
+
+VerifiedAthlete = Annotated[Athlete, Depends(get_verified_athlete)]
+
+
+def get_email_sender(request: Request) -> EmailSender:
+    """The app's email backend (`app.core.email.build_email_sender`)."""
+    sender: EmailSender = request.app.state.email_sender
+    return sender
+
+
+EmailSenderDep = Annotated[EmailSender, Depends(get_email_sender)]
+
+
+def get_legal_documents(request: Request) -> LegalDocuments:
+    """The legal documents read at startup (`app.core.legal.load_legal_documents`)."""
+    documents: LegalDocuments = request.app.state.legal
+    return documents
+
+
+LegalDep = Annotated[LegalDocuments, Depends(get_legal_documents)]
 
 
 def get_now() -> datetime:

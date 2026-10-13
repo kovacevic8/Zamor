@@ -298,6 +298,11 @@ PROD: dict[str, Any] = {
     "database_url": "postgresql+psycopg://u:p@db/x",
     "anthropic_api_key": "sk-test",
     "llm_provider": "anthropic",
+    # Launch final: production needs real email and an https public origin (email links).
+    "email_backend": "smtp",
+    "smtp_host": "smtp.mail.example",
+    "email_from": "Zamor <no-reply@zamor.example>",
+    "public_base_url": "https://zamor.example",
 }
 
 
@@ -309,14 +314,13 @@ def _problems(**values: Any) -> str:
 
 def test_production_with_whoop_needs_a_token_key_and_https_origin() -> None:
     whoop = {"whoop_client_id": "id", "whoop_client_secret": "secret"}
-    problems = _problems(**PROD, **whoop)
+    problems = _problems(**{**PROD, **whoop, "public_base_url": "http://localhost:3000"})
     assert "PROVIDER_TOKEN_KEY must be set" in problems
     assert "PUBLIC_BASE_URL must be the public https origin" in problems
     good = Settings(
-        **PROD,
+        **{**PROD, "public_base_url": "https://zamor.example/"},
         **whoop,
         provider_token_key=Fernet.generate_key().decode(),
-        public_base_url="https://zamor.example/",
     )
     assert good.whoop_enabled and good.public_base_url == "https://zamor.example"
     # Without a provider no key is needed.

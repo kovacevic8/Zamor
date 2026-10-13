@@ -82,7 +82,7 @@ def test_login_sets_cookie_with_the_documented_attributes(
 
 
 def test_duplicate_signup_sets_no_cookie_and_keeps_the_first_login(client: TestClient) -> None:
-    first = signup(client).json()
+    first = signup(client, verify=False).json()
     res = signup(client, display_name="Impostor")
     assert res.status_code == 409
     assert "set-cookie" not in res.headers
@@ -504,6 +504,11 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/sharing/guardian-links"),
     ("POST", "/api/v1/sharing/guardian-links/{link_id}/accept"),
     ("POST", "/api/v1/sharing/guardian-links/{link_id}/cancel"),
+    # Launch final L3: the grantee's side of a grant. Lists only invitations addressed to the
+    # caller (verified email), with the inviting athlete's display name and nothing else.
+    ("GET", "/api/v1/sharing/invitations"),
+    ("POST", "/api/v1/sharing/invitations/{grant_id}/accept"),
+    ("POST", "/api/v1/sharing/invitations/{grant_id}/decline"),
     # Guardian side: act only on minors linked through an ACTIVE link; no grant creation.
     ("POST", "/api/v1/guardian/redeem"),
     ("GET", "/api/v1/guardian/minors"),
@@ -542,6 +547,8 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # (docs/API.md "Imports", "Reconciliation", "Recovery", "Insights", "Ask Zamor"). None takes
     # a user or athlete id; none has a shared counterpart.
     ("POST", "/api/v1/imports/apple-health"),
+    # Launch final L4: the status of the caller's own background import (another's is a 404).
+    ("GET", "/api/v1/imports/jobs/{job_id}"),
     ("POST", "/api/v1/imports/batch"),
     ("GET", "/api/v1/imports/workouts"),
     ("POST", "/api/v1/imports/workouts/{workout_id}/link"),
@@ -571,6 +578,17 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     # otherwise) authenticates Garmin, and every item's userId must map to a connection.
     # It lists nothing and returns an empty 200 (test_connections_garmin_api.py).
     ("POST", "/api/v1/webhooks/garmin/{secret}"),
+    # Launch final L1: email verification, password reset and email change act on the caller's
+    # own account (or the account a single-use emailed token names); none lists or returns
+    # another person. The legal documents are public and person-free.
+    ("POST", "/api/v1/auth/verify-email"),
+    ("POST", "/api/v1/auth/resend-verification"),
+    ("POST", "/api/v1/auth/password-reset/request"),
+    ("POST", "/api/v1/auth/password-reset/confirm"),
+    ("POST", "/api/v1/auth/change-email"),
+    ("POST", "/api/v1/auth/confirm-email-change"),
+    ("GET", "/api/v1/legal"),
+    ("GET", "/api/v1/legal/{kind}"),
 }
 
 SHARED_PREFIX = "/api/v1/shared/athletes"
@@ -644,6 +662,13 @@ def _refs_of(schema: dict[str, Any]) -> set[str]:
 # --- secrets never leave the server ----------------------------------------------------------
 
 
+LINK_TOKEN_BODIES = {
+    ("VerifyEmailRequest", "token"),
+    ("PasswordResetConfirm", "token"),
+    ("ConfirmEmailChangeRequest", "token"),
+}
+
+
 def _property_names(spec: dict[str, Any]) -> dict[str, set[str]]:
     return {
         name: set(schema.get("properties", {}))
@@ -660,7 +685,11 @@ def test_openapi_schemas_never_expose_password_hash_or_token_version(client: Tes
                 schema_name,
                 name,
             )
-            assert "hash" not in name.lower() and "token" not in name.lower(), (schema_name, name)
+            assert "hash" not in name.lower(), (schema_name, name)
+            if "token" in name.lower():
+                # Launch final: only the request bodies that carry an emailed link's token
+                # (submitted by its holder) have one; no response model ever does.
+                assert (schema_name, name) in LINK_TOKEN_BODIES, (schema_name, name)
     # Plain `password` fields exist only on the request bodies (Phase 6 adds the account
     # deletion's password re-entry), never on a response model.
     with_password = {
@@ -671,8 +700,11 @@ def test_openapi_schemas_never_expose_password_hash_or_token_version(client: Tes
         "LoginRequest",
         "ChangePasswordRequest",
         "AccountDeleteRequest",
+        # Launch final: request bodies of password reset and email change.
+        "PasswordResetConfirm",
+        "ChangeEmailRequest",
     }
-    assert properties["UserOut"] == {"id", "email", "created_at"}
+    assert properties["UserOut"] == {"id", "email", "created_at", "email_verified"}
     assert "is_active" not in properties["UserOut"]
 
 
@@ -691,6 +723,19 @@ def test_openapi_schemas_never_expose_password_hash_or_token_version(client: Tes
             "Zq7!pXw",
             True,
         ),
+        # Launch final: password reset and email change bodies.
+        (
+            "/api/v1/auth/password-reset/confirm",
+            {"token": "t" * 43, "new_password": "Zq7!pXw"},
+            "Zq7!pXw",
+            False,
+        ),
+        (
+            "/api/v1/auth/change-email",
+            {"new_email": "not-an-email", "password": "Zq7!pXw-secret"},
+            "Zq7!pXw-secret",
+            True,
+        ),
     ],
     ids=[
         "signup-missing-email",
@@ -700,6 +745,8 @@ def test_openapi_schemas_never_expose_password_hash_or_token_version(client: Tes
         "login-password-too-long",
         "change-password-missing-current",
         "change-password-new-too-short",
+        "reset-confirm-new-too-short",
+        "change-email-bad-address",
     ],
 )
 def test_validation_errors_never_echo_a_submitted_password(
@@ -760,8 +807,8 @@ def test_logs_never_contain_profile_fields_or_credentials(
 
 
 def test_signup_and_me_responses_carry_no_internal_user_fields(client: TestClient) -> None:
-    body = signup(client).json()
-    assert set(body["user"]) == {"id", "email", "created_at"}
+    body = signup(client, verify=False).json()
+    assert set(body["user"]) == {"id", "email", "created_at", "email_verified"}
     assert set(body["athlete"]) == {
         "id", "display_name", "date_of_birth", "is_minor", "primary_sport", "handedness",
         "timezone", "units",

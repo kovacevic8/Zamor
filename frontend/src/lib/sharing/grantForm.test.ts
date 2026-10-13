@@ -27,6 +27,7 @@ const GRANT: GrantOut = {
   categories: ["training", "load"],
   purpose: "Autumn block",
   grantee_display_name: "Coach Kim",
+  grantee_email_hint: "k***@example.com",
   starts_at: "2026-10-01T09:00:00Z",
   ends_at: "2027-01-09T12:00:00Z",
   status: "active",
@@ -35,6 +36,8 @@ const GRANT: GrantOut = {
   guardian_approved_at: null,
   revoked_at: null,
   revoked_by: null,
+  accepted_at: "2026-10-01T10:00:00Z",
+  declined_at: null,
   created_at: "2026-10-01T09:00:00Z",
   updated_at: "2026-10-01T09:00:00Z",
 };

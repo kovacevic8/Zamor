@@ -491,8 +491,9 @@ def test_adult_grants_family_to_any_adult(world: World) -> None:
     res = owner.client.post(GRANTS, json=family_body(mum))
     assert res.status_code == 201, res.text
     grant = res.json()
-    assert grant["role"] == "family" and grant["status"] == "active"
+    assert grant["role"] == "family" and grant["status"] == "pending_acceptance"
     assert grant["categories"] == ["training"]
+    world.accept(mum, grant["id"])
     assert mum.client.get(f"{SHARED}/{owner.athlete_id}/sessions").status_code == 200
     # Same per-category opt-ins: no `load` without naming it.
     res = mum.client.get(f"{SHARED}/{owner.athlete_id}/load/weekly", params={"start": "2026-10-05"})
@@ -500,11 +501,21 @@ def test_adult_grants_family_to_any_adult(world: World) -> None:
 
 
 def test_family_grantee_must_be_an_adult(world: World) -> None:
+    """Launch final L3: the owner gets the same `201 pending_acceptance` as for an adult (no
+    enumeration), but the invitation is never attached to an under-18 account: the minor does
+    not see it and cannot accept it."""
     owner = world.person("Owner")
     sibling = world.person("Sibling", MINOR_DOB)
     res = owner.client.post(GRANTS, json=family_body(sibling))
-    assert res.status_code == 422
-    assert res.json()["detail"]["code"] == "grantee_not_eligible"
+    assert res.status_code == 201
+    assert res.json()["status"] == "pending_acceptance"
+    assert sibling.client.get("/api/v1/sharing/invitations").json() == {"items": []}
+    grant_id = res.json()["id"]
+    res = sibling.client.post(
+        f"/api/v1/sharing/invitations/{grant_id}/accept", json=world.invitation_seen(grant_id)
+    )
+    assert res.json() == NOT_FOUND
+    assert sibling.client.get(f"{SHARED}/{owner.athlete_id}/sessions").json() == NOT_FOUND
 
 
 def test_minor_cannot_use_family(world: World) -> None:
@@ -542,6 +553,8 @@ def test_turned_18_athlete_regrants_a_parent_as_family(world: World, clock: Cloc
         GRANTS, json=family_body(parent, ends_at=(clock.now + timedelta(days=30)).isoformat())
     )
     assert res.status_code == 201, res.text
+    assert parent.client.get(f"{SHARED}/{teen.athlete_id}/sessions").json() == NOT_FOUND
+    world.accept(parent, res.json()["id"])
     assert parent.client.get(f"{SHARED}/{teen.athlete_id}/sessions").status_code == 200
 
 

@@ -1,6 +1,10 @@
-"""Enums shared across the parser, load engine and API."""
+"""Enums shared across the parser, load engine and API, and the normalised email type."""
 
+import unicodedata
 from enum import StrEnum
+from typing import Annotated
+
+from pydantic import AfterValidator, BeforeValidator, EmailStr
 
 
 class Sport(StrEnum):
@@ -69,3 +73,26 @@ class Units(StrEnum):
 
     METRIC = "metric"
     IMPERIAL = "imperial"
+
+
+def _nfkc_trimmed(value: object) -> object:
+    """Before `EmailStr`: compatibility forms folded (NFKC: full-width letters become ASCII).
+    Only for a value that already has an ASCII `@`: a full-width or small at sign is never turned
+    into the separator (such a value stays malformed, 422), and one in the local part becomes a
+    second `@`, which is refused too."""
+    if not isinstance(value, str) or "@" not in value:
+        return value
+    return unicodedata.normalize("NFKC", value).strip()
+
+
+def normalise_email(value: str) -> str:
+    """After `EmailStr` (which turns an IDNA domain into Unicode and applies NFC): NFKC again
+    and lowercased. Every email the API accepts (and the operator CLI) goes through this, so one
+    address has one stored form (launch final L6 decision e)."""
+    return unicodedata.normalize("NFKC", value).lower()
+
+
+NormalisedEmail = Annotated[
+    EmailStr, BeforeValidator(_nfkc_trimmed), AfterValidator(normalise_email)
+]
+"""An email as the API stores and compares it."""

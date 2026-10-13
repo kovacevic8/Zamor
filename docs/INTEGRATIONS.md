@@ -166,7 +166,9 @@ the fetch is incomplete: new items are stored, nothing is deleted). Sleeps and r
 fetched from 3 days before the window start (`RECOVERY_FETCH_MARGIN`) so that every wake-up
 date inside the window is complete; only dates from the window start on are written or deleted.
 
-**Request time budget.** A fetch made inside an HTTP request (the connect backfill in the
+**Request time budget.** Everything the connect callback does with the provider (code exchange,
+user-id lookup, revoking a previous account, backfill) shares one budget, and so does a fetch made
+inside an HTTP request (the connect backfill in the
 callback, `POST /connections/whoop/sync`) has a total budget of
 `INTEGRATION_REQUEST_BUDGET_SECONDS` (60 s), retries and `Retry-After` waits included, so it ends
 well inside the proxy's 3 minute timeout (docs/DEPLOYMENT.md). No call starts once the budget is

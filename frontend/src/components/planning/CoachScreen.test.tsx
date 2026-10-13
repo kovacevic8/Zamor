@@ -16,7 +16,7 @@ vi.mock("@/lib/api/endpoints", async () => ({
 
 import { createGroupPlan, getCoachDigest, getPlanComparison, withdrawGroupPlan } from "@/lib/api/endpoints";
 import { DIGEST_INTRO, DIGEST_NOT_WARNINGS, GROUP_TITLE_HINT, PROPOSAL_TITLES, PROPOSE_NOT_FOUND } from "@/lib/planning/copy";
-import { resetFixtureState } from "@/test/fixtureEndpoints";
+import { resetFixtureState, setFixtureEmailVerified } from "@/test/fixtureEndpoints";
 import { FIXTURE_EMPTY_WEEK_START } from "@/test/loadFixtures";
 import { PLANNING_IDS, planFixture } from "@/test/planningFixtures";
 import { SHARING_IDS } from "@/test/sharingFixtures";
@@ -165,6 +165,28 @@ describe("CoachScreen", () => {
     await user.click(within(builder).getByRole("button", { name: "Build the plan" }));
     await user.click(await screen.findByRole("button", { name: "Propose to 1 athlete" }, WAIT));
     expect(await screen.findByText(PROPOSE_NOT_FOUND, {}, WAIT)).toBeInTheDocument();
+  });
+
+  it("asks an unconfirmed account to confirm its email before proposing, keeping the plan", async () => {
+    const user = userEvent.setup();
+    parseSession.mockResolvedValue(parsed());
+    const { container } = render(<main><CoachScreen /></main>);
+    await user.click(await screen.findByRole("button", { name: "Propose a group session" }, WAIT));
+    const picker = await screen.findByTestId("athlete-picker", {}, WAIT);
+    await user.click(within(picker).getByRole("checkbox", { name: "Mia" }));
+    const builder = screen.getByTestId("plan-builder");
+    await user.click(within(builder).getByRole("radio", { name: "Mixed session" }));
+    await user.type(within(builder).getByLabelText("Describe the session"), "rally");
+    await user.click(within(builder).getByRole("button", { name: "Build the plan" }));
+    setFixtureEmailVerified(false);
+    await user.click(await screen.findByRole("button", { name: "Propose to 1 athlete" }, WAIT));
+    const gate = await screen.findByTestId("email-gate", {}, WAIT);
+    expect(within(gate).getByRole("button", { name: /Resend/ })).toBeInTheDocument();
+    // Still on the review, so nothing typed is lost.
+    expect(screen.getByRole("button", { name: "Propose to 1 athlete" })).toBeInTheDocument();
+    expect(screen.queryByTestId("proposal-notice")).toBeNull();
+    expect(document.body.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 });
 

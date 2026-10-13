@@ -33,6 +33,7 @@ from pydantic import SecretStr
 
 from app.integrations.base import ProviderName, TokenSet, TokenSource
 from app.integrations.http import (
+    FetchBudget,
     ProviderAuthError,
     ProviderHttpClient,
     ProviderNotFoundError,
@@ -420,8 +421,10 @@ class GarminProvider:
         separator = "&" if "?" in self.endpoints.authorize_url else "?"
         return f"{self.endpoints.authorize_url}{separator}{query}"
 
-    def _token_request(self, form: dict[str, str], now: dt.datetime) -> TokenSet:
-        response = self.http.request("POST", self.endpoints.token_url, data=form)
+    def _token_request(
+        self, form: dict[str, str], now: dt.datetime, budget: FetchBudget | None = None
+    ) -> TokenSet:
+        response = self.http.request("POST", self.endpoints.token_url, data=form, budget=budget)
         if response.status_code in (400, 401, 403):
             raise ProviderAuthError()
         if response.status_code != 200:
@@ -446,6 +449,7 @@ class GarminProvider:
         redirect_uri: str,
         code_verifier: str | None,
         now: dt.datetime | None = None,
+        budget: FetchBudget | None = None,
     ) -> TokenSet:
         if not code_verifier:
             raise ProviderAuthError()
@@ -459,6 +463,7 @@ class GarminProvider:
                 "redirect_uri": redirect_uri,
             },
             now or dt.datetime.now(dt.UTC),
+            budget,
         )
 
     def refresh(self, refresh_token: str, now: dt.datetime | None = None) -> TokenSet:
@@ -480,10 +485,15 @@ class GarminProvider:
         auth: TokenSource,
         url: str,
         params: Mapping[str, str | int] | None = None,
+        budget: FetchBudget | None = None,
     ) -> httpx2.Response:
         """One call with the connection's token; a `401` refreshes once and retries."""
         response = self.http.request(
-            method, url, headers={"Authorization": f"Bearer {auth.access_token()}"}, params=params
+            method,
+            url,
+            headers={"Authorization": f"Bearer {auth.access_token()}"},
+            params=params,
+            budget=budget,
         )
         if response.status_code == 401:
             response = self.http.request(
@@ -491,6 +501,7 @@ class GarminProvider:
                 url,
                 headers={"Authorization": f"Bearer {auth.refreshed_access_token()}"},
                 params=params,
+                budget=budget,
             )
             if response.status_code == 401:
                 raise ProviderAuthError()
@@ -500,14 +511,16 @@ class GarminProvider:
             raise ProviderNotFoundError()
         return response
 
-    def revoke(self, auth: TokenSource) -> None:
+    def revoke(self, auth: TokenSource, budget: FetchBudget | None = None) -> None:
         """`DELETE /wellness-api/rest/user/registration`: deregisters the user for this app."""
-        response = self._send("DELETE", auth, self._api(f"{API_PATH_PREFIX}user/registration"))
+        response = self._send(
+            "DELETE", auth, self._api(f"{API_PATH_PREFIX}user/registration"), budget=budget
+        )
         if response.status_code not in (200, 202, 204):
             raise ProviderResponseError()
 
-    def fetch_user_id(self, auth: TokenSource) -> str:
-        response = self._send("GET", auth, self._api(f"{API_PATH_PREFIX}user/id"))
+    def fetch_user_id(self, auth: TokenSource, budget: FetchBudget | None = None) -> str:
+        response = self._send("GET", auth, self._api(f"{API_PATH_PREFIX}user/id"), budget=budget)
         if response.status_code != 200:
             raise ProviderResponseError()
         user_id = user_id_of(json_object(response))
@@ -515,10 +528,14 @@ class GarminProvider:
             raise ProviderResponseError()
         return user_id
 
-    def fetch_permissions(self, auth: TokenSource) -> frozenset[str]:
+    def fetch_permissions(
+        self, auth: TokenSource, budget: FetchBudget | None = None
+    ) -> frozenset[str]:
         """The user's current permissions for this app (a JSON array of names; an object with
         a `permissions` array is accepted too)."""
-        response = self._send("GET", auth, self._api(f"{API_PATH_PREFIX}user/permissions"))
+        response = self._send(
+            "GET", auth, self._api(f"{API_PATH_PREFIX}user/permissions"), budget=budget
+        )
         if response.status_code != 200:
             raise ProviderResponseError()
         body = _json_any(response)
@@ -531,7 +548,14 @@ class GarminProvider:
     def missing_permissions(self, granted: frozenset[str]) -> frozenset[str]:
         return self.required_permissions - granted
 
-    def request_backfill(self, auth: TokenSource, *, start: dt.datetime, end: dt.datetime) -> int:
+    def request_backfill(
+        self,
+        auth: TokenSource,
+        *,
+        start: dt.datetime,
+        end: dt.datetime,
+        budget: FetchBudget | None = None,
+    ) -> int:
         """Ask Garmin to (re)send every summary type for [start, end), in windows of at most
         `BACKFILL_MAX_DAYS`. Asynchronous: the data arrives as push / ping notifications.
         `409` (a duplicate request for a window already backfilled) counts as done. Returns the
@@ -546,7 +570,7 @@ class GarminProvider:
             }
             for kind in SUMMARY_TYPES:
                 url = self._api(f"{API_PATH_PREFIX}backfill/{kind}")
-                response = self._send("GET", auth, url, params)
+                response = self._send("GET", auth, url, params, budget=budget)
                 requests += 1
                 if response.status_code not in (200, 202, 204, 409):
                     raise ProviderResponseError()

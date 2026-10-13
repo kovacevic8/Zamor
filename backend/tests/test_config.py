@@ -25,6 +25,11 @@ def deployed_env(monkeypatch: pytest.MonkeyPatch, app_env: str = "production") -
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@db:5432/athleteos")
     monkeypatch.setenv("LLM_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-a-real-key")
+    # Launch final: production sends real email, and links are built from the public origin.
+    monkeypatch.setenv("EMAIL_BACKEND", "smtp")
+    monkeypatch.setenv("SMTP_HOST", "smtp.mail.example")
+    monkeypatch.setenv("EMAIL_FROM", "Zamor <no-reply@zamor.example>")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://zamor.example")
 
 
 def test_empty_api_key_is_none(monkeypatch: pytest.MonkeyPatch) -> None:

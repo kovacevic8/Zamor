@@ -26,6 +26,23 @@ daily limit, like a provider error). Only `status` and `updated_at` change.
 Job runs: `job_runs` rows (the daily job's own marker) older than `JOB_RUNS_RETENTION_DAYS`
 are deleted.
 
+Emailed link tokens: `auth_tokens` rows (hashes only) are deleted once a day has passed since
+they expired (`AUTH_TOKENS_GRACE`); every token expires within 24 hours of being issued.
+
+Waitlist: `waitlist_signups` rows created more than `WAITLIST_RETENTION_DAYS` (default 180) ago
+are deleted (launch final L4); the beta invitations go out well before that.
+
+Grant invitations never attached to an account (`grants.grantee_user_id` NULL: nobody with a
+verified matching email ever signed up) are deleted `UNATTACHED_INVITATION_RETENTION_DAYS` (30)
+after they ended: revoked, declined, or past `ends_at`, whichever came first. They never allowed
+a read, so no access-log row points at them. Attached grants are never deleted here (the access
+log keeps its reference).
+
+Background import jobs (`import_jobs`, launch final L4): a job still `processing` an hour after
+it was accepted belongs to a worker that died and is marked `failed` (`import_failed`); its
+upload temp file is older than an hour too and is removed by the temp-file step that runs next.
+Finished jobs are deleted `IMPORT_JOBS_RETENTION_DAYS` (30) after they were created.
+
 Deletion ledger: `account_deletions` rows older than `ACCOUNT_DELETIONS_RETENTION_DAYS` (35,
 longer than the 14-day backup window, so every backup that could still be restored predates no
 pruned row) are deleted.
@@ -34,12 +51,25 @@ pruned row) are deleted.
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, and_, delete, exists, func, null, select, update
+from sqlalchemy import ColumnElement, and_, delete, exists, func, null, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
-from app.db.models import AccountDeletion, CoachQAAudit, JobRun, ParseRun, TrainingSession
+from app.api.errors import IMPORT_FAILED
+from app.db.models import (
+    AccountDeletion,
+    AuthToken,
+    CoachQAAudit,
+    Grant,
+    ImportJob,
+    JobRun,
+    ParseRun,
+    TrainingSession,
+    WaitlistSignup,
+)
+from app.schemas.imports import ImportJobStatus
 from app.services.coach_qa import STATUS_PENDING, STATUS_UNAVAILABLE
+from app.services.imports import IMPORT_JOB_MAX_AGE, IMPORT_JOBS_RETENTION_DAYS
 
 logger = logging.getLogger(__name__)
 
@@ -185,3 +215,121 @@ def prune_account_deletions(
     count = _rowcount(db.execute(delete(AccountDeletion).where(criteria)))
     db.commit()
     return count
+
+
+AUTH_TOKENS_GRACE = timedelta(days=1)
+"""Expired `auth_tokens` rows are kept this long (a late click still gets `invalid_token` from a
+known row rather than an unknown one; both answers are identical anyway), then deleted."""
+
+
+def prune_auth_tokens(db: Session, *, now: datetime, dry_run: bool = False) -> int:
+    """Delete `auth_tokens` rows that expired more than `AUTH_TOKENS_GRACE` before `now`, used or
+    not. Returns the number of rows (with `dry_run`, that would be). Commits unless `dry_run`."""
+    criteria = AuthToken.expires_at < now - AUTH_TOKENS_GRACE
+    if dry_run:
+        return int(db.scalar(select(func.count()).select_from(AuthToken).where(criteria)) or 0)
+    count = _rowcount(db.execute(delete(AuthToken).where(criteria)))
+    db.commit()
+    return count
+
+
+def _count_or_delete(
+    db: Session, model: type[object], criteria: ColumnElement[bool], dry_run: bool
+) -> int:
+    if dry_run:
+        return int(db.scalar(select(func.count()).select_from(model).where(criteria)) or 0)
+    count = _rowcount(
+        db.execute(delete(model).where(criteria).execution_options(synchronize_session=False))
+    )
+    db.commit()
+    return count
+
+
+def prune_waitlist_signups(
+    db: Session, *, now: datetime, retention_days: int, dry_run: bool = False
+) -> int:
+    """Delete `waitlist_signups` rows created more than `retention_days` before `now`. Returns
+    the number of rows (with `dry_run`, that would be). Commits unless `dry_run`."""
+    if retention_days < 1:
+        raise ValueError("retention_days must be >= 1")
+    criteria = WaitlistSignup.created_at < now - timedelta(days=retention_days)
+    count = _count_or_delete(db, WaitlistSignup, criteria, dry_run)
+    logger.info("waitlist signups pruned count=%d dry_run=%s", count, dry_run)
+    return count
+
+
+UNATTACHED_INVITATION_RETENTION_DAYS = 30
+"""Days an ended grant invitation that was never accepted is kept (the owner still sees it as
+revoked / declined / expired in their list for a while), then deleted."""
+
+
+def prune_unattached_invitations(
+    db: Session,
+    *,
+    now: datetime,
+    retention_days: int = UNATTACHED_INVITATION_RETENTION_DAYS,
+    dry_run: bool = False,
+) -> int:
+    """Delete grants never accepted (`accepted_at` NULL) that ended more than `retention_days`
+    before `now`: revoked, declined or past `ends_at`, whichever came first. The rule ignores
+    `grantee_user_id` on purpose (final review): deciding on whether the invitation reached an
+    account would let the owner learn that from which of their old invitations disappear. A
+    live invitation is never touched, nor is any grant that was accepted (its access-log rows
+    keep their reference). Returns the number of rows (with `dry_run`, that would be). Commits
+    unless `dry_run`."""
+    cutoff = now - timedelta(days=retention_days)
+    criteria = and_(
+        Grant.accepted_at.is_(None),
+        or_(
+            Grant.ends_at < cutoff,
+            and_(Grant.revoked_at.is_not(None), Grant.revoked_at < cutoff),
+            and_(Grant.declined_at.is_not(None), Grant.declined_at < cutoff),
+        ),
+    )
+    count = _count_or_delete(db, Grant, criteria, dry_run)
+    logger.info("unattached invitations pruned count=%d dry_run=%s", count, dry_run)
+    return count
+
+
+def fail_stuck_import_jobs(db: Session, *, now: datetime, dry_run: bool = False) -> int:
+    """Mark every `import_jobs` row still `processing` and created more than
+    `IMPORT_JOB_MAX_AGE` before `now` as `failed` with `import_failed`. Returns the number of
+    rows (with `dry_run`, that would be). Commits unless `dry_run`."""
+    criteria = and_(
+        ImportJob.status == ImportJobStatus.PROCESSING.value,
+        ImportJob.created_at < now - IMPORT_JOB_MAX_AGE,
+    )
+    if dry_run:
+        return int(db.scalar(select(func.count()).select_from(ImportJob).where(criteria)) or 0)
+    count = _rowcount(
+        db.execute(
+            update(ImportJob)
+            .where(criteria)
+            .values(
+                status=ImportJobStatus.FAILED.value,
+                error_code=IMPORT_FAILED,
+                finished_at=now,
+                updated_at=now,
+            )
+            .execution_options(synchronize_session=False)
+        )
+    )
+    db.commit()
+    logger.info("stuck import jobs failed count=%d", count)
+    return count
+
+
+def prune_import_jobs(
+    db: Session,
+    *,
+    now: datetime,
+    retention_days: int = IMPORT_JOBS_RETENTION_DAYS,
+    dry_run: bool = False,
+) -> int:
+    """Delete finished (`done` or `failed`) `import_jobs` rows created more than
+    `retention_days` before `now`. Commits unless `dry_run`."""
+    criteria = and_(
+        ImportJob.status != ImportJobStatus.PROCESSING.value,
+        ImportJob.created_at < now - timedelta(days=retention_days),
+    )
+    return _count_or_delete(db, ImportJob, criteria, dry_run)

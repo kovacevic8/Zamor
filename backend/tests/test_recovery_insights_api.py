@@ -26,10 +26,10 @@ from tests.imports_helpers import (  # noqa: F401  (fixtures)
     clock,
     create_session,
     fixture_bytes,
+    imported,
     only_workouts,
     post_batch,
     settings_box,
-    upload,
     upload_dir,
     world,
 )
@@ -138,7 +138,7 @@ def test_recovery_series_is_the_last_28_days_one_value_per_date(world: World) ->
 
 def test_fixture_import_feeds_the_recovery_view(world: World) -> None:
     ana = berlin(world)
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     body = ana.client.get(RECOVERY).json()
     sleep = _metric(body, "sleep_min")["summary"]
     assert sleep["latest_date"] == "2026-10-10" and sleep["latest_value"] == 440.0
@@ -204,7 +204,7 @@ def test_shared_payloads_never_carry_wearable_fields(world: World) -> None:
     ana = berlin(world)
     coach = berlin(world, "Coach")
     linked = create_session(ana, dt.date(2026, 10, 5))
-    upload(ana, fixture_bytes())
+    imported(ana, fixture_bytes())
     items = {i["workout"]["workout_type"]: i["workout"]["id"] for i in only_workouts(ana)}
     res = ana.client.post(
         f"{WORKOUTS}/{items['tennis']}/link",

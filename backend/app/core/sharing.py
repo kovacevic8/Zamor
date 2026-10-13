@@ -102,14 +102,16 @@ OWNER_ONLY_TABLES: frozenset[str] = frozenset(
         "wearable_workouts",
         "recovery_metrics",
         "import_batches",
+        "import_jobs",
         "coach_qa_audit",
         "provider_connections",
         "oauth_states",
     }
 )
 """Phase 6: athlete data with no `DataCategory`, so no grant can ever include it: imported
-wearable workouts, recovery metrics (resting heart rate, HRV, sleep), import records and the
-Ask Zamor audit; and (integrations, migration 0016) provider connections and OAuth states.
+wearable workouts, recovery metrics (resting heart rate, HRV, sleep), import records, the
+background import jobs (launch final L4, migration 0019) and the Ask Zamor audit; and
+(integrations, migration 0016) provider connections and OAuth states.
 Shown only to the owner through their own endpoints (docs/API.md "Imports",
 "Recovery", "Ask Zamor"); no shared read path exists. Covered by export and deletion. A table
 with an `athlete_id` must be in `CATEGORY_OF_TABLE` or here, never in both (test-enforced)."""

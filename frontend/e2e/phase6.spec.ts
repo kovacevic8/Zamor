@@ -29,11 +29,25 @@ async function weeklyTotal(page: Page, start: string): Promise<number> {
   return ((await response.json()) as { total_session_rpe_load: number }).total_session_rpe_load;
 }
 
+/** Launch final L4: the upload answers 202 with a job id; the parse runs in the background. */
 async function importViaApi(page: Page): Promise<void> {
   const response = await page.request.post("/api/v1/imports/apple-health", {
     multipart: { file: { name: "export.xml", mimeType: "text/xml", buffer: await readFile(EXPORT_XML) } },
   });
-  expect(response.status(), await response.text()).toBe(201);
+  expect(response.status(), await response.text()).toBe(202);
+  const accepted = (await response.json()) as { job_id: string; status: string };
+  expect(accepted.status).toBe("processing");
+  // The job poll goes through the normal /api rewrite.
+  await expect
+    .poll(
+      async () => {
+        const job = await page.request.get(`/api/v1/imports/jobs/${accepted.job_id}`);
+        expect(job.ok()).toBe(true);
+        return ((await job.json()) as { status: string }).status;
+      },
+      { timeout: 30_000, intervals: [250, 500, 1000] },
+    )
+    .toBe("done");
 }
 
 test("import the Apple Health export, then link one workout and add another as a session", async ({ page }) => {
@@ -56,6 +70,7 @@ test("import the Apple Health export, then link one workout and add another as a
 
   await page.getByLabel("Apple Health export (.zip or .xml)").setInputFiles(EXPORT_XML);
   await page.getByRole("button", { name: "Import" }).click();
+  // The upload answers 202 and the page polls the background job until it is done.
   const result = page.getByTestId("import-result");
   await expect(result).toContainText("4 new workouts to review.");
   await expect(result).toContainText("skipped");
@@ -141,6 +156,21 @@ test("import the Apple Health export, then link one workout and add another as a
   // Trends shows the new weekly total (480 + 270 + 300; the links changed nothing).
   await page.goto(`/trends?start=${WORKOUT_WEEK}`);
   await expect(page.getByRole("region", { name: "Overall load" }).getByTestId("load-stat-value")).toHaveText("1,050 AU");
+});
+
+test("a file that is XML but not a Health export is accepted, then its background job fails with the API's message", async ({ page }) => {
+  await signUpViaApi(page, { display_name: "Import Ivo", timezone: "UTC" });
+  await page.goto("/you/connections");
+  await page.getByLabel("Apple Health export (.zip or .xml)").setInputFiles({
+    name: "export.xml",
+    mimeType: "text/xml",
+    buffer: Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n<NotHealthData></NotHealthData>\n'),
+  });
+  await page.getByRole("button", { name: "Import" }).click();
+  await expect(page.getByRole("region", { name: "Apple Health" }).getByRole("alert")).toContainText("We couldn't read that file as an Apple Health export. Nothing was imported.");
+  await expect(page.getByTestId("import-result")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Import" })).toBeEnabled();
+  await expectNoAlarmWording(page);
 });
 
 test("recovery and patterns render with source, confidence and n", async ({ page }) => {

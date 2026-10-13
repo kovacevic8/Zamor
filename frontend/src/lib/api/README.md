@@ -4,6 +4,8 @@
   (`apiFetch("/auth/me")`). The request goes to the Next.js origin, which rewrites `/api/*` to
   the backend (`next.config.ts`, `API_URL`), so the httpOnly auth cookie is first-party.
 - `endpoints.ts` — one typed function per endpoint: `signup`, `login`, `logout`, `me`,
+  (launch final) `getLegalVersions`, `getLegalDocument`, `verifyEmail`, `resendVerification`,
+  `requestPasswordReset`, `confirmPasswordReset`, `changeEmail`, `confirmEmailChange`,
   `parseSession`, `createSession`, `listSessions(limit, offset, {from, to}?)`, `getSession(id)`,
   `patchActivity(id, position, patch)`, `patchSession(id, patch)` (session-level corrections:
   `session_rpe`, `duration_min`, `surface`, `notes`; absent = untouched, explicit null = cleared),
@@ -47,7 +49,8 @@
 
 Errors: every failure is an `ApiError { status, code, message, details, retryAfter }`. `code`
 is one of the documented business codes (`invalid_credentials`, `signup_under_13`, ...),
-`validation_error` (FastAPI 422 list), `network_error` (fetch failed) or `http_error` (anything
+`validation_error` (FastAPI 422 list; `message` and `fieldErrors` are plain wording from
+`validation.ts`, never Pydantic text), `network_error` (fetch failed) or `http_error` (anything
 else). `retryAfter` is the `Retry-After` header in seconds when the server sent one (429
 `rate_limited`). Switch on `code`, never on `message`.
 

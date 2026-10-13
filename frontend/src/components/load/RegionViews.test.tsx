@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { WEEKLY_LOAD_FIXTURE, regionsVsFixturePreviousWeek, regionsWithLoadTypeDeltas } from "@/test/loadFixtures";
+import { FIXTURE_SESSION_IDS, WEEKLY_LOAD_FIXTURE, WEEKLY_SESSIONS_FIXTURE, regionsVsFixturePreviousWeek, regionsWithLoadTypeDeltas } from "@/test/loadFixtures";
 import { rankRegions } from "@/lib/load/regionValues";
 import { runAxe } from "@/test/axe";
 import { EXPLAIN_BUTTON_LABEL } from "./LoadStat";
@@ -10,6 +10,7 @@ import {
   NO_CONTRIBUTORS_MESSAGE,
   RegionDetail,
   TYPE_OF_LOAD_HEADING,
+  sessionsForContributor,
   WHAT_BUILT_IT_HEADING,
 } from "./RegionDetail";
 import { DROPPED_TO_ZERO_LOAD_TYPE, NO_PREVIOUS_ESTIMATE, RegionList, describeRowDelta, describeRowFourWeek, sortedRegions } from "./RegionList";
@@ -199,6 +200,48 @@ describe("RegionDetail", () => {
     // No tip or advice text anywhere (docs/DESIGN.md section 1.5).
     expect(container.textContent).not.toMatch(/worth planning|you should|try to|consider/i);
     expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("links each contributor to the sessions behind it (canonical_ids, launch final L4)", async () => {
+    const region = WEEKLY_LOAD_FIXTURE.regions.find((r) => r.region_id === "quadriceps")!;
+    const row = rankRegions(WITH_DELTAS).find((r) => r.id === "quadriceps")!;
+    const { container } = render(
+      <RegionDetail region={region} row={row} source="reported" weekStart="2026-10-05" sessions={WEEKLY_SESSIONS_FIXTURE} onBack={vi.fn()} onExplain={vi.fn()} />,
+    );
+    const built = screen.getByRole("region", { name: WHAT_BUILT_IT_HEADING });
+    const sideToSide = within(built).getByRole("list", { name: "Sessions with Side-to-side groundstroke drill" });
+    const links = within(sideToSide).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", `/sessions/${FIXTURE_SESSION_IDS.wednesday}`);
+    expect(links[0]).toHaveTextContent(/Wed.*Tennis/);
+    const squat = within(built).getByRole("list", { name: "Sessions with Back squat" });
+    expect(within(squat).getByRole("link")).toHaveAttribute("href", `/sessions/${FIXTURE_SESSION_IDS.saturday}`);
+    expect(within(built).getAllByTestId("contributor-sessions")).toHaveLength(region.top_contributors.length);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("shows no session list when the refs carry no canonical_ids (the shared view) or none are passed", () => {
+    const region = WEEKLY_LOAD_FIXTURE.regions.find((r) => r.region_id === "quadriceps")!;
+    const row = rankRegions(WITH_DELTAS).find((r) => r.id === "quadriceps")!;
+    const shared = WEEKLY_SESSIONS_FIXTURE.map((item) => ({ ...item, canonical_ids: [] }));
+    const { unmount } = render(
+      <RegionDetail region={region} row={row} source="reported" weekStart="2026-10-05" sessions={shared} onBack={vi.fn()} onExplain={vi.fn()} />,
+    );
+    expect(screen.getByRole("list", { name: "Contributing activities" })).toBeInTheDocument();
+    expect(screen.queryByTestId("contributor-sessions")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    unmount();
+    render(<RegionDetail region={region} row={row} source="reported" weekStart="2026-10-05" onBack={vi.fn()} onExplain={vi.fn()} />);
+    expect(screen.queryByTestId("contributor-sessions")).not.toBeInTheDocument();
+  });
+
+  it("sessionsForContributor matches by canonical id and tolerates refs without the field", () => {
+    expect(sessionsForContributor(WEEKLY_SESSIONS_FIXTURE, "tennis_serve_practice").map((item) => item.session_id)).toEqual([FIXTURE_SESSION_IDS.monday]);
+    expect(sessionsForContributor(WEEKLY_SESSIONS_FIXTURE, "unknown_activity")).toEqual([]);
+    expect(sessionsForContributor(undefined, "back_squat")).toEqual([]);
+    const withoutField = { ...WEEKLY_SESSIONS_FIXTURE[0]! };
+    delete withoutField.canonical_ids;
+    expect(sessionsForContributor([withoutField], "tennis_serve_practice")).toEqual([]);
   });
 
   it("handles a region with nothing this week", () => {

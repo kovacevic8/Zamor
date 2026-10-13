@@ -699,6 +699,7 @@ def test_shared_weekly_replaces_unmapped_names(world: World) -> None:
     assert [u["name_raw"] for u in shared["unmapped"]] == ["Unrecognised activity"]
     assert "SENTINEL-UNMAPPED" not in res.text
     assert shared["unmapped"][0]["reason_code"] == own["unmapped"][0]["reason_code"]
+    own["sessions"] = [{**ref, "canonical_ids": []} for ref in own["sessions"]]
     assert {k: v for k, v in shared.items() if k != "unmapped"} == {
         k: v for k, v in own.items() if k != "unmapped"
     }
@@ -738,7 +739,9 @@ def test_guardian_role_grant_ends_at_18_and_the_parent_can_be_granted_again(
         },
     )
     assert res.status_code == 201, res.text
-    assert res.json()["status"] == "active" and res.json()["ended_reason"] is None
+    assert res.json()["status"] == "pending_acceptance" and res.json()["ended_reason"] is None
+    world.accept(parent, res.json()["id"])
+    assert teen.client.get(GRANTS).json()["items"][0]["status"] == "active"
 
 
 def test_ended_at_18_is_pure_and_only_for_guardian_grants_made_while_minor() -> None:

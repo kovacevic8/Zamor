@@ -37,6 +37,22 @@ def temp_dir(directory: str | None) -> Path:
     return Path(directory if directory else tempfile.gettempdir())
 
 
+JOB_NAME_PATTERN = re.compile(r"zamor-import-job_([0-9a-f]{32})\.upload")
+"""An upload renamed for its import job once the job row exists (`job_temp_path`): the
+stale-upload cleanup skips it while that job is still `processing`."""
+
+
+def job_temp_path(path: Path, job_hex: str) -> Path:
+    """Rename the upload at `path` to its job's name in the same directory; returns the new path
+    (or `path` itself when the rename fails: the age rule then applies as before)."""
+    target = path.with_name(f"{TEMP_PREFIX}job_{job_hex}{TEMP_SUFFIX}")
+    try:
+        os.replace(path, target)
+    except OSError:
+        return path
+    return target
+
+
 def new_temp_path(directory: str | None) -> Path:
     """A fresh, empty temporary file (mode 0600) the caller must delete."""
     fd, name = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=TEMP_SUFFIX, dir=directory)
@@ -45,14 +61,21 @@ def new_temp_path(directory: str | None) -> Path:
 
 
 def remove_stale_temp_files(
-    directory: Path, *, now_timestamp: float, max_age_seconds: float, dry_run: bool = False
+    directory: Path,
+    *,
+    now_timestamp: float,
+    max_age_seconds: float,
+    dry_run: bool = False,
+    keep_jobs: frozenset[str] = frozenset(),
 ) -> int:
     """Delete upload temp files left behind (a crashed or killed worker) in `directory`: regular
     files directly inside it whose whole name matches `TEMP_NAME_PATTERN` and whose mtime is
     more than `max_age_seconds` before `now_timestamp`. Never follows a symlink (a link is
     neither counted nor removed, nor is its target), never descends into a subdirectory and
     never touches any other name. A missing directory is 0. Returns the number removed (with
-    `dry_run`, the number that would be); a file that vanishes meanwhile is not counted."""
+    `dry_run`, the number that would be); a file that vanishes meanwhile is not counted. A
+    job's upload (`JOB_NAME_PATTERN`) whose job id (hex) is in `keep_jobs` (jobs still
+    `processing`) is never removed, whatever its age (L6 decision f)."""
     try:
         entries = list(os.scandir(directory))
     except FileNotFoundError:
@@ -60,6 +83,9 @@ def remove_stale_temp_files(
     removed = 0
     for entry in entries:
         if TEMP_NAME_PATTERN.fullmatch(entry.name) is None:
+            continue
+        job = JOB_NAME_PATTERN.fullmatch(entry.name)
+        if job is not None and job.group(1) in keep_jobs:
             continue
         try:
             info = entry.stat(follow_symlinks=False)

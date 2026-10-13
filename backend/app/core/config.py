@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     `python -m app.jobs.scrub_parse_runs` alone) scrubs the text columns of a `parse_runs` row
     that no saved session references (docs/DATA_MODEL.md "Retention windows"). Rows linked to a
     session are scrubbed when that session is deleted instead."""
+    waitlist_retention_days: Annotated[int, Field(ge=1)] = 180
+    """Age in days after which the daily job deletes a `waitlist_signups` row (launch final L4,
+    docs/DATA_MODEL.md "Retention windows")."""
     jobs_daily_hour_utc: Annotated[int, Field(ge=0, le=23)] = 3
     """UTC hour at which `python -m app.jobs.scheduler` starts the daily job
     (`app.jobs.daily`: retention and cleanup, docs/ARCHITECTURE.md "Scheduled jobs")."""
@@ -183,6 +186,58 @@ class Settings(BaseSettings):
     (`app.integrations.fake_whoop`) with a local consent page. Refused unless APP_ENV is
     `development` or `test`."""
 
+    # --- email (docs/DEPLOYMENT.md "Email", app.core.email) -------------------------------------
+    email_backend: Literal["console", "smtp", "memory"] = "console"
+    """`smtp` sends through SMTP_HOST; `console` (development, staging smoke test) only logs the
+    template name and a hashed recipient, never the link; `memory` keeps messages in the process
+    (tests only). Production requires `smtp`; `memory` is refused outside development and test."""
+    smtp_host: str | None = None
+    smtp_port: Annotated[int, Field(ge=1, le=65535)] = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
+    """Upgrade the connection with STARTTLS (port 587). Mutually exclusive with `SMTP_SSL`."""
+    smtp_ssl: bool = False
+    """Implicit TLS from the first byte (port 465). Mutually exclusive with `SMTP_STARTTLS`."""
+    smtp_timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 10.0
+    email_from: str | None = None
+    """The From header, e.g. `Zamor <no-reply@zamor.example>`. Required with `smtp`."""
+    email_reply_to: str | None = None
+    """Optional Reply-To header (a monitored support address)."""
+    resend_verification_rate_limit_attempts: Annotated[int, Field(ge=1)] = 3
+    resend_verification_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`POST /api/v1/auth/resend-verification` per user within the window."""
+    password_reset_email_rate_limit_attempts: Annotated[int, Field(ge=1)] = 3
+    password_reset_ip_rate_limit_attempts: Annotated[int, Field(ge=1)] = 10
+    password_reset_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`POST /api/v1/auth/password-reset/request` per email (keyed hash) and per client IP (when
+    known) within the window, any outcome, whether or not the account exists."""
+    change_email_rate_limit_attempts: Annotated[int, Field(ge=1)] = 3
+    change_email_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`POST /api/v1/auth/change-email` requests that send a link, per user within the window
+    (the password check itself is limited like a login)."""
+    password_reset_min_response_seconds: Annotated[float, Field(ge=0, le=5)] = 0.4
+    """`POST /auth/password-reset/request` never answers faster than this, whether or not the
+    account exists (best-effort timing neutrality; the email is sent after the response)."""
+    profile_rate_limit_attempts: Annotated[int, Field(ge=1)] = 30
+    profile_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 3600
+    """`PATCH /api/v1/auth/profile` per user within the window, any outcome (final review: bounds
+    probing of the display-name filter)."""
+    grant_create_rate_limit_attempts: Annotated[int, Field(ge=1)] = 20
+    grant_create_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 86_400
+    """`POST /api/v1/sharing/grants` per owner within the window, any outcome (launch final L3:
+    limits invitation spam and probing)."""
+    grant_create_min_response_seconds: Annotated[float, Field(ge=0, le=5)] = 0.3
+    """`POST /api/v1/sharing/grants` never answers a created grant faster than this, whether or
+    not the email belongs to an account (best-effort timing neutrality; any invitation email is
+    sent after the response)."""
+
+    # --- legal documents (docs/DEPLOYMENT.md "Legal documents", app.core.legal) ----------------
+    legal_dir: str | None = None
+    """Directory holding `privacy.md` and `terms.md`. Unset: the repository's top-level `legal/`
+    directory. Production refuses to start while either file still contains the template marker
+    or is missing."""
+
     trusted_proxy_ips: Annotated[list[str], NoDecode] = []
     """Peer addresses whose `X-Forwarded-For` header is believed. List a peer only if an
     appending reverse proxy fronts it; the Next.js rewrite alone passes the header through
@@ -203,6 +258,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "provider_token_key",
+        "smtp_password",
         "whoop_client_secret",
         "garmin_client_secret",
         "garmin_webhook_path_secret",
@@ -217,7 +273,16 @@ class Settings(BaseSettings):
     def _origin_without_slash(cls, value: str) -> str:
         return value.strip().rstrip("/")
 
-    @field_validator("whoop_client_id", "garmin_client_id", mode="before")
+    @field_validator(
+        "whoop_client_id",
+        "garmin_client_id",
+        "smtp_host",
+        "smtp_username",
+        "email_from",
+        "email_reply_to",
+        "legal_dir",
+        mode="before",
+    )
     @classmethod
     def _empty_client_id_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
@@ -328,6 +393,43 @@ class Settings(BaseSettings):
             )
         return problems
 
+    def _email_problems(self) -> list[str]:
+        """Email settings that are unsafe in this environment (names only, never values).
+        docs/DEPLOYMENT.md "Email"."""
+        env = self.app_env
+        problems: list[str] = []
+        if self.email_backend == "memory" and env not in ("development", "test"):
+            problems.append(f"EMAIL_BACKEND=memory is not allowed when APP_ENV={env}")
+        if self.smtp_starttls and self.smtp_ssl:
+            problems.append("SMTP_STARTTLS and SMTP_SSL cannot both be true")
+        if self.smtp_username is not None and self.smtp_password is None:
+            problems.append("SMTP_PASSWORD must be set when SMTP_USERNAME is set")
+        if env == "production" and self.email_backend != "smtp":
+            problems.append("EMAIL_BACKEND must be smtp when APP_ENV=production")
+        if self.email_backend != "smtp":
+            return problems
+        if self.smtp_host is None:
+            problems.append("SMTP_HOST must be set when EMAIL_BACKEND=smtp")
+        if self.email_from is None:
+            problems.append("EMAIL_FROM must be set when EMAIL_BACKEND=smtp")
+        if env in DEPLOYED_ENVS:
+            if not (self.smtp_starttls or self.smtp_ssl):
+                problems.append(
+                    f"SMTP_STARTTLS or SMTP_SSL must be true when APP_ENV={env} (no plain-text "
+                    "SMTP)"
+                )
+            password = self.smtp_password.get_secret_value() if self.smtp_password else None
+            for name, value in (
+                ("SMTP_HOST", self.smtp_host),
+                ("SMTP_USERNAME", self.smtp_username),
+                ("SMTP_PASSWORD", password),
+                ("EMAIL_FROM", self.email_from),
+                ("EMAIL_REPLY_TO", self.email_reply_to),
+            ):
+                if value is not None and PLACEHOLDER_MARKER in value:
+                    problems.append(f"{name} must not be a placeholder value when APP_ENV={env}")
+        return problems
+
     def _garmin_problems(self, env: str) -> list[str]:
         problems: list[str] = []
         secret = self.garmin_client_secret
@@ -371,6 +473,7 @@ class Settings(BaseSettings):
         """
         problems: list[str] = []
         problems.extend(self._integration_problems())
+        problems.extend(self._email_problems())
         if self.app_env not in DEPLOYED_ENVS:
             if problems:
                 raise ValueError("; ".join(problems))
@@ -422,6 +525,14 @@ class Settings(BaseSettings):
             )
         if not self.database_url.startswith("postgresql"):
             problems.append(f"DATABASE_URL must be a PostgreSQL URL when APP_ENV={env}")
+        if env == "production" and (
+            not self.public_base_url.startswith("https://")
+            or PLACEHOLDER_MARKER in self.public_base_url
+        ):
+            # Email links (verification, password reset, email change) are built from it.
+            problems.append(
+                "PUBLIC_BASE_URL must be the public https origin when APP_ENV=production"
+            )
         if env == "production":
             if self.llm_provider == "stub":
                 problems.append("LLM_PROVIDER=stub is not allowed when APP_ENV=production")

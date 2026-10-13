@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from "react";
 import type { SharingSummary } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
-import { sharedWithLabel } from "@/lib/sharing/copy";
+import { sharedWithLabel, waitingToAcceptLabel } from "@/lib/sharing/copy";
 import { useSharingSummaryRequest } from "@/lib/sharing/hooks";
 
 type SummaryContextValue = { summary: SharingSummary | null; refresh: () => void };
@@ -48,13 +48,15 @@ export function useSharingSummary(): SummaryContextValue {
 }
 
 /**
- * "Shared with 2 people", a link to Sharing. Renders nothing while the count is 0 or unknown:
- * not sharing is the default and needs no badge.
+ * "Shared with 2 people", a link to Sharing, counting accepted, active sharing only; invitations
+ * not answered yet are shown apart ("1 waiting to accept"), never in the count. Renders nothing
+ * while both are 0 or unknown: not sharing is the default and needs no badge.
  */
 export function SharedWithIndicator({ className }: { className?: string }) {
   const { summary } = useSharingSummary();
   const count = summary?.shared_with_count ?? 0;
-  if (count <= 0) return null;
+  const waiting = summary?.pending_acceptance_count ?? 0;
+  if (count <= 0 && waiting <= 0) return null;
   return (
     <Link
       href="/you/sharing"
@@ -70,7 +72,9 @@ export function SharedWithIndicator({ className }: { className?: string }) {
         <path d="M3 19c0-3 3-5 6-5s6 2 6 5" />
         <path d="M15 14.5c2.5 0 5 1.5 5 4.5" />
       </svg>
-      <span>{sharedWithLabel(count)}</span>
+      {count > 0 ? <span data-testid="shared-with-count">{sharedWithLabel(count)}</span> : null}
+      {count > 0 && waiting > 0 ? <span aria-hidden="true">·</span> : null}
+      {waiting > 0 ? <span data-testid="shared-with-waiting">{waitingToAcceptLabel(waiting)}</span> : null}
     </Link>
   );
 }

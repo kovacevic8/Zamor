@@ -18,6 +18,14 @@ export function sharedWithLabel(count: number): string {
   return count === 1 ? "Shared with 1 person" : `Shared with ${String(count)} people`;
 }
 
+/**
+ * Invitations sent and not answered yet (`pending_acceptance_count`), shown next to the count
+ * but never counted in it: nothing is shared until the person accepts.
+ */
+export function waitingToAcceptLabel(count: number): string {
+  return `${String(count)} waiting to accept`;
+}
+
 /** Updated privacy line for the profile and the soreness sheet (replaces "Only you can see this"). */
 export const PRIVATE_UNLESS_SHARED = "Private unless you share it. You control who sees what on Sharing.";
 
@@ -41,7 +49,8 @@ export const GRANT_REVOKE_ERROR = "Couldn't stop this sharing. Please try again.
 // Grant form
 export const GRANT_FORM_HEADING = "Share with someone";
 export const GRANTEE_EMAIL_LABEL = "Their account email";
-export const GRANTEE_EMAIL_HINT = "They need their own account and must be 18 or older. Their email is never shown to anyone.";
+// Never promises a notification: an address without a confirmed account is never emailed.
+export const GRANTEE_EMAIL_HINT = `They'll see your invitation when they sign in to ${APP_NAME} with this email. They must be 18 or older, and nothing is shared until they accept.`;
 export const ROLE_LABEL = "They are your";
 export const CATEGORIES_LABEL = "What they can see";
 export const CATEGORIES_HINT = "Turn on each thing you want to share. Everything else stays private.";
@@ -50,7 +59,9 @@ export const PURPOSE_LABEL = "What it's for";
 export const PURPOSE_HINT = "A short label just for you, for example “Autumn block”. It isn't shown to them.";
 export const END_DATE_LABEL = "Ends on";
 export const END_DATE_HINT = "Up to 12 months from today. Sharing stops by itself on this date.";
-export const SUBMIT_GRANT_LABEL = "Share";
+export const SUBMIT_GRANT_LABEL = "Send invitation";
+/** After `POST /sharing/grants` (always `pending_acceptance`): the same words whoever the email belongs to. */
+export const INVITATION_SENT_MESSAGE = `Saved. They'll see your invitation when they sign in to ${APP_NAME} with this email. Nothing is shared until they accept.`;
 export const CANCEL_LABEL = "Cancel";
 export const MINOR_APPROVAL_LINE = "Your guardian needs to approve this before it starts.";
 /** A plain line under the role chips for roles whose name alone is not enough. */
@@ -75,10 +86,16 @@ export const MINOR_GUARDIAN_ROLE_LINE =
   "This is for a guardian already linked to your account. They see only what you turn on here.";
 
 /**
- * `422 grantee_not_eligible` for a coach, S&C or physio grant: the API's one message for an
- * unknown, own, deactivated or under-18 account (no account enumeration), with the app's name.
+ * `422 grantee_not_eligible` for any role but guardian (launch final L3): only the caller's own
+ * email. Every other address gets the same "invitation sent" answer, so nobody learns who has
+ * an account. As the API words it.
  */
-export const GRANTEE_NOT_ELIGIBLE_MESSAGE = `We couldn't share with that account. The person needs their own ${APP_NAME} account and must be 18 or older. ${NO_PRESSURE_LINE}`;
+export const OWN_EMAIL_MESSAGE = "That's your own email. Enter the email of the person you want to share with.";
+/** `409 grant_exists` on create: a live grant or an unanswered invitation to the same email. */
+export const GRANT_EXISTS_MESSAGE =
+  "You already share with this person or have an invitation waiting for them. Edit that sharing instead.";
+/** `429 rate_limited` on create, as the API words it. */
+export const GRANT_RATE_LIMITED_MESSAGE = "You've sent a lot of sharing invitations today. Please try again later.";
 export const EMAIL_ERROR = "Enter the email of their account.";
 export const CATEGORY_ERROR = "Turn on at least one thing to share.";
 export const PURPOSE_ERROR = "Add a short label (up to 120 characters).";
@@ -113,11 +130,20 @@ export function roleLabel(role: GrantRole | null | undefined): string {
 }
 
 // Grant card
-export type GrantDisplayStatus = "active" | "pending_guardian" | "needs_review" | "expired" | "revoked";
+export type GrantDisplayStatus =
+  | "active"
+  | "pending_guardian"
+  | "pending_acceptance"
+  | "declined"
+  | "needs_review"
+  | "expired"
+  | "revoked";
 
 export const GRANT_STATUS_LABELS: Record<GrantDisplayStatus, string> = {
   active: "Active",
   pending_guardian: "Waiting for guardian approval",
+  pending_acceptance: "Waiting for them to accept",
+  declined: "Declined",
   needs_review: "Needs review",
   expired: "Expired",
   revoked: "Revoked",
@@ -142,6 +168,26 @@ export const NEEDS_REVIEW_NOTE =
   "You set this up before you turned 18. Check it is still what you want: keep it, change it or stop it.";
 export const KEEP_AS_IS_LABEL = "Keep as is";
 export const PENDING_NOTE = "Nothing is shared until your guardian approves it.";
+export const PENDING_ACCEPTANCE_NOTE = "Nothing is shared until they accept. You can change or withdraw it until then.";
+export const DECLINED_NOTE = "They declined. Nothing was shared. You can invite them again.";
+/** A grant with neither a name (shown only once accepted) nor an email hint (grants made before launch final). */
+export const UNNAMED_GRANTEE = "Someone you invited";
+
+/**
+ * Who a grant is with, as the owner sees it: the person's display name once they accepted,
+ * before that the masked email the owner typed ("b***@example.com"), never whether it has an account.
+ */
+export function granteeLabel(grant: Pick<GrantOut, "grantee_display_name" | "grantee_email_hint">): string {
+  return grant.grantee_display_name ?? grant.grantee_email_hint ?? UNNAMED_GRANTEE;
+}
+
+export const WITHDRAW_INVITATION_LABEL = "Withdraw invitation";
+export const WITHDRAW_LABEL = "Withdraw";
+export const KEEP_INVITATION_LABEL = "Keep invitation";
+
+export function withdrawInvitationQuestion(label: string): string {
+  return `Withdraw the invitation to ${label}? Nothing has been shared.`;
+}
 export const EDIT_GRANT_LABEL = "Edit";
 export const SAVE_GRANT_LABEL = "Save changes";
 export const MINOR_WIDEN_NOTE = "Adding something or a later end date needs your guardian's approval again.";
@@ -258,8 +304,11 @@ export function waitingForAcceptText(name: string): string {
   return `Waiting for ${name} to accept.`;
 }
 
+/** A grantee the guardian can't name (no display name yet). */
+export const GUARDIAN_UNNAMED_GRANTEE = "Someone they invited";
+
 export function guardianGrantLine(granteeName: string, role: GrantRole): string {
-  return `${granteeName}, ${roleLabel(role).toLowerCase()}`;
+  return `${granteeName || GUARDIAN_UNNAMED_GRANTEE}, ${roleLabel(role).toLowerCase()}`;
 }
 
 export function declineQuestion(granteeName: string): string {
@@ -314,6 +363,36 @@ export const UNMATCHED_ACTIVITY = "Activity not matched";
 export const PREVIOUS_WEEK_LABEL = "Previous week";
 export const NEXT_WEEK_LABEL = "Next week";
 export const SHARED_NO_REGIONS = "No region estimates this week.";
+
+// Invitations (grantee side, launch final L3). Calm: an invitation is a question, never a task.
+export const INVITATIONS_HEADING = "Invitations";
+export const INVITATIONS_INTRO = "Athletes who would like to share with you. Nothing is shared until you accept, and you can decline.";
+export const INVITATIONS_FETCH_ERROR = "Couldn't fetch your invitations. Please try again.";
+export const ACCEPT_INVITATION_LABEL = "Accept";
+export const DECLINE_INVITATION_LABEL = "Decline";
+export const KEEP_DECIDING_LABEL = "Not now";
+export const INVITATION_ACTION_ERROR = "Couldn't save your answer. Please try again.";
+/** `409 invalid_grant_state` on accept when the athlete changed it after the list was read (the API's words). */
+export const INVITATION_CHANGED_MESSAGE = "This invitation has changed since you opened it. Please review it again.";
+/** `404` or `409 invalid_grant_state`: withdrawn, expired or already answered. */
+export const INVITATION_GONE_MESSAGE = "This invitation is no longer waiting for an answer.";
+/** `409 grant_exists` on accept, as the API words it. */
+export const INVITATION_DUPLICATE_MESSAGE =
+  "This athlete already shares with you. You can decline this one; they can edit the sharing you already have.";
+/** After accepting. Never says whether a guardian's approval follows (that would tell an adult the athlete is under 18). */
+export const INVITATION_ACCEPTED_MESSAGE = "Accepted. It will appear here once it's active.";
+export const INVITATION_DECLINED_MESSAGE = "Declined. Nothing is shared.";
+export const INVITATION_DIGEST_NOTE = "They would also appear in your weekly overview.";
+
+/** "Sam wants to share some of their data with you as their coach: Training, Load. Until Mon, 1 Mar 2027." */
+export function invitationText(name: string, role: GrantRole, categories: readonly DataCategory[] = [], until = ""): string {
+  const what = categories.map(categoryLabel).join(", ");
+  return `${name} wants to share some of their data with you as their ${roleLabel(role).toLowerCase()}: ${what}. Until ${until}.`;
+}
+
+export function declineInvitationQuestion(name: string): string {
+  return `Decline ${name}'s invitation? Nothing is shared, and they will see that you declined.`;
+}
 
 export function sharedBanner(name: string): string {
   return `${name} shared this with you. Views are recorded and visible to them.`;

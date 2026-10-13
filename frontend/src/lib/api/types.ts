@@ -25,6 +25,13 @@ export type AuthResponse = Schemas["AuthResponse"];
 export type UserOut = Schemas["UserOut"];
 export type AthleteOut = Schemas["AthleteOut"];
 export type ErrorDetail = Schemas["ErrorDetail"];
+// Account emails (launch final L1, docs/API.md "Email links"): verification, reset, email change.
+export type VerifyEmailRequest = Schemas["VerifyEmailRequest"];
+export type PasswordResetRequest = Schemas["PasswordResetRequest"];
+export type PasswordResetConfirm = Schemas["PasswordResetConfirm"];
+export type ChangeEmailRequest = Schemas["ChangeEmailRequest"];
+export type ConfirmEmailChangeRequest = Schemas["ConfirmEmailChangeRequest"];
+export type RequestAccepted = Schemas["RequestAccepted"];
 
 // Account (Phase 6, docs/API.md "Account (Phase 6)"): export and deletion of the caller's own account.
 export type ExportFormat = Schemas["ExportFormat"];
@@ -119,7 +126,7 @@ export type ServeDay = Schemas["ServeDay"];
 /** Engine 0.3.0: dominant/non-dominant split of an upper-limb region (expert estimate). */
 export type SideSplit = Schemas["SideSplit"];
 
-/** `PATCH /auth/profile` body (Phase 4): only `handedness` (null clears). */
+/** `PATCH /auth/profile` body: `handedness` (null clears, Phase 4) and/or `display_name` (launch final). */
 export type ProfilePatch = Schemas["ProfilePatch"];
 
 // Sharing (Phase 5, docs/API.md "Sharing (Phase 5)", "Guardian links", "Shared reads",
@@ -132,6 +139,12 @@ export type GrantPatch = Schemas["GrantPatch"];
 export type GrantOut = Schemas["GrantOut"];
 export type GrantListResponse = Schemas["GrantListResponse"];
 export type SharingSummary = Schemas["SharingSummary"];
+// Invitations (launch final L3, docs/API.md "Invitations"): the grantee's side of a grant.
+export type InvitationOut = Schemas["InvitationOut"];
+export type InvitationListResponse = Schemas["InvitationListResponse"];
+export type InvitationDecision = Schemas["InvitationDecision"];
+/** Accept "as seen": the role, categories, digest and end date the invitation list showed. */
+export type InvitationAcceptRequest = Schemas["InvitationAcceptRequest"];
 export type GuardianInviteCreated = Schemas["GuardianInviteCreated"];
 export type GuardianLinkStatus = Schemas["GuardianLinkStatus"];
 export type GuardianLinkOut = Schemas["GuardianLinkOut"];
@@ -181,6 +194,11 @@ export type GuardianProposalListResponse = Schemas["GuardianProposalListResponse
 export type SourceApp = Schemas["SourceApp"];
 export type ImportResult = Schemas["ImportResult"];
 export type ImportCounts = Schemas["ImportCounts"];
+/** `202` of `POST /imports/apple-health` (launch final L4): the parse runs in the background. */
+export type ImportJobAccepted = Schemas["ImportJobAccepted"];
+/** `GET /imports/jobs/{id}`: poll until `done` (counts) or `failed` (code and message). */
+export type ImportJobOut = Schemas["ImportJobOut"];
+export type ImportJobStatus = Schemas["ImportJobStatus"];
 export type WorkoutStatus = Schemas["WorkoutStatus"];
 export type WorkoutOut = Schemas["WorkoutOut"];
 export type WorkoutReviewItem = Schemas["WorkoutReviewItem"];
@@ -223,3 +241,9 @@ export type CoachAnswer = Schemas["CoachAnswer"];
 export type AnswerParagraph = Schemas["AnswerParagraph"];
 export type CitationOut = Schemas["CitationOut"];
 export type RedirectKind = NonNullable<CoachAnswer["redirect_kind"]>;
+
+// Legal (launch final L1, docs/API.md "Legal"): public, no auth.
+export type LegalDocument = Schemas["LegalDocumentOut"];
+/** `GET /legal`: the current versions signup must send as accepted. */
+export type LegalVersions = Schemas["LegalVersionsOut"];
+export type LegalKind = "privacy" | "terms";

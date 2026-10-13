@@ -8,15 +8,24 @@ Steps, in order, each in its own database session and transaction with its own e
 1. `parse_runs_scrubbed`: scrub the text of parse runs no session references, once
    `PARSE_RUN_RETENTION_DAYS` (30) old. This includes runs that never led to a saved session.
 2. `rate_limit_events_pruned`: delete rate-limit rows older than the longest window.
-3. `upload_temp_files_removed`: delete upload temp files (`zamor-import-*.upload`) older than
-   one hour in `IMPORT_TMP_DIR` (or the system temporary directory).
-4. `coach_qa_pending_released`: Ask Zamor audit rows stuck `pending` for over an hour become
+3. `import_jobs_failed`: background Apple Health import jobs still `processing` an hour after
+   they were accepted (a worker that died) become `failed` (`import_failed`). Runs before the
+   temp-file step, which removes their upload files (every one is older than an hour).
+4. `upload_temp_files_removed`: delete upload temp files (`zamor-import-*.upload`) older than
+   one hour in `IMPORT_TMP_DIR` (or the system temporary directory), except the upload of a job
+   still `processing` (named `zamor-import-job_<id>.upload` once its job exists).
+5. `coach_qa_pending_released`: Ask Zamor audit rows stuck `pending` for over an hour become
    `unavailable`.
-5. `job_runs_pruned`: delete this job's own `job_runs` markers older than 90 days.
-6. `account_deletions_pruned`: delete deletion-ledger rows older than 35 days (longer than the
+6. `job_runs_pruned`: delete this job's own `job_runs` markers older than 90 days.
+7. `account_deletions_pruned`: delete deletion-ledger rows older than 35 days (longer than the
    14-day backup window; docs/DEPLOYMENT.md "Restore").
-7. `oauth_states_pruned`: delete expired provider OAuth states (docs/INTEGRATIONS.md).
-8. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
+8. `oauth_states_pruned`: delete expired provider OAuth states (docs/INTEGRATIONS.md).
+9. `auth_tokens_pruned`: delete emailed link tokens (hashes) a day after they expired.
+10. `waitlist_signups_pruned`: delete waitlist rows older than `WAITLIST_RETENTION_DAYS` (180).
+11. `unattached_invitations_pruned`: delete grant invitations never accepted (whether or not
+   they reached an account) 30 days after they ended (revoked, declined or past `ends_at`).
+12. `import_jobs_pruned`: delete finished import jobs 30 days after they were created.
+13. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
    connection of an enabled provider (missed webhooks; refreshes tokens; a failing connection
    records its error code and the others still run). The dry run counts them, no network.
 
@@ -38,19 +47,25 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import prune_rate_limit_events
 from app.core.uploads import remove_stale_temp_files, temp_dir
 from app.db.base import utcnow
-from app.db.models import JobRun
+from app.db.models import ImportJob, JobRun
 from app.integrations.registry import ProviderRegistry, build_providers
+from app.schemas.imports import ImportJobStatus
 from app.services.connections import prune_oauth_states, reconcile_connections
 from app.services.retention import (
+    fail_stuck_import_jobs,
     prune_account_deletions,
+    prune_auth_tokens,
+    prune_import_jobs,
     prune_job_runs,
+    prune_unattached_invitations,
+    prune_waitlist_signups,
     release_stale_coach_qa_reservations,
     scrub_stale_parse_runs,
 )
@@ -124,11 +139,19 @@ def _prune_rate_limit_events(ctx: StepContext) -> int:
 
 
 def _remove_upload_temp_files(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        processing = frozenset(
+            job_id.hex
+            for job_id in db.scalars(
+                select(ImportJob.id).where(ImportJob.status == ImportJobStatus.PROCESSING.value)
+            )
+        )
     return remove_stale_temp_files(
         temp_dir(ctx.settings.import_tmp_dir),
         now_timestamp=ctx.now.timestamp(),
         max_age_seconds=UPLOAD_TEMP_MAX_AGE.total_seconds(),
         dry_run=ctx.dry_run,
+        keep_jobs=processing,
     )
 
 
@@ -152,6 +175,36 @@ def _prune_oauth_states(ctx: StepContext) -> int:
         return prune_oauth_states(db, ctx.now, dry_run=ctx.dry_run)
 
 
+def _prune_auth_tokens(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_auth_tokens(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
+def _fail_stuck_import_jobs(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return fail_stuck_import_jobs(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
+def _prune_waitlist_signups(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_waitlist_signups(
+            db,
+            now=ctx.now,
+            retention_days=ctx.settings.waitlist_retention_days,
+            dry_run=ctx.dry_run,
+        )
+
+
+def _prune_unattached_invitations(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_unattached_invitations(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
+def _prune_import_jobs(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_import_jobs(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
 def _sync_provider_connections(ctx: StepContext) -> int:
     providers = ctx.providers or build_providers(ctx.settings)
     try:
@@ -166,11 +219,16 @@ def _sync_provider_connections(ctx: StepContext) -> int:
 STEPS: tuple[Step, ...] = (
     Step("parse_runs_scrubbed", _scrub_parse_runs),
     Step("rate_limit_events_pruned", _prune_rate_limit_events),
+    Step("import_jobs_failed", _fail_stuck_import_jobs),
     Step("upload_temp_files_removed", _remove_upload_temp_files),
     Step("coach_qa_pending_released", _release_coach_qa_pending),
     Step("job_runs_pruned", _prune_job_runs),
     Step("account_deletions_pruned", _prune_account_deletions),
     Step("oauth_states_pruned", _prune_oauth_states),
+    Step("auth_tokens_pruned", _prune_auth_tokens),
+    Step("waitlist_signups_pruned", _prune_waitlist_signups),
+    Step("unattached_invitations_pruned", _prune_unattached_invitations),
+    Step("import_jobs_pruned", _prune_import_jobs),
     Step("provider_connections_synced", _sync_provider_connections),
 )
 

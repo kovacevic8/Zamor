@@ -47,6 +47,7 @@ from app.services.sharing import (
     end_link,
     hash_code,
     known_categories,
+    name_of,
     revoke,
 )
 
@@ -92,7 +93,7 @@ def _guardian_view(
         id=grant.id,
         role=GrantRole(grant.role),
         categories=known_categories(grant.categories),
-        grantee_display_name=names.get(grant.grantee_user_id, ""),
+        grantee_display_name=name_of(names, grant.grantee_user_id) or "",
         status=effective_grant_status(grant, minor, now, guardians),
         digest=grant.digest,
         ends_at=grant.ends_at,

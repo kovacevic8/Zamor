@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
 import { LEVEL_LEGEND_TEXT } from "@/lib/load/levels";
 import { MAPPED_REGION_IDS } from "@/lib/load/regions";
+import { runAxe } from "@/test/axe";
 import { BodyMap, MAP_REGION_IDS } from "./BodyMap";
 
 function renderMap(selected: string | null = null, onSelect = vi.fn()) {
@@ -128,6 +129,26 @@ describe("BodyMap", () => {
   });
 });
 
+describe("BodyMap figure (docs/DESIGN.md, front and back)", () => {
+  it("draws a decorative anatomical outline per view and region shapes as paths, with no inline <style>", async () => {
+    const { container } = renderMap();
+    const views = screen.getAllByRole("group").filter((g) => /^(Front|Back) view$/.test(g.getAttribute("aria-label") ?? ""));
+    expect(views.map((g) => g.getAttribute("aria-label"))).toEqual(["Front view", "Back view"]);
+    for (const view of views) {
+      const figure = view.querySelector(".body-figure")!;
+      expect(figure).toHaveAttribute("aria-hidden", "true");
+      // A smoothed outline (cubic segments), not boxes.
+      expect(figure.querySelector("path")!.getAttribute("d")).toMatch(/^M [\d.-]+ [\d.-]+ C /);
+    }
+    const shapes = container.querySelectorAll(".body-region-shape");
+    expect(shapes.length).toBeGreaterThanOrEqual(16);
+    for (const shape of shapes) expect(["path", "ellipse"]).toContain(shape.tagName.toLowerCase());
+    // CSP: class-based styles only (globals.css); a fill attribute per level is the one inline style.
+    expect(container.querySelector("style")).toBeNull();
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+});
+
 describe("BodyMap markers (Phase 3)", () => {
   it("marks a region with a text marker and adds the marker's words to the region's name", () => {
     render(
@@ -139,11 +160,21 @@ describe("BodyMap markers (Phase 3)", () => {
       />,
     );
     const marker = screen.getByTestId("region-marker-shoulder");
-    expect(marker).toHaveAttribute("role", "img");
-    expect(marker).toHaveAttribute("aria-label", "see note below");
+    // Inside the button the drawing is presentational: its words are in the button's name instead.
+    expect(marker).toHaveAttribute("aria-hidden", "true");
+    expect(marker).not.toHaveAttribute("role");
     // A neutral "i", never an exclamation mark (no alarm framing).
     expect(marker.textContent).toBe("i");
     expect(screen.getByRole("button", { name: "Shoulder: 300 AU estimated, high, medium confidence, see note below" })).toBeInTheDocument();
     expect(screen.queryByTestId("region-marker-quadriceps")).not.toBeInTheDocument();
+  });
+
+  it("keeps axe green with a marker inside a region button", async () => {
+    const { container } = render(
+      <main>
+        <BodyMap regions={WEEKLY_LOAD_FIXTURE.regions} selectedRegion={null} onSelect={vi.fn()} markers={{ shoulder: "see note below" }} />
+      </main>,
+    );
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 });

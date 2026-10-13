@@ -97,7 +97,18 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """argon2id hash. The plain password is never stored, returned or logged."""
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    """Embedded in every JWT as `tv`; incremented by change-password and logout-all."""
+    """Embedded in every JWT as `tv`; incremented by change-password, password reset and
+    logout-all."""
+    email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    """When the current `email` was confirmed through a link (launch final). Null: unverified,
+    including every account created before migration 0017. Grants, guardian invites and
+    provider connections need it (`app.api.deps.VerifiedUser`)."""
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    """When the person accepted the terms and the privacy notice at signup (null for accounts
+    created before migration 0017)."""
+    terms_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    privacy_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """The accepted documents' versions (`app.core.legal.document_version`)."""
 
     athlete: Mapped["Athlete"] = relationship(back_populates="user", uselist=False)
 
@@ -579,13 +590,22 @@ class Grant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     Only the owner creates a grant (never a guardian, never the grantee). `categories` is a JSON
     list of `DataCategory` values; nothing is implied by another category. `status` stores
-    `active`, `pending_guardian` or `revoked`; `expired` is derived (`now > ends_at`) and the
+    `pending_acceptance`, `declined`, `active`, `pending_guardian` or `revoked`; `expired` is
+    derived (`now > ends_at`) and the
     effective status (minor owner, guardian approval still backed by an ACTIVE guardian link) is
     computed by `app.core.permissions.effective_grant_status`. `reviewed_at` is set when the
     owner edits or confirms the grant; a grant created while the owner was a minor and not
     reviewed since their 18th birthday is listed with `needs_review`. Grants are never deleted
     by the API (revoked instead), so the access log keeps its reference. Account metadata:
     `app.core.sharing.ACCOUNT_METADATA_TABLES`, never itself shareable.
+
+    Launch final L3 (migration 0018): a grant starts `pending_acceptance` and goes live only when
+    the grantee accepts it (`accepted_at`; then `active`, or `pending_guardian` for a minor
+    owner's coach / S&C / physio grant) or ends when they decline (`declined`, `declined_at`).
+    The typed email is never stored: `grantee_email_hash` is a keyed HMAC of it
+    (`app.services.sharing.grantee_email_hash`) and `grantee_email_hint` a masked form shown
+    only to the owner. `grantee_user_id` is NULL until an account with that verified email
+    exists (the invitation is then attached to it).
     """
 
     __tablename__ = "grants"
@@ -594,9 +614,16 @@ class Grant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     owner_athlete_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    grantee_user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    grantee_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
     )
+    """NULL while the invitation waits for an account with a verified matching email."""
+    grantee_email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    """HMAC-SHA256 (hex) of the email the owner typed; NULL on grants made before migration 0018."""
+    grantee_email_hint: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    """The typed email masked (`a•••@example.com`) for the owner's own list; never the address."""
+    accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    declined_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     """`coach`, `s_and_c`, `physio`, `guardian` or `family` (`app.schemas.sharing.GrantRole`)."""
     categories: Mapped[list[str]] = mapped_column(json_type(), nullable=False)
@@ -765,6 +792,35 @@ class ImportBatch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     source_app: Mapped[str] = mapped_column(String(16), nullable=False)
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
     counts: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+
+
+class ImportJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One background Apple Health file import (docs/DATA_MODEL.md "import_jobs", launch final
+    L4, migration 0019). Created once the upload is on disk; the parse runs after the `202`.
+
+    Holds no file name and no file content: only the owner, the source, `status`
+    (`processing`, `done`, `failed`), the outcome `counts` (the JSON of `ImportCounts`, done
+    only), a stable `error_code` (failed only), the resulting `batch_id` and `finished_at`.
+    Owner-only (`app.core.sharing.OWNER_ONLY_TABLES`), exported and deleted with the account.
+    The daily job marks a job still `processing` after an hour as `failed` (`import_failed`)
+    and deletes finished jobs after `IMPORT_JOBS_RETENTION_DAYS`."""
+
+    __tablename__ = "import_jobs"
+    __table_args__ = (Index("ix_import_jobs_status_created_at", "status", "created_at"),)
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_app: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    counts: Mapped[dict[str, Any] | None] = mapped_column(
+        json_type(none_as_null=True), nullable=True
+    )
+    error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("import_batches.id", ondelete="SET NULL"), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class WearableWorkout(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -1070,3 +1126,28 @@ class AccountDeletion(UUIDPrimaryKeyMixin, Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     deleted_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+
+
+class AuthToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A single-use emailed link token (docs/DATA_MODEL.md "auth_tokens", launch final).
+
+    `purpose`: `verify_email` (24 h), `reset_password` (30 min) or `change_email` (24 h, with the
+    requested `new_email`). Only the SHA-256 of the random token is stored (`token_hash`); the
+    token itself exists only in the emailed link. `used_at` marks it consumed (a token is never
+    accepted twice). Owner `user_id` (ON DELETE CASCADE: tokens go with the account). Not
+    exported (secrets); rows expired or used more than a day ago are deleted by the daily job."""
+
+    __tablename__ = "auth_tokens"
+    __table_args__ = (Index("ix_auth_tokens_user_id_purpose", "user_id", "purpose"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    new_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, index=True)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    def __repr__(self) -> str:  # never the hash or the address
+        return f"AuthToken(id={self.id!s}, purpose={self.purpose!r})"

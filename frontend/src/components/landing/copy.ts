@@ -92,14 +92,19 @@ export const LANDING_COPY = {
   footer: {
     label: "Footer",
     copyright: `© 2026 ${APP_NAME}.`,
+    privacyPolicy: "Privacy notice",
+    terms: "Terms of use",
+    /** Shown only when `NEXT_PUBLIC_INSTAGRAM_HANDLE` is set: "Instagram @<handle>". */
+    instagram: "Instagram",
   },
 } as const;
 
 /**
- * Where an athlete writes to be removed from the waitlist before the beta opens. Null until
- * the product owner sets it before launch; the small print then adds the sentence.
+ * Where an athlete writes to be removed from the waitlist before the beta opens: the build-time
+ * `NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL` (`@/lib/publicConfig`). Null when unset; the small print
+ * then leaves the sentence out.
  */
-export const PRIVACY_CONTACT_EMAIL: string | null = null;
+export { PRIVACY_CONTACT_EMAIL } from "@/lib/publicConfig";
 
 /** Screen labels inside the phone visuals, from the design's app sections. */
 export const VISUAL_COPY = {

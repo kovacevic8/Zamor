@@ -60,7 +60,9 @@ describe("BodyScreen soreness and pain log", () => {
 
   it("marks regions with active guidance in text and lists the last 14 days of entries", async () => {
     await renderBody();
-    expect(screen.getByTestId("region-marker-shoulder")).toHaveAttribute("aria-label", GUIDANCE_MARKER);
+    // The marker's words are part of the region button's name (the drawing itself is aria-hidden).
+    expect(screen.getByTestId("region-marker-shoulder")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("button", { name: new RegExp(`^Shoulder: .*, ${GUIDANCE_MARKER}$`) })).toBeInTheDocument();
     expect(screen.getByTestId("region-marker-knee")).toBeInTheDocument();
     expect(screen.queryByTestId("region-marker-quadriceps")).not.toBeInTheDocument();
     expect(GUIDANCE_MARKER).toBe("see note below");

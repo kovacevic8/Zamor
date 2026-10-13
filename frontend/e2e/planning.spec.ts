@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   RUNNER_TIMEZONE,
+  acceptInvitationsViaApi,
   checkLoadScreen,
   expectFitsViewport,
   expectNoAlarmWording,
@@ -22,14 +23,16 @@ import {
 test("coach proposes a group session; the athlete accepts with an adjustment; both see planned vs logged", async ({ page, browser }) => {
   const coachContext = await browser.newContext();
   const coach = await coachContext.newPage();
-  const coachAccount = await signUpViaApi(coach, { display_name: "Coach Kim", email: uniqueEmail("coach"), timezone: RUNNER_TIMEZONE });
+  const coachAccount = await signUpViaApi(coach, { verified: true, display_name: "Coach Kim", email: uniqueEmail("coach"), timezone: RUNNER_TIMEZONE });
 
-  await signUpViaApi(page, { display_name: "Ana", timezone: RUNNER_TIMEZONE });
+  await signUpViaApi(page, { verified: true, display_name: "Ana", timezone: RUNNER_TIMEZONE });
   const endsAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
   const grant = await page.request.post("/api/v1/sharing/grants", {
     data: { grantee_email: coachAccount.email, role: "coach", categories: ["training", "load"], purpose: "Autumn block", ends_at: endsAt, digest: true },
   });
   expect(grant.status(), await grant.text()).toBe(201);
+  // Nothing is shared until the coach accepts the invitation.
+  await acceptInvitationsViaApi(coach);
 
   // The coach builds the plan: a title from the fixed list (no free text), date, a description, then the review.
   await coach.goto("/coach");

@@ -43,6 +43,12 @@ export const IMPORT_BUTTON = "Import";
 export const READING_STATUS = "Reading your file…";
 export const CANCEL_UPLOAD = "Cancel";
 export const UPLOAD_CANCELLED = "Upload cancelled. Nothing was imported.";
+/** Shown while the background import runs (launch final L4): the job id lives only in this page. */
+export const READING_LEAVE_NOTE = "You can leave this page; new workouts will appear in Review workouts.";
+/** After about 15 minutes of polling without an answer. */
+export const STILL_WORKING = "Still working — check back later.";
+/** Polling stopped on an unexpected answer; the import itself may still finish. */
+export const JOB_CHECK_ERROR = "Couldn't check on your import. If it finishes, new workouts will appear in Review workouts.";
 
 export function uploadingStatus(percent: number | null): string {
   return percent === null ? "Uploading…" : `Uploading… ${String(percent)}%`;

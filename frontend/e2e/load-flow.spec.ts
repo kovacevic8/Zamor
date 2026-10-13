@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { checkLoadScreen, expectNoAlarmWording, mondayOf, uniqueEmail } from "./helpers";
+import { agreeAndCreateAccount, checkLoadScreen, expectNoAlarmWording, mondayOf, uniqueEmail } from "./helpers";
 
 const EXPLAIN = "How was this calculated?";
 
@@ -23,7 +23,7 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   await page.getByLabel("Email").fill(uniqueEmail("load"));
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByLabel("Date of birth").fill("1995-05-05");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await agreeAndCreateAccount(page);
   await expect(page).toHaveURL(/\/today$/);
 
   await page.getByLabel("What did you do today?").fill("45 min rallying, felt good");

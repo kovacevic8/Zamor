@@ -3,7 +3,9 @@
 
 from typing import Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.common import NormalisedEmail
 
 WaitlistSource = Literal["landing", "instagram"]
 """Which entry point showed the form. A fixed allowlist, never free text: anything else
@@ -16,7 +18,7 @@ WAITLIST_SOURCES: tuple[str, ...] = get_args(WaitlistSource)
 class WaitlistRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    email: EmailStr = Field(description="Trimmed and lowercased before storage.")
+    email: NormalisedEmail = Field(description="Trimmed and lowercased before storage.")
     age_confirmed: bool = Field(
         strict=True,
         description=(

@@ -85,7 +85,7 @@ describe("connected apps copy (integrations)", () => {
     expect(copy.deleteValuesAction("WHOOP")).toBe("Delete WHOOP heart rate and sleep values");
     expect(copy.deleteValuesAction("Garmin")).toBe("Delete Garmin heart rate and sleep values");
     expect(HRV_TWO_CARDS_NOTE).toBe(
-      "Apple Health and WHOOP or Garmin measure heart rate variability in different ways, so each has its own card. Don't compare the numbers.",
+      "Apple Health and your connected apps measure heart rate variability in different ways, so each has its own card. Don't compare the numbers.",
     );
     expect(copy.sourceDeletedNote("WHOOP")).toBe("WHOOP no longer has this workout. Your session is unchanged.");
     expect(copy.NOT_AVAILABLE).toBe("Not available yet");

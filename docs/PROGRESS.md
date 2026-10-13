@@ -16,8 +16,35 @@ The orchestrator updates this file at the end of every task and phase.
 | L — Launch readiness | ✅ built, review-approved, merged to main (2026-10-11); ops trial runs (backup, restore) and counsel items pending | launch-readiness -> main | 3897 backend + 37 Postgres tests, 879 frontend unit, 48 Playwright, prod smoke 34/34; migrations 0012-0014; narrative prompt 1.1.1 |
 | H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
+| F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
 
 ## Decisions
+- 2026-10-13 (launch final L6 fixes, orchestrator under delegated authority): widening a grant,
+  approving as a guardian, accepting a guardian link and sending group proposals need a verified
+  email (narrowing, revoking and withdrawing never do); accepting an invitation must match what the
+  invitee saw (409 if the owner changed it); unattached invitations appear only in an adult's
+  export; display names refuse more than 6 digits in a run, 5+ spelled digits, link hosts,
+  look-alike letters and app names followed by a handle, while ordinary names ("Snap Dragon",
+  "Ma. De La Cruz") pass; emails are NFKC-normalised when they contain an ASCII "@"; the operator
+  CLI answers `status=not_found` for a value that is not an address.
+- 2026-10-13 (launch final L3, orchestrator under delegated authority): grant creation is
+  enumeration-neutral (same 201, `pending_acceptance`, no grantee name until accepted, 0.3 s floor,
+  20 creates per owner per day); the typed email is never stored: a keyed hash (key derived from
+  `RATE_LIMIT_PEPPER`) plus a masked hint (`b***@example.com`); invitations attach only to verified
+  adult accounts (at creation, verification, reset, email change, or when listing invitations);
+  only verified adult addresses get the (data-free) invitation email; one live grant per typed
+  email; editing a pending grant keeps it pending; at 18 pending non-guardian invites are flagged
+  `needs_review`, guardian-role invites expire; the accept response never reveals whether a
+  guardian step follows (it would reveal a minor). Invitations never accepted are deleted 30 days
+  after they end, whether or not they reached an account (final review: deciding on "attached"
+  would have revealed which emails have accounts).
+- 2026-10-13 (launch final L1, orchestrator under delegated authority): email links carry tokens in
+  the URL fragment (never in server logs); a successful password reset also verifies the email; a
+  password reset or change cancels a pending email change; confirming an email change keeps
+  sessions; the old address is told of a change without seeing the new one; `auth_tokens` hold
+  SHA-256 hashes only, are deleted with the account and pruned one day after expiry; existing
+  accounts start unverified; the display-name contact filter errs towards refusing contact
+  details while ordinary names pass (refined in the L6 and final-review fixes).
 - 2026-10-12 (integrations J1/J2, orchestrator under delegated authority): engine 0.5.0 adds
   `hrv_rmssd` (label "heart rate variability (RMSSD)", never mixed with SDNN), WHOOP and Garmin
   workout types (rowing stays unmapped like Apple's), and `select_recovery_source` (most days in
@@ -406,118 +433,54 @@ The orchestrator updates this file at the end of every task and phase.
   `make test-db` (added in Phase 1) against docker compose Postgres (ADR 0002).
 
 ## Known limitations
-- Phase 6 (2026-10-11): Apple Health import is synchronous and capped (512 MB upload); very large
-  exports may time out; import, export and Ask Zamor rate limiters are in memory per process;
-  Health Connect needs the native companion app;
-  Ask Zamor redirects some ordinary stress questions to the health text (fails safe).
-- Phase 5 (2026-10-11): any athlete can learn whether an email has an adult account by creating
-  and revoking a grant (grantees do not accept grants); display names are free text set at signup
-  (80 chars) and are the only adult-chosen text an athlete sees; plan structure (counts, durations)
-  could in theory encode digits; `core/consent.py` is staged but unused until a country field
-  exists; there are no concurrency tests for the `create_grant` and `approve_grant` locks (only
-  `redeem` has a Postgres concurrency test).
-- All knowledge-base weights are unvalidated expert estimates (KB v0.1.0).
-- `load_kg` does not yet influence regional weights (no 1RM / bodyweight normalization).
-- `parse_run_id` is not single-use: the same run can be attached to two sessions (double
-  submit), and deleting either scrubs the run for both. A parse run whose status is `failure` can
-  also be referenced on save. Both are documented by tests in `tests/test_edge_sessions.py`;
-  revisit when idempotent saves are designed.
-- Parse runs that never led to a saved session are scrubbed after 30 days by the daily job (launch
-  readiness R3); until then they keep `input_text`/`raw_output`.
-- `parse_runs.raw_output` intentionally keeps model text the safety scrub removed, for
-  parser-quality review only. It is internal: never rendered to any user, coach or guardian, never
-  logged, exported, used for evals or training. Operator access only.
-- `name_raw` and `count_unit` are treated as the athlete's own words and are not passed through the
-  language checker (the model can author them; revisit with personal vocabulary in Phase 3).
-- Dictation uses the browser's Web Speech API; the browser vendor may process the audio. AthleteOS
-  receives only the text, and only when the athlete taps Parse.
-- The authoritative under-13 check is server-side; a rejected signup's fields are received
-  transiently (never stored or logged). Counsel review of the COPPA posture is pending (see
-  docs/SAFETY_AND_LANGUAGE.md).
-- Phase 1 has no pain/soreness feature: a pain mention in athlete text may be echoed verbatim in
-  `notes`; the "talk to a qualified professional" copy arrives with Phase 3 wellness features.
-- Signup `409 email_taken` reveals account existence; there is no rate limit on signup or parse
-  (LLM-cost abuse surface) yet.
-- `AthleteOut` returns `date_of_birth` to the athlete themselves; since Phase 5 the UI uses it to
-  pick under-18 copy (`lib/sharing/age.ts`), so it stays (decision 2026-10-12).
-- No account deletion or export until Phase 6; per-session delete is the only erasure path.
-- Per-IP login limiting is not effective behind the Next.js rewrite on its own: the rewrite does
-  not append `X-Forwarded-For`, and with the dev `TRUSTED_PROXY_IPS` setting the header is
-  spoofable. Locally the per-email limit is the effective protection; production needs an
-  appending reverse proxy in front of Next.js (see the decision above).
-- 422 `validation_error` messages are shown verbatim on the Today screen (Pydantic wording; they
-  may quote a non-secret input fragment for malformed ids or emails, never a password or the
-  athlete's text).
-- The client-side under-13 pre-check uses the device date; the server check in the athlete's
-  timezone remains authoritative.
-- Phase 2: the session-RPE load has no confidence of its own; `LoadEstimate.confidence` is the
-  value-weighted mean of regional exposure confidences and is null when no activity is mapped, so
-  the session card then shows "Confidence not available" with the source badge.
-- Phase 2: `GET /load/weekly` loads every session before `start` as history (unbounded; fine at
-  current volumes, bound the window later) and may write (lazy estimate) on read.
-- Phase 2: estimates stored by engine 0.2.0 have no `activity_factors`; until recomputed, their
-  explain rows carry no per-activity factors (the regional totals remain). `POST /load/recompute`
-  refreshes them; the UI offers it from the stale notice.
-- Phase 2: `GET /load/weekly` accepts `start` in `0001-01-29 .. 9999-12-25` only (422 otherwise).
-- Phase 2: week-level `confidence` (the badge on the weekly total, monotony, strain and both
-  rolling averages) is the value-weighted mean of the regional exposure confidences; the
-  session-RPE-derived numbers themselves have no confidence of their own. The weekly explain
-  sheet says so.
-- Phase 2: weekly `source` is the least certain source among the week's sessions regardless of
-  each session's share of the total; one AI-estimated session marks every weekly stat "Estimated
-  by AI". The weekly explain sheet's session rows show which session.
-- Phase 2: the frontend shows an engine `reason` string verbatim only for a `reason_code` unknown
-  to the build (unreachable with the current backend); any new engine reason text must be
-  copy-reviewed before it is added.
-- Phase 2: session-level `notes` corrections store the note text in `corrections.before/after`
-  (deleted with the session); Phase 6 export and deletion must cover it.
-- Phase 3: a week still in progress regenerates its narrative on the next view after every change
-  (one model call per changed view).
-- Phase 3 verification (2026-10-10): under heavy machine load (load average ~20 from unrelated
-  processes) two vitest files and four Playwright specs timed out; all passed on re-run, and
-  `e2e/body-a11y.spec.ts` (failed once on a `toHaveURL` wait) passed 12/12 with `--repeat-each=3`.
-  Treat its URL wait as a flakiness risk under load.
-- Phase 3: the weekly narrative sends the week's wellness averages and their difference from the
-  athlete's usual (no notes, no identity) to the configured model provider. Before launch the
-  privacy notice must disclose this and counsel must review the provider's data-processing and
-  retention terms, particularly for minors.
-- Phase 3: a deleted check-in can live on in that week's stored narrative text until the week is
-  next viewed; Phase 6 export and deletion must cover `weekly_reports.content`.
-- Phase 3: wellness and soreness rows (and their notes) have no retention window; Phase 6 export and
-  deletion must include them.
-- Phase 3: the privacy copy ("Only you can see this", "Nobody else can see them") holds only while
-  no sharing exists; Phase 5 must update it together with the grant UI.
-- Phase 3: the safety checker is a narrow backstop; the narrative relies mainly on its prompt.
-  Review a sample of real narrative outputs periodically.
-- Phase 3: both narrative quotas (automatic rewrites and manual regenerations) are in memory per
-  process; with several workers or after a restart they allow more model calls (and more provider
-  processing of wellness averages) than the stated daily limits. Replace with a shared store with
-  the login limiter.
-- Phase 3: deleting a check-in removes that week's stored narratives; deleting a soreness entry or a
-  session does not (soreness is not in the narrative facts; session changes trigger a rewrite or
-  the guarded stale path). If soreness ever enters the facts, add the same deletion cascade.
-- Phase 3: a stale narrative may describe an edited (not deleted) check-in with the old
-  descriptors until the automatic budget resets (next UTC day); the stale note is shown.
-- Phase 4 -> Phase 5: before any coach or guardian grant can include the `matches` category,
-  review free-text `opponent_level` (third-party or minor names) and equipment notes for sharing;
-  manually typed values are not run through the safety checker (athlete's own text, shown only to
-  them today).
-- Phase 4: surface multipliers and side shares are unreviewed expert estimates; the "surface
-  adjustment" note shows at region-total and week level, not per load type or per session.
-- Phase 4: opponent level is kept only when it appears literally in the athlete's text (synonyms
-  and paraphrases are dropped; the athlete re-enters it on review). "stopped" counts as a
-  retirement word, so "stopped at 4-4 for rain" can accept a proposed "ret" score.
-- Phase 1 login rate limiter is in-memory (per process). It resets on restart and is not shared
-  across workers; replace with a shared store before multi-instance deployment.
+Rewritten 2026-10-13 to current truth (older entries that later work fixed were removed; the
+history stays in the phase sections and Decisions).
 
-- Zamor UI (2026-10-10): the body silhouette is still the simplified Phase 2 geometry, not the
-  design's figure; "vs last week" needs a second `GET /load/weekly` per load screen and the
-  region detail / 4-weeks grid fetch two more (client-side; a server-side `previous_week` field
-  would remove them); "What built it" cannot list the sessions behind a contributor because
-  `WeeklySessionRef` carries no activity ids; the waitlist rate limiter is in-memory per process
-  like login's; waitlist rows are deleted manually (no job); the level words Low/Moderate/High/
-  Very high are relative to the athlete's other regions in the shown period until Phase 3
-  baselines exist.
+Product and science (need people, see the pre-launch checklist)
+- All knowledge-base weights, surface multipliers, side shares, recovery confidences, association
+  thresholds and the reconciliation rules are expert estimates awaiting the sport-scientist review.
+- `load_kg` does not influence regional weights (no 1RM or bodyweight normalisation).
+- The safety checker is a narrow backstop; the parser, the weekly narrative and Ask Zamor rely
+  mainly on their prompts and validators. Review real outputs periodically.
+
+Integrations
+- WHOOP and Garmin are built against documented formats and fake providers only; live behaviour
+  is unverified until the developer apps exist (docs/INTEGRATIONS.md 12.8 lists the Garmin items).
+- Health Connect, and reading Apple Health directly, need a native companion app (not built).
+- Background imports and webhook resyncs run as in-process background tasks: a worker restart
+  loses an import in progress (it shows as failed after an hour; upload again). More than one
+  host needs a shared temp volume or a queue.
+
+Data and privacy
+- `parse_runs.raw_output` keeps model text the safety scrub removed, for operator parser-quality
+  review only; never shown, exported or used for training; scrubbed with the run after 30 days.
+- Dictation uses the browser's speech service; the browser vendor may process the audio.
+- The weekly narrative and Ask Zamor send structured summaries (no notes, no identity) to the
+  model provider; disclosure and the provider's terms are counsel items.
+- Display names are the only adult-chosen text an athlete sees; a contact-detail filter blocks
+  phone numbers, emails, links and handles, but no filter is complete (Chinese numerals, glued
+  spelled digits and non-Latin domains can pass).
+- Plan structure (counts, durations) could in theory encode digits.
+- An adult who accepts a minor's invitation can infer the athlete is a minor if they never appear
+  in "Shared with you" (the guardian step comes after acceptance). The accept response and the
+  export never say so.
+- Deleted data stays in encrypted backups for up to 14 days; restores re-apply deletions from the
+  35-day ledger, but deletions made after the last dump are lost if the live database itself is
+  lost.
+
+Behaviour worth knowing
+- Signup with an existing email answers `409 email_taken` (rate-limited); this reveals that an
+  account exists, as in most apps. Grant creation, password reset and invitations do not.
+- Ask Zamor redirects some ordinary stress questions to the wellbeing text (fails safe).
+- The weekly source badge is the least certain source among the week's sessions.
+- The session-RPE load has no confidence of its own; weekly confidence is the value-weighted mean
+  of the regional exposure confidences.
+- A week in progress regenerates its narrative after each change (within the daily model-call
+  limits).
+- Opponent level is kept only when it appears literally in the athlete's text; "stopped" counts as
+  a retirement word.
+- The client-side under-13 pre-check uses the device date; the server check is authoritative.
+- Under heavy machine load some browser tests have timed out and passed on re-run.
 
 ## Open questions for the product owner
 - For the sport-scientist review (literature review done 2026-10-11, docs/research/
@@ -698,6 +661,89 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Launch final — plan (2026-10-13)
+
+Branch `launch-final`. The product owner asked to fix every remaining problem on the engineering
+side and list the manual launch steps. Everything here is code; reviews, accounts, keys and legal
+text stay on the pre-launch checklist.
+
+### Defaults (orchestrator under delegated authority, protective)
+1. Email: one provider-agnostic sender (SMTP with TLS; console backend in dev/test, refused in
+   production), templates in plain text + simple HTML, no tracking pixels, no athlete data in
+   emails beyond what the email is about.
+2. Email verification: a signed, single-use, 24 h link at signup and on email change; unverified
+   accounts can log training but cannot create or accept grants, connect WHOOP/Garmin, or invite
+   a guardian until verified (a banner explains). Existing accounts are treated as unverified
+   until they verify.
+3. Password reset: neutral response for any email ("If an account exists, we've sent a link"),
+   single-use 30-minute token stored hashed, all sessions signed out on reset (token_version),
+   rate-limited per email and IP.
+4. Grants: creation always answers the same way whether or not the email has an account; a grant
+   is `pending_acceptance` until the grantee (with a verified email matching) accepts; a grant to
+   an email without an account waits (hashed email) and becomes visible after that person signs up
+   and verifies; the athlete sees the grantee's display name only after acceptance. Minors' grants
+   still need guardian approval after acceptance.
+5. Display names: a contact-detail filter (phone numbers, emails, URLs, social handles) at signup
+   and on change, with a plain message; names stay editable.
+6. Legal: `/privacy` and `/terms` pages render text from files the owner fills in; signup requires
+   accepting both (timestamp and version stored); a placeholder banner shows while the files still
+   contain the template marker, and production refuses to start with the marker present.
+7. Apple Health import becomes a background job with status polling (the upload is still deleted
+   right after parsing).
+8. Operator CLI for support requests: export and delete an account by email (with confirmation),
+   resend verification; logs counts only.
+
+### Acceptance criteria
+- F-1 Email sending, verification, password reset, email change (tests incl. token expiry, reuse,
+  enumeration-neutral responses, rate limits, sign-out on reset).
+- F-2 Grant acceptance and neutral creation (tests incl. enumeration, unknown-email invites, minors).
+- F-3 Display-name contact filter (tests).
+- F-4 Legal pages and acceptance (tests; production refusal with the template marker).
+- F-5 Background Apple Health import with status; waitlist retention step; server-side
+  `previous_week`; activity ids on `WeeklySessionRef` so "What built it" lists sessions; callback
+  calls under the fetch budget (tests).
+- F-6 Frontend: verify/reset/change-email screens, verification banner and gates, grant acceptance
+  UI, legal pages and signup checkbox, async import status, design body figure, friendly
+  validation messages, env-driven privacy contact and social handle (tests + e2e).
+- F-7 Operator CLI (tests); "Known limitations" rewritten to current truth.
+- F-8 code-reviewer APPROVE; safety-reviewer APPROVE.
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| L1 | Email, verification, reset, email change, display-name filter, legal acceptance, operator CLI | backend-engineer | - | L2 |
+| L2 | Frontend independent work: body figure, friendly validation, legal pages, env-driven contact/handle | frontend-engineer | - | L1 |
+| L3 | Grant acceptance + neutral creation | backend-engineer | L1 | - |
+| L4 | Background import, waitlist retention, previous_week, session refs, callback budget | backend-engineer | L3 | L5 |
+| L5 | Frontend for L1/L3/L4 + e2e | frontend-engineer | L1, L3 | L4 |
+| L6 | Adversarial tests, reviews, evidence, limitations rewrite, merge, manual checklist | test-engineer, reviewers, orchestrator | all | - |
+
+### Launch final — acceptance evidence (2026-10-13)
+| AC | Evidence |
+|---|---|
+| F-1 | `test_launch_email_auth.py`, `test_email_backend.py`, `test_edge_launch_email.py`: SMTP/console/memory backends, hashed single-use tokens bound to purpose (verify 24 h, reset 30 min, change 24 h), links in the URL fragment, enumeration-neutral reset with a time floor, sign-out everywhere on reset, email change with notices and race handling, NFKC email normalisation; frontend link pages confirm only on tap (`EmailLinkScreens.test.tsx`, `e2e/account-email.spec.ts`). |
+| F-2 | `test_launch_grant_acceptance.py`, `test_edge_launch_grants.py`, `test_grant_acceptance_postgres.py`, AC5.1 matrix extended to 2550 checks: identical creation for any email, keyed-hash invites, attach rules (never minors, unverified or the owner), accept as seen, owner-row lock, 18th birthday, pruning on never-accepted, grantee export limited to what the app shows; `e2e/invitations.spec.ts`. |
+| F-3 | `test_launch_gates_names_legal.py`, `test_edge_launch_names_legal.py`: contact filter (evasions incl. look-alike letters, link hosts, spelled digits) with ordinary names in many scripts passing; linear-time patterns (80-character worst case < 20 ms); profile rate limit. |
+| F-4 | `/privacy` and `/terms` from `legal/*.md`, versioned acceptance at signup, draft banner, production refuses missing, empty or template files. |
+| F-5 | Background Apple Health import jobs (`test_imports_api.py` 202 + polling, `test_launch_upload_retention.py`), waitlist / invitation / job retention steps, `previous_week` and `canonical_ids` (empty in shared views), whole-callback budget. |
+| F-6 | Frontend: verify/reset/change-email screens, banner and gates, invitations, legal pages and checkbox, async import, redrawn body figure, friendly validation and parse-failure messages, env-driven contact; 1074 unit tests, 64 Playwright. |
+| F-7 | Operator CLI (`test_operator_cli.py`, `test_edge_launch_cli.py`); Known limitations rewritten; owner checklist in `docs/LAUNCH_CHECKLIST.md`. |
+| F-8 | code-reviewer APPROVE (round 2, 5178a64); safety-reviewer APPROVE (round 3, 0fb80aa). |
+
+### Launch final — review log
+- L6 adversarial tests (186) found 7 bugs (filter evasions, reset links surviving an email change,
+  email-change race 500, concurrent accepts, attach visible through `updated_at`, empty legal files,
+  CLI email forms): fixed in 2dbf14e with more verification gates and accept-as-seen.
+- Round 1: code-reviewer REQUEST CHANGES (invitation pruning revealed accounts; ReDoS in the name
+  filter); safety-reviewer CHANGES REQUIRED (grantee export revealed a minor's guardian step,
+  purpose and guardian name; filter refused names like Paola; privacy template facts incomplete).
+  Fixed in 5178a64.
+- Round 2: code-reviewer APPROVE; safety-reviewer found a spelled-digit phone-number regression,
+  fixed in 0fb80aa, then APPROVE.
+- Process note: commit 1dc10da was made with one flaky frontend test failing (the orchestrator's
+  check piped through grep and missed the exit code); the test was fixed deterministically in
+  36f090a and later commits use `set -o pipefail`.
 
 ## WHOOP and Garmin integrations — plan (2026-10-12)
 

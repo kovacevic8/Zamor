@@ -97,6 +97,53 @@ class ImportResult(BaseModel):
     counts: ImportCounts
 
 
+# --- background file import (launch final L4) -------------------------------------------------
+
+
+class ImportJobStatus(StrEnum):
+    PROCESSING = "processing"
+    DONE = "done"
+    FAILED = "failed"
+
+
+ImportJobErrorCode = Literal["invalid_import", "import_too_large", "import_failed"]
+"""Why a background import failed: the file is not a readable export (`invalid_import`), its
+zip or export.xml passes a cap once opened (`import_too_large`), or the worker failed or was
+interrupted (`import_failed`, also set by the daily job for a job stuck over an hour)."""
+
+
+class ImportJobAccepted(BaseModel):
+    """`202` of `POST /imports/apple-health`: the upload is on the server and is being parsed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: uuid.UUID
+    status: Literal["processing"] = "processing"
+
+
+class ImportJobOut(BaseModel):
+    """`GET /imports/jobs/{id}`. Counts and codes only: never a file name or file content."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: uuid.UUID
+    status: ImportJobStatus
+    source_app: SourceApp
+    counts: ImportCounts | None = Field(description="Set when `status` is `done`, else null.")
+    batch_id: uuid.UUID | None = Field(
+        description="The stored import record when `done` (null once that record is deleted)."
+    )
+    error_code: ImportJobErrorCode | None = Field(
+        description="Set when `status` is `failed`, else null."
+    )
+    error_message: str | None = Field(
+        description="Safety-reviewed copy for `error_code` (the same text as the synchronous "
+        "error of that code), else null."
+    )
+    created_at: dt.datetime
+    finished_at: dt.datetime | None
+
+
 # --- batch import (companion-app contract) ----------------------------------------------------
 
 

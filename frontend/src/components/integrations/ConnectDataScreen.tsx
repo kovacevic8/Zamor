@@ -6,8 +6,8 @@ import { BACK_LINK_CLASS } from "@/components/account/DataScreen";
 import { SHARING_LINK_CLASS } from "@/components/sharing/SharingScreen";
 import { Button, Card, ErrorMessage, PageTitle } from "@/components/ui";
 import { UPLOAD_ABORTED_CODE, isApiError } from "@/lib/api/client";
-import { deleteRecovery, importAppleHealth } from "@/lib/api/endpoints";
-import type { ImportResult } from "@/lib/api/types";
+import { deleteRecovery, getImportJob, importAppleHealth } from "@/lib/api/endpoints";
+import type { ImportCounts, ImportJobOut } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import {
   ACCEPTED_EXTENSIONS,
@@ -26,8 +26,10 @@ import {
   IMPORT_BUTTON,
   IMPORT_ERROR,
   INVALID_FILE,
+  JOB_CHECK_ERROR,
   NO_FILE_CHOSEN,
   PRIVACY_LINES,
+  READING_LEAVE_NOTE,
   READING_STATUS,
   REMOVE_BUTTON,
   REMOVE_CANCEL,
@@ -40,6 +42,7 @@ import {
   REMOVE_TEXT,
   RESULT_HEADING,
   REVIEW_WORKOUTS_LINK,
+  STILL_WORKING,
   TOO_LARGE,
   UPLOAD_CANCELLED,
   WRONG_FILE,
@@ -48,6 +51,7 @@ import {
   reviewWorkoutsLink,
   uploadingStatus,
 } from "@/lib/integrations/copy";
+import { pollImportJob } from "@/lib/integrations/importJob";
 import { RECOVERY_LINK, RECOVERY_TITLE } from "@/lib/recovery/copy";
 import { useMutation } from "@/lib/phase3/hooks";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
@@ -56,8 +60,11 @@ import { ConnectedApps } from "./ConnectedApps";
 type ImportState =
   | { kind: "idle" }
   | { kind: "uploading"; percent: number | null }
+  /** The upload is on the server (202) and the background job is being polled. */
   | { kind: "reading" }
-  | { kind: "done"; result: ImportResult }
+  | { kind: "done"; counts: ImportCounts }
+  /** Polling gave up after about 15 minutes; the job may still finish. */
+  | { kind: "still-working" }
   | { kind: "cancelled" }
   | { kind: "error"; message: string };
 
@@ -78,6 +85,14 @@ export function importErrorMessage(error: unknown): string {
   if (error.code === "unsupported_import_file" || error.status === 415) return WRONG_FILE;
   if (error.code === "invalid_import" || error.code === "validation_error") return INVALID_FILE;
   if (error.code === "network_error") return error.message;
+  return IMPORT_ERROR;
+}
+
+/** Athlete-facing text for a `failed` job: the API's safety-reviewed message, else by code. */
+export function importJobErrorMessage(job: Pick<ImportJobOut, "error_code" | "error_message">): string {
+  if (job.error_message) return job.error_message;
+  if (job.error_code === "invalid_import") return INVALID_FILE;
+  if (job.error_code === "import_too_large") return TOO_LARGE;
   return IMPORT_ERROR;
 }
 
@@ -102,7 +117,15 @@ export function ConnectDataScreen() {
   const remove = useMutation(deleteRecovery, REMOVE_ERROR);
   const busy = state.kind === "uploading" || state.kind === "reading";
 
-  useEffect(() => () => controller.current?.abort(), []);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      controller.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (state.kind === "done") resultHeading.current?.focus();
@@ -129,8 +152,9 @@ export function ConnectDataScreen() {
     const abort = new AbortController();
     controller.current = abort;
     setState({ kind: "uploading", percent: 0 });
+    let jobId: string;
     try {
-      const result = await importAppleHealth(file, {
+      const accepted = await importAppleHealth(file, {
         signal: abort.signal,
         onProgress: ({ loaded, total }) => {
           if (total !== null && total > 0 && loaded >= total) {
@@ -140,16 +164,37 @@ export function ConnectDataScreen() {
           setState({ kind: "uploading", percent: total ? Math.min(99, Math.floor((loaded / total) * 100)) : null });
         },
       });
-      setState({ kind: "done", result });
+      jobId = accepted.job_id;
     } catch (error) {
+      controller.current = null;
       if (isApiError(error) && error.code === UPLOAD_ABORTED_CODE) {
-        setState({ kind: "cancelled" });
+        // An unmount aborts too; there is nothing left to update then.
+        if (mounted.current) setState({ kind: "cancelled" });
         return;
       }
       if (redirectIfUnauthorized(error)) return;
       setState({ kind: "error", message: importErrorMessage(error) });
+      return;
+    }
+
+    // The parse runs in the background: poll until done or failed (stops on unmount).
+    setState({ kind: "reading" });
+    try {
+      const outcome = await pollImportJob(jobId, { fetchJob: getImportJob, signal: abort.signal });
+      if (outcome.kind === "aborted") return;
+      if (outcome.kind === "timeout") {
+        setState({ kind: "still-working" });
+        return;
+      }
+      const { job } = outcome;
+      if (job.status === "done" && job.counts) setState({ kind: "done", counts: job.counts });
+      else setState({ kind: "error", message: importJobErrorMessage(job) });
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      if (redirectIfUnauthorized(error)) return;
+      setState({ kind: "error", message: JOB_CHECK_ERROR });
     } finally {
-      controller.current = null;
+      if (controller.current === abort) controller.current = null;
     }
   }
 
@@ -160,7 +205,15 @@ export function ConnectDataScreen() {
   }
 
   const status =
-    state.kind === "uploading" ? uploadingStatus(state.percent) : state.kind === "reading" ? READING_STATUS : state.kind === "cancelled" ? UPLOAD_CANCELLED : "";
+    state.kind === "uploading"
+      ? uploadingStatus(state.percent)
+      : state.kind === "reading"
+        ? READING_STATUS
+        : state.kind === "still-working"
+          ? STILL_WORKING
+          : state.kind === "cancelled"
+            ? UPLOAD_CANCELLED
+            : "";
   const describedBy = [hintId, fileError ? errorId : null].filter(Boolean).join(" ");
 
   return (
@@ -241,6 +294,11 @@ export function ConnectDataScreen() {
           <p role="status" aria-live="polite" data-testid="import-status" className={cn("text-sm", status ? "" : "sr-only")}>
             {status}
           </p>
+          {state.kind === "reading" || state.kind === "still-working" ? (
+            <p className="text-sm text-muted" data-testid="import-leave-note">
+              {READING_LEAVE_NOTE}
+            </p>
+          ) : null}
           {state.kind === "error" ? <ErrorMessage>{state.message}</ErrorMessage> : null}
         </form>
 
@@ -250,13 +308,13 @@ export function ConnectDataScreen() {
               {RESULT_HEADING}
             </h3>
             <ul className="list-disc pl-5 text-sm">
-              {importResultLines(state.result.counts).map((line) => (
+              {importResultLines(state.counts).map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
-            {state.result.counts.workouts_new > 0 ? (
+            {state.counts.workouts_new > 0 ? (
               <Link href="/you/connections/workouts" className={SHARING_LINK_CLASS}>
-                <span>{reviewWorkoutsLink(state.result.counts.workouts_new)}</span>
+                <span>{reviewWorkoutsLink(state.counts.workouts_new)}</span>
                 <span aria-hidden="true">›</span>
               </Link>
             ) : null}

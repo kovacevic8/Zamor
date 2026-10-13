@@ -32,6 +32,7 @@ from app.core.rate_limit import DatabaseRateLimiter
 from app.db.models import (
     Athlete,
     ImportBatch,
+    ImportJob,
     OAuthState,
     ProviderConnection,
     RecoveryMetricRow,
@@ -41,6 +42,7 @@ from app.integrations.base import PROVIDER_NAMES, ProviderName, TokenSet
 from app.integrations.crypto import TokenUnreadableError
 from app.integrations.garmin import GarminProvider, code_challenge, new_code_verifier
 from app.integrations.http import (
+    BudgetExhaustedError,
     FetchBudget,
     ProviderAuthError,
     ProviderError,
@@ -397,7 +399,7 @@ def _sync_window(
     return result, not data.budget_exhausted
 
 
-def _request_budget(adapter: WhoopProvider, settings: Settings) -> FetchBudget:
+def _request_budget(adapter: AnyProvider, settings: Settings) -> FetchBudget:
     """The time budget of a fetch made inside an HTTP request (docs/INTEGRATIONS.md
     section 6)."""
     return adapter.http.budget(settings.integration_request_budget_seconds)
@@ -546,15 +548,23 @@ def callback(
             verifier = None
         if verifier is None:
             return _location(back, provider, "exchange_failed")
+    # One time budget for every provider call of this request (launch final L4): the code
+    # exchange, the user-id lookup, the old account's revocation and the backfill, so the whole
+    # callback ends well before the proxy's timeout however slow the provider is.
+    budget = _request_budget(adapter, settings)
     try:
         tokens = adapter.exchange_code(
             code=code,
             redirect_uri=redirect_uri(settings, provider),
             code_verifier=verifier,
             now=now,
+            budget=budget,
         )
-        external_id = adapter.fetch_user_id(_StaticTokens(tokens))
-    except ProviderUnavailableError:
+        external_id = adapter.fetch_user_id(_StaticTokens(tokens), budget=budget)
+    except (ProviderUnavailableError, BudgetExhaustedError):
+        logger.info(
+            "connection exchange unavailable athlete_id=%s provider=%s", athlete.id, provider
+        )
         return _location(back, provider, "provider_unavailable")
     except ProviderError:
         logger.info("connection exchange failed athlete_id=%s provider=%s", athlete.id, provider)
@@ -584,7 +594,7 @@ def callback(
         # the other athlete's working connection to the same account.
         return _location(back, provider, "account_in_use")
     if previous is not None:
-        _revoke_previous_account(db, adapter, provider, previous)
+        _revoke_previous_account(db, adapter, provider, previous, budget)
     logger.info(
         "connection created athlete_id=%s provider=%s connection_id=%s",
         athlete.id,
@@ -596,7 +606,7 @@ def callback(
     backfill_start = now - dt.timedelta(days=settings.integration_backfill_days)
     try:
         if isinstance(adapter, GarminProvider):
-            _garmin_backfill(db, conn, adapter, registry, now, start=backfill_start)
+            _garmin_backfill(db, conn, adapter, registry, now, start=backfill_start, budget=budget)
         else:
             _sync_window(
                 db,
@@ -608,10 +618,19 @@ def callback(
                 now,
                 start=backfill_start,
                 kind="backfill",
-                budget=_request_budget(adapter, settings),
+                budget=budget,
             )
     except ConnectionGoneError:
         pass  # disconnected while the backfill ran: nothing stored
+    except BudgetExhaustedError:
+        # Not a provider failure: the connection stays healthy. WHOOP's daily reconciliation
+        # pull fetches the window; a Garmin athlete can run a sync (a backfill request).
+        db.rollback()
+        logger.info(
+            "connection backfill incomplete connection_id=%s provider=%s reason=budget",
+            connection_id,
+            provider,
+        )
     except (ProviderError, TokenUnreadableError) as exc:
         _record_failure(db, connection_id, exc, now)
     return _location(back, provider, None)
@@ -668,11 +687,12 @@ def _garmin_check_permissions(
     adapter: GarminProvider,
     registry: ProviderRegistry,
     now: dt.datetime,
+    budget: FetchBudget | None = None,
 ) -> bool:
     """Read the user's permissions (refreshing the token when needed) and apply them; commits.
     Provider errors propagate."""
     tokens = ConnectionTokens(db, conn, adapter, registry, now)
-    granted = adapter.fetch_permissions(tokens)
+    granted = adapter.fetch_permissions(tokens, budget=budget)
     stored = db.get(ProviderConnection, conn.id)
     if stored is None:
         return False
@@ -693,17 +713,18 @@ def _garmin_backfill(
     now: dt.datetime,
     *,
     start: dt.datetime,
+    budget: FetchBudget | None = None,
 ) -> bool:
     """Check permissions, then ask Garmin to send [start, now) (asynchronous: the data arrives
     as push / ping notifications). False when a required permission is missing (nothing is
-    requested)."""
-    if not _garmin_check_permissions(db, conn, adapter, registry, now):
+    requested). With a `budget`, `BudgetExhaustedError` propagates once it runs out."""
+    if not _garmin_check_permissions(db, conn, adapter, registry, now, budget):
         return False
     stored = db.get(ProviderConnection, conn.id)
     if stored is None:
         return False
     requests = adapter.request_backfill(
-        ConnectionTokens(db, stored, adapter, registry, now), start=start, end=now
+        ConnectionTokens(db, stored, adapter, registry, now), start=start, end=now, budget=budget
     )
     stored = db.get(ProviderConnection, conn.id)
     if stored is not None:
@@ -850,6 +871,7 @@ def _revoke_previous_account(
     adapter: AnyProvider,
     provider: ProviderName,
     previous: tuple[uuid.UUID, str, TokenSet],
+    budget: FetchBudget | None = None,
 ) -> None:
     """Reconnect with a different account: end the old account's access at the provider,
     best effort (its last access token; no refresh), unless another athlete's connection is
@@ -858,7 +880,7 @@ def _revoke_previous_account(
     if _held_elsewhere(db, provider, old_external, exclude=connection_id):
         return
     try:
-        adapter.revoke(_StaticTokens(tokens))
+        adapter.revoke(_StaticTokens(tokens), budget=budget)
     except Exception as exc:
         logger.info(
             "previous account revoke failed connection_id=%s provider=%s error=%s",
@@ -871,7 +893,8 @@ def _revoke_previous_account(
 def delete_source_data(db: Session, athlete_id: uuid.UUID, source_app: str) -> dict[str, int]:
     """Delete one source's imported data that the athlete has not built on: `unreviewed`,
     `ignored` and orphaned workouts (linked/added with their session deleted), every recovery
-    value and the source's import records. Linked/added workouts stay. No commit."""
+    value and the source's import records and import jobs. Linked/added workouts stay. No
+    commit."""
     unreviewed_or_ignored = WearableWorkout.status.in_(
         (WorkoutStatus.UNREVIEWED.value, WorkoutStatus.IGNORED.value)
     )
@@ -896,6 +919,11 @@ def delete_source_data(db: Session, athlete_id: uuid.UUID, source_app: str) -> d
             RecoveryMetricRow.athlete_id == athlete_id,
             RecoveryMetricRow.source_app == source_app,
         )
+        .execution_options(synchronize_session=False)
+    )
+    db.execute(
+        delete(ImportJob)
+        .where(ImportJob.athlete_id == athlete_id, ImportJob.source_app == source_app)
         .execution_options(synchronize_session=False)
     )
     batches = db.execute(

@@ -14,7 +14,8 @@ import type {
   AssociationsResponse,
   CoachAskResponse,
   CoachQAStatus,
-  ImportResult,
+  ImportJobAccepted,
+  ImportJobOut,
   LinkRequest,
   RecoveryResponse,
   SourceApp,
@@ -64,6 +65,9 @@ import type {
   GuardianLinkOut,
   GuardianMinorOut,
   GuardianMinorsResponse,
+  InvitationAcceptRequest,
+  InvitationDecision,
+  InvitationListResponse,
   SharedAthletesResponse,
   SharedMatchListResponse,
   SharedSessionListResponse,
@@ -79,6 +83,15 @@ import type {
   PlannedSessionListResponse,
   PlannedSessionOut,
   PlannedVsActual,
+  LegalDocument,
+  LegalKind,
+  LegalVersions,
+  VerifyEmailRequest,
+  PasswordResetRequest,
+  PasswordResetConfirm,
+  ChangeEmailRequest,
+  ConfirmEmailChangeRequest,
+  RequestAccepted,
 } from "./types";
 import type {
   SorenessCreateRequest,
@@ -95,6 +108,16 @@ import type {
 
 export const DEFAULT_PAGE_SIZE = 20;
 
+/** `GET /legal/{privacy|terms}` (public): the owner-written document as Markdown. */
+export function getLegalDocument(kind: LegalKind): Promise<LegalDocument> {
+  return apiFetch<LegalDocument>(`/legal/${kind}`);
+}
+
+/** `GET /legal` (public): the current terms and privacy versions signup must send. */
+export function getLegalVersions(): Promise<LegalVersions> {
+  return apiFetch<LegalVersions>("/legal");
+}
+
 export function signup(body: SignupRequest): Promise<AuthResponse> {
   return apiFetch<AuthResponse>("/auth/signup", { method: "POST", body });
 }
@@ -110,6 +133,39 @@ export function logout(): Promise<void> {
 
 export function me(): Promise<AuthResponse> {
   return apiFetch<AuthResponse>("/auth/me");
+}
+
+/** `POST /auth/verify-email` (public): 204; `400 invalid_token` for any unusable link. */
+export function verifyEmail(body: VerifyEmailRequest): Promise<void> {
+  return apiFetch<void>("/auth/verify-email", { method: "POST", body });
+}
+
+/** `POST /auth/resend-verification`: 204; `429 rate_limited`, `503 email_unavailable`. */
+export function resendVerification(): Promise<void> {
+  return apiFetch<void>("/auth/resend-verification", { method: "POST" });
+}
+
+/** `POST /auth/password-reset/request` (public): always 202 (never reveals an account); 429. */
+export function requestPasswordReset(body: PasswordResetRequest): Promise<RequestAccepted> {
+  return apiFetch<RequestAccepted>("/auth/password-reset/request", { method: "POST", body });
+}
+
+/**
+ * `POST /auth/password-reset/confirm` (public): 204, every device is signed out (this browser's
+ * cookie is cleared); `400 invalid_token`.
+ */
+export function confirmPasswordReset(body: PasswordResetConfirm): Promise<void> {
+  return apiFetch<void>("/auth/password-reset/confirm", { method: "POST", body });
+}
+
+/** `POST /auth/change-email`: 202 (a link goes to the new address); 400 `wrong_password`, 422 `email_unchanged`, 429. */
+export function changeEmail(body: ChangeEmailRequest): Promise<RequestAccepted> {
+  return apiFetch<RequestAccepted>("/auth/change-email", { method: "POST", body });
+}
+
+/** `POST /auth/confirm-email-change` (public): 204; `409 email_taken`, `400 invalid_token`. */
+export function confirmEmailChange(body: ConfirmEmailChangeRequest): Promise<void> {
+  return apiFetch<void>("/auth/confirm-email-change", { method: "POST", body });
 }
 
 /**
@@ -361,9 +417,30 @@ export function revokeGrant(id: string): Promise<GrantOut> {
   return apiFetch<GrantOut>(`/sharing/grants/${encodeURIComponent(id)}/revoke`, { method: "POST" });
 }
 
-/** "Shared with N people" and the pending / needs-review counts. */
+/** "Shared with N people" and the pending / needs-review / waiting-to-accept counts. */
 export function getSharingSummary(): Promise<SharingSummary> {
   return apiFetch<SharingSummary>("/sharing/summary");
+}
+
+// --- Invitations (launch final L3) ---------------------------------------------------------------
+// docs/API.md "Invitations": the grantee's side. Verified email only (`403 email_not_verified`).
+
+/** Invitations addressed to the caller that wait for an answer, newest first. */
+export function listInvitations(): Promise<InvitationListResponse> {
+  return apiFetch<InvitationListResponse>("/sharing/invitations");
+}
+
+/**
+ * Accepts an invitation as seen: `body` repeats what the list showed (a `409 invalid_grant_state`
+ * if the athlete changed it since). The answer never says whether a guardian's approval follows.
+ */
+export function acceptInvitation(id: string, body: InvitationAcceptRequest): Promise<InvitationDecision> {
+  return apiFetch<InvitationDecision>(`/sharing/invitations/${encodeURIComponent(id)}/accept`, { method: "POST", body });
+}
+
+/** Declines an invitation (terminal; the athlete sees "Declined"). */
+export function declineInvitation(id: string): Promise<InvitationDecision> {
+  return apiFetch<InvitationDecision>(`/sharing/invitations/${encodeURIComponent(id)}/decline`, { method: "POST" });
 }
 
 /** "Who viewed what": the caller's own access log, newest first. */
@@ -545,13 +622,19 @@ export function deleteAccount(body: AccountDeleteRequest): Promise<void> {
 
 /**
  * `POST /imports/apple-health` (multipart, field `file`): the Health app's zip or its export.xml.
- * Synchronous: resolves when the file is parsed and stored. 413 `import_too_large`, 415
+ * Resolves with `202 {job_id, status: "processing"}` once the upload is on the server; the parse
+ * runs in the background (poll `getImportJob`). Synchronous errors: 413 `import_too_large`, 415
  * `unsupported_import_file`, 422 `invalid_import`, 429 `rate_limited` (5 an hour).
  */
-export function importAppleHealth(file: File, options: ApiUploadOptions = {}): Promise<ImportResult> {
+export function importAppleHealth(file: File, options: ApiUploadOptions = {}): Promise<ImportJobAccepted> {
   const body = new FormData();
   body.append("file", file, file.name);
-  return apiUpload<ImportResult>("/imports/apple-health", body, options);
+  return apiUpload<ImportJobAccepted>("/imports/apple-health", body, options);
+}
+
+/** `GET /imports/jobs/{id}`: the caller's own import job; another's or an unknown id is 404. */
+export function getImportJob(jobId: string): Promise<ImportJobOut> {
+  return apiFetch<ImportJobOut>(`/imports/jobs/${encodeURIComponent(jobId)}`);
 }
 
 export const WORKOUTS_PAGE_SIZE = 50;

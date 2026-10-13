@@ -280,7 +280,10 @@ def test_profile_patch_sets_and_clears_handedness(
     [
         {},
         {"handedness": "ambidextrous"},
-        {"handedness": "right", "display_name": "Someone"},
+        # Launch final: display_name became editable (its own tests are in
+        # test_launch_gates_names_legal.py); email stays out of this endpoint.
+        {"handedness": "right", "email": "someone@example.com"},
+        {"display_name": None},
         {"handedness": "right", "date_of_birth": "2015-01-01"},
         {"is_minor": False},
         {"handedness": "right", "athlete_id": "00000000-0000-0000-0000-000000000001"},

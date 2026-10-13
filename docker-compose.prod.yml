@@ -26,6 +26,9 @@ x-backend: &backend
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:?set POSTGRES_DB}
     IMPORT_TMP_DIR: /var/lib/zamor/imports
     DB_AUTO_CREATE: "false"
+    # Mounted read-only into the backend service (./legal). The migrate and jobs services never
+    # read it.
+    LEGAL_DIR: /app/legal
   read_only: true
   tmpfs:
     - /tmp:size=64m,mode=1777
@@ -79,6 +82,10 @@ services:
       context: ./frontend
       args:
         API_URL: http://backend:8000
+        # Inlined into the client bundle at build time (public values, not secrets): the privacy
+        # contact on the legal pages and the social handle in the footer. Empty hides them.
+        NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL: ${NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL:-}
+        NEXT_PUBLIC_INSTAGRAM_HANDLE: ${NEXT_PUBLIC_INSTAGRAM_HANDLE:-}
     image: zamor-frontend:${ZAMOR_VERSION:-local}
     networks: [edge]
     read_only: true
@@ -94,6 +101,9 @@ services:
     <<: *backend
     volumes:
       - imports_tmp:/var/lib/zamor/imports
+      # The owner's privacy.md and terms.md (docs/DEPLOYMENT.md "Legal documents"), read once at
+      # start. LEGAL_DIR is set in x-backend; production refuses to start on the template.
+      - ./legal:/app/legal:ro
     networks: [edge, data]
     depends_on:
       migrate:

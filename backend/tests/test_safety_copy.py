@@ -63,10 +63,15 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
         lambda: errors.invalid_match("score 'w/o' and result 'walkover' go together"),
     ),
     # Phase 5 T1 (docs/API.md "Sharing (Phase 5)", "Guardian links").
-    ("grantee_not_eligible", errors.grantee_not_eligible),
+    ("grantee_not_eligible", errors.grantee_is_self),
     ("grantee_not_eligible", errors.guardian_grantee_not_eligible),
     ("invalid_grant_period", lambda: errors.invalid_grant_period(365)),
     ("grant_exists", errors.grant_exists),
+    # Launch final L3 (docs/API.md "Sharing (Phase 5)", "Invitations").
+    ("grant_exists", errors.invitation_duplicate),
+    ("invitation_changed", errors.invitation_changed),
+    ("rate_limited", lambda: errors.profile_rate_limited(3600)),
+    ("rate_limited", lambda: errors.grant_create_rate_limited(3600)),
     ("invalid_grant_state", errors.invalid_grant_state),
     ("guardian_not_applicable", errors.guardian_not_applicable),
     ("guardian_must_be_adult", errors.guardian_must_be_adult),
@@ -106,6 +111,17 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("invalid_signature", errors.invalid_signature),
     ("payload_too_large", errors.payload_too_large),
     ("invalid_webhook", errors.invalid_webhook),
+    # Launch final L1 (docs/API.md "Auth endpoints", "Display names", "Legal").
+    ("email_not_verified", errors.email_not_verified),
+    ("invalid_token", errors.invalid_token),
+    ("email_unavailable", errors.email_unavailable),
+    ("rate_limited", lambda: errors.email_rate_limited(3600)),
+    ("display_name_not_allowed", errors.display_name_not_allowed),
+    ("legal_not_accepted", errors.legal_not_accepted),
+    ("email_taken", errors.email_change_taken),
+    ("email_unchanged", errors.email_unchanged),
+    # Launch final L4: a background import job's `error_message`.
+    ("import_failed", errors.import_failed),
 ]
 
 
@@ -150,6 +166,13 @@ def test_every_documented_error_code_has_a_factory() -> None:
         # Integrations J2 (docs/API.md "Connections").
         "provider_disabled", "not_connected", "reconnect_required", "provider_unavailable",
         "invalid_signature", "payload_too_large", "invalid_webhook",
+        # Launch final L1 (docs/API.md "Auth endpoints", "Display names", "Legal").
+        "email_not_verified", "invalid_token", "email_unavailable", "display_name_not_allowed",
+        "legal_not_accepted", "email_unchanged",
+        # Launch final L4 (docs/API.md "Imports"): a background import job's error code only.
+        "import_failed",
+        # Final review (docs/API.md "Invitations"): accept "as seen" on a changed invitation.
+        "invitation_changed",
     }  # fmt: skip
     constants = {
         value

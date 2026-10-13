@@ -27,13 +27,16 @@ type BodyMapProps = {
   markers?: Readonly<Record<string, string>>;
 };
 
+type Point = readonly [number, number];
+
 type Shape =
-  | { kind: "ellipse"; dx: number; cy: number; rx: number; ry: number }
-  | { kind: "rect"; dx: number; y: number; w: number; h: number; r: number; rotate?: number };
+  /** A closed outline through the points (smoothed), x relative to the figure centre. */
+  | { kind: "outline"; points: readonly Point[] }
+  | { kind: "ellipse"; dx: number; cy: number; rx: number; ry: number };
 
 type RegionShape = {
   view: "front" | "back";
-  /** Drawn at +dx and mirrored at -dx when true (one region, two shapes). */
+  /** Drawn at +x and mirrored at -x when true (one region, two shapes). */
   mirrored: boolean;
   shapes: Shape[];
   /** Position of the number label relative to the figure centre. */
@@ -46,133 +49,191 @@ const FRONT_CX = 90;
 const BACK_CX = 270;
 
 /**
- * Simplified geometry: a front and a back silhouette, 16 regions as rounded shapes. Symmetric
- * regions are one region id drawn twice. The label sits on the viewer's right-hand shape, and
- * so does the centre of the control's bounding box (see the mirrored copy below), so a tap on
- * the centre of any region always hits the shape.
+ * Closed Catmull-Rom spline through the points as cubic Bezier segments, so the figure reads as
+ * an anatomical outline rather than a set of boxes. Pure and deterministic (computed per render
+ * from constants; no layout measurement).
+ */
+function smoothClosedPath(points: readonly Point[]): string {
+  const n = points.length;
+  const at = (i: number): Point => points[((i % n) + n) % n]!;
+  const fmt = (v: number) => String(Math.round(v * 10) / 10);
+  const [x0, y0] = at(0);
+  let d = `M ${fmt(x0)} ${fmt(y0)}`;
+  for (let i = 0; i < n; i += 1) {
+    const [px, py] = at(i - 1);
+    const [ax, ay] = at(i);
+    const [bx, by] = at(i + 1);
+    const [nx, ny] = at(i + 2);
+    const c1x = ax + (bx - px) / 6;
+    const c1y = ay + (by - py) / 6;
+    const c2x = bx - (nx - ax) / 6;
+    const c2y = by - (ny - ay) / 6;
+    d += ` C ${fmt(c1x)} ${fmt(c1y)} ${fmt(c2x)} ${fmt(c2y)} ${fmt(bx)} ${fmt(by)}`;
+  }
+  return `${d} Z`;
+}
+
+function place(points: readonly Point[], cx: number, side: 1 | -1): Point[] {
+  return points.map(([x, y]) => [cx + x * side, y] as const);
+}
+
+/**
+ * The right half of the body outline (viewer's right), from the base of the neck down the
+ * outside of the arm, back up its inside to the armpit, down the torso and leg and back up the
+ * inner leg to the midline. The left half is its mirror image. Front and back share the outline;
+ * the back view adds a spine line and the front a midline, both decorative.
+ */
+const OUTLINE_RIGHT: readonly Point[] = [
+  [7, 40], [9, 49], [22, 54], [36, 57], [45, 63], [49, 76], [51, 96], [55, 116], [58, 128],
+  [64, 150], [70, 178], [74, 190], [76, 200], [72, 208], [66, 204], [62, 192], [54, 160],
+  [47, 134], [43, 120], [39, 100], [34, 86], [32, 104], [28, 132], [32, 152], [36, 170],
+  [36, 196], [33, 232], [30, 256], [31, 276], [30, 298], [24, 322], [24, 334], [32, 341],
+  [32, 348], [10, 348], [10, 334], [9, 320], [7, 292], [8, 270], [8, 256], [5, 230], [3, 200],
+  [0, 186],
+];
+
+const OUTLINE: readonly Point[] = [
+  ...OUTLINE_RIGHT,
+  ...OUTLINE_RIGHT.slice(0, -1)
+    .reverse()
+    .map(([x, y]) => [-x, y] as const),
+];
+
+/**
+ * The figure from docs/DESIGN.md (front and back): 16 regions drawn as anatomical areas on the
+ * outline above. Symmetric regions are one region id drawn twice. Labels are placed so that no
+ * later-drawn shape covers them (the DOM order is the keyboard order, so it stays fixed), and
+ * neighbouring labels sit at different heights. The label sits on the viewer's right-hand shape, and so does the centre of the control's bounding box (see the mirrored copy
+ * below), so a tap on the centre of any region always hits the shape.
  */
 const REGION_SHAPES: Record<Exclude<BodyRegionId, "whole_body">, RegionShape> = {
   shoulder: {
     view: "front",
     mirrored: true,
-    shapes: [{ kind: "ellipse", dx: 40, cy: 66, rx: 13, ry: 10 }],
-    label: { dx: 40, y: 66 },
+    shapes: [
+      { kind: "outline", points: [[31, 58], [42, 61], [48, 72], [48, 86], [41, 89], [35, 78], [31, 67]] },
+    ],
+    label: { dx: 45, y: 76 },
   },
   chest: {
     view: "front",
     mirrored: false,
-    shapes: [{ kind: "rect", dx: -27, y: 62, w: 54, h: 30, r: 6 }],
-    label: { dx: 0, y: 77 },
+    shapes: [
+      {
+        kind: "outline",
+        points: [
+          [-26, 64], [-5, 60], [5, 60], [26, 64], [28, 80], [23, 94], [6, 96], [0, 92], [-6, 96],
+          [-23, 94], [-28, 80],
+        ],
+      },
+    ],
+    label: { dx: 0, y: 79 },
   },
   trunk_obliques: {
     view: "front",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 12, y: 98, w: 20, h: 50, r: 5 }],
-    label: { dx: 22, y: 123 },
+    shapes: [{ kind: "outline", points: [[3, 100], [25, 100], [27, 120], [26, 138], [29, 150], [3, 151]] }],
+    label: { dx: 15, y: 125 },
   },
   forearm_wrist: {
     view: "front",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 57, y: 128, w: 13, h: 60, r: 6, rotate: -10 }],
-    label: { dx: 64, y: 158 },
+    shapes: [{ kind: "outline", points: [[48, 130], [57, 127], [65, 152], [70, 184], [62, 187], [53, 156]] }],
+    label: { dx: 59, y: 157 },
   },
   hip_flexors: {
     view: "front",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 6, y: 152, w: 22, h: 20, r: 5 }],
-    label: { dx: 17, y: 162 },
+    shapes: [{ kind: "outline", points: [[4, 156], [28, 155], [33, 170], [18, 180], [4, 175]] }],
+    label: { dx: 17, y: 166 },
   },
   quadriceps: {
     view: "front",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 15, y: 182, w: 18, h: 66, r: 6 }],
-    label: { dx: 29, y: 228 },
+    shapes: [{ kind: "outline", points: [[15, 183], [33, 178], [34, 212], [30, 244], [21, 249], [15, 232], [14, 204]] }],
+    label: { dx: 25, y: 226 },
   },
   hip_adductors: {
     view: "front",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 3, y: 182, w: 11, h: 50, r: 4 }],
-    label: { dx: 7, y: 207 },
+    shapes: [{ kind: "outline", points: [[2, 186], [12, 184], [13, 222], [8, 236], [3, 220]] }],
+    label: { dx: 7, y: 200 },
   },
   knee: {
     view: "front",
     mirrored: true,
-    shapes: [{ kind: "ellipse", dx: 19, cy: 260, rx: 13, ry: 10 }],
+    shapes: [{ kind: "ellipse", dx: 19, cy: 260, rx: 11, ry: 10 }],
     label: { dx: 19, y: 260 },
   },
   ankle_foot: {
     view: "front",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 8, y: 318, w: 24, h: 26, r: 6 }],
-    label: { dx: 20, y: 331 },
+    shapes: [{ kind: "outline", points: [[12, 320], [23, 320], [25, 334], [31, 342], [30, 347], [11, 347], [11, 334]] }],
+    label: { dx: 19, y: 336 },
   },
   upper_back: {
     view: "back",
     mirrored: false,
-    shapes: [{ kind: "rect", dx: -32, y: 60, w: 64, h: 44, r: 8 }],
-    label: { dx: 0, y: 82 },
+    shapes: [
+      {
+        kind: "outline",
+        points: [[-28, 57], [-8, 52], [8, 52], [28, 57], [34, 78], [28, 104], [0, 108], [-28, 104], [-34, 78]],
+      },
+    ],
+    label: { dx: 0, y: 80 },
   },
   elbow: {
     view: "back",
     mirrored: true,
-    shapes: [{ kind: "ellipse", dx: 58, cy: 126, rx: 10, ry: 10 }],
-    label: { dx: 58, y: 126 },
+    shapes: [{ kind: "ellipse", dx: 51, cy: 124, rx: 7.5, ry: 10 }],
+    label: { dx: 51, y: 124 },
   },
   lumbar: {
     view: "back",
     mirrored: false,
-    shapes: [{ kind: "rect", dx: -22, y: 110, w: 44, h: 36, r: 6 }],
-    label: { dx: 0, y: 128 },
+    shapes: [
+      { kind: "outline", points: [[-22, 111], [22, 111], [26, 136], [25, 148], [-25, 148], [-26, 136]] },
+    ],
+    label: { dx: 0, y: 129 },
   },
   hip_glutes: {
     view: "back",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 2, y: 150, w: 32, h: 32, r: 10 }],
-    label: { dx: 18, y: 166 },
+    shapes: [{ kind: "outline", points: [[2, 152], [26, 151], [35, 166], [32, 182], [15, 186], [2, 182]] }],
+    label: { dx: 18, y: 168 },
   },
   hamstrings: {
     view: "back",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 8, y: 186, w: 24, h: 66, r: 6 }],
-    label: { dx: 20, y: 219 },
+    shapes: [{ kind: "outline", points: [[6, 191], [31, 189], [32, 220], [27, 247], [13, 249], [6, 222]] }],
+    label: { dx: 19, y: 219 },
   },
   calves: {
     view: "back",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 9, y: 266, w: 20, h: 46, r: 8 }],
-    label: { dx: 19, y: 289 },
+    shapes: [{ kind: "outline", points: [[9, 266], [28, 265], [30, 288], [23, 311], [13, 311], [8, 288]] }],
+    label: { dx: 19, y: 288 },
   },
   achilles: {
     view: "back",
     mirrored: true,
-    shapes: [{ kind: "rect", dx: 15, y: 314, w: 8, h: 22, r: 3 }],
-    label: { dx: 19, y: 325 },
+    shapes: [{ kind: "outline", points: [[14, 314], [22, 314], [23, 336], [14, 336]] }],
+    label: { dx: 18, y: 325 },
   },
 };
 
 export const MAP_REGION_IDS = Object.keys(REGION_SHAPES) as Array<Exclude<BodyRegionId, "whole_body">>;
 
-function Silhouette({ cx }: { cx: number }) {
-  const limb = { stroke: "var(--surface-muted)", strokeLinecap: "round" as const };
+function Silhouette({ cx, view }: { cx: number; view: "front" | "back" }) {
   return (
-    <g aria-hidden="true">
-      <circle cx={cx} cy={26} r={17} fill="var(--surface-muted)" />
-      <rect x={cx - 7} y={42} width={14} height={14} fill="var(--surface-muted)" />
-      <path
-        d={`M ${String(cx - 42)} 58 L ${String(cx + 42)} 58 L ${String(cx + 34)} 150 L ${String(cx + 36)} 178 L ${String(cx - 36)} 178 L ${String(cx - 34)} 150 Z`}
-        fill="var(--surface-muted)"
-        strokeLinejoin="round"
-      />
-      {[1, -1].map((side) => (
-        <g key={side}>
-          <line x1={cx + 44 * side} y1={64} x2={cx + 58 * side} y2={125} strokeWidth={16} {...limb} />
-          <line x1={cx + 58 * side} y1={125} x2={cx + 70 * side} y2={190} strokeWidth={13} {...limb} />
-          <circle cx={cx + 72 * side} cy={200} r={7} fill="var(--surface-muted)" />
-          <line x1={cx + 18 * side} y1={178} x2={cx + 19 * side} y2={258} strokeWidth={30} {...limb} />
-          <line x1={cx + 19 * side} y1={258} x2={cx + 19 * side} y2={328} strokeWidth={22} {...limb} />
-          <ellipse cx={cx + 20 * side} cy={340} rx={13} ry={7} fill="var(--surface-muted)" />
-        </g>
-      ))}
+    <g aria-hidden="true" className="body-figure">
+      <ellipse cx={cx} cy={23} rx={14} ry={17} className="body-figure-fill" />
+      <path d={smoothClosedPath(place(OUTLINE, cx, 1))} className="body-figure-fill" />
+      {view === "back" ? (
+        <path d={`M ${String(cx)} 50 L ${String(cx)} 150`} className="body-figure-line" />
+      ) : (
+        <path d={`M ${String(cx)} 98 L ${String(cx)} 152`} className="body-figure-line" />
+      )}
     </g>
   );
 }
@@ -202,22 +263,7 @@ function RegionPath({
       />
     );
   }
-  const x = side === 1 ? cx + shape.dx : cx - shape.dx - shape.w;
-  const centreX = x + shape.w / 2;
-  const centreY = shape.y + shape.h / 2;
-  const rotate = shape.rotate === undefined ? undefined : `rotate(${String(shape.rotate * side)} ${String(centreX)} ${String(centreY)})`;
-  return (
-    <rect
-      x={x}
-      y={shape.y}
-      width={shape.w}
-      height={shape.h}
-      rx={shape.r}
-      transform={rotate}
-      className={className}
-      style={style}
-    />
-  );
+  return <path d={smoothClosedPath(place(shape.points, cx, side))} className={className} style={style} />;
 }
 
 /**
@@ -264,7 +310,7 @@ export function BodyMap({
           const cx = view === "front" ? FRONT_CX : BACK_CX;
           return (
             <g key={view} role="group" aria-label={view === "front" ? "Front view" : "Back view"}>
-              <Silhouette cx={cx} />
+              <Silhouette cx={cx} view={view} />
               <text
                 x={cx}
                 y={VIEW_HEIGHT - 6}
@@ -333,7 +379,9 @@ export function BodyMap({
                         {formatAuNumber(total)}
                       </text>
                       {marker ? (
-                        <g role="img" aria-label={marker} data-testid={`region-marker-${id}`}>
+                        // Children of a button are presentational: the marker is already in the
+                        // button's name above, so the drawing itself is hidden from assistive tech.
+                        <g aria-hidden="true" data-testid={`region-marker-${id}`}>
                           <circle cx={cx + geometry.label.dx + 13} cy={geometry.label.y - 10} r={6.5} fill="var(--primary-strong)" stroke="var(--surface)" strokeWidth={1.5} />
                           <text
                             x={cx + geometry.label.dx + 13}
@@ -341,7 +389,6 @@ export function BodyMap({
                             textAnchor="middle"
                             dominantBaseline="central"
                             className="body-region-marker"
-                            aria-hidden="true"
                           >
                             i
                           </text>

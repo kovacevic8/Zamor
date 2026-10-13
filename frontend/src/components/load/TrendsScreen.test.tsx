@@ -49,7 +49,9 @@ describe("TrendsScreen", () => {
     expect(screen.getByTestId("overall-change")).toHaveTextContent("Above last week · +40%");
     expect(screen.getAllByTestId("load-stat-value")[0]).toHaveTextContent("1,365 AU");
     expect(screen.getByText("3 of 7 days logged")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Overall load" })).getByText("Reported by you")).toBeInTheDocument();
+    // The weekly total's source, and last week's from the same response (`previous_week`).
+    expect(within(screen.getByRole("region", { name: "Overall load" })).getAllByText("Reported by you")).toHaveLength(2);
+    expect(screen.getByTestId("overall-last-week")).toHaveTextContent("Last week: 988 AU estimated, from 3 sessions");
     expect(screen.getByRole("heading", { name: BIGGEST_CHANGES_HEADING })).toBeInTheDocument();
     // The week before the fixture week is empty, so no region has an estimate in both weeks.
     expect(screen.getByText(NO_CHANGES_MESSAGE)).toBeInTheDocument();
@@ -93,9 +95,9 @@ describe("TrendsScreen", () => {
     expect(screen.getByText("Estimated strain")).toBeInTheDocument();
     expect(screen.getByText("Estimated rolling daily average (7 days)")).toBeInTheDocument();
     expect(screen.getByText("Estimated rolling daily average (28 days)")).toBeInTheDocument();
-    // Five Reported-by-you badges on the stats, one on the heatmap card, three on the sessions
-    // list, and (Phase 4) one on the serves card.
-    expect(screen.getAllByText("Reported by you")).toHaveLength(10);
+    // Five Reported-by-you badges on the stats, one on last week's total (launch final L4), one on
+    // the heatmap card, three on the sessions list, and (Phase 4) one on the serves card.
+    expect(screen.getAllByText("Reported by you")).toHaveLength(11);
     expect(within(screen.getByTestId("serves-card")).getByText("Reported by you")).toBeInTheDocument();
     const sessions = within(screen.getByRole("list", { name: WEEK_SESSIONS_HEADING })).getAllByRole("link");
     expect(sessions).toHaveLength(3);

@@ -1,8 +1,13 @@
 import { LANDING_ANCHORS, LANDING_COPY, PRIVACY_CONTACT_EMAIL } from "./copy";
 import { EarlyAccessForm } from "./EarlyAccessForm";
 
+type EarlyAccessProps = {
+  /** Defaults to the build-time `NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL`; null hides the removal note. */
+  privacyContactEmail?: string | null;
+};
+
 /** docs/DESIGN.md section 8.7: "Want to try it early?", the form, the small print. */
-export function EarlyAccess() {
+export function EarlyAccess({ privacyContactEmail = PRIVACY_CONTACT_EMAIL }: EarlyAccessProps = {}) {
   const { earlyAccess } = LANDING_COPY;
   return (
     <section
@@ -18,12 +23,12 @@ export function EarlyAccess() {
         <EarlyAccessForm />
         <p className="mt-4 text-xs text-muted" data-testid="small-print">
           {earlyAccess.smallPrint.join(" · ")}
-          {PRIVACY_CONTACT_EMAIL ? (
+          {privacyContactEmail ? (
             <>
               {" "}
               {earlyAccess.removalNote}{" "}
-              <a href={`mailto:${PRIVACY_CONTACT_EMAIL}`} className="font-semibold text-primary underline-offset-2 hover:underline">
-                {PRIVACY_CONTACT_EMAIL}
+              <a href={`mailto:${privacyContactEmail}`} className="font-semibold text-primary underline-offset-2 hover:underline">
+                {privacyContactEmail}
               </a>
               .
             </>

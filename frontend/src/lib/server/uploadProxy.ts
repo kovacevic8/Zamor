@@ -16,7 +16,7 @@
  * - Two timeouts instead of one fixed limit (a slow but steady upload of a large export is fine):
  *   `idleTimeoutMs` while the body is being sent, reset on every chunk (a stalled upload is
  *   aborted), then `responseTimeoutMs` for the backend's answer once the whole body has been
- *   sent (the import is synchronous). Either one firing answers 504.
+ *   sent (the backend answers `202` and parses in the background). Either one firing answers 504.
  */
 
 export type UploadProxyOptions = {

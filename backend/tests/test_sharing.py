@@ -102,7 +102,9 @@ def test_every_athlete_owned_table_maps_to_exactly_one_category() -> None:
     # (Phase 5 T3) rows a grantee authors about their own work, with no athlete reference, and
     # the rate-limit counters (keyed hashes, no reference to anyone) and the daily job's run
     # markers (times, status, counts) and the deletion ledger (ids of erased accounts).
-    operational = {"rate_limit_events", "job_runs", "account_deletions"}
+    # Launch final: `auth_tokens` (emailed link token hashes) belong to the account
+    # (`user_id`), not to athlete data.
+    operational = {"rate_limit_events", "job_runs", "account_deletions", "auth_tokens"}
     assert set(tables) - owned == {"users", "athletes", "waitlist_signups"} | operational | (
         ACCOUNT_METADATA_TABLES | GRANTEE_AUTHORED_TABLES
     )

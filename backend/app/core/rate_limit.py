@@ -446,6 +446,12 @@ class RateLimiters:
     parse: DatabaseRateLimiter
     connection_start: DatabaseRateLimiter
     connection_sync: DatabaseRateLimiter
+    resend_verification: DatabaseRateLimiter
+    password_reset_email: DatabaseRateLimiter
+    password_reset_ip: DatabaseRateLimiter
+    change_email: DatabaseRateLimiter
+    grant_create: DatabaseRateLimiter
+    profile: DatabaseRateLimiter
     narrative_total: DatabaseDailyQuota
     narrative_regenerate: DatabaseDailyQuota
     narrative_auto: DatabaseDailyQuota
@@ -519,6 +525,36 @@ def build_rate_limiters(settings: Settings) -> RateLimiters:
             settings.connection_sync_rate_limit_attempts,
             settings.connection_sync_rate_limit_window_seconds,
         ),
+        resend_verification=single(
+            "resend_verification",
+            settings.resend_verification_rate_limit_attempts,
+            settings.resend_verification_rate_limit_window_seconds,
+        ),
+        password_reset_email=single(
+            "password_reset_email",
+            settings.password_reset_email_rate_limit_attempts,
+            settings.password_reset_rate_limit_window_seconds,
+        ),
+        password_reset_ip=single(
+            "password_reset_ip",
+            settings.password_reset_ip_rate_limit_attempts,
+            settings.password_reset_rate_limit_window_seconds,
+        ),
+        change_email=single(
+            "change_email",
+            settings.change_email_rate_limit_attempts,
+            settings.change_email_rate_limit_window_seconds,
+        ),
+        grant_create=single(
+            "grant_create",
+            settings.grant_create_rate_limit_attempts,
+            settings.grant_create_rate_limit_window_seconds,
+        ),
+        profile=single(
+            "profile",
+            settings.profile_rate_limit_attempts,
+            settings.profile_rate_limit_window_seconds,
+        ),
         narrative_total=DatabaseDailyQuota(
             "narrative_total", settings.narrative_daily_limit, pepper=pepper
         ),
@@ -547,6 +583,12 @@ def retention_seconds(settings: Settings) -> float:
             limiters.parse,
             limiters.connection_start,
             limiters.connection_sync,
+            limiters.resend_verification,
+            limiters.password_reset_email,
+            limiters.password_reset_ip,
+            limiters.change_email,
+            limiters.grant_create,
+            limiters.profile,
         )
     ]
     return max([float(DAY_SECONDS), *windows])

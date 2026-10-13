@@ -7,6 +7,7 @@ import {
   deleteWorkout,
   getAssociations,
   getCoachQAStatus,
+  getImportJob,
   getRecovery,
   ignoreWorkout,
   importAppleHealth,
@@ -81,7 +82,7 @@ describe("importAppleHealth (XHR multipart upload)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("POSTs the file as the `file` field with the cookie, reports progress and resolves the result", async () => {
+  it("POSTs the file as the `file` field with the cookie, reports progress and resolves the 202 job", async () => {
     const file = new File(["<HealthData/>"], "export.xml", { type: "text/xml" });
     const progress = vi.fn();
     const promise = importAppleHealth(file, { onProgress: progress });
@@ -95,8 +96,8 @@ describe("importAppleHealth (XHR multipart upload)", () => {
     expect(((xhr.body as FormData).get("file") as File).name).toBe("export.xml");
     xhr.progress(5, 10);
     expect(progress).toHaveBeenCalledWith({ loaded: 5, total: 10 });
-    xhr.respond(201, JSON.stringify({ batch_id: "b", source_app: "apple_health", counts: { workouts_new: 1, workouts_existing: 0, recovery_days: 0, recovery_existing: 0, skipped: 0 } }));
-    await expect(promise).resolves.toMatchObject({ counts: { workouts_new: 1 } });
+    xhr.respond(202, JSON.stringify({ job_id: "3f1c9a2e-7b4d-4e8f-9a01-2b3c4d5e6f70", status: "processing" }));
+    await expect(promise).resolves.toEqual({ job_id: "3f1c9a2e-7b4d-4e8f-9a01-2b3c4d5e6f70", status: "processing" });
   });
 
   it("turns error bodies into ApiErrors with the code and Retry-After", async () => {
@@ -148,6 +149,7 @@ describe("Phase 6 JSON endpoints", () => {
   }
 
   it.each([
+    ["import job", () => getImportJob("j 1"), "/api/v1/imports/jobs/j%201", "GET", undefined],
     ["listWorkouts default", () => listWorkouts(), "/api/v1/imports/workouts?status=unreviewed&limit=50&offset=0", "GET", undefined],
     ["listWorkouts all", () => listWorkouts("all", 10, 20), "/api/v1/imports/workouts?status=all&limit=10&offset=20", "GET", undefined],
     ["link", () => linkWorkout("w1", { session_id: "s1", use_wearable_duration: false }), "/api/v1/imports/workouts/w1/link", "POST", { session_id: "s1", use_wearable_duration: false }],

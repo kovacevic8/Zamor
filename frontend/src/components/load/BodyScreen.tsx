@@ -216,6 +216,7 @@ export function BodyScreen() {
           source={data.source}
           weekStart={start}
           history={history}
+          sessions={data.sessions}
           onBack={closeRegion}
           onExplain={() => setExplaining(selected.region_id)}
         />

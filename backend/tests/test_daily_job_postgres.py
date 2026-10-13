@@ -20,7 +20,14 @@ from app.db.models import CoachQAAudit, JobRun, ParseRun, RateLimitEvent
 from app.jobs import daily
 from app.jobs.daily import STEPS, DailyResult, Step, run_daily
 from app.jobs.scheduler import last_successful_run
-from tests.test_daily_job import NOW, SECRET, fixed_clock, seed_temp_files, seed_world
+from tests.test_daily_job import (
+    FULL_RUN_COUNTS,
+    NOW,
+    SECRET,
+    fixed_clock,
+    seed_temp_files,
+    seed_world,
+)
 from tests.test_migrations import alembic_config, postgres_url  # noqa: F401 (fixture)
 
 pytestmark = pytest.mark.postgres
@@ -62,16 +69,7 @@ def test_full_run_on_postgres_and_idempotent(
     second = run_daily(factory, settings=settings, clock=fixed_clock)
 
     assert first.status == "success"
-    assert first.counts == {
-        "parse_runs_scrubbed": 2,
-        "rate_limit_events_pruned": 2,
-        "upload_temp_files_removed": 1,
-        "coach_qa_pending_released": 1,
-        "job_runs_pruned": 1,
-        "account_deletions_pruned": 1,
-        "oauth_states_pruned": 1,
-        "provider_connections_synced": 0,
-    }
+    assert first.counts == FULL_RUN_COUNTS
     assert second.status == "success"
     assert set(second.counts.values()) == {0}
     with factory() as db:

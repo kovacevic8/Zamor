@@ -26,13 +26,17 @@ from app.core.uploads import TEMP_NAME_PATTERN, new_temp_path, remove_stale_temp
 from app.db.models import (
     AccountDeletion,
     Athlete,
+    AuthToken,
     CoachQAAudit,
+    Grant,
+    ImportJob,
     JobRun,
     OAuthState,
     ParseRun,
     RateLimitEvent,
     TrainingSession,
     User,
+    WaitlistSignup,
 )
 from app.jobs import daily, scheduler
 from app.jobs.daily import STEPS, DailyResult, Step, main, run_daily
@@ -45,13 +49,34 @@ YOUNG_DELETED_USER = uuid.UUID("00000000-0000-4000-8000-000000000034")
 STEP_NAMES = [
     "parse_runs_scrubbed",
     "rate_limit_events_pruned",
+    "import_jobs_failed",
     "upload_temp_files_removed",
     "coach_qa_pending_released",
     "job_runs_pruned",
     "account_deletions_pruned",
     "oauth_states_pruned",
+    "auth_tokens_pruned",
+    "waitlist_signups_pruned",
+    "unattached_invitations_pruned",
+    "import_jobs_pruned",
     "provider_connections_synced",
 ]
+FULL_RUN_COUNTS = {
+    "parse_runs_scrubbed": 2,
+    "rate_limit_events_pruned": 2,
+    "import_jobs_failed": 1,
+    "upload_temp_files_removed": 1,
+    "coach_qa_pending_released": 1,
+    "job_runs_pruned": 1,
+    "account_deletions_pruned": 1,
+    "oauth_states_pruned": 1,
+    "auth_tokens_pruned": 1,
+    "waitlist_signups_pruned": 1,
+    "unattached_invitations_pruned": 2,
+    "import_jobs_pruned": 1,
+    "provider_connections_synced": 0,
+}
+"""What one real run of the daily job does to `seed_world` plus `seed_temp_files`."""
 
 
 def fixed_clock() -> datetime:
@@ -71,6 +96,11 @@ class World:
     old_pending: uuid.UUID
     young_pending: uuid.UUID
     old_answered: uuid.UUID
+    stuck_job: uuid.UUID
+    young_job: uuid.UUID
+    old_done_job: uuid.UUID
+    recent_done_job: uuid.UUID
+    kept_invitations: list[uuid.UUID]
 
 
 def _run(
@@ -114,6 +144,55 @@ def _audit(db: Session, athlete_id: uuid.UUID, age: timedelta, status: str) -> u
     return row.id
 
 
+def _import_job(db: Session, athlete_id: uuid.UUID, age: timedelta, status: str) -> uuid.UUID:
+    finished = None if status == "processing" else NOW - age
+    row = ImportJob(
+        athlete_id=athlete_id,
+        source_app="apple_health",
+        status=status,
+        counts=None,
+        error_code="invalid_import" if status == "failed" else None,
+        finished_at=finished,
+        created_at=NOW - age,
+        updated_at=NOW - age,
+    )
+    db.add(row)
+    db.flush()
+    return row.id
+
+
+def _invitation(
+    db: Session,
+    owner_athlete_id: uuid.UUID,
+    owner_user_id: uuid.UUID,
+    *,
+    ends_ago: timedelta,
+    revoked_ago: timedelta | None = None,
+    grantee: uuid.UUID | None = None,
+    accepted: bool = False,
+) -> uuid.UUID:
+    """A grant invitation; `ends_ago` negative means it ends in the future."""
+    ends_at = NOW - ends_ago
+    grant = Grant(
+        owner_athlete_id=owner_athlete_id,
+        grantee_user_id=grantee,
+        grantee_email_hash=uuid.uuid4().hex * 2,
+        grantee_email_hint="c***@example.com",
+        role="coach",
+        categories=["training"],
+        purpose="Coaching",
+        starts_at=ends_at - timedelta(days=90),
+        ends_at=ends_at,
+        status="revoked" if revoked_ago is not None else "pending_acceptance",
+        revoked_at=None if revoked_ago is None else NOW - revoked_ago,
+        created_by_user_id=owner_user_id,
+        accepted_at=ends_at - timedelta(days=89) if accepted else None,
+    )
+    db.add(grant)
+    db.flush()
+    return grant.id
+
+
 def seed_world(db: Session, email: str = "jobs@example.com") -> World:
     """One athlete with parse runs, Ask Zamor audit rows and rate-limit rows of every age."""
     user = User(email=email, password_hash="$argon2id$stub", is_active=True)
@@ -151,7 +230,35 @@ def seed_world(db: Session, email: str = "jobs@example.com") -> World:
         old_pending=_audit(db, aid, timedelta(hours=2), "pending"),
         young_pending=_audit(db, aid, timedelta(minutes=10), "pending"),
         old_answered=_audit(db, aid, timedelta(hours=5), "answered"),
+        # Launch final L4: background import jobs. Stuck for 2 h -> failed; 10 min -> left
+        # alone; finished 31 days ago -> deleted; finished 29 days ago -> kept.
+        stuck_job=_import_job(db, aid, timedelta(hours=2), "processing"),
+        young_job=_import_job(db, aid, timedelta(minutes=10), "processing"),
+        old_done_job=_import_job(db, aid, timedelta(days=31), "done"),
+        recent_done_job=_import_job(db, aid, timedelta(days=29), "failed"),
+        kept_invitations=[],
     )
+    # Waitlist (180-day retention): 181 days old is deleted, 179 days old stays.
+    for days, address in ((181, "old-wait@example.com"), (179, "young-wait@example.com")):
+        db.add(
+            WaitlistSignup(
+                email=address,
+                age_confirmed=True,
+                created_at=NOW - timedelta(days=days),
+                updated_at=NOW - timedelta(days=days),
+            )
+        )
+    # Grant invitations never accepted: deleted 30 days after they end.
+    _invitation(db, aid, user.id, ends_ago=timedelta(days=31))  # expired 31 days ago
+    _invitation(db, aid, user.id, ends_ago=-timedelta(days=60), revoked_ago=timedelta(days=31))
+    world.kept_invitations += [
+        _invitation(db, aid, user.id, ends_ago=timedelta(days=29)),  # expired 29 days ago
+        _invitation(db, aid, user.id, ends_ago=-timedelta(days=60)),  # live
+        _invitation(db, aid, user.id, ends_ago=-timedelta(days=60), revoked_ago=timedelta(days=2)),
+        # Accepted (the owner's own id stands in for the grantee): never deleted here. Final
+        # review: the rule is "never accepted", not "never attached".
+        _invitation(db, aid, user.id, ends_ago=timedelta(days=200), grantee=user.id, accepted=True),
+    ]
     for age in (timedelta(days=3), timedelta(days=2)):
         db.add(RateLimitEvent(bucket="a" * 64, scope="login", created_at=NOW - age))
     db.add(RateLimitEvent(bucket="b" * 64, scope="login", created_at=NOW - timedelta(minutes=1)))
@@ -164,6 +271,17 @@ def seed_world(db: Session, email: str = "jobs@example.com") -> World:
                 provider="whoop",
                 redirect_after="/you/connections",
                 expires_at=NOW + timedelta(minutes=minutes),
+            )
+        )
+    # Launch final: an emailed link token expired over a day ago (pruned) and one that expired
+    # 23 hours ago (kept for now).
+    for hours, marker in ((-25, "1"), (-23, "2")):
+        db.add(
+            AuthToken(
+                user_id=user.id,
+                purpose="verify_email",
+                token_hash=marker * 64,
+                expires_at=NOW + timedelta(hours=hours),
             )
         )
     db.add(JobRun(name="daily", started_at=NOW - timedelta(days=91), status="success", counts={}))
@@ -242,16 +360,7 @@ def test_full_run_applies_every_step_and_records_the_marker(
     code, out = run_main(session_factory, settings)
 
     assert code == 0
-    expected = {
-        "parse_runs_scrubbed": 2,
-        "rate_limit_events_pruned": 2,
-        "upload_temp_files_removed": 1,
-        "coach_qa_pending_released": 1,
-        "job_runs_pruned": 1,
-        "account_deletions_pruned": 1,
-        "oauth_states_pruned": 1,
-        "provider_connections_synced": 0,
-    }
+    expected = dict(FULL_RUN_COUNTS)
     assert out == f"status=success dry_run=False {counts_line(**expected)}"
     db_session.expire_all()
     # (1) + (2): stale runs no session references (an abandoned draft, a failed parse) lose
@@ -298,6 +407,16 @@ def test_full_run_applies_every_step_and_records_the_marker(
     assert db_session.scalars(select(AccountDeletion.user_id)).all() == [YOUNG_DELETED_USER]
     # (7) expired OAuth states go; a state still inside its 10 minutes stays.
     assert db_session.scalars(select(OAuthState.state_hash)).all() == ["f" * 64]
+    # (8) emailed link tokens go one day after they expire.
+    assert db_session.scalars(select(AuthToken.token_hash)).all() == ["2" * 64]
+    # Launch final L4: import jobs, waitlist, unattached invitations.
+    jobs = {job.id: job for job in db_session.scalars(select(ImportJob))}
+    assert set(jobs) == {world.stuck_job, world.young_job, world.recent_done_job}
+    stuck = jobs[world.stuck_job]
+    assert (stuck.status, stuck.error_code, stuck.finished_at) == ("failed", "import_failed", NOW)
+    assert jobs[world.young_job].status == "processing"
+    assert db_session.scalars(select(WaitlistSignup.email)).all() == ["young-wait@example.com"]
+    assert set(db_session.scalars(select(Grant.id))) == set(world.kept_invitations)
 
 
 def test_second_run_changes_nothing(
@@ -337,6 +456,12 @@ def _snapshot(db: Session, upload_dir: Path) -> dict[str, Any]:
         "job_runs": len(db.scalars(select(JobRun)).all()),
         "account_deletions": sorted(str(d.id) for d in db.scalars(select(AccountDeletion))),
         "oauth_states": sorted(str(o.state_hash) for o in db.scalars(select(OAuthState))),
+        "auth_tokens": sorted(str(t.token_hash) for t in db.scalars(select(AuthToken))),
+        "import_jobs": sorted(
+            (str(j.id), j.status, j.updated_at) for j in db.scalars(select(ImportJob))
+        ),
+        "waitlist": sorted(w.email for w in db.scalars(select(WaitlistSignup))),
+        "grants": sorted(str(g.id) for g in db.scalars(select(Grant))),
     }
 
 
@@ -353,16 +478,7 @@ def test_dry_run_prints_counts_and_changes_nothing(
     code, out = run_main(session_factory, settings, "--dry-run")
 
     assert code == 0
-    expected = {
-        "parse_runs_scrubbed": 2,
-        "rate_limit_events_pruned": 2,
-        "upload_temp_files_removed": 1,
-        "coach_qa_pending_released": 1,
-        "job_runs_pruned": 1,
-        "account_deletions_pruned": 1,
-        "oauth_states_pruned": 1,
-        "provider_connections_synced": 0,
-    }
+    expected = dict(FULL_RUN_COUNTS)
     assert out == f"status=success dry_run=True {counts_line(**expected)}"
     assert _snapshot(db_session, upload_dir) == before  # no marker written either
 
