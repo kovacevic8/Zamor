@@ -16,7 +16,7 @@ export function VerifyEmailBanner() {
   return (
     <aside
       aria-label="Confirm your email"
-      className="mx-auto mt-2 flex w-full max-w-lg flex-col gap-2 px-4"
+      className="mx-auto mt-2 flex w-full max-w-lg flex-col gap-2 px-4 lg:max-w-[1100px] lg:px-8 lg:pt-4"
       data-testid="verify-email-banner"
     >
       <div className="flex flex-col gap-2 rounded-card border border-border bg-primary-soft px-4 py-3">

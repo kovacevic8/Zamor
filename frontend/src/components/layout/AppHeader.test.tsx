@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { navigationMock } from "@/test/navigation";
 
@@ -22,21 +23,68 @@ vi.mock("@/lib/api/endpoints", async () => ({
 
 import { SharingSummaryProvider } from "@/components/sharing/SharingSummaryProvider";
 import { getSharingSummary } from "@/lib/api/endpoints";
+import { runAxe } from "@/test/axe";
+import { ACCOUNT_MENU_LABEL, LOG_OUT_LABEL } from "./AccountMenu";
 import { AppHeader } from "./AppHeader";
 import { AthleteProvider } from "./AthleteProvider";
 
 describe("AppHeader", () => {
-  it("links the athlete's name to the profile and keeps Log out", async () => {
-    render(
+  it("has an account menu: initial avatar, then the name, You, Your data and Log out, from mouse or keyboard", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
       <AthleteProvider>
         <AppHeader />
       </AthleteProvider>,
     );
-    const name = await screen.findByTestId("athlete-name");
-    expect(name).toHaveTextContent("Ana");
-    expect(name).toHaveAttribute("href", "/you");
-    expect(name.className).toContain("min-h-11");
-    expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
+    const button = await screen.findByRole("button", { name: ACCOUNT_MENU_LABEL });
+    expect(button).toHaveTextContent("A");
+    expect(button).toHaveAttribute("aria-haspopup", "menu");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button.className).toContain("min-h-11");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    // Click: opens with focus on the first item; the name sits above the items.
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const menu = screen.getByRole("menu");
+    expect(screen.getByTestId("athlete-name")).toHaveTextContent("Ana");
+    expect(screen.getByTestId("athlete-name")).toBeVisible();
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual(["You", "Your data", LOG_OUT_LABEL]);
+    expect(items[0]).toHaveAttribute("href", "/you");
+    expect(items[1]).toHaveAttribute("href", "/you/data");
+    for (const item of items) expect(item.className).toContain("min-h-11");
+    expect(items[0]).toHaveFocus();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    // Arrow keys move and wrap; Escape closes and returns focus to the button.
+    await user.keyboard("{ArrowDown}");
+    expect(items[1]).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(items[2]).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+
+    // Keyboard open: ArrowUp lands on the last item (Log out), which logs out.
+    await user.keyboard("{ArrowUp}");
+    expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: LOG_OUT_LABEL })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await vi.waitFor(() => expect(navigationMock.useRouter().replace).toHaveBeenCalledWith("/login"));
+  });
+
+  it("closes the account menu on a click outside", async () => {
+    const user = userEvent.setup();
+    render(
+      <AthleteProvider>
+        <AppHeader />
+        <p>Outside</p>
+      </AthleteProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: ACCOUNT_MENU_LABEL }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await user.click(screen.getByText("Outside"));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   it("says who the athlete shares with when anything is shared, and nothing otherwise", async () => {

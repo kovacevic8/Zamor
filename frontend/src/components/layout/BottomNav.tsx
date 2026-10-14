@@ -9,8 +9,8 @@ import { isIsoDate } from "@/lib/load/week";
 
 export type NavHref = "/today" | "/body" | "/trends" | "/history";
 
-type NavItem = {
-  href: NavHref;
+export type NavItem = {
+  href: string;
   label: string;
   icon: ReactNode;
 };
@@ -19,7 +19,7 @@ type NavItem = {
 export const LOG_SESSION_LABEL = "Log a session";
 export const LOG_SESSION_HREF = "/today#log";
 
-const ICON_PROPS = {
+export const ICON_PROPS = {
   viewBox: "0 0 24 24",
   fill: "none",
   stroke: "currentColor",
@@ -31,7 +31,7 @@ const ICON_PROPS = {
   className: "h-6 w-6",
 } as const;
 
-const TODAY: NavItem = {
+export const TODAY: NavItem = {
   href: "/today",
   label: "Today",
   icon: (
@@ -42,7 +42,7 @@ const TODAY: NavItem = {
   ),
 };
 
-const BODY: NavItem = {
+export const BODY: NavItem = {
   href: "/body",
   label: "Body",
   icon: (
@@ -58,7 +58,7 @@ const BODY: NavItem = {
   ),
 };
 
-const TRENDS: NavItem = {
+export const TRENDS: NavItem = {
   href: "/trends",
   label: "Trends",
   icon: (
@@ -70,7 +70,7 @@ const TRENDS: NavItem = {
   ),
 };
 
-const HISTORY: NavItem = {
+export const HISTORY: NavItem = {
   href: "/history",
   label: "History",
   icon: (
@@ -88,7 +88,7 @@ const RIGHT_ITEMS: NavItem[] = [TRENDS, HISTORY];
 /** The two screens that share the shown week in `?start=` (docs/PROGRESS.md decisions). */
 const WEEK_SCREENS: ReadonlySet<string> = new Set<NavHref>(["/trends", "/body"]);
 
-function isActive(pathname: string, href: string): boolean {
+export function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -96,7 +96,7 @@ function isActive(pathname: string, href: string): boolean {
  * Trends and Body keep the same `?start=` when the athlete switches between them, so looking at
  * a past week on the map does not jump back to the current week. Other screens link plainly.
  */
-export function navHref(href: NavHref, pathname: string, start: string | null): string {
+export function navHref(href: string, pathname: string, start: string | null): string {
   if (WEEK_SCREENS.has(href) && WEEK_SCREENS.has(pathname) && isIsoDate(start)) {
     return `${href}?start=${start}`;
   }
@@ -127,7 +127,7 @@ function NavLink({ item, pathname, start }: { item: NavItem; pathname: string; s
  * composer itself; already on Today the hash change is a `pushState` (no `hashchange` event), so
  * the focus is moved here once the navigation has settled.
  */
-function focusComposerIfOnToday(pathname: string) {
+export function focusComposerIfOnToday(pathname: string) {
   if (!isActive(pathname, "/today")) return;
   window.setTimeout(() => document.getElementById(LOG_TEXT_ID)?.focus(), 0);
 }
@@ -165,12 +165,15 @@ function NavListWithWeek() {
   return <NavList start={searchParams.get("start")} />;
 }
 
-/** The floating pill: 16px from the sides, 16px above the safe area (docs/DESIGN.md section 3). */
+/**
+ * The floating pill: 16px from the sides, 16px above the safe area (docs/DESIGN.md section 3).
+ * Below 1024px only; from there the sidebar (`AppSidebar`) is the navigation.
+ */
 export function BottomNav() {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-4 bottom-[calc(var(--safe-bottom)+1rem)] z-10 mx-auto max-w-lg"
+      className="fixed inset-x-4 bottom-[calc(var(--safe-bottom)+1rem)] z-10 mx-auto max-w-lg lg:hidden"
     >
       <Suspense fallback={<NavList start={null} />}>
         <NavListWithWeek />

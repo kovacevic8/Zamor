@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { agreeAndCreateAccount, checkScreen, signUpViaApi, uniqueEmail } from "./helpers";
+import { agreeAndCreateAccount, checkScreen, expectNoSeriousAxeViolations, signUpViaApi, uniqueEmail } from "./helpers";
 
 test("visiting the app unauthenticated redirects to /login with next=", async ({ page }) => {
   await page.goto("/today");
@@ -39,9 +39,15 @@ test("log in goes to the requested page; log out returns to /login and re-gates 
   await page.getByLabel("Password").fill(account.password);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/history$/);
+  // The account menu: the initial avatar opens the name and Log out.
+  const accountMenu = page.getByRole("button", { name: "Account menu", exact: true });
+  await expect(accountMenu).toHaveText("A");
+  await accountMenu.click();
+  await expect(page.getByTestId("athlete-name")).toBeVisible();
   await expect(page.getByTestId("athlete-name")).toHaveText("Ana K");
+  await expectNoSeriousAxeViolations(page);
 
-  await page.getByRole("button", { name: "Log out" }).click();
+  await page.getByRole("menuitem", { name: "Log out" }).click();
   await expect(page).toHaveURL(/\/login$/);
 
   await page.goto("/history");
