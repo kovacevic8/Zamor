@@ -12,7 +12,7 @@ describe("OverallLoadCard", () => {
     render(<OverallLoadCard week={WEEKLY_LOAD_FIXTURE} onExplain={onExplain} />);
 
     expect(screen.getByRole("region", { name: "Overall load" })).toBeInTheDocument();
-    expect(screen.getByTestId("overall-change")).toHaveTextContent("Above last week · +40%");
+    expect(screen.getByTestId("overall-change")).toHaveTextContent("40% above last week");
     expect(screen.getByTestId("overall-four-week")).toHaveTextContent("About 20% below your average of the last 4 weeks.");
     expect(screen.getByText("Estimated weekly total")).toBeInTheDocument();
     expect(screen.getByTestId("load-stat-value")).toHaveTextContent("1,365 AU");

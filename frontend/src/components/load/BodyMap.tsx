@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, type KeyboardEvent } from "react";
+import { InfoDisclosure } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { describeEstimate, formatAuNumber } from "@/lib/load/format";
 import { LOAD_LEVEL_FILL, LOAD_LEVEL_LABELS } from "@/lib/load/levels";
@@ -9,6 +10,9 @@ import { BODY_REGION_NAMES, WHOLE_BODY_ID, loadTypeLabel, type BodyRegionId } fr
 import type { RegionSummary } from "@/lib/api/types";
 import { LevelLegend } from "./LevelPill";
 import { LoadStat } from "./LoadStat";
+
+/** The summary line of the map's "how to read it" disclosure. */
+export const BODY_MAP_DISCLOSURE = "How to read the map";
 
 type BodyMapProps = {
   regions: RegionSummary[];
@@ -25,6 +29,8 @@ type BodyMapProps = {
    * is the marker's accessible text ("see note below"); it is also appended to the region's name.
    */
   markers?: Readonly<Record<string, string>>;
+  /** The map already sits in a card: the whole-body stat drops its own card chrome. */
+  inCard?: boolean;
 };
 
 type Point = readonly [number, number];
@@ -280,6 +286,7 @@ export function BodyMap({
   loadType = null,
   showWholeBody = true,
   markers = {},
+  inCard = false,
 }: BodyMapProps) {
   const headingId = useId();
   const ranked = new Map(rankRegions(regions, { loadType }).map((row) => [row.id, row]));
@@ -302,7 +309,7 @@ export function BodyMap({
       </p>
       <svg
         viewBox={`0 0 ${String(FIGURE_WIDTH * 2)} ${String(VIEW_HEIGHT)}`}
-        className="h-auto w-full"
+        className="mx-auto h-auto w-full max-w-[26rem]"
         role="group"
         aria-labelledby={headingId}
       >
@@ -404,10 +411,12 @@ export function BodyMap({
       </svg>
 
       <LevelLegend />
-      <p className="text-xs text-muted">
-        Every region shows its number in AU; 0 means no matched activity involved it
-        {filterLabel ? ` (${filterLabel.toLowerCase()} only)` : ""}. Tap a region for the breakdown.
-      </p>
+      <InfoDisclosure summary={BODY_MAP_DISCLOSURE} className="-mt-2">
+        <p>
+          Every region shows its number in AU; 0 means no matched activity involved it
+          {filterLabel ? ` (${filterLabel.toLowerCase()} only)` : ""}. Tap a region for the breakdown.
+        </p>
+      </InfoDisclosure>
 
       {showWholeBody ? (
         <LoadStat
@@ -416,6 +425,8 @@ export function BodyMap({
           confidence={wholeBody.confidence}
           hint="Metabolic and overall neuromuscular demand; not tied to one region."
           onExplain={onExplainWholeBody}
+          bare={inCard}
+          className={inCard ? "border-t border-border pt-3" : undefined}
           data-region-id={WHOLE_BODY_ID}
         />
       ) : null}

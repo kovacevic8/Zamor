@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, ErrorMessage, RatingGroup, Spinner, TextArea, focusChoiceGroup } from "@/components/ui";
+import { Button, Card, ErrorMessage, RatingGroup, Skeleton, SkeletonGroup, TextArea, focusChoiceGroup } from "@/components/ui";
 import {
   NOTE_MAX_CHARS,
   NO_BASELINE_YET,
@@ -102,16 +102,25 @@ export function CheckinCard({ date }: CheckinCardProps) {
   return (
     <Card as="section" aria-labelledby="checkin-heading" className="flex flex-col gap-3" data-testid="checkin-card">
       <div className="flex flex-col gap-0.5">
-        <h2 id="checkin-heading" className="text-lg font-bold">
+        <h2 id="checkin-heading" className="text-lg leading-snug font-bold tracking-tight">
           {CHECKIN_HEADING}
         </h2>
-        {showForm ? <p className="text-sm text-muted">{CHECKIN_INTRO}</p> : null}
+        {showForm ? (
+          <p className="text-sm text-muted">
+            {CHECKIN_INTRO} <span aria-hidden="true" className="whitespace-nowrap">{SCALE_HINT}.</span>
+          </p>
+        ) : null}
       </div>
 
       {date === null || (loading && existing === null) ? (
-        <div className="flex justify-center py-2">
-          <Spinner label="Fetching today's check-in" />
-        </div>
+        <SkeletonGroup label="Fetching today's check-in">
+          {[0, 1].map((row) => (
+            <span key={row} aria-hidden="true" className="flex flex-col gap-1.5">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-11 w-full" />
+            </span>
+          ))}
+        </SkeletonGroup>
       ) : null}
 
       {error ? (
@@ -147,7 +156,7 @@ export function CheckinCard({ date }: CheckinCardProps) {
       {date !== null && (!loading || existing !== null) && showForm ? (
         <form
           noValidate
-          className="flex flex-col gap-4"
+          className="flex flex-col gap-3.5"
           onSubmit={(event) => {
             event.preventDefault();
             void handleSave();
@@ -159,6 +168,8 @@ export function CheckinCard({ date }: CheckinCardProps) {
               idPrefix={`checkin-${metric.key}`}
               label={metric.label}
               hint={SCALE_HINT}
+              hintVisuallyHidden
+              variant="segmented"
               min={SCALE_MIN}
               max={SCALE_MAX}
               value={form[metric.key]}
@@ -174,12 +185,12 @@ export function CheckinCard({ date }: CheckinCardProps) {
             name="note"
             label={CHECKIN_NOTE_LABEL}
             optional
-            rows={2}
+            rows={1}
             maxLength={NOTE_MAX_CHARS}
             value={form.note}
             disabled={saving}
             onChange={(event) => setForm((current) => ({ ...current, note: event.target.value }))}
-            className="min-h-16"
+            className="min-h-11"
           />
           {incomplete ? (
             <p role="alert" className="text-sm text-muted">

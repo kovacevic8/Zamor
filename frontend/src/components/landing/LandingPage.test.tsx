@@ -94,7 +94,7 @@ describe("LandingPage", () => {
     expect(hero).toHaveTextContent("+40% vs last week");
     expect(hero).toHaveTextContent("Medium confidence");
     expect(hero).toHaveTextContent("Reported by you");
-    expect(screen.getByText("Above last week · +20%")).toBeInTheDocument();
+    expect(screen.getByText("20% above last week")).toBeInTheDocument();
     expect(screen.getByText("Estimated weekly total")).toBeInTheDocument();
     expect(screen.getByText("3,120 AU")).toBeInTheDocument();
   });

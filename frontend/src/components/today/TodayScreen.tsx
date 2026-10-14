@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { SessionReview } from "@/components/session/SessionReview";
-import { ErrorMessage, PageTitle, ViewToggle } from "@/components/ui";
+import { Card, ErrorMessage, PageTitle, ViewToggle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { createSession, parseSession } from "@/lib/api/endpoints";
 import { findSavedSession } from "@/lib/session/alreadySaved";
@@ -25,7 +25,10 @@ import { PlansLink } from "@/components/planning/PlansLink";
 import { WorkoutsToReviewLink } from "@/components/integrations/WorkoutsToReviewLink";
 import { AskZamorLink } from "@/components/ask/AskZamorLink";
 
-export const TODAY_TITLE = "Your body this week";
+export const TODAY_TITLE = "Today";
+/** The week section's heading (the screen's title before the 2026-10-14 polish pass). */
+export const WEEK_HEADING = "Your body this week";
+const WEEK_HEADING_ID = "today-week-heading";
 /** The composer's anchor: the nav's "+" links to `/today#log` and the box gets focus. */
 export const LOG_ANCHOR_ID = "log";
 const BODY_PANEL_ID = "today-body-panel";
@@ -283,51 +286,79 @@ export function TodayScreen() {
   const weekStart = hydrated ? mondayOf(new Date()) : null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div data-wide className="flex flex-col gap-6">
       <PageTitle eyebrow={hydrated ? formatTodayLabel(new Date()) : "\u00a0"}>{TODAY_TITLE}</PageTitle>
-      <ViewToggle mode={mode} onChange={setMode} panelId={BODY_PANEL_ID} />
-      <BodyThisWeek start={weekStart} mode={mode} panelId={BODY_PANEL_ID} />
 
-      <CheckinCard date={hydrated ? todayIso() : null} />
-
-      {/* No aria-labelledby here: the textarea's own label is "What did you do today?" too. */}
-      <section id={LOG_ANCHOR_ID} className="scroll-mt-4">
-        <h2 id="log-heading" className="mb-1 text-xl font-bold tracking-tight">
-          What did you do today?
-        </h2>
-        <p className="mb-4 text-sm text-muted">
-          Describe your training in your own words. You&rsquo;ll review what we understood
-          before anything is saved.
-        </p>
-        <LogComposer
-          text={text}
-          onTextChange={setText}
-          sessionDate={sessionDate}
-          onSessionDateChange={setSessionDate}
-          parsing={parsing}
-          parsePaused={paused}
-          pausedNote={PARSE_PAUSED_NOTE}
-          error={
-            problem?.rateLimited ? (
-              <p
-                role="status"
-                className="rounded-lg border border-border bg-surface-muted px-4 py-3 text-sm text-foreground"
-              >
-                {problem.message}
+      {/*
+        One column below 1024px, in this order: log, check-in, the week, shortcuts, recent
+        sessions. From 1024px two columns: logging and the week on the left, the check-in,
+        shortcuts and recent sessions on the right. The column wrappers are `display: contents`
+        on small screens so `order` can interleave their children.
+      */}
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-8">
+        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
+          {/* No aria-labelledby here: the textarea's own label is "What did you do today?" too. */}
+          <Card as="section" id={LOG_ANCHOR_ID} className="order-1 flex scroll-mt-20 flex-col gap-3 lg:order-none">
+            <div className="flex flex-col gap-0.5">
+              <h2 id="log-heading" className="text-lg leading-snug font-bold tracking-tight">
+                What did you do today?
+              </h2>
+              <p className="text-sm text-muted">
+                Describe your training in your own words. You&rsquo;ll review what we understood
+                before anything is saved.
               </p>
-            ) : problem ? (
-              <ErrorMessage>{problem.message}</ErrorMessage>
-            ) : undefined
-          }
-          onParse={() => void handleParse()}
-          phrases={phrases}
-          onSameAsLastTime={handleSameAsLastTime}
-        />
-      </section>
-      <WorkoutsToReviewLink />
-      <PlansLink />
-      <AskZamorLink />
-      <RecentSessions />
+            </div>
+            <LogComposer
+              text={text}
+              onTextChange={setText}
+              sessionDate={sessionDate}
+              onSessionDateChange={setSessionDate}
+              parsing={parsing}
+              parsePaused={paused}
+              pausedNote={PARSE_PAUSED_NOTE}
+              error={
+                problem?.rateLimited ? (
+                  <p
+                    role="status"
+                    className="rounded-lg border border-border bg-surface-muted px-4 py-3 text-sm text-foreground"
+                  >
+                    {problem.message}
+                  </p>
+                ) : problem ? (
+                  <ErrorMessage>{problem.message}</ErrorMessage>
+                ) : undefined
+              }
+              onParse={() => void handleParse()}
+              phrases={phrases}
+              onSameAsLastTime={handleSameAsLastTime}
+            />
+          </Card>
+
+          <section aria-labelledby={WEEK_HEADING_ID} className="order-3 flex flex-col gap-3 lg:order-none">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <h2 id={WEEK_HEADING_ID} className="text-lg leading-snug font-bold tracking-tight">
+                {WEEK_HEADING}
+              </h2>
+              <ViewToggle mode={mode} onChange={setMode} panelId={BODY_PANEL_ID} className="w-full sm:w-56" />
+            </div>
+            <BodyThisWeek start={weekStart} mode={mode} panelId={BODY_PANEL_ID} />
+          </section>
+        </div>
+
+        <div className="contents lg:flex lg:flex-col lg:gap-6">
+          <div className="order-2 lg:order-none">
+            <CheckinCard date={hydrated ? todayIso() : null} />
+          </div>
+          <nav aria-label="Shortcuts" className="order-4 flex flex-col gap-2 lg:order-none">
+            <WorkoutsToReviewLink />
+            <PlansLink />
+            <AskZamorLink />
+          </nav>
+          <div className="order-5 lg:order-none">
+            <RecentSessions />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

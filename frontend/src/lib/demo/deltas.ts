@@ -49,7 +49,7 @@ export function formatExampleDelta(pct: number | null | undefined): string | nul
   return formatDeltaVsLastWeek(pct, EXAMPLE_LOCALE);
 }
 
-/** The overall-load pill (section 4): "Above last week · +20%", "Below last week · −10%", "About the same as last week". */
+/** The overall-load pill (section 4): "20% above last week", "10% below last week", "About the same as last week". */
 export function describeExampleOverall(pct: number | null | undefined): string | null {
   return describeOverallChange(pct, EXAMPLE_LOCALE);
 }

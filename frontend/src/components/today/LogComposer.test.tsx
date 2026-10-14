@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpeechRecognitionEventLike, SpeechRecognitionLike } from "@/lib/speech";
-import { DICTATION_PRIVACY_HINT, LogComposer, joinDictation } from "./LogComposer";
+import { DICTATION_PRIVACY_HINT, DICTATION_PRIVACY_SUMMARY, LogComposer, joinDictation } from "./LogComposer";
 
 /** A controllable stand-in for the browser's SpeechRecognition. */
 class FakeRecognition implements SpeechRecognitionLike {
@@ -78,11 +78,16 @@ describe("LogComposer dictation", () => {
     expect(screen.getByRole("button", { name: "Parse" })).toBeDisabled();
   });
 
-  it("shows the dictation privacy hint whenever the mic is shown and links it to the mic button", () => {
+  it("shows the dictation privacy hint whenever the mic is shown and links it to the mic button", async () => {
     vi.stubGlobal("SpeechRecognition", FakeRecognition);
     render(<Harness />);
 
     const hint = screen.getByText(DICTATION_PRIVACY_HINT);
+    expect(hint).toBeInTheDocument();
+    // The key fact is on screen before the mic is tapped; the full text is one tap away.
+    const summary = screen.getByText(DICTATION_PRIVACY_SUMMARY);
+    expect(summary).toBeVisible();
+    await userEvent.setup().click(summary);
     expect(hint).toBeVisible();
     expect(screen.getByRole("button", { name: "Start dictation" })).toHaveAccessibleDescription(
       DICTATION_PRIVACY_HINT,

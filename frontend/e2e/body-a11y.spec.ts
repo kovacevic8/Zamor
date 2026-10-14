@@ -94,7 +94,7 @@ test("body map regions carry numbers and accessible names; Today, Trends and Bod
   expect(trendsDetailed.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
 
   await page.goto("/today");
-  await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(page.getByText("Estimated weekly total")).toBeVisible();
   await expect(page.locator("[data-region-id]")).toHaveCount(17);
   await checkLoadScreen(page);

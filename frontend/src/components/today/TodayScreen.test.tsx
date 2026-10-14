@@ -46,6 +46,7 @@ import {
   PARSE_RETRY_MESSAGE,
   ParseProblem,
   TODAY_TITLE,
+  WEEK_HEADING,
   TodayScreen,
   problemFrom,
 } from "./TodayScreen";
@@ -184,10 +185,11 @@ describe("TodayScreen", () => {
     window.location.hash = "";
   });
 
-  it("is titled 'Your body this week' with the date, the Simple / Detailed toggle, the week and the composer", async () => {
+  it("is titled 'Today' with the date, the composer first, then 'Your body this week' with its Simple / Detailed toggle", async () => {
     render(<TodayScreen />);
 
     expect(screen.getByRole("heading", { level: 1, name: TODAY_TITLE })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: WEEK_HEADING })).toBeInTheDocument();
     expect(screen.getByRole("tablist", { name: "View" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "What did you do today?" })).toBeInTheDocument();
     expect(textarea()).toBeInTheDocument();
@@ -195,9 +197,13 @@ describe("TodayScreen", () => {
     // The week's numbers arrive without blocking the composer.
     expect(await screen.findByText("Estimated weekly total")).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Regions at a glance" })).toBeInTheDocument();
-    // The check-in card sits between the week and the composer (Phase 3).
+    // Logging is the primary action: the composer is the first section, the week and the
+    // check-in follow (on small screens the check-in is shown second through CSS order).
     const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
-    expect(headings.indexOf(CHECKIN_HEADING)).toBeLessThan(headings.indexOf("What did you do today?"));
+    expect(headings[0]).toBe("What did you do today?");
+    expect(headings.indexOf("What did you do today?")).toBeLessThan(headings.indexOf(WEEK_HEADING));
+    expect(headings).toContain(CHECKIN_HEADING);
+    expect(screen.getByTestId("checkin-card").parentElement?.className).toContain("order-2");
   });
 
   it("offers the quick-log chips: Same as last time sends that text, a phrase chip inserts its words", async () => {

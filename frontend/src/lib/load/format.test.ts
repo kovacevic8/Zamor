@@ -200,8 +200,8 @@ describe("vs last week deltas (docs/DESIGN.md section 1.3)", () => {
   });
 
   it("writes the overall pill", () => {
-    expect(describeOverallChange(12)).toBe("Above last week · +10%");
-    expect(describeOverallChange(-8)).toBe("Below last week · \u221210%");
+    expect(describeOverallChange(12)).toBe("10% above last week");
+    expect(describeOverallChange(-8)).toBe("10% below last week");
     expect(describeOverallChange(2)).toBe("About the same as last week");
     expect(describeOverallChange(null)).toBeNull();
   });

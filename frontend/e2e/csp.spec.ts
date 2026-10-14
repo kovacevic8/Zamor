@@ -88,7 +88,7 @@ test("main flows run under the nonce CSP with no violations and no failed router
   await page.getByLabel("Date of birth").fill("1995-05-05");
   await agreeAndCreateAccount(page);
   await expect(page).toHaveURL(/\/today$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 
   // Log and parse, then save.
   await page.getByLabel("What did you do today?").fill("45 min rallying, felt good");

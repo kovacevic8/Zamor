@@ -8,7 +8,7 @@ import { OverallLoadCard } from "@/components/load/OverallLoadCard";
 import { RegionList } from "@/components/load/RegionList";
 import { RegionStatCards } from "@/components/load/RegionStatCards";
 import { StaleNotice } from "@/components/load/StaleNotice";
-import { Button, ErrorMessage, Spinner } from "@/components/ui";
+import { Button, Card, ErrorMessage, Skeleton, SkeletonCard, SkeletonGroup } from "@/components/ui";
 import { explainRegion, explainWeekStat } from "@/lib/load/explain";
 import { useRecompute, useWeeklyLoad } from "@/lib/load/hooks";
 import { pickHighlights, hasPreviousWeek, rankRegions, wholeBodyOf } from "@/lib/load/regionValues";
@@ -25,6 +25,24 @@ type BodyThisWeekProps = {
 };
 
 export const ALL_REGIONS_HEADING = "All 16 regions";
+
+/** The week's placeholder while it loads: the overall card, the map, the three stat cards. */
+export function WeekSkeleton({ label = "Fetching this week" }: { label?: string }) {
+  return (
+    <SkeletonGroup label={label} className="gap-4">
+      <SkeletonCard lines={3} />
+      <span aria-hidden="true" className="flex justify-center gap-10 rounded-card bg-surface p-6 shadow-card">
+        <Skeleton className="h-64 w-24 rounded-full" />
+        <Skeleton className="h-64 w-24 rounded-full" />
+      </span>
+      <span aria-hidden="true" className="grid grid-cols-3 gap-2">
+        <Skeleton className="h-24 rounded-card" />
+        <Skeleton className="h-24 rounded-card" />
+        <Skeleton className="h-24 rounded-card" />
+      </span>
+    </SkeletonGroup>
+  );
+}
 
 /**
  * "Your body this week" on Today (docs/DESIGN.md section 4): the overall-load card, the body
@@ -54,11 +72,7 @@ export function BodyThisWeek({ start, mode, panelId }: BodyThisWeekProps) {
       aria-label={mode === "simple" ? "Simple view" : "Detailed view"}
       className="flex flex-col gap-4"
     >
-      {loading || start === null ? (
-        <div className="flex justify-center py-6">
-          <Spinner label="Fetching this week" />
-        </div>
-      ) : null}
+      {loading || start === null ? <WeekSkeleton /> : null}
 
       {error ? (
         <div className="flex flex-col gap-3">
@@ -80,7 +94,7 @@ export function BodyThisWeek({ start, mode, panelId }: BodyThisWeekProps) {
 
           <OverallLoadCard week={data} onExplain={() => setExplaining("total")} />
 
-          <section aria-labelledby="today-map-heading" className="flex flex-col gap-2">
+          <Card as="section" aria-labelledby="today-map-heading" className="flex flex-col gap-2">
             <h2 id="today-map-heading" className="sr-only">
               Estimated exposure by region
             </h2>
@@ -89,8 +103,9 @@ export function BodyThisWeek({ start, mode, panelId }: BodyThisWeekProps) {
               selectedRegion={null}
               onSelect={(regionId) => router.push(hrefFor(regionId))}
               onExplainWholeBody={() => setExplaining(WHOLE_BODY_ID)}
+              inCard
             />
-          </section>
+          </Card>
 
           <RegionStatCards highlights={pickHighlights(ranked)} hrefFor={hrefFor} />
 

@@ -176,15 +176,18 @@ export function formatDeltaVs4WeekAverage(pct: number | null | undefined, locale
 
 /**
  * The overall-load pill on Today (docs/DESIGN.md section 4):
- *   12 -> "Above last week · +10%", -8 -> "Below last week · −10%", 2 -> "About the same as last week".
+ *   12 -> "10% above last week", -8 -> "10% below last week", 2 -> "About the same as last week".
+ * The direction is a word, so the number carries no sign (the 2026-10-14 polish pass; was
+ * "Above last week · +10%").
  * Null when there is no previous week to compare against.
  */
 export function describeOverallChange(pct: number | null | undefined, locale?: string): string | null {
   const rounded = roundedChangePct(pct);
   if (rounded === null) return null;
   if (rounded === 0) return "About the same as last week";
-  const direction = rounded > 0 ? "Above" : "Below";
-  return `${direction} last week · ${formatSignedPct(rounded, locale) ?? ""}`;
+  const direction = rounded > 0 ? "above" : "below";
+  const magnitude = numberFormat(resolveLocale(locale), 0).format(Math.abs(rounded));
+  return `${magnitude}% ${direction} last week`;
 }
 
 /**

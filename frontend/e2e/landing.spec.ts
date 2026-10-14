@@ -40,7 +40,7 @@ async function checkLanding(page: Page, width: 375 | 1280): Promise<void> {
   await expect(hero).toContainText(/medium confidence/i);
   await expect(hero).toContainText("Reported by you");
   await expect(page.getByText(/Example week/).first()).toBeVisible();
-  await expect(page.getByText("Above last week · +20%")).toBeVisible();
+  await expect(page.getByText("20% above last week")).toBeVisible();
 
   // The real body map with the 16 regions, the shoulder selected.
   const regions = page.locator("[role='button'][data-region-id]");

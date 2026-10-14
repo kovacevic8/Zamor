@@ -28,7 +28,7 @@ describe("BodyThisWeek", () => {
 
     expect(await screen.findByText("Estimated weekly total")).toBeInTheDocument();
     expect(screen.getByRole("tabpanel", { name: "Simple view" })).toHaveAttribute("id", "panel");
-    expect(screen.getByTestId("overall-change")).toHaveTextContent("Above last week · +40%");
+    expect(screen.getByTestId("overall-change")).toHaveTextContent("40% above last week");
     expect(screen.getByText("3 of 7 days logged")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Quadriceps: 412 AU estimated, very high, medium confidence" }),

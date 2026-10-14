@@ -29,7 +29,7 @@ test("app shell shows the floating bottom navigation with 44px tap targets and t
   // Signed in, the landing root goes straight to Today (src/proxy.ts).
   await page.goto("/");
   await expect(page).toHaveURL(/\/today$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "What did you do today?" })).toBeVisible();
   // Today shows the week's estimates from the Zamor design on, so it is checked as a load screen.
   await checkLoadScreen(page);

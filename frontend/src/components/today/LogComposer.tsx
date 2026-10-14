@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, type FormEvent, type ReactNode } from "react";
-import { Button, Input, TextArea } from "@/components/ui";
+import { Button, InfoDisclosure, Input, TextArea } from "@/components/ui";
 import { APP_NAME } from "@/lib/brand";
 import { ComposerChips } from "./ComposerChips";
 import { MicButton } from "./MicButton";
@@ -20,6 +20,12 @@ export const LOG_TEXT_ID = "log-text";
  * athlete should know that before tapping the mic. Zamor itself only ever receives text.
  */
 export const DICTATION_PRIVACY_HINT = `Dictation uses your browser's speech recognition, so your browser may send audio to its speech provider to turn it into text. Only the text in this box is sent to ${APP_NAME}, and only when you tap Parse or answer a follow-up question.`;
+
+/**
+ * The always-visible summary of the hint above (the disclosure's own line), so the key fact is on
+ * screen before the mic is tapped; the full text is one tap away and is the mic's description.
+ */
+export const DICTATION_PRIVACY_SUMMARY = "Dictation may send audio to your browser's speech provider";
 
 const DICTATION_HINT_ID = "log-dictation-hint";
 const PAUSED_NOTE_ID = "log-parse-paused-note";
@@ -78,7 +84,7 @@ export function LogComposer({
   }
 
   return (
-    <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-3">
       {onSameAsLastTime ? (
         <ComposerChips
           phrases={phrases}
@@ -93,14 +99,14 @@ export function LogComposer({
         name="text"
         label={LOG_LABEL}
         labelHidden
-        rows={5}
+        rows={4}
         maxLength={LOG_MAX_CHARS}
         placeholder={LOG_PLACEHOLDER}
         autoCapitalize="sentences"
         enterKeyHint="done"
         value={text}
         onChange={(event) => onTextChange(event.target.value)}
-        className="min-h-36 text-base"
+        className="min-h-32 text-base"
       />
       <div className="flex items-end justify-between gap-3">
         <Input
@@ -122,9 +128,9 @@ export function LogComposer({
         />
       </div>
       {dictationSupported ? (
-        <p id={DICTATION_HINT_ID} className="text-xs text-muted">
-          {DICTATION_PRIVACY_HINT}
-        </p>
+        <InfoDisclosure summary={DICTATION_PRIVACY_SUMMARY} className="-mt-2" data-testid="dictation-disclosure">
+          <p id={DICTATION_HINT_ID}>{DICTATION_PRIVACY_HINT}</p>
+        </InfoDisclosure>
       ) : null}
       {error}
       <Button

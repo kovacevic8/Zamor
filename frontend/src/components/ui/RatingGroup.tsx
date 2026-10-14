@@ -16,6 +16,13 @@ type RatingGroupProps = {
   /** Prefix for the element ids, so several groups can live on one screen. */
   idPrefix: string;
   className?: string;
+  /**
+   * "chips" (default): separate chips that wrap. "segmented": one joined row that never wraps
+   * (the 1-7 check-in fits 375px: seven 44px segments in 311px).
+   */
+  variant?: "chips" | "segmented";
+  /** Keeps the hint for assistive tech only, when the screen prints the scale once for several rows. */
+  hintVisuallyHidden?: boolean;
 };
 
 /**
@@ -24,7 +31,20 @@ type RatingGroupProps = {
  * and the selected one is conveyed by `aria-checked`, weight and a filled background, never by
  * colour alone.
  */
-export function RatingGroup({ label, hint, min, max, value, onChange, disabled = false, idPrefix, className }: RatingGroupProps) {
+export function RatingGroup({
+  label,
+  hint,
+  min,
+  max,
+  value,
+  onChange,
+  disabled = false,
+  idPrefix,
+  className,
+  variant = "chips",
+  hintVisuallyHidden = false,
+}: RatingGroupProps) {
+  const segmented = variant === "segmented";
   const labelId = useId();
   const hintId = useId();
   const values = Array.from({ length: max - min + 1 }, (_, index) => min + index);
@@ -49,7 +69,7 @@ export function RatingGroup({ label, hint, min, max, value, onChange, disabled =
           {label}
         </span>
         {hint ? (
-          <span id={hintId} className="text-xs text-muted">
+          <span id={hintId} className={hintVisuallyHidden ? "sr-only" : "text-xs text-muted"}>
             {hint}
           </span>
         ) : null}
@@ -58,7 +78,11 @@ export function RatingGroup({ label, hint, min, max, value, onChange, disabled =
         role="radiogroup"
         aria-labelledby={labelId}
         aria-describedby={hint ? hintId : undefined}
-        className="flex flex-wrap gap-1"
+        className={
+          segmented
+            ? "flex divide-x divide-border overflow-hidden rounded-chip border border-border bg-surface"
+            : "flex flex-wrap gap-1"
+        }
         data-testid={`${idPrefix}-group`}
       >
         {values.map((option) => {
@@ -75,11 +99,14 @@ export function RatingGroup({ label, hint, min, max, value, onChange, disabled =
               onClick={() => onChange(option)}
               onKeyDown={(event) => handleKeyDown(event, option)}
               className={cn(
-                "inline-flex min-h-11 min-w-11 flex-1 items-center justify-center rounded-chip border px-2 text-sm tabular-nums",
+                "inline-flex min-h-11 flex-1 items-center justify-center text-sm tabular-nums",
                 "transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                segmented
+                  ? "min-w-0 basis-0 focus-visible:relative focus-visible:z-[1] focus-visible:-outline-offset-3"
+                  : "min-w-11 rounded-chip border px-2",
                 selected
                   ? "border-primary bg-primary font-bold text-primary-foreground"
-                  : "border-border bg-surface text-foreground hover:bg-surface-muted",
+                  : cn(segmented ? "" : "border-border", "bg-surface text-foreground hover:bg-surface-muted"),
               )}
             >
               {option}
@@ -111,10 +138,22 @@ type ChoiceGroupProps<T extends string> = {
   disabled?: boolean;
   idPrefix: string;
   className?: string;
+  /** Keeps the label for assistive tech only, when a visible heading already says the same. */
+  labelVisuallyHidden?: boolean;
 };
 
 /** The same radio-group pattern for a few words instead of numbers ("Soreness" / "Pain"). */
-export function ChoiceGroup<T extends string>({ label, hint, options, value, onChange, disabled = false, idPrefix, className }: ChoiceGroupProps<T>) {
+export function ChoiceGroup<T extends string>({
+  label,
+  hint,
+  options,
+  value,
+  onChange,
+  disabled = false,
+  idPrefix,
+  className,
+  labelVisuallyHidden = false,
+}: ChoiceGroupProps<T>) {
   const labelId = useId();
   const hintId = useId();
   const focusable = value ?? options[0]?.value;
@@ -133,7 +172,7 @@ export function ChoiceGroup<T extends string>({ label, hint, options, value, onC
 
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <span id={labelId} className="text-sm font-medium">
+      <span id={labelId} className={labelVisuallyHidden ? "sr-only" : "text-sm font-medium"}>
         {label}
       </span>
       <div

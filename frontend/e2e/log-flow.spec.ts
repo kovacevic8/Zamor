@@ -15,7 +15,7 @@ test("log, review, correct, save, and see the session in history", async ({ page
   await page.getByLabel("Date of birth").fill("1995-05-05");
   await agreeAndCreateAccount(page);
   await expect(page).toHaveURL(/\/today$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "What did you do today?" })).toBeVisible();
   // Today shows the week's estimates from the Zamor design on (checked as a load screen).
   await checkLoadScreen(page);

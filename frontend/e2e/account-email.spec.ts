@@ -70,7 +70,7 @@ test("signup through the form, the banner, then the emailed link confirms the em
 
   await page.getByRole("link", { name: "Continue to Zamor" }).click();
   await expect(page).toHaveURL(/\/today$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(page.getByTestId("verify-email-banner")).toHaveCount(0);
 
   // A used link gets the one invalid-link answer.
@@ -113,7 +113,7 @@ test("forgot password: same answer for any address, the emailed link sets a new 
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/today$/);
   // The reset link proved the address: no confirmation banner.
-  await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(page.getByTestId("verify-email-banner")).toHaveCount(0);
 
   // The link works once.

@@ -148,7 +148,7 @@ describe("example week dataset", () => {
     const overall = exampleDeltaPct(exampleWeek.total_session_rpe_load, previousWeek.total_session_rpe_load);
     expect(exampleWeek.change_vs_previous_week_pct).toBeCloseTo(overall ?? NaN, 6);
     expect(Math.round(overall ?? NaN)).toBe(18);
-    expect(describeExampleOverall(overall)).toBe("Above last week · +20%");
+    expect(describeExampleOverall(overall)).toBe("20% above last week");
   });
 
   it("spreads every region over the seven days (by_day) so the heatmap rows sum to the totals", () => {
@@ -186,7 +186,7 @@ describe("landing delta wording", () => {
     expect(formatExampleDelta(4.9)).toBe("about the same as last week");
     expect(formatExampleDelta(0)).toBe("about the same as last week");
     expect(formatExampleDelta(null)).toBeNull();
-    expect(describeExampleOverall(-8)).toBe("Below last week · −10%");
+    expect(describeExampleOverall(-8)).toBe("10% below last week");
     expect(describeExampleOverall(2)).toBe("About the same as last week");
     expect(describeExampleOverall(null)).toBeNull();
     expect(formatExampleAu(1234567)).toBe("1,234,567 AU");

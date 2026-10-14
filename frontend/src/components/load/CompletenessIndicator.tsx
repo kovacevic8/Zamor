@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { InfoDisclosure } from "@/components/ui";
 import { formatDaysLogged, formatPct } from "@/lib/load/format";
 
 type CompletenessIndicatorProps = {
@@ -35,9 +36,9 @@ export function CompletenessIndicator({
       >
         <div className="h-full rounded-full bg-primary" style={{ width: `${String(percent)}%` }} />
       </div>
-      <p className="text-xs text-muted">
-        Days with nothing logged count as 0 in this week&rsquo;s numbers.
-      </p>
+      <InfoDisclosure summary="How missing days count">
+        <p>Days with nothing logged count as 0 in this week&rsquo;s numbers.</p>
+      </InfoDisclosure>
     </div>
   );
 }

@@ -220,7 +220,7 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
 
   // Today shows the same week with the stat cards and the composer below.
   await page.goto("/today");
-  await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(page.getByText("Estimated weekly total")).toBeVisible();
   await expect(page.locator("[data-stat-card='mostLoaded']")).toContainText("Quadriceps");
   await expect(page.getByRole("heading", { level: 2, name: "What did you do today?" })).toBeVisible();
