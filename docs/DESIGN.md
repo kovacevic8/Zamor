@@ -497,3 +497,60 @@ As built 2026-10-12; copy in `frontend/src/lib/integrations/copy.ts`.
   stored values, even after disconnecting.
 - Sources appear as "From WHOOP" / "From Garmin" / "From Apple Health" on workout and recovery
   cards; the two HRV cards are titled "(RMSSD)" and "(SDNN)" and are never combined.
+
+## 16. Polish pass (2026-10-14): responsive shell and screen hierarchy
+
+Same tokens and rules as sections 1-3; nothing here changes an estimate, a label or the API.
+
+- **Shell.** Below 1024px unchanged: header (wordmark and the account menu) and the floating
+  bottom pill. From 1024px a left sidebar (`AppSidebar`, 256px): wordmark, a primary "Log a
+  session" button (same `/today#log` behaviour as the "+"), the destinations Today, Body,
+  Trends, History, Plans, Ask Zamor, You (active: primary-soft fill, primary-strong text, bold,
+  `aria-current`), and the account menu at the bottom. No bottom pill there. Content is up to
+  1100px; screens that use the width mark their root `data-wide` (Today, Body, Trends, You);
+  every other screen keeps a centred 42rem column. Only one account menu is ever mounted
+  (`useIsDesktop`), and only one "Primary" navigation is visible at a time.
+- **Account menu.** An initial avatar (`aria-label="Account menu"`, `aria-haspopup="menu"`)
+  opens a menu: the name and email as its first line, then You, Your data, Log out (WAI-ARIA
+  menu button: Enter/Space/ArrowDown open on the first item, ArrowUp on the last, arrows /
+  Home / End move, Escape closes and returns focus, Tab and an outside click close).
+- **Today.** Title **Today** (the date above it). Order below 1024px: the composer card ("What
+  did you do today?"), the check-in, "Your body this week" (with the Simple / Detailed toggle in
+  its header: overall-load card, the map in a card, the three stat cards), shortcuts (workouts to
+  review, Plans, Ask Zamor), recent sessions (one card, concise rows). From 1024px: composer and
+  week on the left, check-in, shortcuts and recent sessions in a 22rem column on the right.
+- **Disclosures.** Long explanatory small print moved into a native `<details>` with an "i"
+  (`InfoDisclosure`); the text stays in the page: "How missing days count" (days with nothing
+  logged count as 0), "How to read the map" (every region shows its number in AU; 0 means no
+  matched activity), the dictation note (the summary line itself says "Dictation may send audio
+  to your browser's speech provider", the full text is one tap away and stays the mic button's
+  description), and "About these estimates" (knowledge base and engine versions) instead of the
+  version footer on Trends, Body, region detail and the session load card. The level legend
+  ("relative to your other regions") and every Estimated / AU / confidence / source stay visible.
+- **Check-in.** The 1-7 rows are a joined segmented control (`RatingGroup variant="segmented"`):
+  seven 44px segments in one row at 375px. The scale ("1 = very low · 7 = very high") is printed
+  once under the heading and stays each group's accessible description.
+- **Overall pill.** "20% above last week" / "10% below last week" / "About the same as last
+  week" (was "Above last week · +20%"); the landing page uses the same formatter.
+- **Biggest changes** lists only meaningful changes: a region with an estimate this week whose
+  change rounds to 5% or more. A region that dropped to 0 stays described in the region list
+  ("down from last week, no logged load this week"); when nothing qualifies the card reads "No
+  notable changes" / "No region with an estimate in both weeks changed by 5% or more."
+- **Heatmap.** Compact cells (10px figures, fixed layout, 4.75rem sticky region column) fit the
+  week at 375px; narrower screens scroll inside the card with a right-edge fade and "Swipe
+  sideways to see every column". Every cell still prints its value.
+- **Trends / Body (≥1024px).** Trends: the heatmap full width first, then overall load, biggest
+  changes and serves three across; Detailed content in two columns. Body: the map card on the
+  left, stat cards or the region list, unmapped activities and soreness on the right.
+- **You.** Section cards: Profile (avatar, name, email, dominant hand), Sharing (with the privacy
+  note), Saved phrases, Wellness, Soreness and pain, Equipment, Connected data, Account (with Log
+  out), Your data, About (the landing page's "not medical advice" line, Terms, Privacy notice).
+  Two columns from 1024px.
+- **Auth.** From 1024px a dark brand panel (landing palette: wordmark "ZAMOR.", "Know what
+  training does to your body." with the lime last words, one line, a decorative heat grid hidden
+  from assistive tech) beside the form; below 1024px unchanged single column.
+- **Global.** Page titles are all the heavy italic 28px `PAGE_TITLE_CLASS`; card titles 18px bold;
+  loading states are skeletons shaped like the content (`SkeletonGroup` keeps the old
+  `role="status"` labels); empty states are one dashed card with a neutral icon. Motion is
+  movement only (no opacity, so contrast holds mid-animation): a 6px rise when a screen mounts and
+  a short menu pop, both off under prefers-reduced-motion.

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Button, EmptyState, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
+import { Button, EmptyState, ErrorMessage, PageTitle, SkeletonCards } from "@/components/ui";
 import { useRecovery } from "@/lib/integrations/hooks";
 import { CONNECT_LINK, EMPTY_HEADING, EMPTY_TEXT, HRV_TWO_CARDS_NOTE, RECOVERY_INTRO, RECOVERY_TITLE, TRY_AGAIN, engineLine } from "@/lib/recovery/copy";
 import { RecoveryCard } from "./RecoveryCard";
@@ -26,9 +26,7 @@ export function RecoveryScreen() {
       <p className="text-sm text-muted">{RECOVERY_INTRO}</p>
 
       {recovery.loading ? (
-        <div className="flex justify-center py-6">
-          <Spinner label="Fetching your recovery values" />
-        </div>
+        <SkeletonCards label="Fetching your recovery values" />
       ) : null}
       {recovery.error ? (
         <div className="flex flex-col gap-2">

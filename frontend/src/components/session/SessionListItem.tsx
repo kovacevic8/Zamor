@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Card } from "@/components/ui";
 import type { SessionSummary } from "@/lib/api/types";
 import { formatActivityCount, formatDate, formatDuration } from "@/lib/format";
 import { SPORT_LABELS, labelFor } from "@/lib/labels";
@@ -8,10 +7,10 @@ import { formatMatchCount } from "@/lib/tennis/brief";
 /** One row of the History / Recent sessions lists. The whole card is the link. */
 export function SessionListItem({ session }: { session: SessionSummary }) {
   return (
-    <Card as="li" className="p-0">
+    <li className="rounded-card bg-surface shadow-card">
       <Link
         href={`/sessions/${session.id}`}
-        className="flex min-h-11 flex-col gap-1 rounded-xl px-4 py-3"
+        className="flex min-h-14 flex-col gap-0.5 rounded-card px-4 py-3 transition-colors hover:bg-surface-muted"
         aria-label={`${formatDate(session.session_date)}, ${labelFor(SPORT_LABELS, session.sport)}, ${formatDuration(session.duration_min)}, ${formatActivityCount(session.activity_count)}${session.match_count > 0 ? `, ${formatMatchCount(session.match_count)}` : ""}`}
       >
         <span className="flex items-baseline justify-between gap-2">
@@ -23,6 +22,6 @@ export function SessionListItem({ session }: { session: SessionSummary }) {
           {session.match_count > 0 ? ` · ${formatMatchCount(session.match_count)}` : ""}
         </span>
       </Link>
-    </Card>
+    </li>
   );
 }

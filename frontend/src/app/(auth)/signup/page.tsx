@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Create account" };
 export default function SignupPage() {
   return (
     <>
-      <h1 className="mb-1 text-2xl font-bold tracking-tight">Create your account</h1>
+      <h1 className="mb-1 text-[28px] leading-tight font-black tracking-tight italic">Create your account</h1>
       <p className="mb-6 text-sm text-muted">
         A few details so {APP_NAME} can understand your training.
       </p>

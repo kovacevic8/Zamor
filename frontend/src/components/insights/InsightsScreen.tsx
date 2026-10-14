@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
+import { Button, ErrorMessage, PageTitle, SkeletonCards } from "@/components/ui";
 import { formatDate } from "@/lib/format";
 import { useAssociations } from "@/lib/integrations/hooks";
 import { INSIGHTS_INTRO, INSIGHTS_TITLE, engineLine, periodLine } from "@/lib/insights/copy";
@@ -18,9 +18,7 @@ export function InsightsScreen() {
       {data ? <p className="text-sm">{periodLine(formatDate(data.first_date), formatDate(data.last_date))}</p> : null}
 
       {associations.loading ? (
-        <div className="flex justify-center py-6">
-          <Spinner label="Fetching your patterns" />
-        </div>
+        <SkeletonCards label="Fetching your patterns" />
       ) : null}
       {associations.error ? (
         <div className="flex flex-col gap-2">

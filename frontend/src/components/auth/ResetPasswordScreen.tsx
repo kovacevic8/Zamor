@@ -81,7 +81,7 @@ export function ResetPasswordScreen() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold tracking-tight">{RESET_TITLE}</h1>
+      <h1 className="text-[28px] leading-tight font-black tracking-tight italic">{RESET_TITLE}</h1>
       <p className="text-sm text-muted">{RESET_INTRO}</p>
       <form noValidate onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-5">
         <Input

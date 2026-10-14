@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { SessionListItem } from "@/components/session/SessionListItem";
 import { TournamentsSection } from "@/components/tennis/TournamentsSection";
-import { Button, EmptyState, ErrorMessage, SegmentedControl, Spinner, type SegmentOption } from "@/components/ui";
+import { Button, EmptyState, ErrorMessage, SegmentedControl, type SegmentOption, SkeletonList } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { DEFAULT_PAGE_SIZE, listSessions } from "@/lib/api/endpoints";
 import type { SessionSummary } from "@/lib/api/types";
@@ -47,7 +47,7 @@ export function HistoryScreen() {
 
   return (
     <>
-      <h1 className="mb-4 text-2xl font-bold tracking-tight">History</h1>
+      <h1 className="mb-4 text-[28px] leading-tight font-black tracking-tight italic">History</h1>
       <SegmentedControl options={HISTORY_TABS} value={tab} onChange={setTab} label="History" panelId={HISTORY_PANEL_ID} className="mb-4" />
       <div id={HISTORY_PANEL_ID} role="tabpanel" aria-label={tab === "sessions" ? "Sessions" : "Tournaments"}>
         {tab === "sessions" ? (
@@ -113,9 +113,7 @@ function SessionsList() {
   return (
     <>
       {state.status === "loading" ? (
-        <div className="flex justify-center py-10">
-          <Spinner label="Fetching sessions" />
-        </div>
+        <SkeletonList label="Fetching sessions" />
       ) : null}
 
       {state.status === "error" ? (

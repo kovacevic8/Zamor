@@ -33,7 +33,7 @@ export function LinkResult({
 
   return (
     <div className="flex flex-col gap-4" data-testid={testId}>
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold tracking-tight">
+      <h1 ref={heading} tabIndex={-1} className="text-[28px] leading-tight font-black tracking-tight italic">
         {title}
       </h1>
       {busy ? (

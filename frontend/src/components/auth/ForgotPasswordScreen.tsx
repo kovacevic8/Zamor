@@ -68,7 +68,7 @@ export function ForgotPasswordScreen() {
   if (sent) {
     return (
       <div className="flex flex-col gap-4" data-testid="forgot-sent">
-        <h1 ref={sentHeading} tabIndex={-1} className="text-2xl font-bold tracking-tight">
+        <h1 ref={sentHeading} tabIndex={-1} className="text-[28px] leading-tight font-black tracking-tight italic">
           {FORGOT_SENT_TITLE}
         </h1>
         <p className="text-sm">{FORGOT_SENT_TEXT}</p>
@@ -83,7 +83,7 @@ export function ForgotPasswordScreen() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold tracking-tight">{FORGOT_TITLE}</h1>
+      <h1 className="text-[28px] leading-tight font-black tracking-tight italic">{FORGOT_TITLE}</h1>
       <p className="text-sm text-muted">{FORGOT_INTRO}</p>
       <form noValidate onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-5">
         <Input

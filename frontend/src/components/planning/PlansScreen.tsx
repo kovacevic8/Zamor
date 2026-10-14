@@ -6,7 +6,7 @@ import { useState } from "react";
 import { todayIso } from "@/components/auth/validation";
 import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { SessionReview } from "@/components/session/SessionReview";
-import { Button, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
+import { Button, ErrorMessage, PageTitle, SkeletonList } from "@/components/ui";
 import { ApiError, isApiError } from "@/lib/api/client";
 import { acceptProposal, createOwnPlan } from "@/lib/api/endpoints";
 import type { PlannedSessionOut, SessionCreateRequest } from "@/lib/api/types";
@@ -144,7 +144,7 @@ export function PlansScreen() {
             </Link>
           </div>
         ) : null}
-        {proposals.loading ? <Spinner label="Fetching proposals" /> : null}
+        {proposals.loading ? <SkeletonList label="Fetching proposals" rows={2} /> : null}
         {proposals.error ? <Retry message={proposals.error} onRetry={proposals.reload} /> : null}
         {proposals.data && open.length === 0 ? <p className="text-sm">{NO_PROPOSALS}</p> : null}
         {open.length > 0 && hydrated ? (
@@ -197,7 +197,7 @@ export function PlansScreen() {
             </Button>
           </div>
         )}
-        {plans.loading ? <Spinner label="Fetching your plans" /> : null}
+        {plans.loading ? <SkeletonList label="Fetching your plans" rows={3} /> : null}
         {plans.error ? <Retry message={plans.error} onRetry={plans.reload} /> : null}
         {plans.data && listed.length === 0 && !creating ? <p className="text-sm">{NO_PLANS}</p> : null}
         {listed.length > 0 && !creating ? (

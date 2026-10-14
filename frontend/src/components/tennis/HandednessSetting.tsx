@@ -20,7 +20,8 @@ const OPTIONS: ReadonlyArray<{ value: Handedness | typeof UNSET; label: string }
  * dominant/non-dominant split of the shoulder, elbow and forearm estimates. The split numbers
  * do not depend on it (it only names the side), so nothing is recomputed.
  */
-export function HandednessSetting() {
+export function HandednessSetting({ headingLevel = 2 }: { headingLevel?: 2 | 3 } = {}) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
   const stored = useAthleteHandedness();
   const refresh = useRefreshAthlete();
   const save = useMutation(updateProfile, HANDEDNESS_SAVE_ERROR);
@@ -39,10 +40,11 @@ export function HandednessSetting() {
 
   return (
     <section aria-labelledby="handedness-heading" className="flex flex-col gap-2" data-testid="handedness-setting">
-      <h2 id="handedness-heading" className="text-lg font-bold">
+      <Heading id="handedness-heading" className={headingLevel === 2 ? "text-lg font-bold" : "text-sm font-semibold"}>
         {HANDEDNESS_HEADING}
-      </h2>
+      </Heading>
       <ChoiceGroup
+        labelVisuallyHidden
         idPrefix="handedness"
         label={HANDEDNESS_HEADING}
         hint={HANDEDNESS_NOTE}

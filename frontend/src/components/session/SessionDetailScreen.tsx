@@ -9,8 +9,8 @@ import {
   ConfidenceBadge,
   EmptyState,
   ErrorMessage,
+  SkeletonCards,
   SourceBadge,
-  Spinner,
 } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { deleteSession, getSession, patchActivity, patchSession } from "@/lib/api/endpoints";
@@ -142,16 +142,14 @@ export function SessionDetailScreen({ id }: { id: string }) {
 
   if (state.status === "loading") {
     return (
-      <div className="flex justify-center py-10">
-        <Spinner label="Fetching session" />
-      </div>
+      <SkeletonCards label="Fetching session" />
     );
   }
 
   if (state.status === "not_found") {
     return (
       <>
-        <h1 className="mb-4 text-2xl font-bold tracking-tight">Session</h1>
+        <h1 className="mb-4 text-[28px] leading-tight font-black tracking-tight italic">Session</h1>
         <EmptyState
           title="We couldn't find that session"
           description="It may have been deleted, or the link is out of date."
@@ -171,7 +169,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
   if (state.status === "error") {
     return (
       <>
-        <h1 className="mb-4 text-2xl font-bold tracking-tight">Session</h1>
+        <h1 className="mb-4 text-[28px] leading-tight font-black tracking-tight italic">Session</h1>
         <ErrorMessage>{state.message}</ErrorMessage>
         <Button variant="secondary" className="mt-4" onClick={retry}>
           Try again
@@ -346,7 +344,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{formatDate(session.session_date)}</h1>
+        <h1 className="text-[28px] leading-tight font-black tracking-tight italic">{formatDate(session.session_date)}</h1>
         <p className="mt-1 text-sm text-muted">
           {labelFor(SPORT_LABELS, session.sport)} · {formatDuration(session.duration_min)} ·{" "}
           {formatActivityCount(session.activity_count)}
