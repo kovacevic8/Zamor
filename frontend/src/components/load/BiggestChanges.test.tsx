@@ -19,14 +19,15 @@ describe("BiggestChanges", () => {
 
     expect(screen.getByRole("heading", { name: BIGGEST_CHANGES_HEADING })).toBeInTheDocument();
     const items = within(screen.getByRole("list", { name: BIGGEST_CHANGES_HEADING })).getAllByRole("link");
-    expect(items).toHaveLength(3);
+    // Only meaningful changes: the third-largest change rounds to 0% and is left out.
+    expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("Quadriceps");
     expect(items[0]).toHaveTextContent("+35% vs last week");
     expect(items[0]).toHaveTextContent("Estimated 412 AU");
     expect(items[0]).toHaveAttribute("href", "/body?region=quadriceps");
     expect(items[1]).toHaveTextContent("Hamstrings");
     expect(items[1]).toHaveTextContent("−20% vs last week");
-    expect(items[2]).toHaveTextContent("0% vs last week");
+    expect(screen.queryByText(/^0%/)).not.toBeInTheDocument();
     for (const pct of screen.getAllByTestId("change-pct")) {
       expect(pct.className).not.toMatch(/red|green|orange|error/);
     }

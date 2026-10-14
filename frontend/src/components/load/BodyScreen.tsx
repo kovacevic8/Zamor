@@ -7,7 +7,8 @@ import { GuidanceList, regionNamesOf, shownGuidanceRegions } from "@/components/
 import { SorenessList } from "@/components/soreness/SorenessList";
 import { SorenessLogControl } from "@/components/soreness/SorenessLogControl";
 import { SorenessSheet } from "@/components/soreness/SorenessSheet";
-import { Button, ErrorMessage, PageTitle, Spinner, ViewToggle } from "@/components/ui";
+import { Button, Card, ErrorMessage, PageTitle, Spinner, ViewToggle } from "@/components/ui";
+import { WeekSkeleton } from "@/components/today/BodyThisWeek";
 import { isApiError } from "@/lib/api/client";
 import { patchActivity } from "@/lib/api/endpoints";
 import { explainRegion } from "@/lib/load/explain";
@@ -30,6 +31,7 @@ import type { SorenessCreateRequest, SorenessCreateResponse, SorenessEntry } fro
 import { useHydrated } from "@/lib/useHydrated";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { BodyMap } from "./BodyMap";
+import { AboutEstimates } from "./AboutEstimates";
 import { ExplainPanel } from "./ExplainPanel";
 import { LoadTypeFilter } from "./LoadTypeFilter";
 import { RegionDetail } from "./RegionDetail";
@@ -221,25 +223,25 @@ export function BodyScreen() {
           onExplain={() => setExplaining(selected.region_id)}
         />
         <GuidanceList guidanceByRegion={guidanceByRegion} names={guidanceNames} regionId={selected.region_id} />
-        <p className="text-xs text-muted">
-          Knowledge base version {data.kb_version} · Engine version {data.engine_version}
-        </p>
+        <AboutEstimates kbVersion={data.kb_version} engineVersion={data.engine_version} />
         {explainPanel}
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div data-wide className="flex flex-col gap-4 lg:gap-6">
       <PageTitle aside={start ? weekAsideLabel(start) : undefined}>{BODY_TITLE}</PageTitle>
-      {start ? <WeekSelector start={start} basePath="/body" /> : null}
-      <ViewToggle mode={mode} onChange={setMode} panelId={PANEL_ID} />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+        {start ? (
+          <div className="lg:w-[26rem]">
+            <WeekSelector start={start} basePath="/body" />
+          </div>
+        ) : null}
+        <ViewToggle mode={mode} onChange={setMode} panelId={PANEL_ID} className="lg:w-56" />
+      </div>
 
-      {loading || start === null ? (
-        <div className="flex justify-center py-10">
-          <Spinner label="Fetching this week" />
-        </div>
-      ) : null}
+      {loading || start === null ? <WeekSkeleton /> : null}
 
       {error ? (
         <div className="flex flex-col gap-3">
@@ -261,8 +263,11 @@ export function BodyScreen() {
 
           <LoadTypeFilter value={loadType} onChange={setLoadType} />
 
-          <section aria-labelledby="body-map-heading" className="flex flex-col gap-2">
-            <h2 id="body-map-heading" className="text-lg font-bold">
+          {/* Two columns from 1024px (map | numbers); below that the wrappers are `contents`. */}
+          <div className="contents lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-6">
+          <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+          <Card as="section" aria-labelledby="body-map-heading" className="flex flex-col gap-2">
+            <h2 id="body-map-heading" className="text-lg leading-snug font-bold tracking-tight">
               Estimated exposure by region
             </h2>
             <BodyMap
@@ -272,8 +277,9 @@ export function BodyScreen() {
               onExplainWholeBody={() => setExplaining(WHOLE_BODY_ID)}
               loadType={loadType}
               markers={markers}
+              inCard
             />
-          </section>
+          </Card>
 
           <SorenessLogControl logMode={logMode} onToggleLogMode={toggleLogMode} lastLogged={lastLogged} disabled={today === null} />
           {logRegion && today ? (
@@ -289,7 +295,9 @@ export function BodyScreen() {
               onSubmit={(body) => void handleLogSoreness(body)}
             />
           ) : null}
+          </div>
 
+          <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
           {mode === "simple" ? (
             <RegionStatCards highlights={pickHighlights(rankedFiltered)} hrefFor={hrefFor} />
           ) : (
@@ -345,10 +353,10 @@ export function BodyScreen() {
               />
             ) : null}
           </section>
+          </div>
+          </div>
 
-          <p className="text-xs text-muted">
-            Knowledge base version {data.kb_version} · Engine version {data.engine_version}
-          </p>
+          <AboutEstimates kbVersion={data.kb_version} engineVersion={data.engine_version} />
 
           {explainPanel}
         </div>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BodyScreen } from "@/components/load/BodyScreen";
-import { Spinner } from "@/components/ui";
+import { WeekSkeleton } from "@/components/today/BodyThisWeek";
 
 export const metadata: Metadata = { title: "Body" };
 
@@ -10,9 +10,7 @@ export default function BodyPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex justify-center py-10">
-          <Spinner label="Fetching this week" />
-        </div>
+        <WeekSkeleton label="Fetching this week" />
       }
     >
       <BodyScreen />

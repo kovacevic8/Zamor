@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useAthleteHandedness } from "@/components/layout/AthleteProvider";
+import { AboutEstimates } from "@/components/load/AboutEstimates";
 import { ExplainPanel } from "@/components/load/ExplainPanel";
 import { SessionSideSplit } from "@/components/tennis/SessionSideSplit";
 import { ConfidenceOrUnknown, LoadStat } from "@/components/load/LoadStat";
@@ -142,9 +143,7 @@ export function SessionLoadCard({ state }: SessionLoadCardProps) {
             </Link>
           ) : null}
 
-          <p className="text-xs text-muted">
-            Knowledge base version {data.kb_version} · Engine version {data.engine_version}
-          </p>
+          <AboutEstimates kbVersion={data.kb_version} engineVersion={data.engine_version} />
 
           <ExplainPanel open={explaining} content={explainSession(data)} onClose={() => setExplaining(false)} />
         </>

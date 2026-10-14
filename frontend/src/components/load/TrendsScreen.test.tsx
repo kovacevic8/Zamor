@@ -46,7 +46,7 @@ describe("TrendsScreen", () => {
     expect(screen.getByTestId("week-range")).toHaveTextContent("Mon 5 Oct – Sun 11 Oct 2026");
     expect(screen.getByRole("link", { name: "Previous week" })).toHaveAttribute("href", "/trends?start=2026-09-28");
     expect(screen.getByRole("link", { name: "Next week" })).toHaveAttribute("href", "/trends?start=2026-10-12");
-    expect(screen.getByTestId("overall-change")).toHaveTextContent("Above last week · +40%");
+    expect(screen.getByTestId("overall-change")).toHaveTextContent("40% above last week");
     expect(screen.getAllByTestId("load-stat-value")[0]).toHaveTextContent("1,365 AU");
     expect(screen.getByText("3 of 7 days logged")).toBeInTheDocument();
     // The weekly total's source, and last week's from the same response (`previous_week`).
@@ -63,16 +63,17 @@ describe("TrendsScreen", () => {
     expect(screen.queryByText(STALE_MESSAGE)).not.toBeInTheDocument();
   });
 
-  it("lists the biggest changes when the week before has data, linking to the region detail", async () => {
+  it("compares with the week before and lists no region when no change rounds to 5% or more", async () => {
     setSearch("start=2026-10-12");
     render(<TrendsScreen />);
     await screen.findByText("Estimated weekly total");
-    // The fixture serves the same numbers for both weeks, so every change is 0% and stays neutral.
-    const changes = within(screen.getByRole("list", { name: BIGGEST_CHANGES_HEADING })).getAllByRole("link");
-    expect(changes).toHaveLength(3);
-    expect(changes[0]).toHaveTextContent("0% vs last week");
-    expect(changes[0]).toHaveTextContent(/Estimated [\d,]+ AU/);
-    expect(changes[0]).toHaveAttribute("href", expect.stringMatching(/^\/body\?start=2026-10-12&region=/));
+    // The fixture serves the same numbers for both weeks, so every change rounds to 0%: nothing
+    // is listed and the card says so (only meaningful changes are listed; BiggestChanges.test.tsx
+    // covers the rows and their links).
+    const card = screen.getByRole("region", { name: BIGGEST_CHANGES_HEADING });
+    expect(within(card).queryByRole("list")).not.toBeInTheDocument();
+    expect(within(card).getByText(NO_CHANGES_MESSAGE)).toBeInTheDocument();
+    expect(card).not.toHaveTextContent("0% vs last week");
   });
 
   it("Detailed: the day strip, the sessions list and the former Week content, without a second total", async () => {

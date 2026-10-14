@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Button, ErrorMessage, PageTitle, SegmentedControl, Spinner, ViewToggle, type SegmentOption } from "@/components/ui";
+import { Button, ErrorMessage, PageTitle, SegmentedControl, Skeleton, SkeletonCard, SkeletonGroup, ViewToggle, type SegmentOption } from "@/components/ui";
 import type { WeeklySummary } from "@/lib/api/types";
 import { explainWeekStat, type WeekStatKey } from "@/lib/load/explain";
 import { formatAu, formatSessionCount } from "@/lib/load/format";
@@ -16,6 +16,7 @@ import { regionHref, weekAsideLabel } from "@/lib/load/weekLabel";
 import { ServesCard } from "@/components/tennis/ServesCard";
 import { SurfaceAdjustedNote } from "@/components/tennis/SurfaceAdjustedNote";
 import { BiggestChanges } from "./BiggestChanges";
+import { AboutEstimates } from "./AboutEstimates";
 import { ExplainPanel } from "./ExplainPanel";
 import { Heatmap, type HeatmapColumn, type HeatmapRow } from "./Heatmap";
 import { NarrativeCard } from "./NarrativeCard";
@@ -103,18 +104,30 @@ export function TrendsScreen() {
   const historyNotice = period === "4weeks" ? describeHistoryNotice(history) : null;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div data-wide className="flex flex-col gap-4 lg:gap-6">
       <PageTitle aside={start ? weekAsideLabel(start) : undefined}>Trends</PageTitle>
-      {start ? <WeekSelector start={start} basePath="/trends" /> : null}
-      <div className="grid grid-cols-2 gap-2">
-        <ViewToggle mode={mode} onChange={setMode} panelId={PANEL_ID} />
-        <SegmentedControl options={PERIOD_OPTIONS} value={period} onChange={setPeriod} label="Period" />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+        {start ? (
+          <div className="lg:w-[26rem]">
+            <WeekSelector start={start} basePath="/trends" />
+          </div>
+        ) : null}
+        <div className="grid grid-cols-2 gap-2 lg:w-[26rem]">
+          <ViewToggle mode={mode} onChange={setMode} panelId={PANEL_ID} />
+          <SegmentedControl options={PERIOD_OPTIONS} value={period} onChange={setPeriod} label="Period" />
+        </div>
       </div>
 
       {loading || start === null ? (
-        <div className="flex justify-center py-10">
-          <Spinner label="Fetching this week" />
-        </div>
+        <SkeletonGroup label="Fetching this week" className="gap-4">
+          <span aria-hidden="true" className="flex flex-col gap-2 rounded-card bg-surface p-4 shadow-card">
+            <Skeleton className="mb-2 h-4 w-48" />
+            {Array.from({ length: 8 }, (_, row) => (
+              <Skeleton key={row} className="h-6 w-full" />
+            ))}
+          </span>
+          <SkeletonCard lines={3} />
+        </SkeletonGroup>
       ) : null}
 
       {error ? (
@@ -127,17 +140,29 @@ export function TrendsScreen() {
       ) : null}
 
       {data && !loading && !error ? (
-        <div id={PANEL_ID} role="tabpanel" aria-label={mode === "simple" ? "Simple view" : "Detailed view"} className="flex flex-col gap-4">
+        /*
+          One column below 1024px (overall load, heatmap, changes, serves, ...). From 1024px the
+          heatmap spans the full width first and the cards sit three across under it.
+        */
+        <div
+          id={PANEL_ID}
+          role="tabpanel"
+          aria-label={mode === "simple" ? "Simple view" : "Detailed view"}
+          className="flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:items-start lg:gap-6"
+        >
+          <div className="empty:hidden lg:order-first lg:col-span-3">
           <StaleNotice
             count={data.stale_estimates}
             onRecompute={recompute}
             recomputing={recomputing}
             error={recomputeError}
           />
+          </div>
 
           <OverallLoadCard week={data} onExplain={() => setExplainStat("total")} />
 
           {grid ? (
+            <div className="lg:-order-1 lg:col-span-3">
             <Heatmap
               rows={grid.rows}
               columns={grid.columns}
@@ -162,18 +187,23 @@ export function TrendsScreen() {
                 ) : null
               }
             />
+            </div>
           ) : null}
 
           {/* Engine 0.3.1: some of this week's regional estimate includes a surface multiplier. */}
-          <SurfaceAdjustedNote adjusted={data.surface_adjusted} className="px-1" />
+          <SurfaceAdjustedNote adjusted={data.surface_adjusted} className="px-1 lg:-order-1 lg:col-span-3" />
 
           <BiggestChanges rows={biggestChanges(ranked)} hadPrevious={hadPrevious} hrefFor={hrefFor} />
 
           <ServesCard serves={data.serves} />
 
           {mode === "detailed" ? (
-            <>
-              {start ? <NarrativeCard key={start} start={start} sessions={data.sessions} /> : null}
+            <div className="flex flex-col gap-4 lg:col-span-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
+              {start ? (
+                <div className="lg:col-span-2">
+                  <NarrativeCard key={start} start={start} sessions={data.sessions} />
+                </div>
+              ) : null}
 
               <section aria-labelledby="week-days-heading" className="flex flex-col gap-2">
                 <h2 id="week-days-heading" className="text-lg font-bold">
@@ -201,15 +231,17 @@ export function TrendsScreen() {
 
               <WeekSessionsList sessions={data.sessions} />
 
-              <WeekSummary week={data} onExplain={setExplainStat} showTotal={false} />
-            </>
+              <div className="lg:col-span-2">
+                <WeekSummary week={data} onExplain={setExplainStat} showTotal={false} />
+              </div>
+            </div>
           ) : null}
 
-          <MoreFromYourData />
+          <div className="lg:col-span-3">
+            <MoreFromYourData />
+          </div>
 
-          <p className="text-xs text-muted">
-            Knowledge base version {data.kb_version} · Engine version {data.engine_version}
-          </p>
+          <AboutEstimates kbVersion={data.kb_version} engineVersion={data.engine_version} className="lg:col-span-3" />
 
           <ExplainPanel
             open={explainStat !== null}

@@ -162,9 +162,13 @@ describe("pickHighlights", () => {
 });
 
 describe("biggestChanges", () => {
-  it("returns up to three regions by absolute change, largest first", () => {
+  it("returns up to three regions by absolute change, largest first, meaningful changes only", () => {
     const rows = biggestChanges(rankRegions(WITH_DELTAS));
-    expect(rows.map((row) => row.id)).toEqual(["quadriceps", "hamstrings", "ankle_foot"]);
+    // ankle_foot's change rounds to 0% ("about the same"), so it is not a biggest change.
+    expect(rows.map((row) => row.id)).toEqual(["quadriceps", "hamstrings"]);
+    // A region that dropped to 0 this week is described in the region list, not here.
+    const dropped = rankRegions(WITH_DELTAS).map((row) => (row.id === "hamstrings" ? { ...row, value: 0, deltaPct: -100 } : row));
+    expect(biggestChanges(dropped).map((row) => row.id)).toEqual(["quadriceps"]);
     expect(biggestChanges(rankRegions(WEEKLY_LOAD_FIXTURE.regions))).toEqual([]);
   });
 });

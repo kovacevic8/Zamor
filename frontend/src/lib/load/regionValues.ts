@@ -7,6 +7,7 @@
 import type { RegionSummary, WeeklySummary } from "@/lib/api/types";
 import { loadLevel, type LoadLevel } from "./levels";
 import { MAPPED_REGION_IDS, WHOLE_BODY_ID, regionName } from "./regions";
+import { roundedChangePct } from "./format";
 import { addDays } from "./week";
 
 export type RegionValue = {
@@ -162,10 +163,14 @@ export function pickHighlights(ranked: RegionValue[]): RegionHighlights {
   return { mostLoaded, nextHighest, leastLoaded };
 }
 
-/** The regions whose value moved most vs last week, largest absolute change first. */
+/**
+ * The regions whose value moved most vs last week, largest absolute change first. Only
+ * meaningful changes: the region has an estimate this week and its change rounds to 5% or more
+ * (a region that dropped to 0, or is "about the same", stays in the full region list instead).
+ */
 export function biggestChanges(ranked: RegionValue[], limit = 3): RegionValue[] {
   return ranked
-    .filter((row) => row.deltaPct !== null)
+    .filter((row) => row.deltaPct !== null && row.value > 0 && (roundedChangePct(row.deltaPct) ?? 0) !== 0)
     .sort((a, b) => Math.abs(b.deltaPct ?? 0) - Math.abs(a.deltaPct ?? 0) || a.id.localeCompare(b.id))
     .slice(0, limit);
 }
