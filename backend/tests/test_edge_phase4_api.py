@@ -234,7 +234,12 @@ def _make_pre_0_3_0(row: LoadEstimateRow, kb_version: str, engine_version: str) 
 
 @pytest.mark.parametrize(
     ("kb_version", "engine_version"),
-    [("0.1.0", "0.2.4"), ("0.1.0", ENGINE_VERSION), ("0.2.0", "0.2.4")],
+    [
+        ("0.1.0", "0.2.4"),
+        ("0.1.0", ENGINE_VERSION),
+        ("0.2.0", "0.2.4"),
+        ("0.3.0", ENGINE_VERSION),  # KB 0.3.0 -> 0.4.0 (Phase 7): current engine, old KB
+    ],
 )
 def test_rows_from_kb_0_1_0_or_engine_0_2_4_are_stale_until_recomputed(
     auth_client: TestClient,
@@ -273,7 +278,10 @@ def test_rows_from_kb_0_1_0_or_engine_0_2_4_are_stale_until_recomputed(
     shoulder = _regions(body)["shoulder"]["side_split"]
     assert shoulder is not None and shoulder["dominant_pct"] == pytest.approx(90.0)
     stored = _estimate_row(db_session, created["id"])
-    assert (stored.kb_version, stored.engine_version) == ("0.3.0", "0.5.0")
+    # recompute stamps the row with the shipped versions (version.yaml via the loader, and
+    # ENGINE_VERSION), so it is no longer stale and the test survives the next KB bump
+    assert (stored.kb_version, stored.engine_version) == (kb.version, ENGINE_VERSION)
+    assert (stored.kb_version, stored.engine_version) != (kb_version, engine_version)
 
 
 def test_handedness_changes_never_mark_an_estimate_stale(

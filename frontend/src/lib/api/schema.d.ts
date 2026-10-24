@@ -263,7 +263,8 @@ export interface paths {
         /**
          * Update Profile
          * @description Change the caller's own `handedness` and/or `display_name` (no contact details:
-         *     `422 display_name_not_allowed`). No other field is editable.
+         *     `422 display_name_not_allowed`). No other field is editable. At most 30 changes per hour,
+         *     refused ones included (`429 rate_limited`).
          */
         patch: operations["update_profile_api_v1_auth_profile_patch"];
         trace?: never;
@@ -2481,7 +2482,10 @@ export interface components {
             /** Engine Version */
             engine_version: string;
         };
-        /** AthleteOut */
+        /**
+         * AthleteOut
+         * @description Built by `app.api.routes.auth.athlete_out` (`capabilities` is computed, not stored).
+         */
         AthleteOut: {
             /**
              * Id
@@ -2498,10 +2502,17 @@ export interface components {
             /** Is Minor */
             is_minor: boolean;
             primary_sport: components["schemas"]["Sport"];
+            /**
+             * Secondary Sports
+             * @description Phase 7: other sports the athlete trains, in their order; `[]` when none.
+             */
+            secondary_sports: components["schemas"]["Sport"][];
             handedness: components["schemas"]["Handedness"] | null;
             /** Timezone */
             timezone: string;
             units: components["schemas"]["Units"];
+            /** @description Phase 7: sport-specific features that apply, from the athlete's sports. */
+            capabilities: components["schemas"]["SportCapabilities"];
         };
         /** AuthResponse */
         AuthResponse: {
@@ -4493,12 +4504,15 @@ export interface components {
         };
         /**
          * ProfilePatch
-         * @description `PATCH /auth/profile` body: `handedness` (Phase 4) and/or `display_name` (launch final).
+         * @description `PATCH /auth/profile` body: `handedness` (Phase 4), `display_name` (launch final),
+         *     `primary_sport` and/or `secondary_sports` (Phase 7).
          *
          *     At least one field must be present (`{}` is a 422). An absent field is left unchanged;
          *     `handedness: null` clears it; `display_name` cannot be null and goes through the
-         *     contact-detail filter (422 `display_name_not_allowed`). Any other field is rejected (422);
-         *     date of birth, minor status and email are not editable here.
+         *     contact-detail filter (422 `display_name_not_allowed`); `primary_sport` cannot be null;
+         *     `secondary_sports` replaces the whole list (`[]` clears it) and must not contain the
+         *     resulting primary sport (422 `sports_conflict`). Any other field is rejected (422); date of
+         *     birth, minor status and email are not editable here.
          */
         ProfilePatch: {
             /** @description `left`, `right`, or null to clear. Names the dominant side of the split. */
@@ -4508,6 +4522,13 @@ export interface components {
              * @description 1-80 characters, no contact details.
              */
             display_name?: string | null;
+            /** @description The new primary sport. */
+            primary_sport?: components["schemas"]["Sport"] | null;
+            /**
+             * Secondary Sports
+             * @description The full new list (up to 5, distinct, not the primary sport).
+             */
+            secondary_sports?: components["schemas"]["Sport"][] | null;
         };
         /** RecomputeResponse */
         RecomputeResponse: {
@@ -5273,8 +5294,13 @@ export interface components {
              * @description Required; must not be in the future (UTC date). Under-13 signups are rejected; 13-17 are stored as minors.
              */
             date_of_birth: string;
-            /** @default tennis */
+            /** @description Required (Phase 7); there is no default sport for new accounts. */
             primary_sport: components["schemas"]["Sport"];
+            /**
+             * Secondary Sports
+             * @description Up to 5 other sports the athlete trains, distinct and not the primary one.
+             */
+            secondary_sports?: components["schemas"]["Sport"][];
             handedness?: components["schemas"]["Handedness"] | null;
             /**
              * Timezone
@@ -5477,7 +5503,45 @@ export interface components {
          * Sport
          * @enum {string}
          */
-        Sport: "tennis" | "running" | "strength" | "soccer" | "basketball" | "swimming" | "baseball" | "golf" | "other";
+        Sport: "tennis" | "running" | "strength" | "soccer" | "basketball" | "swimming" | "baseball" | "golf" | "softball" | "volleyball" | "track_field" | "cycling" | "other";
+        /**
+         * SportCapabilities
+         * @description Which sport-specific features apply to an athlete (Phase 7, docs/API.md "Sport
+         *     capabilities"). Computed server-side by `app.core.sport_capabilities.capabilities_for` from
+         *     the athlete's sports; the frontend shows tennis screens only when the flag is true.
+         */
+        SportCapabilities: {
+            /**
+             * Matches
+             * @description Tennis match logging (set scores, results).
+             */
+            matches: boolean;
+            /**
+             * Tournaments
+             * @description Tournament blocks and match grouping.
+             */
+            tournaments: boolean;
+            /**
+             * Equipment
+             * @description Racket and string tracking with restring events.
+             */
+            equipment: boolean;
+            /**
+             * Surface
+             * @description Court surface on sessions and in load context.
+             */
+            surface: boolean;
+            /**
+             * Serve Counts
+             * @description Serve counts as an activity measure.
+             */
+            serve_counts: boolean;
+            /**
+             * Asymmetry
+             * @description Dominant-side split from handedness.
+             */
+            asymmetry: boolean;
+        };
         /** SportShare */
         SportShare: {
             sport: components["schemas"]["Sport"];
@@ -6776,6 +6840,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

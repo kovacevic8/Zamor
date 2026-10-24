@@ -250,12 +250,15 @@ def test_regional_output_is_identical_across_fresh_kb_loads(kb: KnowledgeBase) -
     """Same input + same KB + same engine = byte-identical JSON (AC4.1), also when the KB is
     loaded again from disk."""
     fresh = load_knowledge_base()
-    assert fresh.version == kb.version == "0.3.0"
+    # the shipped version is whatever knowledge_base/version.yaml says (reloaded from disk here),
+    # not a literal that breaks on every KB bump; it must still be a well-formed semver
+    assert fresh.version == kb.version
+    assert re.fullmatch(r"\d+\.\d+\.\d+", kb.version), kb.version
     for surface in [None, *TABLE]:
         a = _regional(kb, [FOOTWORK, SERVES_100, RALLY, SQUAT], surface)
         b = _regional(fresh, [FOOTWORK, SERVES_100, RALLY, SQUAT], surface)
         assert a.model_dump_json() == b.model_dump_json()
-        assert a.kb_version == "0.3.0"
+        assert a.kb_version == kb.version
 
 
 # === section 6.1: rows from KB 0.1.0 / engine 0.2.4 are stale ================================
@@ -272,14 +275,22 @@ def test_regional_output_is_identical_across_fresh_kb_loads(kb: KnowledgeBase) -
         ("0.2.0", "0.3.2", True),  # KB 0.2.0 -> 0.3.0 (dominant_side_share values)
         ("0.3.0", "0.3.2", True),  # engine 0.3.2 -> 0.4.0 (Phase 6 outputs, version policy)
         ("0.3.0", "0.4.0", True),  # engine 0.4.0 -> 0.5.0 (WHOOP/Garmin additions, policy)
-        ("0.3.0", "0.5.0", False),
+        ("0.3.0", "0.5.0", True),  # KB 0.3.0 -> 0.4.0 (Phase 7 multi-sport entries, patterns)
+        ("0.4.0", "0.5.0", False),
     ],
 )
 def test_rows_from_before_kb_0_2_0_or_engine_0_3_0_are_stale(
     kb: KnowledgeBase, kb_version: str, engine_version: str, stale: bool
 ) -> None:
-    assert (kb.version, ENGINE_VERSION) == ("0.3.0", "0.5.0")
+    assert (kb.version, ENGINE_VERSION) == ("0.4.0", "0.5.0")
     assert is_stale(kb_version, engine_version, kb.version, ENGINE_VERSION) is stale
+
+
+def test_row_stamped_with_the_shipped_versions_is_never_stale(kb: KnowledgeBase) -> None:
+    """Bump-proof companion to the table above: whatever version.yaml and ENGINE_VERSION say,
+    a row written by exactly those is fresh, and a row from any strictly older KB is stale."""
+    assert is_stale(kb.version, ENGINE_VERSION, kb.version, ENGINE_VERSION) is False
+    assert is_stale("0.3.0", ENGINE_VERSION, kb.version, ENGINE_VERSION) is True
 
 
 # === section 8: side split under float noise ===================================================
