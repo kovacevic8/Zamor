@@ -108,3 +108,85 @@ role x data category.
 Apple Health / Google Health Connect import, wearable-vs-text session reconciliation (no double
 counting), recovery metrics, AI coach Q&A over structured history with citations, first response
 analyses (associations only, with sample sizes), data export (JSON/CSV/PDF) and account deletion.
+
+---
+
+# Phases 7–13 — the health world (added 2026-10-24)
+
+These phases build toward `docs/VISION.md`. Same rules: one phase at a time, every acceptance
+criterion met, `make check` green, `code-reviewer` and `safety-reviewer` APPROVE. Every new
+knowledge-base value and every normative range is an expert estimate until a named sport
+scientist or physio signs it off in `docs/PROGRESS.md`.
+
+## Phase 7 — Multi-sport
+**Goal:** an athlete of any major sport can sign up, log in their own vocabulary, and get the same
+load intelligence tennis athletes get today.
+Scope:
+1. **Knowledge base** (knowledge-curator): activity files for running, soccer, basketball,
+   baseball/softball, swimming, golf and volleyball (minimum 6 entries each, aliases, movement
+   patterns, region weights, `evidence`), plus new movement patterns where needed (e.g. kicking,
+   throwing, swimming strokes). KB minor bump, CHANGELOG, README status note.
+2. **Sport model** (backend-engineer): `Sport` enum extended (softball, volleyball, track_field,
+   cycling, other); athlete has `primary_sport` plus `secondary_sports` (list); sport-specific
+   screens (tennis matches, tournaments, equipment) are shown by sport capability flags returned by
+   the API, not by hard-coded checks; `docs/DATA_MODEL.md` and `docs/API.md` updated.
+3. **Parser** (parser-engineer): sport-aware vocabulary hints from the athlete's sports, sport words
+   recognised in text for all sports, gold cases per new sport (at least 3 each), eval runner
+   reports per-sport accuracy.
+4. **Frontend** (frontend-engineer): sport picker at sign-up and in settings (primary + secondary),
+   tennis-only navigation and copy shown only when tennis is among the athlete's sports, sport
+   examples in the Today prompt match the athlete's sports, landing page copy says every sport.
+Acceptance:
+- AC7.1 Each new sport file loads and cross-validates; `tests/test_knowledge_base.py` green; no alias
+  collisions.
+- AC7.2 A non-tennis athlete sees no tennis-specific navigation, prompts or examples; a tennis
+  athlete sees everything they see today (Playwright for both).
+- AC7.3 Live parser eval on the new gold cases: canonical_id >= 85%, numeric >= 90% per sport
+  (recorded in PROGRESS; blocked only by the owner's API key).
+- AC7.4 Existing tennis athletes migrate with `primary_sport=tennis`, `secondary_sports=[]`, and
+  every existing test stays green.
+Out of scope: sport-specific depth for new sports (Phase 10), social features, mobile.
+
+## Phase 8 — Mobile apps
+Capacitor iOS and Android apps wrapping the frontend; HealthKit and Health Connect direct sync;
+camera and file access; push notifications for the Sunday narrative and check-in reminder; offline
+logging queue with sync; App Store and Play Store release with privacy labels matching
+`legal/privacy.md`. Native companion replaces the Apple Health file import as the default path.
+
+## Phase 9 — Movement screening
+Guided recordings of standardised movements with on-device pose estimation (MediaPipe Pose);
+camera-setup coaching; joint angles computed on device, video never uploaded; normative-range
+database (sourced, versioned like the KB) plus personal baselines; "worth working on" output in
+safety language; corrective routines mapped to each limitation; re-test scheduling; physio review
+recorded before release. Later in the phase: jump height, single-leg balance, agility timers.
+
+## Phase 10 — Sport depth, next sports
+Tennis-level depth for the next sports in order of real usage: competition logging, sport-specific
+modifiers (pitch counts, pool vs open water, position and minutes, course and range), equipment,
+technique capture through the Phase 9 pipeline. One sport per sub-phase with a sport-scientist
+review each.
+
+## Phase 11 — Fuel
+Natural-language nutrition and hydration logging through the parser; food database; fuelling
+guidance around logged sessions; heat and hydration for outdoor sport; supplement and medication
+log with anti-doping awareness; grocery lists and recipes. Safety: no body-shape scoring, no
+calorie targets for minors, eating-disorder safeguards, safety checker extended; counsel and a
+sports dietitian review before release.
+
+## Phase 12 — Recovery and mind
+Sleep from wearables with consistency and load context; breathing and down-regulation tools tied
+to matches; meditation and mental-skills sessions (licensed or original audio); mood and motivation
+tracking with burnout signals (guardian-visible for minors); menstrual cycle tracking with load and
+recovery context; injury and rehab log with return-to-play shared with the physio. Safety checker
+extended to mental-health content; crisis resources; clinical review.
+
+## Phase 13 — People and the world
+Teams and clubs (rosters, schedules, team load dashboards, attendance); parent view; activity feed,
+kudos, challenges and streaks for every sport, private by default, no live location, guardian
+controls, nothing about a minor visible to strangers; find a coach/physio/partner with vetting; the
+digital-twin hub with progression and unlocks tied to healthy behaviour; club spaces. Counsel and
+safeguarding review of every social path before release.
+
+## Continuous
+Watch apps; more wearables (Oura, Polar, Coros, Fitbit, Strava import); Spanish and French;
+accessibility audit; open API; advisory board; validation studies published.

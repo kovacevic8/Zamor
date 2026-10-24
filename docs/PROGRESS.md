@@ -17,6 +17,7 @@ The orchestrator updates this file at the end of every task and phase.
 | H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
 | F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
+| 7 — Multi-sport | 🟡 in progress (branch phase-7, started 2026-10-24) | phase-7 | Vision recorded in docs/VISION.md; Phases 7–13 added to ROADMAP.md |
 
 ## Decisions
 - 2026-10-13 (launch final L6 fixes, orchestrator under delegated authority): widening a grant,
@@ -661,6 +662,38 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 7 — Multi-sport — plan (2026-10-24)
+
+Branch `phase-7`. The product owner decided on 2026-10-24 to launch Zamor as the full health world
+described in `docs/VISION.md` rather than a tennis-only beta. Phase 7 is the first step: every
+major sport gets basic load tracking on the existing model. Scope and acceptance criteria are in
+`docs/ROADMAP.md` (AC7.1–AC7.4).
+
+### Defaults (orchestrator under delegated authority, protective)
+1. New `Sport` values: softball, volleyball, track_field, cycling, other. Existing values kept.
+2. Athlete gets `secondary_sports: list[Sport]` (default empty). `primary_sport` keeps defaulting to
+   tennis only for existing rows; the API requires it at signup.
+3. Sport-specific UI is gated by a `capabilities` object returned with the athlete profile
+   (`matches`, `tournaments`, `equipment`, `surface`, `serve_counts`, `asymmetry`), computed from the
+   athlete's sports server-side. Only tennis sets them today. The frontend never hard-codes
+   `sport === "tennis"`.
+4. New KB entries are coarse expert estimates (steps of 0.2, `type: expert_estimate`, no fabricated
+   citations), minimum 6 per sport, each with a plain-language evidence note. New movement patterns
+   only where no existing one fits.
+5. Parser: the prompt lists the athlete's sports and the KB ids for those sports plus cross-training;
+   the eval runner groups accuracy by `primary_sport`.
+6. Landing page copy moves from "for tennis" to "for every sport, tennis first"; the safety checker
+   runs on all new copy.
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| P7-1 | KB files for 7 sports, patterns, version bump, CHANGELOG | knowledge-curator | - | P7-2, P7-3 |
+| P7-2 | Sport enum, secondary_sports, migration, capabilities in profile, docs | backend-engineer | - | P7-1, P7-3 |
+| P7-3 | Sport-aware prompt hints, sport words, gold cases, per-sport eval report | parser-engineer | P7-1 ids | P7-1, P7-2 |
+| P7-4 | Sport picker (signup, settings), capability-gated nav/copy, Today examples, landing copy, e2e | frontend-engineer | P7-2 | - |
+| P7-5 | Edge-case tests, `make check`, reviews, evidence, merge | test-engineer, reviewers, orchestrator | all | - |
 
 ## Launch final — plan (2026-10-13)
 
