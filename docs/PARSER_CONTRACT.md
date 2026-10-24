@@ -1,7 +1,9 @@
 # Parser contract
 
-Input: athlete free text (+ `AthleteContext`: primary sport, handedness, today's date, timezone,
-confirmed vocabulary, recent matching activities).
+Input: athlete free text (+ `AthleteContext`: primary sport, secondary sports (Phase 7, default
+empty), handedness, today's date, timezone, confirmed vocabulary, recent matching activities).
+`AthleteContext.sports` is the primary sport followed by the secondary sports without duplicates;
+the backend fills `secondary_sports` from the athlete row (`getattr(..., "secondary_sports", [])`).
 Output: `ParseOutcome` wrapping a `ParsedSession` or `ParseFailure`
 (`backend/app/schemas/parsed_session.py`), plus (Phase 4) the proposed `SessionExtras`
 (`backend/app/schemas/tennis.py`: matches, weather context) beside the unchanged
@@ -75,7 +77,21 @@ saving: the draft is always usable without an answer.
    context (with the confirmed vocabulary as a hard constraint, phrases flattened), the "Recent
    matching activities" section when `recent_activities` is non-empty, and the full knowledge
    base rendered one line per activity (`id | name | kind | base_unit | aliases: ...`, aliases
-   capped at 6). The user message (`build_user_message`) holds the text inside `<athlete_log>`
+   capped at 6). Since 1.3.0 (Phase 7): a section "Athlete's sports" sits between the extras
+   section and the athlete context (`sport` from the log when it names one; generic items take
+   the primary sport with an assumption; prefer the first knowledge-base group; map to another
+   sport's entry only when the log clearly names that sport; a word several sports use
+   ("practice", "shooting", "serves") maps within the athlete's sports or stays null; never
+   guess a sport); the athlete context has a `secondary sports: a, b` line (`none` when empty);
+   and the knowledge base is rendered in two groups (`render_knowledge_base_for`): first the
+   entries whose `sport` is one of the athlete's sports plus the cross-training entries
+   (`sport` in `strength`/`other`, or `kind` in `conditioning`/`mobility`/`recovery`), under
+   "### Entries for the athlete's sports (<sports>) and cross-training: prefer these", then
+   every remaining entry under "### Entries of other sports: use only when the log clearly
+   names that sport (otherwise leave `canonical_id` null)" (omitted when empty). Every entry is
+   still listed exactly once, so the knowledge-base constraint (step 5) is unchanged. The 1.1.1
+   rules, checklist, tool shape, extras section and Security text are unchanged. The user
+   message (`build_user_message`) holds the text inside `<athlete_log>`
    delimiters. Delimiter look-alikes inside the text (`</athlete_log>`, `<athlete_log>`,
    `<previous_output>`, `<recent_activities>`, `<week_facts>`; case-insensitive, with optional
    spaces) are neutralised to `[/athlete_log]` / `[athlete_log]` etc. so a block cannot be closed
@@ -308,10 +324,19 @@ in the knowledge base are ever written; an entry whose id is unknown is ignored.
   one / previous session", "repeat my last session", "same again", "same as before"),
   `yesterday` ("same as yesterday('s session)", "repeat yesterday") and `usual` ("same as usual",
   "the usual", "my usual", "usual <sport> session", "my regular session"). Edge fillers
-  ("today:", "please") are ignored; one sport word anywhere (tennis, running/run/jog,
-  strength/gym/lifting/weights, soccer/football, basketball, swimming/swim, baseball, golf) sets
-  `sport`. Anything beyond the phrase (a modifier, a quantity, a second sport, "same as last
-  week") returns None so the text goes to the LLM with history context.
+  ("today:", "please") are ignored; one sport word anywhere sets `sport`. Since Phase 7 every
+  `Sport` except `other` has unambiguous words (`vocabulary.sport_words()`): tennis;
+  running/run/jog/jogging; strength/gym/lifting/lift/weights; soccer/futsal;
+  basketball/hoops/bball; swimming/swim/pool; baseball; softball; golf; volleyball;
+  track/athletics (track_field); cycling/bike/ride/spin. "volley" is deliberately NOT a word
+  (it is a tennis stroke). "football" is ambiguous (soccer in most of the world, American
+  football in the US) and lives in `_AMBIGUOUS_SPORT_WORDS`: `detect_repeat(text, sports=...)`
+  takes the athlete's sports (`AthleteContext.sports`, passed by the backend) and resolves
+  "football" to soccer only when soccer is among them; otherwise a text containing "football" is
+  not a repeat phrase and goes to the LLM, which sees the athlete's sports in the prompt. A sport
+  is never guessed. `resolve_sport_word(token, sports)` is the single-token helper. Anything
+  beyond the phrase (a modifier, a quantity, a second sport, "same as last week") returns None so
+  the text goes to the LLM with history context.
 - **Enforcement.** `enforce(session, matches, kb) -> (ParsedSession, changed_paths)`: for each
   activity whose normalised `name_raw` equals a matched phrase (else contains one as whole
   words; the longest wins), `canonical_id` becomes the confirmed id, `kind` follows the
@@ -413,7 +438,7 @@ request with that flag goes to) and `complete_structured(...)`.
 ## Versioning
 `PROMPT_VERSION` constant in `parser/service.py` (parse prompt) and `NARRATIVE_PROMPT_VERSION` in
 `parser/narrative_prompt.py`; bump on any prompt change and note it in PROGRESS.md. Eval results
-are compared per prompt version. Current: parse `1.2.2`, narrative `1.1.1`.
+are compared per prompt version. Current: parse `1.3.0`, narrative `1.1.1`.
 
 | prompt | version | change |
 |---|---|---|
@@ -424,6 +449,7 @@ are compared per prompt version. Current: parse `1.2.2`, narrative `1.1.1`.
 | parse | `1.2.0` | Phase 4: section "Matches and weather (`extras`)" (match only with a reported result/score, never invent a score, result words, opponent level as written, weather bands from explicit words, `tournament_id` null); role, MAY and MUST NOT lists mention `extras`; the tool schema gains the optional `extras` property. |
 | parse | `1.2.1` | Fixes the 1.2.0 live-eval regressions. Role and MAY / MUST NOT lists back to the 1.1.1 text (the `extras` lines move to the extras section); clarification policy unchanged (1.1.1 text, test-pinned). New "Session checklist" after the 1.1.1 rules: single-item duration is the session duration, small range -> midpoint without a question, session RPE over words with intensity derived from it, a played match is always a `tennis_match` activity with its duration/intensity in addition to its `extras.matches` entry, walkover -> no match activity, remainder rules (one unquantified named item gets the rest; otherwise the remainder item; never split a total evenly). New "Tool input shape" (input IS the session, never wrapped in `session`, one minimal example not taken from the gold set). Extras section shortened and placed after both; `indoor` null unless indoors/outdoors is said. Tool schema: model-facing descriptions replace the internal docstrings. Retry message: never wrap the session. Service: deterministic `{"session": ...}` envelope unwrap (step 3). |
 | parse | `1.2.2` | Phase 5 T0 (decisions 2026-10-11 items 1-2). Extras section only: a result without a score gets a match entry with `score` null ("lost in three" -> `{"score": null, "result": "lost"}`) instead of no entry; new `retired_by` rule (self / opponent only from explicit words, otherwise null). Tool schema: parser-facing descriptions for `MatchIn.score` and `MatchIn.retired_by`. 1.1.1 session rules, checklist and tool shape unchanged. Validation: scoreless matches grounded by a result word, `retired_by` grounded by explicit words (see "Session extras"). Eval: `extras_retired_by` metric; a null gold score needs a present match with a null score. |
+| parse | `1.3.0` | Phase 7 (P7-3), multi-sport. New section "Athlete's sports" after the extras section: `sport` from the log when named, generic items -> primary sport with an assumption, prefer the first knowledge-base group, other sports' entries only when the log names that sport, words several sports share never decide the sport. Athlete context gains `secondary sports`. Knowledge base rendered in two groups (athlete's sports + cross-training first, other sports second with a restricting heading); every entry still listed once. 1.1.1 rules, checklist, tool shape, extras and Security text unchanged. Vocabulary: sport words for every `Sport`, "football" resolved only from the athlete's sports. Eval runner: per-`primary_sport` table and `by_sport` JSON. |
 | narrative | `1.0.0` | Initial Phase 3 weekly narrative prompt. |
 | narrative | `1.1.0` | Phase 3 review: `wellness.vs_usual` holds the API descriptors instead of differences; the prompt compares with the usual only through those descriptors; the Security section says the facts hold knowledge-base names only. |
 | narrative | `1.1.1` | Launch readiness (LR4): the `write_weekly_narrative` tool is sent with its own description (`NARRATIVE_TOOL_DESCRIPTION`: second person, cite session ids, numbers copied from the facts, descriptive only) instead of the parser's `TOOL_DESCRIPTION`. System prompt and user message unchanged; parse and coach Q&A tool descriptions unchanged. |

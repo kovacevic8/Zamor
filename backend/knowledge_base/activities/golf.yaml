@@ -1,0 +1,187 @@
+# Golf (KB 0.4.0, Phase 7). Weights are relative demand in [0, 1], NOT forces.
+# All entries are unvalidated expert estimates pending sport-scientist review (see ../README.md).
+# No dominant_side_share: the engine only applies side splits to tennis entries (LOAD_MODEL.md 8.2).
+# The golf swing is two-handed but asymmetric (lead wrist/elbow and trail shoulder take different
+# loads); the intended share is recorded in the evidence notes, not set.
+activities:
+  - id: golf_training_session
+    name: Golf practice session
+    sport: golf
+    kind: sport_drill
+    aliases: [golf practice, golf training, golf session, golf lesson, golf lessons, golf coaching, golf clinic, golf workout, practice session golf, golf technical work]
+    base_unit: minutes
+    unit_scale: 0.6
+    movement_patterns: [golf_swing, trunk_rotation]
+    regions:
+      trunk_obliques: {rotational: 0.8, muscular: 0.4}
+      lumbar: {rotational: 0.6, joint: 0.4}
+      hip_glutes: {rotational: 0.6, muscular: 0.4}
+      forearm_wrist: {muscular: 0.6, repetition: 0.6}
+      elbow: {tendon: 0.6, repetition: 0.6}
+      shoulder: {muscular: 0.4, joint: 0.4, repetition: 0.6}
+      knee: {joint: 0.4}
+      whole_body: {neuromuscular: 0.4, metabolic: 0.2}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Catch-all for a mixed practice or lesson (full swings, short game, some putting). Golf is
+          low in systemic demand; the rotational demand on the trunk, lower back and hips from
+          repeated swings is what the model tracks. Intended dominant_side_share about 0.6
+          (two-handed grip, trail-side shoulder and lead-side wrist/elbow loaded differently).
+
+  - id: golf_round
+    name: Round of golf
+    sport: golf
+    kind: match
+    aliases: [round of golf, golf round, round, 18 holes, 9 holes, nine holes, eighteen holes, played golf, played 18, played 9, walked 18, golf game, golf tournament, tournament round, competitive round, medal round, stroke play, match play golf, golf comp]
+    base_unit: minutes
+    unit_scale: 0.6
+    movement_patterns: [golf_swing, trunk_rotation, jog]
+    regions:
+      trunk_obliques: {rotational: 0.6}
+      lumbar: {rotational: 0.4, joint: 0.4}
+      hip_glutes: {rotational: 0.4, muscular: 0.4}
+      forearm_wrist: {repetition: 0.4}
+      elbow: {repetition: 0.4}
+      shoulder: {repetition: 0.4}
+      calves: {muscular: 0.4}
+      knee: {joint: 0.2}
+      ankle_foot: {impact: 0.2}
+      whole_body: {metabolic: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          A walked round: roughly 4 hours and 6-10 km of walking for 70-100 swings (about 40 of
+          them full swings). Per-minute swing density is low, so rotational weights sit below a
+          range session, and the walking adds a modest aerobic and calf demand. A ride-on cart
+          round would be lower; carrying a bag adds upper-back demand not modelled. Intended
+          dominant_side_share about 0.6.
+
+  - id: golf_range_session
+    name: Driving range session
+    sport: golf
+    kind: sport_drill
+    aliases: [driving range, range session, range, range work, hit balls, hitting balls, hit a bucket, bucket of balls, large bucket, small bucket, range balls, full swings, swing practice, ball striking, range reps, balls on the range]
+    base_unit: count
+    unit_scale: 0.1
+    movement_patterns: [golf_swing, trunk_rotation]
+    regions:
+      trunk_obliques: {rotational: 1.0, muscular: 0.6}
+      lumbar: {rotational: 0.8, joint: 0.6}
+      hip_glutes: {rotational: 0.8, muscular: 0.4}
+      hip_adductors: {muscular: 0.4}
+      forearm_wrist: {muscular: 0.6, repetition: 0.8}
+      elbow: {tendon: 0.8, repetition: 0.8}
+      shoulder: {muscular: 0.6, joint: 0.6, repetition: 0.8}
+      knee: {joint: 0.4}
+      whole_body: {neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Count = balls hit (a small bucket is about 50, a large one about 100). Each full swing is
+          a near-maximal trunk and hip rotation with impact transmitted through the wrists and
+          elbows, so this is the highest rotational and elbow-tendon entry in golf. unit_scale
+          is below the tennis serve because a range swing is less whole-body explosive. If the
+          athlete reports minutes rather than balls, golf_training_session is the fallback.
+          Intended dominant_side_share about 0.6.
+
+  - id: golf_short_game_practice
+    name: Short game practice
+    sport: golf
+    kind: sport_drill
+    aliases: [short game, short game practice, chipping, chipping practice, chip shots, pitch shots golf, pitching practice golf, wedge work, wedge practice, wedges, bunker practice, bunker shots, sand shots, chip and pitch, around the green, up and downs]
+    base_unit: minutes
+    unit_scale: 0.4
+    movement_patterns: [golf_swing]
+    regions:
+      forearm_wrist: {muscular: 0.4, repetition: 0.6}
+      elbow: {repetition: 0.4}
+      shoulder: {repetition: 0.4}
+      trunk_obliques: {rotational: 0.4}
+      lumbar: {rotational: 0.2, joint: 0.2}
+      whole_body: {metabolic: 0.2}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Partial swings (chips, pitches, bunker shots) with little body rotation and no
+          high-speed impact; wrist and forearm repetition is the main exposure. Bunker shots
+          are heavier on the wrists than chips but are not modelled separately.
+
+  - id: golf_putting_practice
+    name: Putting practice
+    sport: golf
+    kind: sport_drill
+    aliases: [putting, putting practice, putting green, on the putting green, putts, putting drills, lag putting, short putts, putting session, rolled putts]
+    base_unit: minutes
+    unit_scale: 0.2
+    movement_patterns: [isometric_hold]
+    regions:
+      lumbar: {joint: 0.4, muscular: 0.2}
+      upper_back: {muscular: 0.2}
+      forearm_wrist: {repetition: 0.4}
+      shoulder: {repetition: 0.2}
+      whole_body: {metabolic: 0.2}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Very low physical demand; included so a putting session is captured rather than
+          unmapped. The sustained bent-over posture is the only notable exposure (lower back).
+
+  - id: golf_speed_training
+    name: Golf swing speed training
+    sport: golf
+    kind: sport_drill
+    aliases: [speed training golf, swing speed training, speed sticks, superspeed, super speed, superspeed golf, overspeed training, overspeed swings, the stack, stack training, stack system, speed swings, max speed swings, max effort swings]
+    base_unit: count
+    unit_scale: 0.15
+    movement_patterns: [golf_swing, trunk_rotation]
+    regions:
+      trunk_obliques: {rotational: 1.0, muscular: 0.8}
+      lumbar: {rotational: 1.0, joint: 0.6}
+      hip_glutes: {rotational: 0.8, muscular: 0.6}
+      hip_adductors: {muscular: 0.4}
+      shoulder: {muscular: 0.6, joint: 0.6, repetition: 0.6}
+      elbow: {tendon: 0.6, repetition: 0.6}
+      forearm_wrist: {muscular: 0.6, repetition: 0.6}
+      knee: {joint: 0.4}
+      whole_body: {neuromuscular: 1.0}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Count = swings (a typical protocol is 30-60 maximal swings with light and heavy sticks,
+          no ball). Every swing is maximal-effort rotation, so trunk, lower back and hip
+          rotational demand are at the top of the scale and neuromuscular demand is high; without
+          ball impact the elbow and wrist weights sit below a range session. Intended
+          dominant_side_share about 0.6.
+
+  - id: golf_simulator_session
+    name: Golf simulator session
+    sport: golf
+    kind: sport_drill
+    aliases: [golf simulator, simulator golf, sim golf, golf sim, indoor golf, trackman session, launch monitor session, simulator round, topgolf]
+    base_unit: minutes
+    unit_scale: 0.6
+    movement_patterns: [golf_swing, trunk_rotation]
+    regions:
+      trunk_obliques: {rotational: 0.8, muscular: 0.4}
+      lumbar: {rotational: 0.6, joint: 0.4}
+      hip_glutes: {rotational: 0.6, muscular: 0.4}
+      forearm_wrist: {muscular: 0.6, repetition: 0.6}
+      elbow: {tendon: 0.8, repetition: 0.6}
+      shoulder: {muscular: 0.4, joint: 0.4, repetition: 0.6}
+      knee: {joint: 0.4}
+      whole_body: {neuromuscular: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Full swings off a mat into a screen, logged in minutes; swing density is close to a
+          range session but with pauses for the software. Hitting off mats is commonly reported to
+          be harder on the elbows and wrists than turf, so elbow tendon is set a step above the
+          practice session. Intended dominant_side_share about 0.6.

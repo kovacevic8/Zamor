@@ -28,9 +28,11 @@ from app.core.security import (
     needs_rehash,
     verify_password,
 )
+from app.core.sport_capabilities import check_sports
 from app.db.base import utcnow
 from app.db.models import Athlete, User
 from app.schemas.auth import ChangePasswordRequest, LoginRequest, ProfilePatch, SignupRequest
+from app.schemas.common import Sport
 
 logger = logging.getLogger(__name__)
 
@@ -136,13 +138,15 @@ def signup(
 
     With `limiters` (the route always passes them) the signup limits are checked first
     (`check_signup_rate`); direct service callers (seeds, tests) may omit them. Then the
-    accepted legal versions must be current (`422 legal_not_accepted`) and the display name
-    free of contact details (`422 display_name_not_allowed`). The new account is unverified
+    accepted legal versions must be current (`422 legal_not_accepted`), the display name
+    free of contact details (`422 display_name_not_allowed`) and the secondary sports free of
+    the primary one (`422 sports_conflict`, Phase 7). The new account is unverified
     (`email_verified_at` null); the route sends the verification email after the commit."""
     if limiters is not None:
         check_signup_rate(db, limiters, payload.email, client_ip)
     check_legal_acceptance(payload, legal)
     check_display_name(payload.display_name)
+    check_sports(payload.primary_sport, payload.secondary_sports)
     instant = now if now is not None else utcnow()
     today = today_in_timezone(payload.timezone, now)
     age = compute_age(payload.date_of_birth, today)
@@ -165,6 +169,7 @@ def signup(
         date_of_birth=payload.date_of_birth,
         is_minor=age < ADULT_AGE,
         primary_sport=payload.primary_sport.value,
+        secondary_sports=[sport.value for sport in payload.secondary_sports],
         handedness=payload.handedness.value if payload.handedness is not None else None,
         timezone=payload.timezone,
         units=payload.units.value,
@@ -254,21 +259,36 @@ def check_profile_rate(db: Session, limiter: DatabaseRateLimiter, user: User) ->
 
 
 def update_profile(db: Session, user: User, payload: ProfilePatch) -> Athlete:
-    """Change the calling user's own `handedness` and/or `display_name` (fields absent from the
-    body stay unchanged; `handedness: null` clears it).
+    """Change the calling user's own `handedness`, `display_name`, `primary_sport` and/or
+    `secondary_sports` (fields absent from the body stay unchanged; `handedness: null` clears
+    it; `secondary_sports` replaces the whole list).
 
     Handedness is not part of any stored load estimate (LOAD_MODEL.md section 8.1), so nothing
     becomes stale; the next weekly read and session explanation use the new value. A display
     name goes through the contact-detail filter first (nothing changes when it is refused).
+    Sports: the resulting primary sport must not be in the resulting secondary list
+    (`422 sports_conflict`, checked against the stored value for whichever field is absent);
+    existing sessions keep their own `sport`, and tennis data stays readable (Phase 7).
     """
     fields = payload.model_fields_set
     if "display_name" in fields and payload.display_name is not None:
         check_display_name(payload.display_name)
     athlete = get_athlete_for_user(db, user)
+    primary = payload.primary_sport or Sport(athlete.primary_sport)
+    secondary = (
+        payload.secondary_sports
+        if payload.secondary_sports is not None
+        else [Sport(value) for value in athlete.secondary_sports]
+    )
+    check_sports(primary, secondary)
     if "handedness" in fields:
         athlete.handedness = payload.handedness.value if payload.handedness is not None else None
     if "display_name" in fields and payload.display_name is not None:
         athlete.display_name = payload.display_name
+    if payload.primary_sport is not None:
+        athlete.primary_sport = payload.primary_sport.value
+    if payload.secondary_sports is not None:
+        athlete.secondary_sports = [sport.value for sport in payload.secondary_sports]
     db.commit()
     db.refresh(athlete)
     logger.info("profile updated user_id=%s athlete_id=%s", user.id, athlete.id)

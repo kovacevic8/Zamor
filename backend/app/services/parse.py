@@ -67,8 +67,11 @@ def build_athlete_context(
 ) -> AthleteContext:
     """Prompt context from the athlete row: sport, handedness, today in their timezone and
     the confirmed vocabulary. Never the athlete's identity."""
+    # `secondary_sports` lands with the Phase 7 athlete model; read defensively until then.
+    secondary = [Sport(s) for s in (getattr(athlete, "secondary_sports", None) or [])]
     return AthleteContext(
         primary_sport=Sport(athlete.primary_sport),
+        secondary_sports=secondary,
         handedness=Handedness(athlete.handedness) if athlete.handedness is not None else None,
         today=today_in_timezone(athlete.timezone, now),
         timezone=athlete.timezone,
@@ -156,7 +159,7 @@ def _replay(
     """The `repeat` path. Returns `(response, attempted)`: `response` None means the text is
     not a repeat phrase (`attempted` False) or there was nothing to replay (`attempted` True;
     the caller falls back to the LLM)."""
-    intent = detect_repeat(payload.text)
+    intent = detect_repeat(payload.text, sports=context.sports)
     if intent is None:
         return None, False
     draft = history.replay_session(db, athlete, intent, context.today, kb)

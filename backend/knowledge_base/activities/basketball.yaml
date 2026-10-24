@@ -1,0 +1,210 @@
+# Basketball (KB 0.4.0, Phase 7). Weights are relative demand in [0, 1], NOT forces.
+# All entries are unvalidated expert estimates pending sport-scientist review (see ../README.md).
+# No dominant_side_share: the engine only applies side splits to tennis entries (LOAD_MODEL.md 8.2).
+# Where an action is one-sided (shooting), the intended share is recorded in the evidence note.
+activities:
+  - id: basketball_training_session
+    name: Basketball training session
+    sport: basketball
+    kind: sport_drill
+    aliases: [basketball practice, basketball training, basketball session, basketball workout, hoops practice, hoops training, hoops, team practice basketball, club basketball practice, aau practice, gym session basketball]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [acceleration, deceleration, change_of_direction, lateral_push_off, jump, landing, sprint]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.6}
+      hip_glutes: {muscular: 0.6}
+      hamstrings: {muscular: 0.4}
+      hip_adductors: {muscular: 0.4, deceleration: 0.4}
+      knee: {joint: 0.6, tendon: 0.6, impact: 0.6, deceleration: 0.6}
+      calves: {muscular: 0.6, impact: 0.6}
+      achilles: {tendon: 0.6}
+      ankle_foot: {joint: 0.6, impact: 0.6, deceleration: 0.4}
+      shoulder: {repetition: 0.4}
+      forearm_wrist: {repetition: 0.4}
+      whole_body: {metabolic: 0.8, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Catch-all for a team practice: drills, shooting and some live play. Frequent jumps,
+          landings and hard decelerations on a hard floor make knee (incl. patellar tendon) and
+          ankle the emphasised regions; shooting and passing add upper-limb repetition.
+
+  - id: basketball_game
+    name: Basketball game
+    sport: basketball
+    kind: match
+    aliases: [basketball game, basketball games, basketball match, hoops game, league game basketball, aau game, aau tournament, pickup, pickup game, pickup basketball, pick up basketball, open gym, open run, full court game, 5 on 5, 5v5 basketball, played ball]
+    base_unit: minutes
+    unit_scale: 1.2
+    movement_patterns: [acceleration, deceleration, change_of_direction, lateral_push_off, jump, landing, sprint]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.8}
+      hip_glutes: {muscular: 0.6, deceleration: 0.6}
+      hamstrings: {muscular: 0.6}
+      hip_adductors: {muscular: 0.4, deceleration: 0.6}
+      knee: {joint: 0.6, tendon: 0.8, impact: 0.8, deceleration: 0.8}
+      calves: {muscular: 0.6, impact: 0.8}
+      achilles: {tendon: 0.8}
+      ankle_foot: {joint: 0.6, impact: 0.8, deceleration: 0.6}
+      shoulder: {repetition: 0.4}
+      forearm_wrist: {repetition: 0.4}
+      whole_body: {metabolic: 1.0, neuromuscular: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Competitive full-court play; duration is minutes on the floor, not game clock or time in
+          the gym. Maximal jumps, contested landings and sprint-stop sequences push knee and ankle
+          impact and deceleration above practice.
+
+  - id: basketball_scrimmage
+    name: Basketball scrimmage
+    sport: basketball
+    kind: sport_drill
+    aliases: [basketball scrimmage, controlled scrimmage, live play basketball, live basketball, 3 on 3, 3v3 basketball, 4 on 4, half court games, half court game, half court play, half court scrimmage, full court scrimmage]
+    base_unit: minutes
+    unit_scale: 1.1
+    movement_patterns: [acceleration, deceleration, change_of_direction, lateral_push_off, jump, landing]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.8}
+      hip_glutes: {muscular: 0.6, deceleration: 0.6}
+      hamstrings: {muscular: 0.4}
+      hip_adductors: {muscular: 0.4, deceleration: 0.6}
+      knee: {joint: 0.6, tendon: 0.8, impact: 0.8, deceleration: 0.8}
+      calves: {muscular: 0.6, impact: 0.6}
+      achilles: {tendon: 0.6}
+      ankle_foot: {joint: 0.6, impact: 0.6, deceleration: 0.6}
+      shoulder: {repetition: 0.4}
+      forearm_wrist: {repetition: 0.4}
+      whole_body: {metabolic: 0.8, neuromuscular: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Live play in practice (half or full court). Same movement content as a game with more
+          stoppages for coaching. The bare word "scrimmage" is used in several sports and is
+          deliberately not an alias anywhere; sport-prefixed forms are used instead.
+
+  - id: basketball_shooting_drill
+    name: Basketball shooting drill
+    sport: basketball
+    kind: sport_drill
+    aliases: [shooting, shooting drill, shooting drills, shooting practice, shooting session, shootaround, shoot around, shooting workout, free throws, free throw practice, spot shooting, spot ups, catch and shoot, jump shots, jumpers, form shooting, three point shooting, threes, shot reps, get shots up, got shots up]
+    base_unit: minutes
+    unit_scale: 0.6
+    movement_patterns: [jump, landing, vertical_push]
+    regions:
+      shoulder: {repetition: 0.6, muscular: 0.2}
+      elbow: {repetition: 0.6}
+      forearm_wrist: {repetition: 0.6, muscular: 0.2}
+      knee: {impact: 0.4, tendon: 0.4}
+      calves: {impact: 0.4, muscular: 0.2}
+      quadriceps: {muscular: 0.2}
+      whole_body: {metabolic: 0.2, neuromuscular: 0.2}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Repeated shots with light footwork and small jumps; upper-limb repetition dominates,
+          lower-limb impact is low per shot. Intended dominant_side_share would be about 0.8
+          (one-handed release with the guide hand assisting) if the engine supported side splits
+          outside tennis; recorded here only, not set.
+
+  - id: basketball_ball_handling_drill
+    name: Ball-handling drill
+    sport: basketball
+    kind: sport_drill
+    aliases: [ball handling, ball handling drills, ball handling workout, handles, handle work, basketball dribbling, basketball dribbling drills, two ball dribbling, dribble drills basketball, stationary dribbling, cone dribbling basketball]
+    base_unit: minutes
+    unit_scale: 0.6
+    movement_patterns: [change_of_direction, squat]
+    regions:
+      forearm_wrist: {repetition: 0.6, muscular: 0.4}
+      shoulder: {repetition: 0.2}
+      quadriceps: {muscular: 0.4}
+      hip_glutes: {muscular: 0.4}
+      calves: {muscular: 0.2}
+      whole_body: {metabolic: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Stationary or walking dribbling in a low athletic stance; forearm and wrist repetition
+          plus a sustained quadriceps/glute demand from the stance. Low systemic demand.
+
+  - id: basketball_defensive_slides
+    name: Defensive slides / closeouts
+    sport: basketball
+    kind: sport_drill
+    aliases: [defensive slides, defensive slide drill, defensive slide drills, lateral slides, defensive footwork, defense drills basketball, closeouts, close outs, closeout drill, zig zag drill, zigzag drill, zig zags, shell drill, shell defense, defensive stance drill]
+    base_unit: minutes
+    unit_scale: 1.2
+    movement_patterns: [lateral_push_off, deceleration, change_of_direction, isometric_hold, acceleration]
+    regions:
+      hip_adductors: {muscular: 0.8, deceleration: 0.6}
+      hip_glutes: {muscular: 0.8}
+      quadriceps: {muscular: 0.8, deceleration: 0.6}
+      knee: {deceleration: 0.6, joint: 0.4}
+      calves: {muscular: 0.6, tendon: 0.4}
+      achilles: {tendon: 0.4}
+      ankle_foot: {joint: 0.6, deceleration: 0.6}
+      whole_body: {metabolic: 0.8, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Low-stance lateral shuffling with sprint-to-stop closeouts. Adductor, glute and
+          quadriceps demand from the stance and push-offs; ankle and knee deceleration from the
+          stops. No upper-limb regions, so no side share question arises.
+
+  - id: basketball_conditioning_runs
+    name: Basketball conditioning runs
+    sport: basketball
+    kind: conditioning
+    aliases: [basketball conditioning, suicides, suicide runs, 17s, seventeens, down and backs, baseline to baseline, baseline sprints, full court sprints, court sprints, sideline to sideline, lane slides and sprints]
+    base_unit: minutes
+    unit_scale: 1.3
+    movement_patterns: [sprint, acceleration, deceleration, change_of_direction]
+    regions:
+      hamstrings: {muscular: 0.8, tendon: 0.6}
+      quadriceps: {muscular: 0.6, deceleration: 0.8}
+      hip_glutes: {muscular: 0.6}
+      hip_flexors: {muscular: 0.6}
+      calves: {muscular: 0.8, impact: 0.6, tendon: 0.6}
+      achilles: {tendon: 0.8}
+      knee: {deceleration: 0.8, impact: 0.4}
+      ankle_foot: {impact: 0.6, deceleration: 0.6}
+      whole_body: {metabolic: 1.0, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Court-length sprint repeats with hard stops and turns on a hard floor; duration is work
+          plus short recoveries. Deceleration density is the main difference from track intervals.
+
+  - id: basketball_rebounding_finishing_drill
+    name: Rebounding / layup drill
+    sport: basketball
+    kind: sport_drill
+    aliases: [rebounding, rebounding drill, rebounding drills, box out drill, box outs, boxing out, layup lines, layups, layup drill, layup drills, mikan drill, mikans, rim finishing, finishing at the rim, post moves, post work, big man drills]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [jump, landing, acceleration, deceleration, vertical_push]
+    regions:
+      knee: {impact: 0.8, tendon: 0.8, joint: 0.6}
+      ankle_foot: {impact: 0.8, joint: 0.6}
+      calves: {impact: 0.8, tendon: 0.6}
+      achilles: {tendon: 0.8}
+      quadriceps: {muscular: 0.6, deceleration: 0.4}
+      hip_glutes: {muscular: 0.6}
+      shoulder: {repetition: 0.4, muscular: 0.2}
+      forearm_wrist: {repetition: 0.4}
+      whole_body: {neuromuscular: 0.8, metabolic: 0.6}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          High jump-and-land density (repeated layups, rebounds, post finishes) with light upper-limb
+          repetition. Jump count per minute is the real driver and varies a lot between drills.

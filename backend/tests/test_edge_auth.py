@@ -810,8 +810,8 @@ def test_signup_and_me_responses_carry_no_internal_user_fields(client: TestClien
     body = signup(client, verify=False).json()
     assert set(body["user"]) == {"id", "email", "created_at", "email_verified"}
     assert set(body["athlete"]) == {
-        "id", "display_name", "date_of_birth", "is_minor", "primary_sport", "handedness",
-        "timezone", "units",
+        "id", "display_name", "date_of_birth", "is_minor", "primary_sport", "secondary_sports",
+        "handedness", "timezone", "units", "capabilities",
     }  # fmt: skip
     assert uuid.UUID(body["athlete"]["id"]) != uuid.UUID(body["user"]["id"])
     assert client.get(ME).json() == body

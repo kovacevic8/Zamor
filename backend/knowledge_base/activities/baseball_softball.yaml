@@ -1,0 +1,229 @@
+# Baseball and softball (KB 0.4.0, Phase 7). Weights are relative demand in [0, 1], NOT forces.
+# All entries are unvalidated expert estimates pending sport-scientist review (see ../README.md).
+# Shared entries use sport: baseball and carry softball aliases; only windmill pitching is a
+# separate softball entry. No dominant_side_share: the engine only applies side splits to tennis
+# entries (LOAD_MODEL.md 8.2). Throwing and hitting are strongly one-sided; the intended share is
+# recorded in each evidence note so a later engine change can pick it up.
+activities:
+  - id: baseball_training_session
+    name: Baseball / softball practice
+    sport: baseball
+    kind: sport_drill
+    aliases: [baseball practice, softball practice, baseball training, softball training, baseball session, softball session, team practice baseball, team practice softball, baseball workout, softball workout, travel ball practice, little league practice]
+    base_unit: minutes
+    unit_scale: 0.8
+    movement_patterns: [throwing, striking, trunk_rotation, sprint, acceleration, lateral_push_off]
+    regions:
+      shoulder: {muscular: 0.6, joint: 0.6, tendon: 0.6, repetition: 0.6}
+      elbow: {joint: 0.6, tendon: 0.6, repetition: 0.6}
+      forearm_wrist: {muscular: 0.4, repetition: 0.4}
+      trunk_obliques: {rotational: 0.6}
+      lumbar: {rotational: 0.4}
+      hip_glutes: {muscular: 0.4, rotational: 0.4}
+      hamstrings: {muscular: 0.4}
+      quadriceps: {muscular: 0.4}
+      calves: {muscular: 0.4}
+      whole_body: {metabolic: 0.4, neuromuscular: 0.6}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Catch-all for a team practice mixing catch play, batting practice, fielding and some
+          running. Much of the time is standing, hence unit_scale below 1.0. Throwing-arm shoulder
+          and elbow exposure is the emphasis; intended dominant_side_share about 0.9 (throwing is
+          one-armed, the bat is two-handed).
+
+  - id: baseball_game
+    name: Baseball / softball game
+    sport: baseball
+    kind: match
+    aliases: [baseball game, softball game, baseball games, softball games, baseball match, softball match, ball game, ballgame, doubleheader, double header, travel ball game, little league game, tournament game baseball, tournament game softball, scrimmage game baseball]
+    base_unit: minutes
+    unit_scale: 0.8
+    movement_patterns: [throwing, striking, trunk_rotation, sprint, acceleration, deceleration, lateral_push_off]
+    regions:
+      shoulder: {muscular: 0.6, joint: 0.6, tendon: 0.6, repetition: 0.6}
+      elbow: {joint: 0.6, tendon: 0.6, repetition: 0.6}
+      forearm_wrist: {muscular: 0.4, repetition: 0.4}
+      trunk_obliques: {rotational: 0.6}
+      lumbar: {rotational: 0.4}
+      hip_glutes: {muscular: 0.4, rotational: 0.4}
+      hamstrings: {muscular: 0.6, tendon: 0.4}
+      quadriceps: {muscular: 0.4, deceleration: 0.4}
+      calves: {muscular: 0.4, tendon: 0.4}
+      ankle_foot: {deceleration: 0.4}
+      whole_body: {metabolic: 0.4, neuromuscular: 0.8}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Competitive game for a position player; duration is game time. Long low-activity periods
+          punctuated by maximal throws, swings and base-running sprints, so neuromuscular demand is
+          high while metabolic demand is modest. A pitcher's game should be logged as pitches in
+          baseball_pitching_bullpen or softball_pitching in addition. Intended dominant_side_share
+          about 0.9.
+
+  - id: baseball_batting_practice
+    name: Batting practice
+    sport: baseball
+    kind: sport_drill
+    aliases: [batting practice, bp, live bp, cage work, cages, batting cage, batting cages, cage session, hitting in the cage, tee work, off the tee, soft toss, front toss, front flips, baseball hitting, softball hitting, hitting session baseball, hitting session softball, swings in the cage, machine hitting]
+    base_unit: minutes
+    unit_scale: 0.8
+    movement_patterns: [striking, trunk_rotation]
+    regions:
+      trunk_obliques: {rotational: 1.0, muscular: 0.6}
+      lumbar: {rotational: 0.6, joint: 0.4}
+      hip_glutes: {rotational: 0.6, muscular: 0.4}
+      hip_adductors: {muscular: 0.4}
+      forearm_wrist: {muscular: 0.6, repetition: 0.8}
+      elbow: {repetition: 0.4}
+      shoulder: {muscular: 0.4, repetition: 0.6}
+      quadriceps: {muscular: 0.2}
+      whole_body: {neuromuscular: 0.6, metabolic: 0.2}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Repeated maximal bat swings: trunk and hip rotation dominate, with forearm/wrist and
+          lead-shoulder repetition. The bat is held two-handed, so upper-limb load is nearly
+          symmetric (intended dominant_side_share about 0.55). Swing density per minute varies
+          between tee work and live BP; the intensity multiplier carries part of that.
+
+  - id: baseball_throwing_program
+    name: Throwing / long toss
+    sport: baseball
+    kind: sport_drill
+    aliases: [long toss, long tossing, throwing program, throwing session, catch play, playing catch, played catch, arm care throwing, pulldowns, pull downs, throwing reps, warm up throws, baseball throwing, softball throwing, plyo ball throws, plyocare]
+    base_unit: minutes
+    unit_scale: 0.8
+    movement_patterns: [throwing, overhead_serve_throw, trunk_rotation, shoulder_rotation]
+    regions:
+      shoulder: {muscular: 0.8, joint: 0.8, tendon: 0.8, repetition: 1.0}
+      elbow: {joint: 0.8, tendon: 0.8, repetition: 1.0}
+      forearm_wrist: {muscular: 0.4, repetition: 0.6}
+      trunk_obliques: {rotational: 0.8}
+      lumbar: {rotational: 0.4}
+      hip_glutes: {rotational: 0.4, muscular: 0.4}
+      whole_body: {neuromuscular: 0.6, metabolic: 0.2}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Progressive-distance throwing (catch play to long toss to pulldowns). Highest
+          throwing-arm shoulder and elbow repetition of any non-pitching entry; the long-toss
+          phase is near-maximal effort. Intended dominant_side_share about 0.9 (one-armed throw;
+          the glove arm does light catching work).
+
+  - id: baseball_pitching_bullpen
+    name: Pitching / bullpen (baseball)
+    sport: baseball
+    kind: sport_drill
+    aliases: [bullpen, bullpens, bullpen session, pen session, pitching, pitching practice, pitching session, pitch count, pitches, pitches thrown, mound work, mound session, flat ground, flat grounds, flatground, flatgrounds, baseball pitching, overhand pitching]
+    base_unit: count
+    unit_scale: 0.15
+    movement_patterns: [throwing, overhead_serve_throw, trunk_rotation, shoulder_rotation, lunge_split, deceleration]
+    regions:
+      shoulder: {muscular: 0.8, joint: 1.0, tendon: 0.8, repetition: 1.0}
+      elbow: {joint: 1.0, tendon: 1.0, repetition: 1.0}
+      forearm_wrist: {muscular: 0.6, repetition: 0.6}
+      trunk_obliques: {rotational: 1.0, muscular: 0.6}
+      lumbar: {rotational: 0.6, joint: 0.4}
+      hip_glutes: {rotational: 0.6, muscular: 0.6}
+      hip_adductors: {muscular: 0.6}
+      quadriceps: {deceleration: 0.6}
+      knee: {deceleration: 0.4}
+      whole_body: {neuromuscular: 0.8, metabolic: 0.2}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Count = pitches thrown (a bullpen is typically 25-50, a start 60-100). Maximal overhand
+          throws from the mound: throwing-arm elbow and shoulder joint/tendon demand set to the
+          top of the scale, with hip-trunk rotation and lead-leg braking. unit_scale mirrors the
+          tennis serve (one maximal overhead action). Game pitches should be logged here as well
+          as the game itself. Intended dominant_side_share about 0.9.
+
+  - id: softball_pitching
+    name: Windmill pitching (softball)
+    sport: softball
+    kind: sport_drill
+    aliases: [windmill pitching, windmill pitches, windmill, softball pitching, softball bullpen, softball pen, softball pitches, fastpitch pitching, fastpitch bullpen, underhand pitching, pitching lesson softball]
+    base_unit: count
+    unit_scale: 0.15
+    movement_patterns: [throwing, trunk_rotation, shoulder_rotation, lunge_split, deceleration]
+    regions:
+      shoulder: {muscular: 0.8, joint: 0.8, tendon: 0.8, repetition: 1.0}
+      upper_back: {muscular: 0.6}
+      elbow: {joint: 0.6, tendon: 0.6, repetition: 0.8}
+      forearm_wrist: {muscular: 0.6, repetition: 0.8}
+      trunk_obliques: {rotational: 0.8, muscular: 0.4}
+      lumbar: {rotational: 0.4, joint: 0.4}
+      hip_glutes: {rotational: 0.6, muscular: 0.6}
+      quadriceps: {deceleration: 0.6}
+      knee: {deceleration: 0.4}
+      whole_body: {neuromuscular: 0.8, metabolic: 0.2}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Count = pitches thrown. Full-circle underhand delivery: shoulder and scapular (upper
+          back) demand through the whole circle, forearm/wrist demand at release, less elbow
+          valgus stress than overhand pitching so elbow is set a step lower. Windmill pitchers
+          commonly throw many more pitches per week than baseball pitchers, which the count
+          captures. Intended dominant_side_share about 0.9.
+
+  - id: baseball_fielding_drill
+    name: Fielding drill
+    sport: baseball
+    kind: sport_drill
+    aliases: [fielding, fielding drills, fielding practice, ground balls, groundballs, grounders, fly balls, flyballs, pop flies, infield practice, infield work, outfield practice, outfield work, infield outfield, i o drill, fungo, fungos, pfp, catching drills baseball, blocking drills catcher]
+    base_unit: minutes
+    unit_scale: 0.8
+    movement_patterns: [lateral_push_off, acceleration, deceleration, change_of_direction, throwing, squat, lunge_split]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.4}
+      hip_glutes: {muscular: 0.6}
+      hip_adductors: {muscular: 0.4}
+      hamstrings: {muscular: 0.4}
+      knee: {joint: 0.4}
+      calves: {muscular: 0.4}
+      ankle_foot: {joint: 0.4}
+      shoulder: {muscular: 0.4, repetition: 0.6}
+      elbow: {repetition: 0.6}
+      trunk_obliques: {rotational: 0.4}
+      whole_body: {metabolic: 0.6, neuromuscular: 0.6}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Repeated low fielding positions, short lateral bursts and throws to a base. Throws are
+          sub-maximal and fewer per minute than catch play, so shoulder/elbow repetition is set
+          below the throwing entries. Catcher-specific squatting adds knee demand not modelled
+          separately. Intended dominant_side_share about 0.9 for the throwing component.
+
+  - id: baseball_baserunning_drill
+    name: Baserunning drill
+    sport: baseball
+    kind: sport_drill
+    aliases: [baserunning, base running, baserunning drills, base running drills, stealing bases, stolen base work, lead offs, leadoffs, first to third, home to first, home to first sprints, bag to bag, running the bases]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [sprint, acceleration, deceleration, change_of_direction]
+    regions:
+      hamstrings: {muscular: 1.0, tendon: 0.6}
+      hip_flexors: {muscular: 0.6}
+      hip_glutes: {muscular: 0.8}
+      calves: {muscular: 0.6, tendon: 0.8}
+      achilles: {tendon: 0.8}
+      quadriceps: {deceleration: 0.6}
+      knee: {deceleration: 0.4}
+      ankle_foot: {deceleration: 0.4, joint: 0.4}
+      whole_body: {neuromuscular: 1.0, metabolic: 0.4}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Short maximal sprints from a standing or leading-off start, with hard stops and turns at
+          bases; high-speed hamstring exposure as in flat_sprints. Duration is the drill time
+          including walk-back recoveries.

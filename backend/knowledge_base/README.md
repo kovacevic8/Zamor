@@ -31,3 +31,7 @@ any invalid reference, duplicate id or alias collision.
    CHANGELOG line.
 4. **v0.2.0 status: every entry (including `dominant_side_share`) is an unvalidated expert estimate.** Before marketing any
    load feature, have a qualified sport scientist review the tennis entries.
+5. **v0.4.0 status: the new sport files (running, soccer, basketball, baseball/softball, swimming,
+   golf, volleyball) are unvalidated expert estimates pending a sport-scientist review.** Their
+   evidence notes record intended `dominant_side_share` values that are not set because the engine
+   applies side splits to tennis entries only (`docs/LOAD_MODEL.md` section 8.2).

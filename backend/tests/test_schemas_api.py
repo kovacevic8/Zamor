@@ -38,6 +38,7 @@ def make_signup(**overrides: Any) -> dict[str, Any]:
         "password": "correct horse battery",
         "display_name": "Ana",
         "date_of_birth": "2005-04-12",
+        "primary_sport": "tennis",
         "accepted_terms_version": "0123456789ab",
         "accepted_privacy_version": "ba9876543210",
     }

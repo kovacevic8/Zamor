@@ -290,6 +290,8 @@ def resolve_sport_word(token: str, sports: Sequence[Sport] = ()) -> Sport | None
         return None
     played = [s for s in sports if s in candidates]
     return played[0] if len(played) == 1 else None
+
+
 _EDGE_FILLERS = frozenset({"today", "just", "ok", "okay", "please", "thanks", "so", "and"})
 _SESSION = r"(?:(?:sport )?(?:session|workout|practice|training|one|routine|thing)|sport)"
 _OWNER = r"(?:the |my )?"
@@ -310,25 +312,31 @@ _REPEAT_PATTERNS: list[tuple[RepeatKind, re.Pattern[str]]] = [
 ]
 
 
-def detect_repeat(text: str) -> RepeatIntent | None:
+def detect_repeat(text: str, *, sports: Sequence[Sport] = ()) -> RepeatIntent | None:
     """A repeat phrase ("same as last time", "the usual tennis session") or None.
 
     Pure regex on the normalised text. Edge fillers ("today", "please") are ignored; one sport
     word anywhere sets `sport`. Anything beyond the phrase (a modifier, a quantity, a second
-    sport) returns None so the text goes to the LLM with history context instead.
+    sport) returns None so the text goes to the LLM with history context instead. `sports` are
+    the athlete's sports (primary first): an ambiguous sport word ("football") resolves only
+    when exactly one of its candidate sports is among them; otherwise the text is not treated
+    as a repeat phrase (LLM path), so a sport is never guessed.
     """
     tokens = normalize_alias(text).split()
     while tokens and tokens[0] in _EDGE_FILLERS:
         tokens.pop(0)
     while tokens and tokens[-1] in _EDGE_FILLERS:
         tokens.pop()
-    sports = {_SPORT_WORDS[t] for t in tokens if t in _SPORT_WORDS}
-    if len(sports) > 1:
+    if any(t in _AMBIGUOUS_SPORT_WORDS and resolve_sport_word(t, sports) is None for t in tokens):
         return None
-    core = " ".join(_SPORT_TOKEN if t in _SPORT_WORDS else t for t in tokens)
+    resolved = {t: resolve_sport_word(t, sports) for t in tokens}
+    found = {s for s in resolved.values() if s is not None}
+    if len(found) > 1:
+        return None
+    core = " ".join(_SPORT_TOKEN if resolved[t] is not None else t for t in tokens)
     if not core:
         return None
-    sport = next(iter(sports), None)
+    sport = next(iter(found), None)
     for kind, pattern in _REPEAT_PATTERNS:
         if pattern.fullmatch(core):
             return RepeatIntent(kind=kind, sport=sport)

@@ -1,0 +1,193 @@
+# Volleyball (KB 0.4.0, Phase 7). Weights are relative demand in [0, 1], NOT forces.
+# All entries are unvalidated expert estimates pending sport-scientist review (see ../README.md).
+# No dominant_side_share: the engine only applies side splits to tennis entries (LOAD_MODEL.md 8.2).
+# Serving and spiking are one-armed; the intended share is recorded in each evidence note.
+# Note: the word "sets" is a tennis/strength term too and is deliberately not an alias here.
+activities:
+  - id: volleyball_training_session
+    name: Volleyball training session
+    sport: volleyball
+    kind: sport_drill
+    aliases: [volleyball practice, volleyball training, volleyball session, volleyball workout, vb practice, vb training, club volleyball practice, team practice volleyball, beach volleyball practice, indoor volleyball practice]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [jump, landing, overhead_serve_throw, lateral_push_off, deceleration, squat, change_of_direction]
+    regions:
+      knee: {impact: 0.8, tendon: 0.8, joint: 0.6, deceleration: 0.4}
+      ankle_foot: {impact: 0.6, joint: 0.6}
+      calves: {impact: 0.6, tendon: 0.6}
+      achilles: {tendon: 0.6}
+      quadriceps: {muscular: 0.6, deceleration: 0.6}
+      hip_glutes: {muscular: 0.6}
+      shoulder: {muscular: 0.6, joint: 0.6, repetition: 0.6}
+      forearm_wrist: {repetition: 0.4, impact: 0.4}
+      trunk_obliques: {rotational: 0.4}
+      lumbar: {rotational: 0.4, joint: 0.4}
+      whole_body: {metabolic: 0.6, neuromuscular: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Catch-all for a team practice: serving, passing, hitting lines, blocking and some play.
+          Repeated maximal jumps and landings make knee (patellar tendon) and ankle the emphasis;
+          the hitting arm adds shoulder demand. Intended dominant_side_share about 0.8 for the
+          upper-limb regions (one-armed attacks and serves, two-armed passing and blocking).
+
+  - id: volleyball_match
+    name: Volleyball match
+    sport: volleyball
+    kind: match
+    aliases: [volleyball match, volleyball game, volleyball games, vb match, vb game, volleyball tournament, club tournament volleyball, best of five, best of 5, best of three volleyball, league match volleyball, beach volleyball match, beach volleyball game, played volleyball]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [jump, landing, overhead_serve_throw, lateral_push_off, deceleration, squat, change_of_direction]
+    regions:
+      knee: {impact: 0.8, tendon: 0.8, joint: 0.6, deceleration: 0.6}
+      ankle_foot: {impact: 0.8, joint: 0.6, deceleration: 0.4}
+      calves: {impact: 0.8, tendon: 0.6}
+      achilles: {tendon: 0.8}
+      quadriceps: {muscular: 0.6, deceleration: 0.6}
+      hip_glutes: {muscular: 0.6}
+      shoulder: {muscular: 0.6, joint: 0.6, tendon: 0.4, repetition: 0.8}
+      elbow: {repetition: 0.4}
+      forearm_wrist: {repetition: 0.4, impact: 0.4}
+      trunk_obliques: {rotational: 0.6}
+      lumbar: {rotational: 0.4, joint: 0.4}
+      whole_body: {metabolic: 0.6, neuromuscular: 1.0}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Competitive match; duration is time on court including the dead time between rallies,
+          which keeps unit_scale at 1.0 despite maximal jumps. Position matters a lot (liberos
+          barely jump, middles jump every rally) and is not modelled. Intended dominant_side_share
+          about 0.8.
+
+  - id: volleyball_serving_practice
+    name: Volleyball serving practice
+    sport: volleyball
+    kind: sport_drill
+    aliases: [volleyball serves, volleyball serving, volleyball serve practice, serve reps, serving reps, jump serves, jump serve, jump serving, float serves, float serve, floaters, topspin serves, jump float serves, serving practice volleyball]
+    base_unit: count
+    unit_scale: 0.15
+    movement_patterns: [overhead_serve_throw, trunk_rotation, shoulder_rotation, jump, landing]
+    regions:
+      shoulder: {muscular: 0.8, joint: 0.8, tendon: 0.6, repetition: 1.0}
+      elbow: {joint: 0.4, tendon: 0.4, repetition: 0.6}
+      forearm_wrist: {repetition: 0.4}
+      trunk_obliques: {rotational: 0.8, muscular: 0.4}
+      lumbar: {rotational: 0.6, joint: 0.4}
+      knee: {impact: 0.4, tendon: 0.4}
+      calves: {impact: 0.4}
+      ankle_foot: {impact: 0.4}
+      whole_body: {neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Count = serves. Overhead one-armed striking action comparable to the tennis serve
+          (same unit_scale); jump serves add a jump and landing per serve, float serves do not, so
+          the lower-limb impact weights are a blend. Intended dominant_side_share about 0.9.
+
+  - id: volleyball_hitting_drill
+    name: Hitting / spiking drill
+    sport: volleyball
+    kind: sport_drill
+    aliases: [hitting lines, hitting line, volleyball hitting, volleyball hitting drill, spiking, spikes, spike practice, spiking practice, attacking drill, attacking drills, attack lines, approach and hit, hitting approaches, approach jumps, kill drills, volleyball swings, swings at the net]
+    base_unit: minutes
+    unit_scale: 1.1
+    movement_patterns: [jump, landing, overhead_serve_throw, trunk_rotation, acceleration]
+    regions:
+      knee: {impact: 1.0, tendon: 1.0, joint: 0.6}
+      ankle_foot: {impact: 0.8, joint: 0.6}
+      calves: {impact: 0.8, tendon: 0.8}
+      achilles: {tendon: 0.8}
+      quadriceps: {muscular: 0.6, deceleration: 0.6}
+      hip_glutes: {muscular: 0.6}
+      shoulder: {muscular: 0.8, joint: 0.8, tendon: 0.6, repetition: 1.0}
+      elbow: {repetition: 0.6, tendon: 0.4}
+      forearm_wrist: {repetition: 0.4}
+      trunk_obliques: {rotational: 0.8}
+      lumbar: {rotational: 0.6, joint: 0.4}
+      whole_body: {neuromuscular: 0.8, metabolic: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Repeated approach-jump-spike-land cycles; the highest jump density and the highest
+          hitting-arm demand of the volleyball entries, so knee impact/tendon and shoulder
+          repetition sit at the top of the scale. Intended dominant_side_share about 0.9.
+
+  - id: volleyball_blocking_drill
+    name: Blocking drill
+    sport: volleyball
+    kind: sport_drill
+    aliases: [blocking, blocking drill, blocking drills, block jumps, blocking footwork, block and transition, blocking reps, block reps, blocking at the net, swing blocking]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [jump, landing, lateral_push_off, vertical_push]
+    regions:
+      knee: {impact: 0.8, tendon: 0.8, joint: 0.6}
+      ankle_foot: {impact: 0.8, joint: 0.6}
+      calves: {impact: 0.8, tendon: 0.6}
+      achilles: {tendon: 0.8}
+      quadriceps: {muscular: 0.6}
+      hip_glutes: {muscular: 0.6}
+      shoulder: {muscular: 0.4, repetition: 0.4}
+      forearm_wrist: {impact: 0.4}
+      whole_body: {neuromuscular: 0.8, metabolic: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Repeated near-maximal vertical jumps from a standing or short lateral approach with a
+          two-armed overhead reach; the arms are symmetric, so no side share is intended. Ball
+          contact on the hands/forearms is included as a small impact weight.
+
+  - id: volleyball_passing_drill
+    name: Passing / serve-receive drill
+    sport: volleyball
+    kind: sport_drill
+    aliases: [volleyball passing, volleyball passing drill, platform passing, forearm passing, serve receive, serve receive drills, serve receive reps, pepper, peppering, pepper drill, digging, digging drills, dig drills, defense drills volleyball, pass set hit, bump sets, bumping]
+    base_unit: minutes
+    unit_scale: 0.8
+    movement_patterns: [squat, lateral_push_off, deceleration, lunge_split, isometric_hold]
+    regions:
+      quadriceps: {muscular: 0.8}
+      hip_glutes: {muscular: 0.6}
+      hip_adductors: {muscular: 0.4}
+      knee: {joint: 0.4, deceleration: 0.4}
+      lumbar: {muscular: 0.4, joint: 0.4}
+      forearm_wrist: {impact: 0.6, repetition: 0.6}
+      shoulder: {repetition: 0.4}
+      whole_body: {metabolic: 0.6}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Low ready position with short lateral movements and forearm platform contacts; sustained
+          quadriceps and lower-back demand from the posture, repetitive forearm impact from the
+          ball. Both arms form the platform, so no side share is intended.
+
+  - id: volleyball_setting_drill
+    name: Setting drill
+    sport: volleyball
+    kind: sport_drill
+    aliases: [setting, setting drills, setting reps, setter reps, setter training, setter work, wall setting, setting practice, hand setting, overhead setting, jump setting]
+    base_unit: minutes
+    unit_scale: 0.6
+    movement_patterns: [vertical_push, squat, jump, landing]
+    regions:
+      forearm_wrist: {repetition: 0.8, muscular: 0.4}
+      elbow: {repetition: 0.4}
+      shoulder: {repetition: 0.6, muscular: 0.4}
+      quadriceps: {muscular: 0.4}
+      knee: {impact: 0.2}
+      whole_body: {metabolic: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          High-volume two-handed overhead ball contacts: finger, wrist and forearm repetition is
+          the exposure, with light leg work and occasional jump sets. Symmetric action, so no
+          side share is intended.

@@ -208,6 +208,7 @@ def signup_payload(**overrides: Any) -> dict[str, Any]:
         "password": DEFAULT_PASSWORD,
         "display_name": "Ana",
         "date_of_birth": ADULT_DOB,
+        "primary_sport": "tennis",
         "timezone": "UTC",
         **legal_versions(),
     }

@@ -18,7 +18,6 @@ from app.api import errors
 from app.schemas.auth import SportCapabilities
 from app.schemas.common import Sport
 
-
 _ALL_FALSE = SportCapabilities(
     matches=False,
     tournaments=False,

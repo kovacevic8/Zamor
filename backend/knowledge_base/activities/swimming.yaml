@@ -1,0 +1,225 @@
+# Swimming (KB 0.4.0, Phase 7). Weights are relative demand in [0, 1], NOT forces.
+# All entries are unvalidated expert estimates pending sport-scientist review (see ../README.md).
+# Strokes are bilateral, so no dominant_side_share is intended for any entry. Duration is time
+# in the water (swimming), not time at the pool.
+activities:
+  - id: swim_training_session
+    name: Swim training session
+    sport: swimming
+    kind: conditioning
+    aliases: [swim, swam, swimming, swim practice, swimming practice, swim training, swimming training, swim session, swim workout, swimming workout, pool session, pool practice, pool swim, lap swim, lap swimming, swim team practice, swam laps]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [swim_stroke_freestyle, swim_stroke_backstroke, swim_stroke_butterfly_breast, swim_kick]
+    regions:
+      shoulder: {muscular: 0.8, joint: 0.6, tendon: 0.6, repetition: 0.8}
+      upper_back: {muscular: 0.6}
+      chest: {muscular: 0.4}
+      elbow: {repetition: 0.4}
+      forearm_wrist: {muscular: 0.4}
+      trunk_obliques: {rotational: 0.4, muscular: 0.4}
+      lumbar: {muscular: 0.4}
+      hip_flexors: {muscular: 0.6}
+      quadriceps: {muscular: 0.4}
+      hip_glutes: {muscular: 0.4}
+      knee: {joint: 0.2}
+      ankle_foot: {joint: 0.4}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Catch-all for a mixed pool session (mostly freestyle with some kick, pull and stroke
+          work). Shoulder repetition is the signature of swimming training; no impact loading.
+          Duration should be swimming time including short rests on the wall, not the full time
+          at the pool.
+
+  - id: swim_meet
+    name: Swim meet
+    sport: swimming
+    kind: match
+    aliases: [swim meet, swimming meet, swim competition, swimming competition, swim race, swim races, swimming race, raced at a meet, invitational meet, championship meet, swim finals, swim heats, swim time trial]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [swim_stroke_freestyle, swim_stroke_backstroke, swim_stroke_butterfly_breast, swim_kick, jump]
+    regions:
+      shoulder: {muscular: 0.8, joint: 0.6, tendon: 0.6, repetition: 0.6}
+      upper_back: {muscular: 0.6}
+      chest: {muscular: 0.4}
+      trunk_obliques: {rotational: 0.4, muscular: 0.4}
+      lumbar: {muscular: 0.4}
+      hip_flexors: {muscular: 0.6}
+      quadriceps: {muscular: 0.6}
+      hip_glutes: {muscular: 0.4}
+      knee: {joint: 0.4}
+      calves: {impact: 0.4}
+      ankle_foot: {joint: 0.4}
+      whole_body: {metabolic: 0.8, neuromuscular: 1.0}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Competition day: warm-up, races and warm-down swimming. Duration should be swimming time
+          (typically 30-60 minutes over a session), not hours at the venue. Races are maximal, so
+          neuromuscular demand is high; starts and turns add leg drive and a little impact.
+
+  - id: swim_freestyle_set
+    name: Freestyle set
+    sport: swimming
+    kind: conditioning
+    aliases: [freestyle, freestyle set, freestyle sets, free set, free sets, freestyle swimming, free swim set, front crawl, crawl set, aerobic free, aerobic freestyle, distance free, distance freestyle, main set free, free main set]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [swim_stroke_freestyle, swim_kick, trunk_rotation]
+    regions:
+      shoulder: {muscular: 0.8, joint: 0.6, tendon: 0.6, repetition: 1.0}
+      upper_back: {muscular: 0.6}
+      chest: {muscular: 0.4}
+      elbow: {repetition: 0.4}
+      trunk_obliques: {rotational: 0.4}
+      hip_flexors: {muscular: 0.4}
+      quadriceps: {muscular: 0.2}
+      ankle_foot: {joint: 0.2}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Continuous or interval freestyle at aerobic to threshold effort. Highest stroke count
+          per minute of the strokes, so shoulder repetition is at the top of the scale; the
+          flutter kick is light in most aerobic freestyle.
+
+  - id: swim_kick_set
+    name: Kick set
+    sport: swimming
+    kind: conditioning
+    aliases: [kick set, kick sets, kicking set, kick with board, kickboard, kick board, kickboard set, board kick, flutter kick set, dolphin kick set, vertical kicking, kick with fins, fin kick, fins kick set, swim kicking]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [swim_kick]
+    regions:
+      hip_flexors: {muscular: 1.0}
+      quadriceps: {muscular: 0.8}
+      hip_glutes: {muscular: 0.6}
+      hamstrings: {muscular: 0.4}
+      lumbar: {muscular: 0.4}
+      trunk_obliques: {muscular: 0.4}
+      knee: {joint: 0.4}
+      ankle_foot: {joint: 0.6}
+      shoulder: {muscular: 0.2}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Legs-only swimming with a board or in streamline. Hip flexors and quadriceps carry the
+          work; the ankle is held in sustained plantar flexion; the shoulders only hold the board.
+          Fins increase ankle and knee demand (not modelled separately).
+
+  - id: swim_pull_set
+    name: Pull set
+    sport: swimming
+    kind: conditioning
+    aliases: [pull set, pull sets, pulling set, pull buoy, pull buoy set, swim with buoy, paddles, paddle set, paddles set, paddles and buoy, pull with paddles, band and buoy, band swimming, swim pulling]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [swim_stroke_freestyle, horizontal_pull]
+    regions:
+      shoulder: {muscular: 1.0, joint: 0.8, tendon: 0.8, repetition: 1.0}
+      upper_back: {muscular: 0.8}
+      chest: {muscular: 0.6}
+      elbow: {joint: 0.4, repetition: 0.6}
+      forearm_wrist: {muscular: 0.6}
+      trunk_obliques: {rotational: 0.4}
+      lumbar: {muscular: 0.2}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Arms-only freestyle with a buoy, usually with paddles that enlarge the hand and raise the
+          force per stroke. The highest shoulder demand of the pool entries; no leg work.
+
+  - id: swim_im_set
+    name: IM / stroke set
+    sport: swimming
+    kind: conditioning
+    aliases: [im, im set, im sets, individual medley, medley, medley set, stroke set, stroke sets, stroke work swim, fly set, butterfly, butterfly set, fly swimming, breaststroke, breaststroke set, breast set, backstroke, backstroke set, back set, backstroke swimming]
+    base_unit: minutes
+    unit_scale: 1.1
+    movement_patterns: [swim_stroke_butterfly_breast, swim_stroke_backstroke, swim_stroke_freestyle, swim_kick]
+    regions:
+      shoulder: {muscular: 0.8, joint: 0.8, tendon: 0.6, repetition: 1.0}
+      upper_back: {muscular: 0.6}
+      chest: {muscular: 0.6}
+      lumbar: {muscular: 0.6, joint: 0.4}
+      trunk_obliques: {muscular: 0.4}
+      hip_flexors: {muscular: 0.6}
+      hip_adductors: {muscular: 0.6, joint: 0.4}
+      hip_glutes: {muscular: 0.4}
+      quadriceps: {muscular: 0.4}
+      knee: {joint: 0.6}
+      ankle_foot: {joint: 0.4}
+      whole_body: {metabolic: 0.8, neuromuscular: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Non-freestyle strokes grouped together: butterfly adds lumbar undulation and a bilateral
+          overhead recovery; breaststroke kick adds knee and adductor demand; backstroke is close
+          to freestyle for the shoulder. A single-stroke set inherits this mixed profile, which is
+          why confidence is low.
+
+  - id: swim_sprint_set
+    name: Swim sprint set
+    sport: swimming
+    kind: conditioning
+    aliases: [sprint set, sprint sets, swim sprints, swimming sprints, sprint swimming, 25s, fast 25s, dive 25s, 50s all out, fast 50s, race pace, race pace set, race pace swimming, speed set swim, starts and turns, start practice swim]
+    base_unit: minutes
+    unit_scale: 1.2
+    movement_patterns: [swim_stroke_freestyle, swim_stroke_butterfly_breast, swim_kick, jump]
+    regions:
+      shoulder: {muscular: 1.0, joint: 0.8, tendon: 0.8, repetition: 0.8}
+      upper_back: {muscular: 0.6}
+      chest: {muscular: 0.6}
+      trunk_obliques: {rotational: 0.4, muscular: 0.4}
+      lumbar: {muscular: 0.4}
+      hip_flexors: {muscular: 0.8}
+      quadriceps: {muscular: 0.6}
+      hip_glutes: {muscular: 0.6}
+      knee: {joint: 0.4}
+      calves: {impact: 0.4}
+      ankle_foot: {joint: 0.4}
+      whole_body: {neuromuscular: 1.0, metabolic: 0.8}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Short maximal efforts (25s/50s, dive starts, race-pace repeats) with long rests. Duration
+          should be the set time including rests, which unit_scale partly offsets. Maximal stroke
+          force raises shoulder muscular and tendon demand; starts and turns add explosive leg
+          work and a little impact off the block and wall.
+
+  - id: open_water_swim
+    name: Open water swim
+    sport: swimming
+    kind: conditioning
+    aliases: [open water, open water swim, open water swimming, ows, ocean swim, sea swim, lake swim, river swim, wetsuit swim, triathlon swim, open water race]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [swim_stroke_freestyle, swim_kick]
+    regions:
+      shoulder: {muscular: 0.8, joint: 0.6, tendon: 0.6, repetition: 1.0}
+      upper_back: {muscular: 0.6}
+      chest: {muscular: 0.4}
+      trunk_obliques: {rotational: 0.4}
+      lumbar: {muscular: 0.4}
+      hip_flexors: {muscular: 0.4}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Continuous freestyle without walls or turns, so stroke count per minute is high and the
+          legs do little; sighting adds some lower-back extension. Water temperature, wetsuit and
+          chop change the effort a lot and are not modelled.

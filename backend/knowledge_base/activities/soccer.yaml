@@ -1,0 +1,190 @@
+# Soccer / football (KB 0.4.0, Phase 7). Weights are relative demand in [0, 1], NOT forces.
+# All entries are unvalidated expert estimates pending sport-scientist review (see ../README.md).
+# No dominant_side_share: the engine only applies side splits to tennis entries and the field
+# covers upper-limb regions only; kicking-leg asymmetry is not modelled in this version.
+activities:
+  - id: soccer_training_session
+    name: Soccer training session
+    sport: soccer
+    kind: sport_drill
+    aliases: [soccer practice, soccer training, soccer session, soccer team practice, football practice, football training, football session, footy training, footy practice, club soccer practice, academy training, soccer workout]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [jog, acceleration, deceleration, change_of_direction, sprint, kicking]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.6}
+      hamstrings: {muscular: 0.6}
+      hip_glutes: {muscular: 0.6}
+      hip_adductors: {muscular: 0.6, deceleration: 0.4}
+      hip_flexors: {muscular: 0.6}
+      knee: {joint: 0.4, deceleration: 0.6}
+      calves: {muscular: 0.6, impact: 0.6}
+      achilles: {tendon: 0.6}
+      ankle_foot: {joint: 0.6, impact: 0.6}
+      trunk_obliques: {rotational: 0.4}
+      whole_body: {metabolic: 0.8, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Catch-all for a team practice mixing warm-up, technical drills, small-sided games and
+          some conditioning. Intermittent running with frequent direction changes plus repeated
+          kicking (adductor and hip-flexor demand). Duration includes coaching stoppages, which
+          the unit_scale of 1.0 reflects.
+
+  - id: soccer_match
+    name: Soccer match
+    sport: soccer
+    kind: match
+    aliases: [soccer match, soccer game, soccer games, football match, football game, league game soccer, cup match, cup game, full 90, 90 minutes, full game soccer, club match, academy match, soccer tournament game, played a match soccer]
+    base_unit: minutes
+    unit_scale: 1.3
+    movement_patterns: [jog, acceleration, deceleration, change_of_direction, sprint, kicking, jump, landing]
+    regions:
+      hamstrings: {muscular: 0.8, tendon: 0.6}
+      quadriceps: {muscular: 0.6, deceleration: 0.8}
+      hip_glutes: {muscular: 0.6}
+      hip_adductors: {muscular: 0.6, deceleration: 0.6}
+      hip_flexors: {muscular: 0.6}
+      knee: {joint: 0.6, deceleration: 0.8}
+      calves: {muscular: 0.8, impact: 0.8}
+      achilles: {tendon: 0.8}
+      ankle_foot: {joint: 0.6, impact: 0.6, deceleration: 0.6}
+      trunk_obliques: {rotational: 0.4}
+      whole_body: {metabolic: 1.0, neuromuscular: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Competitive match; duration is minutes actually played. Higher density of sprints,
+          decelerations and tackles than training, so hamstring, knee and ankle demands are a step
+          up. Goalkeepers have a very different profile and are not modelled separately.
+
+  - id: soccer_small_sided_games
+    name: Small-sided games
+    sport: soccer
+    kind: sport_drill
+    aliases: [small sided games, small sided game, small sided, ssg, ssgs, rondo, rondos, 4v4, 5v5 soccer, 7v7, possession game, possession games, possession drill, soccer scrimmage, keep ball, keepball]
+    base_unit: minutes
+    unit_scale: 1.2
+    movement_patterns: [acceleration, deceleration, change_of_direction, kicking, sprint]
+    regions:
+      quadriceps: {muscular: 0.8, deceleration: 0.8}
+      hamstrings: {muscular: 0.6}
+      hip_glutes: {muscular: 0.6, deceleration: 0.6}
+      hip_adductors: {muscular: 0.8, deceleration: 0.6}
+      hip_flexors: {muscular: 0.6}
+      knee: {joint: 0.4, deceleration: 0.8}
+      calves: {muscular: 0.6, impact: 0.6}
+      achilles: {tendon: 0.6}
+      ankle_foot: {joint: 0.6, deceleration: 0.6}
+      trunk_obliques: {rotational: 0.4}
+      whole_body: {metabolic: 1.0, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Small pitches raise touches, short accelerations and direction changes per minute while
+          lowering top-speed sprinting; metabolic and change-of-direction demand are the emphasis.
+          Rondos are included even though they are lower-running: the intensity multiplier can
+          correct for that.
+
+  - id: soccer_passing_drill
+    name: Soccer passing drill
+    sport: soccer
+    kind: sport_drill
+    aliases: [soccer passing, soccer passing drill, passing and receiving, wall passes, wall passing, passing patterns, passing pattern drill, technical passing, first touch drill, first touch work, ball work soccer]
+    base_unit: minutes
+    unit_scale: 0.6
+    movement_patterns: [kicking, jog]
+    regions:
+      hip_adductors: {muscular: 0.6}
+      hip_flexors: {muscular: 0.4}
+      quadriceps: {muscular: 0.2}
+      calves: {muscular: 0.2}
+      ankle_foot: {joint: 0.4}
+      whole_body: {metabolic: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Low-tempo technical work; repeated inside-of-foot passing loads the adductors and hip
+          flexors with little running. Aliases are prefixed with the sport where a bare word
+          (passing, ball work) would be ambiguous with basketball or volleyball.
+
+  - id: soccer_shooting_drill
+    name: Soccer shooting / finishing drill
+    sport: soccer
+    kind: sport_drill
+    aliases: [soccer shooting, soccer shooting drill, finishing, finishing drill, finishing drills, finishing practice, shots on goal, goal scoring drill, striking the ball, shooting on goal, free kick practice, set piece practice, crossing and finishing]
+    base_unit: minutes
+    unit_scale: 0.8
+    movement_patterns: [kicking, acceleration, trunk_rotation]
+    regions:
+      hip_flexors: {muscular: 0.8, tendon: 0.6}
+      hip_adductors: {muscular: 0.6, tendon: 0.4}
+      quadriceps: {muscular: 0.6, tendon: 0.4}
+      hamstrings: {muscular: 0.4}
+      trunk_obliques: {rotational: 0.6}
+      lumbar: {rotational: 0.4}
+      knee: {joint: 0.4}
+      ankle_foot: {joint: 0.4, impact: 0.4}
+      whole_body: {neuromuscular: 0.6, metabolic: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Repeated maximal kicks: hip-flexor and quadriceps demand on the kicking leg, adductor and
+          knee demand on the plant leg, with trunk rotation. The kicking leg is loaded far more
+          than the support leg, but the KB has no lower-limb side field, so weights describe both
+          legs together.
+
+  - id: soccer_dribbling_drill
+    name: Soccer dribbling drill
+    sport: soccer
+    kind: sport_drill
+    aliases: [soccer dribbling, soccer dribbling drill, cone dribbling, dribbling through cones, ball mastery, skill moves, soccer footwork, soccer footwork drills, 1v1 soccer, 1v1 attacking, take on drills]
+    base_unit: minutes
+    unit_scale: 0.9
+    movement_patterns: [change_of_direction, acceleration, deceleration, kicking]
+    regions:
+      quadriceps: {muscular: 0.6, deceleration: 0.6}
+      hip_adductors: {muscular: 0.6, deceleration: 0.4}
+      hip_glutes: {muscular: 0.4}
+      hip_flexors: {muscular: 0.4}
+      calves: {muscular: 0.6, tendon: 0.4}
+      knee: {deceleration: 0.4}
+      ankle_foot: {joint: 0.6, deceleration: 0.4}
+      whole_body: {metabolic: 0.6, neuromuscular: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Close control at low running speed with many small touches and cuts; ankle and adductor
+          demand from the repeated inside/outside-of-foot contacts, little sprinting.
+
+  - id: soccer_conditioning_runs
+    name: Soccer conditioning runs
+    sport: soccer
+    kind: conditioning
+    aliases: [soccer conditioning, soccer fitness, football fitness, beep test, bleep test, yo-yo test, yoyo test, yo yo test, shuttle runs, shuttles, gassers, 120s, box to box runs, soccer running session]
+    base_unit: minutes
+    unit_scale: 1.3
+    movement_patterns: [sprint, acceleration, deceleration, change_of_direction, jog]
+    regions:
+      hamstrings: {muscular: 0.8, tendon: 0.6}
+      quadriceps: {muscular: 0.6, deceleration: 0.8}
+      hip_glutes: {muscular: 0.6}
+      hip_flexors: {muscular: 0.6}
+      calves: {muscular: 0.8, impact: 0.6, tendon: 0.6}
+      achilles: {tendon: 0.8}
+      knee: {deceleration: 0.6}
+      ankle_foot: {impact: 0.6, deceleration: 0.6}
+      whole_body: {metabolic: 1.0, neuromuscular: 0.6}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Ball-less running conditioning with 180-degree turns (shuttles, beep/yo-yo tests). High
+          sprint and deceleration density per minute; duration should be work plus short
+          recoveries, as for interval_run.

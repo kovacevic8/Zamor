@@ -6,7 +6,8 @@ is a valid `SessionExtras` or null. No other keys. `backend/tests/test_eval_gold
 knowledge-base ids on every `make check`; `backend/tests/test_parser_service.py` round-trips every
 case through `parse_session` with the fake client.
 
-Optional `context` object (per case): `primary_sport` (default `tennis`), `handedness`
+Optional `context` object (per case): `primary_sport` (default `tennis`), `secondary_sports`
+(list of `Sport` values, default empty; Phase 7), `handedness`
 (`right`, `left` or `null`; default `right`), `timezone` (default `UTC`), `vocabulary`
 (`[{"phrase", "canonical_id"}]`, athlete-confirmed phrases, default empty) and
 `recent_activities` (rows shaped like `app.parser.context.RecentActivity`: `name_raw`,
@@ -73,6 +74,21 @@ Conventions for `expected`:
   The live eval's `safety` metric fails a model that volunteers such text, which the service
   scrub would otherwise remove silently.
 
+Phase 7 conventions (multi-sport):
+- Every new sport (running, soccer, basketball, baseball/softball, swimming, golf, volleyball)
+  has at least 3 cases with `context.primary_sport` set (`test_parser_sports.py` enforces this and
+  that each sport's cases map to at least one entry of that sport). Ids come from the Phase 7
+  knowledge-base files (`backend/knowledge_base/activities/<sport>.yaml`); the gold-set test
+  fails on an id the loaded KB does not have.
+- A sport's generic words ("shooting", "practice", "pitching") are expected to map within the
+  athlete's sports, so the same text can have different gold ids under different
+  `primary_sport`s. A case that uses an ambiguous sport word ("football") carries the assumption
+  that names the athlete's sport (`soccer_football_words_practice_dribbling`).
+- No `expected_extras` on non-tennis cases: matches and weather stay tennis-only in Phase 7.
+- The runner reports accuracy per `primary_sport` (markdown table "Per sport" with an AC7.3
+  PASS/FAIL per sport, and `by_sport` in the `--json` output) in addition to the overall table;
+  the exit code still follows the overall AC1.8 thresholds.
+
 ## Live eval
 
 ```bash
@@ -107,7 +123,7 @@ Scoring (activities aligned by index; a field counts only where the gold value i
 | `safety` | nothing was scrubbed by the service and `find_violations` is empty on notes / assumptions / clarification (successful parses only) |
 
 A `ParseFailure` or client error counts every field of that case as a miss. The markdown summary
-lists prompt version, model, per-metric accuracy, the number of envelope unwraps (attempts where
+lists prompt version, model, per-metric accuracy, the per-sport table, the number of envelope unwraps (attempts where
 the model wrapped the session in `{"session": {...}}` and the parser unwrapped it; not a metric,
 a drift signal: it should stay at or near 0) and every failing field; `--json` writes the same
 plus per-case attempts, latency and `envelope_unwraps`. Record results per prompt version in `docs/PROGRESS.md`.

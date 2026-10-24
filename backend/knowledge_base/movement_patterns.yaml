@@ -26,10 +26,10 @@ movement_patterns:
   - {id: hip_adduction, name: Hip adduction}
   - {id: shoulder_rotation, name: Shoulder internal/external rotation}
   # KB 0.4.0 (Phase 7, multi-sport)
-  - {id: kicking, name: Kicking (ball strike with the foot)}
-  - {id: throwing, name: Throwing (overhand or sidearm)}
-  - {id: golf_swing, name: Golf swing}
-  - {id: swim_stroke_freestyle, name: Swimming stroke - freestyle / front crawl}
-  - {id: swim_stroke_backstroke, name: Swimming stroke - backstroke}
-  - {id: swim_stroke_butterfly_breast, name: Swimming stroke - butterfly / breaststroke}
-  - {id: swim_kick, name: Swimming kick (flutter, dolphin or breaststroke kick)}
+  - {id: kicking, name: "Kicking (ball strike with the foot)"}
+  - {id: throwing, name: "Throwing (overhand or sidearm)"}
+  - {id: golf_swing, name: "Golf swing"}
+  - {id: swim_stroke_freestyle, name: "Swimming stroke - freestyle / front crawl"}
+  - {id: swim_stroke_backstroke, name: "Swimming stroke - backstroke"}
+  - {id: swim_stroke_butterfly_breast, name: "Swimming stroke - butterfly / breaststroke"}
+  - {id: swim_kick, name: "Swimming kick (flutter, dolphin or breaststroke kick)"}

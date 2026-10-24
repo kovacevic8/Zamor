@@ -11,7 +11,7 @@ and are filtered by it in every query. Values that can be estimated carry `sourc
 | Table | Key fields |
 |---|---|
 | `users` | email (unique, lowercased), password_hash (argon2id), is_active, token_version (int, default 0; incremented on password change, password reset and `logout-all`; embedded in every JWT as `tv` and checked on every request); launch final (migration 0017): email_verified_at? (timestamptz; null = unverified, including every account created before 0017), terms_accepted_at?, terms_version? (String 16), privacy_version? (String 16) (set at signup; null for older accounts) |
-| `athletes` | user_id (1:1), display_name, date_of_birth, is_minor, primary_sport (`Sport`), handedness? (`Handedness`: `left|right`), timezone (IANA name), units (`Units`: `metric|imperial`) |
+| `athletes` | user_id (1:1), display_name, date_of_birth, is_minor, primary_sport (`Sport`; required at signup since Phase 7, rows from before migration 0020 keep `tennis`), secondary_sports (Phase 7, migration 0020: JSON array of distinct `Sport` values, never containing `primary_sport`, at most 5, athlete's order; NOT NULL, server default `[]`), handedness? (`Handedness`: `left|right`), timezone (IANA name), units (`Units`: `metric|imperial`) |
 | `sessions` | athlete_id, session_date, sport, duration_min?, session_rpe?, surface?, notes?, original_text, parse_run_id?, overall_confidence, source; Phase 4: temperature_band?, humidity_band?, indoor? (below) |
 | `activities` | session_id, position (order), name_raw, canonical_id?, kind, duration_min?, sets?, reps?, load_kg?, count?, count_unit?, intensity?, rpe?, side?, confidence, source, assumptions (JSON array) |
 | `parse_runs` | athlete_id, input_text?, model, prompt_version, kb_version, raw_output? (JSON), status (`success|failure`), errors? (JSON), latency_ms, attempts, scrubbed_at? |
@@ -73,7 +73,10 @@ are documented in `docs/API.md`.
   `0015_sessions_parse_run_unique.py` (hardening H1: before creating the unique index it keeps,
   per parse run, the earliest session's reference (`created_at`, then `id`) and sets the later
   duplicates' `parse_run_id` to NULL, deleting nothing; downgrade drops the index and does not
-  restore the cleared references); the ORM
+  restore the cleared references), `0016`-`0019` (launch final, below) and
+  `0020_athlete_secondary_sports.py` (Phase 7: adds `athletes.secondary_sports` NOT NULL with
+  server default `'[]'`, so every existing athlete reads back `[]` and keeps their
+  `primary_sport`; downgrade drops the column); the ORM
   models in `backend/app/db/models.py` are the reference and `make test-db` asserts that
   Alembic's autogenerate finds no drift between the migrated schema and the models.
 

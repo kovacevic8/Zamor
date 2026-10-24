@@ -97,6 +97,8 @@ class CaseResult:
     envelope_unwraps: int = 0
     """Attempts whose `{"session": ...}` envelope was unwrapped
     (`ParseOutcome.envelope_unwraps`)."""
+    primary_sport: str = "tennis"
+    """The case's `context.primary_sport` (Phase 7: accuracy is also reported per sport)."""
 
 
 @dataclass(frozen=True)
@@ -122,6 +124,7 @@ def build_context(raw: dict[str, Any] | None) -> AthleteContext:
     handedness_raw = raw.get("handedness", "right")
     return AthleteContext(
         primary_sport=Sport(raw.get("primary_sport", "tennis")),
+        secondary_sports=[Sport(s) for s in raw.get("secondary_sports", [])],
         handedness=Handedness(handedness_raw) if handedness_raw is not None else None,
         today=EVAL_TODAY,
         timezone=str(raw.get("timezone", "UTC")),
@@ -378,6 +381,7 @@ def score_case(case: GoldCase, outcome: ParseOutcome | None, error: str | None) 
         vocabulary_enforced=list(outcome.vocabulary_enforced) if outcome else [],
         extras_errors=list(outcome.extras_errors) if outcome else [],
         envelope_unwraps=outcome.envelope_unwraps if outcome else 0,
+        primary_sport=case.context.primary_sport.value,
     )
 
 
@@ -387,6 +391,18 @@ def summarize(results: Sequence[CaseResult]) -> dict[str, MetricSummary]:
         checks = [c for r in results for c in r.checks if c.metric == metric]
         summary[metric] = MetricSummary(sum(1 for c in checks if c.ok), len(checks))
     return summary
+
+
+def summarize_by_sport(results: Sequence[CaseResult]) -> dict[str, dict[str, MetricSummary]]:
+    """Per `primary_sport` (sorted by name): the same metric summary as `summarize` (Phase 7).
+
+    AC7.3 asks for the canonical_id and numeric thresholds per sport; the per-sport tables are
+    reported, the exit code still follows the overall thresholds.
+    """
+    return {
+        sport: summarize([r for r in results if r.primary_sport == sport])
+        for sport in sorted({r.primary_sport for r in results})
+    }
 
 
 def thresholds_met(summary: dict[str, MetricSummary]) -> bool:
@@ -437,6 +453,20 @@ def render_markdown(
         f"AC1.8 numeric >= {NUMERIC_THRESHOLD:.0%}: "
         f"{'PASS' if numeric is not None and numeric >= NUMERIC_THRESHOLD else 'FAIL'} "
         f"({_pct(numeric)})",
+        "",
+        "## Per sport (`context.primary_sport`; AC7.3 thresholds per sport)",
+        "",
+        "| sport | cases | canonical_id | numeric | kind | intensity | clarification "
+        "| activity_count | safety | AC7.3 |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for sport, per_sport in summarize_by_sport(results).items():
+        n_cases = sum(1 for r in results if r.primary_sport == sport)
+        cells = " | ".join(_pct(per_sport[metric].accuracy) for metric in METRICS)
+        lines.append(
+            f"| {sport} | {n_cases} | {cells} | {'PASS' if thresholds_met(per_sport) else 'FAIL'} |"
+        )
+    lines += [
         "",
         "Extras (Phase 4; reported only, not part of the AC1.8 thresholds):",
         "",
@@ -489,6 +519,17 @@ def to_json(
             for name, m in summary.items()
         },
         "thresholds_met": thresholds_met(summary),
+        "by_sport": {
+            sport: {
+                "n_cases": sum(1 for r in results if r.primary_sport == sport),
+                "metrics": {
+                    name: {"correct": m.correct, "total": m.total, "accuracy": m.accuracy}
+                    for name, m in per_sport.items()
+                },
+                "thresholds_met": thresholds_met(per_sport),
+            }
+            for sport, per_sport in summarize_by_sport(results).items()
+        },
         "cases": [asdict(r) for r in results],
     }
 

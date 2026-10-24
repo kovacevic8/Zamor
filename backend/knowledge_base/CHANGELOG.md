@@ -1,5 +1,29 @@
 # Knowledge base changelog
 
+## 0.4.0 — multi-sport coverage (Phase 7, task P7-1)
+**Unvalidated expert estimates, not yet reviewed by a sport scientist.** No literature cited;
+every new value is `evidence.type: expert_estimate`. Weights stay in coarse 0.2 steps.
+- New activity files (each with a generic training-session entry, a match/game entry and the
+  common drills): `activities/running.yaml` (7 entries: `running_training_session`,
+  `running_race`, `tempo_run`, `long_run`, `strides`, `fartlek`, `treadmill_run`; the existing
+  `easy_run`, `interval_run`, `hill_sprints`, `flat_sprints` stay in `conditioning.yaml`),
+  `activities/soccer.yaml` (7), `activities/basketball.yaml` (8),
+  `activities/baseball_softball.yaml` (8, incl. `softball_pitching` with `sport: softball`),
+  `activities/swimming.yaml` (8), `activities/golf.yaml` (7), `activities/volleyball.yaml` (7).
+- New movement patterns: `kicking`, `throwing`, `golf_swing`, `swim_stroke_freestyle`,
+  `swim_stroke_backstroke`, `swim_stroke_butterfly_breast`, `swim_kick`.
+- `dominant_side_share` is **not set** on any new entry: the loader only accepts it on tennis
+  entries and the engine ignores it elsewhere (docs/LOAD_MODEL.md 8.2). Where an action is
+  one-sided (throwing, pitching, volleyball serve/spike, basketball shot, golf swing) the intended
+  share is written in the evidence note so it can be lifted once the engine supports other sports.
+- Alias policy: words used by several sports (`scrimmage`, `passing drills`, `dribbling`,
+  `serving`, `hitting`, `footwork`, `sets`) are not bare aliases; sport-prefixed forms are used.
+  Bare `shooting` resolves to basketball; bare `finishing` to soccer; bare `run`/`race` to running.
+- Open questions for a sport scientist: unit_scale for standing-heavy sports (baseball game 0.8,
+  golf round 0.6); whether windmill pitching elbow demand should match overhand pitching; whether
+  swim meet duration should be racing time only; position-specific profiles (goalkeeper, libero,
+  catcher, pitcher) are not modelled.
+
 ## 0.3.0 — dominant_side_share literature review (Phase 5)
 **Literature-informed, still expert estimates; not yet reviewed by a sport scientist.** No study
 measures the dominant-side fraction of upper-limb load; values stay `evidence.type: expert_estimate`.
