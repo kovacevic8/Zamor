@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 from pydantic.fields import FieldInfo
 
+from app.core.sport_capabilities import capabilities_for
 from app.schemas.auth import (
     AthleteOut,
     AuthResponse,
@@ -166,13 +167,17 @@ def test_auth_response_round_trip() -> None:
             date_of_birth=date(2010, 1, 1),
             is_minor=True,
             primary_sport=Sport.TENNIS,
+            secondary_sports=[Sport.STRENGTH],
             handedness=None,
             timezone="UTC",
             units=Units.METRIC,
+            capabilities=capabilities_for([Sport.TENNIS, Sport.STRENGTH]),
         ),
     )
     dumped = res.model_dump(mode="json")
     assert dumped["athlete"]["is_minor"] is True
+    assert dumped["athlete"]["secondary_sports"] == ["strength"]
+    assert dumped["athlete"]["capabilities"]["matches"] is True
     assert set(dumped["user"]) == {"id", "email", "created_at", "email_verified"}
 
 

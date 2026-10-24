@@ -122,6 +122,8 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("email_unchanged", errors.email_unchanged),
     # Launch final L4: a background import job's `error_message`.
     ("import_failed", errors.import_failed),
+    # Phase 7 (docs/API.md "Auth endpoints", "Sport capabilities").
+    ("sports_conflict", errors.sports_conflict),
 ]
 
 
@@ -173,6 +175,8 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "import_failed",
         # Final review (docs/API.md "Invitations"): accept "as seen" on a changed invitation.
         "invitation_changed",
+        # Phase 7 (docs/API.md "Auth endpoints"): secondary sports repeating the primary sport.
+        "sports_conflict",
     }  # fmt: skip
     constants = {
         value
