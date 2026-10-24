@@ -41,6 +41,9 @@ export async function signUpViaApi(
     timezone: string;
     handedness: "right" | "left" | null;
     verified: boolean;
+    /** Phase 7: the main sport (default tennis, which every older spec assumes) and other sports. */
+    primary_sport: string;
+    secondary_sports: string[];
   }> = {},
 ): Promise<{ email: string; password: string; display_name: string }> {
   const email = overrides.email ?? uniqueEmail();
@@ -52,7 +55,8 @@ export async function signUpViaApi(
       password: E2E_PASSWORD,
       display_name,
       date_of_birth: overrides.date_of_birth ?? "1995-05-05",
-      primary_sport: "tennis",
+      primary_sport: overrides.primary_sport ?? "tennis",
+      secondary_sports: overrides.secondary_sports ?? [],
       handedness: overrides.handedness === undefined ? "right" : overrides.handedness,
       timezone: overrides.timezone ?? "UTC",
       units: "metric",
@@ -67,9 +71,13 @@ export async function signUpViaApi(
 
 /**
  * Ticks "I agree to the Terms and the Privacy notice" and submits the signup form, for specs
- * that sign up through the UI (the form then sends the current `GET /legal` versions).
+ * that sign up through the UI (the form then sends the current `GET /legal` versions). Phase 7:
+ * the main sport is required with no default; a spec that did not choose one gets tennis, which
+ * is what every pre-Phase 7 spec assumes.
  */
 export async function agreeAndCreateAccount(page: Page): Promise<void> {
+  const sport = page.getByLabel("Main sport", { exact: true });
+  if ((await sport.inputValue()) === "") await sport.selectOption("tennis");
   await page.getByRole("checkbox", { name: /I agree to the Terms/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
 }

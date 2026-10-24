@@ -50,6 +50,23 @@ describe("LandingPage", () => {
     expect(copy).not.toMatch(OUT_OF_SCOPE_CLAIMS);
   });
 
+  it("positions Zamor for every sport, tennis first (Phase 7)", () => {
+    render(<LandingPage />);
+
+    const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
+    expect(within(hero).getByText("Early access · every sport, tennis first")).toBeInTheDocument();
+    expect(within(hero).getByTestId("hero-sports")).toHaveTextContent(
+      "Tennis, running, soccer, basketball, swimming, baseball, golf, volleyball and more.",
+    );
+    // The strip names every sport once (the second copy is decorative), tennis first.
+    expect(LANDING_COPY.strip[0]).toBe("Tennis");
+    expect(LANDING_COPY.strip).toEqual(expect.arrayContaining(["Running", "Soccer", "Basketball", "Swimming", "Baseball", "Golf", "Volleyball"]));
+    expect(LANDING_COPY.strip).not.toContain("More sports later");
+    expect(screen.getByText("Built for every sport, tennis first. Leave your email and we'll tell you when the beta opens. No spam.")).toBeInTheDocument();
+    const copy = JSON.stringify(LANDING_COPY);
+    expect(copy).not.toMatch(/starting with tennis players|tennis only|more sports later/i);
+  });
+
   it("renders one h1, the section headings, the nav and the form", () => {
     render(<LandingPage />);
 
