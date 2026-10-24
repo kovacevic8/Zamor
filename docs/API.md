@@ -139,6 +139,7 @@ Two shapes, and only two:
 | `rate_limited` | 429 | More than 3 `POST /auth/resend-verification` per user, 3 `POST /auth/password-reset/request` per email or 10 per client IP, or 3 link-sending `POST /auth/change-email` per user, per hour | "Too many emails requested. Please try again later." |
 | `display_name_not_allowed` | 422 | Signup or `PATCH /auth/profile` with a display name that contains contact details (phone number, email, URL or domain, @handle, messaging/social handle; "Display names"); the value is never echoed and nothing is stored | "Names can't include contact details like phone numbers, emails or social handles." |
 | `legal_not_accepted` | 422 | Signup whose `accepted_terms_version` / `accepted_privacy_version` is not the current version (`GET /legal`); nothing is stored | "Please read and accept the current terms and privacy notice to create an account." |
+| `sports_conflict` | 422 | Signup or `PATCH /auth/profile` whose resulting `secondary_sports` would contain the resulting `primary_sport` (Phase 7; the stored value stands in for a field that is absent from a PATCH); nothing is stored | "Your main sport is already covered. Pick other sports as secondary sports." |
 | `email_taken` | 409 | `POST /auth/confirm-email-change` when another account uses the new address by now (the token stays unused) | "That email address can't be used. Please choose a different one." |
 | `email_unchanged` | 422 | `POST /auth/change-email` with the account's current address | "That's already the email address on your account." |
 
@@ -250,6 +251,7 @@ Body: `SignupRequest`.
   "display_name": "Ana",
   "date_of_birth": "2010-04-12",
   "primary_sport": "tennis",
+  "secondary_sports": ["strength", "running"],
   "handedness": "right",
   "timezone": "Europe/Zagreb",
   "units": "metric",
@@ -273,13 +275,18 @@ Rules:
 - A `date_of_birth` in the future (UTC date) is a validation error (`422`), not `signup_under_13`.
 - `timezone` must be an IANA name (`zoneinfo.available_timezones()`), default `"UTC"`.
 - `handedness` may be null (unknown). `units` only affects display; stored values are metric.
+- Phase 7: `primary_sport` is **required** (any `Sport` value: `tennis`, `running`, `strength`,
+  `soccer`, `basketball`, `swimming`, `baseball`, `golf`, `softball`, `volleyball`,
+  `track_field`, `cycling`, `other`; no default). `secondary_sports` is optional (default `[]`):
+  up to 5 distinct `Sport` values, in the athlete's order; a repeated value, an unknown value or
+  more than 5 is a plain `422`; a list containing the primary sport is `422 sports_conflict`.
 - Launch final: `accepted_terms_version` and `accepted_privacy_version` are required and must
   equal the current `version`s (`GET /legal`); otherwise `422 legal_not_accepted` and nothing is
   stored. The acceptance time and both versions are stored with the account
   (`users.terms_accepted_at`, `terms_version`, `privacy_version`).
 - Launch final: `display_name` must not contain contact details (`422 display_name_not_allowed`,
   "Display names").
-- Order of checks: rate limits, legal versions, display name, age, existing email.
+- Order of checks: rate limits, legal versions, display name, sports, age, existing email.
 - On success the response sets the auth cookie; the client is logged in immediately. The account
   starts **unverified** (`user.email_verified: false`) and a verification email is sent after
   the response ("Email links"). Unverified accounts can log and see their own training; creating
@@ -302,12 +309,25 @@ Response (`AuthResponse`):
     "date_of_birth": "2010-04-12",
     "is_minor": true,
     "primary_sport": "tennis",
+    "secondary_sports": ["strength", "running"],
     "handedness": "right",
     "timezone": "Europe/Zagreb",
-    "units": "metric"
+    "units": "metric",
+    "capabilities": {
+      "matches": true,
+      "tournaments": true,
+      "equipment": true,
+      "surface": true,
+      "serve_counts": true,
+      "asymmetry": true
+    }
   }
 }
 ```
+
+`athlete.secondary_sports` and `athlete.capabilities` are Phase 7 ("Sport capabilities" below);
+every response carrying an `AthleteOut` (signup, login, `GET /auth/me`, `PATCH /auth/profile`,
+`POST /auth/change-password`) includes both.
 
 ### `POST /auth/login` -> `200 AuthResponse` + cookie
 
@@ -348,14 +368,23 @@ cancelled (its link stops working).
 ### `GET /auth/me` -> `200 AuthResponse`
 Requires auth. Returns the current user and athlete profile.
 
-### `PATCH /auth/profile` -> `200 AuthResponse` (Phase 4, display name: launch final)
-Requires auth (`401 not_authenticated` otherwise). Changes the caller's **own** `handedness`
-and/or `display_name`. Body: `ProfilePatch`, any of `{"handedness": "left" | "right" | null,
-"display_name": "..."}`; at least one field must be present (`{}` is a `422`). A field that is
-absent stays unchanged; `handedness: null` clears it; `display_name` (1-80 characters after
-trimming) cannot be null and goes through the contact-detail filter (`422
-display_name_not_allowed`, nothing changes). Every other field (date of birth, minor status,
-email, ids) is rejected with `422` (`extra="forbid"`). Returns the same shape as
+### `PATCH /auth/profile` -> `200 AuthResponse` (Phase 4, display name: launch final, sports: Phase 7)
+Requires auth (`401 not_authenticated` otherwise). Changes the caller's **own** `handedness`,
+`display_name`, `primary_sport` and/or `secondary_sports`. Body: `ProfilePatch`, any of
+`{"handedness": "left" | "right" | null, "display_name": "...", "primary_sport": "<Sport>",
+"secondary_sports": ["<Sport>", ...]}`; at least one field must be present (`{}` is a `422`). A
+field that is absent stays unchanged; `handedness: null` clears it; `display_name` (1-80
+characters after trimming) cannot be null and goes through the contact-detail filter (`422
+display_name_not_allowed`, nothing changes). `primary_sport` cannot be null. `secondary_sports`
+cannot be null and **replaces the whole list** (`[]` clears it): up to 5 distinct `Sport`
+values (a repeat, an unknown value or more than 5 is a plain `422`). The resulting pair must be
+consistent: the primary sport must not appear in the secondary list, checked against the
+stored value for whichever of the two fields is absent (`422 sports_conflict`, nothing
+changes); send both fields in one request to swap them. Changing sport makes nothing stale and
+hides nothing: sessions keep their own `sport`, and the tennis endpoints (matches,
+tournaments, equipment) stay readable and writable for every athlete; only `capabilities` in
+the response changes, and with it what the frontend shows. Every other field (date of birth,
+minor status, email, ids) is rejected with `422` (`extra="forbid"`). Returns the same shape as
 `GET /auth/me`; no cookie is issued. Handedness is not part of any stored load estimate
 (docs/LOAD_MODEL.md section 8.1), so changing it makes nothing stale: the next
 `GET /load/weekly` and `GET /load/sessions/{id}` use the new value for `side_split`. A new
@@ -364,6 +393,46 @@ display name is what people the athlete shares with see from the next read. Rate
 (`PROFILE_RATE_LIMIT_ATTEMPTS`, `PROFILE_RATE_LIMIT_WINDOW_SECONDS`), so the contact filter
 cannot be probed at length: `429 rate_limited` "Too many profile changes. Please try again
 later." with `Retry-After`.
+
+### Sport capabilities (Phase 7)
+
+`AthleteOut.capabilities` tells the frontend which sport-specific features apply to the
+athlete. It is computed on every read by one pure function,
+`app.core.sport_capabilities.capabilities_for(sports)` (`backend/app/core/sport_capabilities.py`),
+from the athlete's sports alone (`[primary_sport, *secondary_sports]`; order does not matter;
+a flag is true when any of the sports grants it). It is never stored. The frontend gates
+navigation, prompts and examples on these flags and never on `primary_sport === "tennis"`.
+
+```json
+{
+  "matches": true,
+  "tournaments": true,
+  "equipment": true,
+  "surface": true,
+  "serve_counts": true,
+  "asymmetry": true
+}
+```
+
+| Flag | Gates | Granted by |
+|---|---|---|
+| `matches` | Match logging on sessions (`POST /sessions/{id}/matches`, score, result) | tennis |
+| `tournaments` | Tournament blocks (`/tournaments`) and match grouping | tennis |
+| `equipment` | Racket and string tracking (`/equipment`, restring events) | tennis |
+| `surface` | Court surface on sessions and in load context | tennis |
+| `serve_counts` | Serve counts as an activity measure | tennis |
+| `asymmetry` | Dominant-side split (`side_split`) from handedness | tennis |
+
+Today only `tennis` grants any flag; every other sport (including team and competition sports)
+grants none. `matches` is deliberately **tennis-only** rather than a generic "game" flag: the
+match endpoints store tennis set scores (`6-4 7-6(5)`, retirements, walkovers), which mean
+nothing for a soccer or volleyball game. Generic competition logging for other sports arrives
+with Phase 10 (sport depth); when it does, the sport-to-flag table in `capabilities_for` is the
+one place that changes. A `tennis` entry in `secondary_sports` grants the tennis flags exactly
+as a tennis primary does.
+
+The flags gate the UI, not the API: the tennis endpoints enforce ownership, never capability,
+so an athlete who logged tennis before changing sport still reads and edits that data.
 
 ### Display names (launch final)
 Signup and `PATCH /auth/profile` refuse a display name that looks like it carries contact

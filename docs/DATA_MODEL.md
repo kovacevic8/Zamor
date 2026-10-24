@@ -610,7 +610,8 @@ and 0013's `job_runs` have no reference to anyone and stay until pruned; 0014's
   `pending_acceptance`, `declined`, else `ended`); the other columns are null
   (`account_export.RECEIVED_GRANT_KEYS`), so it never reveals a minor owner, a guardian or a
   purpose. The `profile` includes `email_verified_at`,
-  `terms_accepted_at`, `terms_version` and `privacy_version` (launch final). Every column referencing `users.id` or
+  `terms_accepted_at`, `terms_version` and `privacy_version` (launch final) and
+  `secondary_sports` (Phase 7; the CSV's "Other sports" line). Every column referencing `users.id` or
   `athletes.id` becomes `<name>_display_name` (null when the account no longer exists), so the
   file holds no other person's id or email. Parse runs keep their text only until scrubbed.
 - Raw data only: weekly aggregates computed on read are not exported; the stored per-session
@@ -658,3 +659,20 @@ the athlete's text appears nowhere. The anonymised access-log rows are the only 
 the deleted account's activity, and they reference neither id. A `waitlist_signups` row with the
 account's email (any case) is deleted with the account (step 3a; covered by the same test);
 other waitlist rows are untouched.
+
+## Phase 7: multi-sport (migration 0020)
+
+- `Sport` (`app/schemas/common.py`) gains `softball`, `volleyball`, `track_field`, `cycling`
+  (and keeps `other`); every existing value stays. `sessions.sport`, `athletes.primary_sport`
+  and `athletes.secondary_sports` hold these values as strings.
+- `athletes.primary_sport` is required at signup (no API default; the column was always NOT
+  NULL). `athletes.secondary_sports` is a NOT NULL JSON array (`JSONB` on Postgres) with server
+  default `'[]'`: at most 5 distinct `Sport` values, never the primary sport, in the athlete's
+  order. `PATCH /auth/profile` replaces the whole list. Existing athletes read back
+  `primary_sport = tennis`, `secondary_sports = []` (AC7.4).
+- Nothing stored depends on the sport list: sessions keep their own `sport`, load estimates
+  are per session, and the sport capability flags (`docs/API.md` "Sport capabilities") are
+  computed on read, never stored.
+- The parser reads `Athlete.primary_sport` and `Athlete.secondary_sports` (ORM attributes,
+  `str` and `list[str]` of `Sport` values) for sport-aware hints.
+- Migration `0020_athlete_secondary_sports.py`: adds the column; downgrade drops it.

@@ -24,6 +24,7 @@ from app.parser.eval_runner import (
     to_json,
 )
 from app.parser.prompt import (
+    CONDITIONING_SPORTS,
     CROSS_TRAINING_KINDS,
     CROSS_TRAINING_SPORTS,
     SPORTS_HEADING,
@@ -160,6 +161,27 @@ def test_split_puts_the_athletes_sports_and_cross_training_first(kb: KnowledgeBa
     # Cross-training entries are offered whatever the athlete's sports.
     assert any(a.sport is Sport.STRENGTH for a in preferred)
     assert any(a.kind in CROSS_TRAINING_KINDS for a in preferred)
+
+
+def test_sport_specific_conditioning_stays_with_its_sport(kb: KnowledgeBase) -> None:
+    specific = [
+        a
+        for a in kb.activities.values()
+        if a.kind in CROSS_TRAINING_KINDS
+        and a.sport not in CROSS_TRAINING_SPORTS
+        and a.sport not in CONDITIONING_SPORTS
+    ]
+    assert specific, "the Phase 7 KB has sport-specific conditioning entries"
+    preferred, other = split_knowledge_base(kb, [Sport.TENNIS])
+    assert all(a in other for a in specific)
+    assert not any(is_cross_training(a) for a in specific)
+    # Generic conditioning (runs, bike) is cross-training for everyone.
+    assert all(
+        is_cross_training(a)
+        for a in kb.activities.values()
+        if a.kind in CROSS_TRAINING_KINDS and a.sport in CONDITIONING_SPORTS
+    )
+    assert any(a.sport is Sport.RUNNING and a in preferred for a in kb.activities.values())
 
 
 def test_split_follows_the_sports_given(kb: KnowledgeBase) -> None:

@@ -120,7 +120,11 @@ CROSS_TRAINING_SPORTS: frozenset[Sport] = frozenset({Sport.STRENGTH, Sport.OTHER
 CROSS_TRAINING_KINDS: frozenset[ActivityKind] = frozenset(
     {ActivityKind.CONDITIONING, ActivityKind.MOBILITY, ActivityKind.RECOVERY}
 )
-"""Kinds offered to every athlete whatever the entry's sport (easy runs, bike, jump rope)."""
+"""Kinds offered to every athlete when the entry belongs to a generic conditioning sport
+(`CONDITIONING_SPORTS`): easy runs, intervals, bike. A sport-specific conditioning entry
+(`basketball_conditioning_runs`) stays with its sport."""
+CONDITIONING_SPORTS: frozenset[Sport] = frozenset({Sport.RUNNING, Sport.CYCLING})
+"""Sports whose conditioning / mobility / recovery entries count as cross-training."""
 MAX_ALIASES_PER_ENTRY = 6
 MAX_RECENT_NAME_CHARS = 80
 
@@ -184,8 +188,11 @@ def render_knowledge_base(kb: KnowledgeBase) -> str:
 
 
 def is_cross_training(activity: ActivityDefinition) -> bool:
-    """Strength, conditioning, mobility and recovery entries: offered to every athlete."""
-    return activity.sport in CROSS_TRAINING_SPORTS or activity.kind in CROSS_TRAINING_KINDS
+    """Strength and mobility/recovery entries, plus generic conditioning (runs, bike): offered
+    to every athlete. Sport-specific conditioning stays with its sport."""
+    return activity.sport in CROSS_TRAINING_SPORTS or (
+        activity.kind in CROSS_TRAINING_KINDS and activity.sport in CONDITIONING_SPORTS
+    )
 
 
 def split_knowledge_base(

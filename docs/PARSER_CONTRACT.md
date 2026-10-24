@@ -85,7 +85,9 @@ saving: the draft is always usable without an answer.
    guess a sport); the athlete context has a `secondary sports: a, b` line (`none` when empty);
    and the knowledge base is rendered in two groups (`render_knowledge_base_for`): first the
    entries whose `sport` is one of the athlete's sports plus the cross-training entries
-   (`sport` in `strength`/`other`, or `kind` in `conditioning`/`mobility`/`recovery`), under
+   (`sport` in `strength`/`other`, or `kind` in `conditioning`/`mobility`/`recovery` with
+   `sport` in `running`/`cycling`; sport-specific conditioning such as
+   `basketball_conditioning_runs` stays with its sport), under
    "### Entries for the athlete's sports (<sports>) and cross-training: prefer these", then
    every remaining entry under "### Entries of other sports: use only when the log clearly
    names that sport (otherwise leave `canonical_id` null)" (omitted when empty). Every entry is
