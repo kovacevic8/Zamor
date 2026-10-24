@@ -1,6 +1,8 @@
 /**
- * Every user-facing string of the landing page, verbatim from docs/DESIGN.md section 8 (the
- * copy is final; nothing here adds a claim). Kept in one module so the safety review reads one
+ * Every user-facing string of the landing page, from docs/DESIGN.md section 8 (the copy is
+ * final; nothing here adds a claim). Phase 7 (docs/ROADMAP.md): the positioning is every sport,
+ * tennis first, so the eyebrow, the sports line, the strip and the early-access intro name the
+ * sports instead of "tennis first / more sports later". Kept in one module so the safety review reads one
  * file. The form's own strings live in `@/lib/waitlist` (`WAITLIST_COPY`); the phone visuals'
  * screen labels come from the design's app sections (5, 6, 7) via `visualCopy` below.
  */
@@ -17,16 +19,18 @@ export const LANDING_COPY = {
     cta: "Get early access",
   },
   hero: {
-    eyebrow: "Early access · tennis first",
+    eyebrow: "Early access · every sport, tennis first",
     /** The H1, rendered upper case by CSS; the second part is set in lime. */
     titleStart: "Know what",
     titleAccent: "training does to your body.",
     body: `Tell ${APP_NAME} about your session the way you'd tell a teammate. It works out which body regions did the work and keeps a running estimate, so you can see when one area is carrying more than usual.`,
+    /** Phase 7: the sports line under the paragraph; tennis first, then the others. */
+    sports: "Tennis, running, soccer, basketball, swimming, baseball, golf, volleyball and more.",
     cta: "Get early access",
     secondary: "How it works",
   },
-  /** The lime strip (section 8.3). Rendered upper case by CSS. */
-  strip: ["Tennis", "Strength", "Running", "Mobility", "More sports later"],
+  /** The lime strip (section 8.3). Rendered upper case by CSS. Phase 7: every sport, tennis first. */
+  strip: ["Tennis", "Running", "Strength", "Soccer", "Basketball", "Swimming", "Baseball", "Softball", "Golf", "Volleyball", "Track & field", "Cycling"],
   features: {
     title: "What it actually does.",
     body: `No menus to fill in, no guessing which muscles a drill hits. Here's what ${APP_NAME} does with what you tell it.`,
@@ -77,7 +81,7 @@ export const LANDING_COPY = {
   },
   earlyAccess: {
     title: "Want to try it early?",
-    body: "We're starting with tennis players. Leave your email and we'll tell you when the beta opens. No spam.",
+    body: "Built for every sport, tennis first. Leave your email and we'll tell you when the beta opens. No spam.",
     emailLabel: "Email",
     ageLabel: "I'm 13 or older",
     submit: "Join",

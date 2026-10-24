@@ -32,6 +32,7 @@ async function fillAndSubmit() {
   await user.type(screen.getByLabelText("Name"), "Ana");
   await user.type(screen.getByLabelText("Email"), "ana@example.com");
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.selectOptions(screen.getByLabelText("Main sport"), "tennis");
   fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2000-04-12" } });
   await user.click(screen.getByRole("checkbox", { name: /I agree/ }));
   await user.click(screen.getByRole("button", { name: "Create account" }));

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import { SessionListItem } from "@/components/session/SessionListItem";
 import { TournamentsSection } from "@/components/tennis/TournamentsSection";
 import { Button, EmptyState, ErrorMessage, SegmentedControl, Spinner, type SegmentOption } from "@/components/ui";
@@ -32,10 +33,13 @@ export function historyTabFromSearch(search: string): HistoryTab {
 
 /**
  * History: the saved sessions, reverse-chronological, 20 at a time, and (Phase 4) a
- * Tournaments tab with the athlete's tournaments and "Add a tournament".
+ * Tournaments tab with the athlete's tournaments and "Add a tournament". Phase 7: the tab only
+ * exists with the `tournaments` capability; without it the sessions list stands alone (a
+ * `?tab=tournaments` link then shows sessions).
  */
 export function HistoryScreen() {
   const router = useRouter();
+  const { tournaments } = useAthleteCapabilities();
   const [tab, setTab] = useState<HistoryTab>("sessions");
 
   // Read on the client only, so the server render and the first client render agree.
@@ -45,12 +49,16 @@ export function HistoryScreen() {
     if (fromUrl !== "sessions") setTab(fromUrl);
   }, []);
 
+  const shown: HistoryTab = tournaments ? tab : "sessions";
+
   return (
     <>
       <h1 className="mb-4 text-2xl font-bold tracking-tight">History</h1>
-      <SegmentedControl options={HISTORY_TABS} value={tab} onChange={setTab} label="History" panelId={HISTORY_PANEL_ID} className="mb-4" />
-      <div id={HISTORY_PANEL_ID} role="tabpanel" aria-label={tab === "sessions" ? "Sessions" : "Tournaments"}>
-        {tab === "sessions" ? (
+      {tournaments ? (
+        <SegmentedControl options={HISTORY_TABS} value={shown} onChange={setTab} label="History" panelId={HISTORY_PANEL_ID} className="mb-4" />
+      ) : null}
+      <div id={HISTORY_PANEL_ID} role={tournaments ? "tabpanel" : undefined} aria-label={shown === "sessions" ? "Sessions" : "Tournaments"}>
+        {shown === "sessions" ? (
           <SessionsList />
         ) : (
           <TournamentsSection onCreated={(id) => router.push(`/tournaments/${encodeURIComponent(id)}`)} />

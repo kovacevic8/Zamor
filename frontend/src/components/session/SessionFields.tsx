@@ -1,5 +1,6 @@
 "use client";
 
+import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import { Input, Select, TextArea } from "@/components/ui";
 import { SPORT_OPTIONS, SURFACE_OPTIONS } from "@/lib/labels";
 import type { SessionForm, SessionFormErrors } from "@/lib/session/activityForm";
@@ -20,9 +21,15 @@ type SessionFieldsProps = {
   fields?: "all" | "patchable" | "plan";
 };
 
-/** Session-level fields: sport, date, total duration, session RPE, surface, notes. */
+/**
+ * Session-level fields: sport, date, total duration, session RPE, surface, notes. Phase 7: the
+ * court surface is a tennis field (`surface` capability); it is still shown when the session
+ * already carries one, so a stored value is never hidden or dropped.
+ */
 export function SessionFields({ idPrefix, form, errors, onChange, fields = "all" }: SessionFieldsProps) {
   const id = (field: string) => `${idPrefix}-${field}`;
+  const capabilities = useAthleteCapabilities();
+  const showSurface = capabilities.surface || form.surface !== "";
   return (
     <div className="flex flex-col gap-4">
       {fields === "plan" ? (
@@ -86,15 +93,17 @@ export function SessionFields({ idPrefix, form, errors, onChange, fields = "all"
           error={errors.session_rpe}
         />
       </div>
-      <Select
-        id={id("surface")}
-        name="surface"
-        label="Surface"
-        optional
-        options={SURFACE_SELECT_OPTIONS}
-        value={form.surface}
-        onChange={(event) => onChange({ surface: event.target.value as SessionForm["surface"] })}
-      />
+      {showSurface ? (
+        <Select
+          id={id("surface")}
+          name="surface"
+          label="Surface"
+          optional
+          options={SURFACE_SELECT_OPTIONS}
+          value={form.surface}
+          onChange={(event) => onChange({ surface: event.target.value as SessionForm["surface"] })}
+        />
+      ) : null}
       {fields === "plan" ? null : (
       <TextArea
         id={id("notes")}

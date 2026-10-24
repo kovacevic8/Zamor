@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { todayIso } from "@/components/auth/validation";
-import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
+import { useAthleteCapabilities, useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { GuidanceList, regionNamesOf } from "@/components/soreness/GuidanceList";
 import { SorenessList } from "@/components/soreness/SorenessList";
 import { Button, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
@@ -22,6 +22,7 @@ import { YOUR_DATA_HEADING, YOUR_DATA_LINK } from "@/lib/account/copy";
 import { CONNECTIONS_HEADING, CONNECTIONS_LINK } from "@/lib/integrations/copy";
 import { AskZamorLink } from "@/components/ask/AskZamorLink";
 import { HandednessSetting } from "@/components/tennis/HandednessSetting";
+import { SportsSetting } from "./SportsSetting";
 import { SAVED_PHRASES_HEADING, VocabularyList } from "./VocabularyList";
 import { WELLNESS_HEADING, WellnessTable } from "./WellnessTable";
 import { AccountSettings } from "./AccountSettings";
@@ -52,8 +53,8 @@ function SectionError({ message, onRetry }: { message: string; onRetry: () => vo
 /**
  * The profile screen (`/you`, docs/PROGRESS.md Phase 3 T5a): the athlete's saved phrases, the
  * last 14 days of check-ins with the 28-day means, the last 14 days of soreness and pain
- * entries, each with per-entry delete, (Phase 4) the dominant hand and the tennis equipment,
- * (Phase 5) "Shared with N people" and the links to Sharing, the access history, athletes who
+ * entries, each with per-entry delete, (Phase 4) the dominant hand and the tennis equipment
+ * (Phase 7: only with the `asymmetry` / `equipment` capability, under "Your sports"), (Phase 5) "Shared with N people" and the links to Sharing, the access history, athletes who
  * share with the caller and (adults) Guardian, (Phase 6) "Your data" (export and account
  * deletion, `/you/data`), Connected data (Apple Health import, `/you/connections`) and Ask
  * Zamor, (launch final) account settings (email, its confirmation, email change and the display
@@ -62,6 +63,7 @@ function SectionError({ message, onRetry }: { message: string; onRetry: () => vo
 export function YouScreen() {
   const router = useRouter();
   const athlete = useOptionalAthlete();
+  const capabilities = useAthleteCapabilities();
   const hydrated = useHydrated();
   const today = hydrated ? todayIso() : null;
   const range = today ? lastDaysRange(today) : null;
@@ -192,9 +194,11 @@ export function YouScreen() {
         ) : null}
       </section>
 
-      <HandednessSetting />
+      <SportsSetting />
 
-      <EquipmentSection today={today} />
+      {capabilities.asymmetry ? <HandednessSetting /> : null}
+
+      {capabilities.equipment ? <EquipmentSection today={today} /> : null}
 
       <section aria-labelledby="you-connections-heading" className="flex flex-col gap-2">
         <h2 id="you-connections-heading" className="text-lg font-bold">

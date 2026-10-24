@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import { Button, ConfidenceBadge, ErrorMessage, PAGE_TITLE_CLASS, SourceBadge } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import type { ParsedSession, SessionCreateRequest, SessionExtras } from "@/lib/api/types";
@@ -202,6 +203,9 @@ export function SessionReview({
   variant,
 }: SessionReviewProps) {
   const isLog = variant === undefined;
+  // Phase 7: match logging is a tennis feature (`matches` capability); a match the parser
+  // proposed is always shown so nothing it heard is dropped silently.
+  const capabilities = useAthleteCapabilities();
   const [sessionForm, setSessionForm] = useState<SessionForm>(() => sessionToForm(draft));
   const [sessionErrors, setSessionErrors] = useState<SessionFormErrors>({});
   const [activities, setActivities] = useState<DraftActivity[]>(() => toDraftActivities(draft));
@@ -497,7 +501,7 @@ export function SessionReview({
         </ol>
       </section>
 
-      {isLog && (sessionForm.sport === "tennis" || matchDrafts.length > 0) ? (
+      {isLog && ((capabilities.matches && sessionForm.sport === "tennis") || matchDrafts.length > 0) ? (
         <MatchesEditor
           idPrefix="review-match"
           drafts={matchDrafts}

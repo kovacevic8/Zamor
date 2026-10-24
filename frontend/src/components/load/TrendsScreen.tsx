@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import { Button, ErrorMessage, PageTitle, SegmentedControl, Spinner, ViewToggle, type SegmentOption } from "@/components/ui";
 import type { WeeklySummary } from "@/lib/api/types";
 import { explainWeekStat, type WeekStatKey } from "@/lib/load/explain";
@@ -85,6 +86,7 @@ export function describeHistoryNotice(history: RegionHistory): string | null {
  */
 export function TrendsScreen() {
   const start = useWeekStart();
+  const capabilities = useAthleteCapabilities();
   const week = useWeeklyLoad(start);
   const { data, loading, error, reload } = week;
   const [mode, setMode] = useViewMode("trends");
@@ -169,7 +171,8 @@ export function TrendsScreen() {
 
           <BiggestChanges rows={biggestChanges(ranked)} hadPrevious={hadPrevious} hrefFor={hrefFor} />
 
-          <ServesCard serves={data.serves} />
+          {/* Phase 7: the weekly serve count is a tennis measure (`serve_counts` capability). */}
+          {capabilities.serve_counts ? <ServesCard serves={data.serves} /> : null}
 
           {mode === "detailed" ? (
             <>

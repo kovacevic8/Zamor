@@ -63,7 +63,7 @@ describe("validateActivityForm", () => {
       load_kg: "Weight needs sets and reps.",
     });
     expect(validateActivityForm({ ...activityToForm(drill), count: "100" })).toEqual({
-      count_unit: "Say what was counted, e.g. serves.",
+      count_unit: "Say what was counted, e.g. serves, throws or jumps.",
     });
     expect(validateActivityForm({ ...activityToForm(drill), count_unit: "serves" })).toEqual({
       count: "Enter how many.",

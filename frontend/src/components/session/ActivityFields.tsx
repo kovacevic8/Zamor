@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import { Button, Chip, Input, Select } from "@/components/ui";
 import { ACTIVITY_KIND_OPTIONS, INTENSITY_OPTIONS, SIDE_OPTIONS, humanize } from "@/lib/labels";
 import type { ActivityForm, ActivityFormErrors, ActivityFormField } from "@/lib/session/activityForm";
@@ -31,8 +32,13 @@ export const MORE_FIELD_SET: ReadonlySet<ActivityFormField> = new Set(MORE_FIELD
  * quantities (sets, reps, weight, count, side) sit behind a disclosure that opens itself when
  * any of them has a value or an error.
  */
+/** The "Counted as" hint: serves lead for athletes with serve counts (Phase 7), throws otherwise. */
+export const COUNT_UNIT_HINT_SERVES = "e.g. serves";
+export const COUNT_UNIT_HINT_GENERIC = "e.g. throws, jumps, shots";
+
 export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFieldsProps) {
   const intensityLabelId = useId();
+  const countUnitHint = useAthleteCapabilities().serve_counts ? COUNT_UNIT_HINT_SERVES : COUNT_UNIT_HINT_GENERIC;
   const moreHasValue = MORE_FIELDS.some((field) => form[field] !== "") || form.kind === "strength";
   const moreHasError = MORE_FIELDS.some((field) => Boolean(errors[field]));
   const [moreOpen, setMoreOpen] = useState(moreHasValue);
@@ -205,7 +211,7 @@ export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFie
             id={id("count_unit")}
             name="count_unit"
             label="Counted as"
-            hint="e.g. serves"
+            hint={countUnitHint}
             maxLength={LIMITS.count_unit}
             optional
             value={form.count_unit}

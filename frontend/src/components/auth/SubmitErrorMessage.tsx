@@ -35,6 +35,9 @@ export function SubmitErrorMessage({ error }: SubmitErrorMessageProps) {
     // Shown on the name field itself (SignupForm), never twice.
     case "display_name_not_allowed":
       return null;
+    // Phase 7: shown on the other-sports list itself (SignupForm), never twice.
+    case "sports_conflict":
+      return null;
     case "legal_not_accepted":
       return <ErrorMessage>{LEGAL_CHANGED_ERROR}</ErrorMessage>;
     case "signup_under_13":

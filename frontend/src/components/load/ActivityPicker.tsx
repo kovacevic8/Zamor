@@ -1,11 +1,12 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
+import { useAthleteCapabilities, useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { Button, ErrorMessage, Input, Spinner } from "@/components/ui";
 import { ACTIVITY_KIND_LABELS, SPORT_LABELS, labelFor } from "@/lib/labels";
 import { useKbActivities } from "@/lib/load/hooks";
 import type { KBActivityOut, Sport } from "@/lib/api/types";
+import { athleteSports } from "@/lib/sport/examples";
 import { REMEMBER_HINT } from "@/components/session/RememberPhraseToggle";
 import { Sheet } from "./Sheet";
 
@@ -23,8 +24,15 @@ type ActivityPickerProps = {
   offerRemember?: boolean;
 };
 
-/** Listed first when the athlete's profile is not available (tennis is the first supported sport). */
+/**
+ * Listed first when the athlete's profile is not available (tennis is the first supported sport;
+ * with a profile the athlete's own sports lead, main sport first, Phase 7).
+ */
 export const DEFAULT_PREFERRED_SPORT: Sport = "tennis";
+
+/** The search box hint: "serve" only for athletes with serve counts (Phase 7). */
+export const SEARCH_PLACEHOLDER_SERVES = "e.g. footwork, serve, squat";
+export const SEARCH_PLACEHOLDER_GENERIC = "e.g. footwork, sprints, squat";
 
 export const PICKER_TITLE = "Help us understand this drill";
 
@@ -44,13 +52,14 @@ export function filterActivities(items: KBActivityOut[], query: string): KBActiv
   );
 }
 
-function orderBySport(items: KBActivityOut[], preferredSport: string | undefined): KBActivityOut[] {
-  if (!preferredSport) return items;
-  return [...items].sort((a, b) => {
-    const aPreferred = a.sport === preferredSport ? 0 : 1;
-    const bPreferred = b.sport === preferredSport ? 0 : 1;
-    return aPreferred - bPreferred;
-  });
+/** The athlete's sports first (in their order), then everything else in the list's own order. */
+export function orderBySport(items: KBActivityOut[], preferredSports: readonly string[]): KBActivityOut[] {
+  if (preferredSports.length === 0) return items;
+  const rank = (sport: string) => {
+    const index = preferredSports.indexOf(sport);
+    return index === -1 ? preferredSports.length : index;
+  };
+  return [...items].sort((a, b) => rank(a.sport) - rank(b.sport));
 }
 
 /** "Tennis · Drill · by minutes"; sport and kind are shown once when they share a label. */
@@ -63,7 +72,7 @@ export function describeActivity(item: KBActivityOut): string {
 
 /**
  * Searchable list of knowledge-base activities for an unmatched drill (AC2.6). The athlete's
- * primary sport (from `AthleteProvider`) is listed first.
+ * sports (from `AthleteProvider`, main sport first) are listed first.
  */
 export function ActivityPicker({ open, nameRaw, onPick, onClose, offerRemember = false }: ActivityPickerProps) {
   const [query, setQuery] = useState("");
@@ -71,11 +80,13 @@ export function ActivityPicker({ open, nameRaw, onPick, onClose, offerRemember =
   const rememberId = useId();
   const phrase = nameRaw.trim();
   const canRemember = offerRemember && phrase.length > 0;
-  const preferredSport = useOptionalAthlete()?.primary_sport ?? DEFAULT_PREFERRED_SPORT;
+  const athlete = useOptionalAthlete();
+  const preferredSports = useMemo(() => (athlete ? athleteSports(athlete) : [DEFAULT_PREFERRED_SPORT]), [athlete]);
+  const searchPlaceholder = useAthleteCapabilities().serve_counts ? SEARCH_PLACEHOLDER_SERVES : SEARCH_PLACEHOLDER_GENERIC;
   const { data, loading, error, reload } = useKbActivities();
   const items = useMemo(
-    () => orderBySport(filterActivities(data?.items ?? [], query), preferredSport),
-    [data, query, preferredSport],
+    () => orderBySport(filterActivities(data?.items ?? [], query), preferredSports),
+    [data, query, preferredSports],
   );
 
   return (
@@ -110,7 +121,7 @@ export function ActivityPicker({ open, nameRaw, onPick, onClose, offerRemember =
           autoComplete="off"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="e.g. footwork, serve, squat"
+          placeholder={searchPlaceholder}
         />
         {loading ? (
           <div className="flex justify-center py-6">

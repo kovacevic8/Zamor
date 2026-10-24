@@ -127,6 +127,8 @@ import type {
   MatchPatch,
   ProfilePatch,
   SessionDetail,
+  Sport,
+  SportCapabilities,
   TournamentDetail,
   TournamentIn,
   TournamentListResponse,
@@ -134,6 +136,7 @@ import type {
   TournamentPatch,
   WeeklySummary,
 } from "@/lib/api/types";
+import { ALL_CAPABILITIES, NO_CAPABILITIES } from "@/lib/sport/capabilities";
 import { MAX_MATCHES_PER_SESSION, WALKOVER_SCORE, isValidScore, normalizeScore, scoreEndsInRetirement } from "@/lib/tennis/matchForm";
 import { USAGE_RESET_EVENTS } from "@/lib/tennis/equipment";
 import type {
@@ -636,6 +639,19 @@ export function setFixtureHandedness(handedness: AthleteOut["handedness"]): void
   athlete = { ...athlete, handedness };
 }
 
+/**
+ * Phase 7: the backend's `capabilities_for` as the fixture knows it (docs/API.md "Sport
+ * capabilities"): tennis among the sports grants every flag, any other sport grants none.
+ */
+export function fixtureCapabilities(sports: readonly Sport[]): SportCapabilities {
+  return sports.includes("tennis") ? ALL_CAPABILITIES : NO_CAPABILITIES;
+}
+
+/** Sets the fixture athlete's sports (and with them the capabilities `me` reports). */
+export function setFixtureSports(primary: Sport, secondary: readonly Sport[] = []): void {
+  athlete = { ...athlete, primary_sport: primary, secondary_sports: [...secondary], capabilities: fixtureCapabilities([primary, ...secondary]) };
+}
+
 function seededKimGrant(): GrantOut {
   const kim = seededGrants().find((grant) => grant.id === SHARING_IDS.kimGrant);
   if (!kim) throw new Error("fixture: Coach Kim's grant is missing");
@@ -716,10 +732,19 @@ export const updateProfile = vi.fn((body: ProfilePatch): Promise<AuthResponse> =
       invalid("display_name_not_allowed", "Names can't include contact details like phone numbers, emails or social handles."),
     );
   }
+  // Phase 7: the resulting pair must be consistent (the stored value stands in for an absent field).
+  const primary = body.primary_sport ?? athlete.primary_sport;
+  const secondary = body.secondary_sports ?? athlete.secondary_sports;
+  if (secondary.includes(primary)) {
+    return Promise.reject(invalid("sports_conflict", "Your main sport is already covered. Pick other sports as secondary sports."));
+  }
   athlete = {
     ...athlete,
     ...(body.handedness !== undefined ? { handedness: body.handedness } : {}),
     ...(typeof body.display_name === "string" ? { display_name: body.display_name.trim() } : {}),
+    primary_sport: primary,
+    secondary_sports: [...secondary],
+    capabilities: fixtureCapabilities([primary, ...secondary]),
   };
   return settle(authResponse(athlete, emailVerified, FIXTURE_EMAIL));
 });

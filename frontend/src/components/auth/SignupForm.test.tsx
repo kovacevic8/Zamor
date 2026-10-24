@@ -19,6 +19,7 @@ async function fillAdultFields(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Name"), "Ana");
   await user.type(screen.getByLabelText("Email"), "ana@example.com");
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  await user.selectOptions(screen.getByLabelText("Main sport"), "tennis");
   await user.click(screen.getByRole("checkbox", { name: /I agree to the Terms/ }));
 }
 
@@ -66,6 +67,9 @@ describe("SignupForm", () => {
     await user.type(screen.getByLabelText("Email"), "Ana.K@Example.com");
     await user.type(screen.getByLabelText("Password"), "correct horse battery");
     fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2010-04-12" } });
+    await user.selectOptions(screen.getByLabelText("Main sport"), "tennis");
+    await user.click(screen.getByRole("checkbox", { name: "Strength" }));
+    await user.click(screen.getByRole("checkbox", { name: "Running" }));
     await user.click(screen.getByLabelText("Right"));
     await user.click(screen.getByRole("checkbox", { name: /I agree/ }));
     await user.click(screen.getByRole("button", { name: "Create account" }));
@@ -77,6 +81,7 @@ describe("SignupForm", () => {
       display_name: "Ana",
       date_of_birth: "2010-04-12",
       primary_sport: "tennis",
+      secondary_sports: ["strength", "running"],
       handedness: "right",
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       units: "metric",
@@ -92,11 +97,12 @@ describe("SignupForm", () => {
     await user.type(screen.getByLabelText("Name"), "Ana");
     await user.type(screen.getByLabelText("Email"), "ana@example.com");
     await user.type(screen.getByLabelText("Password"), "correct horse battery");
+    await user.selectOptions(screen.getByLabelText("Main sport"), "swimming");
     fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2005-01-01" } });
     await user.click(screen.getByRole("checkbox", { name: /I agree/ }));
     await user.click(screen.getByRole("button", { name: "Create account" }));
 
-    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ handedness: null }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ handedness: null, primary_sport: "swimming", secondary_sports: [] }));
   });
 
   it("blocks an under-13 date of birth on the device before anything is sent", async () => {
@@ -204,6 +210,7 @@ describe("SignupForm", () => {
     await user.type(screen.getByLabelText("Name"), "Ana");
     await user.type(screen.getByLabelText("Email"), "ana@example.com");
     await user.type(screen.getByLabelText("Password"), "correct horse battery");
+    await user.selectOptions(screen.getByLabelText("Main sport"), "running");
     fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2000-04-12" } });
     await user.click(screen.getByRole("button", { name: "Create account" }));
 

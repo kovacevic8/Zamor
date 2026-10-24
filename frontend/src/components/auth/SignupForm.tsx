@@ -12,14 +12,16 @@ import {
   LEGAL_TERMS_LINK,
   NEW_TAB_NOTE,
 } from "@/lib/auth/copy";
+import { SportPicker } from "@/components/sport/SportPicker";
 import { Button, FieldError, Input, Select } from "@/components/ui";
+import type { Sport } from "@/lib/api/types";
+import { SPORTS_CONFLICT_MESSAGE } from "@/lib/sport/copy";
 import { focusFirstInvalid, readFields } from "./formUtils";
 import { SubmitErrorMessage } from "./SubmitErrorMessage";
 import {
   DISPLAY_NAME_MAX,
   PASSWORD_MAX,
   PASSWORD_MIN,
-  SPORT_OPTIONS,
   UNITS_OPTIONS,
   detectTimezone,
   todayIso,
@@ -39,10 +41,16 @@ const FIELDS: readonly SignupField[] = [
   "password",
   "date_of_birth",
   "primary_sport",
+  "secondary_sports",
   "handedness",
   "timezone",
   "units",
 ];
+
+/** The string fields `readFields` reads; the other sports are a list (`FormData.getAll`). */
+const STRING_FIELDS: readonly Exclude<SignupField, "secondary_sports">[] = FIELDS.filter(
+  (field): field is Exclude<SignupField, "secondary_sports"> => field !== "secondary_sports",
+);
 
 type SignupFormProps = {
   onSubmit: (values: SignupValues) => void | Promise<void>;
@@ -61,6 +69,9 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
     fields: new Set(),
   });
   const timezoneRef = useRef<HTMLInputElement>(null);
+  // Phase 7: the sport picker is controlled (the main sport disables its own chip in the list).
+  const [primarySport, setPrimarySport] = useState<Sport | "">("");
+  const [secondarySports, setSecondarySports] = useState<Sport[]>([]);
   const agreeRef = useRef<HTMLInputElement>(null);
   // The "I agree" box. A `legal_not_accepted` answer (the documents changed meanwhile) unticks
   // it until the athlete ticks it again for that answer.
@@ -73,6 +84,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
   useEffect(() => {
     if (submitError?.code === "legal_not_accepted") agreeRef.current?.focus();
     if (submitError?.code === "display_name_not_allowed") document.getElementById("signup-display-name")?.focus();
+    if (submitError?.code === "sports_conflict") document.getElementById("signup-primary-sport")?.focus();
   }, [submitError]);
 
   // The browser's timezone is only known on the client; fill it in after mount so the server
@@ -87,7 +99,9 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const result = validateSignup(readFields(form, FIELDS));
+    // The other sports come from the picker's state: in the order the athlete tapped them, which
+    // is the order the API stores (a `FormData` read would give the list's order instead).
+    const result = validateSignup({ ...readFields(form, STRING_FIELDS), secondary_sports: secondarySports });
     const missingAgreement = agreed ? undefined : LEGAL_REQUIRED_ERROR;
     setAgreeError(missingAgreement);
     if (!result.ok) {
@@ -121,18 +135,24 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
     if (errors[field]) return errors[field];
     if (dismissed.source === submitError && dismissed.fields.has(field)) return undefined;
     if (field === "display_name" && submitError?.code === "display_name_not_allowed") return DISPLAY_NAME_NOT_ALLOWED;
+    if (field === "secondary_sports" && submitError?.code === "sports_conflict") return SPORTS_CONFLICT_MESSAGE;
     return submitError?.fieldErrors?.[field];
   }
 
   function clearError(event: FormEvent<HTMLFormElement>) {
     const target = event.target as HTMLInputElement | HTMLSelectElement;
     const field = target.name as SignupField;
+    const sportsField = field === "primary_sport" || field === "secondary_sports";
     const serverFieldError =
-      submitError?.fieldErrors?.[field] ?? (field === "display_name" && submitError?.code === "display_name_not_allowed");
+      submitError?.fieldErrors?.[field] ??
+      ((field === "display_name" && submitError?.code === "display_name_not_allowed") ||
+        (sportsField && submitError?.code === "sports_conflict"));
+    // A sports clash is one message on the list; editing either sports field dismisses it.
+    const dismissedFields = sportsField && submitError?.code === "sports_conflict" ? ["primary_sport", "secondary_sports"] : [field];
     if (serverFieldError) {
       setDismissed((current) => ({
         source: submitError,
-        fields: new Set([...(current.source === submitError ? current.fields : []), field]),
+        fields: new Set([...(current.source === submitError ? current.fields : []), ...dismissedFields]),
       }));
     }
     if (errors[field]) {
@@ -187,13 +207,13 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         required
         error={fieldError("date_of_birth")}
       />
-      <Select
-        id="signup-primary-sport"
-        name="primary_sport"
-        label="Main sport"
-        options={SPORT_OPTIONS}
-        defaultValue="tennis"
-        error={fieldError("primary_sport")}
+      <SportPicker
+        idPrefix="signup"
+        primary={primarySport}
+        secondary={secondarySports}
+        onPrimaryChange={setPrimarySport}
+        onSecondaryChange={setSecondarySports}
+        errors={{ primary_sport: fieldError("primary_sport"), secondary_sports: fieldError("secondary_sports") }}
       />
       <fieldset className="flex flex-col gap-1">
         <legend className="text-sm font-medium">

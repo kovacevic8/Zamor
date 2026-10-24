@@ -197,7 +197,7 @@ export function validateActivityForm(form: ActivityForm): ActivityFormErrors {
   }
   const hasCount = count.value !== null;
   const hasUnit = unit.length > 0;
-  if (hasCount && !hasUnit && !errors.count_unit) errors.count_unit = "Say what was counted, e.g. serves.";
+  if (hasCount && !hasUnit && !errors.count_unit) errors.count_unit = "Say what was counted, e.g. serves, throws or jumps.";
   if (hasUnit && !hasCount && !errors.count) errors.count = "Enter how many.";
   if (form.kind === "strength" && !(hasSets && hasReps) && duration.value === null && !errors.sets) {
     errors.sets = "Strength activities need sets and reps, or a duration.";

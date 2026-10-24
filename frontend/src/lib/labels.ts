@@ -29,7 +29,11 @@ import type {
 
 export type Option<Value extends string> = { value: Value; label: string };
 
-/** Order matters: tennis first because it is the default and the first supported sport. */
+/**
+ * Order matters: tennis first (the first supported sport, docs/ROADMAP.md Phase 7), then the
+ * other sports roughly by expected use, "Other" last. Phase 7 added softball, volleyball,
+ * track & field and cycling.
+ */
 export const SPORT_LABELS: Record<Sport, string> = {
   tennis: "Tennis",
   running: "Running",
@@ -38,7 +42,11 @@ export const SPORT_LABELS: Record<Sport, string> = {
   basketball: "Basketball",
   swimming: "Swimming",
   baseball: "Baseball",
+  softball: "Softball",
   golf: "Golf",
+  volleyball: "Volleyball",
+  track_field: "Track & field",
+  cycling: "Cycling",
   other: "Other",
 };
 

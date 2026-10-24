@@ -14,6 +14,7 @@ vi.mock("@/lib/api/endpoints", async () => ({
 }));
 
 import { AthleteProvider } from "@/components/layout/AthleteProvider";
+import { NO_CAPABILITIES } from "@/lib/sport/capabilities";
 import { PICKER_TITLE, describeActivity, filterActivities, pickerRememberLabel } from "./ActivityPicker";
 import { ALL_MATCHED_MESSAGE, UnmappedList } from "./UnmappedList";
 
@@ -25,9 +26,11 @@ const STRENGTH_ATHLETE: AuthResponse = {
     date_of_birth: "1995-05-05",
     is_minor: false,
     primary_sport: "strength",
+    secondary_sports: [],
     handedness: "right",
     timezone: "UTC",
     units: "metric",
+    capabilities: NO_CAPABILITIES,
   },
 };
 

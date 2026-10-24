@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useAthleteSports } from "@/components/layout/AthleteProvider";
 import { SessionReview } from "@/components/session/SessionReview";
 import { ErrorMessage, PageTitle, ViewToggle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
@@ -14,6 +15,7 @@ import { mondayOf } from "@/lib/load/week";
 import { formatTodayLabel } from "@/lib/format";
 import { useVocabulary } from "@/lib/phase3/hooks";
 import type { ParsePath } from "@/lib/phase3/types";
+import { FALLBACK_SPORTS, parseFailureMessage } from "@/lib/sport/examples";
 import { useHydrated } from "@/lib/useHydrated";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { BodyThisWeek } from "./BodyThisWeek";
@@ -34,10 +36,11 @@ export const PARSE_RETRY_MESSAGE =
   "We couldn't parse that right now. Your text is still here; please try again.";
 /**
  * A parse that produced no draft. The parser's own validation messages are never shown (they are
- * model/Pydantic wording, launch final L5): one plain line with an example instead.
+ * model/Pydantic wording, launch final L5): one plain line with an example instead. Phase 7: the
+ * example comes from the athlete's main sport (`parseFailureMessage`); this is the one shown
+ * without a profile.
  */
-export const PARSE_FAILURE_MESSAGE =
-  "We couldn't read that. Try describing it differently, for example: “60 min tennis, felt hard”. Your text is still here.";
+export const PARSE_FAILURE_MESSAGE = parseFailureMessage(FALLBACK_SPORTS);
 export const CLARIFICATION_TOO_LONG_MESSAGE =
   "Your log is at the length limit, so the answer could not be added. You can still save this draft.";
 
@@ -151,6 +154,8 @@ export function TodayScreen() {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const hydrated = useHydrated();
   const [mode, setMode] = useViewMode("today");
+  // Phase 7: the composer's examples match the athlete's sports (main sport first).
+  const sports = useAthleteSports();
   const [text, setText] = useState("");
   const [sessionDate, setSessionDate] = useState(() => todayIso());
   const [stage, setStage] = useState<Stage>({ kind: "compose" });
@@ -185,7 +190,7 @@ export function TodayScreen() {
       session_date: sessionDate.length > 0 ? sessionDate : null,
     });
     if (response.status !== "success" || !response.draft) {
-      throw new ParseProblem(PARSE_FAILURE_MESSAGE);
+      throw new ParseProblem(parseFailureMessage(sports));
     }
     return {
       kind: "review",
@@ -302,6 +307,7 @@ export function TodayScreen() {
         <LogComposer
           text={text}
           onTextChange={setText}
+          sports={sports}
           sessionDate={sessionDate}
           onSessionDateChange={setSessionDate}
           parsing={parsing}

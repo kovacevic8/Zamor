@@ -24,6 +24,13 @@ export type LoginRequest = Schemas["LoginRequest"];
 export type AuthResponse = Schemas["AuthResponse"];
 export type UserOut = Schemas["UserOut"];
 export type AthleteOut = Schemas["AthleteOut"];
+/**
+ * Phase 7 (docs/API.md "Sport capabilities"): which sport-specific features apply to the athlete,
+ * computed server-side from `[primary_sport, *secondary_sports]`. The UI gates tennis navigation,
+ * panels and prompts on these flags, never on `primary_sport === "tennis"`.
+ */
+export type SportCapabilities = Schemas["SportCapabilities"];
+export type SportCapability = keyof SportCapabilities;
 export type ErrorDetail = Schemas["ErrorDetail"];
 // Account emails (launch final L1, docs/API.md "Email links"): verification, reset, email change.
 export type VerifyEmailRequest = Schemas["VerifyEmailRequest"];
@@ -126,7 +133,10 @@ export type ServeDay = Schemas["ServeDay"];
 /** Engine 0.3.0: dominant/non-dominant split of an upper-limb region (expert estimate). */
 export type SideSplit = Schemas["SideSplit"];
 
-/** `PATCH /auth/profile` body: `handedness` (null clears, Phase 4) and/or `display_name` (launch final). */
+/**
+ * `PATCH /auth/profile` body: `handedness` (null clears, Phase 4), `display_name` (launch final),
+ * `primary_sport` and/or `secondary_sports` (Phase 7; the list replaces the whole stored list).
+ */
 export type ProfilePatch = Schemas["ProfilePatch"];
 
 // Sharing (Phase 5, docs/API.md "Sharing (Phase 5)", "Guardian links", "Shared reads",

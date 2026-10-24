@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { useAthleteHandedness } from "@/components/layout/AthleteProvider";
+import { useAthleteCapabilities, useAthleteHandedness } from "@/components/layout/AthleteProvider";
 import { SideSplitCard } from "@/components/tennis/SideSplitCard";
 import { SurfaceAdjustedNote } from "@/components/tennis/SurfaceAdjustedNote";
 import { Button, Card } from "@/components/ui";
@@ -74,6 +74,9 @@ function Bar({ pct }: { pct: number }) {
  */
 export function RegionDetail({ region, row, source, weekStart, history, sessions, onBack, onExplain }: RegionDetailProps) {
   const handedness = useAthleteHandedness();
+  // Phase 7: the "set your dominant hand" prompt needs the `asymmetry` capability; a split the
+  // API did send is still shown as data.
+  const { asymmetry } = useAthleteCapabilities();
   const name = regionName(region.region_id, region.name);
   const total = region.total > 0 ? region.total : 1;
   const byType = Object.entries(region.by_load_type).sort(([, a], [, b]) => b - a);
@@ -113,7 +116,7 @@ export function RegionDetail({ region, row, source, weekStart, history, sessions
       ) : null}
       <SurfaceAdjustedNote adjusted={region.surface_adjusted} />
 
-      <SideSplitCard regionId={region.region_id} split={region.side_split} handedness={handedness} />
+      <SideSplitCard regionId={region.region_id} split={region.side_split} handedness={asymmetry ? handedness : undefined} />
 
       {history ? (
         <RegionHistoryCard regionId={region.region_id} history={history} weekStart={weekStart} confidence={region.confidence} />

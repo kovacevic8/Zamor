@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import {
   Button,
   Card,
@@ -86,6 +87,7 @@ export function phrasesNotSavedSuffix(failures: readonly PhraseNotSaved[]): stri
 export function SessionDetailScreen({ id }: { id: string }) {
   const router = useRouter();
   const redirectIfUnauthorized = useUnauthorizedRedirect();
+  const capabilities = useAthleteCapabilities();
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const estimate = useSessionLoad(id);
   const reloadEstimate = estimate.reload;
@@ -402,8 +404,12 @@ export function SessionDetailScreen({ id }: { id: string }) {
             <dd className="font-medium" data-testid="session-rpe">
               {session.session_rpe ?? "Not set"}
             </dd>
-            <dt className="text-muted">Surface</dt>
-            <dd className="font-medium">{labelFor(SURFACE_LABELS, session.surface)}</dd>
+            {capabilities.surface || session.surface ? (
+              <>
+                <dt className="text-muted">Surface</dt>
+                <dd className="font-medium">{labelFor(SURFACE_LABELS, session.surface)}</dd>
+              </>
+            ) : null}
             {session.notes ? (
               <>
                 <dt className="text-muted">Notes</dt>
@@ -431,7 +437,8 @@ export function SessionDetailScreen({ id }: { id: string }) {
         </details>
       </Card>
 
-      {session.sport === "tennis" || session.matches.length > 0 ? (
+      {/* Phase 7: match logging needs the `matches` capability; saved matches always show. */}
+      {(capabilities.matches && session.sport === "tennis") || session.matches.length > 0 ? (
         <MatchesCard
           sessionId={session.id}
           matches={session.matches}

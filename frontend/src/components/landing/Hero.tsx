@@ -17,6 +17,9 @@ export function Hero() {
           <span className="text-accent">{hero.titleAccent}</span>
         </h1>
         <p className="max-w-prose text-base text-muted sm:text-lg">{hero.body}</p>
+        <p className="max-w-prose text-sm font-semibold text-foreground sm:text-base" data-testid="hero-sports">
+          {hero.sports}
+        </p>
         <div className="flex flex-wrap gap-3">
           <CtaLink href={`#${LANDING_ANCHORS.earlyAccess}`}>{hero.cta}</CtaLink>
           <a

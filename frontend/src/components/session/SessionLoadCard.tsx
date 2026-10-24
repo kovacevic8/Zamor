@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useAthleteHandedness } from "@/components/layout/AthleteProvider";
+import { useAthleteCapabilities, useAthleteHandedness } from "@/components/layout/AthleteProvider";
 import { ExplainPanel } from "@/components/load/ExplainPanel";
 import { SessionSideSplit } from "@/components/tennis/SessionSideSplit";
 import { ConfidenceOrUnknown, LoadStat } from "@/components/load/LoadStat";
@@ -44,6 +44,9 @@ export function SessionLoadCard({ state }: SessionLoadCardProps) {
   const [showAllRegions, setShowAllRegions] = useState(false);
   const { recomputing, error: recomputeError, recompute } = useRecompute(reload);
   const handedness = useAthleteHandedness();
+  // Phase 7: without the `asymmetry` capability the "set your dominant hand" prompt never shows
+  // (an unknown hand shows nothing); a split the API did send is still shown as data.
+  const { asymmetry } = useAthleteCapabilities();
 
   const regions = data ? regionTotals(data.estimate.regional.exposures) : [];
   const listed = showAllRegions ? regions : regions.slice(0, REGIONS_PREVIEW);
@@ -131,7 +134,7 @@ export function SessionLoadCard({ state }: SessionLoadCardProps) {
             )}
           </section>
 
-          <SessionSideSplit explanation={data} handedness={handedness} />
+          <SessionSideSplit explanation={data} handedness={asymmetry ? handedness : undefined} />
 
           {weekStart ? (
             <Link

@@ -13,6 +13,7 @@ import type {
   Units,
 } from "@/lib/api/types";
 import { SPORT_OPTIONS, UNITS_OPTIONS } from "@/lib/labels";
+import { validateSports, type SportsErrors } from "@/lib/sport/sportsForm";
 
 export { SPORT_OPTIONS, UNITS_OPTIONS };
 export type { Handedness, Sport, Units };
@@ -30,7 +31,8 @@ type SignupFields = Omit<SignupRequest, keyof LegalAcceptance>;
  * What the signup form collects: the generated `SignupRequest` with every field filled in,
  * minus the accepted legal versions (added by the screen from `GET /legal` when the box is ticked).
  */
-export type SignupValues = Required<Pick<SignupFields, "handedness">> & Omit<SignupFields, "handedness">;
+export type SignupValues = Required<Pick<SignupFields, "handedness" | "secondary_sports">> &
+  Omit<SignupFields, "handedness" | "secondary_sports">;
 
 /** Body of `POST /auth/login` (LoginRequest). */
 export type LoginValues = LoginRequest;
@@ -48,7 +50,10 @@ export type SubmitError = {
 export type SignupField = keyof SignupValues;
 export type LoginField = keyof LoginValues;
 
-export type SignupFormInput = Record<SignupField, string>;
+/** The raw form: every field a string, except the other sports (one checkbox per sport). */
+export type SignupFormInput = Record<Exclude<SignupField, "secondary_sports">, string> & {
+  secondary_sports: readonly string[];
+};
 export type LoginFormInput = Record<LoginField, string>;
 
 /** Youngest age that may create an account (docs/SAFETY_AND_LANGUAGE.md, "Minors"). */
@@ -66,7 +71,6 @@ export type ValidationResult<Values, Field extends string> =
       formError?: SubmitError;
     };
 
-const SPORTS = new Set<string>(SPORT_OPTIONS.map((option) => option.value));
 const UNITS = new Set<string>(UNITS_OPTIONS.map((option) => option.value));
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -175,7 +179,8 @@ export function validateSignup(
   if (dob) errors.date_of_birth = dob;
   const timezone = validateTimezone(input.timezone);
   if (timezone) errors.timezone = timezone;
-  if (!SPORTS.has(input.primary_sport)) errors.primary_sport = "Choose a sport.";
+  const sports = validateSports(input.primary_sport, input.secondary_sports);
+  if (!sports.ok) Object.assign(errors, sports.errors satisfies SportsErrors);
   if (!UNITS.has(input.units)) errors.units = "Choose your units.";
   if (input.handedness !== "" && input.handedness !== "left" && input.handedness !== "right") {
     errors.handedness = "Choose left, right, or leave it blank.";
@@ -185,7 +190,7 @@ export function validateSignup(
   const formError = dob ? undefined : under13Error(input.date_of_birth, today);
 
   if (formError) return { ok: false, errors, formError };
-  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  if (Object.keys(errors).length > 0 || !sports.ok) return { ok: false, errors };
 
   return {
     ok: true,
@@ -194,7 +199,8 @@ export function validateSignup(
       password: input.password,
       display_name: input.display_name.trim(),
       date_of_birth: input.date_of_birth,
-      primary_sport: input.primary_sport as Sport,
+      primary_sport: sports.values.primary_sport,
+      secondary_sports: sports.values.secondary_sports,
       handedness: input.handedness === "" ? null : (input.handedness as Handedness),
       timezone: input.timezone.trim(),
       units: input.units as Units,

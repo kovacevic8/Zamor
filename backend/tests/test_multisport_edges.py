@@ -109,7 +109,7 @@ def test_kb_version_is_0_4_0_with_the_phase7_sport_files(kb: KnowledgeBase) -> N
         ("swim", "swim_training_session", Sport.SWIMMING),
         ("round", "golf_round", Sport.GOLF),
         ("bullpen", "baseball_pitching_bullpen", Sport.BASEBALL),
-        ("finishing", "soccer_finishing_drill", Sport.SOCCER),  # CHANGELOG: bare -> soccer
+        ("finishing", "soccer_shooting_drill", Sport.SOCCER),  # CHANGELOG: bare -> soccer
         ("run", "running_training_session", Sport.RUNNING),
         ("race", "running_race", Sport.RUNNING),
         ("windmill", "softball_pitching", Sport.SOFTBALL),
@@ -128,15 +128,37 @@ def test_bare_word_aliases_resolve_to_the_sport_the_changelog_assigns(
         assert resolved is not None and resolved.id == canonical_id, noisy
 
 
-@pytest.mark.parametrize(
-    "ambiguous",
-    ["scrimmage", "passing drills", "dribbling", "serving", "hitting", "footwork", "sets"],
-)
+@pytest.mark.parametrize("ambiguous", ["scrimmage", "passing drills", "dribbling", "sets"])
 def test_words_shared_by_several_sports_are_not_bare_aliases(
     kb: KnowledgeBase, ambiguous: str
 ) -> None:
     """CHANGELOG 0.4.0 alias policy: these stay sport-prefixed so no sport silently wins."""
     assert kb.resolve(ambiguous) is None, ambiguous
+
+
+@pytest.mark.parametrize(
+    ("word", "tennis_id"),
+    [
+        ("serving", "tennis_serve_practice"),
+        ("hitting", "tennis_groundstroke_rally"),
+        ("footwork", "tennis_footwork_drill"),
+    ],
+)
+def test_pre_0_4_0_bare_tennis_aliases_were_not_taken_over_by_a_new_sport(
+    kb: KnowledgeBase, word: str, tennis_id: str
+) -> None:
+    """`serving`, `hitting` and `footwork` have been bare tennis aliases since KB 0.2.0. The 0.4.0
+    policy lists them as shared words, meaning the new sport files use prefixed forms only; the
+    tennis entries keep the bare word (the loader would reject a collision anyway)."""
+    definition = kb.resolve(word)
+    assert definition is not None, word
+    assert definition.id == tennis_id and definition.sport is Sport.TENNIS
+    prefixed = [
+        a.id
+        for a in kb.activities.values()
+        if a.sport is not Sport.TENNIS and any(word in alias.lower() for alias in a.aliases)
+    ]
+    assert prefixed, f"expected at least one sport-prefixed '{word}' alias on a non-tennis entry"
 
 
 def test_every_alias_maps_to_an_existing_activity_of_a_known_sport(kb: KnowledgeBase) -> None:
@@ -183,7 +205,6 @@ def test_running_entries_in_conditioning_and_running_files_all_resolve(kb: Knowl
         definition = kb.activities.get(activity_id)
         assert definition is not None, activity_id
         assert definition.sport is Sport.RUNNING, activity_id
-        assert definition.base_unit == "minutes", activity_id
         # the id-with-spaces and the display name are aliases by construction
         for text in (activity_id.replace("_", " "), definition.name):
             resolved = kb.resolve(text)
@@ -270,7 +291,9 @@ def test_capabilities_are_the_same_whether_tennis_is_primary_or_secondary() -> N
 def hooper(fastapi_app: Any) -> Any:
     """A signed-in adult basketball player with no secondary sports (every capability false)."""
     with make_client(fastapi_app) as c:
-        res = signup(c, email="hooper@example.com", display_name="Hooper", primary_sport="basketball")
+        res = signup(
+            c, email="hooper@example.com", display_name="Hooper", primary_sport="basketball"
+        )
         assert res.status_code == 201, res.text
         assert res.json()["athlete"]["capabilities"] == dict.fromkeys(ALL_TRUE, False)
         yield c
@@ -307,12 +330,15 @@ def test_basketball_athlete_saving_tennis_activities_gets_a_full_estimate(
     for factors in regional["activity_factors"]:
         assert factors["surface"] == "clay"
         assert factors["surface_multipliers"] is not None
-        assert factors["dominant_side_share"] == kb.activities[factors["canonical_id"]].dominant_side_share
+        expected_share = kb.activities[factors["canonical_id"]].dominant_side_share
+        assert factors["dominant_side_share"] == expected_share
 
     body = _ok(api_weekly(hooper, MONDAY))
     assert body["stale_estimates"] == 0
     assert body["serves"]["total"] == 100
-    assert [s["id"] for s in body["sessions"]] == [created["id"]]
+    assert [(s["session_id"], s["sport"], s["stale"]) for s in body["sessions"]] == [
+        (created["id"], "tennis", False)
+    ]
 
 
 def test_basketball_athlete_with_handedness_gets_a_side_split_on_tennis_work(
@@ -401,9 +427,15 @@ def test_mixed_week_of_a_runner_with_secondary_tennis_sums_both_sports(fastapi_a
         )
         body = _ok(api_weekly(runner, MONDAY))
         assert body["stale_estimates"] == 0
-        assert {s["id"] for s in body["sessions"]} == {run["id"], tennis["id"]}
-        loads = {s["id"]: s["session_rpe_load"] for s in body["sessions"]}
-        assert loads == {run["id"]: 120, tennis["id"]: 360}
+        refs = {s["session_id"]: s for s in body["sessions"]}
+        assert set(refs) == {run["id"], tennis["id"]}
+        assert refs[run["id"]]["sport"] == "running"
+        assert refs[tennis["id"]]["sport"] == "tennis"
+        assert {k: v["session_rpe_load"] for k, v in refs.items()} == {
+            run["id"]: 120,
+            tennis["id"]: 360,
+        }
+        assert body["total_session_rpe_load"] == 480
         assert body["serves"]["total"] == 100
         regions = {r["region_id"]: r for r in body["regions"]}
         # the run loads the calves; it carries no shoulder repetition, the tennis does

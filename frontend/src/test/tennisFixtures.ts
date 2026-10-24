@@ -18,6 +18,7 @@ import type {
   TournamentDetail,
   TournamentOut,
 } from "@/lib/api/types";
+import { ALL_CAPABILITIES } from "@/lib/sport/capabilities";
 
 export const TENNIS_FIXTURE_TODAY = "2026-10-10";
 
@@ -219,9 +220,11 @@ export const ATHLETE_FIXTURE: AthleteOut = {
   date_of_birth: "2000-05-01",
   is_minor: false,
   primary_sport: "tennis",
+  secondary_sports: [],
   handedness: "right",
   timezone: "Europe/London",
   units: "metric",
+  capabilities: ALL_CAPABILITIES,
 };
 
 export function authResponse(athlete: AthleteOut, emailVerified = true, email = "sam@example.com"): AuthResponse {

@@ -3,7 +3,9 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { isApiError } from "@/lib/api/client";
 import { me } from "@/lib/api/endpoints";
-import type { AthleteOut, Handedness, UserOut } from "@/lib/api/types";
+import type { AthleteOut, Handedness, Sport, SportCapabilities, UserOut } from "@/lib/api/types";
+import { ALL_CAPABILITIES, NO_CAPABILITIES } from "@/lib/sport/capabilities";
+import { athleteSports } from "@/lib/sport/examples";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 
 export type AthleteState =
@@ -81,4 +83,25 @@ export function useAthleteHandedness(): Handedness | null | undefined {
   const value = useContext(AthleteContext);
   if (!value || value.status !== "ready") return undefined;
   return value.athlete.handedness;
+}
+
+/**
+ * Phase 7 (docs/API.md "Sport capabilities"): which sport-specific screens, panels and prompts
+ * apply to the signed-in athlete. Inside the shell the API's flags decide, and nothing is on
+ * until the profile has loaded (`NO_CAPABILITIES`), so a non-tennis athlete never sees a tennis
+ * panel flash in. Outside the provider (no athlete to gate on: component tests, previews) every
+ * flag is on, which is the pre-Phase 7 behaviour. Never gate on `primary_sport` instead.
+ */
+export function useAthleteCapabilities(): SportCapabilities {
+  const value = useContext(AthleteContext);
+  if (!value) return ALL_CAPABILITIES;
+  return value.status === "ready" ? value.athlete.capabilities : NO_CAPABILITIES;
+}
+
+/**
+ * The signed-in athlete's sports, main sport first (`FALLBACK_SPORTS` while loading or outside
+ * the provider), for sport-matched examples in the Today prompt.
+ */
+export function useAthleteSports(): readonly Sport[] {
+  return athleteSports(useContext(AthleteContext)?.athlete);
 }

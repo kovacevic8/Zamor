@@ -340,7 +340,9 @@ describe("TodayScreen", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(PARSE_FAILURE_MESSAGE);
-    expect(alert).toHaveTextContent("60 min tennis, felt hard");
+    // Phase 7: without a profile the example is the strength fallback, never a tennis line.
+    expect(alert).toHaveTextContent("Full body strength, 60 min, moderate");
+    expect(alert).not.toHaveTextContent("tennis");
     expect(screen.queryByText("Details")).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain("List should have at least 1 item");
     expect(document.body.innerHTML).not.toContain("marker_raw_output");

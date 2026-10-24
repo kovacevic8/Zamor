@@ -2,14 +2,19 @@
 
 import { useRef, type FormEvent, type ReactNode } from "react";
 import { Button, Input, TextArea } from "@/components/ui";
+import type { Sport } from "@/lib/api/types";
 import { APP_NAME } from "@/lib/brand";
+import { FALLBACK_SPORTS, logPlaceholder } from "@/lib/sport/examples";
 import { ComposerChips } from "./ComposerChips";
 import { MicButton } from "./MicButton";
 import { useDictationSupported } from "./useSpeechRecognition";
 
 export const LOG_LABEL = "What did you do today?";
-export const LOG_PLACEHOLDER =
-  "e.g. 90 min on clay, side to side drills, then 3x8 squats at 60 kg";
+/**
+ * The placeholder without a profile (Phase 7: `logPlaceholder(sports)` picks examples from the
+ * athlete's own sports; this one uses the strength fallback).
+ */
+export const LOG_PLACEHOLDER = logPlaceholder(FALLBACK_SPORTS);
 export const LOG_MAX_CHARS = 4000;
 /** The textarea's id; the Today screen focuses it when opened at `#log`. */
 export const LOG_TEXT_ID = "log-text";
@@ -35,6 +40,8 @@ export function joinDictation(base: string, transcript: string): string {
 type LogComposerProps = {
   text: string;
   onTextChange: (text: string) => void;
+  /** Phase 7: the athlete's sports, main sport first; the placeholder shows their examples. */
+  sports?: readonly Sport[];
   sessionDate: string;
   onSessionDateChange: (date: string) => void;
   parsing: boolean;
@@ -57,6 +64,7 @@ type LogComposerProps = {
 export function LogComposer({
   text,
   onTextChange,
+  sports = FALLBACK_SPORTS,
   sessionDate,
   onSessionDateChange,
   parsing,
@@ -95,7 +103,7 @@ export function LogComposer({
         labelHidden
         rows={5}
         maxLength={LOG_MAX_CHARS}
-        placeholder={LOG_PLACEHOLDER}
+        placeholder={logPlaceholder(sports)}
         autoCapitalize="sentences"
         enterKeyHint="done"
         value={text}

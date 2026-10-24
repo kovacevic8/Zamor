@@ -13,9 +13,11 @@ vi.mock("@/lib/api/endpoints", async () => ({
       date_of_birth: "1995-05-05",
       is_minor: false,
       primary_sport: "tennis",
+      secondary_sports: [],
       handedness: "right",
       timezone: "UTC",
       units: "metric",
+      capabilities: { matches: true, tournaments: true, equipment: true, surface: true, serve_counts: true, asymmetry: true },
     },
   }),
 }));

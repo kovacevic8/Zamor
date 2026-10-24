@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { UNDER_13_MESSAGE, ageOn, under13Error, validateSignup } from "./validation";
+import { PRIMARY_SPORT_REQUIRED, SECONDARY_SPORTS_TOO_MANY, SPORTS_CONFLICT_MESSAGE } from "@/lib/sport/copy";
+import { UNDER_13_MESSAGE, ageOn, under13Error, validateSignup, type SignupFormInput } from "./validation";
 
 const TODAY = "2026-09-28";
 
-function input(overrides: Partial<Record<string, string>> = {}) {
+function input(overrides: Partial<SignupFormInput> = {}): SignupFormInput {
   return {
     email: "ana@example.com",
     password: "correct horse battery",
     display_name: "Ana",
     date_of_birth: "1995-05-05",
     primary_sport: "tennis",
+    secondary_sports: [],
     handedness: "",
     timezone: "UTC",
     units: "metric",
@@ -69,5 +71,47 @@ describe("validateSignup age pre-check", () => {
     if (result.ok) return;
     expect(result.errors.email).toBe("Enter your email address.");
     expect(result.formError?.code).toBe("signup_under_13");
+  });
+});
+
+describe("validateSignup sports (Phase 7)", () => {
+  it("requires a main sport: there is no default", () => {
+    const result = validateSignup(input({ primary_sport: "" }), TODAY);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors.primary_sport).toBe(PRIMARY_SPORT_REQUIRED);
+  });
+
+  it("sends the other sports in the athlete's order, without repeats", () => {
+    const result = validateSignup(input({ primary_sport: "swimming", secondary_sports: ["running", "strength", "running"] }), TODAY);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.values.primary_sport).toBe("swimming");
+    expect(result.values.secondary_sports).toEqual(["running", "strength"]);
+  });
+
+  it("allows at most 5 other sports", () => {
+    const six = ["running", "strength", "soccer", "basketball", "swimming", "golf"];
+    const result = validateSignup(input({ secondary_sports: six }), TODAY);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors.secondary_sports).toBe(SECONDARY_SPORTS_TOO_MANY);
+    expect(validateSignup(input({ secondary_sports: six.slice(0, 5) }), TODAY).ok).toBe(true);
+  });
+
+  it("refuses the main sport among the other sports with the API's own wording", () => {
+    const result = validateSignup(input({ primary_sport: "running", secondary_sports: ["strength", "running"] }), TODAY);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors.secondary_sports).toBe(SPORTS_CONFLICT_MESSAGE);
+    expect(result.errors.primary_sport).toBeUndefined();
+  });
+
+  it("rejects a sport the API does not know", () => {
+    const result = validateSignup(input({ primary_sport: "quidditch", secondary_sports: ["curling"] }), TODAY);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors.primary_sport).toBeDefined();
+    expect(result.errors.secondary_sports).toBeDefined();
   });
 });
