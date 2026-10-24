@@ -103,6 +103,7 @@ EMAIL_UNAVAILABLE = "email_unavailable"
 DISPLAY_NAME_NOT_ALLOWED = "display_name_not_allowed"
 LEGAL_NOT_ACCEPTED = "legal_not_accepted"
 EMAIL_UNCHANGED = "email_unchanged"
+SPORTS_CONFLICT = "sports_conflict"
 
 
 def not_authenticated() -> ApiError:
@@ -715,6 +716,15 @@ def display_name_not_allowed() -> ApiError:
         422,
         DISPLAY_NAME_NOT_ALLOWED,
         "Names can't include contact details like phone numbers, emails or social handles.",
+    )
+
+
+def sports_conflict() -> ApiError:
+    """Signup or `PATCH /auth/profile` whose `secondary_sports` would contain the primary sport."""
+    return ApiError(
+        422,
+        SPORTS_CONFLICT,
+        "Your main sport is already covered. Pick other sports as secondary sports.",
     )
 
 

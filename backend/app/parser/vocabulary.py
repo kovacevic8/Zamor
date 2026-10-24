@@ -251,7 +251,6 @@ _SPORT_WORDS: dict[str, Sport] = {
     "softball": Sport.SOFTBALL,
     "golf": Sport.GOLF,
     "volleyball": Sport.VOLLEYBALL,
-    "volley": Sport.VOLLEYBALL,
     "track": Sport.TRACK_FIELD,
     "athletics": Sport.TRACK_FIELD,
     "cycling": Sport.CYCLING,

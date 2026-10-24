@@ -123,6 +123,13 @@ class Athlete(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     date_of_birth: Mapped[date] = mapped_column(Date, nullable=False)
     is_minor: Mapped[bool] = mapped_column(Boolean, nullable=False)
     primary_sport: Mapped[str] = mapped_column(String(32), nullable=False)
+    """A `Sport` value. Required at signup since Phase 7; rows from before migration 0020 keep
+    `tennis`. The parser reads it (with `secondary_sports`) for sport-aware hints."""
+    secondary_sports: Mapped[list[str]] = mapped_column(
+        json_type(), nullable=False, default=list, server_default=text("'[]'")
+    )
+    """Phase 7 (migration 0020): JSON array of distinct `Sport` values, never containing
+    `primary_sport`, at most 5, in the athlete's order; `[]` when none."""
     handedness: Mapped[str | None] = mapped_column(String(16), nullable=True)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False)
     units: Mapped[str] = mapped_column(String(16), nullable=False)

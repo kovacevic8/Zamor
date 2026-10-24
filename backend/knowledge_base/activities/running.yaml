@@ -1,0 +1,182 @@
+# Running (KB 0.4.0, Phase 7). Weights are relative demand in [0, 1], NOT forces.
+# All entries are unvalidated expert estimates pending sport-scientist review (see ../README.md).
+# Basic running entries already live in conditioning.yaml (easy_run, interval_run, hill_sprints,
+# flat_sprints); this file adds the generic session, races and the common run types.
+activities:
+  - id: running_training_session
+    name: Running training session
+    sport: running
+    kind: conditioning
+    aliases: [run, ran, running, running practice, running session, run session, running workout, run workout, track practice, cross country practice, xc practice, general run, steady run, moderate run]
+    base_unit: minutes
+    unit_scale: 1.0
+    movement_patterns: [jog, acceleration]
+    regions:
+      calves: {muscular: 0.6, impact: 0.6}
+      achilles: {tendon: 0.6}
+      knee: {impact: 0.6, joint: 0.4}
+      ankle_foot: {impact: 0.6}
+      quadriceps: {muscular: 0.4}
+      hamstrings: {muscular: 0.4}
+      hip_flexors: {muscular: 0.4}
+      hip_glutes: {muscular: 0.4}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Generic run of unspecified type at moderate effort, and the catch-all for a team running
+          or track practice. Repetitive foot-strike loading on the lower leg with an aerobic
+          emphasis; the intensity multiplier carries pace differences. Easy jogging resolves to
+          easy_run and interval work to interval_run (conditioning.yaml).
+
+  - id: running_race
+    name: Running race
+    sport: running
+    kind: match
+    aliases: [race, races, running race, road race, 5k, 10k, 5k race, 10k race, half marathon, marathon, cross country race, xc race, track race, track meet, parkrun, running time trial, race day]
+    base_unit: minutes
+    unit_scale: 1.3
+    movement_patterns: [jog, acceleration, sprint]
+    regions:
+      calves: {muscular: 0.8, impact: 0.8}
+      achilles: {tendon: 0.8}
+      knee: {impact: 0.6, joint: 0.4}
+      ankle_foot: {impact: 0.6}
+      quadriceps: {muscular: 0.6}
+      hamstrings: {muscular: 0.6}
+      hip_flexors: {muscular: 0.6}
+      hip_glutes: {muscular: 0.6}
+      whole_body: {metabolic: 1.0, neuromuscular: 0.4}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Competitive effort from 5k to marathon; duration is the race time only. Treated as a
+          sustained high-intensity run (unit_scale above a training run). Distance-specific
+          differences (sprint vs marathon) are not modelled in this version.
+
+  - id: tempo_run
+    name: Tempo run
+    sport: running
+    kind: conditioning
+    aliases: [tempo, tempo run, tempo runs, threshold run, threshold, lactate threshold run, steady state run, marathon pace run, half marathon pace run, comfortably hard run]
+    base_unit: minutes
+    unit_scale: 1.1
+    movement_patterns: [jog, acceleration]
+    regions:
+      calves: {muscular: 0.8, impact: 0.6}
+      achilles: {tendon: 0.8}
+      knee: {impact: 0.6}
+      ankle_foot: {impact: 0.6}
+      quadriceps: {muscular: 0.6}
+      hamstrings: {muscular: 0.6}
+      hip_flexors: {muscular: 0.6}
+      hip_glutes: {muscular: 0.4}
+      whole_body: {metabolic: 1.0}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Sustained run around threshold pace. Metabolic demand is the main differentiator from a
+          moderate run; the stride is faster so calf and Achilles elastic loading are a step higher.
+
+  - id: long_run
+    name: Long run
+    sport: running
+    kind: conditioning
+    aliases: [long run, long runs, lsd run, long slow distance, long easy run, sunday long run, weekend long run, long steady run, distance run]
+    base_unit: minutes
+    unit_scale: 0.9
+    movement_patterns: [jog]
+    regions:
+      calves: {muscular: 0.6, impact: 0.8}
+      achilles: {tendon: 0.8}
+      knee: {impact: 0.6, joint: 0.4}
+      ankle_foot: {impact: 0.6}
+      quadriceps: {muscular: 0.4}
+      hamstrings: {muscular: 0.4}
+      hip_flexors: {muscular: 0.4}
+      hip_glutes: {muscular: 0.4}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: moderate
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Easy-to-moderate pace held for a long duration. Per-minute demand is slightly below a
+          generic run; the high total duration is what drives exposure, especially the cumulative
+          foot-strike count on calves, Achilles and knee.
+
+  - id: strides
+    name: Strides
+    sport: running
+    kind: conditioning
+    aliases: [strides, stride outs, stride-outs, pickups, pick ups, running pickups, post run strides, strides after run, fast strides]
+    base_unit: count
+    unit_scale: 0.3
+    movement_patterns: [acceleration, sprint]
+    regions:
+      hamstrings: {muscular: 0.8, tendon: 0.6}
+      calves: {muscular: 0.6, tendon: 0.8}
+      achilles: {tendon: 0.8}
+      hip_flexors: {muscular: 0.6}
+      hip_glutes: {muscular: 0.6}
+      ankle_foot: {impact: 0.4}
+      whole_body: {neuromuscular: 0.8, metabolic: 0.2}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Count = number of strides (roughly 15-25 s controlled fast running with full recovery,
+          typically 4-8 after an easy run). Lower than flat_sprints because strides are
+          sub-maximal and relaxed; high-speed hamstring and calf elastic exposure is the point.
+
+  - id: fartlek
+    name: Fartlek run
+    sport: running
+    kind: conditioning
+    aliases: [fartlek, fartleks, fartlek run, speed play, surges, surge run, run with surges, 1 min on 1 min off run, on off run]
+    base_unit: minutes
+    unit_scale: 1.1
+    movement_patterns: [jog, acceleration, sprint]
+    regions:
+      calves: {muscular: 0.8, impact: 0.6}
+      achilles: {tendon: 0.8}
+      hamstrings: {muscular: 0.6, tendon: 0.4}
+      quadriceps: {muscular: 0.6}
+      hip_flexors: {muscular: 0.6}
+      hip_glutes: {muscular: 0.4}
+      knee: {impact: 0.6}
+      ankle_foot: {impact: 0.6}
+      whole_body: {metabolic: 1.0, neuromuscular: 0.4}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Continuous run with unstructured faster surges. Sits between a tempo run and a track
+          interval session; the whole duration counts because the recoveries are still running.
+
+  - id: treadmill_run
+    name: Treadmill run
+    sport: running
+    kind: conditioning
+    aliases: [treadmill, treadmill run, treadmill running, indoor run, indoor running, ran on the treadmill, mill run]
+    base_unit: minutes
+    unit_scale: 0.9
+    movement_patterns: [jog]
+    regions:
+      calves: {muscular: 0.6, impact: 0.6}
+      achilles: {tendon: 0.6}
+      knee: {impact: 0.4, joint: 0.4}
+      ankle_foot: {impact: 0.4}
+      quadriceps: {muscular: 0.4}
+      hamstrings: {muscular: 0.4}
+      hip_flexors: {muscular: 0.4}
+      whole_body: {metabolic: 0.8}
+    mapping_confidence: low
+    evidence:
+      - type: expert_estimate
+        note: >-
+          Same aerobic demand as an outdoor run at the same effort; the belt is a softer, uniform
+          surface so impact on knee and ankle is set a step lower than running_training_session.
+          Incline treadmill work would raise calf and glute demand and is not modelled here.
