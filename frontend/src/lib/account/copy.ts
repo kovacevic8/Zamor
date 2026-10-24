@@ -108,9 +108,13 @@ export const DELETE_TITLE = "Delete your account";
 export const BACK_TO_DATA = "Back to Your data";
 export const DELETE_INTRO = "Deleting your account happens straight away and can't be undone. This is what goes:";
 
-/** What is deleted, in plain words (docs/API.md "Account (Phase 6)", POST /account/delete). */
-export function deleteWhatGoes(capabilities: { matches: boolean; tournaments: boolean; equipment: boolean }): readonly string[] {
-  return [loggedDataLine(capabilities), ...DELETE_WHAT_GOES.slice(1)];
+/**
+ * What is deleted, in plain words (docs/API.md "Account (Phase 6)", POST /account/delete).
+ * Deletion is irreversible and covers every record, so this list always names matches, tournaments
+ * and equipment: an athlete who used to play tennis still has those rows (safety review, Phase 7).
+ */
+export function deleteWhatGoes(_capabilities: { matches: boolean; tournaments: boolean; equipment: boolean }): readonly string[] {
+  return DELETE_WHAT_GOES;
 }
 
 /** The list with every capability on (outside the signed-in shell; the pre-Phase 7 wording). */

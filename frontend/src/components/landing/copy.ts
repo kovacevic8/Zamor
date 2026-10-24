@@ -30,7 +30,7 @@ export const LANDING_COPY = {
     secondary: "How it works",
   },
   /** The lime strip (section 8.3). Rendered upper case by CSS. Phase 7: every sport, tennis first. */
-  strip: ["Tennis", "Running", "Strength", "Soccer", "Basketball", "Swimming", "Baseball", "Softball", "Golf", "Volleyball", "Track & field", "Cycling"],
+  strip: ["Tennis", "Running", "Strength", "Soccer", "Basketball", "Swimming", "Baseball", "Softball", "Golf", "Volleyball"],
   features: {
     title: "What it actually does.",
     body: `No menus to fill in, no guessing which muscles a drill hits. Here's what ${APP_NAME} does with what you tell it.`,

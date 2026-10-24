@@ -84,7 +84,8 @@ describe("account copy", () => {
     );
     expect(copy.loggedDataLine({ ...none, equipment: true })).toMatch(/entries, equipment and saved phrases\.$/);
     expect(copy.exportIncludes(none)).toEqual([copy.loggedDataLine(none), ...copy.EXPORT_INCLUDES.slice(1)]);
-    expect(copy.deleteWhatGoes(none)).toEqual([copy.loggedDataLine(none), ...copy.DELETE_WHAT_GOES.slice(1)]);
+    // Deletion always names every record type: a former tennis athlete still has those rows.
+    expect(copy.deleteWhatGoes(none)).toEqual(copy.DELETE_WHAT_GOES);
     for (const text of [copy.loggedDataLine(none), copy.loggedDataLine(every)]) expect(text).not.toMatch(BANNED_WORDING);
   });
 

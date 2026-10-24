@@ -157,7 +157,8 @@ logging queue with sync; App Store and Play Store release with privacy labels ma
 Guided recordings of standardised movements with on-device pose estimation (MediaPipe Pose);
 camera-setup coaching; joint angles computed on device, video never uploaded; normative-range
 database (sourced, versioned like the KB) plus personal baselines; "worth working on" output in
-safety language; corrective routines mapped to each limitation; re-test scheduling; physio review
+safety language; physio-reviewed mobility and strength routines offered as options next to a result,
+never as treatment; re-test scheduling; physio review
 recorded before release. Later in the phase: jump height, single-leg balance, agility timers.
 
 ## Phase 10 — Sport depth, next sports
@@ -168,16 +169,20 @@ review each.
 
 ## Phase 11 — Fuel
 Natural-language nutrition and hydration logging through the parser; food database; fuelling
-guidance around logged sessions; heat and hydration for outdoor sport; supplement and medication
-log with anti-doping awareness; grocery lists and recipes. Safety: no body-shape scoring, no
+information around logged sessions (general, non-individualised, reviewed by a sports dietitian);
+heat and hydration for outdoor sport; supplement and medication log, informational only (WADA list
+links, no dosing or interaction statements); grocery lists and recipes. Safety: no body-shape scoring, no
 calorie targets for minors, eating-disorder safeguards, safety checker extended; counsel and a
 sports dietitian review before release.
 
 ## Phase 12 — Recovery and mind
 Sleep from wearables with consistency and load context; breathing and down-regulation tools tied
 to matches; meditation and mental-skills sessions (licensed or original audio); mood and motivation
-tracking with burnout signals (guardian-visible for minors); menstrual cycle tracking with load and
-recovery context; injury and rehab log with return-to-play shared with the physio. Safety checker
+tracking (sustained low-mood patterns surfaced to the athlete with crisis resources; whether a
+guardian is informed for a minor is an open safeguarding decision for the owner and counsel, recorded
+before the phase starts, never automatic); menstrual cycle tracking with load and recovery context;
+injury and rehab log where the athlete or physio records a return-to-play plan and the app shows
+logged load against it, never adjusting or recommending load. Safety checker
 extended to mental-health content; crisis resources; clinical review.
 
 ## Phase 13 — People and the world

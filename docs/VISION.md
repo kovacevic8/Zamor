@@ -38,24 +38,33 @@ parents brought in on the athlete's terms.
   athlete's own baseline. Output stays in safety language (Phase 9).
 - **Strength and power testing** in the same camera flow: jump height, single-leg balance, agility
   timers.
-- **Corrective programs** generated from the screen; re-test every 4–6 weeks.
+- **Mobility and strength routines**, reviewed by a physio, offered as options next to a screen
+  result ("worth working on"); never framed as treatment or tied to a named condition. Re-test
+  every 4–6 weeks.
 - **Technique capture per sport**: serve, pitch, swing, shot, through the same pose pipeline, for
   symmetry and sequencing feedback. Associations only.
-- **Growth tracking for juniors**: height velocity and maturation context for load tolerance.
-- **Injury and rehab log** with return-to-play progression shared with the physio; load adjusts.
+- **Growth context for juniors**: maturation context shown alongside load as context, never as a
+  tolerance or risk estimate; guardian-controlled.
+- **Injury and rehab log**: the athlete or their physio records a return-to-play plan; the app
+  shows logged load against that plan and never adjusts or recommends load.
 
 ### Recovery and mind
 - **Sleep** as a first-class feature from wearables, with consistency and its relation to load.
 - **Breathing and down-regulation** for pre-match nerves and post-match wind-down.
 - **Meditation and mental skills**: guided sessions, visualisation, routines, pre-competition plans.
-- **Mood and motivation** tracking; burnout signals surfaced gently, and for minors, to guardians.
+- **Mood and motivation** tracking; sustained low-mood patterns surfaced to the athlete as "worth
+  talking to someone about", with crisis resources. Whether and how a guardian is informed for a
+  minor is an open safeguarding decision for the product owner and counsel, recorded before
+  Phase 12 starts; never automatic.
 - **Menstrual cycle tracking** for female athletes with load and recovery context.
 
 ### Fuel
 - **Nutrition** logged in natural language through the same parser, with a food database.
 - **Hydration and heat**, especially outdoors and in tournaments.
-- **Fuelling around training**: before, during, after the session just logged.
-- **Supplement and medication log** with anti-doping awareness.
+- **Fuelling information around training**: general, non-individualised, reviewed by a sports
+  dietitian; before, during, after the session just logged.
+- **Supplement and medication log**, informational only (links to the WADA prohibited list); no
+  dosing or interaction statements.
 - **Grocery lists and simple recipes** for athletes and the parents feeding them.
 - Hard rule: no body-shape scoring anywhere; eating-disorder safeguards, strongest for minors.
 
