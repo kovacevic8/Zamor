@@ -28,6 +28,8 @@ test("signup through the form, the banner, then the emailed link confirms the em
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(E2E_PASSWORD);
   await page.getByLabel("Date of birth").fill("1995-05-05");
+  // Phase 7: the main sport is required too; choose one so the agreement is the only thing missing.
+  await page.getByLabel("Main sport", { exact: true }).selectOption("tennis");
   // Without the agreement nothing is sent.
   await page.getByRole("button", { name: "Create account" }).click();
   const agree = page.getByRole("checkbox", { name: /I agree to the Terms/ });
