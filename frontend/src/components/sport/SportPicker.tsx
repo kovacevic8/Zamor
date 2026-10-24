@@ -100,7 +100,7 @@ export function SportPicker({ idPrefix, primary, secondary, onPrimaryChange, onS
                   className="h-4 w-4 accent-primary"
                 />
                 {option.label}
-                {isPrimary ? <span className="sr-only"> (your main sport)</span> : null}
+                {isPrimary ? <span className="sr-only">{" (your main sport)"}</span> : null}
               </label>
             );
           })}

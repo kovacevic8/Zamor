@@ -8,6 +8,7 @@ import { todayIso } from "./validation";
 import { toApiError } from "@/lib/api/client";
 import { VALIDATION_FALLBACK_MESSAGE } from "@/lib/api/validation";
 import { DISPLAY_NAME_NOT_ALLOWED, LEGAL_CHANGED_ERROR, LEGAL_REQUIRED_ERROR } from "@/lib/auth/copy";
+import { PRIMARY_SPORT_REQUIRED, SECONDARY_SPORTS_LABEL, SPORTS_CONFLICT_MESSAGE } from "@/lib/sport/copy";
 
 /** `YYYY-MM-DD` exactly `years` years before today on the device (same month and day). */
 function yearsAgo(years: number): string {
@@ -266,5 +267,43 @@ describe("SignupForm", () => {
 
     await user.type(screen.getByLabelText("Email"), "a");
     expect(screen.queryByText("Enter your email address.")).not.toBeInTheDocument();
+  });
+
+  it("requires a main sport (no default) and says so on the select", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<SignupForm onSubmit={onSubmit} />);
+    await user.type(screen.getByLabelText("Name"), "Ana");
+    await user.type(screen.getByLabelText("Email"), "ana@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse battery");
+    fireEvent.change(screen.getByLabelText("Date of birth"), { target: { value: "2000-04-12" } });
+    await user.click(screen.getByRole("checkbox", { name: /I agree/ }));
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    const select = screen.getByLabelText("Main sport");
+    expect(select).toHaveValue("");
+    expect(select).toHaveAttribute("aria-invalid", "true");
+    expect(select).toHaveAccessibleDescription(PRIMARY_SPORT_REQUIRED);
+    expect(select).toHaveFocus();
+
+    await user.selectOptions(select, "swimming");
+    expect(screen.queryByText(PRIMARY_SPORT_REQUIRED)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ primary_sport: "swimming", secondary_sports: [] }));
+  });
+
+  it("shows a 422 sports_conflict on the other-sports list, once, in plain words, until a sport changes", async () => {
+    const user = userEvent.setup();
+    const conflict = toSubmitError(toApiError(422, { detail: { code: "sports_conflict", message: "server words" } }));
+    render(<SignupForm onSubmit={vi.fn()} submitError={conflict} />);
+
+    expect(screen.getAllByText(SPORTS_CONFLICT_MESSAGE)).toHaveLength(1);
+    expect(screen.queryByText("server words")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: SECONDARY_SPORTS_LABEL })).toHaveAccessibleDescription(expect.stringContaining(SPORTS_CONFLICT_MESSAGE));
+    expect(screen.getByLabelText("Main sport")).toHaveFocus();
+
+    await user.selectOptions(screen.getByLabelText("Main sport"), "golf");
+    expect(screen.queryByText(SPORTS_CONFLICT_MESSAGE)).not.toBeInTheDocument();
   });
 });
