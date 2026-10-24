@@ -47,6 +47,9 @@ class AthleteContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     primary_sport: Sport
+    secondary_sports: list[Sport] = Field(default_factory=list)
+    """Other sports the athlete plays (Phase 7). Listed in the prompt with the primary sport
+    and used to put those sports' knowledge-base ids first. Empty for a single-sport athlete."""
     handedness: Handedness | None = None
     today: date
     timezone: str = "UTC"
@@ -56,3 +59,12 @@ class AthleteContext(BaseModel):
     recent_activities: list[RecentActivity] = Field(default_factory=list)
     """Recent matching activities (newest first), rendered as facts for reference phrases such
     as "same as last week". Empty unless the backend retrieved history for this text."""
+
+    @property
+    def sports(self) -> list[Sport]:
+        """Primary sport first, then the secondary sports in order, without duplicates."""
+        ordered: list[Sport] = [self.primary_sport]
+        for sport in self.secondary_sports:
+            if sport not in ordered:
+                ordered.append(sport)
+        return ordered

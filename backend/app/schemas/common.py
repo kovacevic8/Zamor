@@ -16,6 +16,10 @@ class Sport(StrEnum):
     SWIMMING = "swimming"
     BASEBALL = "baseball"
     GOLF = "golf"
+    SOFTBALL = "softball"
+    VOLLEYBALL = "volleyball"
+    TRACK_FIELD = "track_field"
+    CYCLING = "cycling"
     OTHER = "other"
 
 

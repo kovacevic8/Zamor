@@ -10,6 +10,7 @@ from uuid import UUID
 from zoneinfo import available_timezones
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -28,6 +29,21 @@ LegalVersion = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 LinkToken = Annotated[str, StringConstraints(min_length=1, max_length=512)]
 """A token from an emailed link. Any malformed, unknown, expired or used value is the same
 `400 invalid_token`; it is never logged or echoed."""
+
+MAX_SECONDARY_SPORTS = 5
+
+
+def _unique_sports(value: list[Sport]) -> list[Sport]:
+    if len(set(value)) != len(value):
+        raise ValueError("secondary_sports must not repeat a sport")
+    return value
+
+
+SecondarySports = Annotated[
+    list[Sport], Field(max_length=MAX_SECONDARY_SPORTS), AfterValidator(_unique_sports)
+]
+"""Phase 7: up to 5 distinct sports besides the primary one, in the athlete's order. Whether it
+repeats the primary sport is checked by the service (`422 sports_conflict`)."""
 
 
 @cache
@@ -53,7 +69,13 @@ class SignupRequest(BaseModel):
             "Under-13 signups are rejected; 13-17 are stored as minors."
         )
     )
-    primary_sport: Sport = Sport.TENNIS
+    primary_sport: Sport = Field(
+        description="Required (Phase 7); there is no default sport for new accounts."
+    )
+    secondary_sports: SecondarySports = Field(
+        default_factory=list,
+        description="Up to 5 other sports the athlete trains, distinct and not the primary one.",
+    )
     handedness: Handedness | None = None
     timezone: str = Field(default="UTC", description="IANA timezone name, e.g. Europe/Zagreb.")
     units: Units = Units.METRIC
@@ -103,12 +125,15 @@ class ChangePasswordRequest(BaseModel):
 
 
 class ProfilePatch(BaseModel):
-    """`PATCH /auth/profile` body: `handedness` (Phase 4) and/or `display_name` (launch final).
+    """`PATCH /auth/profile` body: `handedness` (Phase 4), `display_name` (launch final),
+    `primary_sport` and/or `secondary_sports` (Phase 7).
 
     At least one field must be present (`{}` is a 422). An absent field is left unchanged;
     `handedness: null` clears it; `display_name` cannot be null and goes through the
-    contact-detail filter (422 `display_name_not_allowed`). Any other field is rejected (422);
-    date of birth, minor status and email are not editable here.
+    contact-detail filter (422 `display_name_not_allowed`); `primary_sport` cannot be null;
+    `secondary_sports` replaces the whole list (`[]` clears it) and must not contain the
+    resulting primary sport (422 `sports_conflict`). Any other field is rejected (422); date of
+    birth, minor status and email are not editable here.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -120,14 +145,36 @@ class ProfilePatch(BaseModel):
     display_name: DisplayName | None = Field(
         default=None, description="1-80 characters, no contact details."
     )
+    primary_sport: Sport | None = Field(default=None, description="The new primary sport.")
+    secondary_sports: SecondarySports | None = Field(
+        default=None, description="The full new list (up to 5, distinct, not the primary sport)."
+    )
 
     @model_validator(mode="after")
     def _at_least_one_field(self) -> Self:
         if not self.model_fields_set:
-            raise ValueError("send handedness and/or display_name")
-        if "display_name" in self.model_fields_set and self.display_name is None:
-            raise ValueError("display_name cannot be null")
+            raise ValueError(
+                "send at least one of handedness, display_name, primary_sport, secondary_sports"
+            )
+        for name in ("display_name", "primary_sport", "secondary_sports"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
         return self
+
+
+class SportCapabilities(BaseModel):
+    """Which sport-specific features apply to an athlete (Phase 7, docs/API.md "Sport
+    capabilities"). Computed server-side by `app.core.sport_capabilities.capabilities_for` from
+    the athlete's sports; the frontend shows tennis screens only when the flag is true."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    matches: bool = Field(description="Tennis match logging (set scores, results).")
+    tournaments: bool = Field(description="Tournament blocks and match grouping.")
+    equipment: bool = Field(description="Racket and string tracking with restring events.")
+    surface: bool = Field(description="Court surface on sessions and in load context.")
+    serve_counts: bool = Field(description="Serve counts as an activity measure.")
+    asymmetry: bool = Field(description="Dominant-side split from handedness.")
 
 
 class UserOut(BaseModel):
@@ -145,16 +192,24 @@ class UserOut(BaseModel):
 
 
 class AthleteOut(BaseModel):
-    model_config = ConfigDict(extra="forbid", from_attributes=True)
+    """Built by `app.api.routes.auth.athlete_out` (`capabilities` is computed, not stored)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     id: UUID
     display_name: str
     date_of_birth: date
     is_minor: bool
     primary_sport: Sport
+    secondary_sports: list[Sport] = Field(
+        description="Phase 7: other sports the athlete trains, in their order; `[]` when none."
+    )
     handedness: Handedness | None
     timezone: str
     units: Units
+    capabilities: SportCapabilities = Field(
+        description="Phase 7: sport-specific features that apply, from the athlete's sports."
+    )
 
 
 class AuthResponse(BaseModel):

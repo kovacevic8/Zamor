@@ -18,6 +18,7 @@ from app.api.errors import error_responses
 from app.core.config import Settings
 from app.core.email import EmailSender, OutgoingEmail, deliver
 from app.core.security import clear_auth_cookie, create_access_token, set_auth_cookie
+from app.core.sport_capabilities import athlete_sports, capabilities_for
 from app.db.models import Athlete, User
 from app.schemas.auth import (
     AthleteOut,
@@ -34,6 +35,7 @@ from app.schemas.auth import (
     UserOut,
     VerifyEmailRequest,
 )
+from app.schemas.common import Handedness, Sport, Units
 from app.services import account_email
 from app.services import auth as auth_service
 
@@ -49,8 +51,26 @@ def user_out(user: User) -> UserOut:
     )
 
 
+def athlete_out(athlete: Athlete) -> AthleteOut:
+    """The profile view with its Phase 7 `capabilities`, computed from the athlete's sports."""
+    primary = Sport(athlete.primary_sport)
+    secondary = [Sport(value) for value in athlete.secondary_sports]
+    return AthleteOut(
+        id=athlete.id,
+        display_name=athlete.display_name,
+        date_of_birth=athlete.date_of_birth,
+        is_minor=athlete.is_minor,
+        primary_sport=primary,
+        secondary_sports=secondary,
+        handedness=Handedness(athlete.handedness) if athlete.handedness is not None else None,
+        timezone=athlete.timezone,
+        units=Units(athlete.units),
+        capabilities=capabilities_for(athlete_sports(primary, secondary)),
+    )
+
+
 def _auth_response(user: User, athlete: Athlete) -> AuthResponse:
-    return AuthResponse(user=user_out(user), athlete=AthleteOut.model_validate(athlete))
+    return AuthResponse(user=user_out(user), athlete=athlete_out(athlete))
 
 
 def _log_in(response: Response, user: User, settings: Settings) -> None:

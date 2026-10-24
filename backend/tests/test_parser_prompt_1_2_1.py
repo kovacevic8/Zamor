@@ -276,9 +276,10 @@ def test_tool_schema_indoor_and_match_descriptions() -> None:
 
 
 def test_prompt_version_is_1_2_1_or_its_extras_only_successor() -> None:
-    # 1.2.2 changes only the extras section (scoreless results, `retired_by`); every 1.2.1
-    # session rule pinned in this file is unchanged.
-    assert PROMPT_VERSION == "1.2.2"
+    # 1.2.2 changes only the extras section (scoreless results, `retired_by`) and 1.3.0 adds
+    # the Phase 7 sports section and the split knowledge-base list; every 1.2.1 session rule
+    # pinned in this file is unchanged.
+    assert PROMPT_VERSION == "1.3.0"
 
 
 def test_role_and_clarification_policy_are_the_1_1_1_text(kb: KnowledgeBase) -> None:

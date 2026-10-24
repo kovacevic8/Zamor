@@ -12,10 +12,12 @@ changes.
 
 import json
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from app.knowledge.models import ActivityDefinition, KnowledgeBase
 from app.parser.context import AthleteContext, RecentActivity
+from app.schemas.common import ActivityKind, Sport
 
 OPEN_TAG = "<athlete_log>"
 CLOSE_TAG = "</athlete_log>"
@@ -97,6 +99,28 @@ bubble", false only for "outdoors"/"outside". A surface (clay, hard), a place or
 says nothing about indoor or outdoor: keep it null. Never infer weather from the surface, \
 the place or the season.
 - Never invent a match score, a match result or weather context."""
+SPORTS_HEADING = "## Athlete's sports (apply with the session rules)"
+SPORTS_RULES = """\
+The athlete context lists the sports this athlete plays (primary first, then secondary). Use \
+them like this:
+- `sport`: when the log names a sport, use that sport, whether or not it is on the athlete's \
+list. When the log does not say and the item is generic ("practice", "training", "session"), \
+use the primary sport and add an assumption. Gym-only -> "strength", running-only -> \
+"running", mobility/recovery-only -> "other" (unchanged).
+- Mapping: the knowledge-base list is split in two. The first group holds the entries for the \
+athlete's sports plus cross-training (strength, conditioning, mobility, recovery): prefer it. \
+Map to an entry of another sport only when the log clearly names that sport ("went for a \
+swim" for a tennis athlete -> a swimming entry is fine). An ambiguous word that fits several \
+sports ("practice", "drills", "shooting", "serves") maps to the athlete's sports only; when \
+none of them fits, leave `canonical_id` null with an assumption. Never guess a sport from a \
+word that several sports use.
+- Everything else (quantities, clarification, confidence, security) is unchanged."""
+CROSS_TRAINING_SPORTS: frozenset[Sport] = frozenset({Sport.STRENGTH, Sport.OTHER})
+"""Knowledge-base sports whose entries are offered to every athlete (gym, mobility, recovery)."""
+CROSS_TRAINING_KINDS: frozenset[ActivityKind] = frozenset(
+    {ActivityKind.CONDITIONING, ActivityKind.MOBILITY, ActivityKind.RECOVERY}
+)
+"""Kinds offered to every athlete whatever the entry's sport (easy runs, bike, jump rope)."""
 MAX_ALIASES_PER_ENTRY = 6
 MAX_RECENT_NAME_CHARS = 80
 
@@ -159,9 +183,52 @@ def render_knowledge_base(kb: KnowledgeBase) -> str:
     return "\n".join(_kb_line(a) for a in entries)
 
 
+def is_cross_training(activity: ActivityDefinition) -> bool:
+    """Strength, conditioning, mobility and recovery entries: offered to every athlete."""
+    return activity.sport in CROSS_TRAINING_SPORTS or activity.kind in CROSS_TRAINING_KINDS
+
+
+def split_knowledge_base(
+    kb: KnowledgeBase, sports: Sequence[Sport]
+) -> tuple[list[ActivityDefinition], list[ActivityDefinition]]:
+    """(entries for the athlete's sports and cross-training, entries of other sports).
+
+    Both halves are sorted by sport then id; together they are the whole knowledge base.
+    """
+    wanted = set(sports)
+    preferred: list[ActivityDefinition] = []
+    other: list[ActivityDefinition] = []
+    for activity in sorted(kb.activities.values(), key=lambda a: (a.sport.value, a.id)):
+        if activity.sport in wanted or is_cross_training(activity):
+            preferred.append(activity)
+        else:
+            other.append(activity)
+    return preferred, other
+
+
+def render_knowledge_base_for(kb: KnowledgeBase, sports: Sequence[Sport]) -> str:
+    """The whole knowledge base in two groups: the athlete's sports plus cross-training first,
+    then every other sport's entries under a heading that restricts their use (Phase 7)."""
+    preferred, other = split_knowledge_base(kb, sports)
+    names = ", ".join(s.value for s in sports)
+    sections = [
+        f"### Entries for the athlete's sports ({names}) and cross-training: prefer these",
+        "\n".join(_kb_line(a) for a in preferred) or "(none)",
+    ]
+    if other:
+        sections += [
+            "### Entries of other sports: use only when the log clearly names that sport "
+            "(otherwise leave `canonical_id` null)",
+            "\n".join(_kb_line(a) for a in other),
+        ]
+    return "\n".join(sections)
+
+
 def render_athlete_context(ctx: AthleteContext) -> str:
+    secondary = ", ".join(s.value for s in ctx.sports[1:]) or "none"
     lines = [
         f"- primary sport: {ctx.primary_sport.value}",
+        f"- secondary sports: {secondary}",
         f"- handedness: {ctx.handedness.value if ctx.handedness else 'unknown'}",
         f"- today's date: {ctx.today.isoformat()} (timezone {ctx.timezone})",
     ]
@@ -336,6 +403,7 @@ def build_system_prompt(athlete_context: AthleteContext, kb: KnowledgeBase) -> s
         f"{CHECKLIST_HEADING}\n{CHECKLIST_RULES}",
         f"{TOOL_SHAPE_HEADING}\n{TOOL_SHAPE_RULES}",
         f"{EXTRAS_HEADING}\n{EXTRAS_RULES}",
+        f"{SPORTS_HEADING}\n{SPORTS_RULES}",
         "## Athlete context\n" + render_athlete_context(athlete_context),
     ]
     recent = render_recent_activities(athlete_context)
@@ -344,7 +412,8 @@ def build_system_prompt(athlete_context: AthleteContext, kb: KnowledgeBase) -> s
     sections.append(
         f"## Knowledge base (version {kb.version})\n"
         "`canonical_id` must be exactly one of these ids, or null. One entry per "
-        "line: id | name | kind | base_unit | aliases.\n" + render_knowledge_base(kb)
+        "line: id | name | kind | base_unit | aliases.\n"
+        + render_knowledge_base_for(kb, athlete_context.sports)
     )
     return "\n\n".join(sections)
 

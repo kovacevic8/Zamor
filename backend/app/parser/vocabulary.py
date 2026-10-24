@@ -233,20 +233,64 @@ _SPORT_WORDS: dict[str, Sport] = {
     "running": Sport.RUNNING,
     "run": Sport.RUNNING,
     "jog": Sport.RUNNING,
+    "jogging": Sport.RUNNING,
     "strength": Sport.STRENGTH,
     "gym": Sport.STRENGTH,
     "lifting": Sport.STRENGTH,
     "lift": Sport.STRENGTH,
     "weights": Sport.STRENGTH,
     "soccer": Sport.SOCCER,
-    "football": Sport.SOCCER,
+    "futsal": Sport.SOCCER,
     "basketball": Sport.BASKETBALL,
+    "hoops": Sport.BASKETBALL,
+    "bball": Sport.BASKETBALL,
     "swimming": Sport.SWIMMING,
     "swim": Sport.SWIMMING,
+    "pool": Sport.SWIMMING,
     "baseball": Sport.BASEBALL,
+    "softball": Sport.SOFTBALL,
     "golf": Sport.GOLF,
+    "volleyball": Sport.VOLLEYBALL,
+    "volley": Sport.VOLLEYBALL,
+    "track": Sport.TRACK_FIELD,
+    "athletics": Sport.TRACK_FIELD,
+    "cycling": Sport.CYCLING,
+    "bike": Sport.CYCLING,
+    "ride": Sport.CYCLING,
+    "spin": Sport.CYCLING,
 }
+"""Unambiguous sport words (one sport each; `normalize_alias` tokens). Every `Sport` value
+except `other` has at least one. "football" is NOT here: it means soccer in most of the world
+and American football in the US, so it lives in `_AMBIGUOUS_SPORT_WORDS`."""
+_AMBIGUOUS_SPORT_WORDS: dict[str, frozenset[Sport]] = {
+    "football": frozenset({Sport.SOCCER}),
+}
+"""Words that only name a sport for an athlete who plays one of the listed sports. In
+`detect_repeat` such a word resolves when exactly one of its sports is among the athlete's
+`sports`; otherwise the text is not a repeat phrase and goes to the LLM with history context,
+where the model can ask or leave the sport to the athlete's primary sport. Never guessed."""
 _SPORT_TOKEN = "sport"
+
+
+def sport_words() -> dict[str, Sport]:
+    """A copy of the unambiguous sport-word map (tests and the backend's sport hints)."""
+    return dict(_SPORT_WORDS)
+
+
+def resolve_sport_word(token: str, sports: Sequence[Sport] = ()) -> Sport | None:
+    """The sport a single normalised token names, or None.
+
+    Unambiguous words resolve always; an ambiguous word ("football") resolves only when exactly
+    one of its candidate sports is among the athlete's `sports`.
+    """
+    sport = _SPORT_WORDS.get(token)
+    if sport is not None:
+        return sport
+    candidates = _AMBIGUOUS_SPORT_WORDS.get(token)
+    if candidates is None:
+        return None
+    played = [s for s in sports if s in candidates]
+    return played[0] if len(played) == 1 else None
 _EDGE_FILLERS = frozenset({"today", "just", "ok", "okay", "please", "thanks", "so", "and"})
 _SESSION = r"(?:(?:sport )?(?:session|workout|practice|training|one|routine|thing)|sport)"
 _OWNER = r"(?:the |my )?"
