@@ -74,6 +74,20 @@ describe("account copy", () => {
     expect(copy.deleteRateLimited(900)).toBe("Too many password tries. Nothing was deleted. You can try again in about 15 minutes.");
   });
 
+  it("names matches, tournaments and equipment only for an athlete whose sports have them (Phase 7)", () => {
+    const every = { matches: true, tournaments: true, equipment: true };
+    const none = { matches: false, tournaments: false, equipment: false };
+    expect(copy.loggedDataLine(every)).toBe(copy.EXPORT_INCLUDES[0]);
+    expect(copy.loggedDataLine(every)).toBe(copy.DELETE_WHAT_GOES[0]);
+    expect(copy.loggedDataLine(none)).toBe(
+      "Everything you've logged: sessions, check-ins, soreness and pain entries and saved phrases.",
+    );
+    expect(copy.loggedDataLine({ ...none, equipment: true })).toMatch(/entries, equipment and saved phrases\.$/);
+    expect(copy.exportIncludes(none)).toEqual([copy.loggedDataLine(none), ...copy.EXPORT_INCLUDES.slice(1)]);
+    expect(copy.deleteWhatGoes(none)).toEqual([copy.loggedDataLine(none), ...copy.DELETE_WHAT_GOES.slice(1)]);
+    for (const text of [copy.loggedDataLine(none), copy.loggedDataLine(every)]) expect(text).not.toMatch(BANNED_WORDING);
+  });
+
   it("has no banned wording anywhere (docs/SAFETY_AND_LANGUAGE.md)", () => {
     const strings = allStrings();
     expect(strings.length).toBeGreaterThan(40);

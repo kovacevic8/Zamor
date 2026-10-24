@@ -25,7 +25,30 @@ export const DATA_INTRO = "Download a copy of everything you've logged, or delet
 export const EXPORT_HEADING = "Download a copy";
 export const EXPORT_PRIVACY_LINE = "Your export includes everything you've logged. Keep the file somewhere safe.";
 export const EXPORT_INCLUDES_LABEL = "What's in your export";
+/**
+ * The first line of both lists: what the athlete logged. Phase 7 (AC7.2): matches, tournaments
+ * and equipment are tennis records, named only for an athlete whose sports have them
+ * (`matches` / `tournaments` / `equipment` capability). The export and the deletion still cover
+ * them for everyone (the API never gates on capability).
+ */
+export function loggedDataLine(capabilities: { matches: boolean; tournaments: boolean; equipment: boolean }): string {
+  const parts = [
+    "sessions",
+    "check-ins",
+    "soreness and pain entries",
+    capabilities.matches ? "matches" : null,
+    capabilities.tournaments ? "tournaments" : null,
+    capabilities.equipment ? "equipment" : null,
+  ].filter((part): part is string => part !== null);
+  return `Everything you've logged: ${parts.join(", ")} and saved phrases.`;
+}
+
 /** What the export holds, in plain words (docs/API.md "Account (Phase 6)", GET /account/export). */
+export function exportIncludes(capabilities: { matches: boolean; tournaments: boolean; equipment: boolean }): readonly string[] {
+  return [loggedDataLine(capabilities), ...EXPORT_INCLUDES.slice(1)];
+}
+
+/** The list with every capability on (outside the signed-in shell; the pre-Phase 7 wording). */
 export const EXPORT_INCLUDES: readonly string[] = [
   "Everything you've logged: sessions, check-ins, soreness and pain entries, matches, tournaments, equipment and saved phrases.",
   IMPORTED_DATA_LINE,
@@ -86,6 +109,11 @@ export const BACK_TO_DATA = "Back to Your data";
 export const DELETE_INTRO = "Deleting your account happens straight away and can't be undone. This is what goes:";
 
 /** What is deleted, in plain words (docs/API.md "Account (Phase 6)", POST /account/delete). */
+export function deleteWhatGoes(capabilities: { matches: boolean; tournaments: boolean; equipment: boolean }): readonly string[] {
+  return [loggedDataLine(capabilities), ...DELETE_WHAT_GOES.slice(1)];
+}
+
+/** The list with every capability on (outside the signed-in shell; the pre-Phase 7 wording). */
 export const DELETE_WHAT_GOES: readonly string[] = [
   "Everything you've logged: sessions, check-ins, soreness and pain entries, matches, tournaments, equipment and saved phrases.",
   IMPORTED_DATA_LINE,

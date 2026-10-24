@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import { ErrorMessage, PageTitle, Spinner } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { exportAccount } from "@/lib/api/endpoints";
@@ -18,10 +19,10 @@ import {
   EXPORT_HEADING,
   EXPORT_OPTIONS,
   EXPORT_OPTIONS_LABEL,
-  EXPORT_INCLUDES,
   EXPORT_INCLUDES_LABEL,
   EXPORT_PRIVACY_LINE,
   exportDone,
+  exportIncludes,
   exportPreparing,
   exportRateLimited,
 } from "@/lib/account/copy";
@@ -52,6 +53,7 @@ function exportErrorMessage(error: unknown): string {
  */
 export function DataScreen() {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
+  const capabilities = useAthleteCapabilities();
   const [state, setState] = useState<ExportState>({ kind: "idle" });
   const busy = state.kind === "busy";
 
@@ -86,7 +88,7 @@ export function DataScreen() {
         </h2>
         <p className="text-sm">{EXPORT_PRIVACY_LINE}</p>
         <ul aria-label={EXPORT_INCLUDES_LABEL} className="flex list-disc flex-col gap-1 pl-5 text-sm" data-testid="export-includes">
-          {EXPORT_INCLUDES.map((line) => (
+          {exportIncludes(capabilities).map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import { SessionReview } from "@/components/session/SessionReview";
 import { Button, ErrorMessage, Input, TextArea } from "@/components/ui";
 import { ApiError, isApiError } from "@/lib/api/client";
@@ -12,7 +13,6 @@ import {
   BACK_TO_PLAN_DETAILS,
   BUILD_PLAN_LABEL,
   DESCRIBE_ERROR,
-  INVALID_PLAN_MESSAGE,
   PLAN_DATE_ERROR,
   PLAN_DATE_LABEL,
   PLAN_DESCRIBE_HINT,
@@ -25,6 +25,7 @@ import {
   PLAN_TITLE_MAX,
   PROPOSAL_TITLE_ERROR,
   PROPOSAL_TITLE_LABEL,
+  invalidPlanMessage,
   titleCounter,
   titleLength,
   validatePlanTitle,
@@ -142,6 +143,7 @@ export function PlanBuilder({
   describeError,
 }: PlanBuilderProps) {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
+  const capabilities = useAthleteCapabilities();
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(today);
   const [text, setText] = useState("");
@@ -189,7 +191,7 @@ export function PlanBuilder({
     } catch (error) {
       if (redirectIfUnauthorized(error)) return;
       if (isApiError(error)) {
-        const message = error.code === "invalid_plan" ? INVALID_PLAN_MESSAGE : (describeError?.(error) ?? error.message);
+        const message = error.code === "invalid_plan" ? invalidPlanMessage(capabilities.serve_counts) : (describeError?.(error) ?? error.message);
         throw new ApiError({ status: error.status, code: error.code, message });
       }
       throw new ApiError({ status: 0, code: "unknown", message: PLAN_SAVE_ERROR });

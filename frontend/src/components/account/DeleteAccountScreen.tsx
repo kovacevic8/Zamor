@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { todayIso } from "@/components/auth/validation";
-import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
+import { useAthleteCapabilities, useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { Button, ErrorMessage, Input, PageTitle } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { deleteAccount } from "@/lib/api/endpoints";
@@ -20,7 +20,6 @@ import {
   DELETE_BACKUPS_LINE,
   DELETE_INTRO,
   DELETE_TITLE,
-  DELETE_WHAT_GOES,
   DELETE_WHAT_STAYS,
   DELETING_STATUS,
   EXPORT_FIRST_LINK,
@@ -35,6 +34,7 @@ import {
   PASSWORD_LABEL,
   PASSWORD_REQUIRED,
   deleteRateLimited,
+  deleteWhatGoes,
 } from "@/lib/account/copy";
 import { isMinorOn } from "@/lib/sharing/age";
 import { useHydrated } from "@/lib/useHydrated";
@@ -63,6 +63,7 @@ export function DeleteAccountScreen() {
   const hydrated = useHydrated();
   const isMinor = athlete ? isMinorOn(athlete, hydrated ? todayIso() : null) : false;
   const redirectIfUnauthorized = useUnauthorizedRedirect();
+  const capabilities = useAthleteCapabilities();
 
   const [step, setStep] = useState<Step>("form");
   const [password, setPassword] = useState("");
@@ -152,7 +153,7 @@ export function DeleteAccountScreen() {
           {DELETE_INTRO}
         </h2>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm" data-testid="delete-what-goes">
-          {DELETE_WHAT_GOES.map((line) => (
+          {deleteWhatGoes(capabilities).map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>

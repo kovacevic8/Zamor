@@ -107,6 +107,17 @@ describe("planning copy", () => {
   });
 });
 
+describe("plan copy by capability (Phase 7)", () => {
+  it("uses a tennis example only with the serve_counts capability, in safe wording", () => {
+    expect(copy.planTitleHint(true)).toBe(copy.PLAN_TITLE_HINT);
+    expect(copy.planTitleHint(true)).toMatch(/Serve block/);
+    expect(copy.planTitleHint(false)).not.toMatch(/serve/i);
+    expect(copy.invalidPlanMessage(true)).toBe(copy.INVALID_PLAN_MESSAGE);
+    expect(copy.invalidPlanMessage(false)).not.toMatch(/serve/i);
+    for (const text of [copy.planTitleHint(false), copy.invalidPlanMessage(false)]) expect(text).not.toMatch(BANNED_WORDING);
+  });
+});
+
 describe("plan summary", () => {
   it("summarises the session and each activity in plain words", () => {
     const plan = planFixture("2026-10-12");

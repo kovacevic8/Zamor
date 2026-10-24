@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
+import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import { Button } from "@/components/ui";
 import type { DataCategory } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
@@ -135,6 +136,19 @@ function CategoryToggle({
 }
 
 /**
+ * The everyday categories this athlete can offer: "Matches" only with the `matches` capability
+ * (Phase 7, AC7.2), or when it is already on (a grant made while the athlete still played tennis).
+ */
+export function everydayCategoriesFor(
+  capabilities: { matches: boolean },
+  value: readonly SharableCategory[],
+): readonly SharableCategory[] {
+  return EVERYDAY_CATEGORIES.filter(
+    (category) => category !== "matches" || capabilities.matches || value.includes("matches"),
+  );
+}
+
+/**
  * One opt-in per category, all off until switched on. The health-related ones (wellness,
  * soreness and pain) sit in their own visibly separate group: never bundled, never implied.
  */
@@ -155,6 +169,8 @@ export function CategoryToggles({
 }) {
   const hintId = useId();
   const errorId = useId();
+  const capabilities = useAthleteCapabilities();
+  const everyday = everydayCategoriesFor(capabilities, value);
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
   return (
     <fieldset className="flex flex-col gap-2" aria-describedby={describedBy}>
@@ -165,7 +181,7 @@ export function CategoryToggles({
         </p>
       ) : null}
       <ul className="flex flex-col gap-2">
-        {EVERYDAY_CATEGORIES.map((category) => (
+        {everyday.map((category) => (
           <CategoryToggle
             key={category}
             category={category}

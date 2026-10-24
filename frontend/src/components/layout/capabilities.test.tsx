@@ -35,6 +35,12 @@ import { SessionReview } from "@/components/session/SessionReview";
 import { LOG_LABEL } from "@/components/today/LogComposer";
 import { TodayScreen } from "@/components/today/TodayScreen";
 import { YouScreen } from "@/components/you/YouScreen";
+import { DataScreen } from "@/components/account/DataScreen";
+import { PlansScreen } from "@/components/planning/PlansScreen";
+import { GrantForm } from "@/components/sharing/GrantForm";
+import { loggedDataLine } from "@/lib/account/copy";
+import { PLAN_A_SESSION, PLANS_TITLE, planTitleHint } from "@/lib/planning/copy";
+import { CATEGORIES_LABEL, categoryLabel } from "@/lib/sharing/copy";
 import { SPORTS_HEADING } from "@/lib/sport/copy";
 import { ALL_CAPABILITIES, CAPABILITY_KEYS, NO_CAPABILITIES } from "@/lib/sport/capabilities";
 import { activityToForm, sessionToForm } from "@/lib/session/activityForm";
@@ -57,6 +63,12 @@ const TENNIS_DRAFT: ParsedSession = {
 function Flags() {
   const capabilities = useAthleteCapabilities();
   return <output data-testid="flags">{JSON.stringify(capabilities)}</output>;
+}
+
+/** Waits until the provider has the API's flags (all on for a tennis athlete, all off otherwise). */
+async function waitForFlags(tennis: boolean): Promise<void> {
+  const expected = JSON.stringify(tennis ? ALL_CAPABILITIES : NO_CAPABILITIES);
+  await vi.waitFor(() => expect(screen.getByTestId("flags")).toHaveTextContent(expected));
 }
 
 function inProvider(children: React.ReactNode) {
@@ -233,5 +245,52 @@ describe.each(CASES)("capability gating for $name", ({ primary, secondary, tenni
     await vi.waitFor(() => expect(box.getAttribute("placeholder")).toContain(expected));
     if (!tennis) expect(box.getAttribute("placeholder")).not.toMatch(/tennis|clay|serve|racket/i);
     if (secondary.length > 0) expect(box.getAttribute("placeholder")).toContain(SPORT_EXAMPLES[secondary[0]!][0]);
+  });
+
+  it("Sharing: the 'Matches' opt-in only with the matches capability", async () => {
+    inProvider(
+      <>
+        <Flags />
+        <GrantForm today="2026-10-07" isMinor={false} onCreated={() => undefined} onCancel={() => undefined} />
+      </>,
+    );
+    await waitForFlags(tennis);
+    const group = await screen.findByRole("group", { name: CATEGORIES_LABEL });
+    expect(within(group).getByRole("checkbox", { name: /^Training/ })).toBeInTheDocument();
+    const matches = within(group).queryByRole("checkbox", { name: new RegExp(`^${categoryLabel("matches")}`) });
+    if (tennis) expect(matches).toBeInTheDocument();
+    else expect(matches).not.toBeInTheDocument();
+  });
+
+  it("Plans: the title hint's example is a tennis one only with the serve_counts capability", async () => {
+    setPathname("/plans");
+    inProvider(
+      <>
+        <Flags />
+        <PlansScreen />
+      </>,
+    );
+    await screen.findByRole("heading", { level: 1, name: PLANS_TITLE });
+    await waitForFlags(tennis);
+    (await screen.findByRole("button", { name: PLAN_A_SESSION })).click();
+    const hint = await screen.findByText(/Up to 60 characters, for example/);
+    expect(hint).toHaveTextContent(planTitleHint(tennis));
+    if (!tennis) expect(hint).not.toHaveTextContent(/serve/i);
+  });
+
+  it("Account: the export and deletion lists name matches, tournaments and equipment only with their capabilities", async () => {
+    setPathname("/you/data");
+    inProvider(
+      <>
+        <Flags />
+        <DataScreen />
+      </>,
+    );
+    await waitForFlags(tennis);
+    const includes = await screen.findByTestId("export-includes");
+    const first = within(includes).getAllByRole("listitem")[0]!;
+    expect(first).toHaveTextContent(loggedDataLine(tennis ? ALL_CAPABILITIES : NO_CAPABILITIES));
+    if (tennis) expect(first).toHaveTextContent(/matches, tournaments, equipment/);
+    else expect(first).not.toHaveTextContent(/matches|tournaments|equipment/);
   });
 });

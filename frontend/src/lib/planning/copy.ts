@@ -72,7 +72,15 @@ export function planStatusText(plan: Pick<PlannedSessionOut, "status" | "is_own"
 export const PLAN_FORM_HEADING = "Plan a session";
 export const GROUP_FORM_HEADING = "Propose a group session";
 export const PLAN_TITLE_LABEL = "Title";
-export const PLAN_TITLE_HINT = "Up to 60 characters, for example “Serve block”.";
+/**
+ * The title hint's example. Phase 7 (AC7.2): "Serve block" is a tennis example, shown only with
+ * the `serve_counts` capability; everyone else reads a sport-neutral one.
+ */
+export function planTitleHint(serveCounts: boolean): string {
+  return `Up to 60 characters, for example “${serveCounts ? "Serve block" : "Tuesday intervals"}”.`;
+}
+/** The hint outside the signed-in shell (every capability on, the pre-Phase 7 wording). */
+export const PLAN_TITLE_HINT = planTitleHint(true);
 export const PROPOSAL_TITLE_LABEL = "Title";
 export const GROUP_TITLE_HINT = "Pick the one that fits best. Proposals use these titles only, so no other text is sent with the plan.";
 export const PROPOSAL_TITLE_ERROR = "Choose a title.";
@@ -113,9 +121,15 @@ export const TITLE_REQUIRED_ERROR = "Add a title (up to 60 characters).";
 export const PLAN_DATE_ERROR = "Choose the planned date.";
 export const DESCRIBE_ERROR = "Describe the session so it can be turned into activities.";
 export const PLAN_SAVED_NOTICE = "Plan saved.";
-/** `422 invalid_plan`: the title did not pass the wording check. */
-export const INVALID_PLAN_MESSAGE =
-  "That title can't be used. Name the session in plain, neutral words, for example “Tuesday serve block”.";
+/**
+ * `422 invalid_plan`: the title did not pass the wording check. Phase 7: the example is a tennis
+ * one only with the `serve_counts` capability.
+ */
+export function invalidPlanMessage(serveCounts: boolean): string {
+  return `That title can't be used. Name the session in plain, neutral words, for example “${serveCounts ? "Tuesday serve block" : "Tuesday intervals"}”.`;
+}
+/** The message outside the signed-in shell (every capability on, the pre-Phase 7 wording). */
+export const INVALID_PLAN_MESSAGE = invalidPlanMessage(true);
 export const PLAN_SAVE_ERROR = "Couldn't save the plan. Please try again.";
 export const PLAN_PARSE_ERROR = "We couldn't turn that into activities. Add a little more detail (what, for how long) and try again.";
 

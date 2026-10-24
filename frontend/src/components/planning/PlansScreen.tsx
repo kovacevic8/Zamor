@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { todayIso } from "@/components/auth/validation";
-import { useOptionalAthlete } from "@/components/layout/AthleteProvider";
+import { useAthleteCapabilities, useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { SessionReview } from "@/components/session/SessionReview";
 import { Button, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
 import { ApiError, isApiError } from "@/lib/api/client";
@@ -25,13 +25,13 @@ import {
   PLAN_A_SESSION,
   PLAN_FORM_HEADING,
   PLAN_SAVED_NOTICE,
-  PLAN_TITLE_HINT,
   PLANS_INTRO,
   PLANS_TITLE,
   PROPOSALS_HEADING,
   SAVE_PLAN_LABEL,
   YOUR_PLANS_HEADING,
   YOUR_PLANS_RANGE_NOTE,
+  planTitleHint,
 } from "@/lib/planning/copy";
 import { usePlans, useProposals } from "@/lib/planning/hooks";
 import { isMinorOn } from "@/lib/sharing/age";
@@ -63,6 +63,8 @@ export function PlansScreen() {
   const router = useRouter();
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const athlete = useOptionalAthlete();
+  // Phase 7: the title hint's example is a tennis one only with the `serve_counts` capability.
+  const capabilities = useAthleteCapabilities();
   const hydrated = useHydrated();
   const today = hydrated ? todayIso() : null;
   const isMinor = athlete ? isMinorOn(athlete, today) : false;
@@ -172,7 +174,7 @@ export function PlansScreen() {
           <PlanBuilder
             idPrefix="own-plan"
             heading={PLAN_FORM_HEADING}
-            titleHint={PLAN_TITLE_HINT}
+            titleHint={planTitleHint(capabilities.serve_counts)}
             today={today}
             submitLabel={SAVE_PLAN_LABEL}
             onCancel={() => setCreating(false)}

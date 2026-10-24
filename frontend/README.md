@@ -72,7 +72,12 @@ from Plans after changing the duration; the session detail shows planned vs logg
 sees "Accepted", the same comparison and the weekly overview) and
 `e2e/guardian-proposals.spec.ts` (the guardian page before a link is active shows no proposals
 and the API answers 404; a minor's Plans screen says "Your guardian can see proposals sent to
-you."). The sharing and planning specs open extra accounts with `browser.newContext()`. Axe (serious/critical = 0, `expectNoSeriousAxeViolations`)
+you."), `e2e/multi-sport.spec.ts` (Phase 7, AC7.2: a swimmer signs up through the form with a
+required main sport and other-sport chips, then sees no tennis navigation, prompts or examples on
+Today, Decode, the session detail, History, Trends, Body, /you, Sharing, Plans and Your data; a
+tennis athlete still sees the matches editor, the Tournaments tab, the serves card, the dominant
+hand and equipment sections and the surface picker, and switching sports on /you turns them off
+and on; the API's `sports_conflict` message). The sharing and planning specs open extra accounts with `browser.newContext()`. Axe (serious/critical = 0, `expectNoSeriousAxeViolations`)
 runs on Today, Body in log mode, You and Trends with the narrative. Phase 3 signups pass
 `timezone: RUNNER_TIMEZONE` to `signUpViaApi` so the browser's "today" (check-in and soreness
 dates) is never in the athlete's future. History and the auth screens are checked for horizontal overflow at 375px and for
@@ -754,6 +759,38 @@ fixtures in `src/test/phase6Endpoints.ts` (re-exported by `fixtureEndpoints.ts`)
 guards exempt exactly one more API string, the health redirect (`HEALTH_REDIRECT_TEXT`,
 `withoutApprovedApiText`). E2E: `e2e/phase6.spec.ts` (imports `e2e/fixtures/apple_health/export.xml`,
 a copy of the backend fixture).
+
+## Multi-sport (Phase 7; docs/ROADMAP.md Phase 7, docs/API.md "Sport capabilities")
+
+Signup (`SignupForm`) and `/you` (`SportsSetting`) share `SportPicker`
+(`src/components/sport/`): the main sport is a required native `<select>` with no default, the
+other sports are native checkboxes styled as chips (up to 5, the main sport's chip disabled,
+`validateSports` in `src/lib/sport/sportsForm.ts` mirrors the API rules). A `422 sports_conflict`
+is rendered as the plain sentence on the other-sports list (`SPORTS_CONFLICT_MESSAGE`), never
+twice. Saving on `/you` sends `PATCH /auth/profile` and refreshes `GET /auth/me`.
+
+Gating: `AthleteProvider` exposes `useAthleteCapabilities()` (the API's
+`athlete.capabilities`; `NO_CAPABILITIES` while the profile loads so nothing tennis flashes in,
+`ALL_CAPABILITIES` outside the provider so component tests keep the pre-Phase 7 behaviour) and
+`useAthleteSports()`. Nothing in the frontend reads `primary_sport === "tennis"`. The gates:
+`tournaments` -> the History tab (`HistoryScreen`); `matches` -> the matches editor and card for
+tennis sessions (`SessionReview`, `SessionDetailScreen`) and the "Matches" opt-in when sharing
+(`SharingParts.everydayCategoriesFor`); `equipment` -> `EquipmentSection` on /you; `asymmetry`
+-> `HandednessSetting` on /you and the "set your dominant hand" prompts (`RegionDetail`,
+`SessionLoadCard`; a split the API did send always shows); `surface` -> the surface picker and
+row (`SessionFields`, `SessionDetailScreen`; a stored surface always shows); `serve_counts` ->
+the serves card on Trends, the "serves" hints (`ActivityPicker`, `ActivityFields`) and the Plans
+title example (`planTitleHint`, `invalidPlanMessage`); `matches`/`tournaments`/`equipment` ->
+whether the Your data export and deletion lists name them (`loggedDataLine`). Saved tennis data
+(a match, a surface, a side split) is always shown as data whatever the flags, because the API
+keeps it (docs/API.md). Today's composer placeholder and the "couldn't read that" example come from
+`src/lib/sport/examples.ts` (two or three lines per sport, main sport first, round robin;
+`strength` fallback without a profile). Landing copy (`src/components/landing/copy.ts`) says
+"every sport, tennis first" with a sports line under the hero. Tests:
+`src/components/layout/capabilities.test.tsx` (every gate for a swimmer, a runner who also plays
+tennis, and a tennis player), `src/components/sport/SportPicker.test.tsx`,
+`src/components/you/SportsSetting.test.tsx`, `src/lib/sport/sport.test.ts`,
+`src/components/sharing/SharingParts.test.tsx`; e2e `e2e/multi-sport.spec.ts`.
 
 ## Content-Security-Policy (hardening H4)
 

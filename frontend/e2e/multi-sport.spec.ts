@@ -116,6 +116,26 @@ test("a swimmer signs up and sees no tennis navigation, prompts or examples", as
   expect(await textWithoutSportChoices(page)).not.toMatch(TENNIS_WORDS);
   await checkScreen(page);
   await expectNoSeriousAxeViolations(page);
+
+  // Sharing: the "Matches" opt-in is not offered (training, load and the two health-related ones only).
+  await page.goto("/you/sharing");
+  await page.getByRole("button", { name: "Share with someone" }).click();
+  const form = page.getByTestId("grant-form");
+  await expect(form.locator("[data-category]")).toHaveCount(4);
+  await expect(form.getByRole("checkbox", { name: /^Matches/ })).toHaveCount(0);
+  expect(await textWithoutSportChoices(page)).not.toMatch(TENNIS_WORDS);
+
+  // Plans: the title hint's example is not a tennis one.
+  await page.goto("/plans");
+  await page.getByRole("button", { name: "Plan a session" }).click();
+  await expect(page.getByText(/Up to 60 characters, for example/)).not.toContainText(/serve/i);
+  expect(await textWithoutSportChoices(page)).not.toMatch(TENNIS_WORDS);
+
+  // Your data: the export list does not name matches, tournaments or equipment.
+  await page.goto("/you/data");
+  await expect(page.getByTestId("export-includes")).toBeVisible();
+  expect(await textWithoutSportChoices(page)).not.toMatch(TENNIS_WORDS);
+  await expect(page.getByTestId("export-includes")).not.toContainText(/matches|tournaments|equipment/);
 });
 
 /**
@@ -142,6 +162,17 @@ test("a tennis player still sees matches, tournaments, equipment, serves and the
   await page.goto(`/trends?start=${mondayOf(localIsoDate(0))}`);
   await expect(page.getByText("Estimated weekly total")).toBeVisible();
   await expect(page.getByTestId("serves-card")).toBeVisible();
+
+  await page.goto("/you/sharing");
+  await page.getByRole("button", { name: "Share with someone" }).click();
+  await expect(page.getByTestId("grant-form").getByRole("checkbox", { name: /^Matches/ })).toBeVisible();
+
+  await page.goto("/plans");
+  await page.getByRole("button", { name: "Plan a session" }).click();
+  await expect(page.getByText("Up to 60 characters, for example “Serve block”.")).toBeVisible();
+
+  await page.goto("/you/data");
+  await expect(page.getByTestId("export-includes")).toContainText("matches, tournaments, equipment");
 
   await page.goto("/you");
   await expect(page.getByRole("heading", { level: 2, name: "Your sports" })).toBeVisible();
