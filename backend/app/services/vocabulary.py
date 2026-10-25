@@ -17,10 +17,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api import errors
+from app.core.sport_capabilities import athlete_sports
 from app.db.base import utcnow
 from app.db.models import Athlete, VocabularyEntry
 from app.knowledge.models import KnowledgeBase, normalize_alias
 from app.parser.vocabulary import detect_repeat
+from app.schemas.common import Sport
 from app.schemas.vocabulary import VocabularyEntryIn, VocabularyEntryOut, VocabularyListResponse
 
 logger = logging.getLogger(__name__)
@@ -80,7 +82,12 @@ def upsert(
     phrase = normalize_phrase(payload.phrase)
     if not phrase:
         raise errors.invalid_phrase()
-    if detect_repeat(phrase) is not None:
+    # Same sport list as the parse path, so an ambiguous word ("football" for a soccer athlete)
+    # is reserved here exactly when the repeat path would claim it at parse time.
+    sports = athlete_sports(
+        Sport(athlete.primary_sport), [Sport(s) for s in athlete.secondary_sports]
+    )
+    if detect_repeat(phrase, sports=sports) is not None:
         raise errors.reserved_phrase()
     timestamp = now if now is not None else utcnow()
 

@@ -476,3 +476,36 @@ def test_kb_dir_constant_points_at_the_shipped_knowledge_base() -> None:
     assert isinstance(DEFAULT_KB_DIR, Path)
     assert (DEFAULT_KB_DIR / "version.yaml").is_file()
     assert (DEFAULT_KB_DIR / "activities" / "running.yaml").is_file()
+
+
+# === Vocabulary: ambiguous sport words are reserved for exactly the athletes they would claim ====
+
+
+def test_football_is_reserved_for_a_soccer_athlete_but_saveable_for_a_tennis_athlete(
+    fastapi_app: Any,
+) -> None:
+    """`upsert` must use the same sport list as the parse path: for a soccer athlete
+    "the usual football session" would be claimed by the repeat path at parse time, so saving
+    it as a phrase is a 422 `reserved_phrase`. For a tennis athlete the word is not a sport
+    word, so the phrase is an ordinary vocabulary entry."""
+    from tests.conftest import api_upsert_vocabulary
+
+    with make_client(fastapi_app) as soccer:
+        assert (
+            signup(
+                soccer, email="keeper@example.com", display_name="Keeper", primary_sport="soccer"
+            ).status_code
+            == 201
+        )
+        res = api_upsert_vocabulary(soccer, "the usual football session", "soccer_training_session")
+        assert res.status_code == 422, res.text
+        assert res.json()["detail"]["code"] == "reserved_phrase"
+    with make_client(fastapi_app) as tennis:
+        assert (
+            signup(
+                tennis, email="server@example.com", display_name="Server", primary_sport="tennis"
+            ).status_code
+            == 201
+        )
+        res = api_upsert_vocabulary(tennis, "the usual football session", "soccer_training_session")
+        assert res.status_code == 201, res.text

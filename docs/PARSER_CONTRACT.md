@@ -3,7 +3,7 @@
 Input: athlete free text (+ `AthleteContext`: primary sport, secondary sports (Phase 7, default
 empty), handedness, today's date, timezone, confirmed vocabulary, recent matching activities).
 `AthleteContext.sports` is the primary sport followed by the secondary sports without duplicates;
-the backend fills `secondary_sports` from the athlete row (`getattr(..., "secondary_sports", [])`).
+the backend fills `secondary_sports` from the athlete row (`athlete.secondary_sports`, migration 0020).
 Output: `ParseOutcome` wrapping a `ParsedSession` or `ParseFailure`
 (`backend/app/schemas/parsed_session.py`), plus (Phase 4) the proposed `SessionExtras`
 (`backend/app/schemas/tennis.py`: matches, weather context) beside the unchanged

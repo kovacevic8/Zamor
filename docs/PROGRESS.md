@@ -17,9 +17,21 @@ The orchestrator updates this file at the end of every task and phase.
 | H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
 | F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
-| 7 — Multi-sport | 🟡 in progress (branch phase-7, started 2026-10-24) | phase-7 | Vision recorded in docs/VISION.md; Phases 7–13 added to ROADMAP.md |
+| 7 — Multi-sport | ✅ built, review-approved (code-reviewer must-fix closed, safety-reviewer must-fix closed), merged pending owner's `make test-db` and live eval | phase-7 | 5346 backend tests, 1156 frontend unit, 67 Playwright; KB 0.4.0 (80 activities, 10 sports); parse prompt 1.3.0; migration 0020; docs/VISION.md; Phases 7–13 in ROADMAP |
 
 ## Decisions
+- 2026-10-24 (Phase 7, orchestrator under delegated authority): `matches`/`tournaments`/`equipment`/
+  `surface`/`serve_counts`/`asymmetry` capabilities are granted only by tennis (primary or secondary)
+  because the match endpoints store tennis set scores; `capabilities_for` is the single place to
+  widen this in Phase 10. "football" is never guessed: it resolves to soccer only when soccer is
+  among the athlete's sports, otherwise the text goes to the LLM with the athlete's sports in the
+  prompt; the vocabulary `upsert` reserved-phrase check uses the same sport list as the parse path.
+  Deletion copy always names matches, tournaments and equipment (a former tennis athlete still has
+  those rows); export copy names them by capability. The landing strip lists only sports with KB
+  entries (cycling and track & field are enum values without entries yet). Handedness is still
+  collected at signup for every sport while the /you setting is gated on `asymmetry`; whether to
+  drop it from signup is an open, reversible question. Full-product direction, Capacitor and the
+  digital-twin-centred world are recorded in docs/VISION.md.
 - 2026-10-13 (launch final L6 fixes, orchestrator under delegated authority): widening a grant,
   approving as a guardian, accepting a guardian link and sending group proposals need a verified
   email (narrowing, revoking and withdrawing never do); accepting an invitation must match what the
@@ -694,6 +706,39 @@ major sport gets basic load tracking on the existing model. Scope and acceptance
 | P7-3 | Sport-aware prompt hints, sport words, gold cases, per-sport eval report | parser-engineer | P7-1 ids | P7-1, P7-2 |
 | P7-4 | Sport picker (signup, settings), capability-gated nav/copy, Today examples, landing copy, e2e | frontend-engineer | P7-2 | - |
 | P7-5 | Edge-case tests, `make check`, reviews, evidence, merge | test-engineer, reviewers, orchestrator | all | - |
+
+### Phase 7 — acceptance evidence (2026-10-24)
+- AC7.1 PASS: 7 new activity files (running 7, soccer 7, basketball 8, baseball/softball 8,
+  swimming 8, golf 7, volleyball 7), 7 new movement patterns, KB 0.3.0 -> 0.4.0 with CHANGELOG and
+  README status; `tests/test_knowledge_base.py` 30/30; reviewer script: no duplicate ids, no alias
+  collisions, every new weight a multiple of 0.2, every entry `expert_estimate` with a note, no
+  citations, no `dominant_side_share` on non-tennis entries.
+- AC7.2 PASS: `e2e/multi-sport.spec.ts` — a swimmer sees no tennis navigation, prompts or examples
+  across Today, Decode, session detail, History, Trends, Body, /you, Sharing, Plans and Your data;
+  a tennis player sees everything as before and toggling sports on /you flips the sections live.
+  No frontend path gates on `primary_sport === "tennis"` (reviewer-verified).
+- AC7.3 BLOCKED on the owner's API key: 29 gold cases added (84 total), all validated against KB
+  0.4.0; `make eval-parser` now prints a per-sport table with a PASS/FAIL per sport. To be run on
+  the owner's machine and recorded here.
+- AC7.4 PASS: migration 0020 adds `athletes.secondary_sports` JSON/JSONB NOT NULL server default
+  `'[]'`, reversible; pre-0020 rows read `[]`; alembic chain test green. `make test-db` (Postgres
+  drift) could not run in the build environment and must be run by the owner before merge.
+- `make check` green: backend 5346 passed (ruff, mypy strict clean), frontend 1156 unit, build OK;
+  Playwright 67/67 against the real stack.
+
+### Phase 7 — review log
+- safety-reviewer: CHANGES REQUIRED on docs only (shipped code and copy clean, 4,473 strings
+  checked, 0 violations). Must-fix closed: vision/roadmap no longer promise automatic guardian
+  visibility of a minor's mood signals (open safeguarding decision before Phase 12), "corrective
+  programs" became physio-reviewed routines offered as options, the rehab log never adjusts load,
+  nutrition is general information reviewed by a dietitian, supplement log informational only.
+  Should-fix taken: landing strip limited to sports with KB entries; deletion copy always complete.
+- code-reviewer: CHANGES REQUIRED, one must-fix closed: `services/vocabulary.py` now passes the
+  athlete's sports to `detect_repeat` (regression test: soccer athlete gets `reserved_phrase` for
+  "the usual football session", tennis athlete can save it). Should-fix taken: stale `getattr`
+  fallback in `build_athlete_context` removed (test updated to the NOT NULL column shape), PROGRESS
+  decisions recorded. Deferred: `render_knowledge_base` kept for its test (drift risk noted),
+  handedness-at-signup consistency (open question), `make test-db` on the owner's machine.
 
 ## Launch final — plan (2026-10-13)
 

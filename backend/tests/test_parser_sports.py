@@ -95,12 +95,11 @@ def test_context_rejects_unknown_sport() -> None:
 class _AthleteRow:
     """Stand-in for the ORM row: the context builder must only read plain attributes."""
 
-    def __init__(self, secondary: list[str] | None, *, has_field: bool = True) -> None:
+    def __init__(self, secondary: list[str]) -> None:
         self.primary_sport = "soccer"
         self.handedness = None
         self.timezone = "UTC"
-        if has_field:
-            self.secondary_sports = secondary
+        self.secondary_sports = secondary
 
 
 def test_build_athlete_context_reads_secondary_sports_when_present() -> None:
@@ -109,9 +108,11 @@ def test_build_athlete_context_reads_secondary_sports_when_present() -> None:
     assert ctx.secondary_sports == [Sport.RUNNING, Sport.STRENGTH]
 
 
-@pytest.mark.parametrize("row", [_AthleteRow(None), _AthleteRow([], has_field=False)])
-def test_build_athlete_context_without_secondary_sports(row: _AthleteRow) -> None:
-    ctx = build_athlete_context(row)  # type: ignore[arg-type]
+def test_build_athlete_context_with_empty_secondary_sports() -> None:
+    """Migration 0020 makes the column NOT NULL with default `[]`, so an empty list is the only
+    "no secondary sports" shape the builder has to handle (the transitional getattr fallback
+    was removed once the column landed)."""
+    ctx = build_athlete_context(_AthleteRow([]))  # type: ignore[arg-type]
     assert ctx.secondary_sports == []
 
 

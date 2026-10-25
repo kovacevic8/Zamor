@@ -67,8 +67,7 @@ def build_athlete_context(
 ) -> AthleteContext:
     """Prompt context from the athlete row: sport, handedness, today in their timezone and
     the confirmed vocabulary. Never the athlete's identity."""
-    # `secondary_sports` lands with the Phase 7 athlete model; read defensively until then.
-    secondary = [Sport(s) for s in (getattr(athlete, "secondary_sports", None) or [])]
+    secondary = [Sport(s) for s in athlete.secondary_sports]
     return AthleteContext(
         primary_sport=Sport(athlete.primary_sport),
         secondary_sports=secondary,
