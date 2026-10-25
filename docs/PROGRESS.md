@@ -20,6 +20,10 @@ The orchestrator updates this file at the end of every task and phase.
 | 7 — Multi-sport | ✅ built, review-approved (code-reviewer must-fix closed, safety-reviewer must-fix closed), merged pending owner's `make test-db` and live eval | phase-7 | 5346 backend tests, 1156 frontend unit, 67 Playwright; KB 0.4.0 (80 activities, 10 sports); parse prompt 1.3.0; migration 0020; docs/VISION.md; Phases 7–13 in ROADMAP |
 
 ## Decisions
+- 2026-10-24 (product owner): name stays Zamor; mobile stack is React Native + TypeScript with
+  native Swift/Kotlin modules (supersedes the Capacitor default); the movement-scan prototype is
+  built as a spike during Phase 8. The VITAL AI concept brief is merged into docs/VISION.md and
+  kept at docs/research/vital-ai-concept-brief-2026-10.pdf.
 - 2026-10-24 (Phase 7, orchestrator under delegated authority): `matches`/`tournaments`/`equipment`/
   `surface`/`serve_counts`/`asymmetry` capabilities are granted only by tennis (primary or secondary)
   because the match endpoints store tennis set scores; `capabilities_for` is the single place to
@@ -674,6 +678,37 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 8 — Mobile apps and scan spike — plan (2026-10-24, not started)
+
+Branch `phase-8`, to start after `phase-7` is merged and the owner has run `make test-db` and
+`make eval-parser`. Scope and acceptance criteria AC8.1–AC8.5 are in `docs/ROADMAP.md`.
+
+### Defaults (orchestrator under delegated authority, protective)
+1. Expo (managed workflow with a dev client) for React Native; EAS or local builds, owner's choice.
+2. `packages/shared/` is extracted from `frontend/src/lib` first, with the web app switched to it
+   and `make check` green before any mobile screen is written.
+3. Native health sync reuses the existing import pipeline and reconciliation rules; no new data
+   categories, no background sync without the athlete turning it on.
+4. Offline queue stores only the athlete's own text and drafts, encrypted at rest with the OS
+   keystore; nothing is queued for sharing or grants.
+5. Scan spike stays out of the product bundle and makes no user-facing claims.
+6. Push notifications are opt-in, carry no athlete data in the payload, and respect quiet hours.
+
+### Tasks
+| # | Task | Owner | Depends on | Parallel with |
+|---|---|---|---|---|
+| P8-1 | `packages/shared/` extraction; web app consumes it | frontend-engineer | - | P8-4 |
+| P8-2 | React Native app shell, auth, Today, review, history, week, body, you | frontend-engineer | P8-1 | P8-3 |
+| P8-3 | HealthKit / Health Connect modules and API side; push; offline queue | frontend-engineer, backend-engineer | P8-1 | P8-2 |
+| P8-4 | Scan spike and repeatability report | parser-engineer (or dedicated agent) | - | P8-1..3 |
+| P8-5 | Remaining screens (sharing, guardian, plans, coach, data export/delete, legal) | frontend-engineer | P8-2 | - |
+| P8-6 | Device e2e, reviews, privacy labels, store builds, evidence | test-engineer, reviewers, orchestrator | all | - |
+
+### Needs from the product owner before starting
+- Apple Developer and Google Play developer accounts.
+- Two physical phones (one iOS, one Android) for the health-sync checks and the scan spike.
+- Decision from the AC8.4 spike report before Phase 9.
 
 ## Phase 7 — Multi-sport — plan (2026-10-24)
 

@@ -147,11 +147,39 @@ Acceptance:
   every existing test stays green.
 Out of scope: sport-specific depth for new sports (Phase 10), social features, mobile.
 
-## Phase 8 — Mobile apps
-Capacitor iOS and Android apps wrapping the frontend; HealthKit and Health Connect direct sync;
-camera and file access; push notifications for the Sunday narrative and check-in reminder; offline
-logging queue with sync; App Store and Play Store release with privacy labels matching
-`legal/privacy.md`. Native companion replaces the Apple Health file import as the default path.
+## Phase 8 — Mobile apps and scan spike
+**Goal:** Zamor on the App Store and Play Store as a React Native app with the full current
+feature set, native health sync, and a working on-device movement-scan prototype.
+Scope:
+1. **Monorepo and shared package** (frontend-engineer): `mobile/` (React Native + TypeScript,
+   Expo with dev client for native modules); `packages/shared/` holding the typed API client,
+   validation, labels, sport copy and safety copy, consumed by both `frontend/` and `mobile/`.
+2. **Screens** (frontend-engineer): every athlete-facing screen in `frontend/src/app/(app)` and
+   `(auth)` rebuilt in React Native, mobile-first, capability-gated exactly as the web app; legal
+   pages; same copy and safety language.
+3. **Native modules** (frontend-engineer + backend-engineer for the API side): HealthKit and
+   Health Connect direct sync (workouts, resting HR, HRV, sleep; the same 30/180-day rules and
+   reconciliation as the file import, which stays for the web); secure token storage; push
+   notifications (Sunday narrative, check-in reminder; opt-in); offline logging queue with sync and
+   conflict rules; speech-to-text for the Today prompt.
+4. **Scan spike** (new `mobile/scan-spike/`, parser-engineer or a dedicated agent): phone
+   placement guidance, guided bodyweight squat, knee flexion and shoulder elevation with MediaPipe
+   Pose on device, angle series computed locally, video never stored; a short written report of
+   repeatability across 3 trials on 2 phones and what the camera could and could not measure.
+   No production UI; no normative ranges; no user-facing claims.
+5. **Store release**: privacy labels and data-safety forms matching `legal/privacy.md`, age rating
+   (13+), TestFlight and internal testing track, then public listings.
+Acceptance:
+- AC8.1 Every web feature an athlete can use is usable in the app (checklist in PROGRESS, e2e on
+  Detox or Maestro for sign-up, log, review, week, body, settings, sharing, export, delete).
+- AC8.2 HealthKit and Health Connect imports produce the same `imports` records and reconciliation
+  as the file path (backend tests against recorded payloads; manual check on one real device each).
+- AC8.3 A session logged offline is saved when the device reconnects, exactly once.
+- AC8.4 Scan spike report recorded in PROGRESS with measured angle repeatability; go/no-go for
+  Phase 9 decided by the owner from it.
+- AC8.5 Store builds pass review; privacy labels reviewed against `legal/privacy.md`; code-reviewer
+  and safety-reviewer APPROVE.
+Out of scope: nutrition, social, the 3D body, Athlete/Rehab scan modes, watch apps.
 
 ## Phase 9 — Movement scan
 Guided recordings of standardised movements with on-device pose estimation (MediaPipe Pose, Apple

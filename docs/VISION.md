@@ -91,8 +91,8 @@ parents brought in on the athlete's terms.
 - **Clubs and arenas** as shared spaces where teams see each other's progress.
 
 ### Platform and trust
-- **Native iOS and Android apps** (Capacitor wrapping the existing Next.js app; decision recorded
-  below), with HealthKit and Health Connect, camera, offline sync, push.
+- **Native iOS and Android apps** (React Native; decision recorded below), with HealthKit and
+  Health Connect, camera, offline sync, push.
 - **Watch apps** for one-tap session start and RPE entry.
 - **Wearables**: Apple Health, Health Connect, WHOOP, Garmin, Oura, Polar, Coros, Fitbit, Strava
   import.
@@ -107,9 +107,11 @@ parents brought in on the athlete's terms.
 
 - **Launch the full product**, not a tennis-only beta. Tennis remains the first deep sport and the
   production deploy of the current build proceeds in parallel so the owner can use it.
-- **Mobile stack: Capacitor** wrapping the existing Next.js frontend, with native plugins for
-  camera, HealthKit, Health Connect and pose estimation. Easy to revisit before Phase 8 starts;
-  React Native would mean rebuilding ~30 screens.
+- **Mobile stack: React Native + TypeScript** (Expo), with native Swift/Kotlin modules for camera,
+  pose estimation, HealthKit and Health Connect, and React Three Fiber for the 3D body later.
+  Decided 2026-10-24 (owner), superseding the Capacitor default: the camera and the body are the
+  centre of the product. The Next.js app stays as the web app, landing page and admin; the mobile
+  app shares the API client, validation and copy through a workspace package.
 - **Virtual world = digital-twin-centred.** The owner has not yet described the world in detail; the
   default is the twin as hub with progression and club spaces, no 3D game environment. Revisit
   before Phase 14. The VITAL AI brief (merged below) now defines the world: virtual routes and
@@ -236,13 +238,11 @@ part of the Zamor vision; where the two documents disagree, the open question is
 - Medical/rehab: provenance and date of source, clinician restrictions, verified vs AI-extracted,
   permissions, retention and sharing scope.
 
-### Open questions raised by the merge (product owner)
-- **Name**: VITAL AI or Zamor? The code, legal texts and landing page say Zamor.
-- **Mobile stack**: the brief proposes React Native + TypeScript with native Swift/Kotlin modules
-  for camera and performance (plus Three.js / React Three Fiber for the 3D viewer); the decision
-  above says Capacitor. React Native is the better fit if the camera and 3D body are the centre of
-  the product; Capacitor is faster to a first store release. Decide before Phase 8.
-- **Build order**: the brief validates the movement scan first ("Prototype: phone placement, guided
-  squat, knee flexion and shoulder elevation"), then logging, daily health, community, medical vault,
-  world. Zamor's roadmap now runs multi-sport → mobile → scan; proposed: keep that order but start
-  the scan prototype as a spike during Phase 8.
+### Decisions from the merge (product owner, 2026-10-24)
+- **Name: Zamor.** VITAL AI was the concept brief's working name; the product, code, legal texts and
+  landing page stay Zamor.
+- **Mobile stack: React Native + TypeScript** with native Swift/Kotlin modules (see the decision
+  above).
+- **Build order**: multi-sport → mobile → scan, with the movement-scan prototype (phone placement,
+  guided squat, knee flexion, shoulder elevation, on-device angles) built as a spike during Phase 8
+  so Phase 9 starts from measured results.
