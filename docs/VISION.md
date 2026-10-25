@@ -112,7 +112,8 @@ parents brought in on the athlete's terms.
   React Native would mean rebuilding ~30 screens.
 - **Virtual world = digital-twin-centred.** The owner has not yet described the world in detail; the
   default is the twin as hub with progression and club spaces, no 3D game environment. Revisit
-  before Phase 13.
+  before Phase 14. The VITAL AI brief (merged below) now defines the world: virtual routes and
+  World Challenges, an avatar body tied to measurements, the Recovery Garden and the Mirror.
 - **Movement screening is guided, not free-form**, on-device, angles only, normative ranges plus
   personal baselines, values signed off by a physio or sport scientist before release.
 
