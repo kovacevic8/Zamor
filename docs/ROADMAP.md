@@ -111,9 +111,9 @@ analyses (associations only, with sample sizes), data export (JSON/CSV/PDF) and 
 
 ---
 
-# Phases 7–13 — the health world (added 2026-10-24)
+# Phases 7–14 — the health world (added 2026-10-24, extended from the VITAL AI brief)
 
-These phases build toward `docs/VISION.md`. Same rules: one phase at a time, every acceptance
+These phases build toward `docs/VISION.md` (including the VITAL AI additions merged there). Same rules: one phase at a time, every acceptance
 criterion met, `make check` green, `code-reviewer` and `safety-reviewer` APPROVE. Every new
 knowledge-base value and every normative range is an expert estimate until a named sport
 scientist or physio signs it off in `docs/PROGRESS.md`.
@@ -153,13 +153,22 @@ camera and file access; push notifications for the Sunday narrative and check-in
 logging queue with sync; App Store and Play Store release with privacy labels matching
 `legal/privacy.md`. Native companion replaces the Apple Health file import as the default path.
 
-## Phase 9 — Movement screening
-Guided recordings of standardised movements with on-device pose estimation (MediaPipe Pose);
-camera-setup coaching; joint angles computed on device, video never uploaded; normative-range
-database (sourced, versioned like the KB) plus personal baselines; "worth working on" output in
-safety language; physio-reviewed mobility and strength routines offered as options next to a result,
-never as treatment; re-test scheduling; physio review
-recorded before release. Later in the phase: jump height, single-leg balance, agility timers.
+## Phase 9 — Movement scan
+Guided recordings of standardised movements with on-device pose estimation (MediaPipe Pose, Apple
+Vision assessed); the six-step flow (select test, position camera, check visibility, demo + 3
+trials, estimate + QA, save + compare) with poor-quality trials rejected; Quick Scan and Full Body
+Scan first, Athlete Scan and Rehabilitation Scan (clinician-configured restrictions) after; joint
+angles computed on device, video discarded unless the user keeps it, explicit consent for any cloud
+processing; the movement-test record contract (protocol/version, joint/side, device, model version,
+valid trials, quality, uncertainty, comparability); normative-range database (sourced, versioned
+like the KB) plus personal baselines; mobility timeline comparing only compatible protocols and
+flagging only changes beyond measurement uncertainty; "worth working on" output in safety language;
+physio-reviewed mobility and strength routines offered as options, never as treatment; re-test
+scheduling. Validation plan executed and recorded before any reliability claim: per-test protocol,
+benchmark against goniometer/IMU/motion capture (MAE, bias, repeatability), tests across phones,
+clothing, body types, lighting and accessibility needs. Later in the phase: jump height, single-leg
+balance, agility timers, and the gym coach (exercise recognition, rep counting, tempo, rest timer,
+video review with skeleton overlay; resistance always entered, never inferred from pose).
 
 ## Phase 10 — Sport depth, next sports
 Tennis-level depth for the next sports in order of real usage: competition logging, sport-specific
@@ -168,12 +177,16 @@ technique capture through the Phase 9 pipeline. One sport per sub-phase with a s
 review each.
 
 ## Phase 11 — Fuel
-Natural-language nutrition and hydration logging through the parser; food database; fuelling
-information around logged sessions (general, non-individualised, reviewed by a sports dietitian);
-heat and hydration for outdoor sport; supplement and medication log, informational only (WADA list
-links, no dosing or interaction statements); grocery lists and recipes. Safety: no body-shape scoring, no
-calorie targets for minors, eating-disorder safeguards, safety checker extended; counsel and a
-sports dietitian review before release.
+Photo-to-nutrition flow (meal photo, identify foods, confirm portions, nutrient lookup against USDA
+FoodData Central and verified labels, review, save) plus voice, barcode, manual ingredients and
+restaurant meals through the parser; each amount recorded as measured or guessed with its
+uncertainty; recipes, meal ideas, grocery lists, pantry, budgets, meal prep; allergies and dietary
+restrictions; optional dietitian collaboration; fuelling information around logged sessions
+(general, non-individualised, reviewed by a sports dietitian); heat and hydration for outdoor sport;
+supplement and medication log, informational only (WADA list links, no dosing or interaction
+statements). Safety: users may hide calorie totals; no body-shape scoring; no calorie targets for
+minors; eating-disorder safeguards; safety checker extended; counsel and a sports dietitian review
+before release.
 
 ## Phase 12 — Recovery and mind
 Sleep from wearables with consistency and load context; breathing and down-regulation tools tied
@@ -185,12 +198,27 @@ injury and rehab log where the athlete or physio records a return-to-play plan a
 logged load against it, never adjusting or recommending load. Safety checker
 extended to mental-health content; crisis resources; clinical review.
 
-## Phase 13 — People and the world
-Teams and clubs (rosters, schedules, team load dashboards, attendance); parent view; activity feed,
-kudos, challenges and streaks for every sport, private by default, no live location, guardian
-controls, nothing about a minor visible to strangers; find a coach/physio/partner with vetting; the
-digital-twin hub with progression and unlocks tied to healthy behaviour; club spaces. Counsel and
-safeguarding review of every social path before release.
+## Phase 13 — Health record, medical vault and Passport
+Health history with provenance: medical documents, lab values, appointments, medications,
+vaccinations, symptoms, illness and habits, each record carrying date and source, clinician
+restrictions, verified vs AI-extracted, permissions, retention and sharing scope; injury map with
+treatment history and symptom journal; clinician-entered rehab plans, restrictions and milestones
+(the app never diagnoses, never assigns an injury probability, stops painful or contraindicated
+assessments); the Passport: a time-limited, content-limited report for a new physician, physio or
+coach. Record storage tier only; anything that would be medical decision support needs specialist
+input and regulatory review first. Counsel review of health-record handling before release.
+
+## Phase 14 — People and the world
+Teams and clubs (rosters, schedules, team load dashboards, attendance); parent view; friends and
+followers, optional activity feed with private/public controls, kudos, clubs, group training,
+training-partner and event discovery, inclusive route-based World Challenges and community goals,
+coach-published session templates with athletes' private notes; every social feature opt-in,
+private by default, no live location, guardian controls, nothing about a minor visible to strangers,
+no medical or injury detail in any shared activity; find a coach/physio/partner with vetting; the
+avatar body connected to measurements and history (a visualisation, not a diagnostic twin, neutral
+colours); the Recovery Garden rewarding rest and healthy habits; the Mirror (live pose overlay on
+phone, tablet or mirror with rep count and voice instructions; 3D viewer). Counsel and safeguarding
+review of every social path before release.
 
 ## Continuous
 Watch apps; more wearables (Oura, Polar, Coros, Fitbit, Strava import); Spanish and French;

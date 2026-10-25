@@ -122,3 +122,126 @@ parents brought in on the athlete's terms.
 - Which sports get tennis-level depth after tennis? (Default order: running, soccer, basketball,
   baseball/softball, swimming, golf, volleyball.)
 - Advisory board: who are the first sport scientist and physio to sign off on the values?
+
+## Additions from the VITAL AI concept brief (merged 2026-10-24)
+
+The owner's "VITAL AI — Your intelligent body, sports and health universe" brief (11 pages,
+October 2026) covers the same world with more detail in several areas. Everything below is now
+part of the Zamor vision; where the two documents disagree, the open question is listed at the end.
+
+### Gym coach (live workout and video review)
+- **Live workout mode**: exercise recognition for supported moves, rep counting, approximate joint
+  angles and depth, rep tempo, rest timer, entered resistance, set log. Training weight always comes
+  from the user or compatible equipment, never from body pose.
+- **Video review mode**: skeleton overlay, segmented repetitions, angle and speed charts, rep-to-rep
+  and session-to-session comparison, short descriptions of visible differences.
+- Pipeline: camera frames → pose landmarks → geometric kinematics → exercise-specific segmentation →
+  measurements and plain-language feedback. Contextualise technique; no universal myths ("knees
+  must never pass toes"); never precise individual injury predictions.
+
+### Movement scan, in full
+- **Four modes**: Quick Scan (3–5 min, repeatable checks), Full Body Scan (15–25 min baseline of
+  major joints, balance, functional movements), Athlete Scan (sport-specific functional tests),
+  Rehabilitation Scan (clinician-configured restricted movements and progress records).
+- **Flow**: select test → position camera → check visibility → demo + 3 trials → estimate + QA →
+  save + compare. Poor-quality trials are rejected, limitations recorded, valid results linked to the
+  body map.
+- **Inventory**: neck bending/rotation; shoulder flexion/abduction/rotation; elbow and wrist; spine
+  forward/side bending; hip flexion/extension/abduction/rotation; knee flexion/extension;
+  weight-bearing ankle dorsiflexion; bodyweight/overhead/single-leg squat, single-leg stance,
+  sit-and-reach, jumps and landings.
+- **Honest limits**: the camera can estimate active range of motion, 2D projected angles, visible
+  alignment, tempo, rep counts, balance proxies and side-to-side differences under controlled
+  conditions. It cannot measure passive tissue flexibility, muscle force or barbell weight, and
+  cannot guarantee lab-grade 3D measurement from one camera. Rotation and small joints need special
+  views or separate validation.
+- **Mobility timeline**: current vs previous angles, side comparisons, synchronized video with pose
+  overlays. Compare only compatible protocols, and only flag changes that exceed the known
+  measurement uncertainty.
+- **Validation plan**: a documented protocol per test (camera geometry, joints, repetitions,
+  accepted and invalid conditions, permitted interpretation); benchmark against goniometer, IMU or
+  motion capture, reporting mean absolute error, bias, repeatability and confidence; test across
+  phones, angles, clothing, body types, lighting, occlusions and accessibility needs; reject
+  unreliable estimates rather than invent precision; claim reliability only for validated tests.
+
+### Nutrition (photo-first, truthful)
+- **Photo-to-nutrition flow**: meal photo → identify foods → confirm portions → nutrient lookup →
+  review estimate → save/plan. Also voice, barcode, manual ingredients and restaurant/cafeteria
+  meals.
+- Nutrients: calories, protein, carbohydrate, fat, fibre, selected vitamins and minerals, from a
+  trusted source (USDA FoodData Central) and verified labels; record whether each amount was
+  measured or guessed.
+- Practical planning: recipes, meal ideas, grocery lists, pantry tracking, budgets, meal prep;
+  dietary restrictions and allergies; optional registered-dietitian collaboration.
+- "Truthfulness over precision theater": photo-only estimates are approximate; users may hide
+  calorie totals; complex medical or high-performance nutrition needs a qualified professional.
+
+### Health record, medical vault and Passport
+- **Health history**: medical documents, blood-test and lab values, appointments, medications,
+  vaccinations, sleep, recovery, hydration, symptoms, illness and daily habits, with provenance
+  (date, source, clinician restrictions, verified vs AI-extracted) and per-record sharing scope.
+- **Injury map**: private injury locations with date/side, treatment history and a symptom journal;
+  rehab exercise plans, restrictions and milestones from the clinician; never a tissue diagnosis or a
+  numeric injury probability; stop painful or contraindicated assessments.
+- **Passport**: a time-limited, content-limited report the user creates for a new physician, physio
+  or coach, with selected assessments, sporting history, records or rehab milestones. Private medical
+  data is never public by default.
+- **Regulatory tiers**: wellness tracking (sleep, nutrition, activity, estimated movement metrics with
+  disclaimers) → record storage (medical files and labs with interoperability and privacy) → medical
+  decision support (diagnosis, treatment, clinical rehab decisions: stronger evidence, specialist
+  input and regulatory review before anything ships). Non-advertising use of health data, data
+  minimisation, encryption, export and deletion.
+
+### Load model additions
+- Three complementary categories: external work (distance, pace, power, jumps, resistance, volume,
+  sport-specific exposure), internal response (heart rate, RPE, fatigue), recovery context (sleep,
+  soreness, symptoms, illness, rest, prior training, planned schedule).
+- Gym volume load (sets × reps × resistance) for trends, labelled as not a universal stress measure.
+- Point out large volume changes, repeated demanding sessions and missing recovery context, then ask
+  for clarification rather than asserting a cause. Never use any single workload ratio as a
+  stand-alone injury-risk forecast.
+
+### The world, defined
+- **Avatar / virtual body**: an immersive body view connected to measurements and history, a
+  visualisation rather than a diagnostic twin; neutral display colours, never "healthy/unhealthy".
+- **World Challenges**: virtual routes and destinations, inclusive route-based challenges, shared
+  wellness events, community goals.
+- **Recovery Garden**: a rest-focused experience that recognises recovery and healthy habits as
+  achievements.
+- **Mirror**: phone, tablet or mirror display with live pose overlay, movement feedback, rep count
+  and voice instructions.
+- **Community**: friends and followers, optional activity feed with private/public controls, clubs,
+  group training, training-partner and event discovery; coaches publish session templates and
+  athletes add their own private RPE and recovery notes. An activity can be shared without exposing
+  medical records or injury details. Every social feature opt-in.
+
+### Experience design rules
+- Celebrate consistency, not perfection: no shame for missed sessions, imperfect meals or rest.
+- Explain, don't frighten: communicate context, uncertainty and what changed over time.
+- Include different abilities: adapt routines to real physical constraints, pain, disability and
+  non-tracking preferences.
+- Make choice normal: users opt in to metrics, reminders, sharing and the level of AI feedback.
+- Calm, professional AI voice: supportive coach tone, never impersonating a clinician or a friend.
+- Visibility, confidence, missing data and unsupported motions are part of the UI, never hidden
+  errors.
+
+### Record contracts (every saved record)
+- Movement test: protocol and version, joint and side, units and estimated value, camera view and
+  device, model version, timestamps, valid trials, quality and uncertainty, source, comparability.
+- Sports session: sport and activity, duration, segments, exercise sets/reps/resistance, effort,
+  source (voice, wearable, manual), verified vs inferred fields, original description.
+- Nutrition entry: confirmed food identity, portion and cooking details, database and label source,
+  nutrients, units, estimation method, user edits, uncertainty.
+- Medical/rehab: provenance and date of source, clinician restrictions, verified vs AI-extracted,
+  permissions, retention and sharing scope.
+
+### Open questions raised by the merge (product owner)
+- **Name**: VITAL AI or Zamor? The code, legal texts and landing page say Zamor.
+- **Mobile stack**: the brief proposes React Native + TypeScript with native Swift/Kotlin modules
+  for camera and performance (plus Three.js / React Three Fiber for the 3D viewer); the decision
+  above says Capacitor. React Native is the better fit if the camera and 3D body are the centre of
+  the product; Capacitor is faster to a first store release. Decide before Phase 8.
+- **Build order**: the brief validates the movement scan first ("Prototype: phone placement, guided
+  squat, knee flexion and shoulder elevation"), then logging, daily health, community, medical vault,
+  world. Zamor's roadmap now runs multi-sport → mobile → scan; proposed: keep that order but start
+  the scan prototype as a spike during Phase 8.
