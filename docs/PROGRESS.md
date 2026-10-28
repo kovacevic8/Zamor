@@ -18,8 +18,20 @@ The orchestrator updates this file at the end of every task and phase.
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
 | F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
 | 7 — Multi-sport | ✅ built, review-approved (code-reviewer must-fix closed, safety-reviewer must-fix closed), merged pending owner's `make test-db` and live eval | phase-7 | 5346 backend tests, 1156 frontend unit, 67 Playwright; KB 0.4.0 (80 activities, 10 sports); parse prompt 1.3.0; migration 0020; docs/VISION.md; Phases 7–13 in ROADMAP |
+| 7b — Orgs, teams, shared record | 🔨 in progress (2026-10-28) | phase-7b | Athlete OS blueprint v1.0; ROADMAP Phases 7b–7e |
+| 7c — AI drafts and tasks | ⏳ planned | - | |
+| 7d — Messaging | ⏳ planned | - | |
+| 7e — Calendar and files | ⏳ planned | - | |
 
 ## Decisions
+- 2026-10-28 (product owner): the *Athlete OS — Complete Product & Engineering Blueprint v1.0*
+  extends the live product as ROADMAP Phases 7b–7e (organizations/teams/shared record, AI drafts
+  and tasks, messaging, calendar and files), all in scope, built before Phase 8 (mobile). Lettered
+  like 2b so Phases 8–14 keep their numbers; Phase 13 and 14 text narrowed to what is left. New
+  features are adults only (blueprint D3); existing guardian features for minors are unchanged.
+  The backend stays FastAPI/Python. Clinical notes ship behind `CLINICAL_NOTES_ENABLED`, off in
+  production until counsel and a security review sign off (blueprint D8, §17); restriction
+  summaries are not gated. Team membership grants no data access by itself. Name stays Zamor.
 - 2026-10-24 (product owner): name stays Zamor; mobile stack is React Native + TypeScript with
   native Swift/Kotlin modules (supersedes the Capacitor default); the movement-scan prototype is
   built as a spike during Phase 8. The VITAL AI concept brief is merged into docs/VISION.md and
@@ -678,6 +690,64 @@ safety adjustments: `docs/DESIGN.md` (its section 10 lists the as-built deviatio
 2. `PATCH /api/v1/sessions/{id}` for `session_rpe`, `duration_min`, `surface`, `notes`, with
    correction rows (backend-engineer, then frontend-engineer for the detail screen).
 3. Then the Phase 2 scope from docs/ROADMAP.md (load estimates, weekly view, body map).
+
+## Phase 7b — Organizations, teams and the shared record — plan (2026-10-28)
+
+Design decisions (orchestrator, 2026-10-28; binding for every Phase 7b task):
+- P7-D1 Records belong to the subject athlete (`records.athlete_id`, CASCADE with the athlete).
+  The athlete reads every *approved* record about them, of every type. Drafts are visible only
+  to their author.
+- P7-D2 An author always reads every version of the records they authored (professional
+  documentation), even after their grant ends; never anyone else's.
+- P7-D3 Category per record type: `practice_note` -> `training`; `clinical_note` -> new
+  `clinical` (sensitive, grantable only to roles `physio` and new `clinician`);
+  `restriction_summary` -> new `restriction_summary` (grantable to `coach`, `s_and_c`, `physio`,
+  `clinician`). Neither new category is ever default or implied by another.
+- P7-D4 Team scope: grants gain `team_id?`. A team-scoped grant needs both owner and grantee to
+  be active members of that team, and the grantee a staff role. A record with `team_id = T` is
+  readable by a non-author grantee only through a live grant with `team_id = T`; a record with no
+  team only through a grant with no team. Existing shared reads (sessions, load, ...) keep their
+  rules; `team_id` only scopes records and the grant's lifetime.
+- P7-D5 A restriction summary is readable by the athlete, its author, and the recipients named in
+  it, each of whom must also hold a live `restriction_summary` grant in the matching team scope
+  (two consents: athlete grants, clinician addresses). It has `effective_from` and `ends_at`
+  (<= 90 days); a new version supersedes the old one; the author may archive it. Fixed fields
+  only: up to 5 restriction lines (<= 120 chars each), dates. No attachments, no clinical
+  note link shown to recipients.
+- P7-D6 Write rights: `practice_note`: the athlete (own) or a grantee with role `coach` /
+  `s_and_c` and a live `training` grant; `clinical_note`: role `physio` / `clinician` with a live
+  `clinical` grant, and only when `CLINICAL_NOTES_ENABLED`; `restriction_summary`: role `physio` /
+  `clinician` with a live `clinical` grant (not gated by the setting). The athlete never creates
+  clinical notes. Every write needs a verified email. Records are sport-agnostic.
+- P7-D7 Organizations: any verified adult can create one and becomes its `org_admin`. `org_admin`
+  and `team_manager` invite any team role; `coach` invites athletes only. Membership alone grants
+  no athlete data; admins and managers see roster names, roles and statuses only. Invitations
+  reuse the grant-invitation pattern (keyed email hash + masked hint, enumeration-neutral,
+  attach only to verified adult accounts).
+- P7-D8 Ending a membership (by the member, an `org_admin` or a `team_manager`) revokes every
+  grant with that `team_id` where the member is owner or grantee, in the same transaction. The
+  athlete gets a transition report: grants ended (grantee, role, categories, ended at),
+  summaries that stopped being visible, and a note that team-context records stay with the
+  athlete's record but are no longer visible to that team's staff.
+- P7-D9 Adults only: every Phase 7 endpoint answers 403 `adults_only` when the actor or subject
+  athlete is under 18; invitations never attach to a minor's account (indistinguishable from an
+  unknown email); grants that are team-scoped, use role `clinician`, or name `clinical` /
+  `restriction_summary` are refused for a minor owner.
+- P7-D10 `audit_events` (append-only, like `access_log`): granted and denied record reads,
+  record writes and approvals, membership changes, transition reports. Ids, action, outcome and
+  reason only; never record content.
+- P7-D11 Clinician-written text is human-authored and is not passed through the AI language
+  checker; UI copy for the summary dialog tells the author coaches see only these lines.
+
+Tasks:
+| # | Task | Agent | Files | ACs | Depends |
+|---|---|---|---|---|---|
+| T1 | Contracts: DATA_MODEL.md / API.md Phase 7b sections, `app/schemas/teams.py`, `app/schemas/records.py`, new categories and registries in `app/core/sharing.py`, `CLINICAL_NOTES_ENABLED` setting | backend-engineer | docs/DATA_MODEL.md, docs/API.md, backend/app/schemas, backend/app/core | all | - |
+| T2 | Organizations, teams, seasons, memberships, invitations, team-scoped grants, membership end + transition report; migration 0021 | backend-engineer | backend/app/db, api/routes, services, alembic | 7b.1, 7b.6, 7b.7, 7b.9 | T1 |
+| T3 | Records, versions, restriction summaries, audit_events, export/deletion; migration 0022 | backend-engineer | same | 7b.2-7b.5, 7b.7-7b.9 | T2 |
+| T4 | Role x record type x action test matrix and edge cases | test-engineer | backend/tests | 7b.2-7b.8 | T3 |
+| T5 | Frontend: team switcher, team pages, athlete record tabs, record editor, summary share dialog, transition report | frontend-engineer | frontend/ | 7b.6, 7b.8 | T3 |
+| T6 | Review: code-reviewer + safety-reviewer | reviewers | read-only | 7b.10 | T4, T5 |
 
 ## Phase 8 — Mobile apps and scan spike — plan (2026-10-24, not started)
 
