@@ -17,8 +17,19 @@ The orchestrator updates this file at the end of every task and phase.
 | H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
 | F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
+| 7 — Orgs, teams, shared record | ⏳ planned (2026-10-28) | - | Athlete OS blueprint v1.0; ROADMAP Phases 7-10 |
+| 8 — AI drafts and tasks | ⏳ planned | - | |
+| 9 — Messaging | ⏳ planned | - | |
+| 10 — Calendar and files | ⏳ planned | - | |
 
 ## Decisions
+- 2026-10-28 (Athlete OS blueprint v1.0, user decisions): the blueprint extends the live product
+  (not a separate demo), split into ROADMAP Phases 7-10, all four in scope. New team, record,
+  messaging, calendar and file features are adults only (blueprint D3); existing guardian
+  features for minors are unchanged. The backend stays FastAPI/Python. Clinical notes ship behind
+  `CLINICAL_NOTES_ENABLED`, off in production until counsel and a security review sign off
+  (blueprint D8, §17); restriction summaries are not gated. Team membership grants no data access
+  by itself. Branding stays Zamor (blueprint D10 keeps the name open).
 - 2026-10-13 (launch final L6 fixes, orchestrator under delegated authority): widening a grant,
   approving as a guardian, accepting a guardian link and sending group proposals need a verified
   email (narrowing, revoking and withdrawing never do); accepting an invitation must match what the
