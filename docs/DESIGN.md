@@ -26,7 +26,12 @@ cookie name and environment variables keep the `athleteos` name.
 5. No AI-written tips or advice anywhere ("Worth planning a lighter serving day…" is out). The
    "Why is this high?" answer is the deterministic breakdown (contributors, load types, sessions)
    and the existing "How was this calculated?" panel.
-6. No **Coach** tab (Phase 6). No sharing, export or "remembers next time" claims (Phases 3, 5, 6).
+6. No **Coach** tab (Phase 6). Sharing and export shipped in Phases 5 and 6, so the public site
+   may describe them in approved wording only: sharing is by category, the athlete chooses it,
+   can stop it at any time and is never required to share (under 18s: a parent or guardian
+   approves each one); export is JSON or CSV files plus a PDF summary. AI tips, "remembers next
+   time" claims, unbuilt wearables or providers (no WHOOP, Garmin or Health Connect on the public
+   site until they are live in production) and video stay out.
 7. No alarm framing: no red meters, no "danger", no "risk", no "injury", no wording that names a
    condition.
    The e2e helpers `expectNoAlarmWording` / `checkLoadScreen` keep enforcing this.
@@ -199,7 +204,7 @@ heading, ≥ .7 behind body text).
 **Motion** (`frontend/src/app/site.css`): hero blocks rise + blur-in with a stagger; the hero
 photo settles from 1.12; blocks below the fold rise in when they enter the viewport
 (`RevealOnScroll`, content visible without JS); the example card's recognised words get a
-sweeping highlight and its load bar draws; the ticker slides (pauses on hover, focus and with a
+sweeping highlight; the ticker slides (pauses on hover, focus and with a
 Pause button, WCAG 2.2.2); the live dot pulses three times only. Under `prefers-reduced-motion`
 nothing animates, the ticker wraps and drops its loop copy and Pause button, and the carousel
 buttons jump instead of smooth-scrolling.
@@ -213,18 +218,22 @@ buttons jump instead of smooth-scrolling.
    access** and **How it works**. Beside it (below it on mobile) the animated example card
    (the reference's "Autolog"): labelled "Example", the sentence "Tennis for 80 minutes, pretty
    intense, RPE 8.", the understood fields, "Estimated session load · 80 min × RPE 8 · 640 AU",
-   "Reported by you · High confidence".
-3. Ticker "Example entries": parsed examples across sports, each "… → est. N AU".
+   "Reported by you · High confidence" (example confidence 0.8). No bar or gauge under the
+   number: peach never encodes load.
+3. Ticker "Example entries": parsed examples across sports, each "… → est. N AU". Deliberate
+   exception to "every estimate shows confidence and source": the ticker is a one-line
+   decorative band labelled "Example entries"; the hero and how-it-works example cards carry
+   both.
 4. 01 / The idea — one paragraph, second half muted.
 5. 02 / How it works — clay-court photo with a glass "Example · Tennis practice" panel (90 min,
-   RPE 7, Est. 630 AU) and four steps: Describe, Review, Estimate, Compare.
+   RPE 7, Est. 630 AU, "Reported by you · High confidence") and four steps: Describe, Review, Estimate, Compare.
 6. 03 / What it does — "What it actually does." bento of real app pieces with the example week:
    the interactive body map with the selected region's card (Estimated, AU, level, change,
    confidence, source) and the decoded example, the dark "Tracked 16 / 9" card, region detail,
    decode, heatmap, region list.
 7. 04 / In the app — dark band, horizontal rail of eight photo cards (plain-language logging,
-   body-region load, weekly trends, check-ins and soreness, tennis in depth, imported data, Ask
-   Zamor, coaches/physios/guardians) with Previous / Next buttons (`aria-controls`, disabled at
+   body-region load, weekly trends, check-ins and soreness, tennis in depth, imported data from
+   an Apple Health export, Ask Zamor, coaches/physios/guardians) with Previous / Next buttons (`aria-controls`, disabled at
    the ends) and a focusable, named scroll region.
 8. 05 / Every sport — full-bleed photo band, "Built for every **sport.**", the sports list.
 9. 06 / Two views — "Simple or detailed." two cards.
@@ -235,8 +244,8 @@ buttons jump instead of smooth-scrolling.
     optional removal sentence. Behaviour unchanged: `source: "instagram"` for `?src=instagram`,
     else `"landing"`; nothing else is sent. Pre-launch checklist as before (privacy notice,
     contact address, neutral age question, double opt-in).
-12. Footer on the same band: wordmark, "Estimated training load for athletes. Not a medical
-    device.", How it works / Features / Privacy, Privacy notice / Terms of use / Instagram (when
+12. Footer on the same band: wordmark, "Estimated training load for athletes. Not medical
+    advice.", How it works / Features / Privacy, Privacy notice / Terms of use / Instagram (when
     configured), © 2026 Zamor.
 
 **Auth and legal pages** (`frontend/src/components/site/PublicShell.tsx`): same cream, Geist and
@@ -249,13 +258,17 @@ flows and routes are unchanged.
 - The brand is Zamor; the word "VITAL" never appears.
 - Only what Zamor does today. Left out on purpose: food/photo meal logging, body or camera
   scans, Mind/breathing, clubs/social/community, device HRV claims, "no streaks" claims, avatar
-  testimonials and named sample users. Google Health Connect is not named because the app says
-  it needs a phone app that isn't available yet.
+  testimonials and named sample users. WHOOP, Garmin and Google Health Connect are not named:
+  connections are disabled in production until credentials, registered developer apps and
+  counsel-approved terms exist, and Health Connect needs a phone app that isn't available yet.
+  Imports are described as "an Apple Health export" (workouts, resting heart rate, sleep).
+- Photos: adults or no people only; no photo of a possible minor next to body-load copy.
 - Every load number shows "Estimated"/"est." and AU (section 1.1; this overrides VITAL rule 6
   "no estimated"), and the example card shows confidence and source. Example values are labelled
   "Example" / "Example entries" / "Example week".
 - The load ramp inside the site scope is ordinal ink (`#EAE5DC` → `#0F1F1A`), never red, orange
-  or green; peach and mint never encode a load level.
+  or green; peach and mint never encode a load level (no peach bars or gauges near a number;
+  peach is only the live dot, the ticker separators, the wordmark bar and transcript highlights).
 - No external requests at runtime (fonts and photos are same-origin; `public/img/` is excluded
   from the proxy like `public/icons/`).
 - WCAG AA text contrast, 44px targets, visible focus (ink on cream, peach on dark), works at

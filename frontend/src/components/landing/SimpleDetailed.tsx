@@ -26,7 +26,7 @@ function ViewSketch({ mode }: { mode: "simple" | "detailed" }) {
       <div aria-hidden="true" className="flex items-end gap-3">
         <span className="site-draw h-24 w-24 rounded-[20px] bg-[#0F1F1A]" />
         <span className="flex flex-1 flex-col gap-2">
-          <span className="site-draw h-2 w-[80%] rounded-full bg-[#FF9F6E]" />
+          <span className="site-draw h-2 w-[80%] rounded-full bg-[#3D5A50]" />
           <span className="site-draw h-2 w-[55%] rounded-full bg-[#D2D8D3]" />
         </span>
       </div>
@@ -39,7 +39,7 @@ function ViewSketch({ mode }: { mode: "simple" | "detailed" }) {
         <span key={width} className="flex items-center gap-2">
           <span className="h-2 w-10 rounded-full bg-[#D2D8D3]" />
           <span
-            className={cn("site-draw h-2 rounded-full", index === 0 ? "bg-[#FF9F6E]" : "bg-[#3D5A50]")}
+            className={cn("site-draw h-2 rounded-full", index === 0 ? "bg-[#0F1F1A]" : "bg-[#3D5A50]")}
             style={{ width: `${String(width)}%` }}
           />
         </span>

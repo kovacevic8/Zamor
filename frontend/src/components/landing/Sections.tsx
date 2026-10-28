@@ -1,7 +1,14 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { SOURCE_LABELS } from "@/lib/labels";
+import { confidenceWord } from "@/lib/load/format";
 import { LANDING_ANCHORS, LANDING_COPY } from "./copy";
+import { DEMO_CONFIDENCE } from "./HeroDemo";
+
+function capitalise(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
 
 /** The mono section number above a heading: "02 / How it works". */
 export function SectionLabel({ children, className }: { children: string; className?: string }) {
@@ -121,9 +128,9 @@ export function HowItWorks() {
                 </div>
               ))}
             </dl>
-            <div className="mt-4 h-1 overflow-hidden rounded-full bg-[#0F1F1A]/10" aria-hidden="true">
-              <div className="site-draw h-full w-[58%] rounded-full bg-[#FF9F6E]" />
-            </div>
+            <p className="mt-4 border-t border-[#0F1F1A]/10 pt-3 text-xs text-muted">
+              {SOURCE_LABELS.reported} · {capitalise(confidenceWord(DEMO_CONFIDENCE))}
+            </p>
           </div>
         </div>
 

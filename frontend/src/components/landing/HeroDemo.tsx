@@ -3,8 +3,8 @@ import { SOURCE_LABELS } from "@/lib/labels";
 import { confidenceWord } from "@/lib/load/format";
 import { LANDING_COPY } from "./copy";
 
-/** The example's confidence: a clear sentence with duration and RPE both stated. */
-export const DEMO_CONFIDENCE = 0.9;
+/** The example's confidence (still "High"): a clear sentence with duration and RPE both stated, as in the parser gold set. */
+export const DEMO_CONFIDENCE = 0.8;
 
 const ENTITY_KINDS = ["sport", null, "time", null, "effort", null] as const;
 
@@ -79,10 +79,7 @@ export function HeroDemo() {
           <span className="site-mono ml-1.5 text-xs font-normal tracking-[0.04em] text-white/75">{demo.unit}</span>
         </p>
       </div>
-      <div className="mt-3 h-1 overflow-hidden rounded-full bg-white/15" aria-hidden="true">
-        <div className="site-draw h-full w-[64%] rounded-full bg-[#FF9F6E]" style={delay(2.2)} />
-      </div>
-      <p className="mt-3 text-xs text-white/80">
+      <p className="mt-3 border-t border-white/10 pt-3 text-xs text-white/80">
         {SOURCE_LABELS.reported} · {capitalise(confidenceWord(DEMO_CONFIDENCE))}
       </p>
     </div>

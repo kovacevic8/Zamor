@@ -150,7 +150,7 @@ export const LANDING_COPY = {
       },
       {
         title: "Imported data",
-        body: "Import workouts, heart rate and sleep from Apple Health, or connect WHOOP or Garmin. Imported workouts count only after you confirm them.",
+        body: "Import workouts, resting heart rate and sleep from an Apple Health export. Imported workouts count only after you confirm them.",
       },
       {
         title: `Ask ${APP_NAME}`,
@@ -158,7 +158,7 @@ export const LANDING_COPY = {
       },
       {
         title: "Coaches, physios and guardians",
-        body: "Invite the people you train with and choose which categories each one sees. You can stop sharing at any time.",
+        body: "Invite the people you train with and choose which categories each one sees. You can stop sharing at any time. If you're under 18, a parent or guardian approves each one.",
       },
     ],
   },
@@ -199,13 +199,13 @@ export const LANDING_COPY = {
         number: "03",
         tag: "Your call",
         title: "Share by category",
-        body: "Invite a coach, physio or guardian and pick what each one sees, such as training, load or check-ins.",
+        body: "Invite a coach, physio or guardian and pick what each one sees, such as training, load or check-ins. You can stop sharing at any time. If you're under 18, a parent or guardian approves each one.",
       },
       {
         number: "04",
         tag: "Portable",
         title: "Export or delete",
-        body: "Download everything you've logged as JSON, CSV or PDF, or delete your account.",
+        body: "Download everything you've logged as JSON or CSV files, get a PDF summary, or delete your account.",
       },
       {
         number: "05",
@@ -232,7 +232,7 @@ export const LANDING_COPY = {
   },
   footer: {
     label: "Footer",
-    tagline: "Estimated training load for athletes. Not a medical device.",
+    tagline: "Estimated training load for athletes. Not medical advice.",
     copyright: `© 2026 ${APP_NAME}.`,
     privacyPolicy: "Privacy notice",
     terms: "Terms of use",

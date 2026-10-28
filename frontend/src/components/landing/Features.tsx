@@ -73,11 +73,7 @@ export function Features() {
                   </dd>
                 </div>
               </dl>
-              <div className="flex gap-1.5" aria-hidden="true">
-                <span className="site-draw h-1.5 flex-[5] rounded-full bg-[#FF9F6E]" />
-                <span className="site-draw h-1.5 flex-[3] rounded-full bg-[#8FE3B9]" />
-                <span className="site-draw h-1.5 flex-[2] rounded-full bg-white/25" />
-              </div>
+
             </article>
             <FeatureCard eyebrow={features.drillIn.eyebrow} title={features.drillIn.title}>
               <RegionDetailVisual />

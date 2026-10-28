@@ -27,7 +27,7 @@ function stepOf(rail: HTMLElement): number {
 /** The mood photo behind each card, in the order of `LANDING_COPY.product.cards` (decorative). */
 const PHOTOS: readonly { src: string; position: string }[] = [
   { src: "/img/vital/sprinter-bw.jpg", position: "50% 50%" },
-  { src: "/img/vital/mobility-stretch.jpg", position: "45% 50%" },
+  { src: "/img/vital/forest-light.jpg", position: "60% 50%" },
   { src: "/img/vital/walk-outdoors.jpg", position: "80% 50%" },
   { src: "/img/vital/yoga-outdoor.jpg", position: "65% 50%" },
   { src: "/img/vital/tennis-clay-court.jpg", position: "75% 60%" },

@@ -58,6 +58,28 @@ describe("LandingPage", () => {
     expect(copy).not.toMatch(OUT_OF_SCOPE_CLAIMS);
   });
 
+  it("names no unlaunched provider, never pressures sharing, and keeps sharing the athlete's choice", () => {
+    const copy = JSON.stringify(LANDING_COPY);
+    // Connections are off in production; only the Apple Health export is described.
+    expect(copy).not.toMatch(/\bWHOOP\b|\bGarmin\b|Health Connect/i);
+    expect(copy).toContain("from an Apple Health export");
+    // docs/SAFETY_AND_LANGUAGE.md "Privacy": sharing never pressures.
+    expect(copy).not.toMatch(/coach can see everything|\brequired\b|must share/i);
+    const sharing = [
+      LANDING_COPY.product.cards.find((card) => card.title === "Coaches, physios and guardians")!.body,
+      LANDING_COPY.trust.cards.find((card) => card.title === "Share by category")!.body,
+    ];
+    for (const text of sharing) {
+      expect(text).toMatch(/\bchoose\b|\bpick\b/);
+      expect(text).toContain("stop sharing");
+      expect(text).toContain("If you're under 18, a parent or guardian approves each one.");
+    }
+    // Export is stated exactly.
+    expect(LANDING_COPY.trust.cards.find((card) => card.title === "Export or delete")!.body).toBe(
+      "Download everything you've logged as JSON or CSV files, get a PDF summary, or delete your account.",
+    );
+  });
+
   it("positions Zamor for every sport, tennis first (Phase 7)", () => {
     render(<LandingPage />);
 
