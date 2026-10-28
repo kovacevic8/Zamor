@@ -208,6 +208,18 @@ Scope:
    grantable to coaches or anyone else, behind `CLINICAL_NOTES_ENABLED`; counsel and safeguarding
    review before release). No role reads another discipline's notes by default.
 
+7. **Accounts for everyone and supporter home** (frontend-engineer + backend-engineer, T5; owner
+   2026-10-28): signup asks "How will you use Zamor?" (athlete / coach or staff / parent or
+   guardian), stored as the account's `primary_use` (one adult-checked profile per account stays:
+   date of birth is still required for age rules). Coaches, staff and parents land on a supporter
+   home (my athletes, my teams, invitations, weekly overview) instead of the logging screen; any
+   account can still log its own training. Under-13 rules and minor rules are unchanged.
+8. **Quieter estimates in the app** (frontend-engineer, T5; owner 2026-10-28): load numbers no longer
+   carry the word "Estimated"; each shows its value and AU with a small info control that opens how
+   it was calculated, its confidence and its source (CLAUDE.md rule 3 still met: confidence and
+   source are always one tap away and never dropped from the API). DESIGN.md §1.1 updated in the same
+   change; safety-reviewer approval required.
+
 Acceptance criteria:
 - [ ] AC7b.1 One athlete account joins two teams in different organizations without a duplicate athlete row (test).
 - [ ] AC7b.2 A coach of Team B gets 404 for every Team A record via direct URL, list, timeline, export and search, unless an explicit grant exists (test per endpoint).
@@ -219,6 +231,8 @@ Acceptance criteria:
 - [ ] AC7b.8 `CLINICAL_NOTES_ENABLED=false` makes clinical-note creation return 404 and hides the UI (test).
 - [ ] AC7b.9 Registry, export and deletion tests cover every new table; migration is reversible.
 - [ ] AC7b.11 Role x record-type matrix covers the new roles: a nutritionist never reads clinical or psych notes; nobody but author and athlete reads a `psych_note`; athletic trainer behaves like physio (tests).
+- [ ] AC7b.12 Signup records `primary_use`; a coach / staff / parent account lands on the supporter home and can still open its own log; age rules unchanged (tests + Playwright).
+- [ ] AC7b.13 No load number in the app shows the word "Estimated"; every load number has an info control exposing method, confidence and source, keyboard- and screen-reader-accessible (tests + Playwright).
 - [ ] AC7b.10 `safety-reviewer` and `code-reviewer` APPROVE.
 
 ## Phase 7c — Athlete memory and shared load

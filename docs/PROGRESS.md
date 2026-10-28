@@ -25,6 +25,16 @@ The orchestrator updates this file at the end of every task and phase.
 | 7f — Calendar | ⏳ planned | - | |
 
 ## Decisions
+- 2026-10-28 (product owner): positioning is organisation first: Zamor keeps the athlete's whole
+  team on the same page, organised by AI; load is one supporting feature (PRODUCT_SPEC "One line").
+  Accounts for everyone: a coach signs up to support their athletes, a parent to approve a
+  minor's staff; signup asks how the person will use Zamor and coaches/staff/parents land on a
+  supporter home (ROADMAP 7b item 7). The website shows no load numbers and never says
+  "estimate". In the app the word "Estimated" is dropped; each load number keeps AU and an info
+  control with method, confidence and source (ROADMAP 7b item 8; CLAUDE.md rule 3 still met,
+  DESIGN.md §1.1 changes in T5, safety review required). The website gains an AI section: what it
+  does today (structured logs, weekly summary, Ask Zamor with citations) and what is coming
+  (drafts people approve); people decide, no diagnosis.
 - 2026-10-28 (Phase 7 AC7.3 evidence, orchestrator): live `make eval-parser` (claude-haiku-4-5,
   KB 0.4.0, 84 cases). Prompt 1.3.0: overall canonical_id 94.6%, numeric 97.9%, but softball
   (canonical 50%) and volleyball (57.1% / 72.7%) failed AC7.3. Causes: a softball athlete saw the
@@ -867,7 +877,7 @@ Tasks:
 | T2b | New roles nutritionist, sport_psychologist, athletic_trainer; `nutrition_note` / `psych_note` record types and categories (contracts + implementation) | backend-engineer | schemas, core, docs | 7b.11 | T2 |
 | T3 | Records, versions, restriction summaries, audit_events, export/deletion; migration 0023 (0022 is T2b) | backend-engineer | same | 7b.2-7b.5, 7b.7-7b.9 | T2 |
 | T4 | Role x record type x action test matrix and edge cases | test-engineer | backend/tests | 7b.2-7b.8 | T3 |
-| T5 | Frontend: team switcher, team pages, athlete record tabs, record editor, summary share dialog, transition report; logged-in app restyled to the VITAL app look (dark spatial glass, peach + mint, Geist; `design/vital/DESIGN.md` §1-5 and `reference/app-*`, Zamor §1 rules win: Estimated/AU/confidence stay) | frontend-engineer | frontend/ | 7b.6, 7b.8 | T3 |
+| T5 | Frontend: team switcher, team pages, athlete record tabs, record editor, summary share dialog, transition report; logged-in app restyled to the VITAL app look (dark spatial glass, peach + mint, Geist; `design/vital/DESIGN.md` §1-5 and `reference/app-*`, Zamor §1 rules win: AU/confidence/source stay, "Estimated" word replaced by an info control per ROADMAP 7b item 8); signup "How will you use Zamor?" + supporter home (item 7, small backend `primary_use` field) | frontend-engineer (+ backend-engineer for `primary_use`) | frontend/, backend schemas/auth | 7b.6, 7b.8, 7b.12, 7b.13 | T3 |
 | T6 | Review: code-reviewer + safety-reviewer | reviewers | read-only | 7b.10 | T4, T5 |
 
 ## Phase 8 — Mobile apps and scan spike — plan (2026-10-24, not started)

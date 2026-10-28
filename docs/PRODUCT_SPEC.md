@@ -1,10 +1,19 @@
 # Product spec (condensed from Product Blueprint v1.0 + v2 review)
 
-**One line:** Train first. Tell AthleteOS what you did. It turns the session into useful,
-explainable performance intelligence and a growing long-term memory.
+**One line (2026-10-28, owner):** Zamor keeps an athlete's whole team on the same page: one shared
+record for the athlete and everyone who supports them (coaches, S&C, athletic trainers, physios,
+nutritionists, sport psychologists, parents), organised by AI, where the athlete decides who sees
+what. Training load is one feature of that record, not the headline.
 
-**Wedge:** natural-language logging + body-region load estimation + weekly load intelligence, for
-tennis (college programs, academies, serious juniors and their families, adult competitive players).
+**Accounts for everyone:** athletes, coaches, staff and parents each have their own account. A
+coach signs up to support their athletes; a parent signs up to approve a minor's coach or physio.
+
+**What the AI brings:** it turns plain language into structured, reviewable records; summarises and
+answers questions with citations; drafts notes and tasks for people to approve. People decide; it
+never diagnoses and never saves anything a person has not approved.
+
+**Earlier wedge (2025-2026 build):** natural-language logging + body-region load + weekly load
+intelligence, for tennis first.
 
 **Principles:** natural language first; structure without friction; track effects, not just
 activities; personalize over time; evidence over false precision; sport-specific depth on a
