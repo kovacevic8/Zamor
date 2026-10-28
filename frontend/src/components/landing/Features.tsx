@@ -73,7 +73,6 @@ export function Features() {
                   </dd>
                 </div>
               </dl>
-
             </article>
             <FeatureCard eyebrow={features.drillIn.eyebrow} title={features.drillIn.title}>
               <RegionDetailVisual />

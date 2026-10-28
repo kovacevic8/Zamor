@@ -153,7 +153,7 @@ export const LANDING_COPY = {
       },
       {
         title: "Coaches, physios and guardians",
-        body: "Invite the people you train with and choose which categories each one sees. You can stop sharing at any time. If you're under 18, a parent or guardian approves each one.",
+        body: "Invite the people you train with and choose which categories each one sees. You can stop sharing at any time. If you're under 18, a parent or guardian approves each coach or physio.",
       },
     ],
   },
@@ -194,7 +194,7 @@ export const LANDING_COPY = {
         number: "03",
         tag: "Your call",
         title: "Share by category",
-        body: "Invite a coach, physio or guardian and pick what each one sees, such as training, load or check-ins. You can stop sharing at any time. If you're under 18, a parent or guardian approves each one.",
+        body: "Invite a coach, physio or guardian and pick what each one sees, such as training, load or check-ins. You can stop sharing at any time. If you're under 18, a parent or guardian approves each coach or physio.",
       },
       {
         number: "04",

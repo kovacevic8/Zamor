@@ -72,7 +72,7 @@ describe("LandingPage", () => {
     for (const text of sharing) {
       expect(text).toMatch(/\bchoose\b|\bpick\b/);
       expect(text).toContain("stop sharing");
-      expect(text).toContain("If you're under 18, a parent or guardian approves each one.");
+      expect(text).toContain("If you're under 18, a parent or guardian approves each coach or physio.");
     }
     // Export is stated exactly.
     expect(LANDING_COPY.trust.cards.find((card) => card.title === "Export or delete")!.body).toBe(
@@ -215,7 +215,8 @@ describe("LandingPage", () => {
     expect(document.body.textContent).toContain("Estimated");
     expect(document.body.textContent).toMatch(/\d AU\b/);
     expect(await runAxe(container)).toHaveNoViolations();
-  });
+    // Whole-page axe takes ~1 s alone but ~5x longer during the parallel suite run.
+  }, 15_000);
 });
 
 describe("Landing footer and contact settings (build-time env)", () => {

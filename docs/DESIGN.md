@@ -29,7 +29,7 @@ cookie name and environment variables keep the `athleteos` name.
 6. No **Coach** tab (Phase 6). Sharing and export shipped in Phases 5 and 6, so the public site
    may describe them in approved wording only: sharing is by category, the athlete chooses it,
    can stop it at any time and is never required to share (under 18s: a parent or guardian
-   approves each one); export is JSON or CSV files plus a PDF summary. AI tips, "remembers next
+   approves each coach or physio); export is JSON or CSV files plus a PDF summary. AI tips, "remembers next
    time" claims and video stay out. Owner decision 2026-10-28: Zamor connects to no devices, so
    the public site names no imports, wearables, Apple Health, WHOOP, Garmin or Health Connect.
 7. No alarm framing: no red meters, no "danger", no "risk", no "injury", no wording that names a
