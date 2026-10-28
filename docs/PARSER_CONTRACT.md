@@ -51,7 +51,11 @@ weather), `narrative.py` +
 - When the total duration covers several items but only some are quantified, create an item for
   the unexplained remainder with `canonical_id: null`, confidence <= 0.5 and an assumption,
   placed where the athlete mentioned the block (see gold cases `blueprint_mixed`,
-  `remainder_drills`).
+  `remainder_drills`). Since 1.3.1: a remainder the athlete names after the other items ("rest
+  was team drills") goes where that phrase is, usually last (gold case
+  `volleyball_practice_hitting_blocking_remainder`); only a remainder for the opening block word
+  itself ("90 min of tennis with ...") goes first. The order comes from the prompt only; the
+  service never reorders activities, and the eval stays order-sensitive.
 - Session `duration_min`: the stated total, or the sum when every activity has a duration; else
   null. `session_date`: only when the athlete says when it happened ("yesterday"), resolved
   against `AthleteContext.today`; the API fills defaults.
@@ -90,7 +94,12 @@ saving: the draft is always usable without an answer.
    `basketball_conditioning_runs` stays with its sport), under
    "### Entries for the athlete's sports (<sports>) and cross-training: prefer these", then
    every remaining entry under "### Entries of other sports: use only when the log clearly
-   names that sport (otherwise leave `canonical_id` null)" (omitted when empty). Every entry is
+   names that sport (otherwise leave `canonical_id` null)" (omitted when empty). Since 1.3.1
+   the first group also holds the entries of sports shared with one of the athlete's sports
+   (`SHARED_KB_SPORTS`, via `kb_sports_for`): softball -> baseball, because the shared
+   baseball/softball entries carry `sport: baseball` with softball aliases; one direction only
+   (a baseball athlete does not get `softball_pitching` in the first group); the heading still
+   names only the athlete's sports. Every entry is
    still listed exactly once, so the knowledge-base constraint (step 5) is unchanged. The 1.1.1
    rules, checklist, tool shape, extras section and Security text are unchanged. The user
    message (`build_user_message`) holds the text inside `<athlete_log>`
@@ -440,7 +449,7 @@ request with that flag goes to) and `complete_structured(...)`.
 ## Versioning
 `PROMPT_VERSION` constant in `parser/service.py` (parse prompt) and `NARRATIVE_PROMPT_VERSION` in
 `parser/narrative_prompt.py`; bump on any prompt change and note it in PROGRESS.md. Eval results
-are compared per prompt version. Current: parse `1.3.0`, narrative `1.1.1`.
+are compared per prompt version. Current: parse `1.3.1`, narrative `1.1.1`.
 
 | prompt | version | change |
 |---|---|---|
@@ -452,6 +461,7 @@ are compared per prompt version. Current: parse `1.3.0`, narrative `1.1.1`.
 | parse | `1.2.1` | Fixes the 1.2.0 live-eval regressions. Role and MAY / MUST NOT lists back to the 1.1.1 text (the `extras` lines move to the extras section); clarification policy unchanged (1.1.1 text, test-pinned). New "Session checklist" after the 1.1.1 rules: single-item duration is the session duration, small range -> midpoint without a question, session RPE over words with intensity derived from it, a played match is always a `tennis_match` activity with its duration/intensity in addition to its `extras.matches` entry, walkover -> no match activity, remainder rules (one unquantified named item gets the rest; otherwise the remainder item; never split a total evenly). New "Tool input shape" (input IS the session, never wrapped in `session`, one minimal example not taken from the gold set). Extras section shortened and placed after both; `indoor` null unless indoors/outdoors is said. Tool schema: model-facing descriptions replace the internal docstrings. Retry message: never wrap the session. Service: deterministic `{"session": ...}` envelope unwrap (step 3). |
 | parse | `1.2.2` | Phase 5 T0 (decisions 2026-10-11 items 1-2). Extras section only: a result without a score gets a match entry with `score` null ("lost in three" -> `{"score": null, "result": "lost"}`) instead of no entry; new `retired_by` rule (self / opponent only from explicit words, otherwise null). Tool schema: parser-facing descriptions for `MatchIn.score` and `MatchIn.retired_by`. 1.1.1 session rules, checklist and tool shape unchanged. Validation: scoreless matches grounded by a result word, `retired_by` grounded by explicit words (see "Session extras"). Eval: `extras_retired_by` metric; a null gold score needs a present match with a null score. |
 | parse | `1.3.0` | Phase 7 (P7-3), multi-sport. New section "Athlete's sports" after the extras section: `sport` from the log when named, generic items -> primary sport with an assumption, prefer the first knowledge-base group, other sports' entries only when the log names that sport, words several sports share never decide the sport. Athlete context gains `secondary sports`. Knowledge base rendered in two groups (athlete's sports + cross-training first, other sports second with a restricting heading); every entry still listed once. 1.1.1 rules, checklist, tool shape, extras and Security text unchanged. Vocabulary: sport words for every `Sport`, "football" resolved only from the athlete's sports. Eval runner: per-`primary_sport` table and `by_sport` JSON. |
+| parse | `1.3.1` | Phase 7 live-eval fix (AC7.3). Session checklist: new "Order" bullet (activities follow the athlete's words; a remainder named after the other items, "rest was team drills", goes where that phrase is, usually last; only a remainder for the opening block word goes first; example not taken from the gold set); the session-RPE bullet spells out the scale for both "RPE N" and "N/10" (3/10 -> low, 7/10 -> high). Knowledge-base split: softball athletes get the shared baseball/softball entries (`sport: baseball`) in the first group (`SHARED_KB_SPORTS`). 1.1.1 rules, tool shape, extras, sports section and Security text unchanged. |
 | narrative | `1.0.0` | Initial Phase 3 weekly narrative prompt. |
 | narrative | `1.1.0` | Phase 3 review: `wellness.vs_usual` holds the API descriptors instead of differences; the prompt compares with the usual only through those descriptors; the Security section says the facts hold knowledge-base names only. |
 | narrative | `1.1.1` | Launch readiness (LR4): the `write_weekly_narrative` tool is sent with its own description (`NARRATIVE_TOOL_DESCRIPTION`: second person, cite session ids, numbers copied from the facts, descriptive only) instead of the parser's `TOOL_DESCRIPTION`. System prompt and user message unchanged; parse and coach Q&A tool descriptions unchanged. |
