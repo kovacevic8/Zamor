@@ -1,4 +1,5 @@
-"""Phase 7b shared-record DTOs: practice notes, clinical notes and restriction summaries
+"""Phase 7b shared-record DTOs: practice notes, clinical notes, restriction summaries and (T2b)
+nutrition notes and sport-psychology notes
 (docs/API.md "Records (Phase 7b)"; docs/DATA_MODEL.md "Phase 7b: organizations, teams and the
 shared record").
 
@@ -15,6 +16,12 @@ Rules these shapes encode:
   `effective_from`, `ends_at` (at most 90 days later) and the recipients. No attachments and no
   link to a clinical note. Its recipients see only `SUMMARY_FIELDS_SHOWN_TO_RECIPIENTS`.
 - Records are sport-agnostic: no sport-specific field anywhere.
+- T2b: a `nutrition_note` (category `nutrition`) is written by a nutritionist; a `psych_note`
+  (category `mental_health`, never grantable) by a sport psychologist and is read only by its
+  author and the subject athlete. Both are text only, up to 8000 characters, like clinical notes.
+  Who writes and reads each type: `app.core.sharing.WRITER_ROLES_FOR_RECORD_TYPE` /
+  `READER_ROLES_FOR_RECORD_TYPE`; `psych_note` is behind `CLINICAL_NOTES_ENABLED` like
+  `clinical_note` (`RECORD_TYPES_BEHIND_CLINICAL_NOTES_SETTING`).
 - Clinician-written text is human-authored and is not passed through the AI language checker
   (P7-D11); nothing here is AI output.
 """
@@ -56,6 +63,8 @@ class RecordStatus(StrEnum):
 
 MAX_PRACTICE_NOTE_CHARS = 4000
 MAX_CLINICAL_NOTE_CHARS = 8000
+MAX_NUTRITION_NOTE_CHARS = 8000
+MAX_PSYCH_NOTE_CHARS = 8000
 MAX_RESTRICTION_LINES = 5
 MAX_RESTRICTION_LINE_CHARS = 120
 MAX_SUMMARY_DAYS = 90
@@ -84,6 +93,16 @@ PracticeNoteText = Annotated[
 ClinicalNoteText = Annotated[
     str,
     StringConstraints(min_length=1, max_length=MAX_CLINICAL_NOTE_CHARS, strip_whitespace=True),
+    AfterValidator(_text_without_hidden_characters),
+]
+NutritionNoteText = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=MAX_NUTRITION_NOTE_CHARS, strip_whitespace=True),
+    AfterValidator(_text_without_hidden_characters),
+]
+PsychNoteText = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=MAX_PSYCH_NOTE_CHARS, strip_whitespace=True),
     AfterValidator(_text_without_hidden_characters),
 ]
 RestrictionLine = Annotated[
@@ -117,6 +136,23 @@ class ClinicalNotePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: ClinicalNoteText
+
+
+class NutritionNotePayload(BaseModel):
+    """`nutrition_note` payload (category `nutrition`, sensitive). Text only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: NutritionNoteText
+
+
+class PsychNotePayload(BaseModel):
+    """`psych_note` payload (category `mental_health`, highly sensitive). Text only; read by the
+    author and the subject athlete only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: PsychNoteText
 
 
 def _check_summary_period(effective_from: dt.date, ends_at: dt.date) -> None:
@@ -199,8 +235,29 @@ class RestrictionSummaryCreate(_CreateBase):
     payload: RestrictionSummaryPayload
 
 
+class NutritionNoteCreate(_CreateBase):
+    """A nutritionist with a live `nutrition` grant; never the athlete."""
+
+    record_type: Literal[RecordType.NUTRITION_NOTE]
+    athlete_id: UUID
+    payload: NutritionNotePayload
+
+
+class PsychNoteCreate(_CreateBase):
+    """A sport psychologist with a live grant from the athlete; never the athlete. Only while
+    `CLINICAL_NOTES_ENABLED` (else `404 not_found`)."""
+
+    record_type: Literal[RecordType.PSYCH_NOTE]
+    athlete_id: UUID
+    payload: PsychNotePayload
+
+
 RecordCreate = Annotated[
-    PracticeNoteCreate | ClinicalNoteCreate | RestrictionSummaryCreate,
+    PracticeNoteCreate
+    | ClinicalNoteCreate
+    | RestrictionSummaryCreate
+    | NutritionNoteCreate
+    | PsychNoteCreate,
     Field(discriminator="record_type"),
 ]
 """`POST /records`: a new lineage, stored as version 1 with status `draft`."""
@@ -233,8 +290,24 @@ class RestrictionSummaryRevision(_RevisionBase):
     payload: RestrictionSummaryPayload
 
 
+class NutritionNoteRevision(_RevisionBase):
+    record_type: Literal[RecordType.NUTRITION_NOTE]
+    payload: NutritionNotePayload
+
+
+class PsychNoteRevision(_RevisionBase):
+    """Only while `CLINICAL_NOTES_ENABLED` (else `404 not_found`)."""
+
+    record_type: Literal[RecordType.PSYCH_NOTE]
+    payload: PsychNotePayload
+
+
 RecordRevision = Annotated[
-    PracticeNoteRevision | ClinicalNoteRevision | RestrictionSummaryRevision,
+    PracticeNoteRevision
+    | ClinicalNoteRevision
+    | RestrictionSummaryRevision
+    | NutritionNoteRevision
+    | PsychNoteRevision,
     Field(discriminator="record_type"),
 ]
 """`POST /records/{id}/revisions`: version n+1 (status `draft`) of the same lineage. The record
@@ -348,8 +421,20 @@ class RestrictionSummaryOut(_RecordOutBase):
     payload: RestrictionSummaryPayloadOut
 
 
+class NutritionNoteOut(_RecordOutBase):
+    record_type: Literal[RecordType.NUTRITION_NOTE]
+    payload: NutritionNotePayload
+
+
+class PsychNoteOut(_RecordOutBase):
+    """Returned only to the author and the subject athlete."""
+
+    record_type: Literal[RecordType.PSYCH_NOTE]
+    payload: PsychNotePayload
+
+
 RecordOut = Annotated[
-    PracticeNoteOut | ClinicalNoteOut | RestrictionSummaryOut,
+    PracticeNoteOut | ClinicalNoteOut | RestrictionSummaryOut | NutritionNoteOut | PsychNoteOut,
     Field(discriminator="record_type"),
 ]
 
@@ -417,4 +502,9 @@ class RecordCapabilities(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    clinical_notes_enabled: bool
+    clinical_notes_enabled: bool = Field(
+        description=(
+            "False hides the clinical-note and (T2b) sport-psychology-note editors: creating, "
+            "revising or approving either type is then `404`."
+        )
+    )

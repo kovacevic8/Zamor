@@ -27,6 +27,13 @@ Rules this module encodes:
   the roles in `ROLES_FOR_CATEGORY`. A `records` row takes its category from its own
   `record_type` (`category_of_record_type`), so `records` sits in `ROW_CATEGORY_TABLES`, not in
   `CATEGORY_OF_TABLE`.
+- Phase 7b T2b (owner 2026-10-28): `nutrition` (sensitive; nutrition notes) and `mental_health`
+  (highly sensitive; sport-psychology notes). `nutrition` is grantable only to the roles in
+  `ROLES_FOR_CATEGORY`; `mental_health` is never grantable to anyone: a `psych_note` is read only
+  by its author and its subject athlete (`READER_ROLES_FOR_RECORD_TYPE` is empty for it).
+- `ROLES_FOR_CATEGORY` is total over `GRANTABLE_CATEGORIES` (test-enforced): every grantable
+  category names exactly the grant roles that may hold it, and `role_may_hold` is false for any
+  category it does not list (fail closed).
 """
 
 from collections.abc import Iterable
@@ -48,6 +55,12 @@ class DataCategory(StrEnum):
     RESTRICTION_SUMMARY = "restriction_summary"
     """Phase 7b: an approved restriction summary (a few fixed lines and dates) derived from
     clinical work and addressed to named staff. Never exposes the clinical note itself."""
+    NUTRITION = "nutrition"
+    """Phase 7b T2b: nutrition notes written by a nutritionist. Sensitive; grantable only to
+    nutritionist, clinician, physio and athletic trainer."""
+    MENTAL_HEALTH = "mental_health"
+    """Phase 7b T2b: sport-psychology notes. Highly sensitive and never grantable: only the
+    author and the subject athlete read them."""
 
 
 class RecordType(StrEnum):
@@ -57,6 +70,11 @@ class RecordType(StrEnum):
     PRACTICE_NOTE = "practice_note"
     CLINICAL_NOTE = "clinical_note"
     RESTRICTION_SUMMARY = "restriction_summary"
+    NUTRITION_NOTE = "nutrition_note"
+    """Phase 7b T2b: written by a nutritionist (category `nutrition`)."""
+    PSYCH_NOTE = "psych_note"
+    """Phase 7b T2b: written by a sport psychologist (category `mental_health`). Author and
+    subject athlete only; behind `CLINICAL_NOTES_ENABLED`."""
 
 
 DEFAULT_SHARED_CATEGORIES: frozenset[DataCategory] = frozenset()
@@ -69,12 +87,15 @@ SENSITIVE_CATEGORIES: frozenset[DataCategory] = frozenset(
         DataCategory.JOURNAL,
         DataCategory.CYCLE,
         DataCategory.CLINICAL,
+        DataCategory.NUTRITION,
+        DataCategory.MENTAL_HEALTH,
     }
 )
 """Health-adjacent categories. Never in any default-visible set; Phase 5 must require an
 explicit grant per category and must not derive access to one from a grant to another.
 `restriction_summary` is deliberately not here: it is the shared derivative a clinician writes
-so that coaches never need `clinical`; it is still never default and never implied."""
+so that coaches never need `clinical`; it is still never default and never implied. Phase 7b
+T2b adds `nutrition` and `mental_health` (the latter also never grantable)."""
 
 CATEGORY_OF_TABLE: dict[str, DataCategory] = {
     "sessions": DataCategory.TRAINING,
@@ -147,30 +168,89 @@ GRANTABLE_CATEGORIES: frozenset[DataCategory] = frozenset(
         DataCategory.MATCHES,
         DataCategory.CLINICAL,
         DataCategory.RESTRICTION_SUMMARY,
+        DataCategory.NUTRITION,
     }
 )
 """Categories a grant may name: those with a shared read path. `journal` (no journal
 sharing in Phase 5; free text such as session notes is withheld from every shared payload) and
 `cycle` (out of scope; never visible to coaches of minors) are rejected with a 422. Phase 7b
-adds `clinical` and `restriction_summary`, each limited to the roles in `ROLES_FOR_CATEGORY`."""
+adds `clinical` and `restriction_summary`, and T2b `nutrition`, each limited to the roles in
+`ROLES_FOR_CATEGORY`. `mental_health` is never grantable (a 422 like `journal`)."""
+
+_PRE_7B_ROLES = frozenset({"coach", "s_and_c", "physio", "guardian", "family", "clinician"})
+"""Every grant role that existed before T2b: each keeps every pre-7b category, as before."""
+_HEALTH_STAFF = frozenset({"physio", "athletic_trainer", "clinician"})
+"""Physio-equivalent health staff (owner 2026-10-28: an athletic trainer has the physio's
+rights everywhere)."""
 
 ROLES_FOR_CATEGORY: dict[DataCategory, frozenset[str]] = {
-    DataCategory.CLINICAL: frozenset({"physio", "clinician"}),
-    DataCategory.RESTRICTION_SUMMARY: frozenset({"coach", "s_and_c", "physio", "clinician"}),
+    DataCategory.TRAINING: _PRE_7B_ROLES | {"athletic_trainer", "nutritionist"},
+    DataCategory.LOAD: _PRE_7B_ROLES | {"athletic_trainer", "nutritionist"},
+    DataCategory.WELLNESS: _PRE_7B_ROLES
+    | {"athletic_trainer", "nutritionist", "sport_psychologist"},
+    DataCategory.SORENESS: _PRE_7B_ROLES | {"athletic_trainer"},
+    DataCategory.MATCHES: _PRE_7B_ROLES | {"athletic_trainer", "nutritionist"},
+    DataCategory.CLINICAL: _HEALTH_STAFF,
+    DataCategory.RESTRICTION_SUMMARY: _HEALTH_STAFF | {"coach", "s_and_c"},
+    DataCategory.NUTRITION: _HEALTH_STAFF | {"nutritionist"},
 }
-"""Phase 7b (P7-D3): grant roles (`app.schemas.sharing.GrantRole` values; plain strings here to
-keep this module free of schema imports) that may hold a grant naming the category. A category
-not listed here is open to every role, exactly as before Phase 7b. Enforced on
-`GrantCreate` (schema), on `PATCH /sharing/grants/{id}` (service, the role is stored) and, as
-defence in depth, by `app.core.permissions.grant_allows`."""
+"""Phase 7b (P7-D3, T2b): the grant roles (`app.schemas.sharing.GrantRole` values; plain strings
+here to keep this module free of schema imports) that may hold a grant naming the category.
+Total over `GRANTABLE_CATEGORIES` (test-enforced); a category not listed (`journal`, `cycle`,
+`mental_health`) is held by no role. Least privilege for the T2b roles (docs/PROGRESS.md
+P7-D25): a nutritionist holds `training`, `load`, `wellness`, `matches` and `nutrition` (not
+`soreness`, `clinical` or `restriction_summary`); a sport psychologist holds `wellness` only; an
+athletic trainer holds exactly what a physio holds. Enforced on `GrantCreate` (schema), on
+`PATCH /sharing/grants/{id}` (service, the role is stored), on accepting an invitation (a stored
+row breaking it is a 404) and, as defence in depth, by `app.core.permissions.grant_allows`."""
 
 CATEGORY_OF_RECORD_TYPE: dict[RecordType, DataCategory] = {
     RecordType.PRACTICE_NOTE: DataCategory.TRAINING,
     RecordType.CLINICAL_NOTE: DataCategory.CLINICAL,
     RecordType.RESTRICTION_SUMMARY: DataCategory.RESTRICTION_SUMMARY,
+    RecordType.NUTRITION_NOTE: DataCategory.NUTRITION,
+    RecordType.PSYCH_NOTE: DataCategory.MENTAL_HEALTH,
 }
 """Phase 7b (P7-D3): the category a grant must name before a non-author reads a record of that
-type. Total over `RecordType` (test-enforced)."""
+type. Total over `RecordType` (test-enforced). `psych_note` maps to `mental_health`, which no
+grant can name, so no grant ever reads one."""
+
+READER_ROLES_FOR_RECORD_TYPE: dict[RecordType, frozenset[str]] = {
+    RecordType.PRACTICE_NOTE: _HEALTH_STAFF | {"coach", "s_and_c"},
+    RecordType.CLINICAL_NOTE: _HEALTH_STAFF,
+    RecordType.RESTRICTION_SUMMARY: _HEALTH_STAFF | {"coach", "s_and_c"},
+    RecordType.NUTRITION_NOTE: _HEALTH_STAFF | {"nutritionist"},
+    RecordType.PSYCH_NOTE: frozenset(),
+}
+"""Phase 7b T2b (owner 2026-10-28: "no role reads another discipline's notes by default";
+P7-D13: guardian and family never read records): the grant roles whose grantee may read
+someone else's record of that type, in addition to holding a live grant naming
+`category_of_record_type` in the record's team scope. The subject athlete and the author are
+not roles and are handled by the read rules (P7-D1, D2). Total over `RecordType`
+(test-enforced); each set is a subset of the roles that may hold the type's category. A
+nutritionist or sport psychologist never reads practice, clinical or restriction-summary
+records, even with a `training` grant; nobody but author and athlete reads a `psych_note`.
+Enforced by the T3 records service."""
+
+WRITER_ROLES_FOR_RECORD_TYPE: dict[RecordType, tuple[frozenset[str], DataCategory]] = {
+    RecordType.PRACTICE_NOTE: (frozenset({"coach", "s_and_c"}), DataCategory.TRAINING),
+    RecordType.CLINICAL_NOTE: (_HEALTH_STAFF, DataCategory.CLINICAL),
+    RecordType.RESTRICTION_SUMMARY: (_HEALTH_STAFF, DataCategory.CLINICAL),
+    RecordType.NUTRITION_NOTE: (frozenset({"nutritionist"}), DataCategory.NUTRITION),
+    RecordType.PSYCH_NOTE: (frozenset({"sport_psychologist"}), DataCategory.WELLNESS),
+}
+"""Phase 7b (P7-D6, T2b): a grantee writes a record of the type about another athlete only with
+one of these grant roles and a live grant naming the category, in the record's team scope. The
+athlete's own practice notes are separate (P7-D6). `psych_note` names `wellness` because
+`mental_health` is never grantable and `wellness` is the only category a sport psychologist may
+hold: their live grant is the athlete's consent to be documented. Total over `RecordType`
+(test-enforced). Enforced by the T3 records service."""
+
+RECORD_TYPES_BEHIND_CLINICAL_NOTES_SETTING: frozenset[RecordType] = frozenset(
+    {RecordType.CLINICAL_NOTE, RecordType.PSYCH_NOTE}
+)
+"""Creating, revising or approving these is `404 not_found` while `CLINICAL_NOTES_ENABLED` is
+false (AC7b.8; T2b adds `psych_note`). Enforced by the T3 records service."""
 
 ROW_CATEGORY_TABLES: dict[str, str] = {"records": "record_type"}
 """Phase 7b: athlete data whose category is chosen per row, by the named column, through
@@ -195,9 +275,15 @@ def category_of_record_type(record_type: RecordType) -> DataCategory:
 
 
 def role_may_hold(role: str, category: DataCategory) -> bool:
-    """True when a grant with `role` may name `category` (`ROLES_FOR_CATEGORY`). Pure."""
-    allowed = ROLES_FOR_CATEGORY.get(category)
-    return allowed is None or role in allowed
+    """True when a grant with `role` may name `category` (`ROLES_FOR_CATEGORY`); false for a
+    category no role may hold (fail closed). Pure."""
+    return role in ROLES_FOR_CATEGORY.get(category, frozenset())
+
+
+def role_may_read_record(role: str, record_type: RecordType) -> bool:
+    """True when a grantee in `role` may read another person's `record_type` record, given the
+    matching live grant (`READER_ROLES_FOR_RECORD_TYPE`). Pure."""
+    return role in READER_ROLES_FOR_RECORD_TYPE.get(record_type, frozenset())
 
 
 def is_shared(category: DataCategory, grants: Iterable[DataCategory]) -> bool:

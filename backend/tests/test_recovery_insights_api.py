@@ -183,6 +183,7 @@ def test_recovery_and_imports_are_not_a_grant_category(world: World) -> None:
     assert {c.value for c in DataCategory} == {
         "training", "load", "wellness", "soreness", "journal", "matches", "cycle",
         "clinical", "restriction_summary",  # Phase 7b record categories
+        "nutrition", "mental_health",  # Phase 7b T2b record categories
     }  # fmt: skip
     for category in ("recovery", "wearable", "imports"):
         res = ana.client.post(

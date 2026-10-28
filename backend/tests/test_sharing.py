@@ -34,6 +34,9 @@ DOCUMENTED_CATEGORIES = {
     # Phase 7b (docs/DATA_MODEL.md "Phase 7b"): record categories.
     "clinical",
     "restriction_summary",
+    # Phase 7b T2b: nutrition notes and sport-psychology notes.
+    "nutrition",
+    "mental_health",
 }
 
 
@@ -58,6 +61,8 @@ def test_sensitive_categories_include_wellness_and_soreness_and_are_never_defaul
         DataCategory.JOURNAL,
         DataCategory.CYCLE,
         DataCategory.CLINICAL,  # Phase 7b
+        DataCategory.NUTRITION,  # Phase 7b T2b
+        DataCategory.MENTAL_HEALTH,  # Phase 7b T2b
     } == SENSITIVE_CATEGORIES
     assert SENSITIVE_CATEGORIES.isdisjoint(DEFAULT_SHARED_CATEGORIES)
     assert isinstance(SENSITIVE_CATEGORIES, frozenset)
@@ -161,9 +166,11 @@ def test_grantable_categories_exclude_journal_and_cycle() -> None:
         DataCategory.MATCHES,
         DataCategory.CLINICAL,
         DataCategory.RESTRICTION_SUMMARY,
+        DataCategory.NUTRITION,  # Phase 7b T2b
     } == GRANTABLE_CATEGORIES
     assert DataCategory.JOURNAL not in GRANTABLE_CATEGORIES
     assert DataCategory.CYCLE not in GRANTABLE_CATEGORIES
+    assert DataCategory.MENTAL_HEALTH not in GRANTABLE_CATEGORIES  # T2b: never grantable
 
 
 def test_phase3_tables_are_in_the_expected_categories() -> None:

@@ -143,9 +143,9 @@ Two shapes, and only two:
 | `sports_conflict` | 422 | Signup or `PATCH /auth/profile` whose resulting `secondary_sports` would contain the resulting `primary_sport` (Phase 7; the stored value stands in for a field that is absent from a PATCH); nothing is stored | "Your main sport is already covered. Pick other sports as secondary sports." |
 | `email_taken` | 409 | `POST /auth/confirm-email-change` when another account uses the new address by now (the token stays unused) | "That email address can't be used. Please choose a different one." |
 | `email_unchanged` | 422 | `POST /auth/change-email` with the account's current address | "That's already the email address on your account." |
-| `adults_only` | 403 | Phase 7b: any endpoint under "Organizations and teams (Phase 7b)" or "Records (Phase 7b)" called by an account under 18 (checked right after authentication, before the body and before `email_not_verified`); a grant that is team-scoped, has role `clinician` or names `clinical` / `restriction_summary` created, or widened by `PATCH`, by an owner under 18. Never for a minor *subject*: anyone else asking about an athlete under 18 (a record, a membership, an invitation to accept) gets `404 not_found`, so no adult learns an athlete's age (P7-D12) | "This part of Zamor is for people aged 18 or over." |
-| `category_not_allowed_for_role` | 422 | Phase 7b: `PATCH /sharing/grants/{id}` adding (not keeping) `clinical` to a grant whose role is not `physio` / `clinician`, or `restriction_summary` to one whose role is not `coach` / `s_and_c` / `physio` / `clinician` (on create the same rule is a validation `422`) | "That kind of information can only be shared with someone in a different role." |
-| `team_membership_required` | 409 | Phase 7b: accepting a team-scoped grant while the caller is not an active member of that team in a staff role (`coach`, `s_and_c`, `physio`, `clinician`); it stays pending | "You need to be active staff on this team to accept this." |
+| `adults_only` | 403 | Phase 7b: any endpoint under "Organizations and teams (Phase 7b)" or "Records (Phase 7b)" called by an account under 18 (checked right after authentication, before the body and before `email_not_verified`); a grant that is team-scoped, has an adults-only role (`clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`) or names `clinical` / `restriction_summary` / `nutrition` created, or widened by `PATCH`, by an owner under 18. Never for a minor *subject*: anyone else asking about an athlete under 18 (a record, a membership, an invitation to accept) gets `404 not_found`, so no adult learns an athlete's age (P7-D12) | "This part of Zamor is for people aged 18 or over." |
+| `category_not_allowed_for_role` | 422 | Phase 7b: `PATCH /sharing/grants/{id}` adding (not keeping) a category the grant's stored role may not hold (`ROLES_FOR_CATEGORY`, table in "Sharing (Phase 5)"; e.g. `clinical` for a coach, `nutrition` for an S&C coach, `soreness` for a nutritionist, anything but `wellness` for a sport psychologist; on create the same rule is a validation `422`) | "That kind of information can only be shared with someone in a different role." |
+| `team_membership_required` | 409 | Phase 7b: accepting a team-scoped grant while the caller is not an active member of that team in a staff role (`coach`, `s_and_c`, `physio`, `clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`); it stays pending | "You need to be active staff on this team to accept this." |
 | `name_not_allowed` | 422 | Phase 7b: an organization or team name with contact details (same filter as display names); never echoed | "Names can't include contact details like phone numbers, emails or social handles." |
 | `membership_exists` | 409 | Phase 7b: accepting a team invitation while the caller already has a non-ended membership of that team; `POST /teams/{id}/invitations` when the email's keyed hash matches a non-ended membership or waiting invitation of that team (same answer for known and unknown emails) | "You're already part of this team." |
 | `invalid_membership_state` | 409 | Phase 7b: accepting, declining or withdrawing an invitation that no longer waits; suspending, reinstating or ending a membership whose status does not allow it | "This membership can't be changed in its current state." |
@@ -2078,15 +2078,36 @@ linked to sessions: every active item counts every tennis session.
 
 Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults) items 1-8. Nothing
 is shared by default. A **grant** is one owner athlete -> one grantee account, one role (`coach`,
-`s_and_c`, `physio`, `guardian`, `family`, and from Phase 7b `clinician`), a list of data categories, a purpose label and an end date
+`s_and_c`, `physio`, `guardian`, `family`, and from Phase 7b `clinician`, `nutritionist`, `sport_psychologist`, `athletic_trainer`), a list of data categories, a purpose label and an end date
 (at most 365 days), revocable at any time. Roles are distinct (a physio grant gives a coach
 nothing). Categories are named one by one; the health-adjacent ones (`wellness`, `soreness`) are
 separate opt-ins and never implied by another category. Phase 5 accepts `training`, `load`,
 `wellness`, `soreness`, `matches` (`GRANTABLE_CATEGORIES`); `journal` and `cycle` are a
 validation `422` (no journal sharing yet; cycle data is out of scope). Phase 7b adds `clinical`
-(sensitive; roles `physio`, `clinician` only) and `restriction_summary` (roles `coach`,
-`s_and_c`, `physio`, `clinician` only), and an optional `team_id` that scopes a grant to one
-team (see "Team-scoped grants (Phase 7b)"). There is no "all data" value and no team-wide
+(sensitive) and `restriction_summary`, T2b adds `nutrition` (sensitive), and an optional
+`team_id` that scopes a grant to one team (see "Team-scoped grants (Phase 7b)"). T2b's
+`mental_health` (sport-psychology notes) is never grantable: naming it is a validation `422` for
+every role, like `journal`.
+
+Which grant role may hold which category (`ROLES_FOR_CATEGORY`, docs/PROGRESS.md P7-D3, P7-D25;
+anything else is a validation `422` on create and `422 category_not_allowed_for_role` on PATCH):
+
+| Grant role | training | load | wellness | soreness | matches | clinical | restriction_summary | nutrition |
+|---|---|---|---|---|---|---|---|---|
+| `coach` | yes | yes | yes | yes | yes | - | yes | - |
+| `s_and_c` | yes | yes | yes | yes | yes | - | yes | - |
+| `physio` | yes | yes | yes | yes | yes | yes | yes | yes |
+| `athletic_trainer` | yes | yes | yes | yes | yes | yes | yes | yes |
+| `clinician` | yes | yes | yes | yes | yes | yes | yes | yes |
+| `nutritionist` | yes | yes | yes | - | yes | - | - | yes |
+| `sport_psychologist` | - | - | yes | - | - | - | - | - |
+| `guardian` | yes | yes | yes | yes | yes | - | - | - |
+| `family` | yes | yes | yes | yes | yes | - | - | - |
+
+`clinician`, `nutritionist`, `sport_psychologist` and `athletic_trainer` are adults-only roles
+(an owner under 18 gets `403 adults_only`). The athletic trainer otherwise has the physio's
+rights everywhere (including the exception digest); nutritionist and sport psychologist never
+join the digest or send planning proposals. There is no "all data" value and no team-wide
 grant: a team-scoped grant is still one owner -> one grantee. A coach can never require a grant (error copy says so).
 
 All endpoints require the cookie (`401 not_authenticated` first) and act on the caller's own
@@ -2183,8 +2204,9 @@ guardian_not_applicable` (`guardian` role by an adult),
 `422 invalid_grant_period`, `409 grant_exists` (one live grant per grantee and scope), `422`
 validation. Phase 7b: optional `team_id` (see "Team-scoped grants": `404` when the caller is not
 an active member of that team; roles `guardian` / `family` with a `team_id` are a validation
-`422`), and `403 adults_only` for an owner under 18 asking for a team-scoped grant, role
-`clinician`, or `clinical` / `restriction_summary` (checked after the rate limit, before the
+`422`), and `403 adults_only` for an owner under 18 asking for a team-scoped grant, an
+adults-only role (`clinician`, `nutritionist`, `sport_psychologist`, `athletic_trainer`), or
+`clinical` / `restriction_summary` / `nutrition` (checked after the rate limit, before the
 other rules).
 
 **Launch final L3: neutral creation.** For `coach`, `s_and_c`, `physio` and `family` the answer
@@ -2280,7 +2302,9 @@ same athlete already shares with the caller through another accepted, live grant
 again under a second email): `409 grant_exists` ("This athlete already shares with you. You can
 decline this one; they can edit the sharing you already have."). The grant row and the
 athlete's row are locked while this is decided, so two invitations from one athlete accepted at
-the same moment leave one live grant.
+the same moment leave one live grant. Phase 7b: a stored grant that its owner (under 18) could
+not have made, or (T2b) whose role may not hold one of its categories or that names a category
+no grant may name, can only exist around the API and is `404`.
 
 ### `POST /sharing/invitations/{id}/decline` -> `200 InvitationDecision`
 `{"id": "5c1f...", "decision": "declined"}`. Terminal: the owner sees `declined` (and still no
@@ -2595,7 +2619,9 @@ Rules for every endpoint in this section and in "Records (Phase 7b)":
   never `403` (the same answer as an unknown id). Logs carry ids, roles and statuses only (never
   names or emails).
 - Role names (`TeamRole`): `org_admin` (organization-wide; its membership has no team),
-  `team_manager`, `coach`, `s_and_c`, `physio`, `clinician`, `athlete`. One non-ended
+  `team_manager`, `coach`, `s_and_c`, `physio`, `clinician`, and from T2b `nutritionist`,
+  `sport_psychologist`, `athletic_trainer` (staff, invited by an `org_admin` or `team_manager`
+  only, inviting nobody themselves), `athlete`. One non-ended
   membership per person per team.
 - "Membership" in the visibility rules below means a stored `active` or `suspended` row. A
   waiting invitation shows the invited person nothing of the team except the invitation itself
@@ -2724,7 +2750,8 @@ copied. A grantee is named only if they had accepted the grant (as in `GET /shar
 
 ### Team-scoped grants (Phase 7b)
 `GrantCreate` has `team_id?` (null: a personal grant, exactly as before). With a `team_id`: the
-role must be `coach`, `s_and_c`, `physio` or `clinician` (validation `422` otherwise), the caller
+role must be `coach`, `s_and_c`, `physio`, `clinician`, `nutritionist`, `sport_psychologist` or
+`athletic_trainer` (validation `422` otherwise), the caller
 must be an active member of that team in any role (`404` otherwise) and the grantee, when they
 accept, an active member in a staff role (`409 team_membership_required` otherwise, it stays
 pending). One live grant per person **and scope**: a personal grant and a team-scoped grant to
@@ -2733,8 +2760,8 @@ A stored grant that such a rule refuses for a minor owner is `404` to the grante
 accept it (P7-D12) and never allows anything. The grant is
 effective only while both memberships are active; ending either membership revokes it (above).
 `GrantOut`, `InvitationOut` and `SharedAthleteOut` gain `team_id` (null for a personal grant).
-A team-scoped grant, a `clinician` grant and any grant naming `clinical` or
-`restriction_summary` are refused for an owner under 18 (`403 adults_only`). Existing shared
+A team-scoped grant, a grant in an adults-only role and any grant naming `clinical`,
+`restriction_summary` or `nutrition` are refused for an owner under 18 (`403 adults_only`). Existing shared
 reads (sessions, load, wellness, soreness, matches) do not look at `team_id`; it scopes records
 and the grant's lifetime only (P7-D4).
 
@@ -2754,6 +2781,20 @@ Record types and their category (`category_of_record_type`):
 | `practice_note` | `training` | the athlete (own) or a grantee with role `coach` / `s_and_c` and a live `training` grant | no |
 | `clinical_note` | `clinical` | a grantee with role `physio` / `clinician` and a live `clinical` grant; never the athlete | **yes** |
 | `restriction_summary` | `restriction_summary` | a grantee with role `physio` / `clinician` and a live `clinical` grant | no |
+| `nutrition_note` (T2b) | `nutrition` | a grantee with role `nutritionist` and a live `nutrition` grant; never the athlete | no |
+| `psych_note` (T2b) | `mental_health` (never grantable) | a grantee with role `sport_psychologist` and a live grant (by least privilege it names `wellness`); never the athlete | **yes** |
+
+T2b: wherever this section says `physio` (create, read, recipients), `athletic_trainer` has the
+same rights. Readers by role besides the athlete and the author (`READER_ROLES_FOR_RECORD_TYPE`;
+each also needs a live grant naming the type's category in the record's team scope):
+`practice_note`: coach, s_and_c, physio, athletic_trainer, clinician; `clinical_note`: physio,
+athletic_trainer, clinician; `restriction_summary`: named recipients among coach, s_and_c,
+physio, athletic_trainer, clinician; `nutrition_note`: nutritionist, physio, athletic_trainer,
+clinician; `psych_note`: **nobody** (author and athlete only; never in another person's list,
+timeline, search, count, export or transition report). No role reads another discipline's
+notes by default: a nutritionist or sport psychologist never reads practice notes, clinical
+notes or restriction summaries, and only the author and the athlete read psych notes. Payloads:
+`NutritionNotePayload` / `PsychNotePayload`, `text` 1-8000 characters (like clinical notes).
 
 A team-scoped record (`team_id` set) needs the author's grant to have the same `team_id` and the
 author to be an active staff member of that team; a personal record (`team_id` null) a grant with
@@ -2771,11 +2812,11 @@ record writes an `audit_events` row (no content). Every response carries `source
 and `confidence` (1.0) for human-written records.
 
 **`CLINICAL_NOTES_ENABLED`** (default `false`; production stays `false` until counsel and the
-security review sign off): while false, `POST /records` with `record_type: "clinical_note"`,
-a revision of a clinical note and approving a clinical-note draft all answer `404 not_found`
-(after body validation; nothing stored), and `GET /records/capabilities` returns
-`clinical_notes_enabled: false` so the client hides the editor (AC7b.8). Existing clinical notes
-stay readable to their athlete and author; nothing else changes.
+security review sign off): while false, `POST /records` with `record_type: "clinical_note"`
+or (T2b) `"psych_note"`, a revision of either and approving a draft of either all answer
+`404 not_found` (after body validation; nothing stored), and `GET /records/capabilities`
+returns `clinical_notes_enabled: false` so the client hides both editors (AC7b.8). Existing
+clinical and psych notes stay readable to their athlete and author; nothing else changes.
 
 ### `GET /records/capabilities` -> `200 RecordCapabilities`
 `{"clinical_notes_enabled": false}`.

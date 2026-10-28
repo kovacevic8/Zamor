@@ -50,25 +50,50 @@ class GrantRole(StrEnum):
     """Phase 7b: a clinician (team doctor or other licensed health professional) who may hold
     `clinical` and `restriction_summary` grants. Adult owners only (P7-D9, enforced by the
     service)."""
+    NUTRITIONIST = "nutritionist"
+    """Phase 7b T2b: may hold `training`, `load`, `wellness`, `matches` and `nutrition`
+    (`app.core.sharing.ROLES_FOR_CATEGORY`); writes `nutrition_note` records. Adult owners only."""
+    SPORT_PSYCHOLOGIST = "sport_psychologist"
+    """Phase 7b T2b: may hold `wellness` only; writes `psych_note` records, which only the author
+    and the athlete read. Adult owners only."""
+    ATHLETIC_TRAINER = "athletic_trainer"
+    """Phase 7b T2b: the physio's rights everywhere (categories, record writes, team staff).
+    Adult owners only (unlike physio, which a minor may grant with a guardian's approval)."""
 
+
+ADULTS_ONLY_GRANT_ROLES: frozenset[GrantRole] = frozenset(
+    {
+        GrantRole.CLINICIAN,
+        GrantRole.NUTRITIONIST,
+        GrantRole.SPORT_PSYCHOLOGIST,
+        GrantRole.ATHLETIC_TRAINER,
+    }
+)
+"""Phase 7b (P7-D9, T2b): grant roles an owner under 18 can never grant (`403 adults_only` on
+create; a stored row is a 404 to its grantee and allows nothing)."""
 
 ADULT_GRANTEE_ROLES: frozenset[GrantRole] = frozenset(
-    {GrantRole.COACH, GrantRole.S_AND_C, GrantRole.PHYSIO, GrantRole.CLINICIAN}
+    {GrantRole.COACH, GrantRole.S_AND_C, GrantRole.PHYSIO} | ADULTS_ONLY_GRANT_ROLES
 )
-"""Roles that need guardian co-approval when the owner is a minor. `clinician` is listed for
-defence in depth only: Phase 7b refuses a minor's `clinician` grant outright (P7-D9)."""
+"""Roles that need guardian co-approval when the owner is a minor. The `ADULTS_ONLY_GRANT_ROLES`
+are listed for defence in depth only: Phase 7b refuses them for a minor outright (P7-D9)."""
 
 
 TEAM_GRANT_ROLES: frozenset[GrantRole] = frozenset(
-    {GrantRole.COACH, GrantRole.S_AND_C, GrantRole.PHYSIO, GrantRole.CLINICIAN}
+    {GrantRole.COACH, GrantRole.S_AND_C, GrantRole.PHYSIO} | ADULTS_ONLY_GRANT_ROLES
 )
 """Phase 7b: grant roles a team-scoped grant may carry (its grantee must be active staff of the
 team: `app.schemas.teams.GRANTEE_STAFF_ROLES`). Never `guardian` or `family`."""
 
 RESTRICTED_FOR_MINOR_CATEGORIES: frozenset[DataCategory] = frozenset(
-    {DataCategory.CLINICAL, DataCategory.RESTRICTION_SUMMARY}
+    {
+        DataCategory.CLINICAL,
+        DataCategory.RESTRICTION_SUMMARY,
+        DataCategory.NUTRITION,
+        DataCategory.MENTAL_HEALTH,
+    }
 )
-"""Phase 7b (P7-D9): categories no grant from an owner under 18 may name."""
+"""Phase 7b (P7-D9, T2b): categories no grant from an owner under 18 may name."""
 
 
 class GrantStatus(StrEnum):
@@ -113,8 +138,9 @@ def _check_categories(value: list[DataCategory]) -> list[DataCategory]:
 
 
 def _check_role_categories(role: "GrantRole", categories: list[DataCategory]) -> None:
-    """Phase 7b P7-D3: `clinical` only for physio / clinician, `restriction_summary` only for
-    coach / S&C / physio / clinician (`app.core.sharing.ROLES_FOR_CATEGORY`)."""
+    """Phase 7b P7-D3 / T2b: each category only for the roles listed in
+    `app.core.sharing.ROLES_FOR_CATEGORY` (e.g. `clinical` only for physio / athletic trainer /
+    clinician, `nutrition` never for a coach)."""
     refused = sorted(c.value for c in categories if not role_may_hold(role.value, c))
     if refused:
         allowed = "; ".join(
@@ -157,8 +183,9 @@ class GrantCreate(BaseModel):
         description=(
             "Phase 7b: scope the grant to one team. The caller must be an active member of that "
             "team (else 404); the grantee accepts only as an active staff member of it "
-            "(`409 team_membership_required`). Only for roles coach, s_and_c, physio and "
-            "clinician. Refused for an athlete under 18 (`403 adults_only`). Null: a personal "
+            "(`409 team_membership_required`). Only for roles coach, s_and_c, physio, "
+            "clinician, nutritionist, sport_psychologist and athletic_trainer (never guardian or "
+            "family). Refused for an athlete under 18 (`403 adults_only`). Null: a personal "
             "grant, exactly as before Phase 7b."
         ),
     )
@@ -177,7 +204,7 @@ class GrantCreate(BaseModel):
     def _role_may_hold_categories(self) -> "GrantCreate":
         _check_role_categories(self.role, self.categories)
         if self.team_id is not None and self.role not in TEAM_GRANT_ROLES:
-            raise ValueError("a team-scoped grant is for a coach, S&C, physio or clinician")
+            raise ValueError("a team-scoped grant is for team staff, never guardian or family")
         return self
 
 

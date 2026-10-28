@@ -151,7 +151,7 @@ check "GET /api/v1/legal/terms" 200 "$(code "$BASE/api/v1/legal/terms")"
 
 email="smoke-$(rand 4)@example.com"
 password="smoke-$(rand 8)"
-signup_body() { printf '{"email":"%s","password":"%s","display_name":"Smoke","date_of_birth":"1990-01-01","timezone":"UTC","accepted_terms_version":"%s","accepted_privacy_version":"%s"}' "$1" "$password" "$terms_version" "$privacy_version"; }
+signup_body() { printf '{"email":"%s","password":"%s","display_name":"Smoke","date_of_birth":"1990-01-01","timezone":"UTC","primary_sport":"tennis","accepted_terms_version":"%s","accepted_privacy_version":"%s"}' "$1" "$password" "$terms_version" "$privacy_version"; }
 
 check "signup (sets cookie)" 201 "$(code -c "$COOKIES" -H 'content-type: application/json' \
   --data "$(signup_body "$email")" "$BASE/api/v1/auth/signup")"

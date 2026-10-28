@@ -2311,3 +2311,95 @@ def test_migration_0021_creates_team_tables_and_downgrade_revokes_team_grants(
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")
+
+
+# --- 0022: Phase 7b T2b role column widths ----------------------------------------------------
+
+
+def test_migration_0022_widens_roles_and_downgrade_only_narrows_sharing(postgres_url: str) -> None:
+    """0021 -> 0022 widens `grants.role` and `memberships.role` to String 32 (no drift), so
+    `sport_psychologist` (18 characters) fits. 0022 -> 0021 revokes every live grant in a T2b
+    role or naming `nutrition` / `mental_health` (a declined one and an ordinary coach grant are
+    untouched), renames the `sport_psychologist` grant role to `sport_psych`, deletes T2b-role
+    memberships and narrows both columns back to String 16; up again is clean."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    owner = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    pro = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    stamp = datetime(2026, 10, 28, 12, 0, tzinfo=UTC)
+    org, team, kept_member, psych_member = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    grants = {
+        "coach": ("coach", '["training"]', "active"),
+        "psych": ("sport_psychologist", '["wellness"]', "active"),
+        "nutri": ("nutritionist", '["nutrition"]', "pending_acceptance"),
+        "trainer": ("athletic_trainer", '["training"]', "active"),
+        "physio_nutrition": ("physio", '["training", "nutrition"]', "active"),
+        "declined": ("nutritionist", '["training"]', "declined"),
+    }
+    ids = {name: uuid.uuid4() for name in grants}
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0021")
+        assert _columns(postgres_url, "grants")["role"]["type"].length == 16
+        command.upgrade(cfg, "0022")
+        for table in ("grants", "memberships"):
+            assert _columns(postgres_url, table)["role"]["type"].length == 32
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0022")
+
+        _insert_athlete(engine, owner, stamp, "mig22@example.com")
+        _insert_athlete(engine, pro, stamp, "mig22p@example.com")
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO organizations (id, name, created_at, updated_at) "
+                     "VALUES (:id, 'Club', :t, :t)"),
+                {"id": org, "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO teams (id, organization_id, name, created_at, updated_at) "
+                     "VALUES (:id, :o, 'First', :t, :t)"),
+                {"id": team, "o": org, "t": stamp},
+            )  # fmt: skip
+            for membership_id, person, role in (
+                (kept_member, owner, "athlete"),
+                (psych_member, pro, "sport_psychologist"),
+            ):
+                conn.execute(
+                    text("INSERT INTO memberships (id, organization_id, team_id, user_id, role, "
+                         "status, accepted_at, valid_from, created_at, updated_at) VALUES (:id, "
+                         ":o, :tm, :u, :r, 'active', :t, :t, :t, :t)"),
+                    {"id": membership_id, "o": org, "tm": team, "u": person["user"], "r": role,
+                     "t": stamp},
+                )  # fmt: skip
+            for name, (role, categories, status) in grants.items():
+                conn.execute(
+                    text("INSERT INTO grants (id, owner_athlete_id, grantee_user_id, role, "
+                         "categories, purpose, starts_at, ends_at, status, digest, "
+                         "created_by_user_id, created_at, updated_at) VALUES (:id, :a, :g, :r, "
+                         "CAST(:c AS jsonb), 'Block', :t, :t, :s, false, :u, :t, :t)"),
+                    {"id": ids[name], "a": owner["athlete"], "g": pro["user"], "r": role,
+                     "c": categories, "s": status, "u": owner["user"], "t": stamp},
+                )  # fmt: skip
+
+        command.downgrade(cfg, "0021")
+        for table in ("grants", "memberships"):
+            assert _columns(postgres_url, table)["role"]["type"].length == 16
+        with engine.connect() as conn:
+            rows = {
+                row.id: (row.role, row.status, row.revoked_at)
+                for row in conn.execute(text("SELECT id, role, status, revoked_at FROM grants"))
+            }
+            memberships = set(conn.execute(text("SELECT id FROM memberships")).scalars())
+        assert rows[ids["coach"]] == ("coach", "active", None)
+        assert rows[ids["declined"]] == ("nutritionist", "declined", None)
+        for name in ("psych", "nutri", "trainer", "physio_nutrition"):
+            assert rows[ids[name]][1] == "revoked" and rows[ids[name]][2] is not None, name
+        assert rows[ids["psych"]][0] == "sport_psych"
+        assert memberships == {kept_member}
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")

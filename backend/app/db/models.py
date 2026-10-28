@@ -634,8 +634,10 @@ class Grant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """The typed email masked (`a•••@example.com`) for the owner's own list; never the address."""
     accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     declined_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
-    role: Mapped[str] = mapped_column(String(16), nullable=False)
-    """`coach`, `s_and_c`, `physio`, `guardian` or `family` (`app.schemas.sharing.GrantRole`)."""
+    role: Mapped[str] = mapped_column(String(32), nullable=False)
+    """A `GrantRole` value (`app.schemas.sharing`): `coach`, `s_and_c`, `physio`, `guardian`,
+    `family`, and from Phase 7b `clinician`, `nutritionist`, `sport_psychologist`,
+    `athletic_trainer` (String 32 from migration 0022: `sport_psychologist` has 18 characters)."""
     categories: Mapped[list[str]] = mapped_column(json_type(), nullable=False)
     purpose: Mapped[str] = mapped_column(String(120), nullable=False)
     starts_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
@@ -1133,8 +1135,8 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
     )
-    role: Mapped[str] = mapped_column(String(16), nullable=False)
-    """A `TeamRole` value (`app.schemas.teams`)."""
+    role: Mapped[str] = mapped_column(String(32), nullable=False)
+    """A `TeamRole` value (`app.schemas.teams`); String 32 from migration 0022."""
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     ended_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
     invite_email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)

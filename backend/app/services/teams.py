@@ -123,7 +123,7 @@ def audit_membership_event(
 
     TODO(Phase 7b T3): write one append-only `audit_events` row here (actor, team, action,
     outcome `done`, object type and id; never names, emails or content; docs/DATA_MODEL.md
-    "audit_events"). The table arrives with migration 0022; until then this only logs ids."""
+    "audit_events"). The table arrives with migration 0023 (T3); until then this only logs ids."""
     logger.info(
         "membership audit action=%s object_type=%s object_id=%s team_id=%s actor_user_id=%s",
         action,

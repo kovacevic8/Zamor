@@ -36,6 +36,12 @@ class TeamRole(StrEnum):
     S_AND_C = "s_and_c"
     PHYSIO = "physio"
     CLINICIAN = "clinician"
+    NUTRITIONIST = "nutritionist"
+    """Phase 7b T2b. Staff; invites nobody."""
+    SPORT_PSYCHOLOGIST = "sport_psychologist"
+    """Phase 7b T2b. Staff; invites nobody."""
+    ATHLETIC_TRAINER = "athletic_trainer"
+    """Phase 7b T2b. Staff with the physio's rights; invites nobody."""
     ATHLETE = "athlete"
 
 
@@ -43,11 +49,22 @@ STAFF_ROLES: frozenset[TeamRole] = frozenset(set(TeamRole) - {TeamRole.ATHLETE})
 """Roles that see the full roster of their team (names, roles, statuses; never athlete data)."""
 
 GRANTEE_STAFF_ROLES: frozenset[TeamRole] = frozenset(
-    {TeamRole.COACH, TeamRole.S_AND_C, TeamRole.PHYSIO, TeamRole.CLINICIAN}
+    {
+        TeamRole.COACH,
+        TeamRole.S_AND_C,
+        TeamRole.PHYSIO,
+        TeamRole.CLINICIAN,
+        TeamRole.NUTRITIONIST,
+        TeamRole.SPORT_PSYCHOLOGIST,
+        TeamRole.ATHLETIC_TRAINER,
+    }
 )
 """Team roles that may be the grantee of a team-scoped grant (P7-D4: "a staff role"). Managers
 and admins administer the team; they read athlete data only through a grant like anyone else,
-and never `clinical` or `restriction_summary` by role alone (AC7b.3)."""
+and never `clinical` or `restriction_summary` by role alone (AC7b.3). T2b adds nutritionist,
+sport psychologist and athletic trainer (the last exactly like physio). Which categories the
+grant may carry is decided by its grant role (`app.core.sharing.ROLES_FOR_CATEGORY`), not by
+the membership role."""
 
 INVITABLE_ROLES: frozenset[TeamRole] = frozenset(set(TeamRole) - {TeamRole.ORG_ADMIN})
 """Roles an invitation may carry. In Phase 7b the organization's creator is its only
@@ -59,7 +76,9 @@ INVITABLE_BY: dict[TeamRole, frozenset[TeamRole]] = {
     TeamRole.COACH: frozenset({TeamRole.ATHLETE}),
 }
 """P7-D7: who may invite which roles (the inviter's active membership role). Any other role
-invites nobody (`404 not_found`, as for a team the caller does not belong to)."""
+(`s_and_c`, `physio`, `clinician`, and from T2b `nutritionist`, `sport_psychologist`,
+`athletic_trainer`, `athlete`) invites nobody (`404 not_found`, as for a team the caller does
+not belong to). An `org_admin` or `team_manager` may invite every T2b role."""
 
 
 class MembershipStatus(StrEnum):

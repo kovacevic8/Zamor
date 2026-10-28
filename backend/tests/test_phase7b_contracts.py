@@ -105,37 +105,51 @@ def test_record_type_mapping_is_total_and_matches_p7_d3() -> None:
         "practice_note",
         "clinical_note",
         "restriction_summary",
+        "nutrition_note",  # T2b
+        "psych_note",  # T2b
     }
     assert category_of_record_type(RecordType.PRACTICE_NOTE) is DataCategory.TRAINING
     assert category_of_record_type(RecordType.CLINICAL_NOTE) is DataCategory.CLINICAL
     assert (
         category_of_record_type(RecordType.RESTRICTION_SUMMARY) is DataCategory.RESTRICTION_SUMMARY
     )
+    assert category_of_record_type(RecordType.NUTRITION_NOTE) is DataCategory.NUTRITION
+    assert category_of_record_type(RecordType.PSYCH_NOTE) is DataCategory.MENTAL_HEALTH
     for record_type in RecordType:
-        assert category_of_record_type(record_type) in GRANTABLE_CATEGORIES
+        if record_type is RecordType.PSYCH_NOTE:
+            # T2b: `mental_health` is never grantable; author and athlete only.
+            assert category_of_record_type(record_type) not in GRANTABLE_CATEGORIES
+        else:
+            assert category_of_record_type(record_type) in GRANTABLE_CATEGORIES
 
 
 def test_role_restrictions_follow_p7_d3() -> None:
-    assert set(ROLES_FOR_CATEGORY) == set(NEW_CATEGORIES)
+    # T2b: the map is total over the grantable categories (tests/test_phase7b_roles.py has
+    # the full role x category table); `athletic_trainer` has the physio's rights.
+    assert set(ROLES_FOR_CATEGORY) == set(GRANTABLE_CATEGORIES)
     known = {role.value for role in GrantRole}
     for roles in ROLES_FOR_CATEGORY.values():
         assert roles <= known
-    assert ROLES_FOR_CATEGORY[DataCategory.CLINICAL] == {"physio", "clinician"}
+    assert ROLES_FOR_CATEGORY[DataCategory.CLINICAL] == {"physio", "clinician", "athletic_trainer"}
     assert ROLES_FOR_CATEGORY[DataCategory.RESTRICTION_SUMMARY] == {
         "coach",
         "s_and_c",
         "physio",
         "clinician",
+        "athletic_trainer",
     }
     for role in ("coach", "s_and_c", "guardian", "family", "team_manager", "org_admin"):
         assert not role_may_hold(role, DataCategory.CLINICAL)
     for role in ("guardian", "family", "team_manager", "org_admin"):
         assert not role_may_hold(role, DataCategory.RESTRICTION_SUMMARY)
-    # Categories that existed before Phase 7b stay open to every role.
-    old = GRANTABLE_CATEGORIES - set(NEW_CATEGORIES)
+    # Categories that existed before Phase 7b stay open to every role that existed before
+    # T2b (the T2b roles hold them by least privilege, P7-D25).
+    old = GRANTABLE_CATEGORIES - set(NEW_CATEGORIES) - {DataCategory.NUTRITION}
+    t2b = {"nutritionist", "sport_psychologist", "athletic_trainer"}
     for category in old:
         for role in GrantRole:
-            assert role_may_hold(role.value, category)
+            if role.value not in t2b:
+                assert role_may_hold(role.value, category)
 
 
 def test_phase7b_registries_are_disjoint_from_every_other_registry() -> None:
@@ -205,11 +219,11 @@ def test_grant_create_enforces_the_role_category_rule(
 
 def test_grant_create_accepts_every_grantable_category_once() -> None:
     every = sorted(c.value for c in GRANTABLE_CATEGORIES)
-    assert len(every) == 7
+    assert len(every) == 8  # T2b adds `nutrition`
     GrantCreate.model_validate(_grant_body("clinician", every))
     with pytest.raises(ValidationError):
         GrantCreate.model_validate(_grant_body("clinician", [*every, "training"]))
-    for not_grantable in ("journal", "cycle"):
+    for not_grantable in ("journal", "cycle", "mental_health"):
         with pytest.raises(ValidationError):
             GrantCreate.model_validate(_grant_body("physio", [not_grantable]))
 

@@ -11,8 +11,9 @@ where they are enforced. Default deny everywhere:
   `active`, has started, has not ended (`now <= ends_at`), is not revoked and names the
   category. `GRANTABLE_CATEGORIES` bound what any grant can unlock; `journal` and `cycle` are
   never unlocked in Phase 5. Phase 7b: a grant never unlocks a category its role may not hold
-  (`app.core.sharing.role_may_hold`: `clinical` only for physio / clinician,
-  `restriction_summary` only for coach / S&C / physio / clinician), whatever the stored row says.
+  (`app.core.sharing.role_may_hold` over `ROLES_FOR_CATEGORY`: e.g. `clinical` only for physio /
+  athletic trainer / clinician, `nutrition` only for nutritionist / physio / athletic trainer /
+  clinician), whatever the stored row says.
 - While the owner is a minor (age from date of birth in the owner's timezone, not the stored
   `is_minor` flag, so the 18th birthday takes effect on the day): a coach, S&C or physio grant
   must have been approved by a guardian who holds an ACTIVE guardian link to that minor right
@@ -37,8 +38,10 @@ where they are enforced. Default deny everywhere:
   owner holds an `active` membership of that team and the grantee an `active` membership in a
   staff role (`GRANTEE_STAFF_ROLES`); a suspended membership pauses it (not revoked), an ended
   one has revoked it. Defence in depth for an owner under 18 (the service refuses to create
-  such grants): a team-scoped or `clinician` grant allows nothing at all, and no grant unlocks
-  `clinical` or `restriction_summary`; the grant's other categories behave as before.
+  such grants): a team-scoped grant or one in an adults-only role (`clinician`, `nutritionist`,
+  `sport_psychologist`, `athletic_trainer`) allows nothing at all, and no grant unlocks
+  `clinical`, `restriction_summary` or `nutrition`; the grant's other categories behave as
+  before.
 
 The status helpers are pure (no DB, no clock): the clock is always passed in.
 """
@@ -57,6 +60,7 @@ from app.api import errors
 from app.core.sharing import GRANTABLE_CATEGORIES, DataCategory, role_may_hold
 from app.db.models import AccessLogEntry, Athlete, Grant, GuardianLink, Membership, User
 from app.schemas.sharing import (
+    ADULTS_ONLY_GRANT_ROLES,
     RESTRICTED_FOR_MINOR_CATEGORIES,
     GrantRole,
     GrantStatus,
@@ -250,16 +254,35 @@ def needs_review(grant: Grant, owner: Athlete, now: datetime) -> bool:
     return grant.reviewed_at is None or grant.reviewed_at < turned_18
 
 
+ADULTS_ONLY_GRANT_ROLE_VALUES = frozenset(role.value for role in ADULTS_ONLY_GRANT_ROLES)
+
+
 def restricted_for_minor(role: str, categories: Iterable[str], team_id: uuid.UUID | None) -> bool:
-    """Phase 7b (P7-D9): True for a grant (or, given one category, a use of it) an owner under
-    18 may never have: team-scoped, role `clinician`, or naming `clinical` /
-    `restriction_summary`. Pure."""
+    """Phase 7b (P7-D9, T2b): True for a grant (or, given one category, a use of it) an owner
+    under 18 may never have: team-scoped, an adults-only role (`ADULTS_ONLY_GRANT_ROLES`), or
+    naming a `RESTRICTED_FOR_MINOR_CATEGORIES` category. Pure."""
     restricted = {category.value for category in RESTRICTED_FOR_MINOR_CATEGORIES}
     return (
         team_id is not None
-        or role == GrantRole.CLINICIAN.value
+        or role in ADULTS_ONLY_GRANT_ROLE_VALUES
         or bool(restricted & set(categories))
     )
+
+
+def stored_grant_is_consistent(role: str, categories: Iterable[str]) -> bool:
+    """True when a stored grant's role is known and every category it names is grantable and
+    may be held by that role (`role_may_hold`). A row breaking this can only exist around the
+    API; accepting it is refused (T2b). Pure."""
+    if role not in KNOWN_GRANT_ROLES:
+        return False
+    for value in categories:
+        try:
+            category = DataCategory(value)
+        except ValueError:
+            return False
+        if category not in GRANTABLE_CATEGORIES or not role_may_hold(role, category):
+            return False
+    return True
 
 
 def grant_allows(
@@ -285,8 +308,8 @@ def grant_allows(
     if is_minor_at(owner, now) and restricted_for_minor(
         grant.role, [category.value], grant.team_id
     ):
-        # Phase 7b P7-D9, whatever is stored: a minor's team-scoped or clinician grant allows
-        # nothing, and no grant of a minor unlocks `clinical` or `restriction_summary`.
+        # Phase 7b P7-D9, whatever is stored: a minor's team-scoped or adults-only-role grant
+        # allows nothing, and no grant of a minor unlocks a restricted-for-minor category.
         return False
     return effective_grant_status(grant, owner, now, active_guardian_ids) is GrantStatus.ACTIVE
 
@@ -436,9 +459,15 @@ PROPOSER_ROLES: frozenset[str] = frozenset({GrantRole.COACH.value, GrantRole.S_A
 """Grant roles whose grantee may send planning proposals (never physio, guardian or family)."""
 
 DIGEST_ROLES: frozenset[str] = frozenset(
-    {GrantRole.COACH.value, GrantRole.S_AND_C.value, GrantRole.PHYSIO.value}
+    {
+        GrantRole.COACH.value,
+        GrantRole.S_AND_C.value,
+        GrantRole.PHYSIO.value,
+        GrantRole.ATHLETIC_TRAINER.value,
+    }
 )
-"""Grant roles that put the owner in the grantee's coach exception digest."""
+"""Grant roles that put the owner in the grantee's coach exception digest. T2b: the athletic
+trainer like the physio; never nutritionist or sport psychologist (least privilege, P7-D25)."""
 
 ENDPOINT_PROPOSE = "planning.propose"
 """`access_log.endpoint` of a planning proposal (`POST /planning/groups`)."""

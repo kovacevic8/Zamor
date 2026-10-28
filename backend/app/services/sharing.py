@@ -62,6 +62,7 @@ from app.core.permissions import (
     is_minor_at,
     needs_review,
     restricted_for_minor,
+    stored_grant_is_consistent,
 )
 from app.core.rate_limit import DatabaseRateLimiter
 from app.core.sharing import DataCategory, role_may_hold
@@ -301,7 +302,8 @@ def create_grant(
     owner_minor = is_minor_at(owner, now)
     categories = [category.value for category in payload.categories]
     if owner_minor and restricted_for_minor(role.value, categories, payload.team_id):
-        # Phase 7b P7-D9: never a team-scoped, clinician or clinical / summary grant for a minor.
+        # Phase 7b P7-D9 / T2b: never a team-scoped grant, an adults-only role (clinician,
+        # nutritionist, sport psychologist, athletic trainer) or a restricted category.
         logger.info("grant create refused (adults only) owner_athlete_id=%s", owner.id)
         raise errors.adults_only()
     if payload.team_id is not None and not active_member(db, owner.user_id, payload.team_id):
@@ -463,7 +465,7 @@ def patch_grant(
         and restricted_for_minor(grant.role, grant.categories, grant.team_id)
     ):
         # Phase 7b P7-D9 (closes the T1 known gap): a minor never widens into a team-scoped,
-        # clinician or clinical / summary grant.
+        # adults-only-role or restricted-category grant.
         db.rollback()
         raise errors.adults_only()
     if grant.status == STORED_GRANT_PENDING_ACCEPTANCE:
@@ -677,6 +679,12 @@ def accept_invitation(
         # an adult who must not learn the athlete's age, so this is the plain 404.
         db.rollback()
         logger.info("grant acceptance refused (restricted for minor) grant_id=%s", grant_id)
+        raise errors.not_found()
+    if not stored_grant_is_consistent(grant.role, grant.categories):
+        # Phase 7b T2b: a stored row naming a category its role may not hold (or one no grant
+        # may name, such as `mental_health`) can only exist around the API: plain 404.
+        db.rollback()
+        logger.info("grant acceptance refused (role / category) grant_id=%s", grant_id)
         raise errors.not_found()
     if not _matches_invitation(grant, seen):
         db.rollback()

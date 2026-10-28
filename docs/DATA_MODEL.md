@@ -292,12 +292,13 @@ narrative written from a deleted check-in does not outlive it (rewritten from th
 ### Data categories
 Every table that stores athlete data maps to one data category in
 `backend/app/core/sharing.py` (`DataCategory`: `training`, `load`, `wellness`, `soreness`,
-`journal`, `matches`, `cycle`, and from Phase 7b `clinical`, `restriction_summary`;
+`journal`, `matches`, `cycle`, and from Phase 7b `clinical`, `restriction_summary`,
+`nutrition`, `mental_health`;
 `CATEGORY_OF_TABLE`), and a test asserts that every table with an
 `athlete_id` or `session_id` column has an entry, so a new table cannot fall outside the sharing
 model unnoticed. `DEFAULT_SHARED_CATEGORIES` is empty: **nothing is shared by default**.
 `SENSITIVE_CATEGORIES` (`wellness`, `soreness`, `journal`, `cycle`, and from Phase 7b
-`clinical`) are never in any
+`clinical`, `nutrition`, `mental_health`) are never in any
 default-visible set and never implied by another category's grant; Phase 5's `grants` must name
 each of them explicitly (`is_shared(category, grants)` is the one question every future read
 path asks; from Phase 5 the gate `app.core.permissions.authorize` enforces it). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
@@ -323,8 +324,8 @@ wearable data and the Ask Zamor audit (`wearable_workouts`, `recovery_metrics`,
 fourth registry, `OWNER_ONLY_TABLES`, shown only to the owner through their own endpoints, with
 no shared read path, so no grant can include them. Grants may name only
 `GRANTABLE_CATEGORIES` (`training`, `load`, `wellness`, `soreness`, `matches`, and from Phase 7b
-`clinical` and `restriction_summary`, each limited to the roles in `ROLES_FOR_CATEGORY`);
-`journal` and `cycle` are not grantable. Phase 7b adds two more registries (`ROW_CATEGORY_TABLES`
+`clinical`, `restriction_summary` and `nutrition`), each limited to the roles in
+`ROLES_FOR_CATEGORY`; `journal`, `cycle` and (Phase 7b) `mental_health` are not grantable. Phase 7b adds two more registries (`ROW_CATEGORY_TABLES`
 for `records`, whose category is chosen per row, and `ORGANIZATION_TABLES`); see "Phase 7b:
 organizations, teams and the shared record" below.
 
@@ -384,7 +385,7 @@ Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults). AP
 
 | Table | Key fields |
 |---|---|
-| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id? (FK users CASCADE; nullable from 0018: NULL while an invitation waits for an account with that verified email), grantee_email_hash? (String 64, indexed, 0018: keyed HMAC-SHA256 of the email the owner typed, never the email; NULL on grants made before 0018), grantee_email_hint? (String 320, 0018: the typed email masked, `b***@example.com`, for the owner's own list), accepted_at? / declined_at? (0018; backfilled `accepted_at = created_at` for every earlier grant), role (String 16: `coach|s_and_c|physio|guardian|family`, and from Phase 7b `clinician` (adult owners only); `family` only when the owner is 18 or older, any adult grantee, no guardian link; no migration needed, the column is an unconstrained string), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `pending_acceptance|declined|active|pending_guardian|revoked`, the first two from launch final L3; a row with any other stored status or an unknown role is inactive everywhere and listed to the owner as `revoked`, Phase 5 T5; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false; puts the owner in the grantee's coach digest, for adult and minor owners alike), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL; never the grantee: a guardian cannot approve a grant to themselves, and approval must match the grant's categories, digest and ends_at as the guardian saw them), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
+| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id? (FK users CASCADE; nullable from 0018: NULL while an invitation waits for an account with that verified email), grantee_email_hash? (String 64, indexed, 0018: keyed HMAC-SHA256 of the email the owner typed, never the email; NULL on grants made before 0018), grantee_email_hint? (String 320, 0018: the typed email masked, `b***@example.com`, for the owner's own list), accepted_at? / declined_at? (0018; backfilled `accepted_at = created_at` for every earlier grant), role (String 16, String 32 from 0022: `coach|s_and_c|physio|guardian|family`, and from Phase 7b `clinician|nutritionist|sport_psychologist|athletic_trainer` (adult owners only); `family` only when the owner is 18 or older, any adult grantee, no guardian link; `clinician` needed no migration, 0022 widened the column for `sport_psychologist`), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `pending_acceptance|declined|active|pending_guardian|revoked`, the first two from launch final L3; a row with any other stored status or an unknown role is inactive everywhere and listed to the owner as `revoked`, Phase 5 T5; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false; puts the owner in the grantee's coach digest, for adult and minor owners alike), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL; never the grantee: a guardian cannot approve a grant to themselves, and approval must match the grant's categories, digest and ends_at as the guardian saw them), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
 | `guardian_invites` | minor_athlete_id (FK athletes CASCADE), code_hash (String 64, **unique**: HMAC-SHA256 of the normalised code keyed with the server secret; the code itself is never stored or logged), expires_at (created + 7 days; set to now when a newer invite closes it), redeemed_by_user_id? (FK users SET NULL), redeemed_at?; index minor_athlete_id |
 | `guardian_links` | guardian_user_id (FK users CASCADE), minor_athlete_id (FK athletes CASCADE), status (String 24, stored `pending_acceptance|cooling_off|cancelled|ended`; `active` is derived when `now >= active_from`, and `ended` with reason `turned_18` is derived from the minor's date of birth and timezone), accepted_at?, active_from? (accepted_at + 48 h), ended_at?, ended_reason? (String 32: `cancelled_by_minor|cancelled_by_guardian|turned_18`); indexes guardian_user_id, minor_athlete_id |
 | `access_log` | owner_athlete_id (FK athletes CASCADE), viewer_user_id? (FK users SET NULL), grant_id? (FK grants SET NULL), category (String 16), endpoint (String 120, the route template), created_at (= the read time); index (owner_athlete_id, created_at) |
@@ -696,19 +697,58 @@ accounts aged 18 or over, and only about subject athletes aged 18 or over.
   sensitive: it is the derivative written so that coaches never need `clinical`). Both are in
   `GRANTABLE_CATEGORIES`; neither is in `DEFAULT_SHARED_CATEGORIES` (still empty) and neither is
   implied by any other category (`is_shared` is a plain membership test).
-- `ROLES_FOR_CATEGORY` (P7-D3): `clinical` -> roles `physio`, `clinician`;
-  `restriction_summary` -> `coach`, `s_and_c`, `physio`, `clinician`. Categories not listed are
-  open to every role, exactly as before. Enforced on `GrantCreate` (schema validator, `422`),
-  on `PATCH /sharing/grants/{id}` (service, the role is stored: `422
-  category_not_allowed_for_role`, T2) and by `app.core.permissions.grant_allows` (defence in
-  depth: a stored row breaking the rule unlocks nothing in that category).
-- `GrantRole` gains `clinician` (also in `ADULT_GRANTEE_ROLES` for defence in depth; the T2
-  service refuses a minor owner's `clinician` grant outright).
-- `RecordType` (`practice_note|clinical_note|restriction_summary`) and
+- T2b (owner 2026-10-28) adds `nutrition` (sensitive, grantable, role-limited) and
+  `mental_health` (highly sensitive, in `SENSITIVE_CATEGORIES`, **not** in
+  `GRANTABLE_CATEGORIES`: a grant naming it is a validation `422` for every role). Neither is
+  default or implied.
+- `ROLES_FOR_CATEGORY` (P7-D3, T2b; total over `GRANTABLE_CATEGORIES`, test-enforced; a category
+  it does not list is held by no role). Least privilege for the T2b roles: P7-D25.
+
+  | Grant role | training | load | wellness | soreness | matches | clinical | restriction_summary | nutrition |
+  |---|---|---|---|---|---|---|---|---|
+  | `coach` | yes | yes | yes | yes | yes | - | yes | - |
+  | `s_and_c` | yes | yes | yes | yes | yes | - | yes | - |
+  | `physio` | yes | yes | yes | yes | yes | yes | yes | yes |
+  | `athletic_trainer` (T2b) | yes | yes | yes | yes | yes | yes | yes | yes |
+  | `clinician` | yes | yes | yes | yes | yes | yes | yes | yes |
+  | `nutritionist` (T2b) | yes | yes | yes | - | yes | - | - | yes |
+  | `sport_psychologist` (T2b) | - | - | yes | - | - | - | - | - |
+  | `guardian` | yes | yes | yes | yes | yes | - | - | - |
+  | `family` | yes | yes | yes | yes | yes | - | - | - |
+
+  `journal`, `cycle` and `mental_health`: no role. Enforced on `GrantCreate` (schema
+  validator, `422`), on `PATCH /sharing/grants/{id}` (service, the role is stored: `422
+  category_not_allowed_for_role`, T2), on accepting an invitation (a stored row breaking it is
+  `404`, T2b) and by `app.core.permissions.grant_allows` (defence in depth: a stored row breaking
+  the rule unlocks nothing in that category).
+- `GrantRole` gains `clinician` and (T2b) `nutritionist`, `sport_psychologist`,
+  `athletic_trainer`: together `ADULTS_ONLY_GRANT_ROLES` (also in `ADULT_GRANTEE_ROLES` for
+  defence in depth; the service refuses them for a minor owner outright). The athletic trainer
+  has the physio's rights everywhere (categories, team staff, record writes and reads, digest)
+  except that a minor can never grant it.
+- `RecordType` (`practice_note|clinical_note|restriction_summary|nutrition_note|psych_note`) and
   `category_of_record_type` (total, test-enforced): `practice_note` -> `training`,
-  `clinical_note` -> `clinical`, `restriction_summary` -> `restriction_summary`.
-- A grant that is team-scoped, has role `clinician`, or names `clinical` /
-  `restriction_summary` is refused for a minor owner (P7-D9; T2 service, `403 adults_only`).
+  `clinical_note` -> `clinical`, `restriction_summary` -> `restriction_summary`,
+  `nutrition_note` -> `nutrition`, `psych_note` -> `mental_health` (never grantable, so no grant
+  ever reads one).
+- `READER_ROLES_FOR_RECORD_TYPE` (T2b; total, test-enforced; enforced by the T3 service): the
+  grant roles whose grantee may read someone else's record of that type, on top of a live grant
+  naming its category in the record's team scope. No role reads another discipline's notes by
+  default; guardian and family never read records (P7-D13).
+
+  | `record_type` | Readers besides the athlete and the author | Writers (role + live grant naming) |
+  |---|---|---|
+  | `practice_note` | coach, s_and_c, physio, athletic_trainer, clinician | coach, s_and_c + `training` (and the athlete, own) |
+  | `clinical_note` | physio, athletic_trainer, clinician | physio, athletic_trainer, clinician + `clinical` |
+  | `restriction_summary` | named recipients among coach, s_and_c, physio, athletic_trainer, clinician | physio, athletic_trainer, clinician + `clinical` |
+  | `nutrition_note` | nutritionist, physio, athletic_trainer, clinician | nutritionist + `nutrition` |
+  | `psych_note` | nobody | sport_psychologist + a live grant (it can only name `wellness`) |
+
+  Writers: `WRITER_ROLES_FOR_RECORD_TYPE`. `clinical_note` and `psych_note` creation, revision and
+  approval are behind `CLINICAL_NOTES_ENABLED` (`RECORD_TYPES_BEHIND_CLINICAL_NOTES_SETTING`).
+- A grant that is team-scoped, has an adults-only role, or names `clinical` /
+  `restriction_summary` / `nutrition` / `mental_health` (`RESTRICTED_FOR_MINOR_CATEGORIES`) is
+  refused for a minor owner (P7-D9; T2 service, `403 adults_only`).
 
 ### Tables
 All carry `id`, `created_at`, `updated_at`.
@@ -720,7 +760,7 @@ Migration `0021_phase7b_teams.py`:
 | `organizations` | name (String 120, contact-detail filter as for display names), created_by_user_id? (FK users SET NULL; indexed, for export and deletion); no athlete reference |
 | `teams` | organization_id (FK organizations RESTRICT), name (String 80), archived_at?; index organization_id. Teams and organizations are never hard-deleted in Phase 7b (no endpoint); RESTRICT keeps a record or grant from ever losing its team scope |
 | `seasons` | team_id (FK teams CASCADE), name (String 60), starts_on, ends_on (Date; `ends_on >= starts_on`, at most 366 days); index team_id. Labels only: nothing is filtered by season |
-| `memberships` | organization_id (FK organizations RESTRICT), team_id? (FK teams RESTRICT; NULL only for role `org_admin`), user_id? (FK users CASCADE; NULL while an invitation waits for an account), role (String 16: `org_admin|team_manager|coach|s_and_c|physio|clinician|athlete`), status (String 16, stored `invited|active|suspended|ended`), ended_reason? (String 16: `declined|withdrawn|expired|left|removed`), invite_email_hash? (String 64, indexed), invite_email_hint? (String 320), invited_by_user_id? (FK users SET NULL), invite_expires_at? (created + 14 days), accepted_at?, valid_from? (= accepted_at), valid_to? (= the end time), ended_by_user_id? (FK users SET NULL); indexes (team_id, status), (user_id, status), (organization_id, role). One non-ended membership per (team, user) and per (team, invite_email_hash): partial unique indexes `ux_memberships_team_user_open` / `ux_memberships_team_invite_open` over rows whose stored status is not `ended` (on Postgres and SQLite), plus the same service check. A stored `invited` row past `invite_expires_at` reads `ended` / `expired`; the service stores that end (status `ended`, `valid_to` = the expiry) before a new invitation of the team is checked, so an expired invitation never blocks a new one. `org_admin` rows have `team_id` NULL (NULLs never collide in the unique indexes) |
+| `memberships` | organization_id (FK organizations RESTRICT), team_id? (FK teams RESTRICT; NULL only for role `org_admin`), user_id? (FK users CASCADE; NULL while an invitation waits for an account), role (String 16, String 32 from 0022: `org_admin|team_manager|coach|s_and_c|physio|clinician|nutritionist|sport_psychologist|athletic_trainer|athlete`), status (String 16, stored `invited|active|suspended|ended`), ended_reason? (String 16: `declined|withdrawn|expired|left|removed`), invite_email_hash? (String 64, indexed), invite_email_hint? (String 320), invited_by_user_id? (FK users SET NULL), invite_expires_at? (created + 14 days), accepted_at?, valid_from? (= accepted_at), valid_to? (= the end time), ended_by_user_id? (FK users SET NULL); indexes (team_id, status), (user_id, status), (organization_id, role). One non-ended membership per (team, user) and per (team, invite_email_hash): partial unique indexes `ux_memberships_team_user_open` / `ux_memberships_team_invite_open` over rows whose stored status is not `ended` (on Postgres and SQLite), plus the same service check. A stored `invited` row past `invite_expires_at` reads `ended` / `expired`; the service stores that end (status `ended`, `valid_to` = the expiry) before a new invitation of the team is checked, so an expired invitation never blocks a new one. `org_admin` rows have `team_id` NULL (NULLs never collide in the unique indexes) |
 
 `grants` gains (0021): team_id? (FK teams RESTRICT; P7-D4) and ended_by_membership_id? (FK
 memberships SET NULL: set when a membership end revoked the grant, P7-D8; drives the transition
@@ -730,10 +770,15 @@ team (`app.core.permissions.team_scope_active`, checked by `authorize` and
 `GET /shared/athletes`): a suspension pauses it without changing the row, a membership end
 revokes it. One live grant per (owner, typed email or grantee) **and scope** (`team_id`, or
 none); a personal and a team-scoped grant to the same person can coexist. Team-scoped grants
-carry only roles `coach`, `s_and_c`, `physio`, `clinician`. `GrantOut.revoked_by` reads `team`
+carry only roles `coach`, `s_and_c`, `physio`, `clinician` and (T2b) `nutritionist`,
+`sport_psychologist`, `athletic_trainer`; the grantee's membership must be one of the staff roles
+in `GRANTEE_STAFF_ROLES` (the same seven). `GrantOut.revoked_by` reads `team`
 for a grant a membership end revoked.
 
-Migration `0022_phase7b_records.py`:
+Migration `0022_phase7b_roles.py` (T2b): `grants.role` and `memberships.role` widen to String 32
+(`sport_psychologist` has 18 characters). No new table or column.
+
+Migration `0023_phase7b_records.py`:
 
 | Table | Key fields |
 |---|---|
@@ -746,6 +791,8 @@ Per-type `records.payload` (exactly the request DTO's payload, `app.schemas.reco
   format character), `related_session_id?` (one of the subject athlete's sessions the author can
   read). Sport-agnostic: no sport fields.
 - `clinical_note`: `text` (1-8000 characters, same character rule).
+- `nutrition_note` (T2b): `text` (1-8000 characters, same character rule).
+- `psych_note` (T2b): `text` (1-8000 characters, same character rule).
 - `restriction_summary`: `lines` (1-5, each 1-120 characters, one line of plain text),
   `effective_from`, `ends_at` (Dates in the athlete's timezone, inclusive;
   `effective_from <= ends_at <= effective_from + 90 days`). Recipients are rows of
@@ -847,6 +894,12 @@ pairwise disjoint (already asserted by `tests/test_phase7b_contracts.py`).
   organization, team, season, membership and invitation). Grants with role `clinician` or the
   new categories need no change: pre-7b code reads an unknown role as `revoked` and drops
   unknown categories (fail closed, Phase 5 T5).
-- `0022_phase7b_records.py`: creates `records`, `restriction_summary_recipients`,
+- `0022_phase7b_roles.py` (T2b): widens `grants.role` and `memberships.role` to String 32.
+  Downgrade: first sets every non-terminal grant with a T2b role or naming `nutrition` /
+  `mental_health` to stored `revoked` (only ever narrows sharing), renames grant role
+  `sport_psychologist` to `sport_psych` (unknown to 0021 code, so inactive and listed `revoked`),
+  deletes every membership and team invitation in a T2b role (0021 code cannot read them), then
+  narrows both columns back to String 16.
+- `0023_phase7b_records.py` (T3): creates `records`, `restriction_summary_recipients`,
   `audit_events`. Downgrade drops all three, with every record version, every summary
   recipient and the whole audit history (take a copy first).

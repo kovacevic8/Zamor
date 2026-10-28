@@ -826,13 +826,46 @@ T2 decisions (backend-engineer, 2026-10-28; reversible, recorded for review):
 - Test fix: `tests/test_migrations.py` 0015 and 0019 had failed on Postgres since 0020 (they read
   the head ORM at an older revision); now compared at head as the 0018 test does.
 
+T2b decisions (backend-engineer, 2026-10-28; reversible, recorded for review; owner decision of
+2026-10-28 on the new roles is binding):
+- P7-D25 Least privilege for the new grant roles (`ROLES_FOR_CATEGORY`, now total over the
+  grantable categories): `nutritionist` holds `training`, `load`, `wellness`, `matches`,
+  `nutrition`, not `soreness` (body-region pain is not needed for nutrition work), not
+  `restriction_summary` (P7-D3 addressees stay coach / S&C / health staff), never `clinical`;
+  `sport_psychologist` holds `wellness` only; `athletic_trainer` holds exactly what `physio`
+  holds, `nutrition` included. `nutrition` is held by nutritionist, physio, athletic trainer and
+  clinician only; `mental_health` by nobody.
+- P7-D26 All three are adults-only grant roles (`ADULTS_ONLY_GRANT_ROLES`, with `clinician`): a
+  minor owner gets `403 adults_only`, a stored row is `404` to the grantee and allows nothing.
+  So the athletic trainer differs from the physio in one place: a minor can never grant it.
+  `nutrition` and `mental_health` join `RESTRICTED_FOR_MINOR_CATEGORIES`.
+- P7-D27 Record readers by role (`READER_ROLES_FOR_RECORD_TYPE`, for T3): a nutritionist or sport
+  psychologist never reads practice notes, clinical notes or restriction summaries, even with a
+  `training` grant ("no role reads another discipline's notes by default"); nutrition notes are
+  read by nutritionist, physio, athletic trainer and clinician with a `nutrition` grant; psych
+  notes by author and athlete only.
+- P7-D28 Psych-note write right (for T3): role `sport_psychologist` with a live grant from the
+  athlete in the record's team scope; since that role may hold only `wellness`, the grant names
+  `wellness` (`WRITER_ROLES_FOR_RECORD_TYPE`). `mental_health` stays ungrantable.
+- P7-D29 Digest: `athletic_trainer` joins `DIGEST_ROLES` like `physio`; nutritionist and sport
+  psychologist do not. Planning proposals stay coach / S&C only.
+- P7-D30 Accepting a stored grant whose role may not hold one of its categories (or that names a
+  non-grantable category) is `404` (it can only exist around the API).
+- P7-D31 Migration 0022 widens `grants.role` / `memberships.role` to String 32
+  (`sport_psychologist` is 18 characters); T3's records migration becomes 0023.
+
+- P7-D32 (orchestrator, protective; T2b open risk): a team-scoped grant's role must equal the
+  grantee's active membership role in that team (a team nutritionist can only receive a
+  `nutritionist` grant there), checked on create, accept and every read; a mismatch is 422 on
+  create and makes a stored grant ineffective. Personal grants keep the owner-chosen role.
+
 Tasks:
 | # | Task | Agent | Files | ACs | Depends |
 |---|---|---|---|---|---|
 | T1 | Contracts: DATA_MODEL.md / API.md Phase 7b sections, `app/schemas/teams.py`, `app/schemas/records.py`, new categories and registries in `app/core/sharing.py`, `CLINICAL_NOTES_ENABLED` setting | backend-engineer | docs/DATA_MODEL.md, docs/API.md, backend/app/schemas, backend/app/core | all | - |
 | T2 | Organizations, teams, seasons, memberships, invitations, team-scoped grants, membership end + transition report; migration 0021 | backend-engineer | backend/app/db, api/routes, services, alembic | 7b.1, 7b.6, 7b.7, 7b.9 | T1 |
 | T2b | New roles nutritionist, sport_psychologist, athletic_trainer; `nutrition_note` / `psych_note` record types and categories (contracts + implementation) | backend-engineer | schemas, core, docs | 7b.11 | T2 |
-| T3 | Records, versions, restriction summaries, audit_events, export/deletion; migration 0022 | backend-engineer | same | 7b.2-7b.5, 7b.7-7b.9 | T2 |
+| T3 | Records, versions, restriction summaries, audit_events, export/deletion; migration 0023 (0022 is T2b) | backend-engineer | same | 7b.2-7b.5, 7b.7-7b.9 | T2 |
 | T4 | Role x record type x action test matrix and edge cases | test-engineer | backend/tests | 7b.2-7b.8 | T3 |
 | T5 | Frontend: team switcher, team pages, athlete record tabs, record editor, summary share dialog, transition report; logged-in app restyled to the VITAL app look (dark spatial glass, peach + mint, Geist; `design/vital/DESIGN.md` §1-5 and `reference/app-*`, Zamor §1 rules win: Estimated/AU/confidence stay) | frontend-engineer | frontend/ | 7b.6, 7b.8 | T3 |
 | T6 | Review: code-reviewer + safety-reviewer | reviewers | read-only | 7b.10 | T4, T5 |
