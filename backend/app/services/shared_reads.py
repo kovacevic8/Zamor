@@ -32,6 +32,7 @@ from app.core.permissions import (
     grant_allows,
     is_minor_at,
     owner_or_404,
+    team_scope_active,
 )
 from app.core.redaction import allowed_count_unit, known_canonical_id, unmapped_reason_text
 from app.core.sharing import DataCategory
@@ -123,7 +124,7 @@ def shared_athletes(db: Session, viewer: User, now: datetime) -> SharedAthletesR
             for category in known_categories(grant.categories)
             if grant_allows(grant, owner, category, now, guardians)
         ]
-        if not categories:
+        if not categories or not team_scope_active(db, grant, owner):
             continue
         is_guardian = is_active_guardian_of(db, viewer, owner, now)
         items.append(
@@ -135,6 +136,7 @@ def shared_athletes(db: Session, viewer: User, now: datetime) -> SharedAthletesR
                 categories=categories,
                 ends_at=grant.ends_at,
                 is_minor=is_minor_at(owner, now) if is_guardian else None,
+                team_id=grant.team_id,
             )
         )
     items.sort(key=lambda item: (item.display_name.lower(), str(item.athlete_id)))

@@ -790,6 +790,32 @@ Design decisions (orchestrator, 2026-10-28; binding for every Phase 7b task):
   athlete's lifetime, actor anonymised on account deletion.
 - T1 known gap (must close in T2, blocks merge): grant creation accepts role `clinician` and the
   new categories but does not yet refuse them for a minor owner.
+- T1 known gap: closed in T2 (`403 adults_only` on create and widening PATCH; a grantee asked to
+  accept such a stored row gets `404`; `grant_allows` refuses it for a minor owner; tests in
+  `tests/test_phase7b_teams.py`).
+
+T2 decisions (backend-engineer, 2026-10-28; reversible, recorded for review):
+- P7-D17 One live grant per person **and scope** (`team_id`, or none): a personal grant and a
+  team-scoped grant to the same person can coexist (`grant_exists` compares within a scope), so
+  P7-D4's "a record with no team only through a grant with no team" stays usable for a coach who
+  also coaches the athlete privately.
+- P7-D18 A team-scoped grant carries only roles `coach`, `s_and_c`, `physio`, `clinician`
+  (`GrantCreate` validation `422`); never `guardian` / `family`.
+- P7-D19 `GrantOut.revoked_by` gains `team` (a membership end revoked it, or someone other than
+  the athlete revoked a team-scoped grant), so the athlete never sees "guardian" for an admin.
+- P7-D20 "Membership" in the visibility rules is a stored `active` or `suspended` row. A waiting
+  invitation shows the invitee nothing of the team but the invitation; seasons list needs an
+  active membership (or `org_admin`); a suspended member still sees the team and roster and may
+  leave. An `org_admin` membership cannot be suspended (409).
+- P7-D21 A membership end revokes only *live* team-scoped grants (not already revoked, declined
+  or expired), so the transition report lists what was actually still shared.
+- P7-D22 Accepting a stored team / clinician / clinical grant of a minor owner is `404` (P7-D12
+  over "403 on accept": the grantee is an adult who must not learn the athlete's age).
+- P7-D23 Export: the organizations the user created with their teams and seasons; in an
+  invitation the user sent, the invitee and whoever ended it are unnamed until accepted.
+- P7-D24 The team-invitation email links to `{PUBLIC_BASE_URL}/teams` (frontend route for T5).
+- Test fix: `tests/test_migrations.py` 0015 and 0019 had failed on Postgres since 0020 (they read
+  the head ORM at an older revision); now compared at head as the 0018 test does.
 
 Tasks:
 | # | Task | Agent | Files | ACs | Depends |

@@ -15,6 +15,13 @@ verified the same email, at creation or later (`attach_invitations`: on verifica
 the person opens their invitations), and goes live only when that person accepts
 (`accept_invitation`). Only an already verified adult account is emailed about it; an unknown
 address never is.
+
+Phase 7b (docs/API.md "Team-scoped grants"): a grant may carry a `team_id`. The owner must be an
+active member of that team to create it (404 otherwise) and the grantee an active staff member of
+it to accept it (409 `team_membership_required`). One live grant per person and scope: a personal
+grant and a team-scoped grant to the same person can coexist. A team-scoped grant, a `clinician`
+grant and any grant naming `clinical` / `restriction_summary` are refused for an owner under 18
+(403 `adults_only` to the owner; a grantee asked to accept such a row gets a 404, P7-D12).
 """
 
 import hashlib
@@ -27,7 +34,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.orm import Session
 
 from app.api import errors
@@ -46,6 +53,7 @@ from app.core.permissions import (
     STORED_GRANT_REVOKED,
     TERMINAL_STORED_GRANT_STATES,
     active_guardian_ids,
+    active_member,
     effective_grant_status,
     effective_link_status,
     grant_ended_reason,
@@ -53,9 +61,10 @@ from app.core.permissions import (
     is_live,
     is_minor_at,
     needs_review,
+    restricted_for_minor,
 )
 from app.core.rate_limit import DatabaseRateLimiter
-from app.core.sharing import DataCategory
+from app.core.sharing import DataCategory, role_may_hold
 from app.db.models import AccessLogEntry, Athlete, Grant, GuardianInvite, GuardianLink, User
 from app.schemas.sharing import (
     ADULT_GRANTEE_ROLES,
@@ -109,10 +118,19 @@ def athlete_of_user(db: Session, user_id: uuid.UUID) -> Athlete | None:
     return db.scalar(select(Athlete).where(Athlete.user_id == user_id))
 
 
-def revoked_by_label(grant: Grant, owner: Athlete) -> Literal["athlete", "guardian"] | None:
-    if grant.status != STORED_GRANT_REVOKED or grant.revoked_by_user_id is None:
+def revoked_by_label(grant: Grant, owner: Athlete) -> Literal["athlete", "guardian", "team"] | None:
+    """Who ended a revoked grant. Phase 7b: `team` when a team membership end revoked it
+    (`ended_by_membership_id`), or when someone other than the owner revoked a team-scoped grant
+    (an admin or manager ending a membership; a guardian never holds a team-scoped grant)."""
+    if grant.status != STORED_GRANT_REVOKED:
         return None
-    return "athlete" if grant.revoked_by_user_id == owner.user_id else "guardian"
+    if grant.ended_by_membership_id is not None:
+        return "team"
+    if grant.revoked_by_user_id is None:
+        return None
+    if grant.revoked_by_user_id == owner.user_id:
+        return "athlete"
+    return "team" if grant.team_id is not None else "guardian"
 
 
 def known_role(value: str) -> GrantRole | None:
@@ -124,14 +142,19 @@ def name_of(names: dict[uuid.UUID, str], user_id: uuid.UUID | None) -> str | Non
     return None if user_id is None else names.get(user_id)
 
 
-def grantee_email_hash(email: str, settings: Settings) -> str:
-    """HMAC-SHA256 (hex) of the trimmed, lowercased email. The key is derived from
-    `RATE_LIMIT_PEPPER` (else `JWT_SECRET`) with its own label, so it differs from every
-    rate-limit bucket key; rotating that secret orphans invitations still waiting for an account
-    (documented in docs/DATA_MODEL.md)."""
+def keyed_email_hash(email: str, settings: Settings, label: bytes) -> str:
+    """HMAC-SHA256 (hex) of the trimmed, lowercased email under a key derived from
+    `RATE_LIMIT_PEPPER` (else `JWT_SECRET`) and `label`, so each use (grant invitations, team
+    invitations) has its own key, different from every rate-limit bucket key."""
     secret = settings.rate_limit_pepper or settings.jwt_secret
-    key = hmac.new(secret.get_secret_value().encode(), _EMAIL_HASH_LABEL, hashlib.sha256).digest()
+    key = hmac.new(secret.get_secret_value().encode(), label, hashlib.sha256).digest()
     return hmac.new(key, email.strip().lower().encode(), hashlib.sha256).hexdigest()
+
+
+def grantee_email_hash(email: str, settings: Settings) -> str:
+    """`keyed_email_hash` with the grant-invitation label; rotating the secret orphans
+    invitations still waiting for an account (documented in docs/DATA_MODEL.md)."""
+    return keyed_email_hash(email, settings, _EMAIL_HASH_LABEL)
 
 
 def mask_email(email: str) -> str:
@@ -176,6 +199,7 @@ def to_grant_out(
         ended_reason="turned_18" if grant_ended_reason(grant, owner, now) else None,
         accepted_at=grant.accepted_at,
         declined_at=grant.declined_at,
+        team_id=grant.team_id,
         created_at=grant.created_at,
         updated_at=grant.updated_at,
     )
@@ -220,10 +244,11 @@ def list_grants(db: Session, owner: Athlete, now: datetime) -> GrantListResponse
     )
 
 
-def _eligible_grantee(db: Session, user: User | None, now: datetime) -> bool:
+def eligible_account(db: Session, user: User | None, now: datetime) -> bool:
     """True for an active account with a verified email whose athlete is 18 or older: the only
-    accounts an invitation is attached to (and emailed). Runs the same queries for None (an
-    unknown email) as for an account, so both take comparable time."""
+    accounts an invitation (a grant's, or a team's in Phase 7b) is attached to (and emailed).
+    Runs the same queries for None (an unknown email) as for an account, so both take comparable
+    time."""
     athlete = athlete_of_user(db, user.id if user is not None else uuid.uuid4())
     return (
         user is not None
@@ -232,6 +257,11 @@ def _eligible_grantee(db: Session, user: User | None, now: datetime) -> bool:
         and athlete is not None
         and is_adult_at(athlete, now)
     )
+
+
+def _same_scope(team_id: uuid.UUID | None) -> ColumnElement[bool]:
+    """Grants in the same scope: the same team, or (for a personal grant) no team."""
+    return Grant.team_id.is_(None) if team_id is None else Grant.team_id == team_id
 
 
 def create_grant(
@@ -269,6 +299,13 @@ def create_grant(
     started = clock()
     role = GrantRole(payload.role)
     owner_minor = is_minor_at(owner, now)
+    categories = [category.value for category in payload.categories]
+    if owner_minor and restricted_for_minor(role.value, categories, payload.team_id):
+        # Phase 7b P7-D9: never a team-scoped, clinician or clinical / summary grant for a minor.
+        logger.info("grant create refused (adults only) owner_athlete_id=%s", owner.id)
+        raise errors.adults_only()
+    if payload.team_id is not None and not active_member(db, owner.user_id, payload.team_id):
+        raise errors.not_found()
     if role is GrantRole.FAMILY and owner_minor:
         raise errors.family_not_applicable()
     if role is GrantRole.GUARDIAN and not owner_minor:
@@ -280,7 +317,7 @@ def create_grant(
 
     email_hash = grantee_email_hash(payload.grantee_email, settings)
     grantee = db.scalar(select(User).where(User.email == payload.grantee_email))
-    eligible = _eligible_grantee(db, grantee, now)
+    eligible = eligible_account(db, grantee, now)
     if role is GrantRole.GUARDIAN:
         if grantee is None or grantee.id not in active_guardian_ids(db, owner, now):
             raise errors.guardian_grantee_not_eligible()
@@ -300,6 +337,7 @@ def create_grant(
         select(Grant).where(
             Grant.owner_athlete_id == owner.id,
             same_person,
+            _same_scope(payload.team_id),
             Grant.status.not_in(TERMINAL_STORED_GRANT_STATES),
         )
     ).all()
@@ -313,7 +351,7 @@ def create_grant(
         grantee_email_hash=email_hash,
         grantee_email_hint=mask_email(payload.grantee_email),
         role=role.value,
-        categories=[category.value for category in payload.categories],
+        categories=categories,
         purpose=payload.purpose,
         starts_at=now,
         ends_at=payload.ends_at,
@@ -321,6 +359,7 @@ def create_grant(
         digest=payload.digest,
         created_by_user_id=owner.user_id,
         reviewed_at=now,
+        team_id=payload.team_id,
         created_at=now,
         updated_at=now,
     )
@@ -390,6 +429,11 @@ def patch_grant(
     widened = False
     if payload.categories is not None:
         new = [category.value for category in payload.categories]
+        added = [c for c in payload.categories if c.value not in set(grant.categories)]
+        if any(not role_may_hold(grant.role, category) for category in added):
+            # Phase 7b P7-D3: the stored role decides (`ROLES_FOR_CATEGORY`).
+            db.rollback()
+            raise errors.category_not_allowed_for_role()
         widened = widened or not set(new) <= set(grant.categories)
         grant.categories = new
     if payload.ends_at is not None:
@@ -413,6 +457,15 @@ def patch_grant(
         db.rollback()
         raise errors.email_not_verified()
     owner_minor = is_minor_at(owner, now)
+    if (
+        widened
+        and owner_minor
+        and restricted_for_minor(grant.role, grant.categories, grant.team_id)
+    ):
+        # Phase 7b P7-D9 (closes the T1 known gap): a minor never widens into a team-scoped,
+        # clinician or clinical / summary grant.
+        db.rollback()
+        raise errors.adults_only()
     if grant.status == STORED_GRANT_PENDING_ACCEPTANCE:
         # Not accepted yet: the edit changes what the person is asked to accept; the guardian
         # step (for a minor) comes after acceptance, with the grant as it is then.
@@ -488,7 +541,7 @@ def attach_invitations(db: Session, user: User, settings: Settings, now: datetim
     when an email is verified (signup link, password reset, email change) and before the
     invitations are read or answered (covers an account that has since turned 18). Never
     attaches an owner's own grant to them. The grant stays `pending_acceptance`."""
-    if not _eligible_grantee(db, user, now):
+    if not eligible_account(db, user, now):
         return 0
     athlete = athlete_of_user(db, user.id)
     waiting = db.scalars(
@@ -560,6 +613,7 @@ def list_invitations(
                 categories=known_categories(grant.categories),
                 digest=grant.digest,
                 ends_at=grant.ends_at,
+                team_id=grant.team_id,
                 created_at=grant.created_at,
             )
         )
@@ -616,16 +670,29 @@ def accept_invitation(
     with the owner's athlete row locked (as `create_grant`), so two invitations from one owner
     accepted at the same moment leave one live grant."""
     grant, owner = _invitation_for(db, user, grant_id, settings, now)
+    if is_minor_at(owner, now) and restricted_for_minor(
+        grant.role, grant.categories, grant.team_id
+    ):
+        # Phase 7b P7-D9 / P7-D12: such a grant can only exist around the API; the grantee is
+        # an adult who must not learn the athlete's age, so this is the plain 404.
+        db.rollback()
+        logger.info("grant acceptance refused (restricted for minor) grant_id=%s", grant_id)
+        raise errors.not_found()
     if not _matches_invitation(grant, seen):
         db.rollback()
         logger.info("grant acceptance refused (changed) grant_id=%s", grant_id)
         raise errors.invitation_changed()
+    if grant.team_id is not None and not active_member(db, user.id, grant.team_id, staff=True):
+        db.rollback()
+        logger.info("grant acceptance refused (team membership) grant_id=%s", grant_id)
+        raise errors.team_membership_required()
     db.get(Athlete, owner.id, with_for_update=True, populate_existing=True)
     others = db.scalars(
         select(Grant).where(
             Grant.owner_athlete_id == owner.id,
             Grant.grantee_user_id == user.id,
             Grant.id != grant.id,
+            _same_scope(grant.team_id),
             Grant.status.in_([STORED_GRANT_ACTIVE, STORED_GRANT_PENDING]),
         )
     ).all()

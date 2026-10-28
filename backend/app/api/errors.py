@@ -104,6 +104,13 @@ DISPLAY_NAME_NOT_ALLOWED = "display_name_not_allowed"
 LEGAL_NOT_ACCEPTED = "legal_not_accepted"
 EMAIL_UNCHANGED = "email_unchanged"
 SPORTS_CONFLICT = "sports_conflict"
+ADULTS_ONLY = "adults_only"
+CATEGORY_NOT_ALLOWED_FOR_ROLE = "category_not_allowed_for_role"
+TEAM_MEMBERSHIP_REQUIRED = "team_membership_required"
+NAME_NOT_ALLOWED = "name_not_allowed"
+MEMBERSHIP_EXISTS = "membership_exists"
+INVALID_MEMBERSHIP_STATE = "invalid_membership_state"
+LAST_ORG_ADMIN = "last_org_admin"
 
 
 def not_authenticated() -> ApiError:
@@ -746,6 +753,66 @@ def email_change_taken() -> ApiError:
 
 def email_unchanged() -> ApiError:
     return ApiError(422, EMAIL_UNCHANGED, "That's already the email address on your account.")
+
+
+# --- Phase 7b: organizations, teams and team-scoped grants (docs/API.md "Organizations and
+# teams (Phase 7b)") ---------------------------------------------------------------------------
+
+
+def adults_only() -> ApiError:
+    """A Phase 7b endpoint called by an account under 18, or a grant a minor may not make
+    (team-scoped, role `clinician`, or naming `clinical` / `restriction_summary`). Never used
+    for a minor *subject* asked about by someone else: that is a plain 404 (P7-D12)."""
+    return ApiError(403, ADULTS_ONLY, "This part of Zamor is for people aged 18 or over.")
+
+
+def category_not_allowed_for_role() -> ApiError:
+    """`PATCH /sharing/grants/{id}` adding a category the grant's stored role may not hold."""
+    return ApiError(
+        422,
+        CATEGORY_NOT_ALLOWED_FOR_ROLE,
+        "That kind of information can only be shared with someone in a different role.",
+    )
+
+
+def team_membership_required() -> ApiError:
+    """Accepting a team-scoped grant without an active staff membership of that team."""
+    return ApiError(
+        409, TEAM_MEMBERSHIP_REQUIRED, "You need to be active staff on this team to accept this."
+    )
+
+
+def name_not_allowed() -> ApiError:
+    """An organization or team name carrying contact details. Never echoes the value."""
+    return ApiError(
+        422,
+        NAME_NOT_ALLOWED,
+        "Names can't include contact details like phone numbers, emails or social handles.",
+    )
+
+
+def membership_exists() -> ApiError:
+    return ApiError(409, MEMBERSHIP_EXISTS, "You're already part of this team.")
+
+
+def invalid_membership_state() -> ApiError:
+    return ApiError(
+        409, INVALID_MEMBERSHIP_STATE, "This membership can't be changed in its current state."
+    )
+
+
+def last_org_admin() -> ApiError:
+    return ApiError(409, LAST_ORG_ADMIN, "An organization needs at least one admin.")
+
+
+def membership_invite_rate_limited(retry_after_seconds: int) -> ApiError:
+    """`POST /teams/{id}/invitations` beyond the inviter's attempts of the window (any outcome)."""
+    return ApiError(
+        429,
+        RATE_LIMITED,
+        "You've sent a lot of invitations today. Please try again later.",
+        headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
 
 
 def error_responses(*status_codes: int) -> dict[int | str, dict[str, object]]:

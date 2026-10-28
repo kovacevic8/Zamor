@@ -25,7 +25,9 @@ Steps, in order, each in its own database session and transaction with its own e
 11. `unattached_invitations_pruned`: delete grant invitations never accepted (whether or not
    they reached an account) 30 days after they ended (revoked, declined or past `ends_at`).
 12. `import_jobs_pruned`: delete finished import jobs 30 days after they were created.
-13. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
+13. `membership_invitations_pruned`: delete team invitations never accepted 30 days after they
+   ended (declined, withdrawn or past their 14-day expiry; Phase 7b).
+14. `provider_connections_synced`: the reconciliation pull of the last 3 days for every `active`
    connection of an enabled provider (missed webhooks; refreshes tokens; a failing connection
    records its error code and the others still run). The dry run counts them, no network.
 
@@ -64,6 +66,7 @@ from app.services.retention import (
     prune_auth_tokens,
     prune_import_jobs,
     prune_job_runs,
+    prune_membership_invitations,
     prune_unattached_invitations,
     prune_waitlist_signups,
     release_stale_coach_qa_reservations,
@@ -205,6 +208,11 @@ def _prune_import_jobs(ctx: StepContext) -> int:
         return prune_import_jobs(db, now=ctx.now, dry_run=ctx.dry_run)
 
 
+def _prune_membership_invitations(ctx: StepContext) -> int:
+    with ctx.session_factory() as db:
+        return prune_membership_invitations(db, now=ctx.now, dry_run=ctx.dry_run)
+
+
 def _sync_provider_connections(ctx: StepContext) -> int:
     providers = ctx.providers or build_providers(ctx.settings)
     try:
@@ -229,6 +237,7 @@ STEPS: tuple[Step, ...] = (
     Step("waitlist_signups_pruned", _prune_waitlist_signups),
     Step("unattached_invitations_pruned", _prune_unattached_invitations),
     Step("import_jobs_pruned", _prune_import_jobs),
+    Step("membership_invitations_pruned", _prune_membership_invitations),
     Step("provider_connections_synced", _sync_provider_connections),
 )
 

@@ -17,8 +17,14 @@ per-session `load_estimates` are). People appear only by display name: every col
 references `users.id` or `athletes.id` is replaced by `<name>_display_name` (null when that
 account no longer exists), so no other person's id or email is in the file. Never exported:
 `password_hash`, `token_version`, `guardian_invites.code_hash`, provider tokens, OAuth state
-hashes and PKCE verifiers, emailed link token hashes (`DROPPED_COLUMNS`). A test
-fails when a table in the metadata is neither exported nor listed in `NOT_EXPORTED`.
+hashes and PKCE verifiers, emailed link token hashes, invited-email hashes (`DROPPED_COLUMNS`).
+A test fails when a table in the metadata is neither exported nor listed in `NOT_EXPORTED`.
+
+Phase 7b: the organizations the user created, their teams and seasons; the user's memberships
+(any status) and the team invitations they sent (with the masked hint, never the hash), each
+with its organization and team name; and, for a verified adult, team invitations addressed to
+their email that wait for an account. The invited person of an invitation the user sent is
+never named (not even after a decline) unless they accepted, exactly as in the app.
 """
 
 import csv
@@ -34,7 +40,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from fpdf import FPDF
-from sqlalchemy import ColumnElement, Table, and_, or_, select
+from sqlalchemy import ColumnElement, Select, Table, and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api import errors
@@ -48,6 +54,7 @@ from app.load_engine import ENGINE_VERSION
 from app.schemas.account import ExportFormat
 from app.services.auth import today_in_timezone
 from app.services.sharing import grantee_email_hash
+from app.services.teams import team_invite_email_hash
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +78,8 @@ DROPPED_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # Launch final L3: a keyed hash of the email an owner typed for an invitation; the
         # masked hint is exported instead.
         ("grants", "grantee_email_hash"),
+        # Phase 7b: the keyed hash of an invited email (team invitations); the hint is exported.
+        ("memberships", "invite_email_hash"),
     }
 )
 
@@ -134,6 +143,8 @@ class Subject:
     """`grantee_email_hash` of the account's email when it is verified and the athlete is an
     adult: invitations addressed to that email and not yet attached to the account are exported
     as received grants."""
+    team_invite_hash: str | None = None
+    """Phase 7b: the same for team invitations (`team_invite_email_hash`)."""
 
 
 @dataclass(frozen=True)
@@ -197,6 +208,41 @@ def _by_user(table: Table, subject: Subject) -> ColumnElement[bool]:
     return table.c.user_id == subject.user_id
 
 
+def _created_orgs(subject: Subject) -> Select[tuple[uuid.UUID]]:
+    organizations = Base.metadata.tables["organizations"]
+    return select(organizations.c.id).where(organizations.c.created_by_user_id == subject.user_id)
+
+
+def _organizations(table: Table, subject: Subject) -> ColumnElement[bool]:
+    return table.c.created_by_user_id == subject.user_id
+
+
+def _teams(table: Table, subject: Subject) -> ColumnElement[bool]:
+    return table.c.organization_id.in_(_created_orgs(subject))
+
+
+def _seasons(table: Table, subject: Subject) -> ColumnElement[bool]:
+    teams = Base.metadata.tables["teams"]
+    return table.c.team_id.in_(
+        select(teams.c.id).where(teams.c.organization_id.in_(_created_orgs(subject)))
+    )
+
+
+def _memberships(table: Table, subject: Subject) -> ColumnElement[bool]:
+    clauses = [
+        table.c.user_id == subject.user_id,
+        table.c.invited_by_user_id == subject.user_id,
+    ]
+    if subject.team_invite_hash is not None:
+        clauses.append(
+            and_(
+                table.c.user_id.is_(None),
+                table.c.invite_email_hash == subject.team_invite_hash,
+            )
+        )
+    return or_(*clauses)
+
+
 TABLE_EXPORTS: tuple[TableExport, ...] = (
     *(TableExport(name, _by_athlete) for name in _OWN_ROWS_BY_ATHLETE_ID),
     TableExport("activities", _activities),
@@ -206,6 +252,10 @@ TABLE_EXPORTS: tuple[TableExport, ...] = (
     TableExport("access_log", _access_log, extras=("role",)),
     TableExport("group_plans", _group_plans),
     TableExport("auth_tokens", _by_user),
+    TableExport("organizations", _organizations),
+    TableExport("teams", _teams),
+    TableExport("seasons", _seasons),
+    TableExport("memberships", _memberships, extras=("organization_name", "team_name")),
 )
 """Every exported table, in output order (a table's position does not change its content)."""
 
@@ -299,6 +349,7 @@ def _extra_values(
     row: Mapping[str, Any],
     subject: Subject,
     grant_roles: Mapping[uuid.UUID, str],
+    org_team_names: tuple[Mapping[uuid.UUID, str], Mapping[uuid.UUID, str]] = ({}, {}),
 ) -> dict[str, Any]:
     if spec.name == "grants":
         return {
@@ -311,6 +362,13 @@ def _extra_values(
     if spec.name == "access_log":
         grant_id = row["grant_id"]
         return {"role": None if grant_id is None else grant_roles.get(grant_id)}
+    if spec.name == "memberships":
+        org_names, team_names = org_team_names
+        team_id = row["team_id"]
+        return {
+            "organization_name": org_names.get(row["organization_id"]),
+            "team_name": None if team_id is None else team_names.get(team_id),
+        }
     return {}
 
 
@@ -320,6 +378,14 @@ def _hidden_grantee(
     """True for the grantee of a grant this athlete made that was never accepted: the owner
     learns the person's display name only once they accept (launch final L3), in the export
     as in the app."""
+    if spec.name == "memberships":
+        # Phase 7b: an invitation the user sent names its person only once accepted (who
+        # declined, or whether the email reached an account, is never revealed).
+        return (
+            column in {"user_id", "ended_by_user_id"}
+            and row["user_id"] != subject.user_id
+            and row["accepted_at"] is None
+        )
     return (
         spec.name == "grants"
         and column == "grantee_user_id"
@@ -379,6 +445,28 @@ def _grant_roles(db: Session, grant_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]
     }
 
 
+def _org_team_names(
+    db: Session, memberships: Sequence[Mapping[str, Any]]
+) -> tuple[dict[uuid.UUID, str], dict[uuid.UUID, str]]:
+    organizations = Base.metadata.tables["organizations"]
+    teams = Base.metadata.tables["teams"]
+    org_ids = {row["organization_id"] for row in memberships}
+    team_ids = {row["team_id"] for row in memberships if row["team_id"] is not None}
+    org_names: dict[uuid.UUID, str] = {}
+    team_names: dict[uuid.UUID, str] = {}
+    if org_ids:
+        for org_id, name in db.execute(
+            select(organizations.c.id, organizations.c.name).where(organizations.c.id.in_(org_ids))
+        ):
+            org_names[org_id] = name
+    if team_ids:
+        for team_id, name in db.execute(
+            select(teams.c.id, teams.c.name).where(teams.c.id.in_(team_ids))
+        ):
+            team_names[team_id] = name
+    return org_names, team_names
+
+
 def collect(
     db: Session, user: User, athlete: Athlete, kb: KnowledgeBase, now: datetime
 ) -> ExportSnapshot:
@@ -390,7 +478,15 @@ def collect(
         if user.email_verified_at is not None and is_adult_at(athlete, now)
         else None
     )
-    subject = Subject(user_id=user.id, athlete_id=athlete.id, invite_hash=invite_hash)
+    team_invite_hash = (
+        team_invite_email_hash(user.email, get_settings()) if invite_hash is not None else None
+    )
+    subject = Subject(
+        user_id=user.id,
+        athlete_id=athlete.id,
+        invite_hash=invite_hash,
+        team_invite_hash=team_invite_hash,
+    )
     raw: dict[str, list[Mapping[str, Any]]] = {
         spec.name: _rows_about(db, spec, subject) for spec in TABLE_EXPORTS
     }
@@ -408,6 +504,7 @@ def collect(
     grant_roles = _grant_roles(
         db, {row["grant_id"] for row in raw["access_log"] if row["grant_id"] is not None}
     )
+    org_team_names = _org_team_names(db, raw["memberships"])
 
     tables: dict[str, list[dict[str, Any]]] = {}
     columns: dict[str, list[str]] = {}
@@ -430,7 +527,7 @@ def collect(
                     )
                 else:
                     out[column.name] = _jsonable(value)
-            out.update(_extra_values(spec, row, subject, grant_roles))
+            out.update(_extra_values(spec, row, subject, grant_roles, org_team_names))
             if spec.name == "grants" and out["direction"] == "received":
                 out = _received_view(out)
             out_rows.append(out)
@@ -600,6 +697,10 @@ TABLE_LABELS: dict[str, str] = {
     "provider_connections": "Connected apps (no access keys)",
     "oauth_states": "App connection attempts",
     "auth_tokens": "Email links (verification, password reset, email change)",
+    "organizations": "Organizations you created",
+    "teams": "Teams of organizations you created",
+    "seasons": "Seasons of those teams",
+    "memberships": "Team memberships and team invitations",
 }
 
 

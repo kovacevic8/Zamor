@@ -19,6 +19,7 @@ from app.api import errors
 from app.core.config import Settings, get_settings
 from app.core.email import EmailSender
 from app.core.legal import LegalDocuments
+from app.core.permissions import Actor, require_adult
 from app.core.rate_limit import RateLimiters
 from app.core.security import decode_access_token
 from app.db.base import utcnow
@@ -125,6 +126,26 @@ def get_now() -> datetime:
 
 
 NowDep = Annotated[datetime, Depends(get_now)]
+
+
+def get_adult_actor(user: CurrentUser, athlete: CurrentAthlete, now: NowDep) -> Actor:
+    """Phase 7b: the caller, refused with `403 adults_only` when under 18 (docs/API.md
+    "Organizations and teams (Phase 7b)"). Resolved before the request body is validated."""
+    return require_adult(user, athlete, now)
+
+
+AdultActor = Annotated[Actor, Depends(get_adult_actor)]
+
+
+def get_verified_adult_actor(actor: AdultActor) -> Actor:
+    """`AdultActor` for writes: `403 email_not_verified` (after `adults_only`) until the
+    account's email is confirmed."""
+    if actor.user.email_verified_at is None:
+        raise errors.email_not_verified()
+    return actor
+
+
+VerifiedAdultActor = Annotated[Actor, Depends(get_verified_adult_actor)]
 
 
 def get_rate_limiters(request: Request) -> RateLimiters:

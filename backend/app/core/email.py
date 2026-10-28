@@ -322,3 +322,24 @@ def grant_invitation_email(to: str, link: str) -> OutgoingEmail:
         template="grant_invitation",
         link=link,
     )
+
+
+def team_invitation_email(to: str, link: str) -> OutgoingEmail:
+    """Phase 7b: sent only to an address that already belongs to a verified adult account (never
+    to an unknown, unverified or under-18 address). Names no person, organization or team and
+    carries no data: the invitation is shown in the app, after sign-in."""
+    paragraphs = [
+        f"You've been invited to join a team on {PRODUCT_NAME}. Open the app to see the "
+        "invitation and to accept or decline:",
+        "Joining a team shares none of your information with anyone. If you don't recognise "
+        "the invitation, you can decline.",
+        _footer(),
+    ]
+    return OutgoingEmail(
+        to=to,
+        subject=f"You've been invited to a team on {PRODUCT_NAME}",
+        text=_text(paragraphs, link),
+        html=_html(paragraphs, link, f"Open {PRODUCT_NAME}"),
+        template="team_invitation",
+        link=link,
+    )

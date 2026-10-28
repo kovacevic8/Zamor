@@ -40,6 +40,13 @@ deletes another person's account. What happens to each kind of row:
 - Other references to this user that are not "about" them become NULL through their foreign
   keys: `grants.revoked_by_user_id` (a grant this guardian revoked stays revoked),
   `guardian_invites.redeemed_by_user_id` (the invite stays used).
+- Phase 7b: the user's memberships and the team invitations attached to them go
+  (`memberships.user_id` ON DELETE CASCADE; a grant a membership end had revoked keeps its
+  revoked status, `ended_by_membership_id` becomes NULL). Organizations and teams stay
+  (RESTRICT, P7-D16): `organizations.created_by_user_id`, `memberships.invited_by_user_id` and
+  `ended_by_user_id` become NULL. An organization whose only `org_admin` deleted their account
+  keeps its teams, members and seasons but has no admin until one is appointed (open question,
+  P7-D16): nobody can add teams to it, and its team managers keep managing their own teams.
 
 Log lines carry ids only.
 """

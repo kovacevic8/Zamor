@@ -852,6 +852,7 @@ def test_shared_athletes_lists_exactly_the_athletes_who_granted_me(world: World)
         "categories",
         "ends_at",
         "is_minor",
+        "team_id",  # Phase 7b: the grant's team scope, null for a personal grant
     }
     assert world.log_count() == 0  # listing who shared is not a data read
 

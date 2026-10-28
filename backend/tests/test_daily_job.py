@@ -31,9 +31,12 @@ from app.db.models import (
     Grant,
     ImportJob,
     JobRun,
+    Membership,
     OAuthState,
+    Organization,
     ParseRun,
     RateLimitEvent,
+    Team,
     TrainingSession,
     User,
     WaitlistSignup,
@@ -59,6 +62,7 @@ STEP_NAMES = [
     "waitlist_signups_pruned",
     "unattached_invitations_pruned",
     "import_jobs_pruned",
+    "membership_invitations_pruned",
     "provider_connections_synced",
 ]
 FULL_RUN_COUNTS = {
@@ -74,6 +78,7 @@ FULL_RUN_COUNTS = {
     "waitlist_signups_pruned": 1,
     "unattached_invitations_pruned": 2,
     "import_jobs_pruned": 1,
+    "membership_invitations_pruned": 2,
     "provider_connections_synced": 0,
 }
 """What one real run of the daily job does to `seed_world` plus `seed_temp_files`."""
@@ -101,6 +106,7 @@ class World:
     old_done_job: uuid.UUID
     recent_done_job: uuid.UUID
     kept_invitations: list[uuid.UUID]
+    kept_memberships: list[uuid.UUID]
 
 
 def _run(
@@ -193,6 +199,37 @@ def _invitation(
     return grant.id
 
 
+def _membership(
+    db: Session,
+    team: Team,
+    *,
+    created_ago: timedelta,
+    status: str = "invited",
+    ended_ago: timedelta | None = None,
+    accepted: bool = False,
+) -> uuid.UUID:
+    """A team invitation (Phase 7b) created `created_ago`, expiring 14 days after creation."""
+    created = NOW - created_ago
+    row = Membership(
+        organization_id=team.organization_id,
+        team_id=team.id,
+        role="athlete",
+        status=status,
+        ended_reason=None if ended_ago is None else ("left" if accepted else "declined"),
+        invite_email_hash=uuid.uuid4().hex * 2,
+        invite_email_hint="a***@example.com",
+        invite_expires_at=created + timedelta(days=14),
+        accepted_at=created + timedelta(days=1) if accepted else None,
+        valid_from=created + timedelta(days=1) if accepted else None,
+        valid_to=None if ended_ago is None else NOW - ended_ago,
+        created_at=created,
+        updated_at=created,
+    )
+    db.add(row)
+    db.flush()
+    return row.id
+
+
 def seed_world(db: Session, email: str = "jobs@example.com") -> World:
     """One athlete with parse runs, Ask Zamor audit rows and rate-limit rows of every age."""
     user = User(email=email, password_hash="$argon2id$stub", is_active=True)
@@ -237,6 +274,7 @@ def seed_world(db: Session, email: str = "jobs@example.com") -> World:
         old_done_job=_import_job(db, aid, timedelta(days=31), "done"),
         recent_done_job=_import_job(db, aid, timedelta(days=29), "failed"),
         kept_invitations=[],
+        kept_memberships=[],
     )
     # Waitlist (180-day retention): 181 days old is deleted, 179 days old stays.
     for days, address in ((181, "old-wait@example.com"), (179, "young-wait@example.com")):
@@ -258,6 +296,33 @@ def seed_world(db: Session, email: str = "jobs@example.com") -> World:
         # Accepted (the owner's own id stands in for the grantee): never deleted here. Final
         # review: the rule is "never accepted", not "never attached".
         _invitation(db, aid, user.id, ends_ago=timedelta(days=200), grantee=user.id, accepted=True),
+    ]
+    # Phase 7b team invitations never accepted: deleted 30 days after they ended.
+    organization = Organization(name="Jobs club")
+    db.add(organization)
+    db.flush()
+    team = Team(organization_id=organization.id, name="Jobs team")
+    db.add(team)
+    db.flush()
+    _membership(db, team, created_ago=timedelta(days=45))  # expired 31 days ago
+    _membership(  # declined 31 days ago
+        db, team, created_ago=timedelta(days=32), status="ended", ended_ago=timedelta(days=31)
+    )
+    world.kept_memberships += [
+        _membership(db, team, created_ago=timedelta(days=43)),  # expired 29 days ago
+        _membership(db, team, created_ago=timedelta(days=2)),  # still waiting
+        _membership(  # declined 29 days ago
+            db, team, created_ago=timedelta(days=30), status="ended", ended_ago=timedelta(days=29)
+        ),
+        # Accepted, ended long ago: roster history, never deleted here.
+        _membership(
+            db,
+            team,
+            created_ago=timedelta(days=300),
+            status="ended",
+            ended_ago=timedelta(days=200),
+            accepted=True,
+        ),
     ]
     for age in (timedelta(days=3), timedelta(days=2)):
         db.add(RateLimitEvent(bucket="a" * 64, scope="login", created_at=NOW - age))
@@ -417,6 +482,8 @@ def test_full_run_applies_every_step_and_records_the_marker(
     assert jobs[world.young_job].status == "processing"
     assert db_session.scalars(select(WaitlistSignup.email)).all() == ["young-wait@example.com"]
     assert set(db_session.scalars(select(Grant.id))) == set(world.kept_invitations)
+    # Phase 7b: unaccepted team invitations ended over 30 days ago are gone.
+    assert set(db_session.scalars(select(Membership.id))) == set(world.kept_memberships)
 
 
 def test_second_run_changes_nothing(
@@ -462,6 +529,7 @@ def _snapshot(db: Session, upload_dir: Path) -> dict[str, Any]:
         ),
         "waitlist": sorted(w.email for w in db.scalars(select(WaitlistSignup))),
         "grants": sorted(str(g.id) for g in db.scalars(select(Grant))),
+        "memberships": sorted(str(m.id) for m in db.scalars(select(Membership))),
     }
 
 

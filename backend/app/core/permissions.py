@@ -33,6 +33,12 @@ where they are enforced. Default deny everywhere:
   status to the owner (an expired `pending_acceptance` grant reads `expired`).
 - `authorize_proposal` is the gate for writing a planning proposal into another athlete's
   inbox (Phase 5 T3): the same rules with the `training` category, logged like a read.
+- Phase 7b (P7-D4, P7-D9): a team-scoped grant (`grants.team_id`) is effective only while the
+  owner holds an `active` membership of that team and the grantee an `active` membership in a
+  staff role (`GRANTEE_STAFF_ROLES`); a suspended membership pauses it (not revoked), an ended
+  one has revoked it. Defence in depth for an owner under 18 (the service refuses to create
+  such grants): a team-scoped or `clinician` grant allows nothing at all, and no grant unlocks
+  `clinical` or `restriction_summary`; the grant's other categories behave as before.
 
 The status helpers are pure (no DB, no clock): the clock is always passed in.
 """
@@ -40,20 +46,23 @@ The status helpers are pure (no DB, no clock): the clock is always passed in.
 import logging
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api import errors
 from app.core.sharing import GRANTABLE_CATEGORIES, DataCategory, role_may_hold
-from app.db.models import AccessLogEntry, Athlete, Grant, GuardianLink, User
+from app.db.models import AccessLogEntry, Athlete, Grant, GuardianLink, Membership, User
 from app.schemas.sharing import (
+    RESTRICTED_FOR_MINOR_CATEGORIES,
     GrantRole,
     GrantStatus,
     GuardianLinkStatus,
 )
+from app.schemas.teams import GRANTEE_STAFF_ROLES, MembershipStatus
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +250,18 @@ def needs_review(grant: Grant, owner: Athlete, now: datetime) -> bool:
     return grant.reviewed_at is None or grant.reviewed_at < turned_18
 
 
+def restricted_for_minor(role: str, categories: Iterable[str], team_id: uuid.UUID | None) -> bool:
+    """Phase 7b (P7-D9): True for a grant (or, given one category, a use of it) an owner under
+    18 may never have: team-scoped, role `clinician`, or naming `clinical` /
+    `restriction_summary`. Pure."""
+    restricted = {category.value for category in RESTRICTED_FOR_MINOR_CATEGORIES}
+    return (
+        team_id is not None
+        or role == GrantRole.CLINICIAN.value
+        or bool(restricted & set(categories))
+    )
+
+
 def grant_allows(
     grant: Grant,
     owner: Athlete,
@@ -261,6 +282,12 @@ def grant_allows(
         return False  # Phase 7b P7-D3: e.g. a coach grant never unlocks `clinical`
     if grant.role == GrantRole.FAMILY.value and is_minor_at(owner, now):
         return False  # decision 3: a minor's account never has an effective family grant
+    if is_minor_at(owner, now) and restricted_for_minor(
+        grant.role, [category.value], grant.team_id
+    ):
+        # Phase 7b P7-D9, whatever is stored: a minor's team-scoped or clinician grant allows
+        # nothing, and no grant of a minor unlocks `clinical` or `restriction_summary`.
+        return False
     return effective_grant_status(grant, owner, now, active_guardian_ids) is GrantStatus.ACTIVE
 
 
@@ -278,6 +305,42 @@ def active_guardian_ids(db: Session, minor: Athlete, now: datetime) -> set[uuid.
         )
     ).all()
     return {link.guardian_user_id for link in links if link_is_active(link, minor, now)}
+
+
+STAFF_ROLE_VALUES = frozenset(role.value for role in GRANTEE_STAFF_ROLES)
+
+
+def active_member(
+    db: Session, user_id: uuid.UUID | None, team_id: uuid.UUID, *, staff: bool = False
+) -> bool:
+    """True when `user_id` holds a stored `active` membership of `team_id` (in a staff role
+    from `GRANTEE_STAFF_ROLES` when `staff`). A `suspended`, `invited` or `ended` row is not
+    active."""
+    if user_id is None:
+        return False
+    query = (
+        select(func.count())
+        .select_from(Membership)
+        .where(
+            Membership.team_id == team_id,
+            Membership.user_id == user_id,
+            Membership.status == MembershipStatus.ACTIVE.value,
+        )
+    )
+    if staff:
+        query = query.where(Membership.role.in_(STAFF_ROLE_VALUES))
+    return bool(db.scalar(query))
+
+
+def team_scope_active(db: Session, grant: Grant, owner: Athlete) -> bool:
+    """Phase 7b (P7-D4): True for a personal grant; for a team-scoped grant, True only while
+    the owner and the grantee (in a staff role) both hold an `active` membership of the team.
+    While either is suspended the grant stays stored as it is but allows nothing."""
+    if grant.team_id is None:
+        return True
+    return active_member(db, owner.user_id, grant.team_id) and active_member(
+        db, grant.grantee_user_id, grant.team_id, staff=True
+    )
 
 
 def grant_status_now(db: Session, grant: Grant, owner: Athlete, now: datetime) -> GrantStatus:
@@ -314,7 +377,9 @@ def find_effective_grant(
         return None
     guardians = active_guardian_ids(db, owner, now)
     for grant in candidates:
-        if grant_allows(grant, owner, category, now, guardians):
+        if grant_allows(grant, owner, category, now, guardians) and team_scope_active(
+            db, grant, owner
+        ):
             return grant
     return None
 
@@ -411,3 +476,24 @@ def owner_or_404(db: Session, athlete_id: uuid.UUID) -> Athlete:
     if athlete is None:
         raise errors.not_found()
     return athlete
+
+
+# --- Phase 7b actors ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Actor:
+    """The signed-in caller of a Phase 7b endpoint: the account and its athlete row, already
+    checked to be 18 or over (`app.api.deps.AdultActor`)."""
+
+    user: User
+    athlete: Athlete
+
+
+def require_adult(user: User, athlete: Athlete, now: datetime) -> Actor:
+    """`Actor` for an adult caller, else `403 adults_only` (P7-D9). Age from the date of birth
+    in the athlete's own timezone at `now`, never the stored `is_minor` flag."""
+    if is_minor_at(athlete, now):
+        logger.info("adults only refused user_id=%s", user.id)
+        raise errors.adults_only()
+    return Actor(user=user, athlete=athlete)

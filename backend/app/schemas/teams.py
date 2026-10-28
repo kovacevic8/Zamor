@@ -261,6 +261,14 @@ class MembershipInvitationSent(BaseModel):
     created_at: dt.datetime
 
 
+class MembershipInvitationSentListResponse(BaseModel):
+    """`GET /teams/{team_id}/invitations`: waiting invitations of the team."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[MembershipInvitationSent] = Field(description="Newest first.")
+
+
 class MembershipInvitationOut(BaseModel):
     """An invitation addressed to the caller (`GET /memberships/invitations`)."""
 

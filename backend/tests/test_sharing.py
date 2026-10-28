@@ -13,7 +13,9 @@ from app.core.sharing import (
     DEFAULT_SHARED_CATEGORIES,
     GRANTABLE_CATEGORIES,
     GRANTEE_AUTHORED_TABLES,
+    ORGANIZATION_TABLES,
     OWNER_ONLY_TABLES,
+    ROW_CATEGORY_TABLES,
     SENSITIVE_CATEGORIES,
     DataCategory,
     is_shared,
@@ -117,13 +119,34 @@ def test_every_athlete_owned_table_maps_to_exactly_one_category() -> None:
     # Launch final: `auth_tokens` (emailed link token hashes) belong to the account
     # (`user_id`), not to athlete data.
     operational = {"rate_limit_events", "job_runs", "account_deletions", "auth_tokens"}
+    # Phase 7b (T2): organizations, teams, seasons and memberships are team structure keyed by
+    # users, with no athlete reference: they must exist, carry no column ending in
+    # `athlete_id`, and sit in `ORGANIZATION_TABLES` and no other registry.
+    assert set(tables) >= ORGANIZATION_TABLES
+    assert ORGANIZATION_TABLES.isdisjoint(referencing)
+    assert ORGANIZATION_TABLES.isdisjoint(owned)
+    for name in ORGANIZATION_TABLES:
+        assert not any(c.name.endswith("athlete_id") for c in tables[name].columns), name
     assert set(tables) - owned == {"users", "athletes", "waitlist_signups"} | operational | (
-        ACCOUNT_METADATA_TABLES | GRANTEE_AUTHORED_TABLES
+        ACCOUNT_METADATA_TABLES | GRANTEE_AUTHORED_TABLES | ORGANIZATION_TABLES
     )
     assert set(tables) >= GRANTEE_AUTHORED_TABLES
     assert GRANTEE_AUTHORED_TABLES.isdisjoint(CATEGORY_OF_TABLE)
     assert GRANTEE_AUTHORED_TABLES.isdisjoint(ACCOUNT_METADATA_TABLES)
     assert GRANTEE_AUTHORED_TABLES.isdisjoint(referencing)
+    # Every registry is pairwise disjoint, so every table is in exactly one.
+    registries = {
+        "category": set(CATEGORY_OF_TABLE),
+        "owner_only": set(OWNER_ONLY_TABLES),
+        "account_metadata": set(ACCOUNT_METADATA_TABLES),
+        "grantee_authored": set(GRANTEE_AUTHORED_TABLES),
+        "row_category": set(ROW_CATEGORY_TABLES),
+        "organization": set(ORGANIZATION_TABLES),
+    }
+    names = list(registries)
+    for i, first in enumerate(names):
+        for second in names[i + 1 :]:
+            assert registries[first].isdisjoint(registries[second]), (first, second)
 
 
 def test_grantable_categories_exclude_journal_and_cycle() -> None:

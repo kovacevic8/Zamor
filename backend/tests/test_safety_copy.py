@@ -177,6 +177,9 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "invitation_changed",
         # Phase 7 (docs/API.md "Auth endpoints"): secondary sports repeating the primary sport.
         "sports_conflict",
+        # Phase 7b T2 (docs/API.md "Organizations and teams (Phase 7b)", "Team-scoped grants").
+        "adults_only", "category_not_allowed_for_role", "team_membership_required",
+        "name_not_allowed", "membership_exists", "invalid_membership_state", "last_org_admin",
     }  # fmt: skip
     constants = {
         value

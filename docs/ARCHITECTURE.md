@@ -112,7 +112,9 @@ ledger (`account_deletions`) after 35 days, (8) prune expired provider OAuth sta
 emailed link tokens (`auth_tokens`) a day after they expire, (10) delete waitlist signups older
 than `WAITLIST_RETENTION_DAYS` (180), (11) delete grant invitations never accepted (attached to an
 account or not, so the owner learns nothing from it) 30 days after they ended (revoked, declined or past `ends_at`), (12) delete finished import jobs
-after 30 days, (13) the provider reconciliation pull: the last 3 days for every `active`
+after 30 days, (13) delete team invitations (`memberships` rows never accepted; Phase 7b) 30
+days after they ended (declined, withdrawn or past their 14-day expiry), (14) the provider
+reconciliation pull: the last 3 days for every `active`
 connection of an enabled provider, each in its own session (a failing connection records its error code; three authorization failures
 in a row set it to `error`), no network in a dry run. Windows: docs/DATA_MODEL.md "Retention
 windows". A failing step is logged with its exception type only and the others still run; the
@@ -212,7 +214,7 @@ Server-side authorization on every query (filter by owner), argon2id password ha
 cookies, CORS allowlist from settings, no PII in logs (log ids, not text), secrets only via env.
 Rate limiting (launch readiness R1, `app.core.rate_limit`): every limiter (login and the
 account-deletion password, signup, waitlist, guardian redeem, export, file and batch imports,
-session parse, the weekly-narrative budgets) counts rows in one Postgres table,
+session parse, the weekly-narrative budgets, grant and (Phase 7b) team invitations) counts rows in one Postgres table,
 `rate_limit_events`, so limits hold across API processes and restarts; Ask Zamor counts its own
 audit rows in the database. A limiter works in its own short transaction on its own small
 connection pool (one per API process, `RATE_LIMIT_POOL_SIZE`/`RATE_LIMIT_MAX_OVERFLOW`, never the

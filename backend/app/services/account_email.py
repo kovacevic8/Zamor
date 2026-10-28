@@ -46,6 +46,7 @@ from app.db.models import AuthToken, User
 from app.schemas.auth import ChangeEmailRequest, PasswordResetConfirm
 from app.services.auth import login_limiter_keys, release_login_reservation
 from app.services.sharing import attach_invitations
+from app.services.teams import attach_membership_invitations
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +170,7 @@ def verify_email(db: Session, token: str, settings: Settings, now: datetime) -> 
         user.email_verified_at = now
     consume_outstanding(db, user.id, (TokenPurpose.VERIFY_EMAIL,), now)
     attach_invitations(db, user, settings, now)
+    attach_membership_invitations(db, user, settings, now)
     db.commit()
     db.refresh(user)
     logger.info("email verified user_id=%s", user.id)
@@ -268,6 +270,7 @@ def confirm_password_reset(
         user.email_verified_at = now
     consume_outstanding(db, user.id, (TokenPurpose.RESET_PASSWORD, TokenPurpose.CHANGE_EMAIL), now)
     attach_invitations(db, user, settings, now)
+    attach_membership_invitations(db, user, settings, now)
     db.commit()
     db.refresh(user)
     logger.info("password reset user_id=%s token_version=%s", user.id, user.token_version)
@@ -350,6 +353,7 @@ def confirm_email_change(db: Session, token: str, settings: Settings, now: datet
             now,
         )
         attach_invitations(db, user, settings, now)
+        attach_membership_invitations(db, user, settings, now)
         db.commit()
     except IntegrityError:
         # Lost a race with a signup or another change to the same address: the unique index

@@ -59,6 +59,18 @@ ADULT_GRANTEE_ROLES: frozenset[GrantRole] = frozenset(
 defence in depth only: Phase 7b refuses a minor's `clinician` grant outright (P7-D9)."""
 
 
+TEAM_GRANT_ROLES: frozenset[GrantRole] = frozenset(
+    {GrantRole.COACH, GrantRole.S_AND_C, GrantRole.PHYSIO, GrantRole.CLINICIAN}
+)
+"""Phase 7b: grant roles a team-scoped grant may carry (its grantee must be active staff of the
+team: `app.schemas.teams.GRANTEE_STAFF_ROLES`). Never `guardian` or `family`."""
+
+RESTRICTED_FOR_MINOR_CATEGORIES: frozenset[DataCategory] = frozenset(
+    {DataCategory.CLINICAL, DataCategory.RESTRICTION_SUMMARY}
+)
+"""Phase 7b (P7-D9): categories no grant from an owner under 18 may name."""
+
+
 class GrantStatus(StrEnum):
     """Effective status. `expired` is derived (`now > ends_at`, or a guardian-role grant once
     the athlete is 18); a minor's grant whose guardian approval is no longer backed by an active
@@ -140,6 +152,16 @@ class GrantCreate(BaseModel):
     digest: bool = Field(
         default=False, description="Include this athlete in the grantee's exception digest."
     )
+    team_id: UUID | None = Field(
+        default=None,
+        description=(
+            "Phase 7b: scope the grant to one team. The caller must be an active member of that "
+            "team (else 404); the grantee accepts only as an active staff member of it "
+            "(`409 team_membership_required`). Only for roles coach, s_and_c, physio and "
+            "clinician. Refused for an athlete under 18 (`403 adults_only`). Null: a personal "
+            "grant, exactly as before Phase 7b."
+        ),
+    )
 
     @field_validator("grantee_email")
     @classmethod
@@ -154,6 +176,8 @@ class GrantCreate(BaseModel):
     @model_validator(mode="after")
     def _role_may_hold_categories(self) -> "GrantCreate":
         _check_role_categories(self.role, self.categories)
+        if self.team_id is not None and self.role not in TEAM_GRANT_ROLES:
+            raise ValueError("a team-scoped grant is for a coach, S&C, physio or clinician")
         return self
 
 
@@ -223,7 +247,13 @@ class GrantOut(BaseModel):
     )
     guardian_approved_at: dt.datetime | None
     revoked_at: dt.datetime | None
-    revoked_by: Literal["athlete", "guardian"] | None
+    revoked_by: Literal["athlete", "guardian", "team"] | None = Field(
+        description=(
+            "Who ended it: `athlete`, `guardian`, or (Phase 7b) `team` when it ended because a "
+            "team membership ended (the athlete's own or the grantee's) or a team admin ended "
+            "it; null while not revoked."
+        )
+    )
     ended_reason: Literal["turned_18"] | None = Field(
         default=None,
         description=(
@@ -233,6 +263,9 @@ class GrantOut(BaseModel):
     )
     accepted_at: dt.datetime | None = Field(description="When the grantee accepted.")
     declined_at: dt.datetime | None = Field(description="When the grantee declined.")
+    team_id: UUID | None = Field(
+        default=None, description="Phase 7b: the team the grant is scoped to; null if personal."
+    )
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -268,6 +301,9 @@ class InvitationOut(BaseModel):
     categories: list[DataCategory]
     digest: bool
     ends_at: dt.datetime
+    team_id: UUID | None = Field(
+        default=None, description="Phase 7b: the team the grant is scoped to; null if personal."
+    )
     created_at: dt.datetime
 
 
@@ -436,6 +472,9 @@ class SharedAthleteOut(BaseModel):
     ends_at: dt.datetime
     is_minor: bool | None = Field(
         description="Set only for the athlete's verified guardian; null for everyone else."
+    )
+    team_id: UUID | None = Field(
+        default=None, description="Phase 7b: the team the grant is scoped to; null if personal."
     )
 
 

@@ -616,7 +616,10 @@ class Grant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """
 
     __tablename__ = "grants"
-    __table_args__ = (Index("ix_grants_grantee_user_id_status", "grantee_user_id", "status"),)
+    __table_args__ = (
+        Index("ix_grants_grantee_user_id_status", "grantee_user_id", "status"),
+        Index("ix_grants_team_id_status", "team_id", "status"),
+    )
 
     owner_athlete_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
@@ -652,6 +655,17 @@ class Grant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    team_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("teams.id", ondelete="RESTRICT"), nullable=True
+    )
+    """Phase 7b (migration 0021, P7-D4): a team-scoped grant. Both the owner and the grantee
+    must be active members of that team (the grantee in a staff role) for it to be effective;
+    ending either membership revokes it. NULL for a personal grant."""
+    ended_by_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("memberships.id", ondelete="SET NULL"), nullable=True
+    )
+    """Phase 7b (P7-D8): the membership whose end revoked this grant; drives the transition
+    report."""
 
 
 class GuardianInvite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -1022,6 +1036,119 @@ class CoachQAAudit(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     n_citations: Mapped[int] = mapped_column(Integer, nullable=False)
     latency_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+# --- Phase 7b: organizations, teams, seasons, memberships (docs/DATA_MODEL.md "Phase 7b") -----
+
+MEMBERSHIP_OPEN = text("status <> 'ended'")
+"""Partial-index predicate: a membership or invitation that has not ended (stored status)."""
+
+
+class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A club, academy or federation (migration 0021). Team structure keyed by users, with no
+    athlete reference: `app.core.sharing.ORGANIZATION_TABLES`. Never deleted in Phase 7b (no
+    endpoint; teams, grants and memberships reference it with RESTRICT). Its creator is its only
+    `org_admin`; when that account is deleted the organization stays, without an admin (open
+    question, docs/PROGRESS.md P7-D16)."""
+
+    __tablename__ = "organizations"
+
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    """Checked by the contact-detail filter (`422 name_not_allowed`)."""
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+
+class Team(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One team of an organization. Never deleted in Phase 7b (RESTRICT from grants and
+    memberships), so team-scoped data can never silently become personal."""
+
+    __tablename__ = "teams"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class Season(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A labelled date range of a team (`ends_on >= starts_on`, at most 366 days; validated by
+    `SeasonCreate`). Nothing is filtered by season in Phase 7b."""
+
+    __tablename__ = "seasons"
+
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    starts_on: Mapped[date] = mapped_column(Date, nullable=False)
+    ends_on: Mapped[date] = mapped_column(Date, nullable=False)
+
+
+class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One person's place in a team (or, for `org_admin`, in an organization), and the invitation
+    that led to it (docs/DATA_MODEL.md "Phase 7b").
+
+    Stored `status`: `invited` (an invitation; effective `ended` / `expired` once past
+    `invite_expires_at`), `active`, `suspended`, `ended` (`ended_reason` `declined`, `withdrawn`,
+    `expired`, `left` or `removed`). The invited email is never stored: `invite_email_hash` is a
+    keyed HMAC (label `athleteos/team-invite-email/v1`) and `invite_email_hint` a masked form for
+    the inviting side. `user_id` is NULL while an invitation waits for an active, verified, adult
+    account with that email; it is never set to a minor's account. Membership is not consent: no
+    row here unlocks any athlete data. One non-ended row per (team, user) and per (team, invited
+    email hash): partial unique indexes on both backends."""
+
+    __tablename__ = "memberships"
+    __table_args__ = (
+        Index("ix_memberships_team_id_status", "team_id", "status"),
+        Index("ix_memberships_user_id_status", "user_id", "status"),
+        Index("ix_memberships_organization_id_role", "organization_id", "role"),
+        Index(
+            "ux_memberships_team_user_open",
+            "team_id",
+            "user_id",
+            unique=True,
+            postgresql_where=MEMBERSHIP_OPEN,
+            sqlite_where=MEMBERSHIP_OPEN,
+        ),
+        Index(
+            "ux_memberships_team_invite_open",
+            "team_id",
+            "invite_email_hash",
+            unique=True,
+            postgresql_where=MEMBERSHIP_OPEN,
+            sqlite_where=MEMBERSHIP_OPEN,
+        ),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
+    team_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("teams.id", ondelete="RESTRICT"), nullable=True
+    )
+    """NULL only for an `org_admin` membership."""
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    """A `TeamRole` value (`app.schemas.teams`)."""
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    ended_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    invite_email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    invite_email_hint: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    invite_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    valid_from: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    valid_to: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    ended_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 def _refuse_access_log_change(*_args: Any) -> None:

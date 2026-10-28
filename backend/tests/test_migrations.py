@@ -1808,10 +1808,11 @@ def test_migration_0015_detaches_duplicates_adds_the_unique_index_and_is_reversi
         mig_ids = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
         _insert_athlete(engine, mig_ids, early, "mig15@example.com")
         with Session(engine) as db:
-            athlete = db.get(Athlete, mig_ids["athlete"])
-            assert athlete is not None
+            # Not `db.get(Athlete, ...)`: the head ORM `Athlete` has a column 0014 lacks
+            # (0020 `secondary_sports`); only its id is needed here.
+            athlete_id = mig_ids["athlete"]
             runs = [
-                ParseRun(athlete_id=athlete.id, input_text=f"run {n}", model="fake",
+                ParseRun(athlete_id=athlete_id, input_text=f"run {n}", model="fake",
                          prompt_version="1", kb_version="1", status="success", latency_ms=1,
                          attempts=1)
                 for n in range(2)
@@ -1821,7 +1822,7 @@ def test_migration_0015_detaches_duplicates_adds_the_unique_index_and_is_reversi
 
             def session(run: ParseRun | None, created: datetime) -> TrainingSession:
                 return TrainingSession(
-                    athlete_id=athlete.id, session_date=date(2026, 10, 1), sport="tennis",
+                    athlete_id=athlete_id, session_date=date(2026, 10, 1), sport="tennis",
                     original_text="t", parse_run_id=None if run is None else run.id,
                     overall_confidence=0.8, source="reported", created_at=created,
                     updated_at=created,
@@ -2118,7 +2119,11 @@ def test_migration_0019_creates_import_jobs_and_is_reversible(postgres_url: str)
         command.upgrade(cfg, "0018")
         assert "import_jobs" not in _tables(postgres_url)
         command.upgrade(cfg, "0019")
+        # The ORM models are the head schema (0020 added `athletes.secondary_sports`, 0021 the
+        # team tables): compare there, then come back to 0019 for the rest of this test.
+        command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0019")
         columns = _columns(postgres_url, "import_jobs")
         assert set(columns) == {
             "id",
@@ -2181,6 +2186,128 @@ def test_migration_0019_creates_import_jobs_and_is_reversible(postgres_url: str)
             conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": ids["user"]})
         assert _count(engine, "athletes") == 0
         assert _count(engine, "import_jobs") == 0  # ON DELETE CASCADE with the athlete
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0021: Phase 7b organizations, teams, seasons, memberships, team-scoped grants ------------
+
+PHASE7B_TEAM_TABLES = {"organizations", "teams", "seasons", "memberships"}
+
+
+def test_migration_0021_creates_team_tables_and_downgrade_revokes_team_grants(
+    postgres_url: str,
+) -> None:
+    """0020 -> 0021 adds the four team tables and `grants.team_id` / `ended_by_membership_id`
+    exactly as the ORM declares them (no drift), with RESTRICT from memberships and grants to
+    teams, CASCADE from seasons to teams and from memberships to users, and the partial unique
+    index over non-ended memberships. 0021 -> 0020 first revokes every live team-scoped grant
+    (a personal grant is untouched), then drops the columns and tables; up again is clean."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    owner = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    coach = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    stamp = datetime(2026, 10, 28, 12, 0, tzinfo=UTC)
+    org, team, season = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    member, coach_member = uuid.uuid4(), uuid.uuid4()
+    personal, scoped, scoped_declined = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0020")
+        assert _tables(postgres_url).isdisjoint(PHASE7B_TEAM_TABLES)
+        command.upgrade(cfg, "0021")
+        assert _tables(postgres_url) >= PHASE7B_TEAM_TABLES
+        assert {"team_id", "ended_by_membership_id"} <= set(_columns(postgres_url, "grants"))
+        assert "ix_grants_team_id_status" in _index_names(postgres_url, "grants")
+        assert {"ux_memberships_team_user_open", "ux_memberships_team_invite_open"} <= (
+            _index_names(postgres_url, "memberships")
+        )
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0021")
+        fks = {
+            (table, fk["constrained_columns"][0]): str(fk["options"].get("ondelete", "")).upper()
+            for table in ("memberships", "grants", "seasons", "teams", "organizations")
+            for fk in inspect(engine).get_foreign_keys(table)
+        }
+        assert fks[("memberships", "team_id")] == "RESTRICT"
+        assert fks[("memberships", "organization_id")] == "RESTRICT"
+        assert fks[("memberships", "user_id")] == "CASCADE"
+        assert fks[("memberships", "invited_by_user_id")] == "SET NULL"
+        assert fks[("grants", "team_id")] == "RESTRICT"
+        assert fks[("grants", "ended_by_membership_id")] == "SET NULL"
+        assert fks[("seasons", "team_id")] == "CASCADE"
+        assert fks[("teams", "organization_id")] == "RESTRICT"
+        assert fks[("organizations", "created_by_user_id")] == "SET NULL"
+
+        _insert_athlete(engine, owner, stamp, "mig21@example.com")
+        _insert_athlete(engine, coach, stamp, "mig21c@example.com")
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO organizations (id, name, created_by_user_id, created_at, "
+                     "updated_at) VALUES (:id, 'Club', :u, :t, :t)"),
+                {"id": org, "u": owner["user"], "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO teams (id, organization_id, name, created_at, updated_at) "
+                     "VALUES (:id, :o, 'First', :t, :t)"),
+                {"id": team, "o": org, "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO seasons (id, team_id, name, starts_on, ends_on, created_at, "
+                     "updated_at) VALUES (:id, :tm, 'Autumn', '2026-09-01', '2026-12-01', :t, :t)"),
+                {"id": season, "tm": team, "t": stamp},
+            )  # fmt: skip
+            for membership_id, person, role in (
+                (member, owner, "athlete"),
+                (coach_member, coach, "coach"),
+            ):
+                conn.execute(
+                    text("INSERT INTO memberships (id, organization_id, team_id, user_id, role, "
+                         "status, accepted_at, valid_from, created_at, updated_at) VALUES (:id, "
+                         ":o, :tm, :u, :r, 'active', :t, :t, :t, :t)"),
+                    {"id": membership_id, "o": org, "tm": team, "u": person["user"], "r": role,
+                     "t": stamp},
+                )  # fmt: skip
+            # A second open membership of the same person in the same team is refused.
+            with pytest.raises(IntegrityError), conn.begin_nested():
+                conn.execute(
+                    text("INSERT INTO memberships (id, organization_id, team_id, user_id, "
+                         "role, status, created_at, updated_at) VALUES (:id, :o, :tm, :u, "
+                         "'coach', 'invited', :t, :t)"),
+                    {"id": uuid.uuid4(), "o": org, "tm": team, "u": owner["user"],
+                     "t": stamp},
+                )  # fmt: skip
+        _insert_grant(engine, personal, owner["athlete"], owner["user"], coach["user"], "active",
+                      stamp)  # fmt: skip
+        _insert_grant(engine, scoped, owner["athlete"], owner["user"], coach["user"], "active",
+                      stamp)  # fmt: skip
+        _insert_grant(engine, scoped_declined, owner["athlete"], owner["user"], coach["user"],
+                      "declined", stamp)  # fmt: skip
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE grants SET team_id = :tm WHERE id IN (:a, :b)"),
+                {"tm": team, "a": scoped, "b": scoped_declined},
+            )
+            # RESTRICT: a team referenced by a grant or a membership cannot be deleted.
+            with pytest.raises(IntegrityError), conn.begin_nested():
+                conn.execute(text("DELETE FROM teams WHERE id = :id"), {"id": team})
+
+        command.downgrade(cfg, "0020")
+        assert _tables(postgres_url).isdisjoint(PHASE7B_TEAM_TABLES)
+        assert "team_id" not in _columns(postgres_url, "grants")
+        with engine.connect() as conn:
+            rows = {
+                row.id: (row.status, row.revoked_at)
+                for row in conn.execute(text("SELECT id, status, revoked_at FROM grants"))
+            }
+        assert rows[personal] == ("active", None)
+        assert rows[scoped][0] == "revoked" and rows[scoped][1] is not None
+        assert rows[scoped_declined] == ("declined", None)
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

@@ -99,7 +99,7 @@ Two shapes, and only two:
 | `invalid_match` | 422 | `PATCH /matches/{id}` whose merged match fails validation (score `w/o` and result `walkover` go together); nothing is stored | The validation message, e.g. "score 'w/o' and result 'walkover' go together" |
 | `grantee_not_eligible` | 422 | `POST /sharing/grants` with the caller's own email; or a `guardian` grant to someone who is not the caller's active guardian (launch final L3: any other email gets `201 pending_acceptance`, whether or not it has an account) | "That's your own email. Enter the email of the person you want to share with." / (guardian) "You can share with a guardian once they are linked to your account and the 48-hour waiting period is over. Sharing is always your choice; a coach can never require it." |
 | `invalid_grant_period` | 422 | `ends_at` not after now, or more than 365 days after the grant's `starts_at` (create and PATCH) | "The end date must be in the future and at most 365 days after sharing starts." |
-| `grant_exists` | 409 | `POST /sharing/grants` while a live (pending acceptance, pending guardian or active; not revoked, declined or expired) grant to the same typed email exists; or `POST /sharing/invitations/{id}/accept` while the same athlete already shares with the caller through another accepted live grant | "You already share with this person. Edit that sharing instead." / (accept) "This athlete already shares with you. You can decline this one; they can edit the sharing you already have." |
+| `grant_exists` | 409 | `POST /sharing/grants` while a live (pending acceptance, pending guardian or active; not revoked, declined or expired) grant to the same typed email exists in the same scope (Phase 7b: the same `team_id`, or both personal); or `POST /sharing/invitations/{id}/accept` while the same athlete already shares with the caller through another accepted live grant in the same scope | "You already share with this person. Edit that sharing instead." / (accept) "This athlete already shares with you. You can decline this one; they can edit the sharing you already have." |
 | `invitation_changed` | 409 | `POST /sharing/invitations/{id}/accept` whose body (`role`, `categories`, `digest`, `ends_at`) no longer matches the invitation (the athlete changed it after the list was read); it stays pending | "This invitation has changed since you opened it. Please review it again." |
 | `rate_limited` | 429 | More than `GRANT_CREATE_RATE_LIMIT_ATTEMPTS` (20) `POST /sharing/grants` by the same owner per 24 hours, any outcome | "You've sent a lot of sharing invitations today. Please try again later." |
 | `invalid_grant_state` | 409 | PATCH of a revoked, declined or expired grant (incl. a guardian-role grant ended at 18); guardian approval of a grant that is not `pending_guardian`; accepting or declining an invitation that no longer waits (launch final L3) | "This sharing can't be changed in its current state." |
@@ -143,11 +143,11 @@ Two shapes, and only two:
 | `sports_conflict` | 422 | Signup or `PATCH /auth/profile` whose resulting `secondary_sports` would contain the resulting `primary_sport` (Phase 7; the stored value stands in for a field that is absent from a PATCH); nothing is stored | "Your main sport is already covered. Pick other sports as secondary sports." |
 | `email_taken` | 409 | `POST /auth/confirm-email-change` when another account uses the new address by now (the token stays unused) | "That email address can't be used. Please choose a different one." |
 | `email_unchanged` | 422 | `POST /auth/change-email` with the account's current address | "That's already the email address on your account." |
-| `adults_only` | 403 | Phase 7b: any endpoint under "Organizations and teams (Phase 7b)" or "Records (Phase 7b)" called by an account under 18 (checked right after authentication, before the body); a records endpoint whose subject athlete is under 18 (checked only after the caller passed the permission check, so nobody else learns the athlete's age); a grant that is team-scoped, has role `clinician` or names `clinical` / `restriction_summary` made by an owner under 18 | "This part of Zamor is for people aged 18 or over." |
-| `category_not_allowed_for_role` | 422 | Phase 7b: `PATCH /sharing/grants/{id}` adding `clinical` to a grant whose role is not `physio` / `clinician`, or `restriction_summary` to one whose role is not `coach` / `s_and_c` / `physio` / `clinician` (on create the same rule is a validation `422`) | "That kind of information can only be shared with someone in a different role." |
+| `adults_only` | 403 | Phase 7b: any endpoint under "Organizations and teams (Phase 7b)" or "Records (Phase 7b)" called by an account under 18 (checked right after authentication, before the body and before `email_not_verified`); a grant that is team-scoped, has role `clinician` or names `clinical` / `restriction_summary` created, or widened by `PATCH`, by an owner under 18. Never for a minor *subject*: anyone else asking about an athlete under 18 (a record, a membership, an invitation to accept) gets `404 not_found`, so no adult learns an athlete's age (P7-D12) | "This part of Zamor is for people aged 18 or over." |
+| `category_not_allowed_for_role` | 422 | Phase 7b: `PATCH /sharing/grants/{id}` adding (not keeping) `clinical` to a grant whose role is not `physio` / `clinician`, or `restriction_summary` to one whose role is not `coach` / `s_and_c` / `physio` / `clinician` (on create the same rule is a validation `422`) | "That kind of information can only be shared with someone in a different role." |
 | `team_membership_required` | 409 | Phase 7b: accepting a team-scoped grant while the caller is not an active member of that team in a staff role (`coach`, `s_and_c`, `physio`, `clinician`); it stays pending | "You need to be active staff on this team to accept this." |
 | `name_not_allowed` | 422 | Phase 7b: an organization or team name with contact details (same filter as display names); never echoed | "Names can't include contact details like phone numbers, emails or social handles." |
-| `membership_exists` | 409 | Phase 7b: accepting a team invitation while the caller already has a non-ended membership of that team | "You're already part of this team." |
+| `membership_exists` | 409 | Phase 7b: accepting a team invitation while the caller already has a non-ended membership of that team; `POST /teams/{id}/invitations` when the email's keyed hash matches a non-ended membership or waiting invitation of that team (same answer for known and unknown emails) | "You're already part of this team." |
 | `invalid_membership_state` | 409 | Phase 7b: accepting, declining or withdrawing an invitation that no longer waits; suspending, reinstating or ending a membership whose status does not allow it | "This membership can't be changed in its current state." |
 | `last_org_admin` | 409 | Phase 7b: ending the only active `org_admin` membership of an organization | "An organization needs at least one admin." |
 | `rate_limited` | 429 | Phase 7b: more than `MEMBERSHIP_INVITE_RATE_LIMIT_ATTEMPTS` (50) `POST /teams/{id}/invitations` by the same user per 24 hours, any outcome | "You've sent a lot of invitations today. Please try again later." |
@@ -252,6 +252,7 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `GuardianRedeemRequest`, `GuardianMinorOut`, `GuardianMinorsResponse`, `GuardianGrantView` | `schemas/sharing.py` | `/guardian` (Phase 5) |
 | `SharedAthleteOut`, `SharedAthletesResponse`, `SharedSessionOut`, `SharedSessionListResponse`, `SharedMatchListResponse` | `schemas/sharing.py` | `/shared` (Phase 5; the load, wellness and soreness reads reuse `WeeklySummary`, `WellnessRangeResponse`, `SorenessRangeResponse`) |
 | `GrantRole`, `GrantStatus`, `GuardianLinkStatus` | `schemas/sharing.py` | Phase 5 enums |
+| `OrganizationCreate`, `OrganizationOut`, `OrganizationListResponse`, `TeamCreate`, `TeamOut`, `TeamListResponse`, `SeasonCreate`, `SeasonOut`, `SeasonListResponse`, `RosterMemberOut`, `TeamRosterResponse`, `MembershipInvitationCreate`, `MembershipInvitationSent`, `MembershipInvitationSentListResponse`, `MembershipInvitationOut`, `MembershipInvitationListResponse`, `MembershipInvitationDecision`, `MembershipOut`, `MembershipListResponse`, `MembershipEndResponse`, `TransitionReportOut`, `TransitionReportListResponse`, `TransitionGrantItem`, `TransitionSummaryItem`, `TeamRole`, `MembershipStatus`, `MembershipEndedReason` | `schemas/teams.py` | `/organizations`, `/teams`, `/memberships` (Phase 7b) |
 
 `UserOut` never contains `password_hash` or `token_version` (test-guarded).
 
@@ -2151,7 +2152,7 @@ Every grant the caller made (any status), newest first:
   "starts_at": "2026-10-11T12:00:00Z", "ends_at": "2027-01-09T12:00:00Z",
   "status": "pending_guardian", "digest": false, "needs_review": false,
   "guardian_approved_at": null, "revoked_at": null, "revoked_by": null, "ended_reason": null,
-  "accepted_at": "2026-10-12T08:00:00Z", "declined_at": null,
+  "accepted_at": "2026-10-12T08:00:00Z", "declined_at": null, "team_id": null,
   "created_at": "2026-10-11T12:00:00Z", "updated_at": "2026-10-12T08:00:00Z"
 }]}
 ```
@@ -2162,7 +2163,10 @@ the email the owner typed, masked (first character of the local part, then `***@
 domain): the address itself is not stored (only a keyed hash), so it cannot be shown as typed;
 null for grants made before launch final.
 `role` is null only for a row with an unknown stored role (see "Unknown stored values").
-`revoked_by` is `athlete` or `guardian` (who revoked), null otherwise. `ended_reason` is
+`revoked_by` is `athlete` or `guardian` (who revoked), or (Phase 7b) `team` when the grant ended
+because a team membership ended (`ended_by_membership_id` set) or someone other than the athlete
+revoked a team-scoped grant; null otherwise. `team_id` (Phase 7b) is the team a grant is scoped
+to, null for a personal grant. `ended_reason` is
 `turned_18` for a guardian-role grant that ended at the 18th birthday (status `expired`), null
 otherwise. The grantee's email is never returned.
 
@@ -2176,7 +2180,12 @@ email_not_verified`, checked first). Errors: `422 grantee_not_eligible` (the cal
 email; for `guardian`: the grantee is not the caller's active guardian), `422
 guardian_not_applicable` (`guardian` role by an adult),
 `422 family_not_applicable` (`family` role by a minor),
-`422 invalid_grant_period`, `409 grant_exists` (one live grant per grantee), `422` validation.
+`422 invalid_grant_period`, `409 grant_exists` (one live grant per grantee and scope), `422`
+validation. Phase 7b: optional `team_id` (see "Team-scoped grants": `404` when the caller is not
+an active member of that team; roles `guardian` / `family` with a `team_id` are a validation
+`422`), and `403 adults_only` for an owner under 18 asking for a team-scoped grant, role
+`clinician`, or `clinical` / `restriction_summary` (checked after the rate limit, before the
+other rules).
 
 **Launch final L3: neutral creation.** For `coach`, `s_and_c`, `physio` and `family` the answer
 is always `201` with the same `GrantOut` shape (`status: "pending_acceptance"`,
@@ -2205,7 +2214,11 @@ verified email exists (on verification, password reset or email change confirmat
 the person opens their invitations).
 
 ### `PATCH /sharing/grants/{id}` -> `200 GrantOut`
-Any of `categories`, `ends_at`, `purpose`, `digest` (none may be null). `ends_at` stays within
+Any of `categories`, `ends_at`, `purpose`, `digest` (none may be null). Phase 7b: a category
+the stored role may not hold (`ROLES_FOR_CATEGORY`) that is not already on the grant is
+`422 category_not_allowed_for_role` (nothing applied); a widening change that leaves a grant of
+an owner under 18 naming `clinical` / `restriction_summary` is `403 adults_only` (narrowing is
+always allowed). `team_id` cannot be changed (it is not a field). `ends_at` stays within
 `starts_at + 365 days`. A grant still `pending_acceptance` stays so (the person accepts it as it
 is when they answer); a `declined` grant is `409 invalid_grant_state`. A change that widens the
 grant (a new category, `digest` turned on, a later `ends_at`) needs a confirmed email (`403
@@ -2244,7 +2257,7 @@ Grants addressed to the caller that wait for their answer and have not expired, 
 {"items": [{
   "id": "5c1f...", "owner_display_name": "Ana", "role": "coach",
   "categories": ["training", "load"], "digest": false,
-  "ends_at": "2027-01-09T12:00:00Z", "created_at": "2026-10-11T12:00:00Z"
+  "ends_at": "2027-01-09T12:00:00Z", "team_id": null, "created_at": "2026-10-11T12:00:00Z"
 }]}
 ```
 No purpose text, no email and nothing of the athlete's data.
@@ -2584,11 +2597,23 @@ Rules for every endpoint in this section and in "Records (Phase 7b)":
 - Role names (`TeamRole`): `org_admin` (organization-wide; its membership has no team),
   `team_manager`, `coach`, `s_and_c`, `physio`, `clinician`, `athlete`. One non-ended
   membership per person per team.
+- "Membership" in the visibility rules below means a stored `active` or `suspended` row. A
+  waiting invitation shows the invited person nothing of the team except the invitation itself
+  (`GET /memberships/invitations`); `GET /teams/{id}` and the roster are `404` to them until they
+  accept. "Acting" rights (inviting, managing, seasons) need an `active` membership, or an
+  active `org_admin` membership of the organization.
+- **Minor subjects (P7-D12).** Invitations never attach to an account under 18, so a minor never
+  becomes a member through the API. A membership of a person under 18 that exists anyway (written
+  around the API) is left out of every roster and is `404` to suspend, reinstate or end for
+  everyone but that person (who gets `403 adults_only` like every minor caller).
 
 ### `POST /organizations` -> `201 OrganizationOut`
 Body `OrganizationCreate`: `name` (1-120), optional `first_team_name` (1-80). Any verified adult;
-the caller becomes the organization's `org_admin` (P7-D7). `422 name_not_allowed` for contact
-details in either name.
+the caller becomes the organization's `org_admin` (P7-D7) and its first team is created in the
+same transaction. `422 name_not_allowed` for contact details in either name (nothing stored).
+If that admin later deletes their account the organization stays, with its teams, seasons and
+members, but without an admin (open question, P7-D16): nobody can add teams to it; its team
+managers keep managing their teams.
 
 ### `GET /organizations` -> `200 OrganizationListResponse`
 Organizations where the caller has a non-ended membership, each with the teams the caller can
@@ -2606,13 +2631,16 @@ organization they administer; `my_role`, `my_membership_id`, `my_status` per tea
 
 ### `POST /teams/{team_id}/seasons` -> `201 SeasonOut` / `GET /teams/{team_id}/seasons` -> `200 SeasonListResponse`
 Body `SeasonCreate` (`name` 1-60, `starts_on`, `ends_on` on or after it, at most 366 days).
-Create: `org_admin` or the team's `team_manager`. List: any active member.
+Create: `org_admin` or the team's active `team_manager`. List: any active member or an
+`org_admin` (a suspended member gets `404`). Anyone else `404`.
 
 ### `GET /teams/{team_id}/members` -> `200 TeamRosterResponse`
 Active and suspended members (any staff role or `org_admin`) see every row, including waiting
 invitations (`display_name` null). `email_hint` only for an `org_admin`, a `team_manager` or the
 invitation's sender. An `athlete` member sees the staff rows and their own row only: membership
-never shows an athlete to another athlete. Ended rows are listed with `valid_to`.
+never shows an athlete to another athlete, and never shows them an invitation. Ended rows are
+listed with `valid_to`; invitations that ended unanswered (declined, withdrawn, expired) are not
+roster rows. Order: role (`TeamRole` order), then display name.
 
 ### `POST /teams/{team_id}/invitations` -> `201 MembershipInvitationSent`
 Body `MembershipInvitationCreate`: `email`, `role` (never `org_admin`). Who may invite
@@ -2623,17 +2651,24 @@ unverified, under 18, deactivated or a verified adult; never faster than
 `GRANT_CREATE_MIN_RESPONSE_SECONDS`. The invitation attaches only to an active, verified,
 adult account (one email after the response, no names, no data); otherwise it waits under the
 email's keyed hash (label `athleteos/team-invite-email/v1`) and attaches when such an account
-exists. It **never** attaches to a minor's account (indistinguishable from an unknown email,
-P7-D9). Expires 14 days after creation. `409 membership_exists` only when the hash matches a
+exists (on email verification, password reset or email change, and whenever the person opens
+their team invitations), and never to an account that already has a non-ended membership of
+that team. It **never** attaches to a minor's account (indistinguishable from an unknown email,
+P7-D9). The email (template `team_invitation`) names no person, organization or team and links
+to `{PUBLIC_BASE_URL}/teams`; at most one per team and address in 7 days. Attaching never
+changes the row's `updated_at`. Expires 14 days after creation (it then reads `ended`,
+reason `expired`, and the same email can be invited again). `409 membership_exists` only when the hash matches a
 non-ended membership or waiting invitation of the same team (same answer for known and unknown
 emails). Rate limited per inviter (`429 rate_limited`).
 
-### `GET /teams/{team_id}/invitations` -> `200 {items: [MembershipInvitationSent]}`
-Waiting invitations of the team: all of them for `org_admin` / `team_manager`, the caller's own
-for a `coach`; `404` for anyone else.
+### `GET /teams/{team_id}/invitations` -> `200 MembershipInvitationSentListResponse`
+`{items: [MembershipInvitationSent]}`, newest first. Waiting invitations of the team: all of them
+for `org_admin` / an active `team_manager`, the caller's own for an active `coach`; `404` for
+anyone else.
 
 ### `POST /teams/{team_id}/invitations/{id}/withdraw` -> `200 MembershipInvitationSent`
-The sender, an `org_admin` or a `team_manager`. Status `ended`, reason `withdrawn`. Not waiting:
+The sender, an `org_admin` or an active `team_manager` (anyone else, an accepted membership's id
+or an id of another team: `404`). Status `ended`, reason `withdrawn`. Not waiting:
 `409 invalid_membership_state`.
 
 ### `GET /memberships/invitations` -> `200 MembershipInvitationListResponse`
@@ -2649,18 +2684,25 @@ No longer waiting: `409 invalid_membership_state`. Already a member: `409 member
 Status `ended`, reason `declined`. Same `404` / `409` as accept.
 
 ### `GET /memberships` -> `200 MembershipListResponse`
-The caller's own memberships, any status.
+The caller's own memberships, any status (an invitation attached to them included, with status
+`invited`, or `ended` once declined or expired). Active first, then suspended, invited, ended;
+newest first within each.
 
 ### `POST /memberships/{id}/suspend` and `/reinstate` -> `200 MembershipOut`
-`org_admin` or the team's `team_manager` (never on their own membership). While suspended, the
-member's team-scoped grants (as owner or grantee) are not effective (P7-D4) but are not revoked;
-reinstating makes them effective again. Wrong status: `409 invalid_membership_state`.
+`org_admin` or the team's active `team_manager` (anyone else `404`). Their own membership, a
+membership that is not `active` (suspend) / `suspended` (reinstate), or an `org_admin`
+membership: `409 invalid_membership_state`. While suspended, the member's team-scoped grants (as
+owner or grantee) are not effective (P7-D4) but are not revoked: `authorize` and
+`GET /shared/athletes` require both memberships to be stored `active`
+(`app.core.permissions.team_scope_active`); the owner's grant list still shows the grant's own
+status. Reinstating makes them effective again. A suspended member still sees the team and its
+roster and may leave.
 
 ### `POST /memberships/{id}/end` -> `200 MembershipEndResponse`
-By the member (`ended_reason: "left"`), or an `org_admin` / the team's `team_manager`
-(`removed`). In **the same transaction** (P7-D8, AC7b.6): status `ended`, `valid_to` = now, and
-every grant with that `team_id` where the member is owner or grantee and that is not yet
-terminal becomes stored `revoked` (`revoked_at` = now, `revoked_by_user_id` = the caller,
+By the member (`ended_reason: "left"`), or an `org_admin` / the team's active `team_manager`
+(`removed`); anyone else `404`. In **the same transaction** (P7-D8, AC7b.6): status `ended`,
+`valid_to` = now, and every live grant (not revoked, declined or expired) with that `team_id`
+where the member is owner or grantee becomes stored `revoked` (`revoked_at` = now, `revoked_by_user_id` = the caller,
 `ended_by_membership_id` = this membership). Personal records stay with the athlete
 (`records.athlete_id` never changes). Response: the membership, `grants_ended_count`, and
 `transition_report` when the caller ended their own `athlete` membership. Ending the only active
@@ -2676,13 +2718,19 @@ recipient could see before the end and no longer can: recipient name, the summar
 and the fixed `records_note` ("Records written in this team's context stay part of your record.
 This team's staff can no longer see them through this team."). Computed from stored rows
 (`grants.ended_by_membership_id`, `records`, `restriction_summary_recipients`); nothing is
-copied. Another person's report: `404`. Each read writes an `audit_events` row.
+copied. A grantee is named only if they had accepted the grant (as in `GET /sharing/grants`).
+`summaries_no_longer_visible` is empty until records exist (T3). Another person's report:
+`404`. Each read writes an `audit_events` row (T3; until then the call site only logs ids).
 
 ### Team-scoped grants (Phase 7b)
-`GrantCreate` gains `team_id?` (T2, together with its service rules; until then the field does
-not exist and any `team_id` in the body is a `422`). With a `team_id`: the caller must be an
-active member of that team (`404` otherwise) and the grantee, when they accept, an active member
-in a staff role (`409 team_membership_required` otherwise, it stays pending). The grant is
+`GrantCreate` has `team_id?` (null: a personal grant, exactly as before). With a `team_id`: the
+role must be `coach`, `s_and_c`, `physio` or `clinician` (validation `422` otherwise), the caller
+must be an active member of that team in any role (`404` otherwise) and the grantee, when they
+accept, an active member in a staff role (`409 team_membership_required` otherwise, it stays
+pending). One live grant per person **and scope**: a personal grant and a team-scoped grant to
+the same person (or grants in two teams) can coexist; `grant_exists` compares within one scope.
+A stored grant that such a rule refuses for a minor owner is `404` to the grantee who tries to
+accept it (P7-D12) and never allows anything. The grant is
 effective only while both memberships are active; ending either membership revokes it (above).
 `GrantOut`, `InvitationOut` and `SharedAthleteOut` gain `team_id` (null for a personal grant).
 A team-scoped grant, a `clinician` grant and any grant naming `clinical` or
@@ -2695,9 +2743,9 @@ and the grant's lifetime only (P7-D4).
 The shared record: versioned notes about an athlete, owned by that athlete (P7-D1). DTOs:
 `backend/app/schemas/records.py`; tables: docs/DATA_MODEL.md "Phase 7b". The general rules of
 "Organizations and teams (Phase 7b)" apply (cookie, `403 adults_only` for a minor caller,
-verified email for writes, `404` for anything the caller may not see). Additionally, when the
-**subject** athlete is under 18 the endpoint answers `403 adults_only`, but only after the
-caller passed the permission check; everyone else gets `404` as for an unknown athlete.
+verified email for writes, `404` for anything the caller may not see). Additionally (P7-D12),
+when the **subject** athlete is under 18, every caller other than that athlete gets `404`
+exactly as for an unknown athlete, never `403`, so no adult learns an athlete's age.
 
 Record types and their category (`category_of_record_type`):
 
@@ -2739,7 +2787,7 @@ null means the caller), `ClinicalNoteCreate`, `RestrictionSummaryCreate`; each w
 author = caller. There is no field for the author, approver, status, version, lineage, category,
 sensitivity, `source` or `confidence`: any of them is a `422` (unknown field). Errors: `404`
 (unknown athlete, no write right, team scope mismatch, clinical note while the setting is off),
-`403 adults_only` (minor subject, see above), `422 invalid_event_time`, `422 invalid_recipients`,
+`404` also for a minor subject (see above), `422 invalid_event_time`, `422 invalid_recipients`,
 `422 invalid_summary_period`, `422` validation.
 
 ### `GET /records?athlete_id=&team_id=&record_type=&status=&from=&to=&q=&limit=20&offset=0` -> `200 RecordListResponse`
@@ -3442,8 +3490,9 @@ channel between accounts (AC5.6, route inventory test): planning proposals carry
 and a title from a fixed list (see "Planning (Phase 5)"), so the only adult-chosen words a minor
 ever sees are display names, set at signup. Phase 7b organizations, teams and records (which do
 carry adult-written text: practice and clinical notes, summary lines, organization and team
-names) are adults only: every endpoint answers `403 adults_only` to a minor caller or about a
-minor subject, and team invitations never attach to a minor's account.
+names) are adults only: every endpoint answers `403 adults_only` to a minor caller and `404` to
+anyone else asking about a minor subject (P7-D12), and team invitations never attach to a
+minor's account.
 
 ## Logging
 
@@ -3455,7 +3504,9 @@ tournament names or locations, equipment names, details or event notes), and for
 grant, link, invite, user and athlete ids, roles, categories and statuses (never emails, invite
 codes, purposes or display names), and for Phase 6 account exports and deletions the user and
 athlete ids, the export format and size and the counts of reset approvals and anonymised
-access-log rows (never any exported content), and for provider connections the connection,
+access-log rows (never any exported content), and for Phase 7b organization, team,
+membership and grant ids, roles, statuses, ended reasons and counts (never organization or team
+names, invited emails or display names), and for provider connections the connection,
 athlete and batch ids, the provider, event types, outcome and error codes and counts (never
 tokens, codes, states, webhook bodies or the provider's record contents). They never
 contain athlete text, `original_text`, `raw_output`, vocabulary phrases, check-in ratings or

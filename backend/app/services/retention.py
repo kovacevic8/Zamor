@@ -43,6 +43,11 @@ it was accepted belongs to a worker that died and is marked `failed` (`import_fa
 upload temp file is older than an hour too and is removed by the temp-file step that runs next.
 Finished jobs are deleted `IMPORT_JOBS_RETENTION_DAYS` (30) after they were created.
 
+Team invitations (Phase 7b): `memberships` rows that were never accepted (`accepted_at` NULL)
+are deleted `MEMBERSHIP_INVITATION_RETENTION_DAYS` (30) after they ended: declined, withdrawn
+(`valid_to`) or past `invite_expires_at`, whichever came first. Accepted memberships (ended
+ones included: roster history) are never deleted here.
+
 Deletion ledger: `account_deletions` rows older than `ACCOUNT_DELETIONS_RETENTION_DAYS` (35,
 longer than the 14-day backup window, so every backup that could still be restored predates no
 pruned row) are deleted.
@@ -63,6 +68,7 @@ from app.db.models import (
     Grant,
     ImportJob,
     JobRun,
+    Membership,
     ParseRun,
     TrainingSession,
     WaitlistSignup,
@@ -288,6 +294,36 @@ def prune_unattached_invitations(
     )
     count = _count_or_delete(db, Grant, criteria, dry_run)
     logger.info("unattached invitations pruned count=%d dry_run=%s", count, dry_run)
+    return count
+
+
+MEMBERSHIP_INVITATION_RETENTION_DAYS = 30
+"""Days an unaccepted team invitation is kept after it ended, then deleted (docs/DATA_MODEL.md
+"Phase 7b" retention)."""
+
+
+def prune_membership_invitations(
+    db: Session,
+    *,
+    now: datetime,
+    retention_days: int = MEMBERSHIP_INVITATION_RETENTION_DAYS,
+    dry_run: bool = False,
+) -> int:
+    """Delete team invitations never accepted that ended more than `retention_days` before
+    `now` (declined, withdrawn or expired). Like grant invitations, the rule ignores `user_id`,
+    so the inviting side cannot learn from what disappears whether an invitation reached an
+    account. Returns the number of rows (with `dry_run`, that would be). Commits unless
+    `dry_run`."""
+    cutoff = now - timedelta(days=retention_days)
+    criteria = and_(
+        Membership.accepted_at.is_(None),
+        or_(
+            and_(Membership.invite_expires_at.is_not(None), Membership.invite_expires_at < cutoff),
+            and_(Membership.valid_to.is_not(None), Membership.valid_to < cutoff),
+        ),
+    )
+    count = _count_or_delete(db, Membership, criteria, dry_run)
+    logger.info("membership invitations pruned count=%d dry_run=%s", count, dry_run)
     return count
 
 

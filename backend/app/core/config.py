@@ -232,6 +232,13 @@ class Settings(BaseSettings):
     not the email belongs to an account (best-effort timing neutrality; any invitation email is
     sent after the response)."""
 
+    # --- organizations and teams (Phase 7b, docs/API.md "Organizations and teams") ------------
+    membership_invite_rate_limit_attempts: Annotated[int, Field(ge=1)] = 50
+    membership_invite_rate_limit_window_seconds: Annotated[int, Field(ge=1)] = 86_400
+    """`POST /api/v1/teams/{id}/invitations` per inviting user within the window, any outcome
+    (limits invitation spam and probing, like grant invitations). Every created invitation is
+    also held to `grant_create_min_response_seconds`."""
+
     # --- records (Phase 7b, docs/API.md "Records (Phase 7b)") -----------------------------------
     clinical_notes_enabled: bool = False
     """`CLINICAL_NOTES_ENABLED`. When false (the default), creating, revising or approving a

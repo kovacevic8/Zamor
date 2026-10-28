@@ -214,11 +214,19 @@ def test_grant_create_accepts_every_grantable_category_once() -> None:
             GrantCreate.model_validate(_grant_body("physio", [not_grantable]))
 
 
-def test_grant_create_has_no_team_or_sensitivity_field_yet() -> None:
-    """`team_id` arrives with T2 together with its service rule (never silently dropped)."""
-    for field in ("team_id", "sensitivity", "owner_athlete_id", "status"):
+def test_grant_create_has_team_id_but_no_sensitivity_field() -> None:
+    """`team_id` arrived with T2 together with its service rules (docs/API.md "Team-scoped
+    grants"); every other server-side field is still refused."""
+    for field in ("sensitivity", "owner_athlete_id", "status"):
         with pytest.raises(ValidationError):
             GrantCreate.model_validate({**_grant_body("coach", ["training"]), field: None})
+    assert GrantCreate.model_validate(_grant_body("coach", ["training"])).team_id is None
+    team_id = str(uuid.uuid4())
+    scoped = GrantCreate.model_validate({**_grant_body("physio", ["training"]), "team_id": team_id})
+    assert str(scoped.team_id) == team_id
+    for role in ("family", "guardian"):
+        with pytest.raises(ValidationError, match="team-scoped"):
+            GrantCreate.model_validate({**_grant_body(role, ["training"]), "team_id": team_id})
 
 
 def test_grant_patch_still_accepts_the_new_categories_for_the_service_to_check() -> None:

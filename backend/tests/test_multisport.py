@@ -419,6 +419,8 @@ def test_migration_0020_follows_0019_and_is_reversible() -> None:
     scripts = ScriptDirectory.from_config(cfg)
     revision = scripts.get_revision("0020")
     assert revision.down_revision == "0019"
-    assert "0020" in scripts.get_heads()
+    # 0020 was the head until Phase 7b added 0021 on top of it; it must stay in the one chain.
+    assert "0020" in {r.revision for r in scripts.walk_revisions()}
+    assert len(scripts.get_heads()) == 1
     assert revision.module.downgrade is not None
     assert "secondary_sports" in (revision.doc or "")

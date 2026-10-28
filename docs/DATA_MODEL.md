@@ -123,6 +123,7 @@ idempotent (a second run changes nothing) and logs counts only.
 | `waitlist_signups` | `WAITLIST_RETENTION_DAYS` (180) after `created_at` | rows deleted | daily job step 10 (`app.services.retention.prune_waitlist_signups`); also deleted with an account of the same email |
 | `grants` never accepted (`accepted_at` NULL), whether or not they were attached to an account (final review: deciding on the attach would let the owner learn from which old invitations disappear whether the address had an account) | 30 days after the invitation ended: revoked (`revoked_at`), declined (`declined_at`) or past `ends_at`, whichever came first | rows deleted (they never allowed a read, so no access-log row points at them). Accepted grants are never deleted (the access log keeps its reference) | daily job step 11 (`app.services.retention.prune_unattached_invitations`) |
 | `import_jobs` finished (`done` or `failed`) | 30 days after `created_at` | rows deleted (the import's record stays in `import_batches`) | daily job step 12 (`app.services.retention.prune_import_jobs`); `DELETE /recovery?source_app=apple_health` and account deletion |
+| `memberships` team invitations never accepted (`accepted_at` NULL; Phase 7b), whether or not they reached an account | 30 days (`MEMBERSHIP_INVITATION_RETENTION_DAYS`) after they ended: declined or withdrawn (`valid_to`) or past `invite_expires_at` (14 days after creation), whichever came first | rows deleted; accepted memberships (ended ones included) are roster history and stay | daily job step 13 (`app.services.retention.prune_membership_invitations`); account deletion |
 | `provider_connections` (encrypted provider tokens) | none while connected | the row and its tokens deleted on disconnect (after revoking at the provider) or with the account | `DELETE /connections/{provider}`; account deletion |
 | `pg_dump` backups (docs/DEPLOYMENT.md "Backups") | no copy older than 14 days (host files deleted at 13 whole days, off-host lifecycle 13 days) | the whole dump file deleted. A dump holds **everything in the database at dump time**, including accounts deleted since; a restore re-applies those deletions from the ledger (docs/DEPLOYMENT.md "Restore") | host cron (`find -mtime +12 -delete`, which also removes saved `zamor-ledger-*` files) and the off-host copy's own expiry |
 | Every athlete-owned table (sessions, wellness, soreness, matches, equipment, wearable data, `coach_qa_audit`, ...) | none | kept until the athlete deletes the entry or the account | the delete endpoints; account deletion |
@@ -716,14 +717,21 @@ Migration `0021_phase7b_teams.py`:
 
 | Table | Key fields |
 |---|---|
-| `organizations` | name (String 120, contact-detail filter as for display names), created_by_user_id? (FK users SET NULL); no athlete reference |
+| `organizations` | name (String 120, contact-detail filter as for display names), created_by_user_id? (FK users SET NULL; indexed, for export and deletion); no athlete reference |
 | `teams` | organization_id (FK organizations RESTRICT), name (String 80), archived_at?; index organization_id. Teams and organizations are never hard-deleted in Phase 7b (no endpoint); RESTRICT keeps a record or grant from ever losing its team scope |
 | `seasons` | team_id (FK teams CASCADE), name (String 60), starts_on, ends_on (Date; `ends_on >= starts_on`, at most 366 days); index team_id. Labels only: nothing is filtered by season |
-| `memberships` | organization_id (FK organizations RESTRICT), team_id? (FK teams RESTRICT; NULL only for role `org_admin`), user_id? (FK users CASCADE; NULL while an invitation waits for an account), role (String 16: `org_admin|team_manager|coach|s_and_c|physio|clinician|athlete`), status (String 16, stored `invited|active|suspended|ended`), ended_reason? (String 16: `declined|withdrawn|expired|left|removed`), invite_email_hash? (String 64, indexed), invite_email_hint? (String 320), invited_by_user_id? (FK users SET NULL), invite_expires_at? (created + 14 days), accepted_at?, valid_from? (= accepted_at), valid_to? (= the end time), ended_by_user_id? (FK users SET NULL); indexes (team_id, status), (user_id, status). One non-ended membership per (team, user) and per (team, invite_email_hash) (partial unique indexes on Postgres, service check on SQLite) |
+| `memberships` | organization_id (FK organizations RESTRICT), team_id? (FK teams RESTRICT; NULL only for role `org_admin`), user_id? (FK users CASCADE; NULL while an invitation waits for an account), role (String 16: `org_admin|team_manager|coach|s_and_c|physio|clinician|athlete`), status (String 16, stored `invited|active|suspended|ended`), ended_reason? (String 16: `declined|withdrawn|expired|left|removed`), invite_email_hash? (String 64, indexed), invite_email_hint? (String 320), invited_by_user_id? (FK users SET NULL), invite_expires_at? (created + 14 days), accepted_at?, valid_from? (= accepted_at), valid_to? (= the end time), ended_by_user_id? (FK users SET NULL); indexes (team_id, status), (user_id, status), (organization_id, role). One non-ended membership per (team, user) and per (team, invite_email_hash): partial unique indexes `ux_memberships_team_user_open` / `ux_memberships_team_invite_open` over rows whose stored status is not `ended` (on Postgres and SQLite), plus the same service check. A stored `invited` row past `invite_expires_at` reads `ended` / `expired`; the service stores that end (status `ended`, `valid_to` = the expiry) before a new invitation of the team is checked, so an expired invitation never blocks a new one. `org_admin` rows have `team_id` NULL (NULLs never collide in the unique indexes) |
 
 `grants` gains (0021): team_id? (FK teams RESTRICT; P7-D4) and ended_by_membership_id? (FK
 memberships SET NULL: set when a membership end revoked the grant, P7-D8; drives the transition
-report). Index (team_id, status).
+report). Index (team_id, status). A team-scoped grant is effective only while the owner and the
+grantee (in a staff role, `GRANTEE_STAFF_ROLES`) both hold a stored `active` membership of that
+team (`app.core.permissions.team_scope_active`, checked by `authorize` and
+`GET /shared/athletes`): a suspension pauses it without changing the row, a membership end
+revokes it. One live grant per (owner, typed email or grantee) **and scope** (`team_id`, or
+none); a personal and a team-scoped grant to the same person can coexist. Team-scoped grants
+carry only roles `coach`, `s_and_c`, `physio`, `clinician`. `GrantOut.revoked_by` reads `team`
+for a grant a membership end revoked.
 
 Migration `0022_phase7b_records.py`:
 
@@ -783,8 +791,8 @@ Notes:
 | `restriction_summary_recipients` | `CATEGORY_OF_TABLE` -> `restriction_summary` | has `athlete_id`; every row is part of one summary |
 | `audit_events` | `ACCOUNT_METADATA_TABLES` | references an athlete through `subject_athlete_id`, like `access_log`; not athlete data a grant can expose |
 
-Test rule (T2 / T3 extend `tests/test_sharing.py::test_every_athlete_owned_table_maps_to_exactly_one_category`
-when the tables exist): every table with an `athlete_id` or `session_id` column is in exactly
+Test rule (`tests/test_sharing.py::test_every_athlete_owned_table_maps_to_exactly_one_category`;
+T2 added the `ORGANIZATION_TABLES` checks, T3 adds the records tables): every table with an `athlete_id` or `session_id` column is in exactly
 one of `CATEGORY_OF_TABLE`, `OWNER_ONLY_TABLES`, `ROW_CATEGORY_TABLES`; each
 `ROW_CATEGORY_TABLES` entry names an existing column of that table; `ORGANIZATION_TABLES` have no
 column ending in `athlete_id` and join the list of non-athlete tables; all registries are
@@ -802,7 +810,8 @@ pairwise disjoint (already asserted by `tests/test_phase7b_contracts.py`).
   `seasons` CASCADE with the team; `audit_events.team_id` SET NULL.
 
 ### Export and deletion
-- Export (`TABLE_EXPORTS`): organizations the user created; the user's memberships (any
+- Export (`TABLE_EXPORTS`): organizations the user created, with their teams and seasons
+  (labels and dates; T2); the user's memberships (any
   status, with organization and team names) and invitations the user sent (with
   `invite_email_hint`, never the hash: `invite_email_hash` joins `DROPPED_COLUMNS`); waiting
   invitations addressed to the user's verified email (adults only, like grants); `records` about
@@ -812,14 +821,20 @@ pairwise disjoint (already asserted by `tests/test_phase7b_contracts.py`).
   the actor are other athletes' records and are not exported, like `access_log`). User and
   athlete id columns become `<name>_display_name` as for every table. The coverage test seeds
   every new table.
-- Deletion (`app.services.account_deletion`): one new step before the user row goes, deleting
-  drafts the user authored about other athletes; then the cascades above. `audit_events.actor_user_id`
+- Export, T2 detail: in an invitation the user sent, the invited person (`user_display_name`)
+  and who ended it (`ended_by_display_name`) are null until that person accepted, exactly as
+  the app never names them; `organization_name` and `team_name` are added to every membership
+  row.
+- Deletion (`app.services.account_deletion`): T2 needs no extra step (memberships go by
+  CASCADE, organizations / teams / seasons stay, the references above become NULL); T3 adds one
+  step before the user row goes, deleting drafts the user authored about other athletes; then
+  the cascades above. `audit_events.actor_user_id`
   is cleared through an explicit anonymise helper (as `access_log.viewer_user_id`).
 
 ### Retention
 | Data | Window | What happens | Enforced by |
 |---|---|---|---|
-| `memberships` invitations never accepted | 30 days after they ended (declined, withdrawn or past `invite_expires_at`) | rows deleted | daily job step 13 (T2) |
+| `memberships` invitations never accepted | 30 days after they ended (declined, withdrawn or past `invite_expires_at`) | rows deleted | daily job step 13 (`app.services.retention.prune_membership_invitations`) |
 | `records`, `restriction_summary_recipients` | none | kept until the subject athlete's account is deleted (or a draft is deleted by its author) | account deletion; `DELETE /records/{id}` (drafts) |
 | `audit_events` | none (append-only, like `access_log`) | rows go with the subject athlete; a deleted actor is anonymised | account deletion |
 | Ended memberships | none | kept as roster history until the user's account is deleted | account deletion |

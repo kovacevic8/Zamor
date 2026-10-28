@@ -261,6 +261,7 @@ def test_accept_makes_an_adults_grant_active_and_shows_the_name(world: World) ->
         "categories": ["training", "load"],
         "digest": True,
         "ends_at": invitation["ends_at"],
+        "team_id": None,  # Phase 7b: a personal grant
         "created_at": invitation["created_at"],
     }
     assert "Autumn block" not in coach.client.get(INVITATIONS).text  # no purpose text

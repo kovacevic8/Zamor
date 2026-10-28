@@ -589,6 +589,28 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/v1/auth/confirm-email-change"),
     ("GET", "/api/v1/legal"),
     ("GET", "/api/v1/legal/{kind}"),
+    # Phase 7b T2 (docs/API.md "Organizations and teams (Phase 7b)"): team structure only, no
+    # path names a user or an athlete and none lists athletes.
+    ("POST", "/api/v1/organizations"),
+    ("GET", "/api/v1/organizations"),
+    ("POST", "/api/v1/organizations/{org_id}/teams"),
+    ("GET", "/api/v1/teams"),
+    ("GET", "/api/v1/teams/{team_id}"),
+    ("POST", "/api/v1/teams/{team_id}/seasons"),
+    ("GET", "/api/v1/teams/{team_id}/seasons"),
+    ("GET", "/api/v1/teams/{team_id}/members"),
+    ("POST", "/api/v1/teams/{team_id}/invitations"),
+    ("GET", "/api/v1/teams/{team_id}/invitations"),
+    ("POST", "/api/v1/teams/{team_id}/invitations/{invitation_id}/withdraw"),
+    ("GET", "/api/v1/memberships/invitations"),
+    ("POST", "/api/v1/memberships/invitations/{invitation_id}/accept"),
+    ("POST", "/api/v1/memberships/invitations/{invitation_id}/decline"),
+    ("GET", "/api/v1/memberships"),
+    ("POST", "/api/v1/memberships/{membership_id}/suspend"),
+    ("POST", "/api/v1/memberships/{membership_id}/reinstate"),
+    ("POST", "/api/v1/memberships/{membership_id}/end"),
+    ("GET", "/api/v1/memberships/transition-reports"),
+    ("GET", "/api/v1/memberships/transition-reports/{membership_id}"),
 }
 
 SHARED_PREFIX = "/api/v1/shared/athletes"
@@ -650,6 +672,7 @@ def test_no_route_lists_users_or_athletes(client: TestClient) -> None:
         "categories",
         "ends_at",
         "is_minor",
+        "team_id",  # Phase 7b: the grant's team scope, null for a personal grant
     }
 
 

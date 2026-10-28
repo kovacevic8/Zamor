@@ -33,12 +33,16 @@ from app.db.models import (
     ImportJob,
     LoadEstimateRow,
     Match,
+    Membership,
     OAuthState,
+    Organization,
     ParseRun,
     PlannedSession,
     ProviderConnection,
     RecoveryMetricRow,
+    Season,
     SorenessEntry,
+    Team,
     Tournament,
     TrainingSession,
     User,
@@ -104,6 +108,9 @@ class World:
     accepted_proposal_id: uuid.UUID | None = None
     declined_proposal_id: uuid.UUID | None = None
     redeemed_invite_id: uuid.UUID | None = None
+    target_org_id: uuid.UUID | None = None
+    sent_invitation_id: uuid.UUID | None = None
+    attached_invitation_id: uuid.UUID | None = None
 
     def mark(self, row: object, *, about_target: bool) -> None:
         table = row.__table__.name  # type: ignore[attr-defined]
@@ -547,6 +554,8 @@ def seed_world(db: Session) -> World:
     world.accepted_proposal_id = accepted.id
     world.declined_proposal_id = declined.id
 
+    seed_teams(db, world)
+
     signup = WaitlistSignup(email=f"wait-{uuid.uuid4().hex[:6]}@example.com", age_confirmed=True)
     # The target joined the waitlist before signing up (stored lowercased; the account email
     # differs only in case here to prove the match is case-insensitive).
@@ -559,3 +568,77 @@ def seed_world(db: Session) -> World:
 
     db.commit()
     return world
+
+
+def seed_teams(db: Session, world: World) -> None:
+    """Phase 7b: an organization the target created (with a team and a season: they stay when
+    the target is deleted, P7-D16) and the target's `org_admin` membership (goes); another
+    person's organization where the target is an athlete member (goes) next to the coach's
+    membership (stays); an invitation the target sent that waits for an account (stays, with
+    the sender cleared) and one the target sent that is attached to the other person's account
+    but not accepted (stays; the export must not name that person)."""
+    t, c, o = world.target, world.coach, world.other
+    own_org = Organization(name="Target Tennis Club", created_by_user_id=t.user_id)
+    other_org = Organization(name="Coach Academy", created_by_user_id=c.user_id)
+    db.add_all([own_org, other_org])
+    db.flush()
+    own_team = Team(organization_id=own_org.id, name="Juniors")
+    other_team = Team(organization_id=other_org.id, name="Seniors")
+    db.add_all([own_team, other_team])
+    db.flush()
+    season = Season(
+        team_id=own_team.id,
+        name="Autumn",
+        starts_on=SESSION_DAY,
+        ends_on=SESSION_DAY + timedelta(days=90),
+    )
+    db.add(season)
+
+    def member(org: Organization, team: Team | None, person: Person, role: str) -> Membership:
+        return Membership(
+            organization_id=org.id,
+            team_id=None if team is None else team.id,
+            user_id=person.user_id,
+            role=role,
+            status="active",
+            accepted_at=NOW - timedelta(days=20),
+            valid_from=NOW - timedelta(days=20),
+        )
+
+    admin = member(own_org, None, t, "org_admin")
+    as_athlete = member(other_org, other_team, t, "athlete")
+    coach_admin = member(other_org, None, c, "org_admin")
+    coach_member = member(other_org, other_team, c, "coach")
+    waiting = Membership(
+        organization_id=own_org.id,
+        team_id=own_team.id,
+        user_id=None,
+        role="coach",
+        status="invited",
+        invite_email_hash="d" * 64,
+        invite_email_hint="n***@example.com",
+        invited_by_user_id=t.user_id,
+        invite_expires_at=NOW + timedelta(days=10),
+    )
+    attached = Membership(
+        organization_id=own_org.id,
+        team_id=own_team.id,
+        user_id=o.user_id,
+        role="s_and_c",
+        status="invited",
+        invite_email_hash="e" * 64,
+        invite_email_hint="o***@example.com",
+        invited_by_user_id=t.user_id,
+        invite_expires_at=NOW + timedelta(days=10),
+    )
+    db.add_all([admin, as_athlete, coach_admin, coach_member, waiting, attached])
+    db.flush()
+    for row in (own_org, own_team, season, waiting, attached):
+        world.mark(row, about_target=False)  # stays after the target's deletion
+    for row in (admin, as_athlete):
+        world.mark(row, about_target=True)
+    for row in (other_org, other_team, coach_admin, coach_member):
+        world.mark(row, about_target=False)
+    world.target_org_id = own_org.id
+    world.sent_invitation_id = waiting.id
+    world.attached_invitation_id = attached.id
