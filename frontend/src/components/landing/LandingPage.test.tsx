@@ -58,11 +58,11 @@ describe("LandingPage", () => {
     expect(copy).not.toMatch(OUT_OF_SCOPE_CLAIMS);
   });
 
-  it("names no unlaunched provider, never pressures sharing, and keeps sharing the athlete's choice", () => {
+  it("names no device, provider or import, never pressures sharing, and keeps sharing the athlete's choice", () => {
     const copy = JSON.stringify(LANDING_COPY);
-    // Connections are off in production; only the Apple Health export is described.
-    expect(copy).not.toMatch(/\bWHOOP\b|\bGarmin\b|Health Connect/i);
-    expect(copy).toContain("from an Apple Health export");
+    // Owner decision 2026-10-28: Zamor connects to no devices; the public site names no
+    // provider and no imports.
+    expect(copy).not.toMatch(/\bWHOOP\b|\bGarmin\b|Health Connect|Apple Health|wearable|import/i);
     // docs/SAFETY_AND_LANGUAGE.md "Privacy": sharing never pressures.
     expect(copy).not.toMatch(/coach can see everything|\brequired\b|must share/i);
     const sharing = [

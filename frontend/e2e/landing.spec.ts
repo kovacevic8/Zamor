@@ -251,7 +251,41 @@ test.describe("with prefers-reduced-motion", () => {
     expect(state).toEqual(["none", "none", "1"]);
     expect(await page.locator(".site-reveal-pending").count()).toBe(0);
     await expectFitsViewport(page);
+    // Nothing is hidden by the reveal here, so axe checks the contrast of every block.
+    await expectAxeClean(page);
   });
+
+  test("at 1440px every block is visible and axe is clean, contrast included", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    expect(await page.locator(".site-reveal-pending").count()).toBe(0);
+    await expectNoHorizontalOverflow(page);
+    await expectAxeClean(page);
+  });
+});
+
+test("after scrolling the whole page every block is revealed and axe is clean", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    for (let y = 0; y <= document.documentElement.scrollHeight; y += 400) {
+      window.scrollTo(0, y);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+  await expect.poll(() => page.locator(".site-reveal-pending").count()).toBe(0);
+  // Let the last rise animations finish before axe reads the colours.
+  await page.waitForTimeout(1200);
+  await expectAxeClean(page);
+});
+
+test("the account-deleted notice sits on a solid surface over the hero photo", async ({ page }) => {
+  await page.goto("/?account=deleted");
+  const notice = page.getByTestId("account-deleted-notice");
+  await expect(notice).toBeVisible();
+  const background = await notice.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(background).toBe("rgb(244, 241, 236)");
+  await expectFitsViewport(page);
+  await expectAxeClean(page);
 });
 
 test.describe("at 1440px", () => {
@@ -263,13 +297,16 @@ test.describe("at 1440px", () => {
     const previous = page.getByRole("button", { name: "Show previous features" });
     const next = page.getByRole("button", { name: "Show next features" });
     await next.scrollIntoViewIfNeeded();
-    await expect(previous).toBeDisabled();
+    await expect(previous).toHaveAttribute("aria-disabled", "true");
     await next.click();
     await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
-    await expect(previous).toBeEnabled();
+    await expect(previous).not.toHaveAttribute("aria-disabled");
     await previous.focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBeLessThan(5);
+    // At the start the button is aria-disabled, never `disabled`: keyboard focus stays on it.
+    await expect(previous).toHaveAttribute("aria-disabled", "true");
+    await expect(previous).toBeFocused();
     await expectNoHorizontalOverflow(page);
     await expectAxeClean(page);
   });

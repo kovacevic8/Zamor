@@ -234,6 +234,34 @@ html:has([data-theme="site"]) {
 .site-reveal-in {
   animation: site-rise 0.9s var(--site-ease) both;
 }
+/* Small screens: rise only, no blur (blur filters are costly on phones). */
+@keyframes site-rise-plain {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 639px) {
+  .site-in,
+  .site-reveal-in {
+    animation-name: site-rise-plain;
+  }
+  .site-reveal-pending {
+    filter: none;
+  }
+}
+/* Printing shows everything, revealed or not. */
+@media print {
+  .site-reveal-pending {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
 
 /* The example card's transcript: each recognised span gets a highlight that sweeps in. */
 .site-entity {
@@ -252,10 +280,14 @@ html:has([data-theme="site"]) {
 .site-entity--effort {
   background-image: linear-gradient(rgba(255, 159, 110, 0.32), rgba(255, 159, 110, 0.32));
 }
-/* A thin bar that draws from the left (the example card's load bar, the how-it-works card). */
+/* Decorative sketch bars that draw from the left, only once their block has been revealed
+   (`.site-reveal-in`), so the motion is seen rather than spent off screen. Never near a load
+   number (peach never encodes load). */
 .site-draw {
   transform-origin: left center;
-  animation: site-fill 1.2s var(--site-ease) var(--site-delay, 0.6s) both;
+}
+.site-reveal-in .site-draw {
+  animation: site-fill 1.2s var(--site-ease) var(--site-delay, 0.3s) both;
 }
 /* The "live" dot: pulses three times, then rests (WCAG 2.2.2: no endless blinking). */
 .site-live {
@@ -276,8 +308,6 @@ html:has([data-theme="site"]) {
 
 /* The product rail: horizontal scroll with snap, no visible bar (the buttons and keys move it). */
 .site-rail {
-  display: flex;
-  gap: 16px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
@@ -286,7 +316,7 @@ html:has([data-theme="site"]) {
 .site-rail::-webkit-scrollbar {
   display: none;
 }
-.site-rail > * {
+.site-rail li {
   scroll-snap-align: start;
 }
 

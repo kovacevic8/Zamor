@@ -30,8 +30,8 @@ cookie name and environment variables keep the `athleteos` name.
    may describe them in approved wording only: sharing is by category, the athlete chooses it,
    can stop it at any time and is never required to share (under 18s: a parent or guardian
    approves each one); export is JSON or CSV files plus a PDF summary. AI tips, "remembers next
-   time" claims, unbuilt wearables or providers (no WHOOP, Garmin or Health Connect on the public
-   site until they are live in production) and video stay out.
+   time" claims and video stay out. Owner decision 2026-10-28: Zamor connects to no devices, so
+   the public site names no imports, wearables, Apple Health, WHOOP, Garmin or Health Connect.
 7. No alarm framing: no red meters, no "danger", no "risk", no "injury", no wording that names a
    condition.
    The e2e helpers `expectNoAlarmWording` / `checkLoadScreen` keep enforcing this.
@@ -203,7 +203,8 @@ heading, ≥ .7 behind body text).
 
 **Motion** (`frontend/src/app/site.css`): hero blocks rise + blur-in with a stagger; the hero
 photo settles from 1.12; blocks below the fold rise in when they enter the viewport
-(`RevealOnScroll`, content visible without JS); the example card's recognised words get a
+(`RevealOnScroll`: content visible without JS, in print and under reduced motion; below 640px
+wide the rise has no blur; decorative sketch bars draw only once their block is revealed); the example card's recognised words get a
 sweeping highlight; the ticker slides (pauses on hover, focus and with a
 Pause button, WCAG 2.2.2); the live dot pulses three times only. Under `prefers-reduced-motion`
 nothing animates, the ticker wraps and drops its loop copy and Pause button, and the carousel
@@ -231,10 +232,11 @@ buttons jump instead of smooth-scrolling.
    the interactive body map with the selected region's card (Estimated, AU, level, change,
    confidence, source) and the decoded example, the dark "Tracked 16 / 9" card, region detail,
    decode, heatmap, region list.
-7. 04 / In the app — dark band, horizontal rail of eight photo cards (plain-language logging,
-   body-region load, weekly trends, check-ins and soreness, tennis in depth, imported data from
-   an Apple Health export, Ask Zamor, coaches/physios/guardians) with Previous / Next buttons (`aria-controls`, disabled at
-   the ends) and a focusable, named scroll region.
+7. 04 / In the app — dark band, horizontal rail of seven photo cards (plain-language logging,
+   body-region load, weekly trends, check-ins and soreness, tennis in depth, Ask Zamor,
+   coaches/physios/guardians) with Previous / Next buttons (`aria-controls`; at either end
+   `aria-disabled` and a no-op, never `disabled`, so keyboard focus stays) and a focusable
+   scroll region (`role="region"`, "Zamor features") around the list.
 8. 05 / Every sport — full-bleed photo band, "Built for every **sport.**", the sports list.
 9. 06 / Two views — "Simple or detailed." two cards.
 10. 07 / Privacy (`#privacy`) — sticky "Private by default." and five rows: It shows its
@@ -248,6 +250,9 @@ buttons jump instead of smooth-scrolling.
     advice.", How it works / Features / Privacy, Privacy notice / Terms of use / Instagram (when
     configured), © 2026 Zamor.
 
+After an account deletion (`/?account=deleted`) the neutral notice sits above the hero text on
+a solid cream card with ink text, so it reads over the photo.
+
 **Auth and legal pages** (`frontend/src/components/site/PublicShell.tsx`): same cream, Geist and
 wordmark (linking home); page titles in the light display style. Auth pages put the hero photo
 and line beside the form from `lg`; legal pages are one reading column. Forms, validation,
@@ -258,10 +263,9 @@ flows and routes are unchanged.
 - The brand is Zamor; the word "VITAL" never appears.
 - Only what Zamor does today. Left out on purpose: food/photo meal logging, body or camera
   scans, Mind/breathing, clubs/social/community, device HRV claims, "no streaks" claims, avatar
-  testimonials and named sample users. WHOOP, Garmin and Google Health Connect are not named:
-  connections are disabled in production until credentials, registered developer apps and
-  counsel-approved terms exist, and Health Connect needs a phone app that isn't available yet.
-  Imports are described as "an Apple Health export" (workouts, resting heart rate, sleep).
+  testimonials and named sample users. No imports or devices at all (owner decision
+  2026-10-28): no Apple Health, WHOOP, Garmin, Health Connect or wearables, no heart rate or
+  sleep from devices.
 - Photos: adults or no people only; no photo of a possible minor next to body-load copy.
 - Every load number shows "Estimated"/"est." and AU (section 1.1; this overrides VITAL rule 6
   "no estimated"), and the example card shows confidence and source. Example values are labelled

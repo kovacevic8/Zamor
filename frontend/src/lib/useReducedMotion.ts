@@ -12,8 +12,13 @@ function mediaQuery(): MediaQueryList | null {
 function subscribe(onChange: () => void): () => void {
   const query = mediaQuery();
   if (!query) return () => undefined;
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
+  if (typeof query.addEventListener === "function") {
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }
+  // Safari before 14 only has the deprecated listener API.
+  query.addListener(onChange);
+  return () => query.removeListener(onChange);
 }
 
 function getSnapshot(): boolean {

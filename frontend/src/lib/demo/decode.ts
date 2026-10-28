@@ -79,8 +79,8 @@ export const EXAMPLE_DECODED_ACTIVITIES: DecodedActivity[] = [
   },
 ];
 
-/** The hero's second floating card (section 8.2), verbatim. */
-export const HERO_DECODED = {
+/** The decoded-example card beside the landing page's body map (docs/DESIGN.md section 8). */
+export const EXAMPLE_DECODED_CARD = {
   eyebrow: "AI decoded",
   quote: "~80 serves, hard",
   regions: "Shoulder, Trunk and obliques, Calves",

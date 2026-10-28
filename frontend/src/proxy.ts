@@ -139,7 +139,8 @@ export function proxy(request: NextRequest): NextResponse {
  * (`/api/*` is the backend's JSON, proxied by the rewrite in next.config.ts), Next's build assets,
  * and an explicit allowlist of public static files: the app icons (`src/app/icon.svg`,
  * `src/app/apple-icon.png`), the manifest, `/favicon.ico`, `public/icons/*` and the public
- * website's photos in `public/img/*`. Any new public
+ * website's photos in `public/img/*` (a speed optimisation: they are public and need no nonce
+ * or auth check, and skipping the proxy keeps them cacheable). Any new public
  * static file must be added here. Prefetches are matched on purpose: auth gating must apply to
  * them as well.
  */

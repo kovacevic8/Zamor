@@ -1,5 +1,6 @@
 /**
- * Screenshots of the public website (not committed): `/`, `/login`, `/signup` at 375px and
+ * Screenshots of the public website (not committed): `/`, `/login`, `/signup` and the
+ * account-deleted notice (`/?account=deleted`) at 375px and
  * 1440px wide, full page, into `test-results/restyle-website/`. Run against a running server:
  * `BASE_URL=http://localhost:3000 node e2e/scripts/restyle-screens.mjs`. Add `REDUCED=1` for
  * the prefers-reduced-motion variant.
@@ -21,7 +22,7 @@ for (const width of [375, 1440]) {
     reducedMotion: REDUCED ? "reduce" : "no-preference",
   });
   const page = await context.newPage();
-  for (const route of ["/", "/login", "/signup"]) {
+  for (const route of ["/", "/login", "/signup", "/?account=deleted"]) {
     await page.goto(`${BASE_URL}${route}`, { waitUntil: "networkidle" });
     // Let the enter animations finish and scroll once so lazy images load.
     await page.evaluate(async () => {
@@ -32,7 +33,8 @@ for (const width of [375, 1440]) {
       window.scrollTo(0, 0);
     });
     await page.waitForTimeout(2500);
-    const name = `${route === "/" ? "landing" : route.slice(1)}-${String(width)}${REDUCED ? "-reduced" : ""}.png`;
+    const base = route === "/" ? "landing" : route.startsWith("/?") ? "landing-notice" : route.slice(1);
+    const name = `${base}-${String(width)}${REDUCED ? "-reduced" : ""}.png`;
     await page.screenshot({ path: path.join(OUT, name), fullPage: true });
     console.log(path.join(OUT, name));
   }

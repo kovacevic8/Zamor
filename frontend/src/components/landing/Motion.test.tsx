@@ -29,7 +29,7 @@ function mockReducedMotion(reduce: boolean) {
 function fakeRailGeometry(rail: HTMLElement, { scrollWidth = 3000, clientWidth = 1000 } = {}) {
   Object.defineProperty(rail, "scrollWidth", { configurable: true, value: scrollWidth });
   Object.defineProperty(rail, "clientWidth", { configurable: true, value: clientWidth });
-  const first = rail.firstElementChild as HTMLElement;
+  const first = rail.querySelector("li")!;
   first.getBoundingClientRect = () => ({ width: 360 }) as DOMRect;
   const scrollBy = vi.fn((options: ScrollToOptions) => {
     rail.scrollLeft += options.left ?? 0;
@@ -48,9 +48,10 @@ describe("ProductCarousel", () => {
 
   it("renders every feature card and labelled Previous / Next buttons, and passes axe", async () => {
     const { container } = render(<ProductCarousel />);
-    const rail = screen.getByRole("list", { name: LANDING_COPY.product.railLabel });
-    expect(within(rail).getAllByRole("listitem")).toHaveLength(LANDING_COPY.product.cards.length);
+    // A named, focusable scroll region wrapping the list of cards.
+    const rail = screen.getByRole("region", { name: LANDING_COPY.product.railLabel });
     expect(rail).toHaveAttribute("tabindex", "0");
+    expect(within(rail).getAllByRole("listitem")).toHaveLength(LANDING_COPY.product.cards.length);
     for (const card of LANDING_COPY.product.cards) {
       expect(within(rail).getByRole("heading", { level: 3, name: card.title })).toBeInTheDocument();
     }
@@ -63,7 +64,7 @@ describe("ProductCarousel", () => {
     expect(await runAxe(container)).toHaveNoViolations();
   });
 
-  it("moves one card per press, smoothly, and disables each button at its end", async () => {
+  it("moves one card per press, smoothly, and marks each button aria-disabled at its end without moving focus", async () => {
     const user = userEvent.setup();
     render(<ProductCarousel />);
     const rail = screen.getByTestId("product-rail");
@@ -73,24 +74,34 @@ describe("ProductCarousel", () => {
     });
     const previous = screen.getByRole("button", { name: "Show previous features" });
     const next = screen.getByRole("button", { name: "Show next features" });
-    expect(previous).toBeDisabled();
-    expect(next).toBeEnabled();
+    // Never `disabled` (that would drop keyboard focus); aria-disabled and a no-op instead.
+    expect(previous).toBeEnabled();
+    expect(previous).toHaveAttribute("aria-disabled", "true");
+    expect(next).not.toHaveAttribute("aria-disabled");
+
+    await user.click(previous);
+    expect(scrollBy).not.toHaveBeenCalled();
 
     await user.click(next);
     expect(scrollBy).toHaveBeenLastCalledWith({ left: 360, behavior: "smooth" });
-    expect(previous).toBeEnabled();
+    expect(previous).not.toHaveAttribute("aria-disabled");
 
     await user.click(previous);
     expect(scrollBy).toHaveBeenLastCalledWith({ left: -360, behavior: "smooth" });
-    expect(previous).toBeDisabled();
+    expect(previous).toHaveAttribute("aria-disabled", "true");
+    // Focus stays on the button that reached the end.
+    expect(previous).toHaveFocus();
 
-    // Scrolled to the far end: Next is disabled.
+    // Scrolled to the far end: Next is aria-disabled and does nothing.
     act(() => {
       rail.scrollLeft = 2000;
       fireEvent.scroll(rail);
     });
-    expect(next).toBeDisabled();
-    expect(previous).toBeEnabled();
+    expect(next).toHaveAttribute("aria-disabled", "true");
+    const calls = scrollBy.mock.calls.length;
+    await user.click(next);
+    expect(scrollBy).toHaveBeenCalledTimes(calls);
+    expect(next).toHaveFocus();
   });
 
   it("is operable from the keyboard", async () => {

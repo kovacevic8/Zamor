@@ -4,12 +4,15 @@ import { useState } from "react";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { LANDING_COPY } from "./copy";
 
+/** The visible "Example entries" label names the list (no duplicate aria-label). */
+const TICKER_LABEL_ID = "ticker-label";
+
 function Entries({ hidden }: { hidden?: boolean }) {
   const { ticker } = LANDING_COPY;
   return (
     <ul
       className="site-ticker-copy flex shrink-0 items-center"
-      aria-label={hidden ? undefined : ticker.label}
+      aria-labelledby={hidden ? undefined : TICKER_LABEL_ID}
       aria-hidden={hidden || undefined}
     >
       {ticker.items.map((item) => (
@@ -42,7 +45,10 @@ export function Ticker() {
       data-paused={paused ? "true" : "false"}
       data-testid="ticker"
     >
-      <p className="site-label z-10 flex shrink-0 items-center border-r border-white/15 bg-[#0F1F1A] px-4 text-[11px] text-white/80 sm:px-6">
+      <p
+        id={TICKER_LABEL_ID}
+        className="site-label z-10 flex shrink-0 items-center border-r border-white/15 bg-[#0F1F1A] px-4 text-[11px] text-white/80 sm:px-6"
+      >
         {ticker.label}
       </p>
       <div className="site-mono relative min-w-0 flex-1 overflow-hidden text-white/85">

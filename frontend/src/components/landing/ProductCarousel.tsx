@@ -19,8 +19,9 @@ function edgesOf(rail: HTMLElement): Edges {
 
 /** One card's width plus the gap: how far a button press moves the rail. */
 function stepOf(rail: HTMLElement): number {
-  const first = rail.firstElementChild as HTMLElement | null;
-  const gap = Number.parseFloat(getComputedStyle(rail).columnGap) || 0;
+  const first = rail.querySelector("li");
+  const list = rail.querySelector("ul");
+  const gap = list ? Number.parseFloat(getComputedStyle(list).columnGap) || 0 : 0;
   return first ? first.getBoundingClientRect().width + gap : rail.clientWidth;
 }
 
@@ -31,24 +32,24 @@ const PHOTOS: readonly { src: string; position: string }[] = [
   { src: "/img/vital/walk-outdoors.jpg", position: "80% 50%" },
   { src: "/img/vital/yoga-outdoor.jpg", position: "65% 50%" },
   { src: "/img/vital/tennis-clay-court.jpg", position: "75% 60%" },
-  { src: "/img/vital/swimmer.jpg", position: "50% 50%" },
   { src: "/img/vital/window-calm.jpg", position: "50% 50%" },
   { src: "/img/vital/beach-runners.jpg", position: "35% 50%" },
 ];
 
 const BUTTON_CLASS =
-  "site-btn flex h-[52px] w-[52px] items-center justify-center rounded-full text-lg disabled:cursor-not-allowed disabled:opacity-40";
+  "site-btn flex h-[52px] w-[52px] items-center justify-center rounded-full text-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-40";
 
 /**
  * "04 / In the app": the dark band with the horizontal rail of feature cards (the reference's
  * product carousel). The rail scrolls with touch, trackpad and the keyboard (it is a focusable,
  * named region; arrow keys scroll it natively), and the Previous / Next buttons move it one card
- * at a time. They are disabled at either end. Smooth scrolling is dropped under
+ * at a time. At either end the button is `aria-disabled` (not `disabled`, so keyboard focus stays
+ * on it) and does nothing. Smooth scrolling is dropped under
  * prefers-reduced-motion. Photos are mood imagery (`alt=""`) and load lazily.
  */
 export function ProductCarousel() {
   const { product } = LANDING_COPY;
-  const railRef = useRef<HTMLUListElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
   const [edges, setEdges] = useState<Edges>({ atStart: true, atEnd: false });
 
@@ -71,6 +72,7 @@ export function ProductCarousel() {
   function move(direction: -1 | 1) {
     const rail = railRef.current;
     if (!rail) return;
+    if (direction === -1 ? edges.atStart : edges.atEnd) return;
     rail.scrollBy({ left: direction * stepOf(rail), behavior: reducedMotion ? "auto" : "smooth" });
   }
 
@@ -91,7 +93,7 @@ export function ProductCarousel() {
             className={`${BUTTON_CLASS} border border-white/30 text-white hover:bg-white/10`}
             aria-label={product.previous}
             aria-controls="product-rail"
-            disabled={edges.atStart}
+            aria-disabled={edges.atStart ? "true" : undefined}
             onClick={() => move(-1)}
           >
             <span aria-hidden="true">←</span>
@@ -101,7 +103,7 @@ export function ProductCarousel() {
             className={`${BUTTON_CLASS} bg-[#F4F1EC] text-[#0F1F1A] hover:bg-white`}
             aria-label={product.next}
             aria-controls="product-rail"
-            disabled={edges.atEnd}
+            aria-disabled={edges.atEnd ? "true" : undefined}
             onClick={() => move(1)}
           >
             <span aria-hidden="true">→</span>
@@ -111,39 +113,44 @@ export function ProductCarousel() {
 
       <div className="mx-auto max-w-[1440px]">
         {/* A named, focusable scroll region: keyboard users scroll it with the arrow keys. */}
-        <ul
+        <div
           id="product-rail"
           ref={railRef}
-          className="site-rail scroll-px-4 px-4 pb-2 sm:scroll-px-8 sm:px-8 lg:scroll-px-14 lg:px-14"
+          role="region"
           aria-label={product.railLabel}
           tabIndex={0}
           data-testid="product-rail"
+          className="site-rail scroll-px-4 px-4 pb-2 sm:scroll-px-8 sm:px-8 lg:scroll-px-14 lg:px-14"
         >
-          {product.cards.map((card, index) => {
-            const photo = PHOTOS[index % PHOTOS.length]!;
-            return (
-              <li key={card.title} className="w-[78vw] max-w-[340px] shrink-0 sm:w-[340px] lg:w-[360px]">
-                <article className="group">
-                  <div className="site-zoom relative h-[380px] overflow-hidden rounded-[24px] bg-[#1F2B26] sm:h-[440px] lg:h-[480px]">
-                    <Image
-                      src={photo.src}
-                      alt=""
-                      fill
-                      sizes="(min-width: 1024px) 360px, (min-width: 640px) 340px, 78vw"
-                      className="object-cover"
-                      style={{ objectPosition: photo.position }}
-                    />
-                    <span className="site-mono absolute top-4 left-4 rounded-lg bg-[#0A110E]/70 px-2.5 py-1.5 text-xs text-white">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                  </div>
-                  <h3 className="mt-5 mb-1.5 text-[22px] leading-tight font-medium tracking-[-0.02em]">{card.title}</h3>
-                  <p className="text-[15px] leading-[1.5] text-white/75">{card.body}</p>
-                </article>
-              </li>
-            );
-          })}
-        </ul>
+          <ul className="flex w-max gap-4">
+            {product.cards.map((card, index) => {
+              const photo = PHOTOS[index % PHOTOS.length]!;
+              return (
+                <li key={card.title} className="w-[78vw] max-w-[340px] shrink-0 sm:w-[340px] lg:w-[360px]">
+                  <article className="group">
+                    <div className="site-zoom relative h-[380px] overflow-hidden rounded-[24px] bg-[#1F2B26] sm:h-[440px] lg:h-[480px]">
+                      <Image
+                        src={photo.src}
+                        alt=""
+                        fill
+                        sizes="(min-width: 1024px) 360px, (min-width: 640px) 340px, 78vw"
+                        className="object-cover"
+                        style={{ objectPosition: photo.position }}
+                      />
+                      <span className="site-mono absolute top-4 left-4 rounded-lg bg-[#0A110E]/70 px-2.5 py-1.5 text-xs text-white">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                    </div>
+                    <h3 className="mt-5 mb-1.5 text-[22px] leading-tight font-medium tracking-[-0.02em]">
+                      {card.title}
+                    </h3>
+                    <p className="text-[15px] leading-[1.5] text-white/75">{card.body}</p>
+                  </article>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
     </section>
   );

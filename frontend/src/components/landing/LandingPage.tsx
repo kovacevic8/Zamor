@@ -26,7 +26,14 @@ export function LandingPage({ className }: { className?: string }) {
     <div data-theme="site" className={cn("relative flex min-h-dvh flex-col bg-background text-foreground", className)}>
       <LandingNav />
       <main id="main" className="flex flex-1 flex-col">
-        <Hero notice={<AccountDeletedNotice />} />
+        <Hero
+          notice={
+            <AccountDeletedNotice
+              className="w-full max-w-[540px]"
+              cardClassName="rounded-[18px] bg-[#F4F1EC] px-4 py-3 text-base font-medium text-[#0F1F1A] shadow-[0_18px_40px_rgba(0,0,0,0.25)]"
+            />
+          }
+        />
         <Ticker />
         <IdeaSection />
         <HowItWorks />

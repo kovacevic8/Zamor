@@ -9,7 +9,6 @@
 import { APP_NAME } from "@/lib/brand";
 
 export const LANDING_COPY = {
-  wordmark: APP_NAME,
   nav: {
     label: "Landing",
     howItWorks: "How it works",
@@ -147,10 +146,6 @@ export const LANDING_COPY = {
       {
         title: "Tennis in depth",
         body: "Log matches and tournaments, and keep track of your rackets, strings and shoes.",
-      },
-      {
-        title: "Imported data",
-        body: "Import workouts, resting heart rate and sleep from an Apple Health export. Imported workouts count only after you confirm them.",
       },
       {
         title: `Ask ${APP_NAME}`,

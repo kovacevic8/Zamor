@@ -33,7 +33,7 @@ export function RevealOnScroll() {
           observer.unobserve(element);
         }
       },
-      { rootMargin: "0px 0px -8% 0px" },
+      { rootMargin: "0px" },
     );
     for (const element of below) {
       element.classList.add("site-reveal-pending");

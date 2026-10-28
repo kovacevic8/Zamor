@@ -8,7 +8,7 @@ import { SourceBadge } from "@/components/ui";
 import {
   EXAMPLE_FEATURED_REGION,
   EXAMPLE_SOURCE,
-  HERO_DECODED,
+  EXAMPLE_DECODED_CARD,
   describeExampleOverall,
   exampleWeek,
   formatExampleAu,
@@ -73,9 +73,9 @@ function RegionCard({ row }: { row: RegionValue }) {
 function DecodedCard() {
   return (
     <div className="flex flex-col gap-1 rounded-[20px] border border-border bg-background p-4">
-      <p className="site-label text-[11px] text-muted">{HERO_DECODED.eyebrow}</p>
-      <p className="text-base font-medium">&lsquo;{HERO_DECODED.quote}&rsquo;</p>
-      <p className="text-sm text-muted">{HERO_DECODED.regions}</p>
+      <p className="site-label text-[11px] text-muted">{EXAMPLE_DECODED_CARD.eyebrow}</p>
+      <p className="text-base font-medium">&lsquo;{EXAMPLE_DECODED_CARD.quote}&rsquo;</p>
+      <p className="text-sm text-muted">{EXAMPLE_DECODED_CARD.regions}</p>
     </div>
   );
 }
