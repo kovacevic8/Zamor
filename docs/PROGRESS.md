@@ -17,7 +17,7 @@ The orchestrator updates this file at the end of every task and phase.
 | H — Hardening | ✅ built, review-approved, merged to main (2026-10-12) | hardening -> main | 3913 backend + 46 Postgres tests, 897 frontend unit, 49 Playwright, prod smoke + production CSP browser run; migration 0015 |
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
 | F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
-| 7 — Multi-sport | ✅ built, review-approved (code-reviewer must-fix closed, safety-reviewer must-fix closed), merged pending owner's `make test-db` and live eval | phase-7 | 5346 backend tests, 1156 frontend unit, 67 Playwright; KB 0.4.0 (80 activities, 10 sports); parse prompt 1.3.0; migration 0020; docs/VISION.md; Phases 7–13 in ROADMAP |
+| 7 — Multi-sport | ✅ built, review-approved (code-reviewer must-fix closed, safety-reviewer must-fix closed), live eval PASS 2026-10-28 (prompt 1.3.1; AC7.3 every sport); pending owner's `make test-db` | phase-7 | 5346 backend tests, 1156 frontend unit, 67 Playwright; KB 0.4.0 (80 activities, 10 sports); parse prompt 1.3.0; migration 0020; docs/VISION.md; Phases 7–13 in ROADMAP |
 | 7b — Orgs, teams, shared record | 🔨 in progress (2026-10-28) | phase-7b | Athlete OS blueprint v1.0; ROADMAP Phases 7b–7f |
 | 7c — Athlete memory & shared load | ⏳ planned (next after 7b) | - | timeline, staff-logged sessions + athlete RPE, merge, set-by-set lifts, own health record (flag off), devices hidden |
 | 7d — AI drafts and tasks | ⏳ planned | - | |
@@ -25,6 +25,15 @@ The orchestrator updates this file at the end of every task and phase.
 | 7f — Calendar | ⏳ planned | - | |
 
 ## Decisions
+- 2026-10-28 (Phase 7 AC7.3 evidence, orchestrator): live `make eval-parser` (claude-haiku-4-5,
+  KB 0.4.0, 84 cases). Prompt 1.3.0: overall canonical_id 94.6%, numeric 97.9%, but softball
+  (canonical 50%) and volleyball (57.1% / 72.7%) failed AC7.3. Causes: a softball athlete saw the
+  shared baseball/softball KB entries under "other sports"; a "rest was …" remainder was placed
+  first against the contract's athlete-order rule. Fixed in prompt 1.3.1 (`phase-7-evalfix`,
+  65ffa86; parser-side `SHARED_KB_SPORTS`, an Order checklist rule, N/10 scale wording). Re-run on
+  1.3.1: canonical_id 97.7%, numeric 98.3%, safety 100%, every sport PASS (softball 100/100,
+  volleyball 100/90.9, tennis 96.3/98.7). Follow-up (not an AC): tennis intensity fell from
+  95.5% to 86.4% between runs; check whether the N/10 wording or run-to-run variance caused it.
 - 2026-10-28 (product owner): (1) the logged-in app gets the VITAL app look (dark spatial glass,
   peach and mint, Geist), built in Phase 7b T5 so the new screens start in it; VITAL's "no
   estimated / no confidence" rule does not apply (CLAUDE.md rule 3). (2) Athletes may delete
