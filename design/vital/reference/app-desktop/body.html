@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VITAL app — Body</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@200;300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A110E}
+a{color:#F2EFE9}a:hover{color:#FFFFFF}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+.amb{position:absolute;left:-10%;top:-10%;width:120%;height:120%;object-fit:cover;filter:blur(90px) saturate(160%);opacity:.45;animation:drift 26s ease-in-out infinite alternate;pointer-events:none}
+.vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(130% 90% at 50% 0%,rgba(10,17,14,.05) 0%,rgba(10,17,14,.72) 55%,#0A110E 100%)}
+.glass{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(28px) saturate(150%);-webkit-backdrop-filter:blur(28px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 24px 60px rgba(0,0,0,.28)}
+.lbl{font-family:'Geist Mono',ui-monospace,monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:rgba(242,239,233,.6)}
+.mut{color:rgba(242,239,233,.64)}
+.num{font-weight:300;letter-spacing:-.055em;line-height:.92}
+.u{font-family:'Geist Mono',ui-monospace,monospace;font-size:11px;font-weight:400;letter-spacing:.04em;color:rgba(242,239,233,.58);margin-left:5px}
+@keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-3%,2%,0) scale(1.08)}}
+@keyframes up{from{opacity:0;transform:translateY(18px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+@keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes line{from{stroke-dashoffset:600}to{stroke-dashoffset:0}}
+@keyframes dock{from{opacity:0;transform:translateY(30px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(255,159,110,.55)}60%{box-shadow:0 0 0 12px rgba(255,159,110,0)}}
+@keyframes settle{from{transform:scale(1.12)}to{transform:scale(1)}}
+.in{animation:up .9s cubic-bezier(.2,.7,.2,1) both}
+.d1{animation-delay:.06s}.d2{animation-delay:.12s}.d3{animation-delay:.18s}.d4{animation-delay:.24s}.d5{animation-delay:.3s}
+.bars>span{transform-origin:bottom;animation:grow 1s cubic-bezier(.2,.7,.2,1) both}
+.bars>span:nth-child(4n+1){animation-delay:.35s}.bars>span:nth-child(4n+2){animation-delay:.42s}.bars>span:nth-child(4n+3){animation-delay:.49s}.bars>span:nth-child(4n){animation-delay:.56s}
+.avg{stroke-dasharray:600;animation:line 2.2s cubic-bezier(.2,.7,.2,1) .9s both}
+.fill{transform-origin:left;animation:fill 1.2s cubic-bezier(.2,.7,.2,1) .6s both}
+.dockin{animation:dock 1s cubic-bezier(.2,.8,.2,1) .6s both}
+.mic{animation:breathe 2.4s ease-out infinite}
+.settle{animation:settle 2.6s cubic-bezier(.2,.7,.2,1) both}
+a,button{transition:background-color .3s ease,color .3s ease,border-color .3s ease,transform .45s cubic-bezier(.2,.7,.2,1),box-shadow .45s ease,opacity .3s ease}
+button:active{transform:scale(.97)}
+.t{transition:transform .55s cubic-bezier(.2,.7,.2,1),border-color .4s ease,background-color .4s ease}
+.t:hover{transform:translateY(-4px);border-color:rgba(255,255,255,.22)}
+.zoom{overflow:hidden}.zoom img{transition:transform 1.6s cubic-bezier(.2,.7,.2,1)}.zoom:hover img{transform:scale(1.05)}
+.tabs a:not([aria-current]):hover{color:#F2EFE9;background-color:rgba(255,255,255,.07)}
+.sub a:not([aria-current]):hover{border-color:rgba(255,255,255,.4)!important;color:#F2EFE9!important}
+.row{transition:background-color .3s ease}.row:hover{background-color:rgba(255,255,255,.04)}
+.dock:hover{transform:translateY(-3px)}
+.wrap{max-width:1320px;margin:0 auto;padding:0 32px;box-sizing:border-box}
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.c4{grid-column:span 4}.c8{grid-column:span 8}
+@media (max-width:1000px){.bento{grid-template-columns:minmax(0,1fr)}.c4,.c8{grid-column:auto}.tabs{display:none!important}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div style="position: relative; min-height: 980px; width: 100%; overflow: hidden; background: #0A110E; color: #F2EFE9; font-family: Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; padding-bottom: 120px; box-sizing: border-box">
+  <img class="amb" src="../../assets/images/tennis-clay-court.jpg" alt="">
+  <div class="vig" aria-hidden="true"></div>
+
+  <div style="position: relative">
+    <header class="in" style="padding: 20px 32px 0; display: flex; justify-content: center">
+      <nav class="glass" aria-label="Main" style="width: 100%; max-width: 1320px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 8px 0 22px; border-radius: 999px">
+        <a href="../website/landing.html" style="display: inline-flex; align-items: center; gap: 10px; text-decoration: none">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 13h4l2.5-6 4 11 2.5-5H21" stroke="#FF9F6E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span style="font: 600 17px/1 Geist, sans-serif; letter-spacing: -.01em">vital</span>
+        </a>
+        <div class="tabs" style="display: flex; gap: 2px">
+          <a href="../app-desktop/today.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Today</a>
+          <a href="../app-desktop/body.html" aria-current="page" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; background: #F2EFE9; color: #0A110E; text-decoration: none; font: 500 14px/1 Geist, sans-serif">Body</a>
+          <a href="../app-desktop/fuel.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Fuel</a>
+          <a href="../app-desktop/today.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Health</a>
+          <a href="../app-mobile/mind-breathe.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Mind</a>
+          <a href="../app-desktop/today.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Social</a>
+        </div>
+        <div style="display: flex; align-items: center; gap: 4px">
+          <button type="button" aria-label="Search" style="width: 42px; height: 42px; border-radius: 999px; border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.5" stroke="#F2EFE9" stroke-width="1.5"/><path d="M10.5 10.5 L14 14" stroke="#F2EFE9" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+          <button type="button" aria-label="Notifications, 2 new" style="position: relative; width: 42px; height: 42px; border-radius: 999px; border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 11 V7 A4 4 0 0 1 12 7 V11 L13.5 12.5 H2.5 Z M6.5 14 H9.5" stroke="#F2EFE9" stroke-width="1.5" stroke-linejoin="round"/></svg><span style="position: absolute; top: 10px; right: 11px; width: 7px; height: 7px; border-radius: 999px; background: #FF9F6E; box-shadow: 0 0 10px #FF9F6E"></span></button>
+          <img src="../../assets/images/avatar-maya.jpg" alt="Maya Haddad" style="width: 40px; height: 40px; border-radius: 999px; object-fit: cover; margin-left: 4px; border: 1px solid rgba(255,255,255,.2)">
+        </div>
+      </nav>
+    </header>
+
+    <main class="wrap" style="padding-top: 38px; display: flex; flex-direction: column; gap: 22px">
+      <div class="in d1" style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <span class="lbl">Body · Week 43</span>
+          <h1 style="margin: 0; font: 300 60px/.92 Geist, sans-serif; letter-spacing: -.055em">19–25 <span style="font-weight: 500">October</span></h1>
+        </div>
+        <nav class="sub" aria-label="Body pages" style="display: flex; gap: 6px; flex-wrap: wrap">
+          <a href="../app-desktop/body.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(242,239,233,.75); text-decoration: none; font: 400 13px/1 Geist, sans-serif">Activities</a>
+          <a href="../app-desktop/body.html" aria-current="page" style="display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #F2EFE9; background: #F2EFE9; color: #0A110E; text-decoration: none; font: 500 13px/1 Geist, sans-serif">Training load</a>
+          <a href="../app-mobile/body-scan.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(242,239,233,.75); text-decoration: none; font: 400 13px/1 Geist, sans-serif">Body scan</a>
+          <a href="../app-desktop/body.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: rgba(242,239,233,.75); text-decoration: none; font: 400 13px/1 Geist, sans-serif">Progress</a>
+        </nav>
+      </div>
+
+      <div class="bento">
+        <!-- Chart -->
+        <section class="c8 glass t in d2" style="height: 400px; box-sizing: border-box; border-radius: 30px; padding: 26px 28px; display: flex; flex-direction: column; gap: 18px">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px">
+            <div style="display: flex; flex-direction: column; gap: 12px">
+              <span class="lbl">Training load · 28 days</span>
+              <div style="display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap"><span class="num" style="font-size: 64px">1,910<span class="u">AU THIS WEEK</span></span><span class="mono" style="font-size: 11px; padding: 6px 10px; border-radius: 999px; background: rgba(255,159,110,.14); border: 1px solid rgba(255,159,110,.35); color: #FF9F6E">+18% VS 4-WK AVG</span></div>
+            </div>
+            <div role="group" aria-label="Window" style="display: flex; padding: 4px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08)">
+              <button type="button" style="height: 32px; padding: 0 12px; border-radius: 999px; border: 0; background: transparent; color: rgba(242,239,233,.6); font: 400 12px/1 'Geist Mono', monospace; cursor: pointer">7D</button>
+              <button type="button" aria-pressed="true" style="height: 32px; padding: 0 12px; border-radius: 999px; border: 0; background: rgba(255,255,255,.14); color: #F2EFE9; font: 500 12px/1 'Geist Mono', monospace; cursor: pointer">28D</button>
+              <button type="button" style="height: 32px; padding: 0 12px; border-radius: 999px; border: 0; background: transparent; color: rgba(242,239,233,.6); font: 400 12px/1 'Geist Mono', monospace; cursor: pointer">90D</button>
+            </div>
+          </div>
+          <div role="img" aria-label="Daily load over 28 days with the 7-day average rising from about 280 to 460 AU; highest day 640 AU yesterday" style="position: relative; flex: 1">
+            <div aria-hidden="true" style="position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between"><span style="height: 1px; background: rgba(255,255,255,.06)"></span><span style="height: 1px; background: rgba(255,255,255,.06)"></span><span style="height: 1px; background: rgba(255,255,255,.06)"></span><span style="height: 1px; background: rgba(255,255,255,.1)"></span></div>
+            <div class="bars" style="position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 6px">
+              <span style="flex: 1; height: 30%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.55), rgba(143,227,185,.06))"></span><span style="flex: 1; height: 2px; background: rgba(255,255,255,.1)"></span><span style="flex: 1; height: 50%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.55), rgba(143,227,185,.06))"></span><span style="flex: 1; height: 38%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.55), rgba(143,227,185,.06))"></span><span style="flex: 1; height: 2px; background: rgba(255,255,255,.1)"></span><span style="flex: 1; height: 56%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.55), rgba(143,227,185,.06))"></span><span style="flex: 1; height: 24%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.55), rgba(143,227,185,.06))"></span>
+              <span style="flex: 1; height: 34%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.65), rgba(143,227,185,.08))"></span><span style="flex: 1; height: 2px; background: rgba(255,255,255,.1)"></span><span style="flex: 1; height: 46%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.65), rgba(143,227,185,.08))"></span><span style="flex: 1; height: 2px; background: rgba(255,255,255,.1)"></span><span style="flex: 1; height: 64%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.65), rgba(143,227,185,.08))"></span><span style="flex: 1; height: 40%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.65), rgba(143,227,185,.08))"></span><span style="flex: 1; height: 2px; background: rgba(255,255,255,.1)"></span>
+              <span style="flex: 1; height: 36%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.8), rgba(143,227,185,.1))"></span><span style="flex: 1; height: 58%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.8), rgba(143,227,185,.1))"></span><span style="flex: 1; height: 2px; background: rgba(255,255,255,.1)"></span><span style="flex: 1; height: 32%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.8), rgba(143,227,185,.1))"></span><span style="flex: 1; height: 2px; background: rgba(255,255,255,.1)"></span><span style="flex: 1; height: 66%; border-radius: 6px; background: linear-gradient(180deg, rgba(143,227,185,.8), rgba(143,227,185,.1))"></span><span style="flex: 1; height: 2px; background: rgba(255,255,255,.1)"></span>
+              <span style="flex: 1; height: 42%; border-radius: 6px; background: linear-gradient(180deg, #8FE3B9, rgba(143,227,185,.12))"></span><span style="flex: 1; height: 2px; background: rgba(255,255,255,.1)"></span><span style="flex: 1; height: 70%; border-radius: 6px; background: linear-gradient(180deg, #8FE3B9, rgba(143,227,185,.12))"></span><span style="flex: 1; height: 31%; border-radius: 6px; background: linear-gradient(180deg, #8FE3B9, rgba(143,227,185,.12))"></span><span style="flex: 1; height: 36%; border-radius: 6px; background: linear-gradient(180deg, #8FE3B9, rgba(143,227,185,.12))"></span><span style="flex: 1; height: 100%; border-radius: 6px; background: linear-gradient(180deg, #FF9F6E, rgba(255,159,110,.15)); box-shadow: 0 0 30px rgba(255,159,110,.4)"></span><span style="flex: 1; height: 24%; border-radius: 6px; background: linear-gradient(180deg, #8FE3B9, rgba(143,227,185,.12))"></span>
+            </div>
+            <svg viewBox="0 0 280 100" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 6px rgba(242,239,233,.55))"><polyline class="avg" points="5,72 15,72 25,71 35,70 45,70 55,69 65,69 75,68 85,68 95,67 105,67 115,66 125,65 135,65 145,64 155,63 165,63 175,62 185,62 195,61 205,60 215,60 225,59 235,58 245,57 255,56 265,55 275,54" fill="none" stroke="#F2EFE9" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+            <div class="mono" style="display: flex; gap: 28px; font-size: 10px; letter-spacing: .08em; color: rgba(242,239,233,.5)"><span>28 SEP</span><span>5 OCT</span><span>12 OCT</span><span>19 OCT</span><span>TODAY</span></div>
+            <div style="display: flex; gap: 16px; font: 400 12px/1 Geist, sans-serif" class="mut"><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #8FE3B9"></span>Daily load</span><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 2px; background: #F2EFE9; box-shadow: 0 0 6px #F2EFE9"></span>7-day average</span></div>
+          </div>
+        </section>
+
+        <!-- Scan -->
+        <a href="../app-mobile/body-scan.html" class="c4 zoom t in d3" style="position: relative; display: block; height: 400px; border-radius: 30px; text-decoration: none; border: 1px solid rgba(255,255,255,.1); background: #222">
+          <img class="settle" src="../../assets/images/sprinter-bw.jpg" alt="Sprinter mid-stride" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 55% 50%; filter: grayscale(1) contrast(1.05) brightness(.8)">
+          <span aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,17,14,.2), rgba(10,17,14,0) 35%, rgba(10,17,14,.7))"></span>
+          <span class="lbl" style="position: absolute; top: 20px; left: 20px; color: rgba(255,255,255,.85)">Body scan · Knee flexion</span>
+          <span class="glass" style="position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 22px">
+            <span style="display: flex; align-items: flex-end; justify-content: space-between"><span class="num" style="font-size: 60px">118°</span><span class="mono" style="font-size: 11px; color: #8FE3B9; padding-bottom: 6px">+6° SINCE 14 SEP</span></span>
+            <span style="display: flex; justify-content: space-between; align-items: center; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.12)"><span class="mut" style="font: 400 13px/1 Geist, sans-serif">Right knee · retest 28 Oct</span><span style="font: 500 13px/1 Geist, sans-serif">Start →</span></span>
+          </span>
+        </a>
+
+        <!-- Sport -->
+        <section class="c4 glass t in d4" style="height: 210px; box-sizing: border-box; border-radius: 30px; padding: 22px 24px; display: flex; flex-direction: column; justify-content: space-between">
+          <span class="lbl">Load by sport</span>
+          <div style="display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; font: 400 13px/1 Geist, sans-serif"><span>Tennis</span><span class="mono" style="font-size: 11px; color: #FF9F6E">1,270 · 66%</span></div><div style="height: 4px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden"><div class="fill" style="width: 66%; height: 100%; border-radius: 999px; background: #FF9F6E; box-shadow: 0 0 10px #FF9F6E"></div></div></div>
+            <div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; font: 400 13px/1 Geist, sans-serif"><span>Gym</span><span class="mono" style="font-size: 11px; color: rgba(242,239,233,.6)">330 · 17%</span></div><div style="height: 4px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden"><div class="fill" style="width: 17%; height: 100%; border-radius: 999px; background: #8FE3B9"></div></div></div>
+            <div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; font: 400 13px/1 Geist, sans-serif"><span>Running</span><span class="mono" style="font-size: 11px; color: rgba(242,239,233,.6)">310 · 16%</span></div><div style="height: 4px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden"><div class="fill" style="width: 16%; height: 100%; border-radius: 999px; background: #F2EFE9"></div></div></div>
+          </div>
+        </section>
+
+        <!-- Sessions -->
+        <section class="c8 glass t in d5" style="height: 210px; box-sizing: border-box; border-radius: 30px; padding: 8px 0; display: flex; flex-direction: column; justify-content: center">
+          <div class="row" style="display: grid; grid-template-columns: 74px minmax(0, 1fr) 130px 100px 20px; gap: 16px; align-items: center; padding: 14px 26px">
+            <span class="mono" style="font-size: 11px; color: rgba(242,239,233,.55)">SAT 24</span>
+            <span style="display: flex; flex-direction: column; gap: 5px"><span style="font: 500 15px/1.2 Geist, sans-serif">Tennis practice</span><span class="mut" style="font: 400 12px/1 Geist, sans-serif">Warm-up 15 · points 65</span></span>
+            <span class="mono" style="font-size: 12px; color: rgba(242,239,233,.6)">80 MIN · RPE 8</span>
+            <span class="num" style="font-size: 26px; color: #FF9F6E">640<span class="u">AU</span></span>
+            <span aria-hidden="true" class="mut">›</span>
+          </div>
+          <div class="row" style="display: grid; grid-template-columns: 74px minmax(0, 1fr) 130px 100px 20px; gap: 16px; align-items: center; padding: 14px 26px; border-top: 1px solid rgba(255,255,255,.07)">
+            <span class="mono" style="font-size: 11px; color: rgba(242,239,233,.55)">SUN 25</span>
+            <span style="display: flex; flex-direction: column; gap: 5px"><span style="font: 500 15px/1.2 Geist, sans-serif">Easy run · 5 km</span><span class="mut" style="font: 400 12px/1 Geist, sans-serif">Pace 5:00 /km</span></span>
+            <span class="mono" style="font-size: 12px; color: rgba(242,239,233,.6)">25 MIN · RPE 6</span>
+            <span class="num" style="font-size: 26px">150<span class="u">AU</span></span>
+            <span aria-hidden="true" class="mut">›</span>
+          </div>
+          <div class="row" style="display: grid; grid-template-columns: 74px minmax(0, 1fr) 130px 100px 20px; gap: 16px; align-items: center; padding: 14px 26px; border-top: 1px solid rgba(255,255,255,.07)">
+            <span class="mono" style="font-size: 11px; color: rgba(242,239,233,.55)">WED 21</span>
+            <span style="display: flex; flex-direction: column; gap: 5px"><span style="font: 500 15px/1.2 Geist, sans-serif">Gym · lower body</span><span class="mut" style="font: 400 12px/1 Geist, sans-serif">4,860 kg total volume</span></span>
+            <span class="mono" style="font-size: 12px; color: rgba(242,239,233,.6)">55 MIN · RPE 6</span>
+            <span class="num" style="font-size: 26px">330<span class="u">AU</span></span>
+            <span aria-hidden="true" class="mut">›</span>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="dockin" style="position: fixed; left: 0; right: 0; bottom: 26px; display: flex; justify-content: center; padding: 0 20px; z-index: 6">
+    <a class="dock" href="../app-desktop/autolog.html" style="display: flex; align-items: center; gap: 14px; width: 620px; max-width: 100%; height: 64px; padding: 0 10px 0 24px; box-sizing: border-box; border-radius: 999px; background: rgba(242,239,233,.94); color: #0A110E; text-decoration: none; box-shadow: 0 30px 70px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.9)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 13h4l2.5-6 4 11 2.5-5H21" stroke="#0A110E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span style="flex: 1; font: 400 15px/1 Geist, sans-serif; color: rgba(10,17,14,.55)">Log a session or ask about your training…</span>
+      <span class="mono" style="font-size: 11px; padding: 6px 9px; border-radius: 8px; background: rgba(10,17,14,.07); color: rgba(10,17,14,.6)">⌘K</span>
+      <span class="mic" style="width: 46px; height: 46px; border-radius: 999px; background: #0A110E; display: inline-flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="#FF9F6E" stroke-width="1.5"/><path d="M3 7.5 A5 5 0 0 0 13 7.5 M8 12.5 V15" stroke="#FF9F6E" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+    </a>
+  </div>
+</div>
+</body>
+</html>

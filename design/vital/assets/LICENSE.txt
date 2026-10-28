@@ -1,0 +1,33 @@
+Photos in this folder were sourced from the open "sample-images" collection (github.com/yavuzceliker/sample-images),
+which redistributes modified Pixabay images under the Pixabay Content License (https://pixabay.com/service/license/):
+free for commercial and non-commercial use, no attribution required. They were further denoised, cropped and color-graded for VITAL.
+Replace them with your own photography before launch if you want unique imagery.
+
+Meal photos (meal-*.jpg added 2026-10) are from Unsplash under the Unsplash License (https://unsplash.com/license):
+free for commercial and non-commercial use, no attribution required. Resized to 1280 px for VITAL.
+# Food photo sources
+
+All photos downloaded from Unsplash (free, non-Unsplash+ images; download resolved to images.unsplash.com/photo-...). Licence: Unsplash License (https://unsplash.com/license) — free commercial use, no attribution required.
+
+- meal-salmon — https://unsplash.com/photos/bpPTlXWTOvg — Caroline Attwood — Unsplash License
+- meal-chicken — https://unsplash.com/photos/oPvhddPoS-E — Joe Boshra — Unsplash License
+- meal-steak — https://unsplash.com/photos/O67LZfeyYBk — Jason Leung — Unsplash License
+- meal-pasta — https://unsplash.com/photos/ddZYOtZUnBk — Eaters Collective — Unsplash License
+- meal-rice-bowl — https://unsplash.com/photos/oT7_v-I0hHg — Annie Spratt — Unsplash License
+- meal-curry — https://unsplash.com/photos/LxkWpGMEwlM — Lola Azizada — Unsplash License
+- meal-pizza — https://unsplash.com/photos/x00CzBt4Dfk — Aurelien Lemasson-Theobald — Unsplash License
+- meal-burger — https://unsplash.com/photos/_qxbJUr9RqI — Ilya Mashkov — Unsplash License
+- meal-sandwich — https://unsplash.com/photos/28PJT0FDua8 — David Foodphototasty — Unsplash License
+- meal-soup — https://unsplash.com/photos/6ucunWGcZxY — Customers 1st — Unsplash License
+- meal-sushi — https://unsplash.com/photos/-1GEAA8q3wk — Vinicius Benedit — Unsplash License
+- meal-eggs — https://unsplash.com/photos/uAm1CZMdPCw — Eiliv Aceron — Unsplash License
+- meal-oats — https://unsplash.com/photos/7YLe87dcrm8 — Melissa Belanger — Unsplash License
+- meal-yogurt — https://unsplash.com/photos/z71M3cfW40c — Shayna Douglas — Unsplash License
+- meal-tacos — https://unsplash.com/photos/_j4S4V2C8ew — Frankie Lopez — Unsplash License
+- meal-buddha-bowl — https://unsplash.com/photos/IGfIGP5ONV0 — Anna Pelzer — Unsplash License
+- meal-potatoes — https://unsplash.com/photos/9DEggBoY8CY — Markus Winkler — Unsplash License
+- meal-dessert — https://unsplash.com/photos/LGNxQzYmeUk — Mink Mingle — Unsplash License
+- meal-nuts — https://unsplash.com/photos/tLsv-rv3uJo — Engin Akyurt — Unsplash License
+- meal-fish — https://unsplash.com/photos/orcFq_bhzQA — Paolo Bici — Unsplash License
+- meal-fruit — https://unsplash.com/photos/h4XEpzG4Y-I — VD Photography — Unsplash License
+- meal-pancakes — https://unsplash.com/photos/Zt-0gWKodXk — Jaqueline Pelzer — Unsplash License

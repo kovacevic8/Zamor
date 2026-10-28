@@ -1,0 +1,146 @@
+/* =========================================================================
+   VITAL — App design tokens (dark "spatial glass" theme)
+   Drop this file into your global stylesheet. Every value here is used by
+   the reference screens in /reference. Fonts: load Geist + Geist Mono.
+   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@200;300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+   ========================================================================= */
+
+:root {
+  /* ---- Color: base ---- */
+  --vt-bg:              #0A110E;               /* app canvas, near-black evergreen */
+  --vt-surface-solid:   #121A16;               /* fallback when backdrop-filter unsupported */
+  --vt-text:            #F2EFE9;               /* primary text, light surfaces */
+  --vt-text-muted:      rgba(242,239,233,.64); /* secondary text */
+  --vt-text-label:      rgba(242,239,233,.60); /* mono labels */
+  --vt-text-unit:       rgba(242,239,233,.58); /* units next to numbers */
+  --vt-ink:             #0A110E;               /* text on light surfaces */
+
+  /* ---- Color: glass ---- */
+  --vt-glass-bg:        rgba(255,255,255,.06);
+  --vt-glass-bg-hover:  rgba(255,255,255,.085);
+  --vt-glass-border:    rgba(255,255,255,.10);
+  --vt-glass-border-hover: rgba(255,255,255,.22);
+  --vt-glass-highlight: rgba(255,255,255,.08); /* 1px inner top highlight */
+  --vt-divider:         rgba(255,255,255,.08);
+  --vt-track:           rgba(255,255,255,.07); /* empty ring / bar track */
+
+  /* ---- Color: accents (use sparingly; never more than these two) ---- */
+  --vt-warm:            #FF9F6E;  /* peach — effort, load, peaks, live/recording */
+  --vt-warm-soft:       rgba(255,159,110,.14);
+  --vt-warm-line:       rgba(255,159,110,.35);
+  --vt-warm-text:       #FFC4A3;  /* warm highlight text inside transcript */
+  --vt-cool:            #8FE3B9;  /* mint — duration, recovery, positive trend, synced */
+  --vt-cool-soft:       rgba(143,227,185,.08);
+  --vt-cool-line:       rgba(143,227,185,.25);
+  --vt-cool-text:       #BFF2D6;
+
+  /* ---- Typography ---- */
+  --vt-font:            "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --vt-mono:            "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --vt-tracking-display: -0.055em;
+  --vt-tracking-title:  -0.035em;
+  --vt-tracking-label:  0.12em;
+
+  /* ---- Radius ---- */
+  --vt-r-tile:          30px;   /* desktop bento tiles */
+  --vt-r-tile-m:        26px;   /* mobile tiles */
+  --vt-r-card:          20px;   /* nested cards / stat boxes */
+  --vt-r-inner:         12px;   /* thumbnails */
+  --vt-r-pill:          999px;
+
+  /* ---- Layout ---- */
+  --vt-max:             1320px;
+  --vt-gutter:          32px;
+  --vt-gap:             14px;
+
+  /* ---- Effects ---- */
+  --vt-blur-glass:      28px;
+  --vt-blur-ambient:    90px;
+  --vt-shadow-tile:     inset 0 1px 0 var(--vt-glass-highlight), 0 24px 60px rgba(0,0,0,.28);
+  --vt-shadow-dock:     0 30px 70px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.9);
+  --vt-shadow-window:   inset 0 1px 0 rgba(255,255,255,.1), 0 60px 140px rgba(0,0,0,.55);
+  --vt-glow-warm:       0 0 24px rgba(255,159,110,.35);
+  --vt-glow-cool:       0 0 12px rgba(143,227,185,.6);
+
+  /* ---- Motion ---- */
+  --vt-ease:            cubic-bezier(.2,.7,.2,1);   /* default for everything */
+  --vt-ease-panel:      cubic-bezier(.2,.8,.2,1);   /* sheets, windows, dock */
+  --vt-ease-pop:        cubic-bezier(.3,1.4,.5,1);  /* detection tags only */
+  --vt-dur-enter:       .9s;
+  --vt-dur-hover:       .55s;
+  --vt-dur-fast:        .3s;
+  --vt-stagger:         60ms;
+}
+
+/* ---------------------------------------------------------------- base */
+html, body { background: var(--vt-bg); color: var(--vt-text); font-family: var(--vt-font);
+  -webkit-font-smoothing: antialiased; }
+
+/* ---------------------------------------------------------------- primitives */
+.vt-glass {
+  background: var(--vt-glass-bg);
+  border: 1px solid var(--vt-glass-border);
+  backdrop-filter: blur(var(--vt-blur-glass)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--vt-blur-glass)) saturate(150%);
+  box-shadow: var(--vt-shadow-tile);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .vt-glass { background: var(--vt-surface-solid); }
+}
+
+.vt-label { font-family: var(--vt-mono); font-size: 10.5px; letter-spacing: var(--vt-tracking-label);
+  text-transform: uppercase; color: var(--vt-text-label); }
+.vt-num   { font-weight: 300; letter-spacing: var(--vt-tracking-display); line-height: .92;
+  font-variant-numeric: tabular-nums; }
+.vt-unit  { font-family: var(--vt-mono); font-size: 11px; font-weight: 400; letter-spacing: .04em;
+  color: var(--vt-text-unit); margin-left: 5px; }
+.vt-muted { color: var(--vt-text-muted); }
+
+/* Ambient light: the screen's own photo, blurred huge behind everything */
+.vt-ambient { position: absolute; left: -10%; top: -10%; width: 120%; height: 120%; object-fit: cover;
+  filter: blur(var(--vt-blur-ambient)) saturate(160%); opacity: .45; pointer-events: none;
+  animation: vt-drift 26s ease-in-out infinite alternate; }
+.vt-vignette { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(130% 90% at 50% 0%, rgba(10,17,14,.05) 0%, rgba(10,17,14,.72) 55%, var(--vt-bg) 100%); }
+
+/* Interactive tile */
+.vt-tile { border-radius: var(--vt-r-tile);
+  transition: transform var(--vt-dur-hover) var(--vt-ease), border-color .4s ease, background-color .4s ease; }
+.vt-tile:hover { transform: translateY(-4px); border-color: var(--vt-glass-border-hover); }
+.vt-zoom { overflow: hidden; }
+.vt-zoom img { transition: transform 1.6s var(--vt-ease); }
+.vt-zoom:hover img { transform: scale(1.05); }
+button:active, a:active { transform: scale(.97); }
+
+/* Entrance: fade + rise + de-blur, staggered with .vt-d1 … .vt-d8 */
+.vt-in { animation: vt-up var(--vt-dur-enter) var(--vt-ease) both; }
+.vt-d1{animation-delay:calc(var(--vt-stagger)*1)} .vt-d2{animation-delay:calc(var(--vt-stagger)*2)}
+.vt-d3{animation-delay:calc(var(--vt-stagger)*3)} .vt-d4{animation-delay:calc(var(--vt-stagger)*4)}
+.vt-d5{animation-delay:calc(var(--vt-stagger)*5)} .vt-d6{animation-delay:calc(var(--vt-stagger)*6)}
+.vt-d7{animation-delay:calc(var(--vt-stagger)*7)} .vt-d8{animation-delay:calc(var(--vt-stagger)*8)}
+
+/* Transcript entity highlight (Autolog) */
+.vt-entity { padding: 0 6px; border-radius: 8px; white-space: nowrap; background-repeat: no-repeat;
+  animation: vt-mark .8s var(--vt-ease) both; }
+.vt-entity--sport  { background-image: linear-gradient(rgba(242,239,233,.16), rgba(242,239,233,.16)); }
+.vt-entity--time   { background-image: linear-gradient(rgba(143,227,185,.22), rgba(143,227,185,.22)); color: var(--vt-cool-text); }
+.vt-entity--detail { background-image: linear-gradient(rgba(143,227,185,.12), rgba(143,227,185,.12)); }
+.vt-entity--effort { background-image: linear-gradient(rgba(255,159,110,.24), rgba(255,159,110,.24)); color: var(--vt-warm-text); }
+
+/* ---------------------------------------------------------------- keyframes */
+@keyframes vt-drift   { from { transform: translate3d(0,0,0) scale(1) } to { transform: translate3d(-3%,2%,0) scale(1.08) } }
+@keyframes vt-up      { from { opacity: 0; transform: translateY(18px); filter: blur(6px) } to { opacity: 1; transform: none; filter: none } }
+@keyframes vt-grow    { from { transform: scaleY(0) } to { transform: scaleY(1) } }       /* bars, transform-origin: bottom */
+@keyframes vt-fill    { from { transform: scaleX(0) } to { transform: scaleX(1) } }       /* progress, transform-origin: left */
+@keyframes vt-ring    { from { stroke-dashoffset: var(--c) } to { stroke-dashoffset: var(--o) } } /* --c circumference, --o final offset */
+@keyframes vt-line    { from { stroke-dashoffset: 600 } to { stroke-dashoffset: 0 } }    /* sparklines; set stroke-dasharray: 600 */
+@keyframes vt-mark    { from { background-size: 0% 100% } to { background-size: 100% 100% } }
+@keyframes vt-breathe { 0%,100% { box-shadow: 0 0 0 0 rgba(255,159,110,.55) } 60% { box-shadow: 0 0 0 12px rgba(255,159,110,0) } }
+@keyframes vt-wave    { 0%,100% { transform: scaleY(.3) } 50% { transform: scaleY(1) } }
+@keyframes vt-caret   { 0%,100% { opacity: 1 } 50% { opacity: 0 } }
+@keyframes vt-panel   { from { opacity: 0; transform: translateY(40px) scale(.96); filter: blur(10px) } to { opacity: 1; transform: none; filter: none } }
+@keyframes vt-inhale  { 0%,100% { transform: scale(.62); opacity: .55 } 45%,55% { transform: scale(1); opacity: 1 } } /* 8s loop */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

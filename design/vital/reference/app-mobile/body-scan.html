@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VITAL mobile — Body scan</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@200;300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#F2EFE9}a:hover{color:#FFFFFF}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+.glass{background:rgba(14,20,17,.45);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%)}
+.lbl{font-family:'Geist Mono',ui-monospace,monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:rgba(242,239,233,.7)}
+.num{font-weight:300;letter-spacing:-.055em;line-height:.92}
+@keyframes scan{0%{transform:translateY(0);opacity:0}10%{opacity:1}90%{opacity:1}100%{transform:translateY(440px);opacity:0}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes dash{from{stroke-dashoffset:151}to{stroke-dashoffset:60}}
+@keyframes up{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+@keyframes zoomin{from{transform:scale(1.15)}to{transform:scale(1)}}
+.scanline{animation:scan 3.2s cubic-bezier(.45,0,.55,1) infinite}
+.live{animation:pulse 1.4s ease-in-out infinite}
+.prog{stroke-dasharray:151;animation:dash 2s cubic-bezier(.2,.7,.2,1) .4s both}
+.in{animation:up .8s cubic-bezier(.2,.7,.2,1) both}.d1{animation-delay:.2s}.d2{animation-delay:.35s}
+.cam{animation:zoomin 2.4s cubic-bezier(.2,.7,.2,1) both}
+a,button{transition:background-color .3s ease,transform .4s cubic-bezier(.2,.7,.2,1)}
+a:active,button:active{transform:scale(.96)}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0A110E; color: #F2EFE9; font-family: Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <img class="cam" src="../../assets/images/scan-camera-preview.jpg" alt="Camera preview: a woman seated on a mat raising both arms overhead" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover">
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,17,14,.65) 0%, rgba(10,17,14,0) 22%, rgba(10,17,14,0) 58%, rgba(10,17,14,.85) 100%)"></div>
+
+  <!-- viewfinder brackets -->
+  <div aria-hidden="true" style="position: absolute; left: 64px; right: 64px; top: 150px; height: 470px">
+    <span style="position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-left: 2px solid #F2EFE9; border-top: 2px solid #F2EFE9; border-radius: 14px 0 0 0"></span>
+    <span style="position: absolute; right: 0; top: 0; width: 34px; height: 34px; border-right: 2px solid #F2EFE9; border-top: 2px solid #F2EFE9; border-radius: 0 14px 0 0"></span>
+    <span style="position: absolute; left: 0; bottom: 0; width: 34px; height: 34px; border-left: 2px solid #F2EFE9; border-bottom: 2px solid #F2EFE9; border-radius: 0 0 0 14px"></span>
+    <span style="position: absolute; right: 0; bottom: 0; width: 34px; height: 34px; border-right: 2px solid #F2EFE9; border-bottom: 2px solid #F2EFE9; border-radius: 0 0 14px 0"></span>
+    <span class="scanline" style="position: absolute; left: 10px; right: 10px; top: 14px; height: 2px; background: linear-gradient(90deg, rgba(143,227,185,0), #8FE3B9, rgba(143,227,185,0)); box-shadow: 0 0 22px 4px rgba(143,227,185,.5)"></span>
+  </div>
+
+  <!-- top -->
+  <header class="in" style="position: absolute; top: 56px; left: 18px; right: 18px; display: flex; justify-content: space-between; align-items: center">
+    <a href="../app-desktop/body.html" class="glass" aria-label="Exit scan" style="width: 44px; height: 44px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 3 L11 11 M11 3 L3 11" stroke="#F2EFE9" stroke-width="1.6" stroke-linecap="round"/></svg></a>
+    <div class="glass" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 999px"><span class="live" style="width: 7px; height: 7px; border-radius: 999px; background: #FF9F6E; box-shadow: 0 0 8px #FF9F6E"></span><span class="lbl" style="color: #F2EFE9">Shoulder elevation</span></div>
+    <span class="glass mono" style="height: 36px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 11px">4/7</span>
+  </header>
+
+  <!-- side readout -->
+  <div class="glass in d1" style="position: absolute; right: 18px; top: 300px; padding: 14px 16px; border-radius: 20px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end">
+    <span class="lbl">Left arm</span>
+    <span class="num" style="font-size: 40px">162°</span>
+    <span class="mono" style="font-size: 10px; color: #8FE3B9">TRACKING</span>
+  </div>
+
+  <!-- bottom panel -->
+  <div class="in d2" style="position: absolute; left: 14px; right: 14px; bottom: 26px; display: flex; flex-direction: column; gap: 12px">
+    <div class="glass" style="display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-radius: 26px">
+      <div style="position: relative; width: 58px; height: 58px; flex: none">
+        <svg width="58" height="58" viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="24" stroke="rgba(255,255,255,.15)" stroke-width="4" fill="none"/><circle class="prog" cx="29" cy="29" r="24" stroke="#8FE3B9" stroke-width="4" fill="none" stroke-linecap="round" transform="rotate(-90 29 29)" style="filter: drop-shadow(0 0 4px #8FE3B9)"/></svg>
+        <span class="mono" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px">3/5</span>
+      </div>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 5px">
+        <span style="font: 500 15px/1.2 Geist, sans-serif">Raise both arms slowly overhead</span>
+        <span style="font: 400 12px/1.4 Geist, sans-serif; color: rgba(242,239,233,.7)">Hold at the top for one second. Stop if anything hurts.</span>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; justify-content: space-between">
+      <button type="button" class="glass" style="height: 50px; padding: 0 20px; border-radius: 999px; color: #F2EFE9; font: 400 14px/1 Geist, sans-serif; cursor: pointer">Retry</button>
+      <button type="button" aria-label="Pause capture" style="width: 76px; height: 76px; border-radius: 999px; border: 4px solid rgba(242,239,233,.85); background: rgba(242,239,233,.15); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px)"><span style="width: 52px; height: 52px; border-radius: 999px; background: #F2EFE9; display: inline-flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="4" width="3.5" height="12" rx="1.5" fill="#0A110E"/><rect x="11.5" y="4" width="3.5" height="12" rx="1.5" fill="#0A110E"/></svg></span></button>
+      <button type="button" class="glass" style="height: 50px; padding: 0 20px; border-radius: 999px; color: #F2EFE9; font: 400 14px/1 Geist, sans-serif; cursor: pointer">Skip</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

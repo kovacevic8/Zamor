@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VITAL app — Today</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@200;300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A110E}
+a{color:#F2EFE9}a:hover{color:#FFFFFF}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+.amb{position:absolute;left:-10%;top:-10%;width:120%;height:120%;object-fit:cover;filter:blur(90px) saturate(160%);opacity:.5;animation:drift 26s ease-in-out infinite alternate;pointer-events:none}
+.vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(130% 90% at 50% 0%,rgba(10,17,14,.05) 0%,rgba(10,17,14,.72) 55%,#0A110E 100%)}
+.glass{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(28px) saturate(150%);-webkit-backdrop-filter:blur(28px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 24px 60px rgba(0,0,0,.28)}
+.lbl{font-family:'Geist Mono',ui-monospace,monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:rgba(242,239,233,.6)}
+.mut{color:rgba(242,239,233,.64)}
+.num{font-weight:300;letter-spacing:-.055em;line-height:.92}
+.u{font-family:'Geist Mono',ui-monospace,monospace;font-size:11px;font-weight:400;letter-spacing:.04em;color:rgba(242,239,233,.58);margin-left:5px}
+@keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-3%,2%,0) scale(1.08)}}
+@keyframes up{from{opacity:0;transform:translateY(18px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+@keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes dash{from{stroke-dashoffset:var(--c)}to{stroke-dashoffset:var(--o)}}
+@keyframes line{from{stroke-dashoffset:300}to{stroke-dashoffset:0}}
+@keyframes dock{from{opacity:0;transform:translateY(30px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(255,159,110,.55)}60%{box-shadow:0 0 0 12px rgba(255,159,110,0)}}
+@keyframes settle{from{transform:scale(1.12)}to{transform:scale(1)}}
+.in{animation:up .9s cubic-bezier(.2,.7,.2,1) both}
+.d1{animation-delay:.06s}.d2{animation-delay:.12s}.d3{animation-delay:.18s}.d4{animation-delay:.24s}.d5{animation-delay:.3s}.d6{animation-delay:.36s}.d7{animation-delay:.42s}.d8{animation-delay:.48s}
+.bar{transform-origin:bottom;animation:grow 1s cubic-bezier(.2,.7,.2,1) both}
+.fill{transform-origin:left;animation:fill 1.2s cubic-bezier(.2,.7,.2,1) .6s both}
+.ring{animation:dash 1.8s cubic-bezier(.2,.7,.2,1) .5s both}
+.spark{stroke-dasharray:300;animation:line 1.8s cubic-bezier(.2,.7,.2,1) .6s both}
+.dockin{animation:dock 1s cubic-bezier(.2,.8,.2,1) .6s both}
+.mic{animation:breathe 2.4s ease-out infinite}
+.settle{animation:settle 2.6s cubic-bezier(.2,.7,.2,1) both}
+a,button{transition:background-color .3s ease,color .3s ease,border-color .3s ease,transform .45s cubic-bezier(.2,.7,.2,1),box-shadow .45s ease,opacity .3s ease}
+button:active{transform:scale(.97)}
+.t{transition:transform .55s cubic-bezier(.2,.7,.2,1),border-color .4s ease,background-color .4s ease}
+.t:hover{transform:translateY(-4px);border-color:rgba(255,255,255,.22);background-color:rgba(255,255,255,.085)}
+.zoom{overflow:hidden}.zoom img{transition:transform 1.6s cubic-bezier(.2,.7,.2,1)}.zoom:hover img{transform:scale(1.05)}
+.tabs a:not([aria-current]):hover{color:#F2EFE9;background-color:rgba(255,255,255,.07)}
+.dock:hover{transform:translateY(-3px)}
+.wrap{max-width:1320px;margin:0 auto;padding:0 32px;box-sizing:border-box}
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.c4{grid-column:span 4}.c5{grid-column:span 5}.c7{grid-column:span 7}
+.strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1000px){.bento{grid-template-columns:minmax(0,1fr)}.c4,.c5,.c7{grid-column:auto}.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs{display:none!important}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div style="position: relative; min-height: 980px; width: 100%; overflow: hidden; background: #0A110E; color: #F2EFE9; font-family: Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; padding-bottom: 120px; box-sizing: border-box">
+  <img class="amb" src="../../assets/images/hero-balance-sunset.jpg" alt="">
+  <div class="vig" aria-hidden="true"></div>
+
+  <div style="position: relative">
+    <!-- Nav -->
+    <header class="in" style="padding: 20px 32px 0; display: flex; justify-content: center">
+      <nav class="glass" aria-label="Main" style="width: 100%; max-width: 1320px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 8px 0 22px; border-radius: 999px">
+        <a href="../website/landing.html" style="display: inline-flex; align-items: center; gap: 10px; text-decoration: none">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 13h4l2.5-6 4 11 2.5-5H21" stroke="#FF9F6E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span style="font: 600 17px/1 Geist, sans-serif; letter-spacing: -.01em">vital</span>
+        </a>
+        <div class="tabs" style="display: flex; gap: 2px">
+          <a href="../app-desktop/today.html" aria-current="page" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; background: #F2EFE9; color: #0A110E; text-decoration: none; font: 500 14px/1 Geist, sans-serif">Today</a>
+          <a href="../app-desktop/body.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Body</a>
+          <a href="../app-desktop/fuel.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Fuel</a>
+          <a href="../app-desktop/today.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Health</a>
+          <a href="../app-mobile/mind-breathe.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Mind</a>
+          <a href="../app-desktop/today.html" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 999px; color: rgba(242,239,233,.64); text-decoration: none; font: 400 14px/1 Geist, sans-serif">Social</a>
+        </div>
+        <div style="display: flex; align-items: center; gap: 4px">
+          <button type="button" aria-label="Search" style="width: 42px; height: 42px; border-radius: 999px; border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.5" stroke="#F2EFE9" stroke-width="1.5"/><path d="M10.5 10.5 L14 14" stroke="#F2EFE9" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+          <button type="button" aria-label="Notifications, 2 new" style="position: relative; width: 42px; height: 42px; border-radius: 999px; border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 11 V7 A4 4 0 0 1 12 7 V11 L13.5 12.5 H2.5 Z M6.5 14 H9.5" stroke="#F2EFE9" stroke-width="1.5" stroke-linejoin="round"/></svg><span style="position: absolute; top: 10px; right: 11px; width: 7px; height: 7px; border-radius: 999px; background: #FF9F6E; box-shadow: 0 0 10px #FF9F6E"></span></button>
+          <img src="../../assets/images/avatar-maya.jpg" alt="Maya Haddad" style="width: 40px; height: 40px; border-radius: 999px; object-fit: cover; margin-left: 4px; border: 1px solid rgba(255,255,255,.2)">
+        </div>
+      </nav>
+    </header>
+
+    <main class="wrap" style="padding-top: 38px; display: flex; flex-direction: column; gap: 22px">
+      <!-- Greeting -->
+      <div class="in d1" style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <span class="lbl" style="display: inline-flex; align-items: center; gap: 8px"><span style="width: 6px; height: 6px; border-radius: 999px; background: #8FE3B9; box-shadow: 0 0 10px #8FE3B9"></span>Synced 12:04 · Sunday 25 October</span>
+          <h1 style="margin: 0; font: 300 60px/.92 Geist, sans-serif; letter-spacing: -.055em">Good afternoon, <span style="font-weight: 500">Maya</span></h1>
+        </div>
+        <div class="glass" role="group" aria-label="Period" style="display: flex; padding: 4px; border-radius: 999px">
+          <button type="button" aria-pressed="true" style="height: 36px; padding: 0 18px; border-radius: 999px; border: 0; background: rgba(255,255,255,.14); color: #F2EFE9; font: 500 13px/1 Geist, sans-serif; cursor: pointer">Day</button>
+          <button type="button" style="height: 36px; padding: 0 18px; border-radius: 999px; border: 0; background: transparent; color: rgba(242,239,233,.64); font: 400 13px/1 Geist, sans-serif; cursor: pointer">Week</button>
+          <button type="button" style="height: 36px; padding: 0 18px; border-radius: 999px; border: 0; background: transparent; color: rgba(242,239,233,.64); font: 400 13px/1 Geist, sans-serif; cursor: pointer">Month</button>
+        </div>
+      </div>
+
+      <!-- Metric strip -->
+      <section class="glass strip in d2" aria-label="Key metrics" style="border-radius: 28px">
+        <a href="../app-desktop/body.html" style="display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; text-decoration: none">
+          <span class="lbl">Load · 7 days</span>
+          <span style="display: flex; justify-content: space-between; align-items: flex-end; gap: 10px"><span class="num" style="font-size: 44px">1,910<span class="u">AU</span></span><svg width="70" height="28" viewBox="0 0 70 28" aria-hidden="true"><polyline class="spark" points="0,22 12,18 24,20 36,12 48,15 58,4 70,10" fill="none" stroke="#FF9F6E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span style="font: 400 12px/1 Geist, sans-serif; color: #FF9F6E">+18% vs 4-week avg</span>
+        </a>
+        <a href="../app-desktop/today.html" style="display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; text-decoration: none; border-left: 1px solid rgba(255,255,255,.08)">
+          <span class="lbl">Resting HR</span>
+          <span style="display: flex; justify-content: space-between; align-items: flex-end; gap: 10px"><span class="num" style="font-size: 44px">52<span class="u">BPM</span></span><svg width="70" height="28" viewBox="0 0 70 28" aria-hidden="true"><polyline class="spark" points="0,6 12,8 24,7 36,12 48,14 58,18 70,22" fill="none" stroke="#8FE3B9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span style="font: 400 12px/1 Geist, sans-serif; color: #8FE3B9">−3 vs 30-day avg</span>
+        </a>
+        <a href="../app-desktop/today.html" style="display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; text-decoration: none; border-left: 1px solid rgba(255,255,255,.08)">
+          <span class="lbl">Sleep</span>
+          <span style="display: flex; justify-content: space-between; align-items: flex-end; gap: 10px"><span class="num" style="font-size: 44px">7:20<span class="u">H</span></span><svg width="70" height="28" viewBox="0 0 70 28" aria-hidden="true"><polyline class="spark" points="0,16 12,20 24,12 36,14 48,18 58,10 70,8" fill="none" stroke="#8FE3B9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="mut" style="font: 400 12px/1 Geist, sans-serif">23:10 – 06:30</span>
+        </a>
+        <a href="../app-desktop/fuel.html" style="display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; text-decoration: none; border-left: 1px solid rgba(255,255,255,.08)">
+          <span class="lbl">Protein</span>
+          <span style="display: flex; justify-content: space-between; align-items: flex-end; gap: 10px"><span class="num" style="font-size: 44px">84<span class="u">G</span></span><svg width="70" height="28" viewBox="0 0 70 28" aria-hidden="true"><polyline class="spark" points="0,24 12,24 24,18 36,18 48,12 58,12 70,9" fill="none" stroke="#F2EFE9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="mut" style="font: 400 12px/1 Geist, sans-serif">70% of 120 g goal</span>
+        </a>
+      </section>
+
+      <!-- Bento -->
+      <div class="bento">
+        <a href="../app-desktop/body.html" class="c7 zoom t in d3" style="position: relative; display: block; height: 330px; border-radius: 30px; text-decoration: none; border: 1px solid rgba(255,255,255,.1); background: #2A1A10">
+          <img class="settle" src="../../assets/images/hero-balance-sunset.jpg" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%">
+          <span aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10,17,14,.78) 0%, rgba(10,17,14,.25) 60%, rgba(10,17,14,0) 100%)"></span>
+          <span style="position: absolute; inset: 0; padding: 28px; display: flex; flex-direction: column; justify-content: space-between">
+            <span class="lbl" style="color: rgba(255,255,255,.8)">Briefing</span>
+            <span style="display: flex; flex-direction: column; gap: 14px; max-width: 420px">
+              <span style="font: 300 34px/1.02 Geist, sans-serif; letter-spacing: -.045em">Weekly load <span style="font-weight: 500">1,910 AU</span>, up 18%.</span>
+              <span style="font: 400 14px/1.55 Geist, sans-serif; color: rgba(255,255,255,.78)">Yesterday: tennis, 80 min, RPE 8, 640 AU. 6 sessions and 355 minutes this week.</span>
+              <span style="display: inline-flex; align-self: flex-start; align-items: center; gap: 10px; height: 42px; padding: 0 18px; border-radius: 999px; background: #F2EFE9; color: #0A110E; font: 500 13px/1 Geist, sans-serif">Weekly summary <span aria-hidden="true">→</span></span>
+            </span>
+          </span>
+        </a>
+
+        <section class="c5 glass t in d4" style="height: 330px; box-sizing: border-box; border-radius: 30px; padding: 24px 26px; display: flex; gap: 22px; align-items: center">
+          <svg width="210" height="210" viewBox="0 0 180 180" role="img" aria-label="Move 82 percent, Fuel 70 percent, Recover 90 percent" style="flex: none; overflow: visible">
+            <defs><filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+            <g transform="rotate(-90 90 90)" fill="none" stroke-width="12" stroke-linecap="round">
+              <circle cx="90" cy="90" r="78" stroke="rgba(255,255,255,.07)"/>
+              <circle cx="90" cy="90" r="60" stroke="rgba(255,255,255,.07)"/>
+              <circle cx="90" cy="90" r="42" stroke="rgba(255,255,255,.07)"/>
+              <circle class="ring" filter="url(#g)" cx="90" cy="90" r="78" stroke="#FF9F6E" stroke-dasharray="490" style="--c: 490; --o: 88; stroke-dashoffset: 88"/>
+              <circle class="ring" filter="url(#g)" cx="90" cy="90" r="60" stroke="#8FE3B9" stroke-dasharray="377" style="--c: 377; --o: 113; stroke-dashoffset: 113; animation-delay: .65s"/>
+              <circle class="ring" filter="url(#g)" cx="90" cy="90" r="42" stroke="#F2EFE9" stroke-dasharray="264" style="--c: 264; --o: 26; stroke-dashoffset: 26; animation-delay: .8s"/>
+            </g>
+          </svg>
+          <div style="flex: 1; display: flex; flex-direction: column; gap: 20px">
+            <span class="lbl">Today's goals</span>
+            <div style="display: flex; flex-direction: column; gap: 4px"><span style="display: inline-flex; align-items: center; gap: 8px; font: 400 13px/1 Geist, sans-serif; color: #FF9F6E"><span style="width: 8px; height: 8px; border-radius: 999px; background: #FF9F6E"></span>Move</span><span class="num" style="font-size: 28px">68<span class="u">/ 80 MIN</span></span></div>
+            <div style="display: flex; flex-direction: column; gap: 4px"><span style="display: inline-flex; align-items: center; gap: 8px; font: 400 13px/1 Geist, sans-serif; color: #8FE3B9"><span style="width: 8px; height: 8px; border-radius: 999px; background: #8FE3B9"></span>Fuel</span><span class="num" style="font-size: 28px">84<span class="u">/ 120 G</span></span></div>
+            <div style="display: flex; flex-direction: column; gap: 4px"><span style="display: inline-flex; align-items: center; gap: 8px; font: 400 13px/1 Geist, sans-serif"><span style="width: 8px; height: 8px; border-radius: 999px; background: #F2EFE9"></span>Recover</span><span class="num" style="font-size: 28px">7:20<span class="u">/ 8 H</span></span></div>
+          </div>
+        </section>
+
+        <a href="../app-desktop/body.html" class="c4 glass t in d5" style="height: 180px; box-sizing: border-box; border-radius: 30px; padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; text-decoration: none">
+          <span style="display: flex; justify-content: space-between"><span class="lbl">This week</span><span class="lbl">AU</span></span>
+          <span role="img" aria-label="Monday 270, Tuesday rest, Wednesday 450, Thursday 200, Friday 230, Saturday 640, Sunday 150" style="flex: 1; display: flex; align-items: flex-end; gap: 8px">
+            <span class="bar" style="flex: 1; height: 42%; border-radius: 8px; background: linear-gradient(180deg, rgba(143,227,185,.9), rgba(143,227,185,.25)); animation-delay: .5s"></span>
+            <span style="flex: 1; height: 4px; border-radius: 4px; background: rgba(255,255,255,.1)"></span>
+            <span class="bar" style="flex: 1; height: 70%; border-radius: 8px; background: linear-gradient(180deg, rgba(143,227,185,.9), rgba(143,227,185,.25)); animation-delay: .58s"></span>
+            <span class="bar" style="flex: 1; height: 31%; border-radius: 8px; background: linear-gradient(180deg, rgba(143,227,185,.9), rgba(143,227,185,.25)); animation-delay: .64s"></span>
+            <span class="bar" style="flex: 1; height: 36%; border-radius: 8px; background: linear-gradient(180deg, rgba(143,227,185,.9), rgba(143,227,185,.25)); animation-delay: .7s"></span>
+            <span class="bar" style="flex: 1; height: 100%; border-radius: 8px; background: linear-gradient(180deg, #FF9F6E, rgba(255,159,110,.3)); box-shadow: 0 0 24px rgba(255,159,110,.35); animation-delay: .76s"></span>
+            <span class="bar" style="flex: 1; height: 24%; border-radius: 8px; background: linear-gradient(180deg, rgba(143,227,185,.9), rgba(143,227,185,.25)); animation-delay: .82s"></span>
+          </span>
+          <span class="mono" style="display: flex; justify-content: space-between; font-size: 10px; color: rgba(242,239,233,.5)"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span style="color: #FF9F6E">S</span><span>S</span></span>
+        </a>
+
+        <section class="c4 glass t in d6" style="height: 180px; box-sizing: border-box; border-radius: 30px; padding: 18px 20px; display: flex; flex-direction: column; justify-content: space-between">
+          <span class="lbl">Up next</span>
+          <a href="../app-desktop/fuel.html" style="display: flex; align-items: center; gap: 12px; text-decoration: none"><img src="../../assets/images/meal-avocado.jpg" alt="" style="width: 38px; height: 38px; border-radius: 12px; object-fit: cover"><span style="flex: 1; font: 500 14px/1.2 Geist, sans-serif">Lunch</span><span class="mono" style="font-size: 11px; color: rgba(242,239,233,.55)">13:00</span></a>
+          <a href="../app-desktop/body.html" style="display: flex; align-items: center; gap: 12px; text-decoration: none"><img src="../../assets/images/mobility-stretch.jpg" alt="" style="width: 38px; height: 38px; border-radius: 12px; object-fit: cover"><span style="flex: 1; font: 500 14px/1.2 Geist, sans-serif">Mobility · 15 min</span><span class="mono" style="font-size: 11px; color: rgba(242,239,233,.55)">18:00</span></a>
+          <a href="../app-mobile/mind-breathe.html" style="display: flex; align-items: center; gap: 12px; text-decoration: none"><img src="../../assets/images/window-calm.jpg" alt="" style="width: 38px; height: 38px; border-radius: 12px; object-fit: cover"><span style="flex: 1; font: 500 14px/1.2 Geist, sans-serif">Wind-down · 10 min</span><span class="mono" style="font-size: 11px; color: rgba(242,239,233,.55)">21:30</span></a>
+        </section>
+
+        <a href="../app-desktop/fuel.html" class="c4 zoom t in d7" style="position: relative; display: block; height: 180px; border-radius: 30px; text-decoration: none; border: 1px solid rgba(255,255,255,.1); background: #16303A">
+          <img src="../../assets/images/water-glass.jpg" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .85">
+          <span aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,17,14,0), rgba(10,17,14,.55))"></span>
+          <span class="glass" style="position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 18px">
+            <span style="display: flex; justify-content: space-between; align-items: baseline"><span class="lbl" style="color: rgba(255,255,255,.8)">Water</span><span class="num" style="font-size: 24px">1.25<span class="u" style="color: rgba(255,255,255,.7)">/ 2.5 L</span></span></span>
+            <span style="display: block; height: 4px; border-radius: 999px; background: rgba(255,255,255,.18); overflow: hidden"><span class="fill" style="display: block; width: 50%; height: 100%; border-radius: 999px; background: #F2EFE9"></span></span>
+          </span>
+        </a>
+      </div>
+    </main>
+  </div>
+
+  <!-- Dock -->
+  <div class="dockin" style="position: fixed; left: 0; right: 0; bottom: 26px; display: flex; justify-content: center; padding: 0 20px; z-index: 6">
+    <a class="dock" href="../app-desktop/autolog.html" style="display: flex; align-items: center; gap: 14px; width: 620px; max-width: 100%; height: 64px; padding: 0 10px 0 24px; box-sizing: border-box; border-radius: 999px; background: rgba(242,239,233,.94); color: #0A110E; text-decoration: none; box-shadow: 0 30px 70px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.9); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 13h4l2.5-6 4 11 2.5-5H21" stroke="#0A110E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span style="flex: 1; font: 400 15px/1 Geist, sans-serif; color: rgba(10,17,14,.55)">Ask VITAL or log anything…</span>
+      <span class="mono" style="font-size: 11px; padding: 6px 9px; border-radius: 8px; background: rgba(10,17,14,.07); color: rgba(10,17,14,.6)">⌘K</span>
+      <span class="mic" style="width: 46px; height: 46px; border-radius: 999px; background: #0A110E; display: inline-flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="#FF9F6E" stroke-width="1.5"/><path d="M3 7.5 A5 5 0 0 0 13 7.5 M8 12.5 V15" stroke="#FF9F6E" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+    </a>
+  </div>
+</div>
+</body>
+</html>

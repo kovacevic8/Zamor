@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VITAL mobile — Today</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@200;300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#F2EFE9}a:hover{color:#FFFFFF}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+.amb{position:absolute;left:-20%;top:-10%;width:140%;height:70%;object-fit:cover;filter:blur(60px) saturate(160%);opacity:.6;animation:drift 20s ease-in-out infinite alternate;pointer-events:none}
+.vig{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(10,17,14,.1) 0%,rgba(10,17,14,.75) 45%,#0A110E 70%)}
+.glass{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.11);backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.lbl{font-family:'Geist Mono',ui-monospace,monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:rgba(242,239,233,.6)}
+.mut{color:rgba(242,239,233,.64)}
+.num{font-weight:300;letter-spacing:-.055em;line-height:.92}
+.u{font-family:'Geist Mono',ui-monospace,monospace;font-size:10px;font-weight:400;letter-spacing:.04em;color:rgba(242,239,233,.58);margin-left:4px}
+@keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-4%,3%,0) scale(1.1)}}
+@keyframes up{from{opacity:0;transform:translateY(16px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+@keyframes dash{from{stroke-dashoffset:var(--c)}to{stroke-dashoffset:var(--o)}}
+@keyframes line{from{stroke-dashoffset:200}to{stroke-dashoffset:0}}
+@keyframes bar{from{transform:translateY(110%)}to{transform:none}}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(255,159,110,.6),0 10px 30px rgba(255,159,110,.35)}60%{box-shadow:0 0 0 12px rgba(255,159,110,0),0 10px 30px rgba(255,159,110,.35)}}
+.in{animation:up .8s cubic-bezier(.2,.7,.2,1) both}
+.d1{animation-delay:.06s}.d2{animation-delay:.14s}.d3{animation-delay:.22s}.d4{animation-delay:.3s}
+.ring{animation:dash 1.8s cubic-bezier(.2,.7,.2,1) .4s both}
+.spark{stroke-dasharray:200;animation:line 1.6s cubic-bezier(.2,.7,.2,1) .6s both}
+.tab{animation:bar .9s cubic-bezier(.2,.8,.2,1) .5s both}
+.mic{animation:breathe 2.4s ease-out infinite}
+a,button{transition:background-color .3s ease,color .3s ease,transform .4s cubic-bezier(.2,.7,.2,1)}
+a:active,button:active{transform:scale(.96)}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0A110E; color: #F2EFE9; font-family: Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <img class="amb" src="../../assets/images/hero-balance-sunset.jpg" alt="">
+  <div class="vig" aria-hidden="true"></div>
+
+  <div style="position: relative; padding: 58px 18px 0; display: flex; flex-direction: column; gap: 16px">
+    <header class="in" style="display: flex; justify-content: space-between; align-items: center">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <img src="../../assets/images/avatar-maya.jpg" alt="" style="width: 42px; height: 42px; border-radius: 999px; object-fit: cover; border: 1px solid rgba(255,255,255,.25)">
+        <div style="display: flex; flex-direction: column; gap: 4px"><span class="lbl">Sun 25 Oct</span><span style="font: 400 20px/1 Geist, sans-serif; letter-spacing: -.03em">Hi, <span style="font-weight: 500">Maya</span></span></div>
+      </div>
+      <button type="button" class="glass" aria-label="Notifications, 2 new" style="position: relative; width: 44px; height: 44px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: #F2EFE9"><svg width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 11 V7 A4 4 0 0 1 12 7 V11 L13.5 12.5 H2.5 Z M6.5 14 H9.5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span style="position: absolute; top: 11px; right: 12px; width: 7px; height: 7px; border-radius: 999px; background: #FF9F6E; box-shadow: 0 0 10px #FF9F6E"></span></button>
+    </header>
+
+    <!-- rings -->
+    <section class="glass in d1" style="border-radius: 30px; padding: 20px; display: flex; flex-direction: column; gap: 16px">
+      <div style="display: flex; align-items: center; gap: 18px">
+        <svg width="148" height="148" viewBox="0 0 180 180" role="img" aria-label="Move 82 percent, Fuel 70 percent, Recover 90 percent" style="flex: none; overflow: visible">
+          <defs><filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+          <g transform="rotate(-90 90 90)" fill="none" stroke-width="14" stroke-linecap="round">
+            <circle cx="90" cy="90" r="76" stroke="rgba(255,255,255,.08)"/><circle cx="90" cy="90" r="57" stroke="rgba(255,255,255,.08)"/><circle cx="90" cy="90" r="38" stroke="rgba(255,255,255,.08)"/>
+            <circle class="ring" filter="url(#g)" cx="90" cy="90" r="76" stroke="#FF9F6E" stroke-dasharray="477.5" style="--c: 477.5; --o: 86; stroke-dashoffset: 86"/>
+            <circle class="ring" filter="url(#g)" cx="90" cy="90" r="57" stroke="#8FE3B9" stroke-dasharray="358.1" style="--c: 358.1; --o: 107; stroke-dashoffset: 107; animation-delay: .55s"/>
+            <circle class="ring" filter="url(#g)" cx="90" cy="90" r="38" stroke="#F2EFE9" stroke-dasharray="238.8" style="--c: 238.8; --o: 24; stroke-dashoffset: 24; animation-delay: .7s"/>
+          </g>
+        </svg>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; flex-direction: column; gap: 3px"><span style="font: 400 12px/1 Geist, sans-serif; color: #FF9F6E">Move</span><span class="num" style="font-size: 24px">68<span class="u">/ 80 MIN</span></span></div>
+          <div style="display: flex; flex-direction: column; gap: 3px"><span style="font: 400 12px/1 Geist, sans-serif; color: #8FE3B9">Fuel</span><span class="num" style="font-size: 24px">84<span class="u">/ 120 G</span></span></div>
+          <div style="display: flex; flex-direction: column; gap: 3px"><span style="font: 400 12px/1 Geist, sans-serif">Recover</span><span class="num" style="font-size: 24px">7:20<span class="u">/ 8 H</span></span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- briefing photo -->
+    <a href="../app-desktop/body.html" class="in d2" style="position: relative; display: block; height: 176px; border-radius: 30px; overflow: hidden; text-decoration: none; border: 1px solid rgba(255,255,255,.1); background: #2A1A10">
+      <img src="../../assets/images/hero-balance-sunset.jpg" alt="" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%">
+      <span aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10,17,14,.8), rgba(10,17,14,.1))"></span>
+      <span style="position: absolute; inset: 0; padding: 18px; display: flex; flex-direction: column; justify-content: space-between">
+        <span class="lbl" style="color: rgba(255,255,255,.8)">Briefing</span>
+        <span style="display: flex; flex-direction: column; gap: 8px; max-width: 230px">
+          <span style="font: 300 24px/1.05 Geist, sans-serif; letter-spacing: -.04em">Weekly load <span style="font-weight: 500">1,910 AU</span>, up 18%</span>
+          <span style="font: 400 12px/1.45 Geist, sans-serif; color: rgba(255,255,255,.75)">Tennis yesterday: 80 min, 640 AU.</span>
+        </span>
+      </span>
+    </a>
+
+    <!-- tiles -->
+    <div class="in d3" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+      <a href="../app-desktop/today.html" class="glass" style="border-radius: 26px; padding: 16px; display: flex; flex-direction: column; gap: 10px; text-decoration: none">
+        <span class="lbl">Resting HR</span>
+        <svg viewBox="0 0 140 30" preserveAspectRatio="none" aria-hidden="true" style="width: 100%; height: 26px"><polyline class="spark" points="0,6 20,8 40,7 60,13 80,15 100,20 120,22 140,25" fill="none" stroke="#8FE3B9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="num" style="font-size: 32px">52<span class="u">BPM</span></span>
+      </a>
+      <a href="../app-desktop/body.html" class="glass" style="border-radius: 26px; padding: 16px; display: flex; flex-direction: column; gap: 10px; text-decoration: none">
+        <span class="lbl">Load · 7D</span>
+        <svg viewBox="0 0 140 30" preserveAspectRatio="none" aria-hidden="true" style="width: 100%; height: 26px"><polyline class="spark" points="0,24 20,20 40,22 60,14 80,17 100,4 120,12 140,10" fill="none" stroke="#FF9F6E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="num" style="font-size: 32px">1,910<span class="u">AU</span></span>
+      </a>
+    </div>
+  </div>
+
+  <!-- floating tab bar -->
+  <nav class="glass tab" aria-label="Sections" style="position: absolute; left: 16px; right: 16px; bottom: 22px; height: 68px; border-radius: 999px; display: flex; align-items: center; justify-content: space-around; padding: 0 8px; background: rgba(20,28,24,.7)">
+    <a href="../app-mobile/today.html" aria-current="page" aria-label="Today" style="width: 48px; height: 48px; border-radius: 999px; background: rgba(255,255,255,.14); display: inline-flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 7.5 L8 3 L13.5 7.5 V13.5 H2.5 Z" stroke="#F2EFE9" stroke-width="1.5" stroke-linejoin="round"/></svg></a>
+    <a href="../app-desktop/body.html" aria-label="Body" style="width: 48px; height: 48px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; opacity: .6"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="3.5" r="1.8" stroke="#F2EFE9" stroke-width="1.5"/><path d="M4 8.5 L8 6.5 L12 8.5 M8 6.5 V11 L5.5 14.5 M8 11 L10.5 14.5" stroke="#F2EFE9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <a href="../app-mobile/autolog.html" class="mic" aria-label="Log with voice" style="width: 56px; height: 56px; margin-top: -26px; border-radius: 999px; background: #FF9F6E; display: inline-flex; align-items: center; justify-content: center; border: 4px solid #0A110E"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="#0A110E" stroke-width="1.6"/><path d="M3 7.5 A5 5 0 0 0 13 7.5 M8 12.5 V15" stroke="#0A110E" stroke-width="1.6" stroke-linecap="round"/></svg></a>
+    <a href="../app-mobile/fuel-photo.html" aria-label="Fuel" style="width: 48px; height: 48px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; opacity: .6"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 2.5 V14 M3 2.5 C3 5 3 6.5 5 6.5 S7 5 7 2.5 M11.5 2.5 C9.5 4 9.5 8 11.5 9 V14" stroke="#F2EFE9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <a href="../app-mobile/mind-breathe.html" aria-label="Mind" style="width: 48px; height: 48px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; opacity: .6"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 14 C4 11 2 8.5 2 6 A3 3 0 0 1 8 5 A3 3 0 0 1 14 6 C14 8.5 12 11 8 14 Z" stroke="#F2EFE9" stroke-width="1.5" stroke-linejoin="round"/></svg></a>
+  </nav>
+</div>
+</body>
+</html>
