@@ -272,7 +272,7 @@ def test_tool_schema_describes_a_nullable_score_and_retired_by() -> None:
 
 
 def test_prompt_1_2_2_extras_rules(kb: KnowledgeBase) -> None:
-    assert PROMPT_VERSION == "1.3.0"  # 1.3.0 (Phase 7) leaves the extras section unchanged
+    assert PROMPT_VERSION == "1.3.1"  # 1.3.0 (Phase 7) and 1.3.1 leave the extras section unchanged
     assert '("lost in three" -> {"score": null, "result": "lost"})' in EXTRAS_RULES
     assert "gets no entry; keep it in `notes`" not in EXTRAS_RULES
     assert '- `retired_by`: "self" only when the athlete says they retired' in EXTRAS_RULES

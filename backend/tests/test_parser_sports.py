@@ -119,8 +119,8 @@ def test_build_athlete_context_with_empty_secondary_sports() -> None:
 # --- prompt ----------------------------------------------------------------------------------
 
 
-def test_prompt_version_is_1_3_0() -> None:
-    assert PROMPT_VERSION == "1.3.0"
+def test_prompt_version_is_1_3_1() -> None:
+    assert PROMPT_VERSION == "1.3.1"
 
 
 def test_athlete_context_lists_primary_and_secondary_sports() -> None:

@@ -45,7 +45,8 @@ has one item with a stated duration, that duration is also the session `duration
 the midpoint (35) on the item and the session, with one assumption; no question.
 - `session_rpe`: an RPE or "N/10" for the whole session or the only item always goes on \
 `session_rpe`, even when the words say otherwise ("felt easy but RPE 6" -> 6), and the item's \
-`intensity` is derived from it (RPE 6 -> "moderate", RPE 7 -> "high").
+`intensity` is derived from it with the same scale for "RPE N" and "N/10" (1-2 very_low, \
+3-4 low, 5-6 moderate, 7-8 high, 9-10 very_high: "3/10" -> "low", "7/10" -> "high").
 - A match the athlete played is ALWAYS an activity: `canonical_id` "tennis_match", `kind` \
 "match", with its stated duration and its intensity (from the RPE or the words), whether or \
 not a score is reported. Two matches -> two `tennis_match` activities. The match entry in \
@@ -57,7 +58,12 @@ min volleys, 1h total" -> points 40). When every named item in the total is quan
 minutes remain, add the remainder item from the mapping rules ("90 min of tennis with 20 \
 minutes of serves, then 3x8 squats" -> three activities: tennis 70 (remainder), serves 20, \
 squats). When no item is quantified, leave the item durations null; never split a total \
-evenly."""
+evenly.
+- Order: activities follow the order of the athlete's words. A remainder the athlete names \
+after the other items ("rest was team drills", "the remainder was points", "then the rest \
+free hitting") goes where that phrase is, usually last: "Practice 2h: 30 min serves, 20 min \
+volleys, rest was drills" -> serves 30, volleys 20, drills 70 (in that order). Only a \
+remainder for the opening block word itself ("90 min of tennis with ...") goes first."""
 TOOL_SHAPE_HEADING = "## Tool input shape"
 TOOL_SHAPE_RULES = """\
 The tool input IS the session object. Its top-level keys are the session fields (`sport`, \
@@ -125,6 +131,24 @@ CROSS_TRAINING_KINDS: frozenset[ActivityKind] = frozenset(
 (`basketball_conditioning_runs`) stays with its sport."""
 CONDITIONING_SPORTS: frozenset[Sport] = frozenset({Sport.RUNNING, Sport.CYCLING})
 """Sports whose conditioning / mobility / recovery entries count as cross-training."""
+SHARED_KB_SPORTS: dict[Sport, frozenset[Sport]] = {
+    Sport.SOFTBALL: frozenset({Sport.BASEBALL}),
+}
+"""Sports whose knowledge-base entries also serve another sport. The shared baseball/softball
+entries carry `sport: baseball` with softball aliases (only windmill pitching is a separate
+softball entry), so a softball athlete is offered the baseball entries too. One direction only:
+a baseball athlete does not get the softball-only pitching entry."""
+
+
+def kb_sports_for(sports: Sequence[Sport]) -> set[Sport]:
+    """The knowledge-base `sport` values offered as the athlete's own: their sports plus the
+    sports whose entries they share (`SHARED_KB_SPORTS`)."""
+    wanted = set(sports)
+    for sport in sports:
+        wanted |= SHARED_KB_SPORTS.get(sport, frozenset())
+    return wanted
+
+
 MAX_ALIASES_PER_ENTRY = 6
 MAX_RECENT_NAME_CHARS = 80
 
@@ -201,8 +225,10 @@ def split_knowledge_base(
     """(entries for the athlete's sports and cross-training, entries of other sports).
 
     Both halves are sorted by sport then id; together they are the whole knowledge base.
+    Entries of a sport shared with one of the athlete's sports (`SHARED_KB_SPORTS`: softball
+    uses the baseball entries) count as the athlete's own.
     """
-    wanted = set(sports)
+    wanted = kb_sports_for(sports)
     preferred: list[ActivityDefinition] = []
     other: list[ActivityDefinition] = []
     for activity in sorted(kb.activities.values(), key=lambda a: (a.sport.value, a.id)):
