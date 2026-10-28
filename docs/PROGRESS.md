@@ -18,12 +18,23 @@ The orchestrator updates this file at the end of every task and phase.
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
 | F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
 | 7 — Multi-sport | ✅ built, review-approved (code-reviewer must-fix closed, safety-reviewer must-fix closed), merged pending owner's `make test-db` and live eval | phase-7 | 5346 backend tests, 1156 frontend unit, 67 Playwright; KB 0.4.0 (80 activities, 10 sports); parse prompt 1.3.0; migration 0020; docs/VISION.md; Phases 7–13 in ROADMAP |
-| 7b — Orgs, teams, shared record | 🔨 in progress (2026-10-28) | phase-7b | Athlete OS blueprint v1.0; ROADMAP Phases 7b–7e |
-| 7c — AI drafts and tasks | ⏳ planned | - | |
-| 7d — Messaging | ⏳ planned | - | |
-| 7e — Calendar and files | ⏳ planned | - | |
+| 7b — Orgs, teams, shared record | 🔨 in progress (2026-10-28) | phase-7b | Athlete OS blueprint v1.0; ROADMAP Phases 7b–7f |
+| 7c — Athlete memory | ⏳ planned (next after 7b) | - | timeline, set-by-set lifts, own health record (flag off), devices hidden |
+| 7d — AI drafts and tasks | ⏳ planned | - | |
+| 7e — Messaging | ⏳ planned | - | |
+| 7f — Calendar | ⏳ planned | - | |
 
 ## Decisions
+- 2026-10-28 (product owner): Zamor is the athlete's memory, "everything from practices to lifts
+  to medical stuff". New Phase 7c (athlete memory: one searchable timeline, set-by-set lifts with
+  best lifts and estimated 1RM, the athlete's own health record) is built right after 7b; the
+  blueprint's later phases become 7d (AI drafts and tasks), 7e (messaging), 7f (calendar); private
+  file storage moves into 7c for health documents. Health records are built now but stay behind
+  `HEALTH_RECORDS_ENABLED`, off in production until counsel and a security review sign off; adults
+  only until a safeguarding review. **No device connections**: WHOOP, Garmin and Apple Health
+  import are hidden from the product and website (`DEVICE_INTEGRATIONS_ENABLED`, default off; code
+  dormant, export/deletion of old imported rows kept); Phase 8 drops HealthKit / Health Connect
+  sync (AC8.2 removed). The website restyle drops every import/device mention.
 - 2026-10-28 (product owner): the *Athlete OS — Complete Product & Engineering Blueprint v1.0*
   extends the live product as ROADMAP Phases 7b–7e (organizations/teams/shared record, AI drafts
   and tasks, messaging, calendar and files), all in scope, built before Phase 8 (mobile). Lettered

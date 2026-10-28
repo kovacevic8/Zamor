@@ -33,6 +33,10 @@ Tick items as you go. When a step says "record", add a dated line to `docs/PROGR
       Generate secrets with `openssl rand` as the comments say. **No `REPLACE_ME` may remain**, and
       `RATE_LIMIT_PEPPER`, `JWT_SECRET` and `PROVIDER_TOKEN_KEY` must all be different. The app
       refuses to start with unsafe values and names the setting (never the value).
+- [ ] Website photos (`frontend/public/img/vital/`, from the VITAL design handoff): confirm each
+      original on Pixabay (the copies came via a GitHub redistribution), and that no identifiable
+      person is used in a way that implies endorsement. Have counsel review the footer wording
+      ("Not medical advice") with the FDA/MDR positioning item.
 - [ ] Keep `CLINICAL_NOTES_ENABLED=false` in `.env.production` until counsel has reviewed clinical
       records handling (GDPR Art. 9 basis, HIPAA/FTC HBNR applicability, retention) and a security
       review has passed. Restriction summaries work without it. Details: `docs/ROADMAP.md` Phase 7b.
