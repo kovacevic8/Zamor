@@ -291,10 +291,12 @@ narrative written from a deleted check-in does not outlive it (rewritten from th
 ### Data categories
 Every table that stores athlete data maps to one data category in
 `backend/app/core/sharing.py` (`DataCategory`: `training`, `load`, `wellness`, `soreness`,
-`journal`, `matches`, `cycle`; `CATEGORY_OF_TABLE`), and a test asserts that every table with an
+`journal`, `matches`, `cycle`, and from Phase 7b `clinical`, `restriction_summary`;
+`CATEGORY_OF_TABLE`), and a test asserts that every table with an
 `athlete_id` or `session_id` column has an entry, so a new table cannot fall outside the sharing
 model unnoticed. `DEFAULT_SHARED_CATEGORIES` is empty: **nothing is shared by default**.
-`SENSITIVE_CATEGORIES` (`wellness`, `soreness`, `journal`, `cycle`) are never in any
+`SENSITIVE_CATEGORIES` (`wellness`, `soreness`, `journal`, `cycle`, and from Phase 7b
+`clinical`) are never in any
 default-visible set and never implied by another category's grant; Phase 5's `grants` must name
 each of them explicitly (`is_shared(category, grants)` is the one question every future read
 path asks; from Phase 5 the gate `app.core.permissions.authorize` enforces it). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
@@ -319,8 +321,11 @@ wearable data and the Ask Zamor audit (`wearable_workouts`, `recovery_metrics`,
 `import_batches`, `coach_qa_audit`) have an `athlete_id` but no category at all: they are in a
 fourth registry, `OWNER_ONLY_TABLES`, shown only to the owner through their own endpoints, with
 no shared read path, so no grant can include them. Grants may name only
-`GRANTABLE_CATEGORIES` (`training`, `load`, `wellness`, `soreness`, `matches`); `journal` and
-`cycle` are not grantable in Phase 5.
+`GRANTABLE_CATEGORIES` (`training`, `load`, `wellness`, `soreness`, `matches`, and from Phase 7b
+`clinical` and `restriction_summary`, each limited to the roles in `ROLES_FOR_CATEGORY`);
+`journal` and `cycle` are not grantable. Phase 7b adds two more registries (`ROW_CATEGORY_TABLES`
+for `records`, whose category is chosen per row, and `ORGANIZATION_TABLES`); see "Phase 7b:
+organizations, teams and the shared record" below.
 
 ## Phase 4
 | Table | Key fields |
@@ -378,7 +383,7 @@ Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults). AP
 
 | Table | Key fields |
 |---|---|
-| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id? (FK users CASCADE; nullable from 0018: NULL while an invitation waits for an account with that verified email), grantee_email_hash? (String 64, indexed, 0018: keyed HMAC-SHA256 of the email the owner typed, never the email; NULL on grants made before 0018), grantee_email_hint? (String 320, 0018: the typed email masked, `b***@example.com`, for the owner's own list), accepted_at? / declined_at? (0018; backfilled `accepted_at = created_at` for every earlier grant), role (String 16: `coach|s_and_c|physio|guardian|family`; `family` only when the owner is 18 or older, any adult grantee, no guardian link; no migration needed, the column is an unconstrained string), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `pending_acceptance|declined|active|pending_guardian|revoked`, the first two from launch final L3; a row with any other stored status or an unknown role is inactive everywhere and listed to the owner as `revoked`, Phase 5 T5; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false; puts the owner in the grantee's coach digest, for adult and minor owners alike), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL; never the grantee: a guardian cannot approve a grant to themselves, and approval must match the grant's categories, digest and ends_at as the guardian saw them), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
+| `grants` | owner_athlete_id (FK athletes CASCADE), grantee_user_id? (FK users CASCADE; nullable from 0018: NULL while an invitation waits for an account with that verified email), grantee_email_hash? (String 64, indexed, 0018: keyed HMAC-SHA256 of the email the owner typed, never the email; NULL on grants made before 0018), grantee_email_hint? (String 320, 0018: the typed email masked, `b***@example.com`, for the owner's own list), accepted_at? / declined_at? (0018; backfilled `accepted_at = created_at` for every earlier grant), role (String 16: `coach|s_and_c|physio|guardian|family`, and from Phase 7b `clinician` (adult owners only); `family` only when the owner is 18 or older, any adult grantee, no guardian link; no migration needed, the column is an unconstrained string), categories (JSON/JSONB list of `DataCategory` values; only `GRANTABLE_CATEGORIES`), purpose (String 120, 1-120 chars), starts_at, ends_at (`<= starts_at + 365 days`, validated by the service), status (String 24, stored `pending_acceptance|declined|active|pending_guardian|revoked`, the first two from launch final L3; a row with any other stored status or an unknown role is inactive everywhere and listed to the owner as `revoked`, Phase 5 T5; `expired` is derived when `now > ends_at`, and for a `guardian`-role grant made while the owner was a minor from the owner's 18th birthday, with `ended_reason` `turned_18` in the API), digest (Boolean, default false; puts the owner in the grantee's coach digest, for adult and minor owners alike), created_by_user_id (FK users CASCADE; always the owner's user), guardian_approved_by_user_id? (FK users SET NULL; never the grantee: a guardian cannot approve a grant to themselves, and approval must match the grant's categories, digest and ends_at as the guardian saw them), guardian_approved_at?, revoked_by_user_id? (FK users SET NULL), revoked_at?, reviewed_at? (last owner review; drives `needs_review` after the 18th birthday); indexes owner_athlete_id, (grantee_user_id, status) |
 | `guardian_invites` | minor_athlete_id (FK athletes CASCADE), code_hash (String 64, **unique**: HMAC-SHA256 of the normalised code keyed with the server secret; the code itself is never stored or logged), expires_at (created + 7 days; set to now when a newer invite closes it), redeemed_by_user_id? (FK users SET NULL), redeemed_at?; index minor_athlete_id |
 | `guardian_links` | guardian_user_id (FK users CASCADE), minor_athlete_id (FK athletes CASCADE), status (String 24, stored `pending_acceptance|cooling_off|cancelled|ended`; `active` is derived when `now >= active_from`, and `ended` with reason `turned_18` is derived from the minor's date of birth and timezone), accepted_at?, active_from? (accepted_at + 48 h), ended_at?, ended_reason? (String 32: `cancelled_by_minor|cancelled_by_guardian|turned_18`); indexes guardian_user_id, minor_athlete_id |
 | `access_log` | owner_athlete_id (FK athletes CASCADE), viewer_user_id? (FK users SET NULL), grant_id? (FK grants SET NULL), category (String 16), endpoint (String 120, the route template), created_at (= the read time); index (owner_athlete_id, created_at) |
@@ -676,3 +681,157 @@ other waitlist rows are untouched.
 - The parser reads `Athlete.primary_sport` and `Athlete.secondary_sports` (ORM attributes,
   `str` and `list[str]` of `Sport` values) for sport-aware hints.
 - Migration `0020_athlete_secondary_sports.py`: adds the column; downgrade drops it.
+
+## Phase 7b: organizations, teams and the shared record
+
+Binding decisions: docs/PROGRESS.md "Phase 7b ... plan (2026-10-28)" P7-D1..P7-D11. API:
+docs/API.md "Organizations and teams (Phase 7b)", "Records (Phase 7b)". DTOs:
+`backend/app/schemas/teams.py`, `backend/app/schemas/records.py`; categories and registries:
+`backend/app/core/sharing.py`. **Adults only** (P7-D9): every table below is written only for
+accounts aged 18 or over, and only about subject athletes aged 18 or over.
+
+### Categories and roles (contracts landed in T1)
+- `DataCategory` gains `clinical` (in `SENSITIVE_CATEGORIES`) and `restriction_summary` (not
+  sensitive: it is the derivative written so that coaches never need `clinical`). Both are in
+  `GRANTABLE_CATEGORIES`; neither is in `DEFAULT_SHARED_CATEGORIES` (still empty) and neither is
+  implied by any other category (`is_shared` is a plain membership test).
+- `ROLES_FOR_CATEGORY` (P7-D3): `clinical` -> roles `physio`, `clinician`;
+  `restriction_summary` -> `coach`, `s_and_c`, `physio`, `clinician`. Categories not listed are
+  open to every role, exactly as before. Enforced on `GrantCreate` (schema validator, `422`),
+  on `PATCH /sharing/grants/{id}` (service, the role is stored: `422
+  category_not_allowed_for_role`, T2) and by `app.core.permissions.grant_allows` (defence in
+  depth: a stored row breaking the rule unlocks nothing in that category).
+- `GrantRole` gains `clinician` (also in `ADULT_GRANTEE_ROLES` for defence in depth; the T2
+  service refuses a minor owner's `clinician` grant outright).
+- `RecordType` (`practice_note|clinical_note|restriction_summary`) and
+  `category_of_record_type` (total, test-enforced): `practice_note` -> `training`,
+  `clinical_note` -> `clinical`, `restriction_summary` -> `restriction_summary`.
+- A grant that is team-scoped, has role `clinician`, or names `clinical` /
+  `restriction_summary` is refused for a minor owner (P7-D9; T2 service, `403 adults_only`).
+
+### Tables
+All carry `id`, `created_at`, `updated_at`.
+
+Migration `0021_phase7b_teams.py`:
+
+| Table | Key fields |
+|---|---|
+| `organizations` | name (String 120, contact-detail filter as for display names), created_by_user_id? (FK users SET NULL); no athlete reference |
+| `teams` | organization_id (FK organizations RESTRICT), name (String 80), archived_at?; index organization_id. Teams and organizations are never hard-deleted in Phase 7b (no endpoint); RESTRICT keeps a record or grant from ever losing its team scope |
+| `seasons` | team_id (FK teams CASCADE), name (String 60), starts_on, ends_on (Date; `ends_on >= starts_on`, at most 366 days); index team_id. Labels only: nothing is filtered by season |
+| `memberships` | organization_id (FK organizations RESTRICT), team_id? (FK teams RESTRICT; NULL only for role `org_admin`), user_id? (FK users CASCADE; NULL while an invitation waits for an account), role (String 16: `org_admin|team_manager|coach|s_and_c|physio|clinician|athlete`), status (String 16, stored `invited|active|suspended|ended`), ended_reason? (String 16: `declined|withdrawn|expired|left|removed`), invite_email_hash? (String 64, indexed), invite_email_hint? (String 320), invited_by_user_id? (FK users SET NULL), invite_expires_at? (created + 14 days), accepted_at?, valid_from? (= accepted_at), valid_to? (= the end time), ended_by_user_id? (FK users SET NULL); indexes (team_id, status), (user_id, status). One non-ended membership per (team, user) and per (team, invite_email_hash) (partial unique indexes on Postgres, service check on SQLite) |
+
+`grants` gains (0021): team_id? (FK teams RESTRICT; P7-D4) and ended_by_membership_id? (FK
+memberships SET NULL: set when a membership end revoked the grant, P7-D8; drives the transition
+report). Index (team_id, status).
+
+Migration `0022_phase7b_records.py`:
+
+| Table | Key fields |
+|---|---|
+| `records` | lineage_id (UUID, = the id of version 1; indexed), version (Integer >= 1; unique (lineage_id, version)), athlete_id (FK athletes CASCADE; the subject and owner, P7-D1), team_id? (FK teams RESTRICT), record_type (String 32, `RecordType`), status (String 16: `draft|approved|superseded|archived`), event_at (timestamptz), author_user_id? (FK users SET NULL), approved_by_user_id? (FK users SET NULL), approved_at?, superseded_at?, archived_at?, source (String 16, `Source`; `reported` for human-written records), confidence (Float 0-1; 1.0 for human-written records), payload (JSON/JSONB, per-type schema below); indexes (athlete_id, record_type, status), (author_user_id), (team_id) |
+| `restriction_summary_recipients` | record_id (FK records CASCADE; a `restriction_summary` version), athlete_id (FK athletes CASCADE; = the record's athlete, so the row is filtered by its owner like every athlete-data row), recipient_user_id (FK users CASCADE); unique (record_id, recipient_user_id); indexes (recipient_user_id), (athlete_id) |
+| `audit_events` | actor_user_id? (FK users SET NULL), subject_athlete_id? (FK athletes CASCADE), team_id? (FK teams SET NULL), action (String 40), outcome (String 16: `allowed|denied|done`), reason? (String 40, a code), object_type (String 24: `record|membership|grant|transition_report|export`), object_id? (UUID, no FK), endpoint? (String 120, route template); indexes (subject_athlete_id, created_at), (actor_user_id, created_at) |
+
+Per-type `records.payload` (exactly the request DTO's payload, `app.schemas.records`):
+- `practice_note`: `text` (1-4000 characters, trimmed; newlines allowed, no other control or
+  format character), `related_session_id?` (one of the subject athlete's sessions the author can
+  read). Sport-agnostic: no sport fields.
+- `clinical_note`: `text` (1-8000 characters, same character rule).
+- `restriction_summary`: `lines` (1-5, each 1-120 characters, one line of plain text),
+  `effective_from`, `ends_at` (Dates in the athlete's timezone, inclusive;
+  `effective_from <= ends_at <= effective_from + 90 days`). Recipients are rows of
+  `restriction_summary_recipients`, not payload. No attachments and no link to a clinical note.
+
+Notes:
+- **Versions** (AC7b.5): payload, event_at, record_type, athlete_id and team_id of a row are
+  never updated after insert. An edit inserts version n+1 (status `draft`) of the same lineage;
+  only the lineage's author creates versions. Approving version n+1 sets the previously
+  approved version to `superseded` (with `superseded_at`) in the same transaction; a draft
+  replaced by a newer draft becomes `superseded` too. A lineage has at most one `draft` and at
+  most one `approved` version. `archived` ends the lineage (no further versions). Only `status`,
+  `approved_*`, `superseded_at`, `archived_at` and `updated_at` ever change.
+- **Who reads what** (P7-D1, D2, D4, D5): the subject athlete reads every non-draft version
+  about them; an author reads every version they authored, for as long as the row exists, even
+  after their grant ended; a draft is visible to its author only. Anyone else reads only the
+  lineage's current `approved` version, through `authorize` with
+  `category_of_record_type(record_type)` and a live grant whose `team_id` equals the record's
+  (NULL matches NULL only), from a grantee who (for a team-scoped grant) is, like the owner, an
+  active member of that team in a staff role (`GRANTEE_STAFF_ROLES`). A restriction summary
+  additionally requires the reader to be a named recipient, and is shown only while
+  `today <= ends_at` (athlete's timezone) and not archived or superseded. Membership alone,
+  `org_admin` and `team_manager` included, reads nothing (AC7b.3). A stored `record_type` that is
+  not a `RecordType` is shown to nobody but the athlete and the author (fail closed).
+- **Write rights** (P7-D6, T3): see docs/API.md "Records (Phase 7b)". Every write also needs a
+  verified email and adult actor and subject.
+- `audit_events` is append-only like `access_log` (ORM guard on update and delete, including
+  bulk statements; no API route writes or reads it in Phase 7b). It records granted and denied
+  record reads (denied only when the record exists), record writes, approvals and archives,
+  membership changes (invite, accept, decline, withdraw, suspend, reinstate, end), transition
+  report reads and account exports: ids, action, outcome and reason code only, never record
+  content, names or emails (P7-D10). Allowed non-author record reads also write the usual
+  `access_log` row (the athlete's "who viewed what").
+- No `source` / `confidence` on the team tables and `audit_events` (account metadata, not
+  estimates); `records` carries both (CLAUDE.md rule 3).
+
+### Registries (`app.core.sharing`)
+| Table | Registry | Why |
+|---|---|---|
+| `organizations`, `teams`, `seasons`, `memberships` | new `ORGANIZATION_TABLES` | team structure keyed by users; no column ending in `athlete_id`; no category, so no grant includes them |
+| `grants` (new columns) | `ACCOUNT_METADATA_TABLES` (unchanged) | |
+| `records` | new `ROW_CATEGORY_TABLES` (`{"records": "record_type"}`) | athlete data whose category depends on the row; every read path maps `record_type` through `category_of_record_type` before `authorize` |
+| `restriction_summary_recipients` | `CATEGORY_OF_TABLE` -> `restriction_summary` | has `athlete_id`; every row is part of one summary |
+| `audit_events` | `ACCOUNT_METADATA_TABLES` | references an athlete through `subject_athlete_id`, like `access_log`; not athlete data a grant can expose |
+
+Test rule (T2 / T3 extend `tests/test_sharing.py::test_every_athlete_owned_table_maps_to_exactly_one_category`
+when the tables exist): every table with an `athlete_id` or `session_id` column is in exactly
+one of `CATEGORY_OF_TABLE`, `OWNER_ONLY_TABLES`, `ROW_CATEGORY_TABLES`; each
+`ROW_CATEGORY_TABLES` entry names an existing column of that table; `ORGANIZATION_TABLES` have no
+column ending in `athlete_id` and join the list of non-athlete tables; all registries are
+pairwise disjoint (already asserted by `tests/test_phase7b_contracts.py`).
+
+### FK and cascade summary
+- Athlete deleted: `records`, `restriction_summary_recipients` and `audit_events` about them go
+  (CASCADE); their memberships go with their user.
+- User deleted: memberships (CASCADE) and recipient rows (CASCADE); `records.author_user_id`,
+  `approved_by_user_id`, `organizations.created_by_user_id`, `memberships.invited_by_user_id` /
+  `ended_by_user_id`, `audit_events.actor_user_id` become NULL. Drafts the user authored about
+  other athletes are deleted first (an explicit deletion step: nobody else may ever read them).
+  An organization whose last `org_admin` is deleted stays, without an admin (open question).
+- Team / organization: RESTRICT from `records`, `grants`, `memberships` (never deleted in 7b);
+  `seasons` CASCADE with the team; `audit_events.team_id` SET NULL.
+
+### Export and deletion
+- Export (`TABLE_EXPORTS`): organizations the user created; the user's memberships (any
+  status, with organization and team names) and invitations the user sent (with
+  `invite_email_hint`, never the hash: `invite_email_hash` joins `DROPPED_COLUMNS`); waiting
+  invitations addressed to the user's verified email (adults only, like grants); `records` about
+  the athlete that are not drafts, plus every version the user authored (any subject, drafts
+  included, P7-D2); `restriction_summary_recipients` of every exported record (as display
+  names); `audit_events` whose `subject_athlete_id` is the athlete (rows where the user was only
+  the actor are other athletes' records and are not exported, like `access_log`). User and
+  athlete id columns become `<name>_display_name` as for every table. The coverage test seeds
+  every new table.
+- Deletion (`app.services.account_deletion`): one new step before the user row goes, deleting
+  drafts the user authored about other athletes; then the cascades above. `audit_events.actor_user_id`
+  is cleared through an explicit anonymise helper (as `access_log.viewer_user_id`).
+
+### Retention
+| Data | Window | What happens | Enforced by |
+|---|---|---|---|
+| `memberships` invitations never accepted | 30 days after they ended (declined, withdrawn or past `invite_expires_at`) | rows deleted | daily job step 13 (T2) |
+| `records`, `restriction_summary_recipients` | none | kept until the subject athlete's account is deleted (or a draft is deleted by its author) | account deletion; `DELETE /records/{id}` (drafts) |
+| `audit_events` | none (append-only, like `access_log`) | rows go with the subject athlete; a deleted actor is anonymised | account deletion |
+| Ended memberships | none | kept as roster history until the user's account is deleted | account deletion |
+
+### Migrations
+- `0021_phase7b_teams.py`: creates `organizations`, `teams`, `seasons`, `memberships`; adds
+  `grants.team_id` and `grants.ended_by_membership_id`. Downgrade: first sets every grant with a
+  `team_id` to stored `revoked` (`revoked_at` = now; dropping the column must never widen a
+  team-scoped grant into an unscoped one), then drops both columns and the four tables (every
+  organization, team, season, membership and invitation). Grants with role `clinician` or the
+  new categories need no change: pre-7b code reads an unknown role as `revoked` and drops
+  unknown categories (fail closed, Phase 5 T5).
+- `0022_phase7b_records.py`: creates `records`, `restriction_summary_recipients`,
+  `audit_events`. Downgrade drops all three, with every record version, every summary
+  recipient and the whole audit history (take a copy first).

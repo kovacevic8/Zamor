@@ -739,6 +739,32 @@ Design decisions (orchestrator, 2026-10-28; binding for every Phase 7b task):
 - P7-D11 Clinician-written text is human-authored and is not passed through the AI language
   checker; UI copy for the summary dialog tells the author coaches see only these lines.
 
+- P7-D12 (T1 follow-up, protective; supersedes AC7b.7's "or subject" wording): a minor *actor*
+  gets 403 `adults_only`; any other caller asking about a minor *subject* gets 404, never 403,
+  so no adult learns an athlete's age (consistent with launch final L3, which hides minor status).
+- P7-D13 (protective): practice notes written by the athlete about themselves are owner-only
+  (like session free text, which is withheld from every shared payload); only staff-authored
+  practice notes are readable through a `training` grant in matching team scope. Guardian and
+  family grantees never read records.
+- P7-D14: the restriction-summary recipient picker shows the author only staff who hold a live
+  `restriction_summary` grant from that athlete in the same team scope as the summary (display
+  name and role only, no email hint).
+- P7-D15 (owner decision pending, reversible): the athlete cannot delete staff-authored records
+  one by one; they go with account deletion. The athlete can archive own notes; authors delete
+  their own drafts. Asked in the phase report.
+- P7-D16 (T1, accepted): human-written records are stamped server-side `source=reported`,
+  `confidence=1.0`; only the author revises or approves; one draft + one approved version per
+  lineage; archive ends a lineage; teams and orgs are never deleted (RESTRICT) so team-scoped data
+  cannot silently become personal; 0021 downgrade revokes team-scoped grants before dropping the
+  column; membership invitations are `memberships` rows with status `invited`, 14-day expiry,
+  deleted 30 days after ending; only the org creator is `org_admin` in 7b and the last admin
+  cannot be ended (an org whose last admin deletes their account stays admin-less: open
+  question); summary dates are calendar days in the athlete's timezone, `ends_at` inclusive,
+  `effective_from` at most 30 days in the past, at most 20 recipients; `audit_events` kept for the
+  athlete's lifetime, actor anonymised on account deletion.
+- T1 known gap (must close in T2, blocks merge): grant creation accepts role `clinician` and the
+  new categories but does not yet refuse them for a minor owner.
+
 Tasks:
 | # | Task | Agent | Files | ACs | Depends |
 |---|---|---|---|---|---|

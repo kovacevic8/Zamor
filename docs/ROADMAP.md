@@ -204,7 +204,7 @@ Acceptance criteria:
 - [ ] AC7b.4 A `clinical_note` is never returned to a coach; the coach sees only an approved `restriction_summary` addressed to them, and stops seeing it when it is superseded, revoked or past its end date (tests).
 - [ ] AC7b.5 Editing a record creates version n+1 and keeps version n readable to its author; `created_by`, `approved_by`, `sensitivity` cannot be set by the client (tests).
 - [ ] AC7b.6 Ending a membership revokes team-linked grants in the same transaction; the athlete keeps every personal record; a transition report lists what was shared, to whom, and until when (tests + Playwright).
-- [ ] AC7b.7 Every new endpoint returns 403 `adults_only` for a minor actor or subject (tests).
+- [ ] AC7b.7 Every new endpoint returns 403 `adults_only` for a minor actor, and 404 to any other caller about a minor subject so no adult learns an athlete's age (P7-D12) (tests).
 - [ ] AC7b.8 `CLINICAL_NOTES_ENABLED=false` makes clinical-note creation return 404 and hides the UI (test).
 - [ ] AC7b.9 Registry, export and deletion tests cover every new table; migration is reversible.
 - [ ] AC7b.10 `safety-reviewer` and `code-reviewer` APPROVE.

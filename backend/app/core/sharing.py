@@ -22,6 +22,11 @@ Rules this module encodes:
   (the weekly narrative) is built from load and wellness facts, so it is `wellness`: a future
   `load` grant must never expose wellness-derived text (docs/SAFETY_AND_LANGUAGE.md). Phase 5
   may later split out a load-only narrative with its own `load` mapping.
+- Phase 7b (docs/DATA_MODEL.md "Phase 7b"): `clinical` (sensitive) and `restriction_summary` are
+  record categories. Neither is ever default or implied by another; each is grantable only to
+  the roles in `ROLES_FOR_CATEGORY`. A `records` row takes its category from its own
+  `record_type` (`category_of_record_type`), so `records` sits in `ROW_CATEGORY_TABLES`, not in
+  `CATEGORY_OF_TABLE`.
 """
 
 from collections.abc import Iterable
@@ -38,6 +43,20 @@ class DataCategory(StrEnum):
     JOURNAL = "journal"
     MATCHES = "matches"
     CYCLE = "cycle"
+    CLINICAL = "clinical"
+    """Phase 7b: clinical notes written by a physio or clinician. Sensitive."""
+    RESTRICTION_SUMMARY = "restriction_summary"
+    """Phase 7b: an approved restriction summary (a few fixed lines and dates) derived from
+    clinical work and addressed to named staff. Never exposes the clinical note itself."""
+
+
+class RecordType(StrEnum):
+    """`records.record_type` (Phase 7b, docs/DATA_MODEL.md "Phase 7b"). Pure, so the category
+    mapping below can live next to the categories without importing the API schemas."""
+
+    PRACTICE_NOTE = "practice_note"
+    CLINICAL_NOTE = "clinical_note"
+    RESTRICTION_SUMMARY = "restriction_summary"
 
 
 DEFAULT_SHARED_CATEGORIES: frozenset[DataCategory] = frozenset()
@@ -49,10 +68,13 @@ SENSITIVE_CATEGORIES: frozenset[DataCategory] = frozenset(
         DataCategory.SORENESS,
         DataCategory.JOURNAL,
         DataCategory.CYCLE,
+        DataCategory.CLINICAL,
     }
 )
 """Health-adjacent categories. Never in any default-visible set; Phase 5 must require an
-explicit grant per category and must not derive access to one from a grant to another."""
+explicit grant per category and must not derive access to one from a grant to another.
+`restriction_summary` is deliberately not here: it is the shared derivative a clinician writes
+so that coaches never need `clinical`; it is still never default and never implied."""
 
 CATEGORY_OF_TABLE: dict[str, DataCategory] = {
     "sessions": DataCategory.TRAINING,
@@ -123,11 +145,59 @@ GRANTABLE_CATEGORIES: frozenset[DataCategory] = frozenset(
         DataCategory.WELLNESS,
         DataCategory.SORENESS,
         DataCategory.MATCHES,
+        DataCategory.CLINICAL,
+        DataCategory.RESTRICTION_SUMMARY,
     }
 )
-"""Categories a Phase 5 grant may name: those with a shared read path. `journal` (no journal
+"""Categories a grant may name: those with a shared read path. `journal` (no journal
 sharing in Phase 5; free text such as session notes is withheld from every shared payload) and
-`cycle` (out of scope; never visible to coaches of minors) are rejected with a 422."""
+`cycle` (out of scope; never visible to coaches of minors) are rejected with a 422. Phase 7b
+adds `clinical` and `restriction_summary`, each limited to the roles in `ROLES_FOR_CATEGORY`."""
+
+ROLES_FOR_CATEGORY: dict[DataCategory, frozenset[str]] = {
+    DataCategory.CLINICAL: frozenset({"physio", "clinician"}),
+    DataCategory.RESTRICTION_SUMMARY: frozenset({"coach", "s_and_c", "physio", "clinician"}),
+}
+"""Phase 7b (P7-D3): grant roles (`app.schemas.sharing.GrantRole` values; plain strings here to
+keep this module free of schema imports) that may hold a grant naming the category. A category
+not listed here is open to every role, exactly as before Phase 7b. Enforced on
+`GrantCreate` (schema), on `PATCH /sharing/grants/{id}` (service, the role is stored) and, as
+defence in depth, by `app.core.permissions.grant_allows`."""
+
+CATEGORY_OF_RECORD_TYPE: dict[RecordType, DataCategory] = {
+    RecordType.PRACTICE_NOTE: DataCategory.TRAINING,
+    RecordType.CLINICAL_NOTE: DataCategory.CLINICAL,
+    RecordType.RESTRICTION_SUMMARY: DataCategory.RESTRICTION_SUMMARY,
+}
+"""Phase 7b (P7-D3): the category a grant must name before a non-author reads a record of that
+type. Total over `RecordType` (test-enforced)."""
+
+ROW_CATEGORY_TABLES: dict[str, str] = {"records": "record_type"}
+"""Phase 7b: athlete data whose category is chosen per row, by the named column, through
+`category_of_record_type`. `records` has an `athlete_id`, so the registry test requires it here
+and in no other registry; every read path asks `category_of_record_type(row.record_type)`
+before `authorize`. A stored value that is not a `RecordType` has no category and is never
+shown to anyone but the subject athlete and the author (fail closed)."""
+
+ORGANIZATION_TABLES: frozenset[str] = frozenset(
+    {"organizations", "teams", "seasons", "memberships"}
+)
+"""Phase 7b: team structure and membership (who belongs to which team, in which role). Keyed by
+users, with no column ending in `athlete_id`: none is athlete data and no `DataCategory` maps to
+them, so no grant includes them. Membership is not consent: it unlocks no athlete data
+(docs/ROADMAP.md "Phases 7b-7e"). Shown only through the team endpoints (docs/API.md
+"Organizations and teams (Phase 7b)"); covered by account export and deletion."""
+
+
+def category_of_record_type(record_type: RecordType) -> DataCategory:
+    """The category a non-author's grant must name to read a record of `record_type`. Pure."""
+    return CATEGORY_OF_RECORD_TYPE[record_type]
+
+
+def role_may_hold(role: str, category: DataCategory) -> bool:
+    """True when a grant with `role` may name `category` (`ROLES_FOR_CATEGORY`). Pure."""
+    allowed = ROLES_FOR_CATEGORY.get(category)
+    return allowed is None or role in allowed
 
 
 def is_shared(category: DataCategory, grants: Iterable[DataCategory]) -> bool:

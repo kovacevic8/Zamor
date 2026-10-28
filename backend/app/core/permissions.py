@@ -10,7 +10,9 @@ where they are enforced. Default deny everywhere:
 - A non-owner is allowed only through a grant from the owner to that viewer that is stored
   `active`, has started, has not ended (`now <= ends_at`), is not revoked and names the
   category. `GRANTABLE_CATEGORIES` bound what any grant can unlock; `journal` and `cycle` are
-  never unlocked in Phase 5.
+  never unlocked in Phase 5. Phase 7b: a grant never unlocks a category its role may not hold
+  (`app.core.sharing.role_may_hold`: `clinical` only for physio / clinician,
+  `restriction_summary` only for coach / S&C / physio / clinician), whatever the stored row says.
 - While the owner is a minor (age from date of birth in the owner's timezone, not the stored
   `is_minor` flag, so the 18th birthday takes effect on the day): a coach, S&C or physio grant
   must have been approved by a guardian who holds an ACTIVE guardian link to that minor right
@@ -45,7 +47,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api import errors
-from app.core.sharing import GRANTABLE_CATEGORIES, DataCategory
+from app.core.sharing import GRANTABLE_CATEGORIES, DataCategory, role_may_hold
 from app.db.models import AccessLogEntry, Athlete, Grant, GuardianLink, User
 from app.schemas.sharing import (
     GrantRole,
@@ -255,6 +257,8 @@ def grant_allows(
         return False
     if grant.role not in KNOWN_GRANT_ROLES:
         return False
+    if not role_may_hold(grant.role, category):
+        return False  # Phase 7b P7-D3: e.g. a coach grant never unlocks `clinical`
     if grant.role == GrantRole.FAMILY.value and is_minor_at(owner, now):
         return False  # decision 3: a minor's account never has an effective family grant
     return effective_grant_status(grant, owner, now, active_guardian_ids) is GrantStatus.ACTIVE

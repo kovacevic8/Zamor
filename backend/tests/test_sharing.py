@@ -21,7 +21,18 @@ from app.core.sharing import (
 from app.db import models as _models  # noqa: F401  (registers every table on Base.metadata)
 from app.db.base import Base
 
-DOCUMENTED_CATEGORIES = {"training", "load", "wellness", "soreness", "journal", "matches", "cycle"}
+DOCUMENTED_CATEGORIES = {
+    "training",
+    "load",
+    "wellness",
+    "soreness",
+    "journal",
+    "matches",
+    "cycle",
+    # Phase 7b (docs/DATA_MODEL.md "Phase 7b"): record categories.
+    "clinical",
+    "restriction_summary",
+}
 
 
 def test_registry_lists_exactly_the_documented_categories() -> None:
@@ -44,6 +55,7 @@ def test_sensitive_categories_include_wellness_and_soreness_and_are_never_defaul
         DataCategory.SORENESS,
         DataCategory.JOURNAL,
         DataCategory.CYCLE,
+        DataCategory.CLINICAL,  # Phase 7b
     } == SENSITIVE_CATEGORIES
     assert SENSITIVE_CATEGORIES.isdisjoint(DEFAULT_SHARED_CATEGORIES)
     assert isinstance(SENSITIVE_CATEGORIES, frozenset)
@@ -116,13 +128,16 @@ def test_every_athlete_owned_table_maps_to_exactly_one_category() -> None:
 
 def test_grantable_categories_exclude_journal_and_cycle() -> None:
     """Phase 5: a grant may name only categories with a shared read path; journal and cycle
-    are never grantable yet, and nothing is grantable by default."""
+    are never grantable yet, and nothing is grantable by default. Phase 7b adds the two record
+    categories (role-restricted, `ROLES_FOR_CATEGORY`)."""
     assert {
         DataCategory.TRAINING,
         DataCategory.LOAD,
         DataCategory.WELLNESS,
         DataCategory.SORENESS,
         DataCategory.MATCHES,
+        DataCategory.CLINICAL,
+        DataCategory.RESTRICTION_SUMMARY,
     } == GRANTABLE_CATEGORIES
     assert DataCategory.JOURNAL not in GRANTABLE_CATEGORIES
     assert DataCategory.CYCLE not in GRANTABLE_CATEGORIES

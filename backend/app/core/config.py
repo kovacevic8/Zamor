@@ -232,6 +232,15 @@ class Settings(BaseSettings):
     not the email belongs to an account (best-effort timing neutrality; any invitation email is
     sent after the response)."""
 
+    # --- records (Phase 7b, docs/API.md "Records (Phase 7b)") -----------------------------------
+    clinical_notes_enabled: bool = False
+    """`CLINICAL_NOTES_ENABLED`. When false (the default), creating, revising or approving a
+    `clinical_note` record answers `404 not_found` and `GET /records/capabilities` tells the
+    client to hide the clinical-note editor; existing clinical notes stay readable to their
+    subject athlete and author. Restriction summaries are not gated by it. It stays false in
+    production until counsel and the security review have signed off on storing clinical notes
+    (docs/ROADMAP.md "Phase 7b", the launch checklist)."""
+
     # --- legal documents (docs/DEPLOYMENT.md "Legal documents", app.core.legal) ----------------
     legal_dir: str | None = None
     """Directory holding `privacy.md` and `terms.md`. Unset: the repository's top-level `legal/`

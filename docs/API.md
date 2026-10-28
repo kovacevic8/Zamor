@@ -1,10 +1,11 @@
-# HTTP API (Phases 1-5)
+# HTTP API (Phases 1-7b)
 
 The contract between `backend/app/api` (backend-engineer) and `frontend/` (frontend-engineer).
 Request/response models live in `backend/app/schemas/auth.py`, `backend/app/schemas/session.py`,
 (load, Phase 2) `backend/app/schemas/load.py` and (Phase 3) `backend/app/schemas/vocabulary.py`,
 `wellness.py`, `soreness.py`, `reports.py`, (Phase 4) `backend/app/schemas/tennis.py` and
-(Phase 5) `backend/app/schemas/sharing.py`;
+(Phase 5) `backend/app/schemas/sharing.py` and (Phase 7b) `backend/app/schemas/teams.py`,
+`backend/app/schemas/records.py`;
 FastAPI publishes them at `/openapi.json`,
 which the frontend uses to generate its types.
 If this document and the code disagree, fix the code or update this document in the same change.
@@ -142,6 +143,22 @@ Two shapes, and only two:
 | `sports_conflict` | 422 | Signup or `PATCH /auth/profile` whose resulting `secondary_sports` would contain the resulting `primary_sport` (Phase 7; the stored value stands in for a field that is absent from a PATCH); nothing is stored | "Your main sport is already covered. Pick other sports as secondary sports." |
 | `email_taken` | 409 | `POST /auth/confirm-email-change` when another account uses the new address by now (the token stays unused) | "That email address can't be used. Please choose a different one." |
 | `email_unchanged` | 422 | `POST /auth/change-email` with the account's current address | "That's already the email address on your account." |
+| `adults_only` | 403 | Phase 7b: any endpoint under "Organizations and teams (Phase 7b)" or "Records (Phase 7b)" called by an account under 18 (checked right after authentication, before the body); a records endpoint whose subject athlete is under 18 (checked only after the caller passed the permission check, so nobody else learns the athlete's age); a grant that is team-scoped, has role `clinician` or names `clinical` / `restriction_summary` made by an owner under 18 | "This part of Zamor is for people aged 18 or over." |
+| `category_not_allowed_for_role` | 422 | Phase 7b: `PATCH /sharing/grants/{id}` adding `clinical` to a grant whose role is not `physio` / `clinician`, or `restriction_summary` to one whose role is not `coach` / `s_and_c` / `physio` / `clinician` (on create the same rule is a validation `422`) | "That kind of information can only be shared with someone in a different role." |
+| `team_membership_required` | 409 | Phase 7b: accepting a team-scoped grant while the caller is not an active member of that team in a staff role (`coach`, `s_and_c`, `physio`, `clinician`); it stays pending | "You need to be active staff on this team to accept this." |
+| `name_not_allowed` | 422 | Phase 7b: an organization or team name with contact details (same filter as display names); never echoed | "Names can't include contact details like phone numbers, emails or social handles." |
+| `membership_exists` | 409 | Phase 7b: accepting a team invitation while the caller already has a non-ended membership of that team | "You're already part of this team." |
+| `invalid_membership_state` | 409 | Phase 7b: accepting, declining or withdrawing an invitation that no longer waits; suspending, reinstating or ending a membership whose status does not allow it | "This membership can't be changed in its current state." |
+| `last_org_admin` | 409 | Phase 7b: ending the only active `org_admin` membership of an organization | "An organization needs at least one admin." |
+| `rate_limited` | 429 | Phase 7b: more than `MEMBERSHIP_INVITE_RATE_LIMIT_ATTEMPTS` (50) `POST /teams/{id}/invitations` by the same user per 24 hours, any outcome | "You've sent a lot of invitations today. Please try again later." |
+| `invalid_record_state` | 409 | Phase 7b: approving a version that is not the lineage's draft; revising an archived lineage; archiving a lineage with no approved version; deleting a record that is not a draft | "This record can't be changed in its current state." |
+| `record_version_conflict` | 409 | Phase 7b: `base_version` (revision) or `version` (approve) is not the lineage's latest version | "This record has changed since you opened it. Please review it again." |
+| `record_type_mismatch` | 422 | Phase 7b: a revision whose `record_type` differs from the lineage's | "A revision must keep the record's type." |
+| `invalid_event_time` | 422 | Phase 7b: `event_at` more than 24 hours in the future | "That time hasn't happened yet." |
+| `invalid_recipients` | 422 | Phase 7b: a restriction summary naming someone who is not among `GET /records/restriction-summaries/recipient-options` for that athlete and team scope | "Choose recipients from the list of people this athlete shares summaries with." |
+| `invalid_summary_period` | 422 | Phase 7b: `ends_at` already in the past, or `effective_from` more than 30 days ago (athlete's timezone) | "Pick dates from the last 30 days onwards, ending today or later." |
+| `share_confirmation_required` | 422 | Phase 7b: approving a restriction summary without `share`, or sending `share` for another record type | "Review who will see this summary before sharing it." |
+| `summary_changed` | 409 | Phase 7b: the `share` confirmation no longer matches the draft (recipients as a set, `effective_from`, `ends_at`) or a recipient is no longer eligible; it stays a draft | "Who can see this summary has changed. Please review it again." |
 
 `429` responses include a `Retry-After` header (whole seconds, at least 1); for
 `regenerate_limit` and `coach_qa_limit` it is the time until the next UTC midnight.
@@ -2060,13 +2077,16 @@ linked to sessions: every active item counts every tennis session.
 
 Binding defaults: docs/PROGRESS.md "Decisions" 2026-10-11 (Phase 5 defaults) items 1-8. Nothing
 is shared by default. A **grant** is one owner athlete -> one grantee account, one role (`coach`,
-`s_and_c`, `physio`, `guardian`, `family`), a list of data categories, a purpose label and an end date
+`s_and_c`, `physio`, `guardian`, `family`, and from Phase 7b `clinician`), a list of data categories, a purpose label and an end date
 (at most 365 days), revocable at any time. Roles are distinct (a physio grant gives a coach
 nothing). Categories are named one by one; the health-adjacent ones (`wellness`, `soreness`) are
 separate opt-ins and never implied by another category. Phase 5 accepts `training`, `load`,
 `wellness`, `soreness`, `matches` (`GRANTABLE_CATEGORIES`); `journal` and `cycle` are a
-validation `422` (no journal sharing yet; cycle data is out of scope). There is no "all data"
-value and no team-wide grant. A coach can never require a grant (error copy says so).
+validation `422` (no journal sharing yet; cycle data is out of scope). Phase 7b adds `clinical`
+(sensitive; roles `physio`, `clinician` only) and `restriction_summary` (roles `coach`,
+`s_and_c`, `physio`, `clinician` only), and an optional `team_id` that scopes a grant to one
+team (see "Team-scoped grants (Phase 7b)"). There is no "all data" value and no team-wide
+grant: a team-scoped grant is still one owner -> one grantee. A coach can never require a grant (error copy says so).
 
 All endpoints require the cookie (`401 not_authenticated` first) and act on the caller's own
 grants only; there is no field through which anyone names another owner (an unknown body field is
@@ -2147,7 +2167,8 @@ null for grants made before launch final.
 otherwise. The grantee's email is never returned.
 
 ### `POST /sharing/grants` -> `201 GrantOut`
-Body `GrantCreate`: `grantee_email`, `role`, `categories` (1-5, unique, grantable), `purpose`
+Body `GrantCreate`: `grantee_email`, `role`, `categories` (1-7, unique, grantable, allowed for
+the role: `ROLES_FOR_CATEGORY`, else a validation `422`), `purpose`
 (1-120 characters after trimming), `ends_at` (timezone-aware; after now and `<= now + 365
 days`), `digest` (default false; for minors it is part of what the guardian approves).
 `starts_at` is now. Launch final: the caller's email must be verified (`403
@@ -2543,6 +2564,242 @@ checker, and contains no athlete free text. An account with no such grants gets 
 route updates or deletes it (route inventory test) and the ORM refuses updates and deletes,
 including bulk statements; the one exception is account deletion, which sets the deleted
 viewer to null (`viewer_display_name` null) and changes nothing else (see "Account").
+
+## Organizations and teams (Phase 7b)
+
+Binding decisions: docs/PROGRESS.md "Phase 7b ... plan (2026-10-28)" P7-D1..P7-D11. DTOs:
+`backend/app/schemas/teams.py`. Tables: docs/DATA_MODEL.md "Phase 7b".
+
+Rules for every endpoint in this section and in "Records (Phase 7b)":
+- Cookie required (`401 not_authenticated`), then **adults only**: a caller under 18 (age from
+  date of birth in their timezone, at request time) gets `403 adults_only` before the body is
+  read. Writes also need a verified email (`403 email_not_verified`, after `adults_only`). Then
+  body validation (`422`), then the rules of the endpoint.
+- **Membership is not consent.** Nothing here returns athlete data. Admins, managers and staff
+  see roster names, roles and statuses only; reading an athlete's data still goes through
+  `authorize` and an explicit grant (docs/API.md "Shared reads").
+- An organization, team, membership or invitation the caller may not see is `404 not_found`,
+  never `403` (the same answer as an unknown id). Logs carry ids, roles and statuses only (never
+  names or emails).
+- Role names (`TeamRole`): `org_admin` (organization-wide; its membership has no team),
+  `team_manager`, `coach`, `s_and_c`, `physio`, `clinician`, `athlete`. One non-ended
+  membership per person per team.
+
+### `POST /organizations` -> `201 OrganizationOut`
+Body `OrganizationCreate`: `name` (1-120), optional `first_team_name` (1-80). Any verified adult;
+the caller becomes the organization's `org_admin` (P7-D7). `422 name_not_allowed` for contact
+details in either name.
+
+### `GET /organizations` -> `200 OrganizationListResponse`
+Organizations where the caller has a non-ended membership, each with the teams the caller can
+see (`is_admin` true for an active `org_admin`: every team).
+
+### `POST /organizations/{org_id}/teams` -> `201 TeamOut`
+Body `TeamCreate` (`name`). `org_admin` of that organization only; anyone else `404`.
+
+### `GET /teams` -> `200 TeamListResponse`
+The team switcher: teams with a non-ended membership of the caller, plus every team of an
+organization they administer; `my_role`, `my_membership_id`, `my_status` per team.
+
+### `GET /teams/{team_id}` -> `200 TeamOut`
+`404` unless the caller has a non-ended membership of the team or administers its organization.
+
+### `POST /teams/{team_id}/seasons` -> `201 SeasonOut` / `GET /teams/{team_id}/seasons` -> `200 SeasonListResponse`
+Body `SeasonCreate` (`name` 1-60, `starts_on`, `ends_on` on or after it, at most 366 days).
+Create: `org_admin` or the team's `team_manager`. List: any active member.
+
+### `GET /teams/{team_id}/members` -> `200 TeamRosterResponse`
+Active and suspended members (any staff role or `org_admin`) see every row, including waiting
+invitations (`display_name` null). `email_hint` only for an `org_admin`, a `team_manager` or the
+invitation's sender. An `athlete` member sees the staff rows and their own row only: membership
+never shows an athlete to another athlete. Ended rows are listed with `valid_to`.
+
+### `POST /teams/{team_id}/invitations` -> `201 MembershipInvitationSent`
+Body `MembershipInvitationCreate`: `email`, `role` (never `org_admin`). Who may invite
+(`INVITABLE_BY`, P7-D7): `org_admin` and `team_manager` any invitable role, `coach` `athlete`
+only; anyone else `404`. **Enumeration-neutral** like grant invitations (launch final L3): the
+answer is the same `201` (`status: "invited"`, `email_hint`) whether the email is unknown,
+unverified, under 18, deactivated or a verified adult; never faster than
+`GRANT_CREATE_MIN_RESPONSE_SECONDS`. The invitation attaches only to an active, verified,
+adult account (one email after the response, no names, no data); otherwise it waits under the
+email's keyed hash (label `athleteos/team-invite-email/v1`) and attaches when such an account
+exists. It **never** attaches to a minor's account (indistinguishable from an unknown email,
+P7-D9). Expires 14 days after creation. `409 membership_exists` only when the hash matches a
+non-ended membership or waiting invitation of the same team (same answer for known and unknown
+emails). Rate limited per inviter (`429 rate_limited`).
+
+### `GET /teams/{team_id}/invitations` -> `200 {items: [MembershipInvitationSent]}`
+Waiting invitations of the team: all of them for `org_admin` / `team_manager`, the caller's own
+for a `coach`; `404` for anyone else.
+
+### `POST /teams/{team_id}/invitations/{id}/withdraw` -> `200 MembershipInvitationSent`
+The sender, an `org_admin` or a `team_manager`. Status `ended`, reason `withdrawn`. Not waiting:
+`409 invalid_membership_state`.
+
+### `GET /memberships/invitations` -> `200 MembershipInvitationListResponse`
+Invitations addressed to the caller (attached first, as for grant invitations) that still wait:
+organization and team name, role, sender's display name, `expires_at`. No email.
+
+### `POST /memberships/invitations/{id}/accept` -> `200 MembershipOut`
+**No body**: the role is the invitation's, never the client's (invitations are immutable; a
+changed invitation is a new one). Status `active`, `valid_from` = now. Not the caller's: `404`.
+No longer waiting: `409 invalid_membership_state`. Already a member: `409 membership_exists`.
+
+### `POST /memberships/invitations/{id}/decline` -> `200 MembershipInvitationDecision`
+Status `ended`, reason `declined`. Same `404` / `409` as accept.
+
+### `GET /memberships` -> `200 MembershipListResponse`
+The caller's own memberships, any status.
+
+### `POST /memberships/{id}/suspend` and `/reinstate` -> `200 MembershipOut`
+`org_admin` or the team's `team_manager` (never on their own membership). While suspended, the
+member's team-scoped grants (as owner or grantee) are not effective (P7-D4) but are not revoked;
+reinstating makes them effective again. Wrong status: `409 invalid_membership_state`.
+
+### `POST /memberships/{id}/end` -> `200 MembershipEndResponse`
+By the member (`ended_reason: "left"`), or an `org_admin` / the team's `team_manager`
+(`removed`). In **the same transaction** (P7-D8, AC7b.6): status `ended`, `valid_to` = now, and
+every grant with that `team_id` where the member is owner or grantee and that is not yet
+terminal becomes stored `revoked` (`revoked_at` = now, `revoked_by_user_id` = the caller,
+`ended_by_membership_id` = this membership). Personal records stay with the athlete
+(`records.athlete_id` never changes). Response: the membership, `grants_ended_count`, and
+`transition_report` when the caller ended their own `athlete` membership. Ending the only active
+`org_admin`: `409 last_org_admin`. Already ended: `409 invalid_membership_state`.
+
+### `GET /memberships/transition-reports` -> `200 TransitionReportListResponse`
+### `GET /memberships/transition-reports/{membership_id}` -> `200 TransitionReportOut`
+The caller's reports **as an athlete**: one per ended membership (their own, or a staff
+member's) that revoked at least one of the caller's grants, plus their own ended athlete
+memberships. Each lists `grants_ended` (grantee display name, role, categories, `was_until`,
+`ended_at`), `summaries_no_longer_visible` (restriction summaries about the caller that a
+recipient could see before the end and no longer can: recipient name, the summary's `ends_at`)
+and the fixed `records_note` ("Records written in this team's context stay part of your record.
+This team's staff can no longer see them through this team."). Computed from stored rows
+(`grants.ended_by_membership_id`, `records`, `restriction_summary_recipients`); nothing is
+copied. Another person's report: `404`. Each read writes an `audit_events` row.
+
+### Team-scoped grants (Phase 7b)
+`GrantCreate` gains `team_id?` (T2, together with its service rules; until then the field does
+not exist and any `team_id` in the body is a `422`). With a `team_id`: the caller must be an
+active member of that team (`404` otherwise) and the grantee, when they accept, an active member
+in a staff role (`409 team_membership_required` otherwise, it stays pending). The grant is
+effective only while both memberships are active; ending either membership revokes it (above).
+`GrantOut`, `InvitationOut` and `SharedAthleteOut` gain `team_id` (null for a personal grant).
+A team-scoped grant, a `clinician` grant and any grant naming `clinical` or
+`restriction_summary` are refused for an owner under 18 (`403 adults_only`). Existing shared
+reads (sessions, load, wellness, soreness, matches) do not look at `team_id`; it scopes records
+and the grant's lifetime only (P7-D4).
+
+## Records (Phase 7b)
+
+The shared record: versioned notes about an athlete, owned by that athlete (P7-D1). DTOs:
+`backend/app/schemas/records.py`; tables: docs/DATA_MODEL.md "Phase 7b". The general rules of
+"Organizations and teams (Phase 7b)" apply (cookie, `403 adults_only` for a minor caller,
+verified email for writes, `404` for anything the caller may not see). Additionally, when the
+**subject** athlete is under 18 the endpoint answers `403 adults_only`, but only after the
+caller passed the permission check; everyone else gets `404` as for an unknown athlete.
+
+Record types and their category (`category_of_record_type`):
+
+| `record_type` | Category | Who creates (P7-D6) | Gated by `CLINICAL_NOTES_ENABLED` |
+|---|---|---|---|
+| `practice_note` | `training` | the athlete (own) or a grantee with role `coach` / `s_and_c` and a live `training` grant | no |
+| `clinical_note` | `clinical` | a grantee with role `physio` / `clinician` and a live `clinical` grant; never the athlete | **yes** |
+| `restriction_summary` | `restriction_summary` | a grantee with role `physio` / `clinician` and a live `clinical` grant | no |
+
+A team-scoped record (`team_id` set) needs the author's grant to have the same `team_id` and the
+author to be an active staff member of that team; a personal record (`team_id` null) a grant with
+no team. The athlete may write a team-scoped practice note for a team they are an active member
+of.
+
+Who reads (P7-D1, D2, D4, D5): the athlete reads every non-draft version about them; the
+author reads every version they authored (also after their grant ended); a draft is visible to
+its author only. Anyone else reads only the current `approved` version, through `authorize` with
+the record's category and a live grant in the same team scope (an `access_log` row per read), and
+for a `restriction_summary` only as a named recipient while `today <= ends_at` and the summary is
+neither superseded nor archived. Roles `guardian` and `family` never read records; `org_admin`
+and `team_manager` read nothing by role (AC7b.3). Every allowed and denied read of an existing
+record writes an `audit_events` row (no content). Every response carries `source` (`reported`)
+and `confidence` (1.0) for human-written records.
+
+**`CLINICAL_NOTES_ENABLED`** (default `false`; production stays `false` until counsel and the
+security review sign off): while false, `POST /records` with `record_type: "clinical_note"`,
+a revision of a clinical note and approving a clinical-note draft all answer `404 not_found`
+(after body validation; nothing stored), and `GET /records/capabilities` returns
+`clinical_notes_enabled: false` so the client hides the editor (AC7b.8). Existing clinical notes
+stay readable to their athlete and author; nothing else changes.
+
+### `GET /records/capabilities` -> `200 RecordCapabilities`
+`{"clinical_notes_enabled": false}`.
+
+### `POST /records` -> `201 RecordOut`
+Body `RecordCreate`, discriminated by `record_type`: `PracticeNoteCreate` (`athlete_id` optional:
+null means the caller), `ClinicalNoteCreate`, `RestrictionSummaryCreate`; each with `team_id?`,
+`event_at` (timezone-aware) and the type's `payload`. Stored as version 1, status `draft`,
+author = caller. There is no field for the author, approver, status, version, lineage, category,
+sensitivity, `source` or `confidence`: any of them is a `422` (unknown field). Errors: `404`
+(unknown athlete, no write right, team scope mismatch, clinical note while the setting is off),
+`403 adults_only` (minor subject, see above), `422 invalid_event_time`, `422 invalid_recipients`,
+`422 invalid_summary_period`, `422` validation.
+
+### `GET /records?athlete_id=&team_id=&record_type=&status=&from=&to=&q=&limit=20&offset=0` -> `200 RecordListResponse`
+The caller's readable records, newest `event_at` first; one item per lineage (the athlete's
+current non-draft version, an author's latest version, a grantee's approved version). Without
+`athlete_id`: records about the caller. This is also the athlete page **timeline** (`from` /
+`to`, dates in the athlete's timezone, at most 366 days) and **search** (`q`, 1-100 characters,
+case-insensitive match on note text and summary lines of readable versions only). `total` counts
+only readable items, so a hidden type leaks no count. A caller who can read nothing about
+`athlete_id` gets `404` (same as an unknown athlete).
+
+### `GET /records/{id}` -> `200 RecordOut`
+One version by id, if the caller may read that version. A recipient's view of a restriction
+summary has `payload.recipients: null`. Anything else: `404`.
+
+### `GET /records/{id}/versions` -> `200 RecordVersionListResponse`
+Versions of the lineage the caller may read, newest first: the author all of theirs, the athlete
+the non-draft ones, a grantee or recipient only the current approved one.
+
+### `POST /records/{id}/revisions` -> `201 RecordOut`
+Body `RecordRevision` (`record_type`, `base_version`, `event_at`, `payload`). Lineage author
+only, while they still hold the write right. Creates version n+1 as a draft; a previous draft
+becomes `superseded`; the approved version stays visible until n+1 is approved (AC7b.5).
+`409 record_version_conflict` (`base_version` not latest), `409 invalid_record_state`
+(archived), `422 record_type_mismatch`.
+
+### `GET /records/{id}/share-preview` -> `200 RestrictionSharePreview`
+Author only, for a `restriction_summary` draft: exactly who will see it (recipients' display
+names and grant roles), which fields (`fields_shown`: lines, dates, athlete's and author's
+display names; never a clinical note), the lines and `effective_from` / `ends_at`, and whether
+every recipient is still eligible. The client shows this before the author confirms
+(P7-D11 copy: "Coaches see only these lines.").
+
+### `POST /records/{id}/approve` -> `200 RecordOut`
+Body `RecordApproveRequest`: `version` (as seen) and, for a restriction summary only, `share`
+(`recipient_user_ids`, `effective_from`, `ends_at` as shown by the preview). The author approves
+their own draft (`approved_by` = caller, `approved_at` = now); the previously approved version
+becomes `superseded` in the same transaction. Errors: `409 record_version_conflict`,
+`409 invalid_record_state`, `422 share_confirmation_required`, `409 summary_changed`, `404`
+(clinical note while the setting is off).
+
+### `POST /records/{id}/archive` -> `200 RecordOut`
+The lineage's author (or the athlete for a practice note they authored): the approved version
+becomes `archived` and the lineage takes no further versions. Recipients and grantees stop
+seeing it at once. `409 invalid_record_state` without an approved version.
+
+### `DELETE /records/{id}` -> `204`
+A draft, by its author only (a draft was never shown to anyone). Any other status:
+`409 invalid_record_state`.
+
+### `GET /records/restriction-summaries/received` -> `200 ReceivedSummaryListResponse`
+Restriction summaries addressed to the caller that they may read right now, across athletes
+(each read logged). Items show only `SUMMARY_FIELDS_SHOWN_TO_RECIPIENTS`; no recipient list,
+no clinical link.
+
+### `GET /records/restriction-summaries/recipient-options?athlete_id=&team_id=` -> `200 RecipientOptionsResponse`
+For a caller who may write a restriction summary about that athlete in that scope (else `404`):
+the people holding a live `restriction_summary` grant from the athlete in the same team scope
+(display name and grant role). Restriction summaries can be addressed only to them (P7-D5: the
+athlete granted, the clinician addresses).
 
 ## Account (Phase 6)
 
@@ -3180,10 +3437,13 @@ timezone at each request (so the 18th birthday applies on the day). Every row is
 to the athlete who owns it, except through the Phase 5 shared reads above: a minor's data
 reaches another adult only through a grant the minor made that a verified, actively linked
 guardian approved (coach / S&C / physio), or a `guardian` grant to an actively linked guardian.
-A guardian link alone exposes nothing. There is no messaging or other free-text channel between
-accounts (AC5.6, route inventory test): planning proposals carry structure only and a title from
-a fixed list (see "Planning (Phase 5)"), so the only adult-chosen words an athlete ever sees are
-display names, set at signup.
+A guardian link alone exposes nothing. For minors there is no messaging or other free-text
+channel between accounts (AC5.6, route inventory test): planning proposals carry structure only
+and a title from a fixed list (see "Planning (Phase 5)"), so the only adult-chosen words a minor
+ever sees are display names, set at signup. Phase 7b organizations, teams and records (which do
+carry adult-written text: practice and clinical notes, summary lines, organization and team
+names) are adults only: every endpoint answers `403 adults_only` to a minor caller or about a
+minor subject, and team invitations never attach to a minor's account.
 
 ## Logging
 

@@ -27,9 +27,10 @@ from pydantic import (
     Field,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
-from app.core.sharing import GRANTABLE_CATEGORIES, DataCategory
+from app.core.sharing import GRANTABLE_CATEGORIES, ROLES_FOR_CATEGORY, DataCategory, role_may_hold
 from app.schemas.common import NormalisedEmail, Source, Sport, Surface
 from app.schemas.session import ActivityOut
 from app.schemas.tennis import HumidityBand, MatchOut, TemperatureBand
@@ -45,12 +46,17 @@ class GrantRole(StrEnum):
     FAMILY = "family"
     """An adult owner's parent or other family member: any adult account, no guardian link.
     Not available to minors (they use `guardian`)."""
+    CLINICIAN = "clinician"
+    """Phase 7b: a clinician (team doctor or other licensed health professional) who may hold
+    `clinical` and `restriction_summary` grants. Adult owners only (P7-D9, enforced by the
+    service)."""
 
 
 ADULT_GRANTEE_ROLES: frozenset[GrantRole] = frozenset(
-    {GrantRole.COACH, GrantRole.S_AND_C, GrantRole.PHYSIO}
+    {GrantRole.COACH, GrantRole.S_AND_C, GrantRole.PHYSIO, GrantRole.CLINICIAN}
 )
-"""Roles that need guardian co-approval when the owner is a minor."""
+"""Roles that need guardian co-approval when the owner is a minor. `clinician` is listed for
+defence in depth only: Phase 7b refuses a minor's `clinician` grant outright (P7-D9)."""
 
 
 class GrantStatus(StrEnum):
@@ -94,7 +100,22 @@ def _check_categories(value: list[DataCategory]) -> list[DataCategory]:
     return value
 
 
-GrantCategories = Annotated[list[DataCategory], Field(min_length=1, max_length=5)]
+def _check_role_categories(role: "GrantRole", categories: list[DataCategory]) -> None:
+    """Phase 7b P7-D3: `clinical` only for physio / clinician, `restriction_summary` only for
+    coach / S&C / physio / clinician (`app.core.sharing.ROLES_FOR_CATEGORY`)."""
+    refused = sorted(c.value for c in categories if not role_may_hold(role.value, c))
+    if refused:
+        allowed = "; ".join(
+            f"{c.value}: {', '.join(sorted(ROLES_FOR_CATEGORY[c]))}"
+            for c in sorted(ROLES_FOR_CATEGORY, key=lambda c: c.value)
+            if c.value in refused
+        )
+        raise ValueError(f"these categories need another role ({allowed})")
+
+
+GrantCategories = Annotated[
+    list[DataCategory], Field(min_length=1, max_length=len(GRANTABLE_CATEGORIES))
+]
 
 
 class GrantCreate(BaseModel):
@@ -130,10 +151,17 @@ class GrantCreate(BaseModel):
     def _categories(cls, value: list[DataCategory]) -> list[DataCategory]:
         return _check_categories(value)
 
+    @model_validator(mode="after")
+    def _role_may_hold_categories(self) -> "GrantCreate":
+        _check_role_categories(self.role, self.categories)
+        return self
+
 
 class GrantPatch(BaseModel):
     """`PATCH /sharing/grants/{id}`. Every field optional; none may be null. Any PATCH (even
-    `{}`) records that the owner reviewed the grant."""
+    `{}`) records that the owner reviewed the grant. The role is stored, not sent, so the
+    Phase 7b role/category rule (`ROLES_FOR_CATEGORY`) is checked by the service
+    (`422 category_not_allowed_for_role`)."""
 
     model_config = ConfigDict(extra="forbid")
 
