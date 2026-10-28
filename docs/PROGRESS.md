@@ -25,6 +25,10 @@ The orchestrator updates this file at the end of every task and phase.
 | 7f — Calendar | ⏳ planned | - | |
 
 ## Decisions
+- 2026-10-28 (product owner): (1) the logged-in app gets the VITAL app look (dark spatial glass,
+  peach and mint, Geist), built in Phase 7b T5 so the new screens start in it; VITAL's "no
+  estimated / no confidence" rule does not apply (CLAUDE.md rule 3). (2) Athletes may delete
+  staff-authored records about them (P7-D15).
 - 2026-10-28 (product owner): the main thing is coordination between the athlete and everyone
   around them (coaches, S&C, athletic trainers, physios, nutritionists, sport psychologists), on
   top of the athlete's memory, with load calculated from everyone's entries. Staff log sessions
@@ -768,9 +772,12 @@ Design decisions (orchestrator, 2026-10-28; binding for every Phase 7b task):
 - P7-D14: the restriction-summary recipient picker shows the author only staff who hold a live
   `restriction_summary` grant from that athlete in the same team scope as the summary (display
   name and role only, no email hint).
-- P7-D15 (owner decision pending, reversible): the athlete cannot delete staff-authored records
-  one by one; they go with account deletion. The athlete can archive own notes; authors delete
-  their own drafts. Asked in the phase report.
+- P7-D15 (owner, 2026-10-28; supersedes the default): the athlete **can** delete any approved
+  record about them one by one, including staff-authored ones. Deletion removes every version for
+  everyone (the author loses access too); an `audit_events` row without content keeps who deleted
+  what record type and when; the author is not notified with content. The UI tells the athlete
+  that copies the author already downloaded or keeps elsewhere are outside Zamor (blueprint
+  §12.4). Authors still delete their own drafts.
 - P7-D16 (T1, accepted): human-written records are stamped server-side `source=reported`,
   `confidence=1.0`; only the author revises or approves; one draft + one approved version per
   lineage; archive ends a lineage; teams and orgs are never deleted (RESTRICT) so team-scoped data
@@ -792,7 +799,7 @@ Tasks:
 | T2b | New roles nutritionist, sport_psychologist, athletic_trainer; `nutrition_note` / `psych_note` record types and categories (contracts + implementation) | backend-engineer | schemas, core, docs | 7b.11 | T2 |
 | T3 | Records, versions, restriction summaries, audit_events, export/deletion; migration 0022 | backend-engineer | same | 7b.2-7b.5, 7b.7-7b.9 | T2 |
 | T4 | Role x record type x action test matrix and edge cases | test-engineer | backend/tests | 7b.2-7b.8 | T3 |
-| T5 | Frontend: team switcher, team pages, athlete record tabs, record editor, summary share dialog, transition report | frontend-engineer | frontend/ | 7b.6, 7b.8 | T3 |
+| T5 | Frontend: team switcher, team pages, athlete record tabs, record editor, summary share dialog, transition report; logged-in app restyled to the VITAL app look (dark spatial glass, peach + mint, Geist; `design/vital/DESIGN.md` §1-5 and `reference/app-*`, Zamor §1 rules win: Estimated/AU/confidence stay) | frontend-engineer | frontend/ | 7b.6, 7b.8 | T3 |
 | T6 | Review: code-reviewer + safety-reviewer | reviewers | read-only | 7b.10 | T4, T5 |
 
 ## Phase 8 — Mobile apps and scan spike — plan (2026-10-24, not started)
