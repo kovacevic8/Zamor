@@ -156,7 +156,7 @@ summaries carry no sport-specific fields (Phase 7 multi-sport). The backend stay
 FastAPI/Python; the blueprint's TypeScript stack table is not adopted. The blueprint's
 "first build slice" (§29.2) is Phase 7b.
 
-Build order: 7b → 7c (athlete memory) → 7d → 7e → 7f → 8 (owner, 2026-10-28).
+Build order: 7b → 7c (athlete memory and shared load) → 7d → 7e → 7f → 8 (owner, 2026-10-28).
 
 Rules that apply to Phases 7b, 7d, 7e and 7f (7c has its own, below):
 - **Adults only.** Every new endpoint refuses (403 `adults_only`) when the acting user, the subject
@@ -199,6 +199,15 @@ Scope:
    counts); record editor with draft/approve; restriction-summary share dialog showing exact
    recipients, fields and end date before confirming.
 
+6. **More roles** (backend-engineer, after T2; owner 2026-10-28): `nutritionist`,
+   `sport_psychologist`, `athletic_trainer` join coach, S&C, physio, clinician and team manager as
+   team and grant roles. Athletic trainer has the physio's rights. Nutritionists write
+   `nutrition_note` records (new category `nutrition`, sensitive, grantable to nutritionist,
+   clinician and physio only). Sport psychologists write `psych_note` records (new category
+   `mental_health`, highly sensitive: readable only by the author and the athlete, never
+   grantable to coaches or anyone else, behind `CLINICAL_NOTES_ENABLED`; counsel and safeguarding
+   review before release). No role reads another discipline's notes by default.
+
 Acceptance criteria:
 - [ ] AC7b.1 One athlete account joins two teams in different organizations without a duplicate athlete row (test).
 - [ ] AC7b.2 A coach of Team B gets 404 for every Team A record via direct URL, list, timeline, export and search, unless an explicit grant exists (test per endpoint).
@@ -209,12 +218,14 @@ Acceptance criteria:
 - [ ] AC7b.7 Every new endpoint returns 403 `adults_only` for a minor actor, and 404 to any other caller about a minor subject so no adult learns an athlete's age (P7-D12) (tests).
 - [ ] AC7b.8 `CLINICAL_NOTES_ENABLED=false` makes clinical-note creation return 404 and hides the UI (test).
 - [ ] AC7b.9 Registry, export and deletion tests cover every new table; migration is reversible.
+- [ ] AC7b.11 Role x record-type matrix covers the new roles: a nutritionist never reads clinical or psych notes; nobody but author and athlete reads a `psych_note`; athletic trainer behaves like physio (tests).
 - [ ] AC7b.10 `safety-reviewer` and `code-reviewer` APPROVE.
 
-## Phase 7c — Athlete memory
+## Phase 7c — Athlete memory and shared load
 
-**Goal:** Zamor is the athlete's memory: everything they have done and everything about their body
-in one searchable timeline, from practices and matches to lifts to their own health records.
+**Goal:** Zamor is the athlete's memory and the place their whole staff coordinates: everything
+the athlete and their coaches, S&C coaches, athletic trainers and physios log lands in one
+searchable timeline, and training load is calculated from everyone's entries.
 
 Scope:
 1. **Memory timeline** (backend-engineer + frontend-engineer): one `/memory` screen and
@@ -239,6 +250,23 @@ Scope:
    minted after a permission check. New sensitive category `health_record`, owner-only in this
    phase (not grantable). Behind `HEALTH_RECORDS_ENABLED` (default off in production until
    counsel and a security review sign off, like `CLINICAL_NOTES_ENABLED`).
+5. **Load from everyone's entries** (backend-engineer, load-engine-engineer, frontend-engineer;
+   owner 2026-10-28): a coach, S&C coach, athletic trainer or physio with a live `training` grant
+   (team-scoped where applicable) logs a practice, lift session or rehab session for one athlete or
+   a group (structured: sport/activity, date, duration, content, sets for lifts; free text is
+   staff-only). Each athlete gets an in-app request "Add your RPE for <session>" (fixed copy, no
+   free-text channel, so it is allowed for minors with a guardian-approved grant). The session
+   counts toward load **as soon as the athlete enters their RPE**; until then it is shown as
+   "awaiting your RPE" and is not in the load totals (completeness shows it as missing). RPE is
+   always the athlete's own rating. The athlete can dispute or remove a staff entry from their
+   record. Every session records its contributors (who logged what) and keeps `source=reported`
+   with contributor attribution; LOAD_MODEL.md and DATA_MODEL.md are updated before code.
+6. **Merging duplicates**: when the athlete and staff both log the same practice, Zamor suggests
+   a match (same day, overlapping time, same sport) like the existing wearable reconciliation;
+   once matched they become one session with both contributors (staff duration and content, the
+   athlete's RPE) and load is counted once. Unmatched entries never double count silently: the
+   week view flags possible duplicates for the athlete.
+
 4. **No device connections** (owner, 2026-10-28): WHOOP, Garmin and Apple Health import are
    hidden from the product and the website behind `DEVICE_INTEGRATIONS_ENABLED` (default off);
    code stays dormant, export and deletion of any previously imported rows keep working.
@@ -256,6 +284,9 @@ Acceptance criteria:
 - [ ] AC7c.5 Health records are owner-only; no grant, coach, guardian, export to others or AI path exposes them (tests); a minor gets 403 `adults_only` on every health-record endpoint.
 - [ ] AC7c.6 `HEALTH_RECORDS_ENABLED=false` returns 404 on every health-record endpoint and hides the UI; `DEVICE_INTEGRATIONS_ENABLED=false` does the same for connections and imports (tests).
 - [ ] AC7c.7 Documents: signed URLs expire within 5 minutes; unscanned or rejected files are never served; deleting a record deletes its file (tests).
+- [ ] AC7c.10 A staff-logged session adds no load until the athlete enters RPE, then adds exactly duration × athlete RPE with contributors recorded; the athlete can remove it (tests).
+- [ ] AC7c.11 Athlete + coach entries for one practice merge into one session counted once; possible duplicates are flagged, never summed silently (tests).
+- [ ] AC7c.12 A staff member without a live `training` grant (or outside the team scope) cannot log for that athlete (404); a minor athlete only receives requests from grantees approved by a guardian (tests).
 - [ ] AC7c.8 Export and deletion cover every new table and file; migrations reversible.
 - [ ] AC7c.9 `safety-reviewer` and `code-reviewer` APPROVE.
 

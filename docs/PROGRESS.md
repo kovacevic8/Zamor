@@ -19,12 +19,20 @@ The orchestrator updates this file at the end of every task and phase.
 | F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
 | 7 — Multi-sport | ✅ built, review-approved (code-reviewer must-fix closed, safety-reviewer must-fix closed), merged pending owner's `make test-db` and live eval | phase-7 | 5346 backend tests, 1156 frontend unit, 67 Playwright; KB 0.4.0 (80 activities, 10 sports); parse prompt 1.3.0; migration 0020; docs/VISION.md; Phases 7–13 in ROADMAP |
 | 7b — Orgs, teams, shared record | 🔨 in progress (2026-10-28) | phase-7b | Athlete OS blueprint v1.0; ROADMAP Phases 7b–7f |
-| 7c — Athlete memory | ⏳ planned (next after 7b) | - | timeline, set-by-set lifts, own health record (flag off), devices hidden |
+| 7c — Athlete memory & shared load | ⏳ planned (next after 7b) | - | timeline, staff-logged sessions + athlete RPE, merge, set-by-set lifts, own health record (flag off), devices hidden |
 | 7d — AI drafts and tasks | ⏳ planned | - | |
 | 7e — Messaging | ⏳ planned | - | |
 | 7f — Calendar | ⏳ planned | - | |
 
 ## Decisions
+- 2026-10-28 (product owner): the main thing is coordination between the athlete and everyone
+  around them (coaches, S&C, athletic trainers, physios, nutritionists, sport psychologists), on
+  top of the athlete's memory, with load calculated from everyone's entries. Staff log sessions
+  for an athlete; the athlete is sent a request to add their RPE and the session counts toward
+  load once they do (until then: "awaiting your RPE", not in totals). Duplicate athlete + staff
+  entries merge into one session counted once. New roles: nutritionist, sport psychologist,
+  athletic trainer (team manager already planned). ROADMAP 7b item 6 (roles, task T2b) and 7c
+  items 5-6.
 - 2026-10-28 (product owner): Zamor is the athlete's memory, "everything from practices to lifts
   to medical stuff". New Phase 7c (athlete memory: one searchable timeline, set-by-set lifts with
   best lifts and estimated 1RM, the athlete's own health record) is built right after 7b; the
@@ -781,6 +789,7 @@ Tasks:
 |---|---|---|---|---|---|
 | T1 | Contracts: DATA_MODEL.md / API.md Phase 7b sections, `app/schemas/teams.py`, `app/schemas/records.py`, new categories and registries in `app/core/sharing.py`, `CLINICAL_NOTES_ENABLED` setting | backend-engineer | docs/DATA_MODEL.md, docs/API.md, backend/app/schemas, backend/app/core | all | - |
 | T2 | Organizations, teams, seasons, memberships, invitations, team-scoped grants, membership end + transition report; migration 0021 | backend-engineer | backend/app/db, api/routes, services, alembic | 7b.1, 7b.6, 7b.7, 7b.9 | T1 |
+| T2b | New roles nutritionist, sport_psychologist, athletic_trainer; `nutrition_note` / `psych_note` record types and categories (contracts + implementation) | backend-engineer | schemas, core, docs | 7b.11 | T2 |
 | T3 | Records, versions, restriction summaries, audit_events, export/deletion; migration 0022 | backend-engineer | same | 7b.2-7b.5, 7b.7-7b.9 | T2 |
 | T4 | Role x record type x action test matrix and edge cases | test-engineer | backend/tests | 7b.2-7b.8 | T3 |
 | T5 | Frontend: team switcher, team pages, athlete record tabs, record editor, summary share dialog, transition report | frontend-engineer | frontend/ | 7b.6, 7b.8 | T3 |
