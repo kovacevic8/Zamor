@@ -1,39 +1,109 @@
 /**
- * Every user-facing string of the landing page, from docs/DESIGN.md section 8 (the copy is
- * final; nothing here adds a claim). Phase 7 (docs/ROADMAP.md): the positioning is every sport,
- * tennis first, so the eyebrow, the sports line, the strip and the early-access intro name the
- * sports instead of "tennis first / more sports later". Kept in one module so the safety review reads one
- * file. The form's own strings live in `@/lib/waitlist` (`WAITLIST_COPY`); the phone visuals'
- * screen labels come from the design's app sections (5, 6, 7) via `visualCopy` below.
+ * Every user-facing string of the public website's landing page, in one module so the safety
+ * review reads one file (docs/SAFETY_AND_LANGUAGE.md). The layout follows the VITAL marketing
+ * reference (`design/vital/reference/website/landing.html`, docs/DESIGN.md section 8) with the
+ * Zamor overrides: only what Zamor does today, every example number labelled "Example" and
+ * every load number "Estimated"/"est." with AU, no named people. The form's own strings live in
+ * `@/lib/waitlist` (`WAITLIST_COPY`); the phone visuals' screen labels are in `VISUAL_COPY` below.
  */
 import { APP_NAME } from "@/lib/brand";
 
 export const LANDING_COPY = {
-  /** Rendered upper case by CSS: "ZAMOR." */
-  wordmark: `${APP_NAME}.`,
+  wordmark: APP_NAME,
   nav: {
     label: "Landing",
+    howItWorks: "How it works",
     features: "Features",
     simpleDetailed: "Simple & detailed",
     privacy: "Privacy",
+    login: "Log in",
     cta: "Get early access",
   },
   hero: {
     eyebrow: "Early access · every sport, tennis first",
-    /** The H1, rendered upper case by CSS; the second part is set in lime. */
-    titleStart: "Know what",
-    titleAccent: "training does to your body.",
+    /** The H1: the last word is set in the heavier weight (one emphasised word). */
+    titleStart: "Know what training does to your",
+    titleAccent: "body.",
     body: `Tell ${APP_NAME} about your session the way you'd tell a teammate. It works out which body regions did the work and keeps a running estimate, so you can see when one area is carrying more than usual.`,
     /** Phase 7: the sports line under the paragraph; tennis first, then the others. */
     sports: "Tennis, running, soccer, basketball, swimming, baseball, golf, volleyball and more.",
     cta: "Get early access",
     secondary: "How it works",
   },
-  /** The lime strip (section 8.3). Rendered upper case by CSS. Phase 7: every sport, tennis first. */
+  /** The animated example card in the hero ("Autolog" in the reference). */
+  demo: {
+    label: "Example",
+    mode: "Typed or spoken",
+    transcript: ["Tennis", " for ", "80 minutes", ", pretty intense, ", "RPE 8", "."],
+    fieldsLabel: "Understood",
+    fields: [
+      { name: "Sport", value: "Tennis" },
+      { name: "Duration", value: "80 min" },
+      { name: "Effort", value: "RPE 8" },
+    ],
+    formula: "80 min × RPE 8",
+    loadLabel: "Estimated session load",
+    load: "640",
+    unit: "AU",
+  },
+  /** The ticker of parsed example entries under the hero. Rendered upper case by CSS. */
+  ticker: {
+    label: "Example entries",
+    pause: "Pause the example entries",
+    play: "Play the example entries",
+    items: [
+      "Tennis · 80 min · RPE 8 → est. 640 AU",
+      "Running · 45 min · RPE 6 → est. 270 AU",
+      "Soccer · 90 min · RPE 7 → est. 630 AU",
+      "Strength · 50 min · RPE 7 → est. 350 AU",
+      "Swimming · 60 min · RPE 5 → est. 300 AU",
+      "Basketball · 75 min · RPE 7 → est. 525 AU",
+      "Volleyball · 90 min · RPE 6 → est. 540 AU",
+      "Baseball · 120 min · RPE 4 → est. 480 AU",
+    ],
+  },
+  /** The sports names (Phase 7: every sport, tennis first), shown in the "Every sport" band. */
   strip: ["Tennis", "Running", "Strength", "Soccer", "Basketball", "Swimming", "Baseball", "Softball", "Golf", "Volleyball"],
+  idea: {
+    label: "01 / The idea",
+    lead: `${APP_NAME} is a training log for athletes. You describe a session in your own words, typed or spoken;`,
+    leadMuted: "it records the session and estimates its load, for the whole body and for each of 16 body regions.",
+  },
+  how: {
+    label: "02 / How it works",
+    titleStart: "One sentence in, a structured",
+    titleAccent: "session",
+    titleEnd: "out.",
+    steps: [
+      { number: "01", title: "Describe", body: "Type or dictate the session the way you'd tell a teammate." },
+      {
+        number: "02",
+        title: "Review",
+        body: `${APP_NAME} shows what it understood and what it assumed. Correct any field before you save.`,
+      },
+      {
+        number: "03",
+        title: "Estimate",
+        body: "Session load is minutes × effort (session RPE). It is spread across 16 body regions, and every number shows how it was calculated.",
+      },
+      {
+        number: "04",
+        title: "Compare",
+        body: "Weekly trends compare each region with last week and with your 4-week average.",
+      },
+    ],
+    card: {
+      label: "Example · Tennis practice",
+      duration: { name: "Duration", value: "90 min" },
+      effort: { name: "Effort", value: "RPE 7" },
+      load: { name: "Load", value: "Est. 630 AU" },
+    },
+  },
   features: {
+    label: "03 / What it does",
     title: "What it actually does.",
     body: `No menus to fill in, no guessing which muscles a drill hits. Here's what ${APP_NAME} does with what you tell it.`,
+    bodyMap: { eyebrow: "Body map", title: "Tap a region to see its estimate." },
     decode: {
       eyebrow: "AI decode",
       title: "Just describe your session.",
@@ -50,7 +120,57 @@ export const LANDING_COPY = {
     regions: { eyebrow: "Every region", title: "Every region, side by side." },
     drillIn: { eyebrow: "Drill in", title: "Tap a region to see why it's high." },
   },
+  product: {
+    label: "04 / In the app",
+    titleStart: "Everything you log, in one",
+    titleAccent: "record.",
+    previous: "Show previous features",
+    next: "Show next features",
+    railLabel: `${APP_NAME} features`,
+    cards: [
+      {
+        title: "Plain-language logging",
+        body: `Type or dictate a session. Review what ${APP_NAME} understood and correct any field before saving.`,
+      },
+      {
+        title: "Body-region load",
+        body: "An estimated load for each of 16 body regions, with its confidence and a “How was this calculated?” breakdown.",
+      },
+      {
+        title: "Weekly trends",
+        body: "This week compared with last week and with your 4-week average, region by region.",
+      },
+      {
+        title: "Check-ins and soreness",
+        body: "A short daily wellness check-in and a soreness log. Both stay private unless you choose to share them.",
+      },
+      {
+        title: "Tennis in depth",
+        body: "Log matches and tournaments, and keep track of your rackets, strings and shoes.",
+      },
+      {
+        title: "Imported data",
+        body: "Import workouts, heart rate and sleep from Apple Health, or connect WHOOP or Garmin. Imported workouts count only after you confirm them.",
+      },
+      {
+        title: `Ask ${APP_NAME}`,
+        body: "Ask about what you've logged. Answers cite the sessions they used. It stays off until you turn it on.",
+      },
+      {
+        title: "Coaches, physios and guardians",
+        body: "Invite the people you train with and choose which categories each one sees. You can stop sharing at any time.",
+      },
+    ],
+  },
+  sports: {
+    label: "05 / Every sport",
+    titleStart: "Built for every",
+    titleAccent: "sport.",
+    body: "Log any sport you train. Tennis goes deeper, with matches, tournaments and equipment.",
+    listLabel: "Sports",
+  },
   simpleDetailed: {
+    label: "06 / Two views",
     title: "Simple or detailed.",
     simple: { title: "Simple", body: "For most days: one body map and what's carrying the most load." },
     detailed: {
@@ -59,27 +179,44 @@ export const LANDING_COPY = {
     },
   },
   trust: {
-    /** Visually hidden section heading; the footer's "Privacy" link lands here. */
-    heading: "Privacy",
+    label: "07 / Privacy",
+    heading: "Private by default.",
+    body: "Your training, check-ins and soreness log are visible only to you unless you invite someone and choose what they see.",
     cards: [
       {
         number: "01",
+        tag: "Shows its guesses",
         title: "It shows its guesses",
         body: `If ${APP_NAME} isn't sure what a drill was, it says so. You can fix anything in a tap.`,
       },
       {
         number: "02",
+        tag: "Private",
         title: "Your data is yours",
         body: "Private by default. You decide who sees what. We never sell data.",
       },
       {
         number: "03",
+        tag: "Your call",
+        title: "Share by category",
+        body: "Invite a coach, physio or guardian and pick what each one sees, such as training, load or check-ins.",
+      },
+      {
+        number: "04",
+        tag: "Portable",
+        title: "Export or delete",
+        body: "Download everything you've logged as JSON, CSV or PDF, or delete your account.",
+      },
+      {
+        number: "05",
+        tag: "Not medical",
         title: "It's not a doctor",
         body: "Load estimates help you plan training. They are not medical advice. If something hurts, talk to a physio or doctor.",
       },
     ],
   },
   earlyAccess: {
+    label: "08 / Early access",
     title: "Want to try it early?",
     body: "Built for every sport, tennis first. Leave your email and we'll tell you when the beta opens. No spam.",
     emailLabel: "Email",
@@ -95,6 +232,7 @@ export const LANDING_COPY = {
   },
   footer: {
     label: "Footer",
+    tagline: "Estimated training load for athletes. Not a medical device.",
     copyright: `© 2026 ${APP_NAME}.`,
     privacyPolicy: "Privacy notice",
     terms: "Terms of use",
@@ -129,7 +267,9 @@ export const VISUAL_COPY = {
 
 /** Section anchors shared by the nav, the hero buttons and the footer. */
 export const LANDING_ANCHORS = {
+  howItWorks: "how-it-works",
   features: "features",
+  product: "product",
   simpleDetailed: "simple-detailed",
   privacy: "privacy",
   earlyAccess: "early-access",

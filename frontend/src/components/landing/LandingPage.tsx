@@ -1,33 +1,44 @@
 import { AccountDeletedNotice } from "@/components/account/AccountDeletedNotice";
+import { RevealOnScroll } from "@/components/site/RevealOnScroll";
+import { cn } from "@/lib/cn";
 import { EarlyAccess } from "./EarlyAccess";
 import { Features } from "./Features";
 import { Hero } from "./Hero";
 import { LandingFooter } from "./LandingFooter";
 import { LandingNav } from "./LandingNav";
-import { MarqueeStrip } from "./MarqueeStrip";
+import { ProductCarousel } from "./ProductCarousel";
+import { HowItWorks, IdeaSection, SportsBand } from "./Sections";
 import { SimpleDetailed } from "./SimpleDetailed";
+import { Ticker } from "./Ticker";
 import { TrustCards } from "./TrustCards";
 
 /**
- * The public landing page (docs/DESIGN.md section 8), dark, mobile first. Server-rendered
- * except the hero visual and the form; `[data-theme="landing"]` scopes the dark tokens of
- * `src/app/landing.css`. `main#main` is the skip link's target. After an account deletion
- * (`/?account=deleted`) a neutral notice sits above the hero.
+ * The public landing page (docs/DESIGN.md section 8): the VITAL marketing layout with Zamor's
+ * content, light cream with dark evergreen bands, mobile first. Server-rendered except the body
+ * map, the ticker, the product rail and the form; `[data-theme="site"]` scopes the tokens of
+ * `src/app/site.css`, and `className` carries the Geist font variables from the route (the
+ * fonts are self-hosted by `next/font/local`, which only runs in the Next build). `main#main` is
+ * the skip link's target. After an account deletion (`/?account=deleted`) a neutral notice sits
+ * above the hero text.
  */
-export function LandingPage() {
+export function LandingPage({ className }: { className?: string }) {
   return (
-    <div data-theme="landing" className="flex min-h-dvh flex-col bg-background text-foreground">
+    <div data-theme="site" className={cn("relative flex min-h-dvh flex-col bg-background text-foreground", className)}>
       <LandingNav />
       <main id="main" className="flex flex-1 flex-col">
-        <AccountDeletedNotice />
-        <Hero />
-        <MarqueeStrip />
+        <Hero notice={<AccountDeletedNotice />} />
+        <Ticker />
+        <IdeaSection />
+        <HowItWorks />
         <Features />
+        <ProductCarousel />
+        <SportsBand />
         <SimpleDetailed />
         <TrustCards />
         <EarlyAccess />
       </main>
       <LandingFooter />
+      <RevealOnScroll />
     </div>
   );
 }

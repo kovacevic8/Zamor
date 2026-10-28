@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { APP_NAME } from "@/lib/brand";
-import "./landing.css";
+import { SITE_FONT_CLASS } from "@/lib/siteFonts";
+import "./site.css";
 
 export const metadata: Metadata = {
   // Absolute: the layout's "%s · Zamor" template would double the name.
@@ -16,5 +17,5 @@ export const metadata: Metadata = {
  * `src/proxy.ts`.
  */
 export default function RootPage() {
-  return <LandingPage />;
+  return <LandingPage className={SITE_FONT_CLASS} />;
 }

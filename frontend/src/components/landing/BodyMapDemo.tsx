@@ -43,18 +43,18 @@ function MapPlaceholder() {
   );
 }
 
-/** The hero's first floating card: the selected region's estimate, level and change (section 8.2). */
+/** The selected region's estimate, level, change, confidence and source. */
 function RegionCard({ row }: { row: RegionValue }) {
   const delta = formatExampleDelta(row.deltaPct);
   return (
     <div
       data-testid="hero-load"
-      className="flex flex-col gap-2 rounded-card bg-surface p-4 shadow-float"
+      className="flex flex-col gap-2 rounded-[20px] border border-border bg-background p-4"
       aria-live="polite"
     >
-      <p className="text-xs font-bold tracking-wider text-muted uppercase">{row.name}</p>
-      <p className="text-2xl font-black tabular-nums">
-        <span className="text-sm font-semibold text-muted">{ESTIMATED_LABEL} </span>
+      <p className="site-label text-[11px] text-muted">{row.name}</p>
+      <p className="text-[32px] leading-none font-light tracking-[-0.03em] tabular-nums">
+        <span className="mr-1 text-sm font-normal tracking-normal text-muted">{ESTIMATED_LABEL} </span>
         {formatExampleAu(row.value)}
       </p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -69,36 +69,37 @@ function RegionCard({ row }: { row: RegionValue }) {
   );
 }
 
-/** The hero's second floating card, verbatim from the design. */
+/** The example session that built most of the week, as the decode screen reads it. */
 function DecodedCard() {
   return (
-    <div className="flex flex-col gap-1 rounded-card bg-surface p-4 shadow-float">
-      <p className="text-xs font-bold tracking-wider text-muted uppercase">{HERO_DECODED.eyebrow}</p>
-      <p className="text-base font-semibold">&lsquo;{HERO_DECODED.quote}&rsquo;</p>
+    <div className="flex flex-col gap-1 rounded-[20px] border border-border bg-background p-4">
+      <p className="site-label text-[11px] text-muted">{HERO_DECODED.eyebrow}</p>
+      <p className="text-base font-medium">&lsquo;{HERO_DECODED.quote}&rsquo;</p>
       <p className="text-sm text-muted">{HERO_DECODED.regions}</p>
     </div>
   );
 }
 
 /**
- * The hero visual (docs/DESIGN.md section 8.2): the real body map and weekly `LoadStat` with the
- * example week inside a phone frame, and two floating cards. Tapping a region on the map moves
- * the first card to that region; it starts on the shoulder.
+ * The interactive body map (docs/DESIGN.md section 8): the real `BodyMap` and weekly `LoadStat`
+ * with the example week inside a phone frame, and beside it the selected region's card and the
+ * decoded example. Tapping a region on the map moves the card to that region; it starts on the
+ * shoulder.
  */
-export function HeroVisual() {
+export function BodyMapDemo() {
   const hydrated = useHydrated();
   const [selected, setSelected] = useState<string>(EXAMPLE_FEATURED_REGION);
   const row = rowFor(selected);
   const overall = describeExampleOverall(exampleWeek.change_vs_previous_week_pct);
 
   return (
-    <div className="relative flex flex-col gap-4 lg:block lg:min-h-[640px]">
-      <PhoneFrame label={VISUAL_COPY.frames.bodyMap} className="lg:mr-0">
+    <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_320px] md:gap-8">
+      <PhoneFrame label={VISUAL_COPY.frames.bodyMap} className="md:order-2">
         <ScreenHeader title={VISUAL_COPY.today.title} />
         <div className="flex flex-col gap-2 rounded-card bg-surface p-3 shadow-card">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">{VISUAL_COPY.today.overallLoad}</p>
           {overall ? (
-            <p className="self-start rounded-full bg-accent px-3 py-1 text-sm font-bold text-accent-foreground">{overall}</p>
+            <p className="self-start rounded-full bg-accent px-3 py-1 text-sm font-medium text-accent-foreground">{overall}</p>
           ) : null}
           <LoadStat
             bare
@@ -117,7 +118,7 @@ export function HeroVisual() {
           )}
         </div>
       </PhoneFrame>
-      <div className="flex flex-col gap-3 lg:absolute lg:top-96 lg:left-0 lg:w-60">
+      <div className="flex flex-col gap-3 md:order-1 md:pt-2">
         <RegionCard row={row} />
         <DecodedCard />
       </div>

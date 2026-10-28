@@ -2,7 +2,8 @@
  * The landing page as a whole: structure, the hero figure with its estimate wording, the
  * example-week labels, axe, and the wording rules of docs/SAFETY_AND_LANGUAGE.md on every
  * string of the landing sources and on the rendered page (no risk, injury, danger, diagnosis
- * or alarm framing; no AI tips, coach, sharing, export or memory claims).
+ * or alarm framing; no AI tips, memory, wearable or video claims, nothing from the VITAL
+ * reference that Zamor does not do).
  */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -17,8 +18,15 @@ import { EarlyAccess } from "./EarlyAccess";
 import { LandingFooter } from "./LandingFooter";
 import { LandingPage } from "./LandingPage";
 
-/** Later-phase features the landing page must not promise (docs/DESIGN.md section 1.5, 1.6). */
-const OUT_OF_SCOPE_CLAIMS = /\bcoach\b|\bshare\b|\bsharing\b|\bexport\b|remembers|\btip\b|wearable|\bvideo\b/i;
+/**
+ * Claims the landing page must not make (docs/DESIGN.md section 8). Coaches, sharing and export
+ * shipped in Phases 5 and 6 and the restyled page describes them, so they left this list; AI
+ * tips, "remembers", wearables and video still do not exist. The second half is the VITAL
+ * reference's own sections that Zamor does not have: food and meal logging, nutrients, body
+ * scans, breathing, clubs and community, streaks, HRV claims, and the VITAL name itself.
+ */
+const OUT_OF_SCOPE_CLAIMS =
+  /remembers|\btip\b|wearable|\bvideo\b|\bmeals?\b|\bfood\b|nutrient|\bscans?\b|breath|\bclubs?\b|communit|streak|\bhrv\b|\bvital\b/i;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {

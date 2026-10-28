@@ -17,13 +17,13 @@ type PhoneFrameProps = {
 export function PhoneFrame({ label, children, className }: PhoneFrameProps) {
   return (
     <figure className={cn("mx-auto w-full max-w-[320px]", className)} aria-label={`${EXAMPLE_LABEL}: ${label}`}>
-      <div className="rounded-[36px] border border-border bg-surface-muted p-2 shadow-float">
-        <div className="rounded-[28px] bg-background px-3 pt-3 pb-5">
-          <div className="mx-auto mb-3 h-1.5 w-16 rounded-full bg-border" aria-hidden="true" />
+      <div className="rounded-[38px] bg-[#0F1F1A] p-2 shadow-[0_30px_60px_rgba(15,31,26,0.18)]">
+        <div className="rounded-[30px] bg-background px-3 pt-3 pb-5">
+          <div className="mx-auto mb-3 h-1.5 w-16 rounded-full bg-[#0F1F1A]/15" aria-hidden="true" />
           {children}
         </div>
       </div>
-      <figcaption className="mt-3 text-center text-xs font-semibold tracking-wider text-muted uppercase">
+      <figcaption className="site-label mt-3 text-center text-[11px] text-muted">
         {EXAMPLE_LABEL} · {label}
       </figcaption>
     </figure>
@@ -34,7 +34,7 @@ export function PhoneFrame({ label, children, className }: PhoneFrameProps) {
 export function ScreenHeader({ title, aside }: { title: string; aside?: string }) {
   return (
     <div className="mb-3 flex items-baseline justify-between gap-2">
-      <p className="text-lg leading-tight font-black italic tracking-tight">{title}</p>
+      <p className="text-lg leading-tight font-medium tracking-[-0.02em]">{title}</p>
       {aside ? <p className="shrink-0 text-xs font-medium text-muted">{aside}</p> : null}
     </div>
   );

@@ -200,3 +200,77 @@ test.describe("at 1280px", () => {
     await expectNoHorizontalOverflow(page);
   });
 });
+
+test("early-access form: /?src=instagram sends source instagram", async ({ page }) => {
+  let body: unknown = null;
+  await page.route(WAITLIST, async (route) => {
+    body = route.request().postDataJSON();
+    await route.fulfill(fulfilJson(202, { status: "accepted" }));
+  });
+  await page.goto("/?src=instagram");
+  await fillAndJoin(page, "ana@example.com");
+  await expect(page.locator("#waitlist-result")).toHaveText(SUCCESS);
+  expect(body).toEqual({ email: "ana@example.com", age_confirmed: true, source: "instagram" });
+});
+
+test("the restyled site: example labels, est. loads, no VITAL sections, Geist, only same-origin requests", async ({ page }) => {
+  const external: string[] = [];
+  page.on("request", (request) => {
+    const url = request.url();
+    if (!url.startsWith("data:") && !url.startsWith("blob:") && new URL(url).hostname !== "localhost") external.push(url);
+  });
+  await page.goto("/");
+  const demo = page.getByTestId("hero-demo");
+  await expect(demo).toContainText("Example");
+  await expect(demo).toContainText("Estimated session load");
+  await expect(demo).toContainText("AU");
+  const items = await page.getByRole("list", { name: "Example entries" }).getByRole("listitem").all();
+  expect(items.length).toBeGreaterThan(0);
+  for (const item of items) await expect(item).toHaveText(/est\. \d+ AU/i);
+  const text = await page.locator("body").innerText();
+  expect(text).not.toMatch(/\bvital\b|\bmeals?\b|\bfood\b|\bscans?\b|breath|communit|streak/i);
+  // Geist is self-hosted (next/font/local); nothing is fetched from another origin.
+  const font = await page.evaluate(() => getComputedStyle(document.querySelector("[data-theme='site']")!).fontFamily);
+  expect(font).toMatch(/Geist/i);
+  expect(external).toEqual([]);
+  await expectFitsViewport(page);
+});
+
+test.describe("with prefers-reduced-motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("nothing moves: the ticker is static with no pause control, the hero card is in its final state", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("list", { name: "Example entries" })).toBeVisible();
+    await expect(page.getByTestId("ticker-toggle")).toHaveCount(0);
+    const state = await page.evaluate(() => {
+      const track = document.querySelector(".site-ticker-track")!;
+      const demo = document.querySelector("[data-testid='hero-demo']")!;
+      return [getComputedStyle(track).animationName, getComputedStyle(demo).animationName, getComputedStyle(demo).opacity];
+    });
+    expect(state).toEqual(["none", "none", "1"]);
+    expect(await page.locator(".site-reveal-pending").count()).toBe(0);
+    await expectFitsViewport(page);
+  });
+});
+
+test.describe("at 1440px", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
+
+  test("the product carousel moves with its buttons and the keyboard, and the page does not overflow", async ({ page }) => {
+    await page.goto("/");
+    const rail = page.getByTestId("product-rail");
+    const previous = page.getByRole("button", { name: "Show previous features" });
+    const next = page.getByRole("button", { name: "Show next features" });
+    await next.scrollIntoViewIfNeeded();
+    await expect(previous).toBeDisabled();
+    await next.click();
+    await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
+    await expect(previous).toBeEnabled();
+    await previous.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBeLessThan(5);
+    await expectNoHorizontalOverflow(page);
+    await expectAxeClean(page);
+  });
+});

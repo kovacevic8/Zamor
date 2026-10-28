@@ -1,0 +1,352 @@
+/*
+ * The public website (landing page, log in / sign up, privacy notice and terms): the light
+ * marketing look of the VITAL reference (design/vital/reference/website/landing.html,
+ * docs/DESIGN.md section 8). Cream #F4F1EC, ink #0F1F1A, peach #FF9F6E and mint #8FE3B9 as the
+ * only accents, a dark evergreen band #0A110E, Geist + Geist Mono (self-hosted by the `geist`
+ * package; the route files put the font variables on the wrapper).
+ *
+ * Scoped under [data-theme="site"] with the same token names as globals.css, so the shared
+ * components (BodyMap, LoadStat, Button, Input, LevelPill, ...) restyle themselves inside it and
+ * the logged-in app is untouched. The load ramp is ordinal ink, never red, orange or green.
+ * Peach and mint are never text on cream (too little contrast); they mark dots, bars and fills.
+ */
+[data-theme="site"] {
+  color-scheme: light;
+
+  --background: #f4f1ec;
+  --foreground: #0f1f1a;
+  --surface: #ffffff;
+  --surface-muted: #eae5dc;
+  --border: #d9d3c9;
+  /* 5.9:1 on the cream, 5.3:1 on the #EAE5DC band (the reference's #5C6B65 is 4.4:1 there). */
+  --muted: #4f5d57;
+  --primary: #0f1f1a;
+  --primary-strong: #143c33;
+  --primary-foreground: #f4f1ec;
+  --primary-soft: #e3ece6;
+  --accent: #ff9f6e;
+  --accent-foreground: #0f1f1a;
+  --accent-soft: #ffe7da;
+  --load-rest: #eae5dc;
+  --load-low: #d2d8d3;
+  --load-moderate: #98a8a0;
+  --load-high: #3d5a50;
+  --load-very-high: #0f1f1a;
+  --on-load-rest: #0f1f1a;
+  --on-load-low: #0f1f1a;
+  --on-load-moderate: #0f1f1a;
+  --on-load-high: #ffffff;
+  --on-load-very-high: #ffffff;
+  --error: #b42318;
+  --error-soft: #fdecea;
+  --focus: #143c33;
+
+  --site-ink: #0f1f1a;
+  --site-cream: #f4f1ec;
+  --site-sand: #eae5dc;
+  --site-night: #0a110e;
+  --site-peach: #ff9f6e;
+  --site-mint: #8fe3b9;
+  --site-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Dark bands (the product rail, early access + footer) and the hero: light text, peach focus. */
+[data-theme="site"] .site-dark {
+  --foreground: #f4f1ec;
+  --muted: rgba(244, 241, 236, 0.72);
+  --border: rgba(244, 241, 236, 0.18);
+  --surface: rgba(244, 241, 236, 0.06);
+  --surface-muted: rgba(244, 241, 236, 0.12);
+  --primary: #f4f1ec;
+  --primary-strong: #ffffff;
+  --primary-foreground: #0f1f1a;
+  --primary-soft: rgba(244, 241, 236, 0.1);
+  --accent-soft: rgba(143, 227, 185, 0.14);
+  --error: #ffb4ab;
+  --error-soft: rgba(255, 180, 171, 0.12);
+  --focus: #ff9f6e;
+  color: var(--foreground);
+}
+
+/* The document behind the page, so overscroll never flashes the app's background. */
+html:has([data-theme="site"]) {
+  background: #f4f1ec;
+}
+
+/* Anchored sections land below the top edge with a little air. */
+[data-theme="site"] [id] {
+  scroll-margin-top: 1rem;
+}
+
+/* ------------------------------------------------------------------ type */
+.site-mono {
+  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+}
+/* Mono, upper case, spaced: section numbers ("01 / The idea"), card labels, units. */
+.site-label {
+  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+/* Large, light display headings; one word inside is set in `.site-em` (weight 500). */
+.site-display {
+  font-weight: 300;
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+}
+.site-em {
+  font-weight: 500;
+  font-style: normal;
+}
+
+/* ------------------------------------------------------------------ surfaces */
+.site-glass-dark {
+  background: rgba(10, 17, 14, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+.site-glass-light {
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .site-glass-dark {
+    background: rgba(10, 17, 14, 0.88);
+  }
+  .site-glass-light {
+    background: #ffffff;
+  }
+}
+.site-card {
+  border-radius: 28px;
+  background: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(15, 31, 26, 0.05),
+    0 18px 40px rgba(15, 31, 26, 0.06);
+}
+
+/* Photo tiles: the photo settles slowly and zooms a touch on hover. */
+.site-zoom {
+  overflow: hidden;
+}
+.site-zoom img {
+  transition: transform 1.4s var(--site-ease);
+}
+.site-zoom:hover img {
+  transform: scale(1.04);
+}
+
+/* Pill buttons (anchors styled as buttons). */
+.site-btn {
+  transition:
+    background-color 0.35s ease,
+    color 0.35s ease,
+    transform 0.35s var(--site-ease),
+    box-shadow 0.35s ease;
+}
+.site-btn:hover {
+  transform: translateY(-1px);
+}
+.site-btn .site-arrow {
+  transition: transform 0.35s var(--site-ease);
+}
+.site-btn:hover .site-arrow {
+  transform: translateX(3px);
+}
+
+/* ------------------------------------------------------------------ motion */
+/* Enter: rise + blur-in, staggered with `--site-delay` (docs/DESIGN.md of VITAL, section 4). */
+@keyframes site-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+@keyframes site-settle {
+  from {
+    transform: scale(1.12);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes site-mark {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+@keyframes site-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes site-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes site-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.site-in {
+  animation: site-rise 0.9s var(--site-ease) var(--site-delay, 0s) both;
+}
+.site-settle {
+  animation: site-settle 2.6s var(--site-ease) both;
+}
+/* Scroll reveal (src/components/site/RevealOnScroll.tsx): blocks below the fold wait hidden
+   and rise in when they enter the viewport. Without the script they are simply there. */
+.site-reveal-pending {
+  opacity: 0;
+  transform: translateY(18px);
+  filter: blur(6px);
+}
+.site-reveal-in {
+  animation: site-rise 0.9s var(--site-ease) both;
+}
+
+/* The example card's transcript: each recognised span gets a highlight that sweeps in. */
+.site-entity {
+  padding: 0 4px;
+  border-radius: 6px;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  animation: site-mark 0.8s var(--site-ease) var(--site-delay, 0s) both;
+}
+.site-entity--sport {
+  background-image: linear-gradient(rgba(244, 241, 236, 0.2), rgba(244, 241, 236, 0.2));
+}
+.site-entity--time {
+  background-image: linear-gradient(rgba(143, 227, 185, 0.28), rgba(143, 227, 185, 0.28));
+}
+.site-entity--effort {
+  background-image: linear-gradient(rgba(255, 159, 110, 0.32), rgba(255, 159, 110, 0.32));
+}
+/* A thin bar that draws from the left (the example card's load bar, the how-it-works card). */
+.site-draw {
+  transform-origin: left center;
+  animation: site-fill 1.2s var(--site-ease) var(--site-delay, 0.6s) both;
+}
+/* The "live" dot: pulses three times, then rests (WCAG 2.2.2: no endless blinking). */
+.site-live {
+  animation: site-pulse 1.6s ease-in-out 3;
+}
+
+/* The ticker: the track holds two copies and slides by one. */
+.site-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: site-marquee 48s linear infinite;
+}
+.site-ticker[data-paused="true"] .site-ticker-track,
+.site-ticker:hover .site-ticker-track,
+.site-ticker:focus-within .site-ticker-track {
+  animation-play-state: paused;
+}
+
+/* The product rail: horizontal scroll with snap, no visible bar (the buttons and keys move it). */
+.site-rail {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.site-rail::-webkit-scrollbar {
+  display: none;
+}
+.site-rail > * {
+  scroll-snap-align: start;
+}
+
+/* The early-access form on the dark band: pill button, inputs with a 3:1 edge (WCAG 1.4.11). */
+.site-form button[type="submit"] {
+  border-radius: 999px;
+}
+.site-dark .site-form input[type="email"] {
+  border-color: rgba(244, 241, 236, 0.5);
+  border-radius: 999px;
+  padding-inline: 1.125rem;
+}
+.site-dark .site-form input[type="email"][aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+/* ------------------------------------------------------------------ public shells */
+/* Page titles on the auth and legal pages take the site's display style. Unlayered, so it wins
+   over the Tailwind utilities the shared screens put on their h1. */
+.site-shell-main h1 {
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+  font-size: 2.5rem;
+}
+@media (min-width: 640px) {
+  .site-shell-main h1 {
+    font-size: 3rem;
+  }
+}
+.site-shell-main h2 {
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+/* ------------------------------------------------------------------ reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="site"] *,
+  [data-theme="site"] *::before,
+  [data-theme="site"] *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  /* No motion: the entries wrap onto lines instead of sliding, and the loop copy is dropped. */
+  .site-ticker-track {
+    animation: none !important;
+    width: auto;
+    flex-wrap: wrap;
+  }
+  .site-ticker-copy[aria-hidden="true"] {
+    display: none;
+  }
+  .site-ticker {
+    flex-direction: column;
+  }
+  .site-ticker-copy {
+    flex-wrap: wrap;
+    padding: 8px 0;
+  }
+  .site-ticker-copy li {
+    white-space: normal;
+  }
+}
