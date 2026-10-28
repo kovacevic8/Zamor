@@ -1,0 +1,12 @@
+Photos in this folder are copied from design/vital/assets/images (the VITAL design handoff),
+recompressed (and three of them downsized to 1024 px wide) for the public website.
+
+All eight are from the open "sample-images" collection (github.com/yavuzceliker/sample-images),
+which redistributes modified Pixabay images under the Pixabay Content License
+(https://pixabay.com/service/license/): free for commercial and non-commercial use, no
+attribution required. They were denoised, cropped and colour-graded for VITAL.
+
+beach-runners.jpg, forest-light.jpg, hero-balance-sunset.jpg, sprinter-bw.jpg,
+tennis-clay-court.jpg, walk-outdoors.jpg, window-calm.jpg, yoga-outdoor.jpg
+
+The people shown are not Zamor users; the photos are decorative mood imagery (alt="").

@@ -2,7 +2,8 @@
  * The landing page as a whole: structure, the hero figure with its estimate wording, the
  * example-week labels, axe, and the wording rules of docs/SAFETY_AND_LANGUAGE.md on every
  * string of the landing sources and on the rendered page (no risk, injury, danger, diagnosis
- * or alarm framing; no AI tips, coach, sharing, export or memory claims).
+ * or alarm framing; no AI tips, memory, wearable or video claims, nothing from the VITAL
+ * reference that Zamor does not do).
  */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -17,8 +18,15 @@ import { EarlyAccess } from "./EarlyAccess";
 import { LandingFooter } from "./LandingFooter";
 import { LandingPage } from "./LandingPage";
 
-/** Later-phase features the landing page must not promise (docs/DESIGN.md section 1.5, 1.6). */
-const OUT_OF_SCOPE_CLAIMS = /\bcoach\b|\bshare\b|\bsharing\b|\bexport\b|remembers|\btip\b|wearable|\bvideo\b/i;
+/**
+ * Claims the landing page must not make (docs/DESIGN.md section 8). Coaches, sharing and export
+ * shipped in Phases 5 and 6 and the restyled page describes them, so they left this list; AI
+ * tips, "remembers", wearables and video still do not exist. The second half is the VITAL
+ * reference's own sections that Zamor does not have: food and meal logging, nutrients, body
+ * scans, breathing, clubs and community, streaks, HRV claims, and the VITAL name itself.
+ */
+const OUT_OF_SCOPE_CLAIMS =
+  /remembers|\btip\b|wearable|\bvideo\b|\bmeals?\b|\bfood\b|nutrient|\bscans?\b|breath|\bclubs?\b|communit|streak|\bhrv\b|\bvital\b/i;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -48,6 +56,28 @@ describe("LandingPage", () => {
     const copy = JSON.stringify([LANDING_COPY, VISUAL_COPY, WAITLIST_COPY]);
     expect(copy).not.toMatch(BANNED_WORDING);
     expect(copy).not.toMatch(OUT_OF_SCOPE_CLAIMS);
+  });
+
+  it("names no device, provider or import, never pressures sharing, and keeps sharing the athlete's choice", () => {
+    const copy = JSON.stringify(LANDING_COPY);
+    // Owner decision 2026-10-28: Zamor connects to no devices; the public site names no
+    // provider and no imports.
+    expect(copy).not.toMatch(/\bWHOOP\b|\bGarmin\b|Health Connect|Apple Health|wearable|import/i);
+    // docs/SAFETY_AND_LANGUAGE.md "Privacy": sharing never pressures.
+    expect(copy).not.toMatch(/coach can see everything|\brequired\b|must share/i);
+    const sharing = [
+      LANDING_COPY.product.cards.find((card) => card.title === "Coaches, physios and guardians")!.body,
+      LANDING_COPY.trust.cards.find((card) => card.title === "Share by category")!.body,
+    ];
+    for (const text of sharing) {
+      expect(text).toMatch(/\bchoose\b|\bpick\b/);
+      expect(text).toContain("stop sharing");
+      expect(text).toContain("If you're under 18, a parent or guardian approves each coach or physio.");
+    }
+    // Export is stated exactly.
+    expect(LANDING_COPY.trust.cards.find((card) => card.title === "Export or delete")!.body).toBe(
+      "Download everything you've logged as JSON or CSV files, get a PDF summary, or delete your account.",
+    );
   });
 
   it("positions Zamor for every sport, tennis first (Phase 7)", () => {
@@ -185,7 +215,8 @@ describe("LandingPage", () => {
     expect(document.body.textContent).toContain("Estimated");
     expect(document.body.textContent).toMatch(/\d AU\b/);
     expect(await runAxe(container)).toHaveNoViolations();
-  });
+    // Whole-page axe takes ~1 s alone but ~5x longer during the parallel suite run.
+  }, 15_000);
 });
 
 describe("Landing footer and contact settings (build-time env)", () => {

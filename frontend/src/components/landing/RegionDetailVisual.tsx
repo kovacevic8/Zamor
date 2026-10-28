@@ -41,7 +41,7 @@ export function RegionDetailVisual() {
         {regionDetail.eyebrow} · {EXAMPLE_LABEL}
       </p>
       <div className="mt-1 flex items-center justify-between gap-2">
-        <p className="text-xl font-black italic tracking-tight">{REGION.name}</p>
+        <p className="text-xl font-medium tracking-[-0.02em]">{REGION.name}</p>
         <LevelPill level={LEVEL} />
       </div>
       <LoadStat

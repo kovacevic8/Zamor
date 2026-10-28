@@ -1,36 +1,70 @@
+import Image from "next/image";
+import type { CSSProperties, ReactNode } from "react";
 import { LANDING_ANCHORS, LANDING_COPY } from "./copy";
-import { HeroVisual } from "./HeroVisual";
+import { HeroDemo } from "./HeroDemo";
 import { CtaLink } from "./LandingNav";
 
-/** docs/DESIGN.md section 8.2. The H1 is the page's only level-one heading. */
-export function Hero() {
+function delay(seconds: number): CSSProperties {
+  return { "--site-delay": `${String(seconds)}s` } as CSSProperties;
+}
+
+/**
+ * The full-bleed photo hero (the reference's first screen). The photo is mood imagery
+ * (`alt=""`) and the page's LCP element, so it is preloaded. Text sits on a dark gradient that
+ * keeps white text at AA contrast even over the sun. The H1 is the page's only level-one
+ * heading; `notice` (the account-deleted line) renders above the text. The glass nav
+ * (`LandingNav`) is laid over the top of the photo by `LandingPage`.
+ */
+export function Hero({ notice }: { notice?: ReactNode }) {
   const { hero } = LANDING_COPY;
   return (
-    <section
-      aria-labelledby="hero-heading"
-      className="mx-auto grid w-full max-w-6xl gap-10 px-4 pt-6 pb-12 lg:grid-cols-2 lg:items-center lg:gap-8 lg:pt-12"
-    >
-      <div className="flex flex-col gap-5">
-        <p className="text-sm font-semibold tracking-wider text-accent uppercase">{hero.eyebrow}</p>
-        <h1 id="hero-heading" className="landing-display text-[44px] sm:text-6xl lg:text-7xl">
-          <span>{hero.titleStart} </span>
-          <span className="text-accent">{hero.titleAccent}</span>
-        </h1>
-        <p className="max-w-prose text-base text-muted sm:text-lg">{hero.body}</p>
-        <p className="max-w-prose text-sm font-semibold text-foreground sm:text-base" data-testid="hero-sports">
-          {hero.sports}
-        </p>
-        <div className="flex flex-wrap gap-3">
-          <CtaLink href={`#${LANDING_ANCHORS.earlyAccess}`}>{hero.cta}</CtaLink>
-          <a
-            href={`#${LANDING_ANCHORS.features}`}
-            className="inline-flex min-h-11 items-center justify-center rounded-button border border-border px-5 py-2 text-base font-bold hover:bg-surface"
-          >
-            {hero.secondary}
-          </a>
+    <div className="site-dark relative isolate overflow-hidden bg-[#1A1410] text-white">
+      <Image
+        src="/img/vital/hero-balance-sunset.jpg"
+        alt=""
+        fill
+        preload
+        fetchPriority="high"
+        sizes="100vw"
+        className="site-settle -z-20 object-cover object-[60%_40%]"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(10,17,14,0.55)_0%,rgba(10,17,14,0.45)_32%,rgba(10,17,14,0.72)_60%,rgba(10,17,14,0.92)_100%)]"
+      />
+      <section
+        aria-labelledby="hero-heading"
+        className="mx-auto flex min-h-[720px] w-full max-w-[1320px] flex-col justify-end gap-10 px-4 pt-28 pb-12 sm:px-8 lg:min-h-[880px] lg:flex-row lg:items-end lg:justify-between lg:px-14 lg:pb-[72px]"
+      >
+        <div className="flex max-w-[780px] flex-col gap-6 lg:gap-7">
+          {notice}
+          <p className="site-label site-in text-white/85" style={delay(0.15)}>
+            {hero.eyebrow}
+          </p>
+          <h1 id="hero-heading" className="site-display site-in text-[46px] sm:text-7xl lg:text-[88px]" style={delay(0.3)}>
+            <span>{hero.titleStart} </span>
+            <em className="site-em">{hero.titleAccent}</em>
+          </h1>
+          <div className="site-in flex flex-col gap-5" style={delay(0.45)}>
+            <p className="max-w-[540px] text-[15px] leading-[1.6] text-white/90 sm:text-base">{hero.body}</p>
+            <p className="max-w-[540px] text-sm font-medium text-white" data-testid="hero-sports">
+              {hero.sports}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <CtaLink href={`#${LANDING_ANCHORS.earlyAccess}`} className="min-h-[52px] px-6 text-[15px]" arrow>
+                {hero.cta}
+              </CtaLink>
+              <a
+                href={`#${LANDING_ANCHORS.howItWorks}`}
+                className="site-btn inline-flex min-h-[52px] items-center rounded-full border border-white/40 px-6 text-[15px] font-medium text-white hover:bg-white/10"
+              >
+                {hero.secondary}
+              </a>
+            </div>
+          </div>
         </div>
-      </div>
-      <HeroVisual />
-    </section>
+        <HeroDemo />
+      </section>
+    </div>
   );
 }

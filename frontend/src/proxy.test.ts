@@ -209,6 +209,7 @@ describe("content security policy (H4)", () => {
       "/favicon.ico",
       "/icons/icon-192.png",
       "/icons/icon-512.png",
+      "/img/vital/hero-balance-sunset.jpg",
     ]) {
       expect(matches(asset), asset).toBe(false);
     }

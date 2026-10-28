@@ -26,7 +26,12 @@ cookie name and environment variables keep the `athleteos` name.
 5. No AI-written tips or advice anywhere ("Worth planning a lighter serving day…" is out). The
    "Why is this high?" answer is the deterministic breakdown (contributors, load types, sessions)
    and the existing "How was this calculated?" panel.
-6. No **Coach** tab (Phase 6). No sharing, export or "remembers next time" claims (Phases 3, 5, 6).
+6. No **Coach** tab (Phase 6). Sharing and export shipped in Phases 5 and 6, so the public site
+   may describe them in approved wording only: sharing is by category, the athlete chooses it,
+   can stop it at any time and is never required to share (under 18s: a parent or guardian
+   approves each coach or physio); export is JSON or CSV files plus a PDF summary. AI tips, "remembers next
+   time" claims and video stay out. Owner decision 2026-10-28: Zamor connects to no devices, so
+   the public site names no imports, wearables, Apple Health, WHOOP, Garmin or Health Connect.
 7. No alarm framing: no red meters, no "danger", no "risk", no "injury", no wording that names a
    condition.
    The e2e helpers `expectNoAlarmWording` / `checkLoadScreen` keep enforcing this.
@@ -60,11 +65,13 @@ Light theme (the design). Keep a dark theme with the same roles; the existing to
 | `--error` / `--error-soft` | `#B42318` / `#FDECEA` | form errors only (never for load) |
 | `--focus` | `#2B5CF6` | focus ring |
 
-Landing page only (dark): background `#0B1026`, panel `#121A3D`, blue panel `#2B5CF6`, lime
-`#D4FF3F`, text `#FFFFFF`, muted `#AEB6D6`.
+Public website only (landing, log in / sign up and the email-link screens, privacy notice and
+terms): the light marketing look described in section 8 (cream `#F4F1EC`, ink `#0F1F1A`, peach
+and mint accents, Geist), scoped by `[data-theme="site"]` in `frontend/src/app/site.css`. The
+app screens below keep these tokens and the system font.
 
-Type: system sans stack (no webfont download at build time). Display headings are **heavy italic**
-(`font-black italic tracking-tight`, 28px on screens, 44–72px on the landing page). Section
+Type (app screens): system sans stack (no webfont download at build time). Display headings are **heavy italic**
+(`font-black italic tracking-tight`, 28px on screens). Section
 titles 18px/700. Body 15px. Numbers use `tabular-nums`. Radii: cards 20px, buttons 14px, chips
 10px, pills 999px. Cards have no border and a very soft shadow (`0 1px 2px rgba(14,26,75,.06)`).
 
@@ -172,52 +179,104 @@ This is the existing `SessionReview`, restyled. Title **Decode session**.
 - Primary button **Add to my body load** (= save). The load is computed after saving; the session
   detail then shows the session load card.
 
-## 8. Landing page (`/`) — design page 8
+## 8. Public website: landing page (`/`), auth and legal pages
 
-Public, dark theme, single page, mobile first. Sections in order:
+Restyled 2026-10-28 (branch `restyle-website`). **Visual reference:**
+`design/vital/reference/website/landing.html` (the VITAL marketing site; the reference file wins
+on visuals) with `design/vital/DESIGN.md` sections 4 (motion), 6 (website) and 8
+(accessibility). The logged-in app screens are not part of this and keep sections 1–7.
 
-1. Nav: **ZAMOR.** wordmark, links Features / Simple & detailed / Privacy, button **Get early
-   access** (anchor to the form).
-2. Hero: eyebrow "Early access · tennis first"; H1 "KNOW WHAT TRAINING DOES TO YOUR BODY." with the
-   last two lines in lime; paragraph "Tell Zamor about your session the way you'd tell a teammate.
-   It works out which body regions did the work and keeps a running estimate, so you can see when
-   one area is carrying more than usual."; buttons **Get early access** (lime) and **How it
-   works**. Visual: the body map (real `BodyMap` component with the example week) with two
-   floating cards: "Shoulder · Estimated 1,240 AU · Very high · +40% vs last week" and "AI DECODED
-   · '~80 serves, hard' · Shoulder, Trunk and obliques, Calves". Caption "Example week".
-3. Lime marquee strip: TENNIS / STRENGTH / RUNNING / MOBILITY / MORE SPORTS LATER.
-4. "WHAT IT ACTUALLY DOES." + "No menus to fill in, no guessing which muscles a drill hits. Here's
-   what Zamor does with what you tell it." Cards:
-   - AI DECODE — "JUST DESCRIBE YOUR SESSION." — "'Two hours of tennis, ~80 serves, then
-     deadlifts.' That's enough. Zamor splits it into movements and body parts, and tells you what
-     it assumed so you can correct it." Visual: the Decode card (static markup with the example
-     session; movement and body-part chips).
-   - TRACKED — **16** body regions, front & back — **9** types of load per region.
-   - WEEKLY HEATMAP — "SEE WHERE THE WEEK LANDED." Visual: the heatmap with the example week.
-   - EVERY REGION — "EVERY REGION, SIDE BY SIDE." Visual: the region list.
-   - DRILL IN — "TAP A REGION TO SEE WHY IT'S HIGH." Visual: the region detail (no AI tip).
-5. "SIMPLE OR DETAILED." Simple: "For most days: one body map and what's carrying the most load."
-   Detailed: "For when you want to dig in: every region, every day, compared with last week."
-6. Three trust cards:
-   - 01 **It shows its guesses** — "If Zamor isn't sure what a drill was, it says so. You can fix
-     anything in a tap."
-   - 02 **Your data is yours** — "Private by default. You decide who sees what. We never sell
-     data." (Phase 5 T4b; was "Nobody else sees your training, and we never sell data.")
-   - 03 **It's not a doctor** — "Load estimates help you plan training. They are not medical
-     advice. If something hurts, talk to a physio or doctor."
-7. "WANT TO TRY IT EARLY?" — "We're starting with tennis players. Leave your email and we'll tell
-   you when the beta opens. No spam." Form: email, checkbox **I'm 13 or older** (required), button
-   **Join**. Success: "You're on the list. We'll email you when the beta opens." Errors inline.
-   Small print: "Works on iPhone and Android in the browser · Beta date to be announced · We store
-   your email, your age confirmation, when you signed up and which link you came from, nothing
-   else. We'll delete it once the beta opens." When `PRIVACY_CONTACT_EMAIL` is set (product owner, before launch): "To be
-   removed sooner, email <address>." The form sends `source: "instagram"` when the page was
-   opened with `?src=instagram`, else `"landing"` (the backend allowlist); nothing else is sent.
-   Pre-launch checklist (counsel and product owner): privacy notice, contact address, whether
-   the age gate should be a neutral age question rather than a leading checkbox, and whether to
-   confirm address ownership (double opt-in) before any beta email goes out; today anyone can
-   submit a third party's address and the API answers 202.
-8. Footer: ZAMOR. · Features · Privacy (anchor to the trust cards) · © 2026 Zamor.
+**Look.** Light cream page `#F4F1EC`, ink text `#0F1F1A`, muted text `#4F5D57` (darker than the
+reference's `#5C6B65`, which is 4.4:1 on the `#EAE5DC` privacy band), peach `#FF9F6E` and mint
+`#8FE3B9` as the only accents (dots, bars, highlights and fills; never text on cream), dark
+evergreen bands `#0A110E` (product rail, early access + footer) and an ink ticker band `#0F1F1A`.
+Geist 300/400/500/600 for text and Geist Mono for labels and units, self-hosted by the `geist`
+npm package (`next/font/local`; no Google Fonts, the CSP is self-only), applied only to the
+`[data-theme="site"]` wrapper (`frontend/src/lib/siteFonts.ts`). Large light display headings
+(weight 300, tracking −.045em) with one emphasised word in 500; mono upper-case section labels
+"01 / The idea"; cards radius 28, photo tiles 24–28, pills 999; glass panels (dark
+`rgba(10,17,14,.62)` or light `rgba(255,255,255,.86)` with blur, solid fallback). Photos from
+`design/vital/assets/images`, copied to `frontend/public/img/vital/` (Pixabay Content License,
+`LICENSE.txt` there), all decorative (`alt=""`), `next/image` with `sizes`, the hero preloaded,
+the rest lazy. Text on photos sits on gradients dark enough for AA (hero ≥ .45 black-green at the
+heading, ≥ .7 behind body text).
+
+**Motion** (`frontend/src/app/site.css`): hero blocks rise + blur-in with a stagger; the hero
+photo settles from 1.12; blocks below the fold rise in when they enter the viewport
+(`RevealOnScroll`: content visible without JS, in print and under reduced motion; below 640px
+wide the rise has no blur; decorative sketch bars draw only once their block is revealed); the example card's recognised words get a
+sweeping highlight; the ticker slides (pauses on hover, focus and with a
+Pause button, WCAG 2.2.2); the live dot pulses three times only. Under `prefers-reduced-motion`
+nothing animates, the ticker wraps and drops its loop copy and Pause button, and the carousel
+buttons jump instead of smooth-scrolling.
+
+**Landing sections in order** (all strings in `frontend/src/components/landing/copy.ts`):
+
+1. Glass pill nav over the hero photo: wordmark (Z mark + "Zamor"), links How it works /
+   Features / Simple & detailed / Privacy (from `lg`), **Log in**, **Get early access**.
+2. Hero (full-bleed photo): eyebrow "Early access · every sport, tennis first"; H1 "Know what
+   training does to your **body.**"; the paragraph and sports line as before; **Get early
+   access** and **How it works**. Beside it (below it on mobile) the animated example card
+   (the reference's "Autolog"): labelled "Example", the sentence "Tennis for 80 minutes, pretty
+   intense, RPE 8.", the understood fields, "Estimated session load · 80 min × RPE 8 · 640 AU",
+   "Reported by you · High confidence" (example confidence 0.8). No bar or gauge under the
+   number: peach never encodes load.
+3. Ticker "Example entries": parsed examples across sports, each "… → est. N AU". Deliberate
+   exception to "every estimate shows confidence and source": the ticker is a one-line
+   decorative band labelled "Example entries"; the hero and how-it-works example cards carry
+   both.
+4. 01 / The idea — one paragraph, second half muted.
+5. 02 / How it works — clay-court photo with a glass "Example · Tennis practice" panel (90 min,
+   RPE 7, Est. 630 AU, "Reported by you · High confidence") and four steps: Describe, Review, Estimate, Compare.
+6. 03 / What it does — "What it actually does." bento of real app pieces with the example week:
+   the interactive body map with the selected region's card (Estimated, AU, level, change,
+   confidence, source) and the decoded example, the dark "Tracked 16 / 9" card, region detail,
+   decode, heatmap, region list.
+7. 04 / In the app — dark band, horizontal rail of seven photo cards (plain-language logging,
+   body-region load, weekly trends, check-ins and soreness, tennis in depth, Ask Zamor,
+   coaches/physios/guardians) with Previous / Next buttons (`aria-controls`; at either end
+   `aria-disabled` and a no-op, never `disabled`, so keyboard focus stays) and a focusable
+   scroll region (`role="region"`, "Zamor features") around the list.
+8. 05 / Every sport — full-bleed photo band, "Built for every **sport.**", the sports list.
+9. 06 / Two views — "Simple or detailed." two cards.
+10. 07 / Privacy (`#privacy`) — sticky "Private by default." and five rows: It shows its
+    guesses, Your data is yours, Share by category, Export or delete, It's not a doctor.
+11. 08 / Early access (`#early-access`) on the evergreen band — "Want to try it early?", the
+    form (email, **I'm 13 or older**, **Join**) in a glass panel, the small print and the
+    optional removal sentence. Behaviour unchanged: `source: "instagram"` for `?src=instagram`,
+    else `"landing"`; nothing else is sent. Pre-launch checklist as before (privacy notice,
+    contact address, neutral age question, double opt-in).
+12. Footer on the same band: wordmark, "Estimated training load for athletes. Not medical
+    advice.", How it works / Features / Privacy, Privacy notice / Terms of use / Instagram (when
+    configured), © 2026 Zamor.
+
+After an account deletion (`/?account=deleted`) the neutral notice sits above the hero text on
+a solid cream card with ink text, so it reads over the photo.
+
+**Auth and legal pages** (`frontend/src/components/site/PublicShell.tsx`): same cream, Geist and
+wordmark (linking home); page titles in the light display style. Auth pages put the hero photo
+and line beside the form from `lg`; legal pages are one reading column. Forms, validation,
+flows and routes are unchanged.
+
+**Zamor overrides of the VITAL reference** (these win over the reference and its DESIGN.md):
+
+- The brand is Zamor; the word "VITAL" never appears.
+- Only what Zamor does today. Left out on purpose: food/photo meal logging, body or camera
+  scans, Mind/breathing, clubs/social/community, device HRV claims, "no streaks" claims, avatar
+  testimonials and named sample users. No imports or devices at all (owner decision
+  2026-10-28): no Apple Health, WHOOP, Garmin, Health Connect or wearables, no heart rate or
+  sleep from devices.
+- Photos: adults or no people only; no photo of a possible minor next to body-load copy.
+- Every load number shows "Estimated"/"est." and AU (section 1.1; this overrides VITAL rule 6
+  "no estimated"), and the example card shows confidence and source. Example values are labelled
+  "Example" / "Example entries" / "Example week".
+- The load ramp inside the site scope is ordinal ink (`#EAE5DC` → `#0F1F1A`), never red, orange
+  or green; peach and mint never encode a load level (no peach bars or gauges near a number;
+  peach is only the live dot, the ticker separators, the wordmark bar and transcript highlights).
+- No external requests at runtime (fonts and photos are same-origin; `public/img/` is excluded
+  from the proxy like `public/icons/`).
+- WCAG AA text contrast, 44px targets, visible focus (ink on cream, peach on dark), works at
+  375px with 16px gutters and at 1280–1440px without horizontal scroll.
 
 All phone visuals are the real components rendered with a deterministic **example week** dataset
 (`frontend/src/lib/demo/`), labelled "Example week", never a real athlete's data.

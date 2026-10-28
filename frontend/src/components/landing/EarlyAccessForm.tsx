@@ -88,9 +88,9 @@ export function EarlyAccessForm() {
   }
 
   return (
-    <div className="landing-cta mt-6 flex flex-col gap-4">
+    <div className="site-form flex flex-col gap-4">
       {joined ? null : (
-        <form noValidate onSubmit={handleSubmit} onChange={clearError} className="flex max-w-md flex-col gap-4">
+        <form noValidate onSubmit={handleSubmit} onChange={clearError} className="flex flex-col gap-4">
           <Input
             ref={emailRef}
             id={EMAIL_ID}
@@ -121,7 +121,7 @@ export function EarlyAccessForm() {
             </div>
             <FieldError id={`${AGE_ID}-error`}>{errors.ageConfirmed}</FieldError>
           </div>
-          <Button type="submit" loading={pending} className="sm:min-w-40 sm:self-start">
+          <Button type="submit" loading={pending} className="min-h-12 sm:min-w-40 sm:self-start">
             {earlyAccess.submit}
           </Button>
         </form>
@@ -131,7 +131,7 @@ export function EarlyAccessForm() {
         role="status"
         aria-live="polite"
         className={cn(
-          "max-w-md text-base",
+          "text-base",
           joined && "rounded-card bg-accent-soft px-4 py-3 font-semibold",
           formError && "rounded-card border border-error bg-error-soft px-4 py-3",
           !joined && !formError && "sr-only",

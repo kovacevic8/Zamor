@@ -1,0 +1,162 @@
+import Image from "next/image";
+import type { ReactNode } from "react";
+import { cn } from "@/lib/cn";
+import { SOURCE_LABELS } from "@/lib/labels";
+import { confidenceWord } from "@/lib/load/format";
+import { LANDING_ANCHORS, LANDING_COPY } from "./copy";
+import { DEMO_CONFIDENCE } from "./HeroDemo";
+
+function capitalise(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
+/** The mono section number above a heading: "02 / How it works". */
+export function SectionLabel({ children, className }: { children: string; className?: string }) {
+  return <p className={cn("site-label text-muted", className)}>{children}</p>;
+}
+
+/** A large light heading with one emphasised word: `start` <em>`accent`</em> `end`. */
+export function DisplayHeading({
+  id,
+  start,
+  accent,
+  end,
+  className,
+  size = "text-[40px] sm:text-5xl lg:text-[60px]",
+}: {
+  id: string;
+  start: string;
+  accent?: string;
+  end?: string;
+  className?: string;
+  /** The font-size classes (`cn` does not merge conflicting utilities, so they are one prop). */
+  size?: string;
+}) {
+  return (
+    <h2 id={id} className={cn("site-display", size, className)}>
+      {start}
+      {accent ? (
+        <>
+          {" "}
+          <em className="site-em">{accent}</em>
+        </>
+      ) : null}
+      {end ? ` ${end}` : null}
+    </h2>
+  );
+}
+
+/** Max width and side gutters shared by every section (16px at 375, 56px from `lg`). */
+export function Wrap({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("mx-auto w-full max-w-[1320px] px-4 sm:px-8 lg:px-14", className)}>{children}</div>;
+}
+
+/** "01 / The idea": the one-paragraph description, its second half muted. */
+export function IdeaSection() {
+  const { idea } = LANDING_COPY;
+  return (
+    <section aria-label={idea.label} className="py-24 lg:py-36">
+      <Wrap className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-[72px]">
+        <SectionLabel className="site-reveal lg:mt-3">{idea.label}</SectionLabel>
+        <p className="site-reveal text-[28px] leading-[1.2] font-normal tracking-[-0.03em] sm:text-4xl lg:text-[44px] lg:leading-[1.18]">
+          {idea.lead} <span className="text-muted">{idea.leadMuted}</span>
+        </p>
+      </Wrap>
+    </section>
+  );
+}
+
+/** "05 / Every sport": the full-bleed photo band with the sports list (Phase 7). */
+export function SportsBand() {
+  const { sports, strip } = LANDING_COPY;
+  return (
+    <section aria-labelledby="sports-heading" className="site-dark relative isolate overflow-hidden bg-[#26332B] text-white">
+      <Image src="/img/vital/forest-light.jpg" alt="" fill sizes="100vw" className="-z-20 object-cover" />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(10,17,14,0.62),rgba(10,17,14,0.78))]"
+      />
+      <Wrap className="flex min-h-[560px] flex-col items-center justify-center gap-7 py-24 text-center lg:min-h-[680px]">
+        <SectionLabel className="site-reveal">{sports.label}</SectionLabel>
+        <DisplayHeading
+          id="sports-heading"
+          start={sports.titleStart}
+          accent={sports.titleAccent}
+          className="site-reveal max-w-[820px]"
+          size="text-5xl sm:text-6xl lg:text-[76px]"
+        />
+        <p className="site-reveal max-w-[480px] text-[17px] leading-[1.55] text-white/90">{sports.body}</p>
+        <ul aria-label={sports.listLabel} className="site-reveal flex max-w-[760px] flex-wrap justify-center gap-2">
+          {strip.map((sport) => (
+            <li
+              key={sport}
+              className="site-glass-dark site-mono rounded-full px-4 py-2.5 text-xs tracking-[0.08em] text-white uppercase"
+            >
+              {sport}
+            </li>
+          ))}
+        </ul>
+      </Wrap>
+    </section>
+  );
+}
+
+/** "02 / How it works": the photo with the example's fields in a glass panel, and four steps. */
+export function HowItWorks() {
+  const { how } = LANDING_COPY;
+  const fields = [how.card.duration, how.card.effort, how.card.load];
+  return (
+    <section id={LANDING_ANCHORS.howItWorks} aria-labelledby="how-heading" className="pb-24 lg:pb-36">
+      <Wrap className="grid items-stretch gap-10 lg:grid-cols-2 lg:gap-[72px]">
+        <div className="site-zoom site-reveal relative min-h-[460px] overflow-hidden rounded-[28px] bg-[#C9532E] lg:min-h-[680px]">
+          <Image
+            src="/img/vital/tennis-clay-court.jpg"
+            alt=""
+            fill
+            sizes="(min-width: 1024px) 50vw, 100vw"
+            className="object-cover object-[70%_60%]"
+          />
+          <div className="site-glass-light absolute inset-x-3 bottom-3 rounded-[20px] p-5 sm:inset-x-5 sm:bottom-5 sm:p-[22px]">
+            <p className="site-label mb-3 text-[11px] text-muted">{how.card.label}</p>
+            <dl className="grid grid-cols-3 gap-3 sm:gap-4">
+              {fields.map((field) => (
+                <div key={field.name}>
+                  <dt className="site-mono text-[11px] text-muted">{field.name}</dt>
+                  <dd className="mt-1 text-lg leading-none font-medium tracking-[-0.02em] tabular-nums sm:text-[22px]">
+                    {field.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-4 border-t border-[#0F1F1A]/10 pt-3 text-xs text-muted">
+              {SOURCE_LABELS.reported} · {capitalise(confidenceWord(DEMO_CONFIDENCE))}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between gap-10 lg:py-4">
+          <div className="site-reveal flex flex-col gap-5">
+            <SectionLabel>{how.label}</SectionLabel>
+            <DisplayHeading id="how-heading" start={how.titleStart} accent={how.titleAccent} end={how.titleEnd} />
+          </div>
+          <ol className="border-t border-border">
+            {how.steps.map((step) => (
+              <li
+                key={step.number}
+                className="site-reveal grid grid-cols-[44px_minmax(0,1fr)] gap-4 border-b border-border px-1 py-6 transition-colors hover:bg-[#143C33]/[0.04] sm:grid-cols-[56px_minmax(0,1fr)] sm:px-2"
+              >
+                <span className="site-mono pt-1 text-[13px] text-muted" aria-hidden="true">
+                  {step.number}
+                </span>
+                <div>
+                  <h3 className="mb-1.5 text-xl leading-tight font-medium tracking-[-0.01em]">{step.title}</h3>
+                  <p className="text-[15px] leading-[1.55] text-muted">{step.body}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </Wrap>
+    </section>
+  );
+}
