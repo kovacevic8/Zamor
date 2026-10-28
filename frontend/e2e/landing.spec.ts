@@ -29,7 +29,7 @@ async function checkLanding(page: Page, width: 375 | 1280): Promise<void> {
   // No auth cookie, no redirect: the page itself renders.
   await expect(page).toHaveURL(/\/$/);
   await expect(page).toHaveTitle("Zamor");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/know what training does to your body\./i);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/your whole team, on the same page\./i);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 
   // The hero number: Estimated, the unit, the level, the change, confidence and source.
@@ -49,6 +49,21 @@ async function checkLanding(page: Page, width: 375 | 1280): Promise<void> {
   for (const region of await regions.all()) {
     expect(await region.getAttribute("aria-label")).toMatch(/AU estimated/);
   }
+
+  // Team coordination (owner, 2026-10-28): the athlete decides, sharing is per person and
+  // revocable, and every not-yet-built feature carries the visible coming label.
+  await expect(page.getByText("The athlete decides who sees what.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Everyone who supports the athlete." })).toBeVisible();
+  const privacy = page.locator("#privacy");
+  await expect(privacy).toContainText("You can stop sharing at any time.");
+  await expect(privacy).toContainText("If you're under 18, a parent or guardian approves each coach or physio.");
+  const coming = page.locator("[data-coming='true']");
+  expect(await coming.count()).toBeGreaterThanOrEqual(8);
+  for (const block of await coming.all()) await expect(block).toContainText("Coming in early access");
+  await expect(page.locator("[data-coming='true']", { hasText: "Nutritionist" })).toHaveCount(1);
+  await expect(page.locator("[data-coming='true']", { hasText: "Training load from every entry, counted once" })).toHaveCount(1);
+  const pageText = await page.locator("body").innerText();
+  expect(pageText).not.toMatch(/everyone (?:knows|sees) everything|full visibility|\bsee all\b|nothing hidden/i);
 
   // The trust cards and the form are there, verbatim.
   await expect(page.getByRole("heading", { name: "It's not a doctor" })).toBeVisible();
@@ -191,7 +206,7 @@ test.describe("at 1280px", () => {
     await page.route(WAITLIST, (route) => route.fulfill(fulfilJson(202, { status: "accepted" })));
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Landing" });
-    await expect(nav.getByRole("link", { name: "Features" })).toHaveAttribute("href", "#features");
+    await expect(nav.getByRole("link", { name: "Training load" })).toHaveAttribute("href", "#features");
     await expect(nav.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "#privacy");
     await nav.getByRole("link", { name: "Get early access" }).click();
     await expect(page).toHaveURL(/#early-access$/);
@@ -285,6 +300,16 @@ test("the account-deleted notice sits on a solid surface over the hero photo", a
   const background = await notice.evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(background).toBe("rgb(244, 241, 236)");
   await expectFitsViewport(page);
+  // The hero's entrance (rise + fade, up to ~2.4 s) must finish before axe reads the colours:
+  // against a fast production server axe otherwise samples the CTA mid-fade (1.42:1).
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished),
+    ),
+  );
   await expectAxeClean(page);
 });
 

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { SOURCE_LABELS } from "@/lib/labels";
 import { confidenceWord } from "@/lib/load/format";
+import { ComingBlock, ComingTag } from "./Coming";
 import { LANDING_ANCHORS, LANDING_COPY } from "./copy";
 import { DEMO_CONFIDENCE } from "./HeroDemo";
 
@@ -66,7 +67,7 @@ export function IdeaSection() {
   );
 }
 
-/** "05 / Every sport": the full-bleed photo band with the sports list (Phase 7). */
+/** "08 / Every sport": the full-bleed photo band with the sports list (Phase 7). */
 export function SportsBand() {
   const { sports, strip } = LANDING_COPY;
   return (
@@ -101,7 +102,125 @@ export function SportsBand() {
   );
 }
 
-/** "02 / How it works": the photo with the example's fields in a glass panel, and four steps. */
+/** A row of the roles list: the role in the heavier weight and what they do, muted. */
+function RoleRow({ role, note, marker }: { role: string; note: string; marker: string }) {
+  return (
+    <li className="grid gap-1 border-b border-border px-1 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-baseline sm:gap-6 sm:px-2">
+      <p className="inline-flex items-center gap-2.5 text-lg font-medium tracking-[-0.01em]">
+        <span className={marker} aria-hidden="true" />
+        {role}
+      </p>
+      <p className="text-[15px] leading-[1.5] text-muted">{note}</p>
+    </li>
+  );
+}
+
+/**
+ * "02 / The team": who is on the athlete's team. The roles that exist today, then the roles and
+ * teams still being built in one block labelled "Coming in early access". Live rows have a solid
+ * dot, coming rows a dashed one, and the label says it in words (never shape or colour alone).
+ */
+export function TeamSection() {
+  const { team } = LANDING_COPY;
+  return (
+    <section id={LANDING_ANCHORS.team} aria-labelledby="team-heading" className="pb-24 lg:pb-36">
+      <Wrap className="grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-[72px]">
+        <div className="site-reveal flex flex-col gap-5 lg:sticky lg:top-10 lg:self-start">
+          <SectionLabel>{team.label}</SectionLabel>
+          <DisplayHeading id="team-heading" start={team.titleStart} accent={team.titleAccent} />
+          <p className="max-w-[440px] text-base leading-[1.6] text-muted">{team.body}</p>
+        </div>
+        <div className="flex flex-col gap-10">
+          <div className="site-reveal">
+            <h3 id="team-live" className="site-label mb-3 text-[11px] text-muted">
+              {team.liveLabel}
+            </h3>
+            <ul aria-labelledby="team-live" className="border-t border-border">
+              {team.live.map((row) => (
+                <RoleRow key={row.role} role={row.role} note={row.note} marker="h-2 w-2 rounded-full bg-[#0F1F1A]" />
+              ))}
+            </ul>
+          </div>
+          <ComingBlock className="site-reveal flex flex-col gap-4">
+            <ComingTag className="self-start" />
+            <ul aria-label={LANDING_COPY.comingLabel} className="border-t border-border">
+              {team.coming.map((row) => (
+                <RoleRow
+                  key={row.role}
+                  role={row.role}
+                  note={row.note}
+                  marker="h-2 w-2 rounded-full border-2 border-dashed border-[#4F5D57]"
+                />
+              ))}
+            </ul>
+            <div className="site-card flex flex-col gap-2 p-5 sm:p-6">
+              <h3 className="text-xl leading-snug font-medium">{team.teams.title}</h3>
+              <p className="text-[15px] leading-[1.5] text-muted">{team.teams.body}</p>
+            </div>
+          </ComingBlock>
+        </div>
+      </Wrap>
+    </section>
+  );
+}
+
+/**
+ * "05 / The athlete's memory" (Phase 7c, all coming): the section is one `ComingBlock` with its
+ * label under the heading; the photo tile carries a labelled example of the timeline's entries
+ * (kinds and who added them, no numbers).
+ */
+export function MemorySection() {
+  const { memory } = LANDING_COPY;
+  return (
+    <section id={LANDING_ANCHORS.memory} aria-labelledby="memory-heading" className="py-24 lg:py-36">
+      <Wrap>
+        <ComingBlock className="grid items-stretch gap-10 lg:grid-cols-2 lg:gap-[72px]">
+          <div className="flex flex-col justify-center gap-8">
+            <div className="site-reveal flex flex-col gap-5">
+              <SectionLabel>{memory.label}</SectionLabel>
+              <DisplayHeading id="memory-heading" start={memory.titleStart} accent={memory.titleAccent} />
+              <ComingTag className="self-start" />
+              <p className="max-w-[480px] text-base leading-[1.6] text-muted">{memory.body}</p>
+            </div>
+            <ul className="site-reveal grid gap-4 sm:grid-cols-2">
+              {memory.items.map((item) => (
+                <li key={item.title} className="site-card flex flex-col gap-2 p-5">
+                  <h3 className="text-lg leading-snug font-medium">{item.title}</h3>
+                  <p className="text-[15px] leading-[1.5] text-muted">{item.body}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="site-zoom site-reveal relative min-h-[420px] overflow-hidden rounded-[28px] bg-[#3A3A33] lg:min-h-[600px]">
+            <Image
+              src="/img/vital/window-calm.jpg"
+              alt=""
+              fill
+              sizes="(min-width: 1024px) 50vw, 100vw"
+              className="object-cover object-[50%_50%]"
+            />
+            <div className="site-glass-light absolute inset-x-3 bottom-3 rounded-[20px] p-5 sm:inset-x-5 sm:bottom-5 sm:p-[22px]">
+              <p className="site-label mb-3 text-[11px] text-muted">{memory.example.label}</p>
+              <ol className="flex flex-col">
+                {memory.example.entries.map((entry) => (
+                  <li
+                    key={entry.kind}
+                    className="flex items-baseline justify-between gap-3 border-b border-[#0F1F1A]/10 py-2.5 last:border-b-0"
+                  >
+                    <span className="text-[15px] font-medium">{entry.kind}</span>
+                    <span className="text-right text-[13px] text-muted">{entry.detail}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </ComingBlock>
+      </Wrap>
+    </section>
+  );
+}
+
+/** "03 / How it works": the photo with the athlete's example log in a glass panel, and the steps. */
 export function HowItWorks() {
   const { how } = LANDING_COPY;
   const fields = [how.card.duration, how.card.effort, how.card.load];
@@ -137,23 +256,34 @@ export function HowItWorks() {
         <div className="flex flex-col justify-between gap-10 lg:py-4">
           <div className="site-reveal flex flex-col gap-5">
             <SectionLabel>{how.label}</SectionLabel>
-            <DisplayHeading id="how-heading" start={how.titleStart} accent={how.titleAccent} end={how.titleEnd} />
+            <DisplayHeading id="how-heading" start={how.titleStart} accent={how.titleAccent} />
           </div>
           <ol className="border-t border-border">
-            {how.steps.map((step) => (
-              <li
-                key={step.number}
-                className="site-reveal grid grid-cols-[44px_minmax(0,1fr)] gap-4 border-b border-border px-1 py-6 transition-colors hover:bg-[#143C33]/[0.04] sm:grid-cols-[56px_minmax(0,1fr)] sm:px-2"
-              >
-                <span className="site-mono pt-1 text-[13px] text-muted" aria-hidden="true">
-                  {step.number}
-                </span>
-                <div>
-                  <h3 className="mb-1.5 text-xl leading-tight font-medium tracking-[-0.01em]">{step.title}</h3>
-                  <p className="text-[15px] leading-[1.55] text-muted">{step.body}</p>
-                </div>
-              </li>
-            ))}
+            {how.steps.map((step) => {
+              const className =
+                "site-reveal grid grid-cols-[44px_minmax(0,1fr)] gap-4 border-b border-border px-1 py-6 transition-colors hover:bg-[#143C33]/[0.04] sm:grid-cols-[56px_minmax(0,1fr)] sm:px-2";
+              const content = (
+                <>
+                  <span className="site-mono pt-1 text-[13px] text-muted" aria-hidden="true">
+                    {step.number}
+                  </span>
+                  <div>
+                    <h3 className="mb-1.5 text-xl leading-tight font-medium tracking-[-0.01em]">{step.title}</h3>
+                    <p className="text-[15px] leading-[1.55] text-muted">{step.body}</p>
+                    {step.coming ? <ComingTag className="mt-3" /> : null}
+                  </div>
+                </>
+              );
+              return step.coming ? (
+                <ComingBlock as="li" key={step.number} className={className}>
+                  {content}
+                </ComingBlock>
+              ) : (
+                <li key={step.number} className={className}>
+                  {content}
+                </li>
+              );
+            })}
           </ol>
         </div>
       </Wrap>

@@ -169,12 +169,31 @@ describe("Ticker", () => {
 describe("HeroDemo", () => {
   it("is labelled as an example and shows the estimate with AU, the formula, confidence and source", () => {
     render(<HeroDemo />);
-    const card = screen.getByRole("group", { name: "Example: estimated session load" });
-    expect(card).toHaveTextContent("Example");
+    const card = screen.getByRole("group", { name: "Example: shared record" });
+    expect(card).toHaveTextContent("Example · Shared record");
     expect(card).toHaveTextContent("Estimated session load");
-    expect(card).toHaveTextContent("80 min × RPE 8");
-    expect(within(card).getByTestId("hero-demo-load")).toHaveTextContent("640AU");
+    expect(card).toHaveTextContent("90 min × RPE 7");
+    expect(within(card).getByTestId("hero-demo-load")).toHaveTextContent("630AU");
     expect(card).toHaveTextContent("Reported by you · High confidence");
-    expect(card).toHaveTextContent("“Tennis for 80 minutes, pretty intense, RPE 8.”");
+    expect(card).toHaveTextContent("“Tennis practice, 90 minutes, RPE 7.”");
+  });
+
+  it("shows the example record by role, with the physio's restriction summary labelled as coming", async () => {
+    const { container } = render(<HeroDemo />);
+    const entries = within(screen.getByRole("group", { name: "Example: shared record" })).getAllByRole("listitem");
+    expect(entries.map((entry) => entry.textContent)).toEqual([
+      expect.stringContaining("Athlete · Logged tennis practice"),
+      expect.stringContaining("Coach · Proposed Thursday's session"),
+      expect.stringContaining("Physio · Shared a restriction summary"),
+    ]);
+    // The athlete's log and the coach's proposal exist today; the restriction summary is Phase 7b.
+    expect(entries[0]).not.toHaveAttribute("data-coming");
+    expect(entries[1]).not.toHaveAttribute("data-coming");
+    expect(entries[2]).toHaveAttribute("data-coming", "true");
+    expect(entries[2]).toHaveTextContent("Coming in early access");
+    expect(entries[0]).not.toHaveTextContent("Coming in early access");
+    // No named people: every entry starts with a role.
+    for (const entry of entries) expect(entry.textContent).toMatch(/^(?:Athlete|Coach|Physio) · /);
+    expect(await runAxe(container)).toHaveNoViolations();
   });
 });

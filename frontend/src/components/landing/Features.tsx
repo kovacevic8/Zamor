@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { BodyMapDemo } from "./BodyMapDemo";
+import { ComingBlock, ComingTag } from "./Coming";
 import { LANDING_ANCHORS, LANDING_COPY } from "./copy";
 import { DecodeVisual } from "./DecodeVisual";
 import { HeatmapVisual } from "./HeatmapVisual";
@@ -30,8 +31,10 @@ function FeatureCard({ eyebrow, title, body, children, className }: FeatureCardP
 }
 
 /**
- * "03 / What it does": the bento of real app pieces with the example week. The body map card is
- * interactive; the others are static markup of the app's screens, each captioned "Example week".
+ * "06 / Training load": load as one feature of the record. The coming card (load from every
+ * entry, counted once; Phase 7c) sits under the heading with its label, then the bento of real
+ * app pieces with the example week. The body map card is interactive; the others are static
+ * markup of the app's screens, each captioned "Example week".
  */
 export function Features() {
   const { features } = LANDING_COPY;
@@ -45,6 +48,20 @@ export function Features() {
           </div>
           <p className="max-w-[400px] text-base leading-[1.6] text-muted">{features.body}</p>
         </div>
+
+        <ComingBlock
+          as="article"
+          aria-labelledby="shared-load-heading"
+          className="site-reveal flex flex-col gap-3 rounded-[28px] border border-dashed border-[#4F5D57] p-5 sm:p-7 lg:flex-row lg:items-center lg:justify-between lg:gap-10"
+        >
+          <div className="flex max-w-[720px] flex-col gap-2">
+            <h3 id="shared-load-heading" className="text-[22px] leading-tight font-medium tracking-[-0.02em]">
+              {features.shared.title}
+            </h3>
+            <p className="text-[15px] leading-[1.55] text-muted">{features.shared.body}</p>
+          </div>
+          <ComingTag className="self-start lg:self-center" />
+        </ComingBlock>
 
         <div className="grid items-start gap-4 lg:grid-cols-3">
           <FeatureCard eyebrow={features.bodyMap.eyebrow} title={features.bodyMap.title} className="lg:col-span-2">

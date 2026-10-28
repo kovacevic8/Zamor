@@ -3,7 +3,10 @@
  * example-week labels, axe, and the wording rules of docs/SAFETY_AND_LANGUAGE.md on every
  * string of the landing sources and on the rendered page (no risk, injury, danger, diagnosis
  * or alarm framing; no AI tips, memory, wearable or video claims, nothing from the VITAL
- * reference that Zamor does not do).
+ * reference that Zamor does not do). Positioning (owner, 2026-10-28): team coordination around
+ * the athlete; the page never says or implies that everyone sees everything, every
+ * not-yet-built feature sits inside a "Coming in early access" labelled element, and the
+ * privacy sentences (the athlete chooses, can stop sharing, under-18 approval) are stated.
  */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import { WAITLIST_COPY } from "@/lib/waitlist";
 import { runAxe } from "@/test/axe";
 import { BANNED_WORDING } from "@/test/wording";
-import { LANDING_COPY, PRIVACY_CONTACT_EMAIL, VISUAL_COPY } from "./copy";
+import { COMING_LABEL, LANDING_COPY, PRIVACY_CONTACT_EMAIL, VISUAL_COPY } from "./copy";
 import { EarlyAccess } from "./EarlyAccess";
 import { LandingFooter } from "./LandingFooter";
 import { LandingPage } from "./LandingPage";
@@ -27,6 +30,61 @@ import { LandingPage } from "./LandingPage";
  */
 const OUT_OF_SCOPE_CLAIMS =
   /remembers|\btip\b|wearable|\bvideo\b|\bmeals?\b|\bfood\b|nutrient|\bscans?\b|breath|\bclubs?\b|communit|streak|\bhrv\b|\bvital\b/i;
+
+/**
+ * Wording that claims or implies that everyone sees everything (owner brief 2026-10-28, safety
+ * review): sharing is the athlete's choice, per person and per category.
+ */
+const EVERYONE_SEES_EVERYTHING =
+  /everyone (?:knows|sees|can see) everything|\b(?:knows?|sees?) everything\b|full visibility|\bsee all\b|nothing hidden|nothing is hidden/i;
+
+/**
+ * Features that are not built yet (docs/ROADMAP.md Phases 7b and 7c). Each string is rendered
+ * text that must sit inside a `data-coming` element showing "Coming in early access".
+ */
+const COMING_FEATURES = [
+  "Teams and organizations",
+  "Athletic trainer",
+  "Nutritionist",
+  "Sport psychologist",
+  "Shared notes from staff",
+  "The physio shares a summary",
+  "Shared a restriction summary",
+  "Clinical notes stay clinical",
+  "Joining is not sharing",
+  "Staff log sessions too",
+  "Training load from every entry, counted once",
+  "Everything in one",
+  "Set-by-set lifts",
+  "Your own health record",
+];
+
+/** Words that only describe coming features: any rendered text using them must be inside a coming block. */
+const COMING_ONLY_WORDING =
+  /restriction summar|nutritionist|sport psycholog|athletic trainer|\bteams? and organi|timeline|set-by-set|health record|counted once|merg|psych note|\bstaff\b|clinical note/i;
+
+/** Features that exist today: never inside a coming block. */
+const LIVE_FEATURES = [
+  "Coaches, physios and guardians",
+  "Coach plans",
+  "Weekly overview for coaches",
+  "Plain-language logging",
+  "Body-region load",
+  "Weekly trends",
+  "Check-ins and soreness",
+  "Ask Zamor",
+  "Tennis in depth",
+  "Export or delete",
+  "The athlete logs",
+  "The coach plans",
+  "Per person, per category",
+];
+
+function expectInsideComingBlock(element: Element, what: string): void {
+  const block = element.closest("[data-coming='true']");
+  expect(block, `${what} must sit inside a "Coming in early access" block`).not.toBeNull();
+  expect(block!.textContent, what).toContain(COMING_LABEL);
+}
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -65,15 +123,17 @@ describe("LandingPage", () => {
     expect(copy).not.toMatch(/\bWHOOP\b|\bGarmin\b|Health Connect|Apple Health|wearable|import/i);
     // docs/SAFETY_AND_LANGUAGE.md "Privacy": sharing never pressures.
     expect(copy).not.toMatch(/coach can see everything|\brequired\b|must share/i);
-    const sharing = [
-      LANDING_COPY.product.cards.find((card) => card.title === "Coaches, physios and guardians")!.body,
-      LANDING_COPY.trust.cards.find((card) => card.title === "Share by category")!.body,
-    ];
-    for (const text of sharing) {
-      expect(text).toMatch(/\bchoose\b|\bpick\b/);
+    const sharingCard = LANDING_COPY.product.cards.find((card) => card.title === "Coaches, physios and guardians")!.body;
+    const perCategory = LANDING_COPY.trust.cards.find((card) => card.title === "Per person, per category")!.body;
+    for (const text of [sharingCard, perCategory]) {
+      expect(text).toMatch(/\bchoose\b|\bpick\b/i);
       expect(text).toContain("stop sharing");
-      expect(text).toContain("If you're under 18, a parent or guardian approves each coach or physio.");
     }
+    expect(perCategory).toContain("Sharing is always your choice");
+    expect(sharingCard).toContain("If you're under 18, a parent or guardian approves each coach or physio.");
+    expect(LANDING_COPY.trust.cards.find((card) => card.title === "A parent or guardian approves")!.body).toBe(
+      "If you're under 18, a parent or guardian approves each coach or physio.",
+    );
     // Export is stated exactly.
     expect(LANDING_COPY.trust.cards.find((card) => card.title === "Export or delete")!.body).toBe(
       "Download everything you've logged as JSON or CSV files, get a PDF summary, or delete your account.",
@@ -101,9 +161,13 @@ describe("LandingPage", () => {
     render(<LandingPage />);
 
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Know what training does to your body.");
-    expect(screen.getByRole("heading", { level: 2, name: "What it actually does." })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Simple or detailed." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your whole team, on the same page.");
+    expect(screen.getByRole("heading", { level: 2, name: "Everyone who supports the athlete." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Each person adds what they know." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "It works because the athlete decides." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Everything in one timeline." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Training load, estimated from what you log." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "What you can use today." })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Want to try it early?" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "It's not a doctor" })).toBeInTheDocument();
     expect(screen.getByRole("main")).toHaveAttribute("id", "main");
@@ -111,10 +175,12 @@ describe("LandingPage", () => {
     const nav = screen.getByRole("navigation", { name: "Landing" });
     expect(within(nav).getByRole("link", { name: "Get early access" })).toHaveAttribute("href", "#early-access");
     expect(within(nav).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "#privacy");
-    expect(document.getElementById("privacy")).not.toBeNull();
-    expect(document.getElementById("early-access")).not.toBeNull();
-    expect(document.getElementById("features")).not.toBeNull();
-    expect(document.getElementById("simple-detailed")).not.toBeNull();
+    expect(within(nav).getByRole("link", { name: "The team" })).toHaveAttribute("href", "#team");
+    expect(within(nav).getByRole("link", { name: "How it works" })).toHaveAttribute("href", "#how-it-works");
+    expect(within(nav).getByRole("link", { name: "Training load" })).toHaveAttribute("href", "#features");
+    for (const id of ["team", "how-it-works", "privacy", "memory", "features", "product", "early-access"]) {
+      expect(document.getElementById(id), id).not.toBeNull();
+    }
 
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(screen.getByLabelText("I'm 13 or older")).toBeRequired();
@@ -129,6 +195,77 @@ describe("LandingPage", () => {
     expect(PRIVACY_CONTACT_EMAIL).toBeNull();
     expect(within(smallPrint).queryByRole("link")).not.toBeInTheDocument();
     expect(smallPrint).not.toHaveTextContent("To be removed sooner");
+  });
+
+  it("never claims or implies that everyone sees everything, and never that joining a team shares data", () => {
+    const copy = JSON.stringify([LANDING_COPY, VISUAL_COPY, WAITLIST_COPY]);
+    expect(copy).not.toMatch(EVERYONE_SEES_EVERYTHING);
+    // Membership is not consent (docs/ROADMAP.md Phases 7b-7f).
+    expect(copy).not.toMatch(/joining (?:a|the) team (?:shares|gives|grants) (?!nothing)/i);
+    expect(copy).toContain("Joining a team shares nothing");
+    render(<LandingPage />);
+    expect(document.body.textContent).not.toMatch(EVERYONE_SEES_EVERYTHING);
+    // Psych notes: author and athlete only. Clinical notes: never to coaches.
+    const psych = screen.getAllByText(/psych notes|Sport psychologist/i);
+    expect(psych.length).toBeGreaterThanOrEqual(3);
+    for (const text of screen.getAllByText(/psych notes/i)) {
+      expect(text).toHaveTextContent("seen only by their author and the athlete");
+    }
+    expect(screen.getByText(/Clinical notes are never shown to coaches/)).toBeInTheDocument();
+  });
+
+  it("puts every not-yet-built feature inside a labelled Coming in early access block, and no live feature", () => {
+    render(<LandingPage />);
+
+    for (const feature of COMING_FEATURES) {
+      const matches = screen.getAllByText(feature, { exact: false });
+      expect(matches.length, feature).toBeGreaterThan(0);
+      for (const element of matches) expectInsideComingBlock(element, feature);
+    }
+    // Any rendered text that names a coming-only feature is inside a coming block too.
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let checked = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      if (COMING_ONLY_WORDING.test(text)) {
+        expectInsideComingBlock(node.parentElement!, text);
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(10);
+    // Every coming block shows the label as visible text.
+    const blocks = document.querySelectorAll("[data-coming='true']");
+    expect(blocks.length).toBeGreaterThanOrEqual(8);
+    for (const block of blocks) expect(block.textContent).toContain(COMING_LABEL);
+    // Features that exist today are stated plainly, never under the coming label.
+    for (const feature of LIVE_FEATURES) {
+      const element = screen.getAllByText(feature)[0]!;
+      expect(element.closest("[data-coming='true']"), feature).toBeNull();
+    }
+    // The hero's example record: the athlete's log and the coach's proposal are live, the
+    // physio's restriction summary is coming.
+    const demo = screen.getByTestId("hero-demo");
+    expect(within(demo).getByText(/Logged tennis practice/).closest("[data-coming='true']")).toBeNull();
+    expect(within(demo).getByText(/Proposed Thursday's session/).closest("[data-coming='true']")).toBeNull();
+    expectInsideComingBlock(within(demo).getByText(/Shared a restriction summary/), "hero restriction summary");
+  });
+
+  it("states the privacy sentences: the athlete decides and chooses, can stop sharing, under-18 approval", () => {
+    render(<LandingPage />);
+
+    const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
+    expect(within(hero).getByText(/The athlete decides who sees what\./)).toBeInTheDocument();
+
+    const privacy = document.getElementById("privacy")!;
+    expect(privacy).toHaveTextContent("It works because the athlete decides.");
+    expect(privacy).toHaveTextContent("Choose what each person sees, such as training, load or check-ins.");
+    expect(privacy).toHaveTextContent("You can stop sharing at any time.");
+    expect(privacy).toHaveTextContent("If you're under 18, a parent or guardian approves each coach or physio.");
+    expect(privacy).toHaveTextContent("Private by default.");
+    // These rows describe features that exist today.
+    for (const title of ["Per person, per category", "A parent or guardian approves"]) {
+      expect(within(privacy).getByRole("heading", { level: 3, name: title }).closest("[data-coming='true']")).toBeNull();
+    }
   });
 
   it("shows the hero estimate with Estimated, AU, the level, the delta, confidence and source", () => {

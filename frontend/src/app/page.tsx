@@ -7,7 +7,7 @@ import "./site.css";
 export const metadata: Metadata = {
   // Absolute: the layout's "%s · Zamor" template would double the name.
   title: { absolute: APP_NAME },
-  description: `Know what training does to your body. Tell ${APP_NAME} about your session the way you'd tell a teammate.`,
+  description: `Your whole team, on the same page. ${APP_NAME} is one shared record for an athlete and the people who support them; the athlete decides who sees what.`,
 };
 
 /**

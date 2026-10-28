@@ -32,6 +32,13 @@ cookie name and environment variables keep the `athleteos` name.
    approves each coach or physio); export is JSON or CSV files plus a PDF summary. AI tips, "remembers next
    time" claims and video stay out. Owner decision 2026-10-28: Zamor connects to no devices, so
    the public site names no imports, wearables, Apple Health, WHOOP, Garmin or Health Connect.
+   Owner decision 2026-10-28 (positioning): the public site leads with team coordination around
+   the athlete; it never says or implies that everyone sees everything ("full visibility", "see
+   all", "nothing hidden"), never implies that joining a team shares data, and labels every
+   Phase 7b/7c feature (teams and organizations, athletic trainer / nutritionist / sport
+   psychologist roles, staff notes, restriction summaries, staff-logged sessions, duplicate
+   merging, load from everyone's entries, the memory timeline, set-by-set lifts, the health
+   record) "Coming in early access".
 7. No alarm framing: no red meters, no "danger", no "risk", no "injury", no wording that names a
    condition.
    The e2e helpers `expectNoAlarmWording` / `checkLoadScreen` keep enforcing this.
@@ -210,45 +217,74 @@ Pause button, WCAG 2.2.2); the live dot pulses three times only. Under `prefers-
 nothing animates, the ticker wraps and drops its loop copy and Pause button, and the carousel
 buttons jump instead of smooth-scrolling.
 
+**Messaging** (owner, 2026-10-28): team coordination around the athlete, training load as one
+supporting feature. One shared record for the athlete and the people who support them; each
+person adds what they know and sees only what the athlete shares with them. Truthful
+availability: what exists today is stated plainly; anything not built yet sits inside an element
+with `data-coming="true"` that shows the visible label **Coming in early access** (`ComingBlock` /
+`ComingTag`, `frontend/src/components/landing/Coming.tsx`: dashed outline, outlined dot and the
+words, never colour alone). `LandingPage.test.tsx` checks every coming feature against it.
+
 **Landing sections in order** (all strings in `frontend/src/components/landing/copy.ts`):
 
-1. Glass pill nav over the hero photo: wordmark (Z mark + "Zamor"), links How it works /
-   Features / Simple & detailed / Privacy (from `lg`), **Log in**, **Get early access**.
-2. Hero (full-bleed photo): eyebrow "Early access · every sport, tennis first"; H1 "Know what
-   training does to your **body.**"; the paragraph and sports line as before; **Get early
-   access** and **How it works**. Beside it (below it on mobile) the animated example card
-   (the reference's "Autolog"): labelled "Example", the sentence "Tennis for 80 minutes, pretty
-   intense, RPE 8.", the understood fields, "Estimated session load · 80 min × RPE 8 · 640 AU",
-   "Reported by you · High confidence" (example confidence 0.8). No bar or gauge under the
-   number: peach never encodes load.
+1. Glass pill nav over the hero photo: wordmark (Z mark + "Zamor"), links The team / How it
+   works / Privacy / Training load (from `lg`), **Log in**, **Get early access**.
+2. Hero (full-bleed photo): eyebrow "Early access · every sport, tennis first"; H1 "Your whole
+   team, on the same **page.**"; "The athlete and the people who support them, working from one
+   shared record. The athlete decides who sees what."; the sports line; **Get early access** and
+   **How it works**. Beside it (below it on mobile) the animated example card "Example · Shared
+   record" with three entries by role (no names): Athlete · Logged tennis practice (the sentence
+   "Tennis practice, 90 minutes, RPE 7." with its recognised parts highlighted, "Estimated session
+   load · 90 min × RPE 7 · 630 AU", "Reported by you · High confidence"); Coach · Proposed
+   Thursday's session (accepted by the athlete); Physio · Shared a restriction summary ("No
+   serving until Friday." The clinical note stays with the physio.) labelled Coming in early
+   access. No bar or gauge under the number: peach never encodes load.
 3. Ticker "Example entries": parsed examples across sports, each "… → est. N AU". Deliberate
    exception to "every estimate shows confidence and source": the ticker is a one-line
    decorative band labelled "Example entries"; the hero and how-it-works example cards carry
    both.
-4. 01 / The idea — one paragraph, second half muted.
-5. 02 / How it works — clay-court photo with a glass "Example · Tennis practice" panel (90 min,
-   RPE 7, Est. 630 AU, "Reported by you · High confidence") and four steps: Describe, Review, Estimate, Compare.
-6. 03 / What it does — "What it actually does." bento of real app pieces with the example week:
-   the interactive body map with the selected region's card (Estimated, AU, level, change,
-   confidence, source) and the decoded example, the dark "Tracked 16 / 9" card, region detail,
-   decode, heatmap, region list.
-7. 04 / In the app — dark band, horizontal rail of seven photo cards (plain-language logging,
-   body-region load, weekly trends, check-ins and soreness, tennis in depth, Ask Zamor,
-   coaches/physios/guardians) with Previous / Next buttons (`aria-controls`; at either end
-   `aria-disabled` and a no-op, never `disabled`, so keyboard focus stays) and a focusable
-   scroll region (`role="region"`, "Zamor features") around the list.
-8. 05 / Every sport — full-bleed photo band, "Built for every **sport.**", the sports list.
-9. 06 / Two views — "Simple or detailed." two cards.
-10. 07 / Privacy (`#privacy`) — sticky "Private by default." and five rows: It shows its
-    guesses, Your data is yours, Share by category, Export or delete, It's not a doctor.
-11. 08 / Early access (`#early-access`) on the evergreen band — "Want to try it early?", the
+4. 01 / The idea — one paragraph (one shared record; each person adds what they know and sees
+   only what the athlete chooses to share), second half muted.
+5. 02 / The team (`#team`) — "Everyone who supports the **athlete.**": roles today (athlete,
+   coach, S&C coach, physio, parent or guardian for under-18s) and, in one coming block, athletic
+   trainer, nutritionist, sport psychologist and a "Teams and organizations" card (joining a team
+   shares nothing on its own; adults first).
+6. 03 / How it works (`#how-it-works`) — clay-court photo with a glass "Example · The athlete's
+   log" panel (90 min, RPE 7, Est. 630 AU, "Reported by you · High confidence") and six steps:
+   The athlete logs; The coach plans; The physio shares a summary (coming); Each person stays
+   current (coach weekly overview); Staff log sessions too (coming); Shared notes from staff
+   (coming).
+7. 04 / Privacy (`#privacy`) — "It works because the athlete **decides.**", private by default,
+   and six rows: Per person, per category (choose, stop sharing at any time, never a condition);
+   A parent or guardian approves (under 18); Joining is not sharing (coming); Clinical notes stay
+   clinical (coming: never shown to coaches, psych notes only author and athlete); Export or
+   delete; It's not a doctor.
+8. 05 / The athlete's memory (`#memory`, all coming) — "Everything in one **timeline.**", the
+   set-by-set lifts and own health record cards, and a photo tile with a labelled example of
+   timeline entries (kinds and who added them, no numbers).
+9. 06 / Training load (`#features`) — "Training load, estimated from what you log." with the
+   coming card "Training load from every entry, counted once", then the bento of real app pieces
+   with the example week: the interactive body map with the selected region's card (Estimated,
+   AU, level, change, confidence, source) and the decoded example, the dark "Tracked 16 / 9"
+   card, region detail, decode, heatmap, region list.
+10. 07 / Available today — dark band, "What you can use **today.**", horizontal rail of nine
+    photo cards, all live (coaches/physios/guardians, coach plans, weekly overview for coaches,
+    plain-language logging, body-region load, weekly trends, check-ins and soreness, Ask Zamor,
+    tennis in depth) with Previous / Next buttons (`aria-controls`; at either end
+    `aria-disabled` and a no-op, never `disabled`, so keyboard focus stays) and a focusable
+    scroll region (`role="region"`, "Zamor features") around the list.
+11. 08 / Every sport — full-bleed photo band, "Built for every **sport.**", the sports list.
+12. 09 / Early access (`#early-access`) on the evergreen band — "Want to try it early?", the
     form (email, **I'm 13 or older**, **Join**) in a glass panel, the small print and the
     optional removal sentence. Behaviour unchanged: `source: "instagram"` for `?src=instagram`,
     else `"landing"`; nothing else is sent. Pre-launch checklist as before (privacy notice,
     contact address, neutral age question, double opt-in).
-12. Footer on the same band: wordmark, "Estimated training load for athletes. Not medical
-    advice.", How it works / Features / Privacy, Privacy notice / Terms of use / Instagram (when
-    configured), © 2026 Zamor.
+13. Footer on the same band: wordmark, "Estimated training load for athletes. Not medical
+    advice.", How it works / Training load / Privacy, Privacy notice / Terms of use / Instagram
+    (when configured), © 2026 Zamor.
+
+The former "06 / Two views — Simple or detailed." section was removed in the repositioning (the
+app's Simple / Detailed toggle is unchanged).
 
 After an account deletion (`/?account=deleted`) the neutral notice sits above the hero text on
 a solid cream card with ink text, so it reads over the photo.
@@ -261,7 +297,8 @@ flows and routes are unchanged.
 **Zamor overrides of the VITAL reference** (these win over the reference and its DESIGN.md):
 
 - The brand is Zamor; the word "VITAL" never appears.
-- Only what Zamor does today. Left out on purpose: food/photo meal logging, body or camera
+- Only what Zamor does today, plus Phase 7b/7c features under the visible "Coming in early
+  access" label. Left out on purpose: food/photo meal logging, body or camera
   scans, Mind/breathing, clubs/social/community, device HRV claims, "no streaks" claims, avatar
   testimonials and named sample users. No imports or devices at all (owner decision
   2026-10-28): no Apple Health, WHOOP, Garmin, Health Connect or wearables, no heart rate or

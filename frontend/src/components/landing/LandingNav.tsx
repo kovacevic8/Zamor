@@ -39,7 +39,7 @@ export function CtaLink({
 
 /**
  * The glass pill nav over the hero photo (the reference's header): wordmark, the section links
- * (from `lg`), Log in and the early-access button. Dark glass, so the white text keeps its
+ * (The team, How it works, Privacy, Training load; from `lg`), Log in and the early-access button. Dark glass, so the white text keeps its
  * contrast over the bright sunset.
  */
 export function LandingNav() {
@@ -51,23 +51,23 @@ export function LandingNav() {
         <nav aria-label={nav.label} className="flex items-center gap-1">
           <ul className="mr-2 hidden items-center gap-1 lg:flex">
             <li>
+              <a href={`#${LANDING_ANCHORS.team}`} className={LINK_CLASS}>
+                {nav.team}
+              </a>
+            </li>
+            <li>
               <a href={`#${LANDING_ANCHORS.howItWorks}`} className={LINK_CLASS}>
                 {nav.howItWorks}
               </a>
             </li>
             <li>
-              <a href={`#${LANDING_ANCHORS.features}`} className={LINK_CLASS}>
-                {nav.features}
-              </a>
-            </li>
-            <li>
-              <a href={`#${LANDING_ANCHORS.simpleDetailed}`} className={LINK_CLASS}>
-                {nav.simpleDetailed}
-              </a>
-            </li>
-            <li>
               <a href={`#${LANDING_ANCHORS.privacy}`} className={LINK_CLASS}>
                 {nav.privacy}
+              </a>
+            </li>
+            <li>
+              <a href={`#${LANDING_ANCHORS.features}`} className={LINK_CLASS}>
+                {nav.features}
               </a>
             </li>
           </ul>
