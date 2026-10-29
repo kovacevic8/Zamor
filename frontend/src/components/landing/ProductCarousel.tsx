@@ -40,7 +40,7 @@ const BUTTON_CLASS =
   "site-btn flex h-[52px] w-[52px] items-center justify-center rounded-full text-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-40";
 
 /**
- * "07 / Available today": the dark band with the horizontal rail of the features that exist today (the reference's
+ * "08 / Available today": the dark band with the horizontal rail of the features that exist today (the reference's
  * product carousel). The rail scrolls with touch, trackpad and the keyboard (it is a focusable,
  * named region; arrow keys scroll it natively), and the Previous / Next buttons move it one card
  * at a time. At either end the button is `aria-disabled` (not `disabled`, so keyboard focus stays

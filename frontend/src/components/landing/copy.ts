@@ -2,16 +2,18 @@
  * Every user-facing string of the public website's landing page, in one module so the safety
  * review reads one file (docs/SAFETY_AND_LANGUAGE.md). The layout follows the VITAL marketing
  * reference (`design/vital/reference/website/landing.html`, docs/DESIGN.md section 8) with the
- * Zamor overrides: every example labelled "Example", every load number "Estimated"/"est." with
- * AU, no named people.
+ * Zamor overrides: every example labelled "Example", no named people.
  *
- * Positioning (owner, 2026-10-28): team coordination around the athlete, with training load as
- * one supporting feature. Truthful availability: anything not built yet is a `coming` field (or
- * an item with `coming: true`) and renders inside a "Coming in early access" labelled element
- * (`ComingBlock` in `Sections.tsx`); `LandingPage.test.tsx` checks both. Sharing is always the
- * athlete's choice, by category and revocable; membership never shares data; nothing here says or
- * implies that everyone sees everything. The form's own strings live in `@/lib/waitlist`
- * (`WAITLIST_COPY`); the phone visuals' screen labels are in `VISUAL_COPY` below.
+ * Positioning (owner, 2026-10-28): team coordination around the athlete and the people who
+ * support them. Training load is one short supporting mention with no figures: the public site
+ * shows no load numbers, units, estimate wording, confidence or source lines (owner direction
+ * 2026-10-28, which replaces the earlier "Estimated ... AU" rule for this page). Truthful
+ * availability: anything not built yet is a `coming` field (or an item with `coming: true`) and
+ * renders inside a "Coming in early access" labelled element (`ComingBlock` in `Coming.tsx`);
+ * `LandingPage.test.tsx` checks both. Sharing is always the athlete's choice, by category and
+ * revocable; membership never shares data; nothing here says or implies that everyone sees
+ * everything. The AI organises and drafts; people decide. The form's own strings live in
+ * `@/lib/waitlist` (`WAITLIST_COPY`).
  */
 import { APP_NAME } from "@/lib/brand";
 
@@ -24,8 +26,8 @@ export const LANDING_COPY = {
     label: "Landing",
     team: "The team",
     howItWorks: "How it works",
+    ai: "AI",
     privacy: "Privacy",
-    features: "Training load",
     login: "Log in",
     cta: "Get early access",
   },
@@ -34,16 +36,19 @@ export const LANDING_COPY = {
     /** The H1: the last word is set in the heavier weight (one emphasised word). */
     titleStart: "Your whole team, on the same",
     titleAccent: "page.",
-    body: "The athlete and the people who support them, working from one shared record. The athlete decides who sees what.",
+    body: "The athlete and the people who support them, working from one shared record. The athlete decides who sees what, person by person.",
     /** Phase 7: the sports line under the paragraph; tennis first, then the others. */
     sports: "Tennis, running, soccer, basketball, swimming, baseball, golf, volleyball and more.",
     cta: "Get early access",
     secondary: "How it works",
+    /** The line under the buttons, linking to /signup (accounts for everyone). */
+    supportLead: "Coach, physio or parent?",
+    supportLink: "Create an account to support your athletes.",
   },
   /**
-   * The hero's example card: a short example of the shared record. The athlete's log (with its
-   * estimate) and the coach's proposal exist today; the physio's restriction summary is Phase 7b
-   * and carries the coming label.
+   * The hero's example card: a short example of the shared record, by role, with no figures.
+   * The athlete's log and the coach's proposal exist today; the physio's restriction summary is
+   * Phase 7b and carries the coming label.
    */
   demo: {
     label: "Example",
@@ -53,16 +58,14 @@ export const LANDING_COPY = {
       role: "Athlete",
       action: "Logged tennis practice",
       /** Typed or spoken; the recognised parts are highlighted in turn. */
-      transcript: ["Tennis practice", ", ", "90 minutes", ", ", "RPE 7", "."],
+      transcript: ["Tennis practice", ", ", "90 minutes", ", ", "pretty hard", "."],
+      reviewed: "Reviewed and saved by the athlete",
     },
-    loadLabel: "Estimated session load",
-    formula: "90 min × RPE 7",
-    load: "630",
-    unit: "AU",
     coach: {
       role: "Coach",
       action: "Proposed Thursday's session",
-      detail: "Serve and return, 60 min · Accepted by the athlete",
+      /** A fixed `ProposalTitle` (backend/app/schemas/planning.py), not serve-related. */
+      detail: "Footwork and movement, 60 min · Accepted by the athlete",
     },
     coming: {
       role: "Physio",
@@ -70,20 +73,20 @@ export const LANDING_COPY = {
       detail: "“No serving until Friday.” The clinical note stays with the physio.",
     },
   },
-  /** The ticker of parsed example entries under the hero. Rendered upper case by CSS. */
+  /** The ticker of example entries under the hero: what exists today, by role, no figures. */
   ticker: {
     label: "Example entries",
     pause: "Pause the example entries",
     play: "Play the example entries",
     items: [
-      "Tennis · 80 min · RPE 8 → est. 640 AU",
-      "Running · 45 min · RPE 6 → est. 270 AU",
-      "Soccer · 90 min · RPE 7 → est. 630 AU",
-      "Strength · 50 min · RPE 7 → est. 350 AU",
-      "Swimming · 60 min · RPE 5 → est. 300 AU",
-      "Basketball · 75 min · RPE 7 → est. 525 AU",
-      "Volleyball · 90 min · RPE 6 → est. 540 AU",
-      "Baseball · 120 min · RPE 4 → est. 480 AU",
+      "Athlete · logged tennis practice",
+      "Coach · proposed a footwork session · accepted",
+      "Athlete · daily check-in",
+      "S&C coach · proposed a strength session",
+      "Parent · approved a coach",
+      "Athlete · shared training with a physio",
+      "Coach · weekly overview",
+      "Athlete · stopped sharing check-ins",
     ],
   },
   /** The sports names (Phase 7: every sport, tennis first), shown in the "Every sport" band. */
@@ -111,13 +114,39 @@ export const LANDING_COPY = {
       { role: "Nutritionist", note: "Adds nutrition notes" },
       { role: "Sport psychologist", note: "Notes seen only by their author and the athlete" },
     ],
+    comingNote: "These roles, and teams, are for athletes 18 and over.",
     teams: {
       title: "Teams and organizations",
-      body: "One athlete account across more than one team. Joining a team shares nothing on its own. For athletes 18 and over at first.",
+      body: "One athlete account across more than one team. Joining a team shares nothing on its own. For athletes 18 and over.",
     },
   },
+  /** Accounts for everyone (owner, 2026-10-28): one signup for athletes, staff and parents. */
+  accounts: {
+    label: "03 / Accounts for everyone",
+    titleStart: "For coaches, physios and",
+    titleAccent: "parents.",
+    body: `Anyone who supports an athlete can create their own ${APP_NAME} account. One signup works for everyone: athletes, coaches, physios and parents use the same kind of account. A coach signs up to support their athletes and sees only what each athlete shares with them.`,
+    cta: "Create an account",
+    groups: [
+      {
+        title: "Coaches and S&C coaches",
+        items: [
+          "See the categories each athlete shares with you",
+          "Send plan proposals the athlete accepts or declines",
+          "Get a weekly overview of larger changes, for athletes who turn it on",
+        ],
+      },
+      { title: "Physios", items: ["See the categories each athlete shares with you"] },
+      { title: "Parents and guardians", items: ["Approve each coach or physio for an athlete under 18"] },
+    ],
+    coming: [
+      "Team spaces, and inviting a whole squad",
+      "Nutritionist, sport psychologist and athletic trainer roles",
+      "Staff logging sessions, with the athlete asked for their own RPE",
+    ],
+  },
   how: {
-    label: "03 / How it works",
+    label: "04 / How it works",
     titleStart: "Each person adds what they",
     titleAccent: "know.",
     steps: [
@@ -136,19 +165,19 @@ export const LANDING_COPY = {
       {
         number: "03",
         title: "The physio shares a summary",
-        body: "Instead of clinical notes, a physio shares a short restriction summary, such as “no serving until Friday”. Coaches never see the clinical note.",
+        body: "Instead of clinical notes, a physio shares a short restriction summary, such as “no serving until Friday”, with the people you've chosen. Coaches never see the clinical note.",
         coming: true,
       },
       {
         number: "04",
         title: "Each person stays current",
-        body: "Each person sees the latest of what the athlete shares with them. A coach's weekly overview lists the larger changes, for athletes who turn it on.",
+        body: "Each person sees the latest of what the athlete shares with them. A weekly overview for coaches lists the larger changes in training load, only for athletes who share load and turn it on.",
         coming: false,
       },
       {
         number: "05",
         title: "Staff log sessions too",
-        body: "A coach or physio logs a practice or a lift session, and the athlete is asked for their own RPE.",
+        body: "A coach or physio logs a practice or a lift session, and the athlete is asked for their own RPE. If the athlete logged it too, the two entries merge and count once.",
         coming: true,
       },
       {
@@ -158,15 +187,56 @@ export const LANDING_COPY = {
         coming: true,
       },
     ],
+    /** The photo panel: what the athlete said, as fields; no figures beyond what they reported. */
     card: {
       label: "Example · The athlete's log",
-      duration: { name: "Duration", value: "90 min" },
-      effort: { name: "Effort", value: "RPE 7" },
-      load: { name: "Load", value: "Est. 630 AU" },
+      fields: [
+        { name: "Sport", value: "Tennis" },
+        { name: "Duration", value: "90 min" },
+        { name: "Effort", value: "Hard" },
+      ],
+      note: "Reviewed by the athlete before saving",
     },
   },
+  /** The AI system (owner, 2026-10-28): what it does today, what is coming, and its limits. */
+  ai: {
+    label: "05 / The AI",
+    titleStart: "The AI organises. People",
+    titleAccent: "decide.",
+    body: `${APP_NAME}'s AI turns what people tell it into an organised record and drafts in words. It never decides anything for you.`,
+    live: [
+      {
+        title: "From words to a log",
+        body: "Type or say how a session went. The AI turns it into a structured log, shows what it assumed, and you review and correct it before saving.",
+      },
+      {
+        title: "A weekly summary in words",
+        body: "A short summary of your week that cites the sessions it used.",
+      },
+      {
+        title: `Ask ${APP_NAME}`,
+        body: "Ask about what you've logged. Answers cite their sources. It stays off until you turn it on.",
+      },
+    ],
+    coming: [
+      {
+        title: "Drafts for staff",
+        body: "Drafts staff notes and follow-up tasks. A person approves each one before anything is saved.",
+      },
+      {
+        title: "Answers from the whole record",
+        body: "Answers “when did I last…” from the whole shared record, keeping each person's view to what the athlete shares.",
+      },
+    ],
+    principlesLabel: "Principles",
+    principles: [
+      "The AI organises and drafts; people decide.",
+      "Nothing it drafts is saved without a person approving it.",
+      "It is not a doctor and gives no medical advice.",
+    ],
+  },
   trust: {
-    label: "04 / Privacy",
+    label: "06 / Privacy",
     titleStart: "It works because the athlete",
     titleAccent: "decides.",
     body: "Private by default. Your training, check-ins and soreness log are visible only to you until you invite someone and choose what they see. We never sell data.",
@@ -175,7 +245,7 @@ export const LANDING_COPY = {
         number: "01",
         tag: "Your call",
         title: "Per person, per category",
-        body: "Choose what each person sees, such as training, load or check-ins. You can stop sharing at any time. Sharing is always your choice; a coach can never make it a condition.",
+        body: `Choose what each person sees, such as training, load or check-ins. You can stop sharing at any time. Sharing is always your choice, and ${APP_NAME} never requires it.`,
         coming: false,
       },
       {
@@ -196,7 +266,7 @@ export const LANDING_COPY = {
         number: "04",
         tag: "Clinical",
         title: "Clinical notes stay clinical",
-        body: "Clinical notes are never shown to coaches; a coach sees only the restriction summary a clinician chooses to share. Psych notes are seen only by their author and the athlete.",
+        body: "Clinical notes are never shown to coaches. If you share restriction summaries with your coach, a physio can send them a short one, such as “no serving until Friday”. Psych notes are seen only by their author and the athlete. For athletes 18 and over.",
         coming: true,
       },
       {
@@ -210,20 +280,20 @@ export const LANDING_COPY = {
         number: "06",
         tag: "Not medical",
         title: "It's not a doctor",
-        body: "Load estimates help you plan training. They are not medical advice. If something hurts, talk to a physio or doctor.",
+        body: "Zamor helps you plan and coordinate training. It is not medical advice. If something hurts, talk to a physio or doctor.",
         coming: false,
       },
     ],
   },
   /** Phase 7c, all of it coming: the section renders inside one `ComingBlock`. */
   memory: {
-    label: "05 / The athlete's memory",
+    label: "07 / The athlete's memory",
     titleStart: "Everything in one",
     titleAccent: "timeline.",
     body: "Sessions, matches, check-ins, soreness, plans and the notes your team shares with you, in one searchable timeline. Each person only ever sees the parts you share with them.",
     items: [
       { title: "Set-by-set lifts", body: "Each set's reps and weight, with your best lifts over time." },
-      { title: "Your own health record", body: "Appointments, notes and documents, private to you." },
+      { title: "Your own health record", body: "Appointments, notes and documents, private to you. For athletes 18 and over." },
     ],
     example: {
       label: "Example",
@@ -235,35 +305,9 @@ export const LANDING_COPY = {
       ],
     },
   },
-  features: {
-    label: "06 / Training load",
-    title: "Training load, estimated from what you log.",
-    body: "Session load is minutes × effort (session RPE), spread across 16 body regions. Every number shows how it was calculated, and weekly trends compare each region with last week and your 4-week average.",
-    /** Phase 7c (load from everyone's entries, duplicate merging): coming. */
-    shared: {
-      title: "Training load from every entry, counted once",
-      body: `When a coach or physio logs a session, it counts once you add your own RPE. If you and your coach log the same practice, ${APP_NAME} suggests merging them, so it is counted once.`,
-    },
-    bodyMap: { eyebrow: "Body map", title: "Tap a region to see its estimate." },
-    decode: {
-      eyebrow: "AI decode",
-      title: "Just describe your session.",
-      body: `‘Two hours of tennis, ~80 serves, then deadlifts.’ That's enough. ${APP_NAME} splits it into movements and body parts, and tells you what it assumed so you can correct it.`,
-    },
-    tracked: {
-      eyebrow: "Tracked",
-      regions: "16",
-      regionsLabel: "body regions, front & back",
-      types: "9",
-      typesLabel: "types of load per region",
-    },
-    heatmap: { eyebrow: "Weekly heatmap", title: "See where the week landed." },
-    regions: { eyebrow: "Every region", title: "Every region, side by side." },
-    drillIn: { eyebrow: "Drill in", title: "Tap a region to see why it's high." },
-  },
-  /** Everything on this rail exists today. */
+  /** Everything on this rail exists today; training load is the last card (organisation first). */
   product: {
-    label: "07 / Available today",
+    label: "08 / Available today",
     titleStart: "What you can use",
     titleAccent: "today.",
     previous: "Show previous features",
@@ -280,19 +324,11 @@ export const LANDING_COPY = {
       },
       {
         title: "Weekly overview for coaches",
-        body: "Lists the larger changes in each athlete's estimated load against their own history, only for athletes who share load and turn it on.",
+        body: "Lists the larger changes in each athlete's training load against their own history, only for athletes who share load and turn it on.",
       },
       {
         title: "Plain-language logging",
         body: `Type or dictate a session. Review what ${APP_NAME} understood and correct any field before saving.`,
-      },
-      {
-        title: "Body-region load",
-        body: "An estimated load for each of 16 body regions, with its confidence and a “How was this calculated?” breakdown.",
-      },
-      {
-        title: "Weekly trends",
-        body: "This week compared with last week and with your 4-week average, region by region.",
       },
       {
         title: "Check-ins and soreness",
@@ -306,17 +342,21 @@ export const LANDING_COPY = {
         title: "Tennis in depth",
         body: "Log matches and tournaments, and keep track of your rackets, strings and shoes.",
       },
+      {
+        title: "Training load",
+        body: "Training load per body region, with how each figure was calculated, and weekly trends.",
+      },
     ],
   },
   sports: {
-    label: "08 / Every sport",
+    label: "09 / Every sport",
     titleStart: "Built for every",
     titleAccent: "sport.",
     body: "Log any sport you train. Tennis goes deeper, with matches, tournaments and equipment.",
     listLabel: "Sports",
   },
   earlyAccess: {
-    label: "09 / Early access",
+    label: "10 / Early access",
     title: "Want to try it early?",
     body: "Built for every sport, tennis first. Leave your email and we'll tell you when the beta opens. No spam.",
     emailLabel: "Email",
@@ -332,7 +372,7 @@ export const LANDING_COPY = {
   },
   footer: {
     label: "Footer",
-    tagline: "Estimated training load for athletes. Not medical advice.",
+    tagline: "The athlete's training record, shared on their terms. Not medical advice.",
     copyright: `© 2026 ${APP_NAME}.`,
     privacyPolicy: "Privacy notice",
     terms: "Terms of use",
@@ -348,30 +388,14 @@ export const LANDING_COPY = {
  */
 export { PRIVACY_CONTACT_EMAIL } from "@/lib/publicConfig";
 
-/** Screen labels inside the phone visuals, from the design's app sections. */
-export const VISUAL_COPY = {
-  today: { title: "Your body this week", overallLoad: "Overall load", weeklyTotal: "Weekly total" },
-  decode: { title: "Decode session", breadcrumb: "Activity → Movements → Body parts → Load", notRecognised: "Not recognised yet" },
-  heatmap: { title: "Trends", segment: "Week", legend: "Levels are relative to the largest cell in the grid." },
-  regionList: { title: "Body load", listTitle: "All 16 regions" },
-  regionDetail: { eyebrow: "Detailed", typeOfLoad: "Type of load", whatBuiltIt: "What built it" },
-  /** Names the frames for assistive tech: "Example week: body map". */
-  frames: {
-    bodyMap: "body map",
-    decode: "decode session",
-    heatmap: "weekly heatmap",
-    regionList: "region list",
-    regionDetail: "region detail",
-  },
-} as const;
-
 /** Section anchors shared by the nav, the hero buttons and the footer. */
 export const LANDING_ANCHORS = {
   team: "team",
+  accounts: "accounts",
   howItWorks: "how-it-works",
+  ai: "ai",
   privacy: "privacy",
   memory: "memory",
-  features: "features",
   product: "product",
   earlyAccess: "early-access",
 } as const;

@@ -134,13 +134,18 @@ describe("ProductCarousel", () => {
 });
 
 describe("Ticker", () => {
-  it("labels the entries as examples, every load as est. … AU, and hides the loop copy", () => {
+  // Changed requirement (owner, 2026-10-28): the ticker shows coordination examples by role with
+  // no load figures; it used to require "est. N AU" on every entry.
+  it("labels the entries as examples, by role, with no load figures, and hides the loop copy", () => {
     mockReducedMotion(false);
     render(<Ticker />);
     const list = screen.getByRole("list", { name: "Example entries" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(LANDING_COPY.ticker.items.length);
-    for (const item of items) expect(item).toHaveTextContent(/→ est\. \d+ AU/);
+    for (const item of items) {
+      expect(item).toHaveTextContent(/^(?:Athlete|Coach|S&C coach|Parent|Physio) · /);
+      expect(item.textContent).not.toMatch(/\d|\bAU\b|est\.|estimat/i);
+    }
     // Only one copy is exposed to assistive tech.
     expect(screen.getAllByRole("list")).toHaveLength(1);
   });
@@ -167,15 +172,17 @@ describe("Ticker", () => {
 });
 
 describe("HeroDemo", () => {
-  it("is labelled as an example and shows the estimate with AU, the formula, confidence and source", () => {
+  // Changed requirement (owner, 2026-10-28): no load figures on the public site. The card used
+  // to show "Estimated session load · 630 AU" with confidence and source; it now asserts none.
+  it("is labelled as an example, shows the athlete's sentence reviewed, and no load figure", () => {
     render(<HeroDemo />);
     const card = screen.getByRole("group", { name: "Example: shared record" });
     expect(card).toHaveTextContent("Example · Shared record");
-    expect(card).toHaveTextContent("Estimated session load");
-    expect(card).toHaveTextContent("90 min × RPE 7");
-    expect(within(card).getByTestId("hero-demo-load")).toHaveTextContent("630AU");
-    expect(card).toHaveTextContent("Reported by you · High confidence");
-    expect(card).toHaveTextContent("“Tennis practice, 90 minutes, RPE 7.”");
+    expect(card).toHaveTextContent("“Tennis practice, 90 minutes, pretty hard.”");
+    expect(card).toHaveTextContent("Reviewed and saved by the athlete");
+    expect(card).toHaveTextContent("Footwork and movement, 60 min · Accepted by the athlete");
+    expect(card.textContent).not.toMatch(/\bAU\b|est\.|estimat|×|confidence|Reported by you/i);
+    expect(within(card).queryByTestId("hero-demo-load")).not.toBeInTheDocument();
   });
 
   it("shows the example record by role, with the physio's restriction summary labelled as coming", async () => {

@@ -13,7 +13,7 @@ const MARKERS = [
 ] as const;
 
 /**
- * "04 / Privacy" (the reference's trust section), the reason the shared record works: a sticky
+ * "06 / Privacy" (the reference's trust section), the reason the shared record works: a sticky
  * heading on the left, the rows on the right. Rows about features still being built (teams,
  * clinical notes) are `ComingBlock`s with the label. The footer's and the nav's "Privacy" links
  * land here.

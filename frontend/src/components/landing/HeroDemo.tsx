@@ -1,20 +1,11 @@
 import type { CSSProperties, ReactNode } from "react";
-import { SOURCE_LABELS } from "@/lib/labels";
-import { confidenceWord } from "@/lib/load/format";
-import { LANDING_COPY } from "./copy";
 import { ComingTag } from "./Coming";
-
-/** The example's confidence (still "High"): a clear sentence with duration and RPE both stated, as in the parser gold set. */
-export const DEMO_CONFIDENCE = 0.8;
+import { LANDING_COPY } from "./copy";
 
 const ENTITY_KINDS = ["sport", null, "time", null, "effort", null] as const;
 
 function delay(seconds: number): CSSProperties {
   return { "--site-delay": `${String(seconds)}s` } as CSSProperties;
-}
-
-function capitalise(text: string): string {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
 /** One entry of the example record: who, what, and the entry's own content. */
@@ -59,12 +50,12 @@ function Entry({
 }
 
 /**
- * The hero's animated example card: a short example of the shared record. The athlete's typed
- * sentence (recognised parts highlighted in turn) with its session load ("Estimated", the unit,
- * the formula, confidence and source), the coach's proposal the athlete accepted, and the
- * physio's restriction summary, labelled "Coming in early access" (Phase 7b). Labelled
- * "Example"; the motion is CSS only (`src/app/site.css`) and stops under prefers-reduced-motion,
- * where the card simply shows its final state.
+ * The hero's animated example card: a short example of the shared record, by role, with no
+ * figures (docs/DESIGN.md section 8: no load numbers on the public site). The athlete's typed
+ * sentence (recognised parts highlighted in turn) reviewed and saved, the coach's proposal the
+ * athlete accepted, and the physio's restriction summary, labelled "Coming in early access"
+ * (Phase 7b). Labelled "Example"; the motion is CSS only (`src/app/site.css`) and stops under
+ * prefers-reduced-motion, where the card simply shows its final state.
  */
 export function HeroDemo() {
   const { demo } = LANDING_COPY;
@@ -103,19 +94,7 @@ export function HeroDemo() {
               &rdquo;
             </p>
           </blockquote>
-          <div className="mt-2.5 flex items-end justify-between gap-3 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5">
-            <div className="flex flex-col gap-1">
-              <span className="site-label text-[10.5px] text-white/80">{demo.loadLabel}</span>
-              <span className="site-mono text-xs text-white/75">{demo.formula}</span>
-            </div>
-            <p className="text-[26px] leading-none font-light tracking-[-0.03em] tabular-nums" data-testid="hero-demo-load">
-              {demo.load}
-              <span className="site-mono ml-1.5 text-xs font-normal tracking-[0.04em] text-white/75">{demo.unit}</span>
-            </p>
-          </div>
-          <p className="mt-2 text-xs text-white/80">
-            {SOURCE_LABELS.reported} · {capitalise(confidenceWord(DEMO_CONFIDENCE))}
-          </p>
+          <p className="mt-2 text-xs text-white/80">{demo.athlete.reviewed}</p>
         </Entry>
         <Entry role={demo.coach.role} action={demo.coach.action} start={1.25}>
           <p className="text-[14px] leading-[1.5] text-white">{demo.coach.detail}</p>

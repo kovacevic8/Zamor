@@ -77,8 +77,11 @@ test("main flows run under the nonce CSP with no violations and no failed router
   // Landing (signed out), then signup through the form.
   const first = await expectPolicy(page, "/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  // Interact with the body map so its client code and styles run.
-  await page.locator("[role='button'][data-region-id='knee']").first().click();
+  // Interact with the landing's client components so their code and styles run. (The landing
+  // no longer has a body map, owner direction 2026-10-28; the app's body map is exercised on
+  // /body below.)
+  await page.getByTestId("ticker-toggle").click();
+  await page.getByRole("button", { name: "Show next features" }).click();
 
   const second = await expectPolicy(page, "/signup");
   expect(second, "a fresh nonce per request").not.toBe(first);

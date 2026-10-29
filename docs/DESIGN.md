@@ -38,7 +38,11 @@ cookie name and environment variables keep the `athleteos` name.
    Phase 7b/7c feature (teams and organizations, athletic trainer / nutritionist / sport
    psychologist roles, staff notes, restriction summaries, staff-logged sessions, duplicate
    merging, load from everyone's entries, the memory timeline, set-by-set lifts, the health
-   record) "Coming in early access".
+   record, team spaces, AI drafts for staff) "Coming in early access". Owner direction
+   2026-10-28 (later the same day): the public site shows **no load figures** at all (no
+   numbers, "AU", "Estimated"/"est.", session-RPE maths, confidence or source lines); load is
+   one short mention without figures. Rule 1 above applies to the app screens, not the public
+   site.
 7. No alarm framing: no red meters, no "danger", no "risk", no "injury", no wording that names a
    condition.
    The e2e helpers `expectNoAlarmWording` / `checkLoadScreen` keep enforcing this.
@@ -217,74 +221,95 @@ Pause button, WCAG 2.2.2); the live dot pulses three times only. Under `prefers-
 nothing animates, the ticker wraps and drops its loop copy and Pause button, and the carousel
 buttons jump instead of smooth-scrolling.
 
-**Messaging** (owner, 2026-10-28): team coordination around the athlete, training load as one
-supporting feature. One shared record for the athlete and the people who support them; each
-person adds what they know and sees only what the athlete shares with them. Truthful
-availability: what exists today is stated plainly; anything not built yet sits inside an element
-with `data-coming="true"` that shows the visible label **Coming in early access** (`ComingBlock` /
-`ComingTag`, `frontend/src/components/landing/Coming.tsx`: dashed outline, outlined dot and the
-words, never colour alone). `LandingPage.test.tsx` checks every coming feature against it.
+**Messaging** (owner, 2026-10-28): team coordination around the athlete and organisation over
+load. One shared record for the athlete and the people who support them; each person adds what
+they know and sees only what the athlete shares with them. Anyone who supports an athlete can
+create their own account (one signup for everyone). The AI organises and drafts; people decide.
+**No load figures on the public site** (owner direction 2026-10-28): no numbers, "AU",
+"Estimated"/"est.", session-RPE maths, confidence or source lines; training load is one short
+mention without figures, last among the live features. Truthful availability: what exists today
+is stated plainly; anything not built yet sits inside an element with `data-coming="true"` that
+shows the visible label **Coming in early access** (`ComingBlock` / `ComingTag`,
+`frontend/src/components/landing/Coming.tsx`: dashed outline, outlined dot and the words, never
+colour alone). `LandingPage.test.tsx` checks every coming feature against it and asserts the
+absence of load figures.
 
 **Landing sections in order** (all strings in `frontend/src/components/landing/copy.ts`):
 
 1. Glass pill nav over the hero photo: wordmark (Z mark + "Zamor"), links The team / How it
-   works / Privacy / Training load (from `lg`), **Log in**, **Get early access**.
+   works / AI / Privacy (from `lg`), **Log in**, **Get early access**. No load link.
 2. Hero (full-bleed photo): eyebrow "Early access · every sport, tennis first"; H1 "Your whole
    team, on the same **page.**"; "The athlete and the people who support them, working from one
-   shared record. The athlete decides who sees what."; the sports line; **Get early access** and
-   **How it works**. Beside it (below it on mobile) the animated example card "Example · Shared
-   record" with three entries by role (no names): Athlete · Logged tennis practice (the sentence
-   "Tennis practice, 90 minutes, RPE 7." with its recognised parts highlighted, "Estimated session
-   load · 90 min × RPE 7 · 630 AU", "Reported by you · High confidence"); Coach · Proposed
-   Thursday's session (accepted by the athlete); Physio · Shared a restriction summary ("No
-   serving until Friday." The clinical note stays with the physio.) labelled Coming in early
-   access. No bar or gauge under the number: peach never encodes load.
-3. Ticker "Example entries": parsed examples across sports, each "… → est. N AU". Deliberate
-   exception to "every estimate shows confidence and source": the ticker is a one-line
-   decorative band labelled "Example entries"; the hero and how-it-works example cards carry
-   both.
+   shared record. The athlete decides who sees what, person by person."; the sports line;
+   **Get early access** and **How it works**; the line "Coach, physio or parent? Create an
+   account to support your athletes." linking to `/signup`. Beside it (below it on mobile) the
+   animated example card "Example · Shared record" with three entries by role (no names, no
+   figures): Athlete · Logged tennis practice (the sentence "Tennis practice, 90 minutes, pretty
+   hard." with its recognised parts highlighted, "Reviewed and saved by the athlete"); Coach ·
+   Proposed Thursday's session ("Footwork and movement, 60 min", a fixed `ProposalTitle`,
+   accepted by the athlete); Physio · Shared a restriction summary ("No serving until Friday."
+   The clinical note stays with the physio.) labelled Coming in early access.
+3. Ticker "Example entries": live coordination examples by role, no numbers ("Athlete · logged
+   tennis practice", "Coach · proposed a footwork session · accepted", "Parent · approved a
+   coach", "Athlete · stopped sharing check-ins", …). Pause control and reduced-motion rules
+   unchanged.
 4. 01 / The idea — one paragraph (one shared record; each person adds what they know and sees
    only what the athlete chooses to share), second half muted.
 5. 02 / The team (`#team`) — "Everyone who supports the **athlete.**": roles today (athlete,
-   coach, S&C coach, physio, parent or guardian for under-18s) and, in one coming block, athletic
-   trainer, nutritionist, sport psychologist and a "Teams and organizations" card (joining a team
-   shares nothing on its own; adults first).
-6. 03 / How it works (`#how-it-works`) — clay-court photo with a glass "Example · The athlete's
-   log" panel (90 min, RPE 7, Est. 630 AU, "Reported by you · High confidence") and six steps:
-   The athlete logs; The coach plans; The physio shares a summary (coming); Each person stays
-   current (coach weekly overview); Staff log sessions too (coming); Shared notes from staff
-   (coming).
-7. 04 / Privacy (`#privacy`) — "It works because the athlete **decides.**", private by default,
-   and six rows: Per person, per category (choose, stop sharing at any time, never a condition);
-   A parent or guardian approves (under 18); Joining is not sharing (coming); Clinical notes stay
-   clinical (coming: never shown to coaches, psych notes only author and athlete); Export or
+   coach, S&C coach, physio, parent or guardian for under-18s) and, in one coming block, the line
+   "These roles, and teams, are for athletes 18 and over.", athletic trainer, nutritionist, sport
+   psychologist and a "Teams and organizations" card (joining a team shares nothing on its own;
+   for athletes 18 and over).
+6. 03 / Accounts for everyone (`#accounts`, privacy-band colour) — "For coaches, physios and
+   **parents.**": anyone who supports an athlete can create their own account; one signup works
+   for everyone; a coach sees only what each athlete shares. Live cards: coaches and S&C coaches
+   (see shared categories, send plan proposals, weekly overview), physios (see shared
+   categories), parents and guardians (approve each coach or physio for an athlete under 18).
+   Coming block: team spaces and inviting a whole squad; nutritionist, sport psychologist and
+   athletic trainer roles; staff logging sessions with the athlete asked for their own RPE.
+   **Create an account** links to `/signup`.
+7. 04 / How it works (`#how-it-works`) — clay-court photo with a glass "Example · The athlete's
+   log" panel (Sport Tennis, Duration 90 min, Effort Hard, "Reviewed by the athlete before
+   saving"; no load figure) and six steps: The athlete logs; The coach plans; The physio shares a
+   summary (coming); Each person stays current (weekly overview for coaches); Staff log sessions
+   too (coming; entries merge and count once); Shared notes from staff (coming).
+8. 05 / The AI (`#ai`, evergreen band) — "The AI organises. People **decide.**". Live: from words
+   to a log (review and correct before saving); a weekly summary in words that cites the
+   sessions it used; Ask Zamor (cites sources, opt-in). Coming block: drafts for staff (notes and
+   follow-up tasks a person approves before anything is saved); answers from the whole record
+   (each person's view limited to what the athlete shares). Principles: "The AI organises and
+   drafts; people decide." "Nothing it drafts is saved without a person approving it." "It is
+   not a doctor and gives no medical advice." No accuracy figures, "smart coach", prediction or
+   personalised plans.
+9. 06 / Privacy (`#privacy`) — "It works because the athlete **decides.**", private by default,
+   and six rows: Per person, per category (choose, stop sharing at any time, Zamor never requires
+   it); A parent or guardian approves (under 18); Joining is not sharing (coming); Clinical notes
+   stay clinical (coming: never shown to coaches, restriction summaries only to people the
+   athlete shares them with, psych notes only author and athlete, 18 and over); Export or
    delete; It's not a doctor.
-8. 05 / The athlete's memory (`#memory`, all coming) — "Everything in one **timeline.**", the
-   set-by-set lifts and own health record cards, and a photo tile with a labelled example of
-   timeline entries (kinds and who added them, no numbers).
-9. 06 / Training load (`#features`) — "Training load, estimated from what you log." with the
-   coming card "Training load from every entry, counted once", then the bento of real app pieces
-   with the example week: the interactive body map with the selected region's card (Estimated,
-   AU, level, change, confidence, source) and the decoded example, the dark "Tracked 16 / 9"
-   card, region detail, decode, heatmap, region list.
-10. 07 / Available today — dark band, "What you can use **today.**", horizontal rail of nine
-    photo cards, all live (coaches/physios/guardians, coach plans, weekly overview for coaches,
-    plain-language logging, body-region load, weekly trends, check-ins and soreness, Ask Zamor,
-    tennis in depth) with Previous / Next buttons (`aria-controls`; at either end
-    `aria-disabled` and a no-op, never `disabled`, so keyboard focus stays) and a focusable
-    scroll region (`role="region"`, "Zamor features") around the list.
-11. 08 / Every sport — full-bleed photo band, "Built for every **sport.**", the sports list.
-12. 09 / Early access (`#early-access`) on the evergreen band — "Want to try it early?", the
+10. 07 / The athlete's memory (`#memory`, all coming) — "Everything in one **timeline.**", the
+    set-by-set lifts and own health record (18 and over) cards, and a photo tile with a labelled
+    example of timeline entries (kinds and who added them, no numbers).
+11. 08 / Available today (`#product`) — dark band, "What you can use **today.**", horizontal
+    rail of eight photo cards, all live, organisation first and load last (coaches/physios/
+    guardians, coach plans, weekly overview for coaches, plain-language logging, check-ins and
+    soreness, Ask Zamor, tennis in depth, training load: "Training load per body region, with how
+    each figure was calculated, and weekly trends.") with Previous / Next buttons
+    (`aria-controls`; at either end `aria-disabled` and a no-op, never `disabled`, so keyboard
+    focus stays) and a focusable scroll region (`role="region"`, "Zamor features").
+12. 09 / Every sport — full-bleed photo band, "Built for every **sport.**", the sports list.
+13. 10 / Early access (`#early-access`) on the evergreen band — "Want to try it early?", the
     form (email, **I'm 13 or older**, **Join**) in a glass panel, the small print and the
     optional removal sentence. Behaviour unchanged: `source: "instagram"` for `?src=instagram`,
     else `"landing"`; nothing else is sent. Pre-launch checklist as before (privacy notice,
     contact address, neutral age question, double opt-in).
-13. Footer on the same band: wordmark, "Estimated training load for athletes. Not medical
-    advice.", How it works / Training load / Privacy, Privacy notice / Terms of use / Instagram
+14. Footer on the same band: wordmark, "The athlete's training record, shared on their terms.
+    Not medical advice.", How it works / AI / Privacy, Privacy notice / Terms of use / Instagram
     (when configured), © 2026 Zamor.
 
-The former "06 / Two views — Simple or detailed." section was removed in the repositioning (the
-app's Simple / Detailed toggle is unchanged).
+Removed in the repositioning: the "Simple or detailed." section (the app's Simple / Detailed
+toggle is unchanged) and the "What it does" load bento (body map, decode, heatmap, region list
+and region detail phone visuals).
 
 After an account deletion (`/?account=deleted`) the neutral notice sits above the hero text on
 a solid cream card with ink text, so it reads over the photo.
@@ -304,21 +329,20 @@ flows and routes are unchanged.
   2026-10-28): no Apple Health, WHOOP, Garmin, Health Connect or wearables, no heart rate or
   sleep from devices.
 - Photos: adults or no people only; no photo of a possible minor next to body-load copy.
-- Every load number shows "Estimated"/"est." and AU (section 1.1; this overrides VITAL rule 6
-  "no estimated"), and the example card shows confidence and source. Example values are labelled
-  "Example" / "Example entries" / "Example week".
-- The load ramp inside the site scope is ordinal ink (`#EAE5DC` → `#0F1F1A`), never red, orange
-  or green; peach and mint never encode a load level (no peach bars or gauges near a number;
-  peach is only the live dot, the ticker separators, the wordmark bar and transcript highlights).
+- No load figures on the public site (owner direction 2026-10-28; replaces the earlier rule that
+  every load number on the site shows "Estimated"/"est." and AU with confidence and source, which
+  still applies inside the app, section 1.1). Examples are labelled "Example" / "Example entries".
+- Peach and mint never encode a level; peach is only the live dot, the ticker separators, the
+  wordmark bar and transcript highlights.
 - No external requests at runtime (fonts and photos are same-origin; `public/img/` is excluded
   from the proxy like `public/icons/`).
 - WCAG AA text contrast, 44px targets, visible focus (ink on cream, peach on dark), works at
   375px with 16px gutters and at 1280–1440px without horizontal scroll.
 
-All phone visuals are the real components rendered with a deterministic **example week** dataset
-(`frontend/src/lib/demo/`), labelled "Example week", never a real athlete's data.
+The landing page no longer renders the example-week phone visuals (no load figures on the public
+site). The dataset in `frontend/src/lib/demo/` and its tests are kept for previews.
 
-## 9. Example week dataset (used by the landing page and Storybook-style previews)
+## 9. Example week dataset (Storybook-style previews; no longer shown on the landing page)
 
 Region totals (AU) and vs-last-week deltas, 16 knowledge-base regions:
 

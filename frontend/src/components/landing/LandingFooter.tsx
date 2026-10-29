@@ -12,7 +12,7 @@ type LandingFooterProps = {
 
 /**
  * The footer, continuing the dark early-access band (the reference's footer columns): wordmark
- * and tagline; the section links (How it works, Features, Privacy); the privacy notice and terms
+ * and tagline; the section links (How it works, AI, Privacy); the privacy notice and terms
  * pages and the campaign's Instagram account when configured; the copyright line.
  */
 export function LandingFooter({ instagramHandle = INSTAGRAM_HANDLE }: LandingFooterProps = {}) {
@@ -38,8 +38,8 @@ export function LandingFooter({ instagramHandle = INSTAGRAM_HANDLE }: LandingFoo
                 </Link>
               </li>
               <li>
-                <a href={`#${LANDING_ANCHORS.features}`} className={LINK_CLASS}>
-                  {nav.features}
+                <a href={`#${LANDING_ANCHORS.ai}`} className={LINK_CLASS}>
+                  {nav.ai}
                 </a>
               </li>
               <li>

@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { LANDING_ANCHORS, LANDING_COPY } from "./copy";
 import { HeroDemo } from "./HeroDemo";
@@ -61,6 +62,15 @@ export function Hero({ notice }: { notice?: ReactNode }) {
                 {hero.secondary}
               </a>
             </div>
+            <p className="max-w-[540px] text-sm text-white/90" data-testid="hero-support">
+              {hero.supportLead}{" "}
+              <Link
+                href="/signup"
+                className="inline-flex min-h-11 items-center font-medium text-white underline underline-offset-4 hover:no-underline"
+              >
+                {hero.supportLink}
+              </Link>
+            </p>
           </div>
         </div>
         <HeroDemo />

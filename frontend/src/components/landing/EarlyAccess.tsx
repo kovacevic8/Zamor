@@ -8,7 +8,7 @@ type EarlyAccessProps = {
 };
 
 /**
- * "09 / Early access" on the dark evergreen band (the reference's closing CTA): the large
+ * "10 / Early access" on the dark evergreen band (the reference's closing CTA): the large
  * heading, the form in a glass panel, the small print. The footer continues the band.
  */
 export function EarlyAccess({ privacyContactEmail = PRIVACY_CONTACT_EMAIL }: EarlyAccessProps = {}) {

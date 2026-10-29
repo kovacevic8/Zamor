@@ -1,22 +1,28 @@
 /**
- * The landing page as a whole: structure, the hero figure with its estimate wording, the
- * example-week labels, axe, and the wording rules of docs/SAFETY_AND_LANGUAGE.md on every
- * string of the landing sources and on the rendered page (no risk, injury, danger, diagnosis
- * or alarm framing; no AI tips, memory, wearable or video claims, nothing from the VITAL
- * reference that Zamor does not do). Positioning (owner, 2026-10-28): team coordination around
- * the athlete; the page never says or implies that everyone sees everything, every
- * not-yet-built feature sits inside a "Coming in early access" labelled element, and the
- * privacy sentences (the athlete chooses, can stop sharing, under-18 approval) are stated.
+ * The landing page as a whole: structure and section order, axe, and the wording rules of
+ * docs/SAFETY_AND_LANGUAGE.md on every string of the landing sources and on the rendered page
+ * (no risk, injury, danger, diagnosis or alarm framing; no AI tips, memory, wearable or video
+ * claims, nothing from the VITAL reference that Zamor does not do). Positioning (owner,
+ * 2026-10-28): team coordination around the athlete; the page never says or implies that
+ * everyone sees everything, every not-yet-built feature sits inside a "Coming in early access"
+ * labelled element, the privacy sentences (the athlete chooses, can stop sharing, under-18
+ * approval) are stated, anyone who supports an athlete can create an account, and the AI
+ * organises while people decide.
+ *
+ * Changed requirement (owner direction 2026-10-28, docs/DESIGN.md section 8): the public site
+ * shows NO load figures. The earlier tests that required "Estimated ... AU", confidence and
+ * source on the hero card, the body map and the example-week phone screens now assert the
+ * absence of load numbers, "AU", "est." and "Estimated" instead. This is a changed product
+ * requirement, not a weakened test: the old visuals were removed from the page.
  */
 import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WAITLIST_COPY } from "@/lib/waitlist";
 import { runAxe } from "@/test/axe";
 import { BANNED_WORDING } from "@/test/wording";
-import { COMING_LABEL, LANDING_COPY, PRIVACY_CONTACT_EMAIL, VISUAL_COPY } from "./copy";
+import { COMING_LABEL, LANDING_COPY, PRIVACY_CONTACT_EMAIL } from "./copy";
 import { EarlyAccess } from "./EarlyAccess";
 import { LandingFooter } from "./LandingFooter";
 import { LandingPage } from "./LandingPage";
@@ -39,6 +45,19 @@ const EVERYONE_SEES_EVERYTHING =
   /everyone (?:knows|sees|can see) everything|\b(?:knows?|sees?) everything\b|full visibility|\bsee all\b|nothing hidden|nothing is hidden/i;
 
 /**
+ * Load figures and estimate wording: none on the public site (owner direction 2026-10-28).
+ * Units ("AU"), "est."/"Estimated"/"estimate", the session-RPE product, and the confidence and
+ * source lines that only accompany a figure.
+ */
+const LOAD_FIGURES = /\bAU\b|\best\.|estimat|×\s*RPE|\bconfidence\b|Reported by you/i;
+
+/**
+ * AI claims the page must not make (owner direction 2026-10-28): accuracy figures, "smart coach",
+ * prediction of injuries or performance, personalised training plans, diagnosis.
+ */
+const AI_OVERCLAIMS = /smart coach|accura|\d+\s?%|predict|personali[sz]ed|diagnos|optimi[sz]e/i;
+
+/**
  * Features that are not built yet (docs/ROADMAP.md Phases 7b and 7c). Each string is rendered
  * text that must sit inside a `data-coming` element showing "Coming in early access".
  */
@@ -53,15 +72,21 @@ const COMING_FEATURES = [
   "Clinical notes stay clinical",
   "Joining is not sharing",
   "Staff log sessions too",
-  "Training load from every entry, counted once",
   "Everything in one",
   "Set-by-set lifts",
   "Your own health record",
+  "These roles, and teams, are for athletes 18 and over.",
+  "Team spaces, and inviting a whole squad",
+  "Nutritionist, sport psychologist and athletic trainer roles",
+  "Staff logging sessions, with the athlete asked for their own RPE",
+  "Drafts for staff",
+  "Drafts staff notes and follow-up tasks",
+  "Answers from the whole record",
 ];
 
 /** Words that only describe coming features: any rendered text using them must be inside a coming block. */
 const COMING_ONLY_WORDING =
-  /restriction summar|nutritionist|sport psycholog|athletic trainer|\bteams? and organi|timeline|set-by-set|health record|counted once|merg|psych note|\bstaff\b|clinical note/i;
+  /restriction summar|nutritionist|sport psycholog|athletic trainer|\bteams? and organi|timeline|set-by-set|health record|counted once|merg|psych|\bstaff\b|clinical note|your own RPE|own RPE|logs a (?:practice|session)|team spaces|squad|follow-up task|whole shared record/i;
 
 /** Features that exist today: never inside a coming block. */
 const LIVE_FEATURES = [
@@ -69,9 +94,14 @@ const LIVE_FEATURES = [
   "Coach plans",
   "Weekly overview for coaches",
   "Plain-language logging",
-  "Body-region load",
-  "Weekly trends",
   "Check-ins and soreness",
+  "Training load",
+  "From words to a log",
+  "A weekly summary in words",
+  "Coaches and S&C coaches",
+  "Parents and guardians",
+  "Send plan proposals the athlete accepts or declines",
+  "Approve each coach or physio for an athlete under 18",
   "Ask Zamor",
   "Tennis in depth",
   "Export or delete",
@@ -111,7 +141,7 @@ describe("LandingPage", () => {
       expect(withoutComments, file).not.toMatch(BANNED_WORDING);
     }
     // The claims check runs on the copy itself (the source code legitimately says `export`).
-    const copy = JSON.stringify([LANDING_COPY, VISUAL_COPY, WAITLIST_COPY]);
+    const copy = JSON.stringify([LANDING_COPY, WAITLIST_COPY]);
     expect(copy).not.toMatch(BANNED_WORDING);
     expect(copy).not.toMatch(OUT_OF_SCOPE_CLAIMS);
   });
@@ -166,7 +196,8 @@ describe("LandingPage", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Each person adds what they know." })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "It works because the athlete decides." })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Everything in one timeline." })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Training load, estimated from what you log." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "For coaches, physios and parents." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "The AI organises. People decide." })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "What you can use today." })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Want to try it early?" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "It's not a doctor" })).toBeInTheDocument();
@@ -177,10 +208,20 @@ describe("LandingPage", () => {
     expect(within(nav).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "#privacy");
     expect(within(nav).getByRole("link", { name: "The team" })).toHaveAttribute("href", "#team");
     expect(within(nav).getByRole("link", { name: "How it works" })).toHaveAttribute("href", "#how-it-works");
-    expect(within(nav).getByRole("link", { name: "Training load" })).toHaveAttribute("href", "#features");
-    for (const id of ["team", "how-it-works", "privacy", "memory", "features", "product", "early-access"]) {
-      expect(document.getElementById(id), id).not.toBeNull();
+    expect(within(nav).getByRole("link", { name: "AI" })).toHaveAttribute("href", "#ai");
+    // Organisation over load (owner, 2026-10-28): no load link in the nav, no load section.
+    expect(within(nav).queryByRole("link", { name: /load/i })).not.toBeInTheDocument();
+    expect(document.getElementById("features")).toBeNull();
+    // Section order: team and accounts first, then how it works, the AI, privacy, memory, the
+    // live features, early access.
+    const order = ["team", "accounts", "how-it-works", "ai", "privacy", "memory", "product", "early-access"];
+    const sections = order.map((id) => document.getElementById(id));
+    sections.forEach((section, index) => expect(section, order[index]).not.toBeNull());
+    for (let i = 1; i < sections.length; i += 1) {
+      expect(sections[i - 1]!.compareDocumentPosition(sections[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, order[i]).toBeTruthy();
     }
+    // Training load is the last card of the live features.
+    expect(LANDING_COPY.product.cards.at(-1)!.title).toBe("Training load");
 
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(screen.getByLabelText("I'm 13 or older")).toBeRequired();
@@ -198,11 +239,23 @@ describe("LandingPage", () => {
   });
 
   it("never claims or implies that everyone sees everything, and never that joining a team shares data", () => {
-    const copy = JSON.stringify([LANDING_COPY, VISUAL_COPY, WAITLIST_COPY]);
+    const copy = JSON.stringify([LANDING_COPY, WAITLIST_COPY]);
     expect(copy).not.toMatch(EVERYONE_SEES_EVERYTHING);
+    // The page's meta description (src/app/page.tsx) is public copy too; read from the source
+    // because the route module pulls in next/font, which only runs in the Next build.
+    const pageSource = readFileSync(join(__dirname, "..", "..", "app", "page.tsx"), "utf8");
+    const description = /description: `([^`]*)`/.exec(pageSource)?.[1];
+    expect(description).toBeTruthy();
+    expect(description).not.toMatch(EVERYONE_SEES_EVERYTHING);
+    expect(description).not.toMatch(BANNED_WORDING);
     // Membership is not consent (docs/ROADMAP.md Phases 7b-7f).
     expect(copy).not.toMatch(/joining (?:a|the) team (?:shares|gives|grants) (?!nothing)/i);
     expect(copy).toContain("Joining a team shares nothing");
+    // Teams and the new roles are for adults (docs/ROADMAP.md Phases 7b-7f): stated plainly,
+    // never softened to "at first".
+    expect(LANDING_COPY.team.teams.body).toContain("For athletes 18 and over.");
+    expect(LANDING_COPY.team.comingNote).toBe("These roles, and teams, are for athletes 18 and over.");
+    expect(copy).not.toMatch(/at first/i);
     render(<LandingPage />);
     expect(document.body.textContent).not.toMatch(EVERYONE_SEES_EVERYTHING);
     // Psych notes: author and athlete only. Clinical notes: never to coaches.
@@ -254,7 +307,7 @@ describe("LandingPage", () => {
     render(<LandingPage />);
 
     const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
-    expect(within(hero).getByText(/The athlete decides who sees what\./)).toBeInTheDocument();
+    expect(within(hero).getByText(/The athlete decides who sees what, person by person\./)).toBeInTheDocument();
 
     const privacy = document.getElementById("privacy")!;
     expect(privacy).toHaveTextContent("It works because the athlete decides.");
@@ -268,80 +321,80 @@ describe("LandingPage", () => {
     }
   });
 
-  it("shows the hero estimate with Estimated, AU, the level, the delta, confidence and source", () => {
+  it("shows no load figures, units or estimate wording anywhere on the page (changed requirement)", () => {
+    // Owner direction 2026-10-28: no estimates or load numbers on the public site. This replaces
+    // the tests that required "Estimated ... AU" on the hero card, the body map and the phone
+    // screens; those visuals are no longer on the page.
+    const copy = JSON.stringify([LANDING_COPY, WAITLIST_COPY]);
+    expect(copy).not.toMatch(LOAD_FIGURES);
     render(<LandingPage />);
-
-    const hero = screen.getByTestId("hero-load");
-    expect(hero).toHaveTextContent("Shoulder");
-    expect(hero).toHaveTextContent("Estimated 1,240 AU");
-    expect(hero).toHaveTextContent("Very high");
-    expect(hero).toHaveTextContent("+40% vs last week");
-    expect(hero).toHaveTextContent("Medium confidence");
-    expect(hero).toHaveTextContent("Reported by you");
-    expect(screen.getByText("Above last week · +20%")).toBeInTheDocument();
-    expect(screen.getByText("Estimated weekly total")).toBeInTheDocument();
-    expect(screen.getByText("3,120 AU")).toBeInTheDocument();
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(LOAD_FIGURES);
+    expect(text).not.toMatch(/\d[\d,]*\s*AU\b/);
+    // The load visuals are gone: no body map, no example-week screens, no heatmap table.
+    expect(screen.queryByTestId("hero-load")).not.toBeInTheDocument();
+    expect(document.querySelector("[data-region-id]")).toBeNull();
+    expect(screen.queryAllByRole("figure")).toHaveLength(0);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(text).not.toMatch(/Example week/);
+    // Load stays as one short mention, with no figure.
+    expect(LANDING_COPY.product.cards.at(-1)!.body).toBe(
+      "Training load per body region, with how each figure was calculated, and weekly trends.",
+    );
+    // The ticker's example entries are coordination by role, with no numbers.
+    for (const item of LANDING_COPY.ticker.items) {
+      expect(item).toMatch(/^(?:Athlete|Coach|S&C coach|Parent|Physio) · /);
+      expect(item).not.toMatch(/\d/);
+    }
   });
 
-  it("renders the real body map with the 16 regions and moves the hero card to a tapped region", async () => {
-    const user = userEvent.setup();
+  it("says anyone who supports an athlete can create their own account, and what each can do today", () => {
     render(<LandingPage />);
 
-    const regions = screen.getAllByRole("button").filter((b) => b.hasAttribute("data-region-id"));
-    expect(regions).toHaveLength(16);
-    expect(screen.getByRole("button", { name: /^Shoulder:/ })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: /^Elbow: 300 AU estimated, .*medium confidence$/ })).toBeInTheDocument();
-    expect(screen.getByText("Estimated whole body (systemic)")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /^Elbow:/ }));
-    const hero = screen.getByTestId("hero-load");
-    expect(hero).toHaveTextContent("Elbow");
-    expect(hero).toHaveTextContent("Estimated 300 AU");
-    expect(hero).toHaveTextContent("Low");
-    expect(hero).toHaveTextContent("−5% vs last week");
+    const accounts = document.getElementById("accounts")!;
+    expect(within(accounts).getByTestId("accounts-body")).toHaveTextContent(
+      "Anyone who supports an athlete can create their own Zamor account.",
+    );
+    expect(accounts).toHaveTextContent("One signup works for everyone");
+    expect(accounts).toHaveTextContent("sees only what each athlete shares with them");
+    expect(within(accounts).getByRole("link", { name: /Create an account/ })).toHaveAttribute("href", "/signup");
+    // Live today: a coach sees shared categories, sends proposals, gets the weekly overview; a
+    // parent approves a minor's coach or physio.
+    for (const item of [
+      "See the categories each athlete shares with you",
+      "Send plan proposals the athlete accepts or declines",
+      "Get a weekly overview of larger changes, for athletes who turn it on",
+      "Approve each coach or physio for an athlete under 18",
+    ]) {
+      expect(within(accounts).getAllByText(item)[0]!.closest("[data-coming='true']"), item).toBeNull();
+    }
+    // The hero's line for supporters links to signup.
+    const support = screen.getByTestId("hero-support");
+    expect(support).toHaveTextContent("Coach, physio or parent? Create an account to support your athletes.");
+    expect(within(support).getByRole("link")).toHaveAttribute("href", "/signup");
   });
 
-  it("labels every phone visual as the example week and prints numbers in the static screens", () => {
+  it("explains the AI truthfully: it organises and drafts, people decide and approve, no medical role", () => {
+    const copy = JSON.stringify(LANDING_COPY);
+    expect(copy).not.toMatch(AI_OVERCLAIMS);
     render(<LandingPage />);
 
-    const figures = screen.getAllByRole("figure");
-    expect(figures).toHaveLength(5);
-    for (const figure of figures) {
-      expect(figure).toHaveAccessibleName(/^Example week: /);
-      expect(figure).toHaveTextContent(/Example week/);
+    const ai = document.getElementById("ai")!;
+    const principles = within(ai).getByTestId("ai-principles");
+    expect(principles).toHaveTextContent("The AI organises and drafts; people decide.");
+    expect(principles).toHaveTextContent("Nothing it drafts is saved without a person approving it.");
+    expect(principles).toHaveTextContent("It is not a doctor and gives no medical advice.");
+    expect(principles.closest("[data-coming='true']")).toBeNull();
+    // Live: plain-language logging with review, the weekly summary with citations, Ask Zamor (opt-in).
+    for (const title of ["From words to a log", "A weekly summary in words", "Ask Zamor"]) {
+      expect(within(ai).getByRole("heading", { level: 3, name: title }).closest("[data-coming='true']"), title).toBeNull();
     }
-    // Heatmap: 16 rows, seven day columns, numbers in the cells.
-    const table = screen.getByRole("table");
-    expect(within(table).getAllByRole("row")).toHaveLength(17);
-    expect(within(table).getAllByRole("columnheader")).toHaveLength(8);
-    expect(within(table).getByRole("rowheader", { name: "Shoulder" })).toBeInTheDocument();
-    // AC2.4: the heatmap card carries the example week's confidence and source.
-    const heatmapCard = screen.getByRole("figure", { name: "Example week: weekly heatmap" });
-    const heatmapConfidence = within(heatmapCard).getByTestId("heatmap-confidence");
-    expect(within(heatmapConfidence).getByText("Medium confidence")).toBeInTheDocument();
-    expect(within(heatmapConfidence).getByText("Reported by you")).toBeInTheDocument();
-    // Region list: 16 rows, each with Estimated ... AU and a confidence word.
-    const list = screen.getByRole("list", { name: "All 16 regions" });
-    const rows = within(list).getAllByRole("listitem");
-    expect(rows).toHaveLength(16);
-    for (const row of rows) {
-      expect(row).toHaveTextContent(/Estimated [\d,]+ AU/);
-      expect(row).toHaveTextContent(/confidence/i);
+    expect(ai).toHaveTextContent("you review and correct it before saving");
+    expect(ai).toHaveTextContent("It stays off until you turn it on.");
+    // Coming: staff drafts a person approves, answers from the whole record.
+    for (const title of ["Drafts for staff", "Answers from the whole record"]) {
+      expectInsideComingBlock(within(ai).getByRole("heading", { level: 3, name: title }), title);
     }
-    expect(rows[0]).toHaveTextContent("+40% vs last week");
-    expect(rows[15]).toHaveTextContent("−5% vs last week");
-    // Region detail: the shoulder's contributors with percentages.
-    const detail = screen.getByRole("figure", { name: "Example week: region detail" });
-    expect(within(detail).getByText("Serve practice")).toBeInTheDocument();
-    expect(within(detail).getByText(/645 AU · 52%/)).toBeInTheDocument();
-    expect(within(detail).getByText("Estimated shoulder")).toBeInTheDocument();
-    expect(within(detail).getByText("Very high")).toBeInTheDocument();
-    // Decode: the sentence, the three activities with chips, and the assumption.
-    const decode = screen.getByRole("figure", { name: "Example week: decode session" });
-    expect(within(decode).getByText(/Two hours of tennis, ~80 serves, then deadlifts\./)).toBeInTheDocument();
-    expect(within(decode).getByRole("list", { name: "Decoded activities" }).children).toHaveLength(3);
-    expect(within(decode).getByRole("list", { name: "Serve practice: body parts" })).toHaveTextContent("Shoulder");
-    expect(within(decode).getByText("I assumed full-court play for the rest of tennis.")).toBeInTheDocument();
   });
 
   it("renders without banned wording and passes axe", async () => {
@@ -349,8 +402,7 @@ describe("LandingPage", () => {
 
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(document.body.textContent).not.toMatch(OUT_OF_SCOPE_CLAIMS);
-    expect(document.body.textContent).toContain("Estimated");
-    expect(document.body.textContent).toMatch(/\d AU\b/);
+    expect(document.body.textContent).not.toMatch(LOAD_FIGURES);
     expect(await runAxe(container)).toHaveNoViolations();
     // Whole-page axe takes ~1 s alone but ~5x longer during the parallel suite run.
   }, 15_000);
@@ -359,6 +411,8 @@ describe("LandingPage", () => {
 describe("Landing footer and contact settings (build-time env)", () => {
   it("links the privacy notice and terms pages and hides Instagram when no handle is set", async () => {
     const { container } = render(<LandingFooter instagramHandle={null} />);
+    // The tagline keeps "Not medical advice." verbatim.
+    expect(screen.getByText("The athlete's training record, shared on their terms. Not medical advice.")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Footer" });
     expect(within(nav).getByRole("link", { name: "Privacy notice" })).toHaveAttribute("href", "/privacy");
     expect(within(nav).getByRole("link", { name: "Terms of use" })).toHaveAttribute("href", "/terms");

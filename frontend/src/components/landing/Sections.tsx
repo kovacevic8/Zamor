@@ -1,15 +1,9 @@
 import Image from "next/image";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { SOURCE_LABELS } from "@/lib/labels";
-import { confidenceWord } from "@/lib/load/format";
 import { ComingBlock, ComingTag } from "./Coming";
 import { LANDING_ANCHORS, LANDING_COPY } from "./copy";
-import { DEMO_CONFIDENCE } from "./HeroDemo";
-
-function capitalise(text: string): string {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-}
 
 /** The mono section number above a heading: "02 / How it works". */
 export function SectionLabel({ children, className }: { children: string; className?: string }) {
@@ -67,7 +61,7 @@ export function IdeaSection() {
   );
 }
 
-/** "08 / Every sport": the full-bleed photo band with the sports list (Phase 7). */
+/** "09 / Every sport": the full-bleed photo band with the sports list (Phase 7). */
 export function SportsBand() {
   const { sports, strip } = LANDING_COPY;
   return (
@@ -143,6 +137,7 @@ export function TeamSection() {
           </div>
           <ComingBlock className="site-reveal flex flex-col gap-4">
             <ComingTag className="self-start" />
+            <p className="text-[15px] leading-[1.5] text-muted">{team.comingNote}</p>
             <ul aria-label={LANDING_COPY.comingLabel} className="border-t border-border">
               {team.coming.map((row) => (
                 <RoleRow
@@ -165,7 +160,7 @@ export function TeamSection() {
 }
 
 /**
- * "05 / The athlete's memory" (Phase 7c, all coming): the section is one `ComingBlock` with its
+ * "07 / The athlete's memory" (Phase 7c, all coming): the section is one `ComingBlock` with its
  * label under the heading; the photo tile carries a labelled example of the timeline's entries
  * (kinds and who added them, no numbers).
  */
@@ -220,10 +215,127 @@ export function MemorySection() {
   );
 }
 
-/** "03 / How it works": the photo with the athlete's example log in a glass panel, and the steps. */
+/**
+ * "03 / Accounts for everyone": anyone who supports an athlete signs up with the same account.
+ * What coaches, physios and parents can do today, then what is coming in one labelled block,
+ * and a link to /signup.
+ */
+export function AccountsSection() {
+  const { accounts } = LANDING_COPY;
+  return (
+    <section id={LANDING_ANCHORS.accounts} aria-labelledby="accounts-heading" className="bg-[#EAE5DC] py-24 lg:py-32">
+      <Wrap className="flex flex-col gap-10 lg:gap-14">
+        <div className="site-reveal flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+          <div className="flex max-w-[680px] flex-col gap-5">
+            <SectionLabel>{accounts.label}</SectionLabel>
+            <DisplayHeading id="accounts-heading" start={accounts.titleStart} accent={accounts.titleAccent} />
+            <p className="max-w-[560px] text-base leading-[1.6] text-muted" data-testid="accounts-body">
+              {accounts.body}
+            </p>
+          </div>
+          <Link
+            href="/signup"
+            className="site-btn inline-flex min-h-[52px] items-center justify-center gap-3 self-start rounded-full bg-[#0F1F1A] px-6 text-[15px] font-medium text-[#F4F1EC] hover:bg-[#143C33] lg:self-end"
+          >
+            {accounts.cta}
+            <span className="site-arrow" aria-hidden="true">
+              →
+            </span>
+          </Link>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          {accounts.groups.map((group) => (
+            <article key={group.title} className="site-card site-reveal flex flex-col gap-3 p-6">
+              <h3 className="text-xl leading-snug font-medium">{group.title}</h3>
+              <ul className="flex flex-col gap-2">
+                {group.items.map((item) => (
+                  <li key={item} className="flex gap-2.5 text-[15px] leading-[1.5] text-muted">
+                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F1F1A]" aria-hidden="true" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </article>
+          ))}
+        </div>
+        <ComingBlock className="site-reveal flex flex-col gap-4 rounded-[28px] border border-dashed border-[#4F5D57] p-6">
+          <ComingTag className="self-start" />
+          <ul className="grid gap-2 md:grid-cols-3 md:gap-6">
+            {accounts.coming.map((item) => (
+              <li key={item} className="flex gap-2.5 text-[15px] leading-[1.5]">
+                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full border border-current" aria-hidden="true" />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </ComingBlock>
+      </Wrap>
+    </section>
+  );
+}
+
+/**
+ * "05 / The AI": what it does today, what is coming (one labelled block), and its principles.
+ * No accuracy claims, no prediction, no medical role.
+ */
+export function AiSection() {
+  const { ai } = LANDING_COPY;
+  return (
+    <section id={LANDING_ANCHORS.ai} aria-labelledby="ai-heading" className="site-dark bg-[#0A110E] py-24 text-white lg:py-32">
+      <Wrap className="grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-[72px]">
+        <div className="site-reveal flex flex-col gap-5 lg:sticky lg:top-10 lg:self-start">
+          <SectionLabel>{ai.label}</SectionLabel>
+          <DisplayHeading id="ai-heading" start={ai.titleStart} accent={ai.titleAccent} />
+          <p className="max-w-[440px] text-base leading-[1.6] text-white/80">{ai.body}</p>
+          <div className="mt-2 rounded-[20px] border border-white/15 p-5">
+            <h3 id="ai-principles" className="site-label mb-3 text-[11px] text-white/80">
+              {ai.principlesLabel}
+            </h3>
+            <ul aria-labelledby="ai-principles" className="flex flex-col gap-2" data-testid="ai-principles">
+              {ai.principles.map((principle) => (
+                <li key={principle} className="flex gap-2.5 text-[15px] leading-[1.5] text-white">
+                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#8FE3B9]" aria-hidden="true" />
+                  {principle}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <div className="flex flex-col gap-8">
+          <ul className="border-t border-white/15">
+            {ai.live.map((item) => (
+              <li
+                key={item.title}
+                className="site-reveal grid gap-1 border-b border-white/15 px-1 py-6 sm:grid-cols-[220px_minmax(0,1fr)] sm:items-baseline sm:gap-6 sm:px-2"
+              >
+                <h3 className="text-xl leading-snug font-medium">{item.title}</h3>
+                <p className="text-[15px] leading-[1.55] text-white/80">{item.body}</p>
+              </li>
+            ))}
+          </ul>
+          <ComingBlock className="site-reveal flex flex-col gap-4">
+            <ComingTag tone="dark" className="self-start" />
+            <ul className="border-t border-white/15">
+              {ai.coming.map((item) => (
+                <li
+                  key={item.title}
+                  className="grid gap-1 border-b border-white/15 px-1 py-6 sm:grid-cols-[220px_minmax(0,1fr)] sm:items-baseline sm:gap-6 sm:px-2"
+                >
+                  <h3 className="text-xl leading-snug font-medium">{item.title}</h3>
+                  <p className="text-[15px] leading-[1.55] text-white/80">{item.body}</p>
+                </li>
+              ))}
+            </ul>
+          </ComingBlock>
+        </div>
+      </Wrap>
+    </section>
+  );
+}
+
+/** "04 / How it works": the photo with the athlete's example log in a glass panel, and the steps. */
 export function HowItWorks() {
   const { how } = LANDING_COPY;
-  const fields = [how.card.duration, how.card.effort, how.card.load];
   return (
     <section id={LANDING_ANCHORS.howItWorks} aria-labelledby="how-heading" className="pb-24 lg:pb-36">
       <Wrap className="grid items-stretch gap-10 lg:grid-cols-2 lg:gap-[72px]">
@@ -238,17 +350,17 @@ export function HowItWorks() {
           <div className="site-glass-light absolute inset-x-3 bottom-3 rounded-[20px] p-5 sm:inset-x-5 sm:bottom-5 sm:p-[22px]">
             <p className="site-label mb-3 text-[11px] text-muted">{how.card.label}</p>
             <dl className="grid grid-cols-3 gap-3 sm:gap-4">
-              {fields.map((field) => (
+              {how.card.fields.map((field) => (
                 <div key={field.name}>
                   <dt className="site-mono text-[11px] text-muted">{field.name}</dt>
-                  <dd className="mt-1 text-lg leading-none font-medium tracking-[-0.02em] tabular-nums sm:text-[22px]">
+                  <dd className="mt-1 text-lg leading-none font-medium tracking-[-0.02em] sm:text-[22px]">
                     {field.value}
                   </dd>
                 </div>
               ))}
             </dl>
             <p className="mt-4 border-t border-[#0F1F1A]/10 pt-3 text-xs text-muted">
-              {SOURCE_LABELS.reported} · {capitalise(confidenceWord(DEMO_CONFIDENCE))}
+              {how.card.note}
             </p>
           </div>
         </div>

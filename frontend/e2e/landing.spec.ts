@@ -4,10 +4,13 @@ import { expectFitsViewport, expectNoAlarmWording } from "./helpers";
 
 /**
  * The public landing page (docs/DESIGN.md section 8): renders without the auth cookie, fits the
- * viewport, shows the example week's estimate with "Estimated", "AU", level, change,
- * confidence and source, carries no alarm wording, passes axe, and the early-access form
- * handles success and every error with the API mocked through `page.route`.
+ * viewport, leads with team coordination, shows NO load figures (changed requirement, owner
+ * direction 2026-10-28: these specs used to require "Estimated ... AU" with confidence and
+ * source; they now assert that no load number, "AU", "est." or "Estimated" appears), carries no
+ * alarm wording, passes axe, and the early-access form handles success and every error with the
+ * API mocked through `page.route`.
  */
+const LOAD_FIGURES = /\bAU\b|\best\.|estimat|×\s*RPE|\bconfidence\b|Reported by you/i;
 const WAITLIST = "**/api/v1/waitlist";
 const SUCCESS = "You're on the list. We'll email you when the beta opens.";
 
@@ -32,27 +35,23 @@ async function checkLanding(page: Page, width: 375 | 1280): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/your whole team, on the same page\./i);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 
-  // The hero number: Estimated, the unit, the level, the change, confidence and source.
-  const hero = page.getByTestId("hero-load");
-  await expect(hero).toContainText("Estimated 1,240 AU");
-  await expect(hero).toContainText("Very high");
-  await expect(hero).toContainText("+40% vs last week");
-  await expect(hero).toContainText(/medium confidence/i);
-  await expect(hero).toContainText("Reported by you");
-  await expect(page.getByText(/Example week/).first()).toBeVisible();
-  await expect(page.getByText("Above last week · +20%")).toBeVisible();
+  // No load figures anywhere (changed requirement): no estimate card, no body map, no units.
+  await expect(page.getByTestId("hero-load")).toHaveCount(0);
+  await expect(page.locator("[data-region-id]")).toHaveCount(0);
+  const visibleText = await page.locator("body").innerText();
+  expect(visibleText).not.toMatch(LOAD_FIGURES);
+  expect(visibleText).not.toMatch(/\d[\d,]*\s*AU\b/);
 
-  // The real body map with the 16 regions, the shoulder selected.
-  const regions = page.locator("[role='button'][data-region-id]");
-  await expect(regions).toHaveCount(16);
-  await expect(page.locator("[role='button'][data-region-id='shoulder']")).toHaveAttribute("aria-pressed", "true");
-  for (const region of await regions.all()) {
-    expect(await region.getAttribute("aria-label")).toMatch(/AU estimated/);
-  }
+  // Accounts for everyone, and the AI's principles.
+  await expect(page.getByRole("heading", { level: 2, name: "For coaches, physios and parents." })).toBeVisible();
+  await expect(page.locator("#accounts")).toContainText("Anyone who supports an athlete can create their own Zamor account.");
+  await expect(page.getByTestId("hero-support").getByRole("link")).toHaveAttribute("href", "/signup");
+  await expect(page.getByTestId("ai-principles")).toContainText("The AI organises and drafts; people decide.");
+  await expect(page.getByTestId("ai-principles")).toContainText("Nothing it drafts is saved without a person approving it.");
 
   // Team coordination (owner, 2026-10-28): the athlete decides, sharing is per person and
   // revocable, and every not-yet-built feature carries the visible coming label.
-  await expect(page.getByText("The athlete decides who sees what.", { exact: false })).toBeVisible();
+  await expect(page.getByText("The athlete decides who sees what, person by person.", { exact: false })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Everyone who supports the athlete." })).toBeVisible();
   const privacy = page.locator("#privacy");
   await expect(privacy).toContainText("You can stop sharing at any time.");
@@ -60,8 +59,10 @@ async function checkLanding(page: Page, width: 375 | 1280): Promise<void> {
   const coming = page.locator("[data-coming='true']");
   expect(await coming.count()).toBeGreaterThanOrEqual(8);
   for (const block of await coming.all()) await expect(block).toContainText("Coming in early access");
-  await expect(page.locator("[data-coming='true']", { hasText: "Nutritionist" })).toHaveCount(1);
-  await expect(page.locator("[data-coming='true']", { hasText: "Training load from every entry, counted once" })).toHaveCount(1);
+  // The team section and the accounts section each name the coming roles.
+  await expect(page.locator("[data-coming='true']", { hasText: "Nutritionist" })).toHaveCount(2);
+  await expect(page.locator("[data-coming='true']", { hasText: "Drafts for staff" })).toHaveCount(1);
+  await expect(page.locator("[data-coming='true']", { hasText: "Team spaces, and inviting a whole squad" })).toHaveCount(1);
   const pageText = await page.locator("body").innerText();
   expect(pageText).not.toMatch(/everyone (?:knows|sees) everything|full visibility|\bsee all\b|nothing hidden/i);
 
@@ -94,13 +95,13 @@ test("renders the landing page at 375px without the auth cookie, fits, no alarm 
   await checkLanding(page, 375);
 });
 
-test("tapping a region moves the hero card to that region", async ({ page }) => {
+test("the hero's supporter line opens signup, and the page has no load visuals to tap", async ({ page }) => {
+  // Changed requirement (owner, 2026-10-28): this test used to tap the body map; the public page
+  // no longer shows load figures, so it checks the new path for coaches, physios and parents.
   await page.goto("/");
-  await page.locator("[role='button'][data-region-id='elbow']").click();
-  const hero = page.getByTestId("hero-load");
-  await expect(hero).toContainText("Elbow");
-  await expect(hero).toContainText("Estimated 300 AU");
-  await expect(hero).toContainText("−5% vs last week");
+  await expect(page.locator("[data-region-id]")).toHaveCount(0);
+  await page.getByTestId("hero-support").getByRole("link", { name: "Create an account to support your athletes." }).click();
+  await expect(page).toHaveURL(/\/signup$/);
   await expectFitsViewport(page);
 });
 
@@ -206,7 +207,8 @@ test.describe("at 1280px", () => {
     await page.route(WAITLIST, (route) => route.fulfill(fulfilJson(202, { status: "accepted" })));
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Landing" });
-    await expect(nav.getByRole("link", { name: "Training load" })).toHaveAttribute("href", "#features");
+    await expect(nav.getByRole("link", { name: "AI" })).toHaveAttribute("href", "#ai");
+    await expect(nav.getByRole("link", { name: /load/i })).toHaveCount(0);
     await expect(nav.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "#privacy");
     await nav.getByRole("link", { name: "Get early access" }).click();
     await expect(page).toHaveURL(/#early-access$/);
@@ -228,7 +230,7 @@ test("early-access form: /?src=instagram sends source instagram", async ({ page 
   expect(body).toEqual({ email: "ana@example.com", age_confirmed: true, source: "instagram" });
 });
 
-test("the restyled site: example labels, est. loads, no VITAL sections, Geist, only same-origin requests", async ({ page }) => {
+test("the restyled site: example labels, no load figures, no VITAL sections, Geist, only same-origin requests", async ({ page }) => {
   const external: string[] = [];
   page.on("request", (request) => {
     const url = request.url();
@@ -237,11 +239,14 @@ test("the restyled site: example labels, est. loads, no VITAL sections, Geist, o
   await page.goto("/");
   const demo = page.getByTestId("hero-demo");
   await expect(demo).toContainText("Example");
-  await expect(demo).toContainText("Estimated session load");
-  await expect(demo).toContainText("AU");
+  await expect(demo).toContainText("Reviewed and saved by the athlete");
+  await expect(demo).not.toContainText(LOAD_FIGURES);
   const items = await page.getByRole("list", { name: "Example entries" }).getByRole("listitem").all();
   expect(items.length).toBeGreaterThan(0);
-  for (const item of items) await expect(item).toHaveText(/est\. \d+ AU/i);
+  for (const item of items) {
+    await expect(item).toHaveText(/^(?:Athlete|Coach|S&C coach|Parent|Physio) · /i);
+    expect(await item.innerText()).not.toMatch(/\d/);
+  }
   const text = await page.locator("body").innerText();
   expect(text).not.toMatch(/\bvital\b|\bmeals?\b|\bfood\b|\bscans?\b|breath|communit|streak/i);
   // Geist is self-hosted (next/font/local); nothing is fetched from another origin.
