@@ -22,6 +22,7 @@ from app.api.routes import (
     load,
     matches,
     planning,
+    records,
     recovery,
     reports,
     sessions,
@@ -123,6 +124,7 @@ def create_app() -> FastAPI:
     app.include_router(coach_qa.router)
     app.include_router(connections.router)
     app.include_router(teams.router)
+    app.include_router(records.router)
     if settings.integrations_fake:  # development / test only (refused elsewhere by Settings)
         app.include_router(connections.fake_router)
     return app

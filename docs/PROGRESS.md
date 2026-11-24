@@ -869,6 +869,59 @@ T2b decisions (backend-engineer, 2026-10-28; reversible, recorded for review; ow
   `nutritionist` grant there), checked on create, accept and every read; a mismatch is 422 on
   create and makes a stored grant ineffective. Personal grants keep the owner-chosen role.
 
+T3 decisions (backend-engineer, 2026-10-28; reversible unless noted, recorded for review):
+- P7-D33 (asked for by the orchestrator) Account deletion of an **author**: the versions they
+  wrote that were never approved (drafts, and drafts replaced by a newer draft) are deleted;
+  their approved versions about other athletes stay on those athletes' records with
+  `author_user_id` / `approved_by_user_id` NULL ("a deleted account"). Reason: an approved
+  record is part of the athlete's record (P7-D1); deleting it would silently remove clinical or
+  coaching history the athlete relies on, and the athlete can delete it themselves (P7-D15).
+  Records about a deleted athlete go with them (CASCADE), whoever wrote them.
+- P7-D34 "Non-draft" (P7-D1) means **ever approved** (`approved_at` set). A draft replaced by a
+  newer draft is stored `superseded` but was never shown to anyone: it stays author-only, is
+  not in the athlete's export, and is deleted with its author's account.
+- P7-D35 Audit of reads: every read of an existing record by anyone but its subject athlete
+  (the author's included) writes an `audit_events` row, allowed or denied with a reason code;
+  the athlete's own reads are not audited (as `authorize` writes no `access_log` row for the
+  owner). A list audits only the items it returns and writes one `access_log` row per record
+  type and team scope shown through a grant (not one per item); items it leaves out are not
+  reads. Denied reads are committed before the 404.
+- P7-D36 `DELETE /records/{id}/lineage` (P7-D15 endpoint, contract addition): subject athlete
+  only; `{id}` must be a version the athlete can read (ever approved, or written by them); no
+  verified email needed (like account deletion); one audit row (`record_delete_all_versions`,
+  reason = record type, object = lineage id); nobody notified.
+- P7-D37 D32 on create: `422 team_role_mismatch` only when the typed email is an attachable
+  (active, verified, adult) account holding an open (active or suspended) membership of the
+  team in another role; an unknown address or a non-member is answered as before and the
+  accept then needs the matching active membership (`409 team_membership_required`). Open risk
+  for safety-reviewer: the 422 tells the owner (already a member of that team, who sees its
+  roster names and roles) that the address belongs to a teammate in another role.
+- P7-D38 `GET /records?athlete_id=X` answers `404` only when the caller wrote no record about X
+  and holds no effective grant from X in a reader role for any record category (any scope);
+  otherwise `200` with only readable items (possibly none), so a granted coach with nothing to
+  read sees an empty list, not an error.
+- P7-D39 Revise and approve need the author's live write right (404 otherwise); archive does
+  not (it only narrows what is shown) and also supersedes an open draft; approving a summary
+  whose `ends_at` has passed is `422 invalid_summary_period`. A practice note's
+  `related_session_id` that is not one of the subject's sessions is `404`.
+- P7-D40 `is_latest` is relative to the caller: a grantee's approved version is always latest
+  (a pending draft is never hinted at); the athlete's among the ever-approved versions.
+- P7-D41 `GET /records/{id}/share-preview` is a read (no verified email); not a summary `404`,
+  not a draft `409 invalid_record_state`.
+- P7-D42 Exports: the subject of a record the user wrote appears by display name (the export
+  convention: people only by display name), with no other data of that athlete. Each export
+  writes an `account_export` audit row (reason = format).
+- P7-D43 Migration 0023's downgrade deletes `access_log` rows whose category does not fit the
+  narrower column (reads of the restriction summaries it drops).
+- P7-D44 Route inventory (AC5.6): the record payloads (`text`, summary `lines`) are the one
+  account-to-account free-text exception, listed with its reason in
+  `tests/test_permissions.py` (adults only, grant-gated professional documentation owned and
+  deletable by the athlete; not messaging).
+- Test change: `tests/test_phase7b_teams.py::test_team_grant_needs_an_active_staff_member_to_accept`
+  created a `coach` grant to a fellow *athlete* member through the API; P7-D32 now refuses that
+  on create (`422 team_role_mismatch`), so the accept check runs on a row stored around the API
+  and the create refusal is asserted too.
+
 Tasks:
 | # | Task | Agent | Files | ACs | Depends |
 |---|---|---|---|---|---|

@@ -111,6 +111,15 @@ NAME_NOT_ALLOWED = "name_not_allowed"
 MEMBERSHIP_EXISTS = "membership_exists"
 INVALID_MEMBERSHIP_STATE = "invalid_membership_state"
 LAST_ORG_ADMIN = "last_org_admin"
+TEAM_ROLE_MISMATCH = "team_role_mismatch"
+INVALID_RECORD_STATE = "invalid_record_state"
+RECORD_VERSION_CONFLICT = "record_version_conflict"
+RECORD_TYPE_MISMATCH = "record_type_mismatch"
+INVALID_EVENT_TIME = "invalid_event_time"
+INVALID_RECIPIENTS = "invalid_recipients"
+INVALID_SUMMARY_PERIOD = "invalid_summary_period"
+SHARE_CONFIRMATION_REQUIRED = "share_confirmation_required"
+SUMMARY_CHANGED = "summary_changed"
 
 
 def not_authenticated() -> ApiError:
@@ -812,6 +821,67 @@ def membership_invite_rate_limited(retry_after_seconds: int) -> ApiError:
         RATE_LIMITED,
         "You've sent a lot of invitations today. Please try again later.",
         headers={"Retry-After": str(max(1, int(retry_after_seconds)))},
+    )
+
+
+def team_role_mismatch() -> ApiError:
+    """P7-D32: a team-scoped grant whose role differs from the grantee's active membership
+    role in that team (`POST /sharing/grants`)."""
+    return ApiError(
+        422,
+        TEAM_ROLE_MISMATCH,
+        "In a team, share with someone in the role they have on that team.",
+    )
+
+
+# --- Phase 7b T3: records (docs/API.md "Records (Phase 7b)") ---------------------------------
+
+
+def invalid_record_state() -> ApiError:
+    return ApiError(409, INVALID_RECORD_STATE, "This record can't be changed in its current state.")
+
+
+def record_version_conflict() -> ApiError:
+    return ApiError(
+        409,
+        RECORD_VERSION_CONFLICT,
+        "This record has changed since you opened it. Please review it again.",
+    )
+
+
+def record_type_mismatch() -> ApiError:
+    return ApiError(422, RECORD_TYPE_MISMATCH, "A revision must keep the record's type.")
+
+
+def invalid_event_time() -> ApiError:
+    return ApiError(422, INVALID_EVENT_TIME, "That time hasn't happened yet.")
+
+
+def invalid_recipients() -> ApiError:
+    return ApiError(
+        422,
+        INVALID_RECIPIENTS,
+        "Choose recipients from the list of people this athlete shares summaries with.",
+    )
+
+
+def invalid_summary_period() -> ApiError:
+    return ApiError(
+        422,
+        INVALID_SUMMARY_PERIOD,
+        "Pick dates from the last 30 days onwards, ending today or later.",
+    )
+
+
+def share_confirmation_required() -> ApiError:
+    return ApiError(
+        422, SHARE_CONFIRMATION_REQUIRED, "Review who will see this summary before sharing it."
+    )
+
+
+def summary_changed() -> ApiError:
+    return ApiError(
+        409, SUMMARY_CHANGED, "Who can see this summary has changed. Please review it again."
     )
 
 

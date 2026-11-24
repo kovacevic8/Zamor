@@ -29,6 +29,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -77,6 +78,8 @@ from app.schemas.teams import (
     TransitionReportOut,
     TransitionSummaryItem,
 )
+from app.services import audit
+from app.services.records import summaries_no_longer_visible
 from app.services.sharing import (
     INVITATION_EMAIL_INTERVAL,
     display_names,
@@ -117,13 +120,26 @@ def audit_membership_event(
     action: str,
     object_id: uuid.UUID | None,
     team_id: uuid.UUID | None,
-    object_type: str = "membership",
+    object_type: Literal["membership", "transition_report"] = "membership",
+    subject_athlete_id: uuid.UUID | None = None,
+    now: datetime | None = None,
 ) -> None:
-    """The single place membership changes and transition-report reads are audited.
-
-    TODO(Phase 7b T3): write one append-only `audit_events` row here (actor, team, action,
-    outcome `done`, object type and id; never names, emails or content; docs/DATA_MODEL.md
-    "audit_events"). The table arrives with migration 0023 (T3); until then this only logs ids."""
+    """The single place membership changes and transition-report reads are audited (P7-D10):
+    one append-only `audit_events` row (actor, team, action, outcome `done`, object type and
+    id; never names, emails or content), added to `db` without committing so it is committed
+    with the change it records. A transition-report read names its athlete
+    (`subject_athlete_id`), so the row is part of that athlete's export."""
+    audit.record_event(
+        db,
+        actor_user_id=actor_user_id,
+        action=action,
+        outcome="done",
+        object_type=object_type,
+        object_id=object_id,
+        subject_athlete_id=subject_athlete_id,
+        team_id=team_id,
+        now=now,
+    )
     logger.info(
         "membership audit action=%s object_type=%s object_id=%s team_id=%s actor_user_id=%s",
         action,
@@ -397,7 +413,7 @@ def create_organization(
     db.flush()
     audit_membership_event(
         db, actor_user_id=actor.user.id, action="org_admin_created", object_id=admin.id,
-        team_id=None,
+        team_id=None, now=now,
     )  # fmt: skip
     db.commit()
     logger.info(
@@ -741,7 +757,7 @@ def invite(
         raise errors.membership_exists() from None
     audit_membership_event(
         db, actor_user_id=actor.user.id, action="invite", object_id=membership.id,
-        team_id=team_id,
+        team_id=team_id, now=now,
     )  # fmt: skip
     db.commit()
     messages: list[OutgoingEmail] = []
@@ -813,8 +829,9 @@ def withdraw_invitation(
     row.ended_by_user_id = actor.user.id
     row.updated_at = now
     audit_membership_event(
-        db, actor_user_id=actor.user.id, action="withdraw", object_id=row.id, team_id=team_id
-    )
+        db, actor_user_id=actor.user.id, action="withdraw", object_id=row.id, team_id=team_id,
+        now=now,
+    )  # fmt: skip
     db.commit()
     logger.info("membership invitation withdrawn membership_id=%s team_id=%s", row.id, team_id)
     return _sent_out(row, now)
@@ -964,8 +981,9 @@ def accept_invitation(
     row.valid_from = now
     row.updated_at = now
     audit_membership_event(
-        db, actor_user_id=actor.user.id, action="accept", object_id=row.id, team_id=row.team_id
-    )
+        db, actor_user_id=actor.user.id, action="accept", object_id=row.id, team_id=row.team_id,
+        now=now,
+    )  # fmt: skip
     try:
         db.commit()
     except IntegrityError:
@@ -985,8 +1003,9 @@ def decline_invitation(
     row.ended_by_user_id = actor.user.id
     row.updated_at = now
     audit_membership_event(
-        db, actor_user_id=actor.user.id, action="decline", object_id=row.id, team_id=row.team_id
-    )
+        db, actor_user_id=actor.user.id, action="decline", object_id=row.id, team_id=row.team_id,
+        now=now,
+    )  # fmt: skip
     db.commit()
     logger.info("membership invitation declined membership_id=%s", row.id)
     return MembershipInvitationDecision(id=row.id, decision="declined")
@@ -1076,6 +1095,7 @@ def _set_suspension(
         action="suspend" if suspend else "reinstate",
         object_id=row.id,
         team_id=row.team_id,
+        now=now,
     )
     db.commit()
     logger.info("membership %s membership_id=%s", row.status, row.id)
@@ -1163,8 +1183,9 @@ def end_membership(
     row.updated_at = now
     ended = _revoke_team_grants(db, row, actor.user.id, now)
     audit_membership_event(
-        db, actor_user_id=actor.user.id, action="end", object_id=row.id, team_id=row.team_id
-    )
+        db, actor_user_id=actor.user.id, action="end", object_id=row.id, team_id=row.team_id,
+        now=now,
+    )  # fmt: skip
     db.commit()
     logger.info(
         "membership ended membership_id=%s team_id=%s reason=%s grants_ended=%d",
@@ -1225,7 +1246,9 @@ def _report(
     names = display_names(db, [membership.user_id, *(g.grantee_user_id for g in grants)])
     org_names, team_names = _names_of(db, [membership.organization_id], [membership.team_id])
     ended_at = membership.valid_to or membership.updated_at
-    summaries: list[TransitionSummaryItem] = []  # TODO(Phase 7b T3): from records + recipients
+    summaries: list[TransitionSummaryItem] = summaries_no_longer_visible(
+        db, actor.athlete, membership, grants, names
+    )
     return TransitionReportOut(
         membership_id=membership.id,
         organization_name=org_names.get(membership.organization_id, ""),
@@ -1258,17 +1281,21 @@ def _report(
 def list_transition_reports(
     db: Session, actor: Actor, now: datetime
 ) -> TransitionReportListResponse:
-    reports = [_report(db, actor, m, now) for m in _report_memberships(db, actor)]
+    memberships = _report_memberships(db, actor)
+    reports = [_report(db, actor, m, now) for m in memberships]
     reports.sort(key=lambda r: (r.ended_at, str(r.membership_id)), reverse=True)
-    for report in reports:
+    for membership in memberships:
         audit_membership_event(
             db,
             actor_user_id=actor.user.id,
             action="transition_report_read",
-            object_id=report.membership_id,
-            team_id=None,
+            object_id=membership.id,
+            team_id=membership.team_id,
             object_type="transition_report",
+            subject_athlete_id=actor.athlete.id,
+            now=now,
         )
+    db.commit()
     return TransitionReportListResponse(items=reports)
 
 
@@ -1278,6 +1305,7 @@ def get_transition_report(
     """One of the caller's reports; anyone else's (or an unknown id) is 404."""
     for membership in _report_memberships(db, actor):
         if membership.id == membership_id:
+            report = _report(db, actor, membership, now)
             audit_membership_event(
                 db,
                 actor_user_id=actor.user.id,
@@ -1285,6 +1313,9 @@ def get_transition_report(
                 object_id=membership.id,
                 team_id=membership.team_id,
                 object_type="transition_report",
+                subject_athlete_id=actor.athlete.id,
+                now=now,
             )
-            return _report(db, actor, membership, now)
+            db.commit()
+            return report
     raise errors.not_found()

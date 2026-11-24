@@ -145,7 +145,8 @@ Two shapes, and only two:
 | `email_unchanged` | 422 | `POST /auth/change-email` with the account's current address | "That's already the email address on your account." |
 | `adults_only` | 403 | Phase 7b: any endpoint under "Organizations and teams (Phase 7b)" or "Records (Phase 7b)" called by an account under 18 (checked right after authentication, before the body and before `email_not_verified`); a grant that is team-scoped, has an adults-only role (`clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`) or names `clinical` / `restriction_summary` / `nutrition` created, or widened by `PATCH`, by an owner under 18. Never for a minor *subject*: anyone else asking about an athlete under 18 (a record, a membership, an invitation to accept) gets `404 not_found`, so no adult learns an athlete's age (P7-D12) | "This part of Zamor is for people aged 18 or over." |
 | `category_not_allowed_for_role` | 422 | Phase 7b: `PATCH /sharing/grants/{id}` adding (not keeping) a category the grant's stored role may not hold (`ROLES_FOR_CATEGORY`, table in "Sharing (Phase 5)"; e.g. `clinical` for a coach, `nutrition` for an S&C coach, `soreness` for a nutritionist, anything but `wellness` for a sport psychologist; on create the same rule is a validation `422`) | "That kind of information can only be shared with someone in a different role." |
-| `team_membership_required` | 409 | Phase 7b: accepting a team-scoped grant while the caller is not an active member of that team in a staff role (`coach`, `s_and_c`, `physio`, `clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`); it stays pending | "You need to be active staff on this team to accept this." |
+| `team_membership_required` | 409 | Phase 7b: accepting a team-scoped grant while the caller is not an active member of that team in a staff role (`coach`, `s_and_c`, `physio`, `clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`), or (T3, P7-D32) whose membership role differs from the grant's role; it stays pending | "You need to be active staff on this team to accept this." |
+| `team_role_mismatch` | 422 | Phase 7b T3 (P7-D32): `POST /sharing/grants` with a `team_id` naming a person (an active, verified adult account with the typed email) who holds an active or suspended membership of that team in a role other than the grant's `role`; nothing is stored | "In a team, share with someone in the role they have on that team." |
 | `name_not_allowed` | 422 | Phase 7b: an organization or team name with contact details (same filter as display names); never echoed | "Names can't include contact details like phone numbers, emails or social handles." |
 | `membership_exists` | 409 | Phase 7b: accepting a team invitation while the caller already has a non-ended membership of that team; `POST /teams/{id}/invitations` when the email's keyed hash matches a non-ended membership or waiting invitation of that team (same answer for known and unknown emails) | "You're already part of this team." |
 | `invalid_membership_state` | 409 | Phase 7b: accepting, declining or withdrawing an invitation that no longer waits; suspending, reinstating or ending a membership whose status does not allow it | "This membership can't be changed in its current state." |
@@ -156,7 +157,7 @@ Two shapes, and only two:
 | `record_type_mismatch` | 422 | Phase 7b: a revision whose `record_type` differs from the lineage's | "A revision must keep the record's type." |
 | `invalid_event_time` | 422 | Phase 7b: `event_at` more than 24 hours in the future | "That time hasn't happened yet." |
 | `invalid_recipients` | 422 | Phase 7b: a restriction summary naming someone who is not among `GET /records/restriction-summaries/recipient-options` for that athlete and team scope | "Choose recipients from the list of people this athlete shares summaries with." |
-| `invalid_summary_period` | 422 | Phase 7b: `ends_at` already in the past, or `effective_from` more than 30 days ago (athlete's timezone) | "Pick dates from the last 30 days onwards, ending today or later." |
+| `invalid_summary_period` | 422 | Phase 7b: `ends_at` already in the past, or `effective_from` more than 30 days ago (athlete's timezone); T3: also approving a summary draft whose `ends_at` has passed | "Pick dates from the last 30 days onwards, ending today or later." |
 | `share_confirmation_required` | 422 | Phase 7b: approving a restriction summary without `share`, or sending `share` for another record type | "Review who will see this summary before sharing it." |
 | `summary_changed` | 409 | Phase 7b: the `share` confirmation no longer matches the draft (recipients as a set, `effective_from`, `ends_at`) or a recipient is no longer eligible; it stays a draft | "Who can see this summary has changed. Please review it again." |
 
@@ -2745,8 +2746,12 @@ and the fixed `records_note` ("Records written in this team's context stay part 
 This team's staff can no longer see them through this team."). Computed from stored rows
 (`grants.ended_by_membership_id`, `records`, `restriction_summary_recipients`); nothing is
 copied. A grantee is named only if they had accepted the grant (as in `GET /sharing/grants`).
-`summaries_no_longer_visible` is empty until records exist (T3). Another person's report:
-`404`. Each read writes an `audit_events` row (T3; until then the call site only logs ids).
+T3: a summary is listed when it was approved before the end, was not superseded or archived
+before it, its `ends_at` (athlete's timezone) was on or after the end's day, it names the
+recipient, and the end revoked that recipient's grant naming `restriction_summary` (one item per
+summary and recipient, soonest `ends_at` first). Psych notes and every other record type never
+appear. Another person's report: `404`. Each read writes an `audit_events` row
+(`transition_report_read`, the caller's athlete as subject).
 
 ### Team-scoped grants (Phase 7b)
 `GrantCreate` has `team_id?` (null: a personal grant, exactly as before). With a `team_id`: the
@@ -2754,7 +2759,15 @@ role must be `coach`, `s_and_c`, `physio`, `clinician`, `nutritionist`, `sport_p
 `athletic_trainer` (validation `422` otherwise), the caller
 must be an active member of that team in any role (`404` otherwise) and the grantee, when they
 accept, an active member in a staff role (`409 team_membership_required` otherwise, it stays
-pending). One live grant per person **and scope**: a personal grant and a team-scoped grant to
+pending). **Role match (T3, P7-D32):** a team-scoped grant's `role` must equal the grantee's
+membership role in that team (a team nutritionist there can only receive a `nutritionist`
+grant). On create, `422 team_role_mismatch` when the typed email belongs to an active, verified
+adult account holding an open membership of that team in another role (an address with no such
+account, or one not on the team yet, is answered as before); on accept, a different active
+membership role is `409 team_membership_required`; on every read
+(`app.core.permissions.team_scope_active`, used by `authorize`, the records service and
+`GET /shared/athletes`) a stored grant whose role differs from the grantee's active membership
+role allows nothing. Personal grants keep the owner-chosen role. One live grant per person **and scope**: a personal grant and a team-scoped grant to
 the same person (or grants in two teams) can coexist; `grant_exists` compares within one scope.
 A stored grant that such a rule refuses for a minor owner is `404` to the grantee who tries to
 accept it (P7-D12) and never allows anything. The grant is
@@ -2811,6 +2824,26 @@ and `team_manager` read nothing by role (AC7b.3). Every allowed and denied read 
 record writes an `audit_events` row (no content). Every response carries `source` (`reported`)
 and `confidence` (1.0) for human-written records.
 
+T3 detail (P7-D34..D42):
+- "Non-draft" means a version that was **ever approved** (`approved_at` set: `approved`,
+  `superseded` after approval, `archived`). A draft that a newer draft replaced is stored
+  `superseded` but was never approved; like every draft it is shown to its author only (and is
+  never in the athlete's export).
+- A read by anyone but the subject athlete (an author's read included) writes one
+  `audit_events` row: `record_read`, outcome `allowed` or `denied`, a reason code (`author`,
+  `grant`, `no_grant`, `not_current`, `not_recipient`, `summary_ended`, `psych_note`,
+  `athlete_note`, `draft`, `minor_subject`, `unknown_type`), never content. The athlete's own
+  reads are not audited (as `authorize` logs no row for the owner); an unknown id writes nothing.
+  A list audits each item it returns and writes one `access_log` row per record type and team
+  scope it shows through a grant; items it leaves out are not reads and are not audited.
+- Writes are audited as `record_create`, `record_revise`, `record_approve`, `record_archive`,
+  `record_draft_delete` and `record_delete_all_versions` (reason: the record type).
+- `is_latest` is relative to what the caller may see: for a grantee or recipient the approved
+  version is always the latest (a pending draft is never hinted at); for the athlete, among the
+  versions ever approved.
+- A record type this server does not know (a stored value written around the API) is shown to
+  nobody and cannot be revised, approved or archived (fail closed).
+
 **`CLINICAL_NOTES_ENABLED`** (default `false`; production stays `false` until counsel and the
 security review sign off): while false, `POST /records` with `record_type: "clinical_note"`
 or (T2b) `"psych_note"`, a revision of either and approving a draft of either all answer
@@ -2838,7 +2871,10 @@ current non-draft version, an author's latest version, a grantee's approved vers
 `to`, dates in the athlete's timezone, at most 366 days) and **search** (`q`, 1-100 characters,
 case-insensitive match on note text and summary lines of readable versions only). `total` counts
 only readable items, so a hidden type leaks no count. A caller who can read nothing about
-`athlete_id` gets `404` (same as an unknown athlete).
+`athlete_id` gets `404` (same as an unknown athlete). T3: "can read nothing" means the caller wrote
+no record about that athlete and holds no effective grant from them in a reader role for any
+record category (any scope); otherwise the answer is `200` with only readable items (possibly
+none). `from` after `to`, or more than 366 days: `422 invalid_range`.
 
 ### `GET /records/{id}` -> `200 RecordOut`
 One version by id, if the caller may read that version. A recipient's view of a restriction
@@ -2853,14 +2889,16 @@ Body `RecordRevision` (`record_type`, `base_version`, `event_at`, `payload`). Li
 only, while they still hold the write right. Creates version n+1 as a draft; a previous draft
 becomes `superseded`; the approved version stays visible until n+1 is approved (AC7b.5).
 `409 record_version_conflict` (`base_version` not latest), `409 invalid_record_state`
-(archived), `422 record_type_mismatch`.
+(archived), `422 record_type_mismatch`. Order: `404` (not the author, no write right any more,
+the setting off for either type), then `422 record_type_mismatch`, then `409`.
 
 ### `GET /records/{id}/share-preview` -> `200 RestrictionSharePreview`
 Author only, for a `restriction_summary` draft: exactly who will see it (recipients' display
 names and grant roles), which fields (`fields_shown`: lines, dates, athlete's and author's
 display names; never a clinical note), the lines and `effective_from` / `ends_at`, and whether
 every recipient is still eligible. The client shows this before the author confirms
-(P7-D11 copy: "Coaches see only these lines.").
+(P7-D11 copy: "Coaches see only these lines."). A read: no verified email needed. Not a
+restriction summary: `404`; not a draft: `409 invalid_record_state`.
 
 ### `POST /records/{id}/approve` -> `200 RecordOut`
 Body `RecordApproveRequest`: `version` (as seen) and, for a restriction summary only, `share`
@@ -2868,20 +2906,33 @@ Body `RecordApproveRequest`: `version` (as seen) and, for a restriction summary 
 their own draft (`approved_by` = caller, `approved_at` = now); the previously approved version
 becomes `superseded` in the same transaction. Errors: `409 record_version_conflict`,
 `409 invalid_record_state`, `422 share_confirmation_required`, `409 summary_changed`, `404`
-(clinical note while the setting is off).
+(clinical note while the setting is off). T3: the author must still hold the write right
+(`404` otherwise); a summary whose `ends_at` has passed is `422 invalid_summary_period`.
 
 ### `POST /records/{id}/archive` -> `200 RecordOut`
 The lineage's author (or the athlete for a practice note they authored): the approved version
 becomes `archived` and the lineage takes no further versions. Recipients and grantees stop
-seeing it at once. `409 invalid_record_state` without an approved version.
+seeing it at once. `409 invalid_record_state` without an approved version. T3: an open draft of
+the lineage becomes `superseded` too; archiving needs no live grant (it only narrows what is
+shown).
 
 ### `DELETE /records/{id}` -> `204`
 A draft, by its author only (a draft was never shown to anyone). Any other status:
-`409 invalid_record_state`.
+`409 invalid_record_state`. Anyone else: `404`.
+
+### `DELETE /records/{id}/lineage` -> `204` (T3 contract addition, P7-D15)
+The **subject athlete** deletes a record about them: every version of the lineage (drafts of the
+author included) is deleted, for everyone; the author loses access too. `{id}` must be a version
+the athlete can read (one that was ever approved, or one they wrote); anything else, and any
+caller other than the subject athlete (the author included), is `404`. Like account deletion it
+needs no verified email (removing data about oneself never waits). One `audit_events` row
+(`record_delete_all_versions`, reason = the record type, object = the lineage id, no content)
+keeps who deleted what kind of record and when; nobody is notified. Copies the author already
+downloaded or keeps elsewhere are outside Zamor (the client says so before confirming).
 
 ### `GET /records/restriction-summaries/received` -> `200 ReceivedSummaryListResponse`
 Restriction summaries addressed to the caller that they may read right now, across athletes
-(each read logged). Items show only `SUMMARY_FIELDS_SHOWN_TO_RECIPIENTS`; no recipient list,
+(each read logged in `access_log` and `audit_events`), soonest `ends_at` first. Items show only `SUMMARY_FIELDS_SHOWN_TO_RECIPIENTS`; no recipient list,
 no clinical link.
 
 ### `GET /records/restriction-summaries/recipient-options?athlete_id=&team_id=` -> `200 RecipientOptionsResponse`
@@ -2940,6 +2991,13 @@ filename="zamor-export-YYYY-MM-DD.<ext>"` (the date in the athlete's timezone) a
   guardian; access-log rows about them (who viewed their data; reads they made of other
   athletes' data belong to those athletes and are not included); group plans they authored.
   A scrubbed parse run is exported with its null text.
+- Phase 7b T3: `records` (every version about the athlete that was ever approved, never another
+  person's draft, plus every version the user wrote about anyone, drafts included; the subject
+  of a record the user wrote appears by display name only, with no other data of that athlete;
+  extra column `team_name`), `restriction_summary_recipients` of those records (as display
+  names) and `audit_events` about the athlete. A psych note is only ever in its author's and its
+  athlete's export. Each export writes one `audit_events` row (`account_export`, reason = the
+  format) after it is built.
 - CSV: UTF-8, header row always (also for an empty table), CRLF line ends. Objects and lists are
   written as JSON. A text cell starting with `=`, `+`, `-`, `@`, tab or carriage return is
   prefixed with `'` (spreadsheet formula injection guard); numbers are written as they are.
@@ -2971,6 +3029,12 @@ Body `AccountDeleteRequest`: `{password, confirm}`; `confirm` must be exactly `"
   `pending_guardian` (as on link cancel); open proposals this user sent are deleted, answered
   ones stay with the athlete without a proposer; other owners' access-log rows where this user
   was the viewer stay with `viewer_display_name` null ("a deleted account").
+- Phase 7b T3 (P7-D33): every record about the athlete goes, whoever wrote it. Versions this
+  user wrote about other athletes that were never approved (drafts) are deleted; approved ones
+  stay on those athletes' records with the author and approver shown as null ("a deleted
+  account"), because they are part of that athlete's record (the athlete can still delete them,
+  P7-D15). Other athletes' `audit_events` rows where this user was the actor keep everything but
+  the actor.
 - A pre-launch waitlist row whose email equals the account's email (case-insensitive) is
   deleted too (decision 2026-10-11, the protective option).
 - The same transaction adds the account's random user id and the time (nothing else) to the

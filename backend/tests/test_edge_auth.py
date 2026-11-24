@@ -611,6 +611,21 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/v1/memberships/{membership_id}/end"),
     ("GET", "/api/v1/memberships/transition-reports"),
     ("GET", "/api/v1/memberships/transition-reports/{membership_id}"),
+    # Phase 7b T3 (docs/API.md "Records (Phase 7b)"): the athlete is a query parameter, never a
+    # path segment; every read is gated by `app.services.records`.
+    ("GET", "/api/v1/records/capabilities"),
+    ("GET", "/api/v1/records/restriction-summaries/received"),
+    ("GET", "/api/v1/records/restriction-summaries/recipient-options"),
+    ("POST", "/api/v1/records"),
+    ("GET", "/api/v1/records"),
+    ("GET", "/api/v1/records/{record_id}"),
+    ("GET", "/api/v1/records/{record_id}/versions"),
+    ("POST", "/api/v1/records/{record_id}/revisions"),
+    ("GET", "/api/v1/records/{record_id}/share-preview"),
+    ("POST", "/api/v1/records/{record_id}/approve"),
+    ("POST", "/api/v1/records/{record_id}/archive"),
+    ("DELETE", "/api/v1/records/{record_id}"),
+    ("DELETE", "/api/v1/records/{record_id}/lineage"),
 }
 
 SHARED_PREFIX = "/api/v1/shared/athletes"

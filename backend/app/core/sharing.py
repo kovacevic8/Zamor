@@ -116,13 +116,16 @@ CATEGORY_OF_TABLE: dict[str, DataCategory] = {
     # Phase 5 T3: an athlete's planned sessions (own plans and coaches' proposals) are their
     # training data; the coach sees a proposal's status only through a `training` grant.
     "planned_sessions": DataCategory.TRAINING,
+    # Phase 7b T3: every row is one named recipient of one restriction summary about the
+    # athlete (`athlete_id`); it is part of the summary and shares its category.
+    "restriction_summary_recipients": DataCategory.RESTRICTION_SUMMARY,
 }
 """Table name -> the category a grant must name before any row of it leaves its owner.
 `users`, `athletes` and `waitlist_signups` are not data categories: the profile is shown only
 through `/auth/me`, and the waitlist is never joined to athlete data."""
 
 ACCOUNT_METADATA_TABLES: frozenset[str] = frozenset(
-    {"grants", "guardian_invites", "guardian_links", "access_log"}
+    {"grants", "guardian_invites", "guardian_links", "access_log", "audit_events"}
 )
 """Phase 5 sharing metadata: who may see what (`grants`), guardian verification
 (`guardian_invites`, `guardian_links`) and who viewed what (`access_log`). They reference an
@@ -131,7 +134,8 @@ no `DataCategory` maps to them, so no grant can ever include them. They are show
 the owner's own sharing endpoints and the guardian's own guardian endpoints
 (docs/API.md "Sharing (Phase 5)"), and must be covered by Phase 6 export and deletion. The
 registry test treats every table with a column ending in `athlete_id` as athlete-referencing:
-it must be in `CATEGORY_OF_TABLE` or here, never in both."""
+it must be in `CATEGORY_OF_TABLE` or here, never in both. Phase 7b T3: `audit_events`
+(append-only, references an athlete through `subject_athlete_id`, like `access_log`)."""
 
 GRANTEE_AUTHORED_TABLES: frozenset[str] = frozenset({"group_plans"})
 """Phase 5 T3: rows a grantee (a coach) authors about their own work, holding no athlete data

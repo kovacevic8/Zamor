@@ -737,7 +737,9 @@ class AccessLogEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     grant_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("grants.id", ondelete="SET NULL"), nullable=True
     )
-    category: Mapped[str] = mapped_column(String(16), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    """A `DataCategory` value. String 32 from migration 0023 (`restriction_summary` has 19
+    characters)."""
     endpoint: Mapped[str] = mapped_column(String(120), nullable=False)
 
 
@@ -1153,6 +1155,108 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
 
+# --- Phase 7b T3: the shared record and the audit trail (migration 0023) ---------------------
+
+
+class Record(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One version of a record about an athlete (docs/DATA_MODEL.md "Phase 7b", P7-D1, D2, D16).
+
+    Every version is its own row; `lineage_id` (the id of version 1) ties them together. Payload,
+    `event_at`, `record_type`, `athlete_id` and `team_id` are never updated after insert; only
+    `status`, `approved_*`, `superseded_at`, `archived_at` and `updated_at` change. A lineage has
+    at most one `draft` and one `approved` version (`app.services.records`). A version with
+    `approved_at` NULL was never approved: it is shown to its author only, whatever its status.
+    The category of a row comes from its `record_type` (`app.core.sharing.ROW_CATEGORY_TABLES`).
+    Human-written: `source` `reported`, `confidence` 1.0, stamped by the server."""
+
+    __tablename__ = "records"
+    __table_args__ = (
+        UniqueConstraint("lineage_id", "version", name="uq_records_lineage_id_version"),
+        Index("ix_records_athlete_id_record_type_status", "athlete_id", "record_type", "status"),
+    )
+
+    lineage_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
+    )
+    team_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("teams.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    record_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    event_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    author_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    approved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+
+
+class RestrictionSummaryRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One named recipient of one `restriction_summary` version (P7-D5). `athlete_id` equals
+    the record's, so the row is filtered by its owner like every athlete-data row
+    (`CATEGORY_OF_TABLE`: `restriction_summary`)."""
+
+    __tablename__ = "restriction_summary_recipients"
+    __table_args__ = (
+        UniqueConstraint(
+            "record_id", "recipient_user_id", name="uq_restriction_summary_recipients_record_user"
+        ),
+    )
+
+    record_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("records.id", ondelete="CASCADE"), nullable=False
+    )
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    recipient_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+
+class AuditEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Append-only audit trail of Phase 7b record reads and writes, membership changes,
+    transition-report reads and account exports (P7-D10). Ids, action, outcome and a reason code
+    only: never record content, names or emails. Like `access_log`, the ORM refuses updates and
+    deletes (also bulk statements); the one exception is account deletion clearing a deleted
+    actor (`anonymise_audit_actor`). Rows about an athlete go with that athlete (CASCADE).
+    `updated_at` always equals `created_at`. Account metadata (`ACCOUNT_METADATA_TABLES`)."""
+
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        Index("ix_audit_events_subject_athlete_id_created_at", "subject_athlete_id", "created_at"),
+        Index("ix_audit_events_actor_user_id_created_at", "actor_user_id", "created_at"),
+    )
+
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    subject_athlete_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=True
+    )
+    team_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("teams.id", ondelete="SET NULL"), nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    """`allowed`, `denied` or `done`."""
+    reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    object_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    """`record`, `membership`, `grant`, `transition_report` or `export`."""
+    object_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    """No foreign key: the object may be gone (a deleted record keeps its audit rows)."""
+    endpoint: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
 def _refuse_access_log_change(*_args: Any) -> None:
     raise RuntimeError("access_log is append-only")
 
@@ -1193,6 +1297,47 @@ def anonymise_access_log_viewer(db: OrmSession, user_id: uuid.UUID) -> int:
         .where(AccessLogEntry.viewer_user_id == user_id)
         .values(viewer_user_id=None)
         .execution_options(**{_ACCESS_LOG_ANONYMISE_VIEWER: True, "synchronize_session": False})
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+def _refuse_audit_change(*_args: Any) -> None:
+    raise RuntimeError("audit_events is append-only")
+
+
+event.listen(AuditEvent, "before_update", _refuse_audit_change)
+event.listen(AuditEvent, "before_delete", _refuse_audit_change)
+
+_AUDIT_ANONYMISE_ACTOR = "athleteos_audit_events_anonymise_actor"
+"""Execution option marking the one permitted bulk UPDATE of `audit_events`
+(`anonymise_audit_actor`). Private to this module."""
+
+
+def _refuse_audit_bulk_change(state: ORMExecuteState) -> None:
+    """The append-only guard of `audit_events` for ORM bulk statements (see
+    `_refuse_access_log_bulk_change`): every bulk UPDATE or DELETE is refused except the
+    account-deletion anonymisation, which only sets `actor_user_id` to NULL."""
+    if not (state.is_update or state.is_delete):
+        return
+    if not any(mapper.class_ is AuditEvent for mapper in state.all_mappers):
+        return
+    if state.is_update and state.execution_options.get(_AUDIT_ANONYMISE_ACTOR) is True:
+        return
+    raise RuntimeError("audit_events is append-only")
+
+
+event.listen(OrmSession, "do_orm_execute", _refuse_audit_bulk_change)
+
+
+def anonymise_audit_actor(db: OrmSession, user_id: uuid.UUID) -> int:
+    """Account deletion (P7-D16): audit rows in which `user_id` was the actor keep everything
+    but the actor, which becomes NULL ("a deleted account"). The single update `audit_events`
+    allows; returns the number of rows anonymised. No commit."""
+    result = db.execute(
+        update(AuditEvent)
+        .where(AuditEvent.actor_user_id == user_id)
+        .values(actor_user_id=None)
+        .execution_options(**{_AUDIT_ANONYMISE_ACTOR: True, "synchronize_session": False})
     )
     return int(getattr(result, "rowcount", 0) or 0)
 

@@ -102,7 +102,14 @@ def test_every_athlete_owned_table_maps_to_exactly_one_category() -> None:
     # Phase 6: owner-only athlete data (wearable imports, recovery, Ask Zamor audit) has no
     # category at all, so no grant can include it; it must be registered explicitly.
     assert OWNER_ONLY_TABLES.isdisjoint(CATEGORY_OF_TABLE)
-    assert owned == set(CATEGORY_OF_TABLE) | OWNER_ONLY_TABLES
+    # Phase 7b T3: `records` takes its category per row (`ROW_CATEGORY_TABLES`, through
+    # `category_of_record_type`); the named column must exist on the table.
+    assert owned == set(CATEGORY_OF_TABLE) | OWNER_ONLY_TABLES | set(ROW_CATEGORY_TABLES)
+    for name, column in ROW_CATEGORY_TABLES.items():
+        assert name in tables and column in tables[name].c, (name, column)
+    assert "records" in ROW_CATEGORY_TABLES
+    assert CATEGORY_OF_TABLE["restriction_summary_recipients"] is DataCategory.RESTRICTION_SUMMARY
+    assert "audit_events" in ACCOUNT_METADATA_TABLES
     assert set(tables) >= OWNER_ONLY_TABLES
     assert set(CATEGORY_OF_TABLE) <= set(tables)
     assert all(isinstance(category, DataCategory) for category in CATEGORY_OF_TABLE.values())

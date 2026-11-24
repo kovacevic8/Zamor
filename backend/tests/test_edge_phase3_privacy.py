@@ -26,6 +26,7 @@ from app.core.sharing import (
     ACCOUNT_METADATA_TABLES,
     CATEGORY_OF_TABLE,
     OWNER_ONLY_TABLES,
+    ROW_CATEGORY_TABLES,
     SENSITIVE_CATEGORIES,
     DataCategory,
 )
@@ -255,7 +256,16 @@ def test_every_table_with_a_foreign_key_to_athlete_data_has_a_category() -> None
     assert ACCOUNT_METADATA_TABLES.isdisjoint(CATEGORY_OF_TABLE)
     assert OWNER_ONLY_TABLES.isdisjoint(CATEGORY_OF_TABLE)
     assert OWNER_ONLY_TABLES.isdisjoint(ACCOUNT_METADATA_TABLES)
-    missing = owned - set(CATEGORY_OF_TABLE) - ACCOUNT_METADATA_TABLES - OWNER_ONLY_TABLES
+    # Phase 7b T3: `records` takes its category per row (`ROW_CATEGORY_TABLES`, mapped through
+    # `category_of_record_type` before `authorize`).
+    assert set(ROW_CATEGORY_TABLES).isdisjoint(CATEGORY_OF_TABLE)
+    missing = (
+        owned
+        - set(CATEGORY_OF_TABLE)
+        - ACCOUNT_METADATA_TABLES
+        - OWNER_ONLY_TABLES
+        - set(ROW_CATEGORY_TABLES)
+    )
     assert not missing, f"tables without a DataCategory: {sorted(missing)}"
     assert owned & ACCOUNT_METADATA_TABLES == ACCOUNT_METADATA_TABLES
     for name in ("wellness_checkins", "soreness_entries"):

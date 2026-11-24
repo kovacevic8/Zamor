@@ -124,6 +124,16 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("import_failed", errors.import_failed),
     # Phase 7 (docs/API.md "Auth endpoints", "Sport capabilities").
     ("sports_conflict", errors.sports_conflict),
+    # Phase 7b T3 (docs/API.md "Records (Phase 7b)", "Team-scoped grants").
+    ("team_role_mismatch", errors.team_role_mismatch),
+    ("invalid_record_state", errors.invalid_record_state),
+    ("record_version_conflict", errors.record_version_conflict),
+    ("record_type_mismatch", errors.record_type_mismatch),
+    ("invalid_event_time", errors.invalid_event_time),
+    ("invalid_recipients", errors.invalid_recipients),
+    ("invalid_summary_period", errors.invalid_summary_period),
+    ("share_confirmation_required", errors.share_confirmation_required),
+    ("summary_changed", errors.summary_changed),
 ]
 
 
@@ -180,6 +190,10 @@ def test_every_documented_error_code_has_a_factory() -> None:
         # Phase 7b T2 (docs/API.md "Organizations and teams (Phase 7b)", "Team-scoped grants").
         "adults_only", "category_not_allowed_for_role", "team_membership_required",
         "name_not_allowed", "membership_exists", "invalid_membership_state", "last_org_admin",
+        # Phase 7b T3 (docs/API.md "Records (Phase 7b)", "Team-scoped grants": P7-D32).
+        "team_role_mismatch", "invalid_record_state", "record_version_conflict",
+        "record_type_mismatch", "invalid_event_time", "invalid_recipients",
+        "invalid_summary_period", "share_confirmation_required", "summary_changed",
     }  # fmt: skip
     constants = {
         value

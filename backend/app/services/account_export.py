@@ -25,6 +25,12 @@ Phase 7b: the organizations the user created, their teams and seasons; the user'
 with its organization and team name; and, for a verified adult, team invitations addressed to
 their email that wait for an account. The invited person of an invitation the user sent is
 never named (not even after a decline) unless they accepted, exactly as in the app.
+
+Phase 7b T3: records about the athlete that were ever approved (never another person's draft)
+and every version the user wrote about anyone (drafts included; the subject appears by display
+name only, nothing else of that athlete), the recipients of those summaries, and the
+`audit_events` rows about the athlete. A psych note is only ever in its author's and its
+athlete's export. Each export adds an `audit_events` row (`account_export`) after it is built.
 """
 
 import csv
@@ -52,6 +58,7 @@ from app.db.models import Athlete, User
 from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
 from app.schemas.account import ExportFormat
+from app.services import audit
 from app.services.auth import today_in_timezone
 from app.services.sharing import grantee_email_hash
 from app.services.teams import team_invite_email_hash
@@ -243,6 +250,28 @@ def _memberships(table: Table, subject: Subject) -> ColumnElement[bool]:
     return or_(*clauses)
 
 
+def _records(table: Table, subject: Subject) -> ColumnElement[bool]:
+    """Phase 7b T3 (P7-D1, D2): every version about the athlete that was ever approved (never
+    another person's draft), plus every version the user wrote about anyone, drafts included.
+    A psych note is therefore only in its author's and its athlete's export."""
+    return or_(
+        and_(table.c.athlete_id == subject.athlete_id, table.c.approved_at.is_not(None)),
+        table.c.author_user_id == subject.user_id,
+    )
+
+
+def _restriction_summary_recipients(table: Table, subject: Subject) -> ColumnElement[bool]:
+    """The recipients of every exported restriction-summary version."""
+    records = Base.metadata.tables["records"]
+    return table.c.record_id.in_(select(records.c.id).where(_records(records, subject)))
+
+
+def _audit_events(table: Table, subject: Subject) -> ColumnElement[bool]:
+    # Rows about this athlete only (like `access_log`): rows where the user was only the actor
+    # concern other athletes' records and are not exported.
+    return table.c.subject_athlete_id == subject.athlete_id
+
+
 TABLE_EXPORTS: tuple[TableExport, ...] = (
     *(TableExport(name, _by_athlete) for name in _OWN_ROWS_BY_ATHLETE_ID),
     TableExport("activities", _activities),
@@ -256,6 +285,9 @@ TABLE_EXPORTS: tuple[TableExport, ...] = (
     TableExport("teams", _teams),
     TableExport("seasons", _seasons),
     TableExport("memberships", _memberships, extras=("organization_name", "team_name")),
+    TableExport("records", _records, extras=("team_name",)),
+    TableExport("restriction_summary_recipients", _restriction_summary_recipients),
+    TableExport("audit_events", _audit_events),
 )
 """Every exported table, in output order (a table's position does not change its content)."""
 
@@ -369,6 +401,10 @@ def _extra_values(
             "organization_name": org_names.get(row["organization_id"]),
             "team_name": None if team_id is None else team_names.get(team_id),
         }
+    if spec.name == "records":
+        team_names = org_team_names[1]
+        team_id = row["team_id"]
+        return {"team_name": None if team_id is None else team_names.get(team_id)}
     return {}
 
 
@@ -450,7 +486,7 @@ def _org_team_names(
 ) -> tuple[dict[uuid.UUID, str], dict[uuid.UUID, str]]:
     organizations = Base.metadata.tables["organizations"]
     teams = Base.metadata.tables["teams"]
-    org_ids = {row["organization_id"] for row in memberships}
+    org_ids = {row["organization_id"] for row in memberships if "organization_id" in row}
     team_ids = {row["team_id"] for row in memberships if row["team_id"] is not None}
     org_names: dict[uuid.UUID, str] = {}
     team_names: dict[uuid.UUID, str] = {}
@@ -504,7 +540,7 @@ def collect(
     grant_roles = _grant_roles(
         db, {row["grant_id"] for row in raw["access_log"] if row["grant_id"] is not None}
     )
-    org_team_names = _org_team_names(db, raw["memberships"])
+    org_team_names = _org_team_names(db, [*raw["memberships"], *raw["records"]])
 
     tables: dict[str, list[dict[str, Any]]] = {}
     columns: dict[str, list[str]] = {}
@@ -701,6 +737,9 @@ TABLE_LABELS: dict[str, str] = {
     "teams": "Teams of organizations you created",
     "seasons": "Seasons of those teams",
     "memberships": "Team memberships and team invitations",
+    "records": "Records about you and records you wrote",
+    "restriction_summary_recipients": "Who each restriction summary is addressed to",
+    "audit_events": "Record and team activity about you (no content)",
 }
 
 
@@ -869,6 +908,17 @@ def export_account(
     """Build the signed-in user's export in `export_format` (rate limited per user)."""
     check_export_rate(db, limiter, user.id)
     snapshot = collect(db, user, athlete, kb, now)
+    audit.record_event(
+        db,
+        actor_user_id=user.id,
+        action="account_export",
+        outcome="done",
+        reason=export_format.value,
+        object_type="export",
+        subject_athlete_id=athlete.id,
+        now=now,
+    )
+    db.commit()
     if export_format is ExportFormat.JSON:
         content = to_json(snapshot)
     elif export_format is ExportFormat.CSV:

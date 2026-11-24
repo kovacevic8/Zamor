@@ -1286,6 +1286,52 @@ def test_no_update_or_delete_route_touches_the_access_log_and_no_messaging_exist
         properties = set(spec["components"]["schemas"][name]["properties"])
         assert not properties & {"message", "comment", "note", "notes", "text"}, name
 
+    # Every request body that carries a free-text field between accounts is listed here.
+    # The one exception (Phase 7b T3) is the shared record: a staff member's (coach, S&C,
+    # physio, athletic trainer, clinician, nutritionist, sport psychologist) note about an
+    # athlete, `POST /records` and `POST /records/{id}/revisions`. It is not messaging: it is
+    # professional documentation owned by the athlete (P7-D1), adults only on both sides (403
+    # `adults_only` for a minor caller, 404 about a minor subject, P7-D12), written only
+    # through a live grant the athlete gave in the record's team scope (P7-D6), read by nobody
+    # who has not been granted it (P7-D4, D27), never answered by the athlete inside Zamor, and
+    # deletable by the athlete (P7-D15). The athlete's own notes are theirs alone (P7-D13).
+    schemas = spec["components"]["schemas"]
+    record_payloads = {
+        "PracticeNotePayload",
+        "ClinicalNotePayload",
+        "NutritionNotePayload",
+        "PsychNotePayload",
+        "RestrictionSummaryPayload",
+    }
+    free_text = {"message", "comment", "note", "notes", "text", "body", "lines"}
+    with_text: set[str] = set()
+    for operations in spec["paths"].values():
+        for operation in operations.values():
+            refs: set[str] = set()
+            _collect_refs(operation.get("requestBody", {}), refs)
+            seen: set[str] = set()
+            while refs - seen:
+                name = (refs - seen).pop()
+                seen.add(name)
+                schema = schemas.get(name, {})
+                if set(schema.get("properties", {})) & free_text:
+                    with_text.add(name)
+                _collect_refs(schema, refs)
+    # The athlete's own words about their own training, stored for them alone and withheld from
+    # every shared payload (docs/API.md "Shared reads"): not a channel to anyone.
+    owner_only_text = {
+        "ParseRequest",
+        "ParsedSession",
+        "SessionPatch",
+        "WellnessIn",
+        "SorenessIn",
+        "EquipmentEventIn",
+    }
+    assert with_text <= record_payloads | owner_only_text, (
+        with_text - record_payloads - owner_only_text
+    )
+    assert record_payloads <= with_text  # the exception is real and stays narrow
+
 
 def test_failed_read_after_authorisation_commits_no_log_row(world: World) -> None:
     owner = world.person("Owner")
@@ -1356,3 +1402,16 @@ def test_stored_estimate_exposes_session_rpe_confidence(world: World) -> None:
     body = owner.client.get(f"/api/v1/load/sessions/{other}").json()
     assert body["estimate"]["session_rpe_load"] is None
     assert body["estimate"]["session_rpe_confidence"] is None
+
+
+def _collect_refs(node: Any, refs: set[str]) -> None:
+    """Every `#/components/schemas/<name>` referenced anywhere under `node`."""
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+            refs.add(ref.rsplit("/", 1)[1])
+        for value in node.values():
+            _collect_refs(value, refs)
+    elif isinstance(node, list):
+        for value in node:
+            _collect_refs(value, refs)

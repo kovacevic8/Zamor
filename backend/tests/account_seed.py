@@ -20,6 +20,7 @@ from app.db.models import (
     AccessLogEntry,
     Activity,
     Athlete,
+    AuditEvent,
     AuthToken,
     CoachQAAudit,
     Correction,
@@ -39,7 +40,9 @@ from app.db.models import (
     ParseRun,
     PlannedSession,
     ProviderConnection,
+    Record,
     RecoveryMetricRow,
+    RestrictionSummaryRecipient,
     Season,
     SorenessEntry,
     Team,
@@ -109,6 +112,10 @@ class World:
     declined_proposal_id: uuid.UUID | None = None
     redeemed_invite_id: uuid.UUID | None = None
     target_org_id: uuid.UUID | None = None
+    authored_approved_record_id: uuid.UUID | None = None
+    authored_draft_record_id: uuid.UUID | None = None
+    others_draft_about_target_id: uuid.UUID | None = None
+    actor_audit_id: uuid.UUID | None = None
     sent_invitation_id: uuid.UUID | None = None
     attached_invitation_id: uuid.UUID | None = None
 
@@ -555,6 +562,7 @@ def seed_world(db: Session) -> World:
     world.declined_proposal_id = declined.id
 
     seed_teams(db, world)
+    seed_records(db, world)
 
     signup = WaitlistSignup(email=f"wait-{uuid.uuid4().hex[:6]}@example.com", age_confirmed=True)
     # The target joined the waitlist before signing up (stored lowercased; the account email
@@ -642,3 +650,88 @@ def seed_teams(db: Session, world: World) -> None:
     world.target_org_id = own_org.id
     world.sent_invitation_id = waiting.id
     world.attached_invitation_id = attached.id
+
+
+AUTHORED_NOTE_TEXT = "Coaching note by the target about Otto"
+
+
+def seed_records(db: Session, world: World) -> None:
+    """Phase 7b T3 (P7-D1, D2, D33): records about the target (approved by the coach: goes;
+    the coach's draft: goes and is never in the target's export; the target's own note: goes),
+    records the target wrote about Otto (an approved one stays with the author cleared; a draft
+    goes), restriction-summary recipients on both sides and audit rows (about the target: go;
+    the target as actor about Otto: stays, anonymised)."""
+    t, c, o = world.target, world.coach, world.other
+
+    def record(
+        subject: Person,
+        author: Person,
+        record_type: str,
+        payload: dict[str, object],
+        *,
+        approved: bool,
+    ) -> Record:
+        record_id = uuid.uuid4()
+        row = Record(
+            id=record_id, lineage_id=record_id, version=1, athlete_id=subject.athlete_id,
+            team_id=None, record_type=record_type, status="approved" if approved else "draft",
+            event_at=NOW - timedelta(days=2), author_user_id=author.user_id,
+            approved_by_user_id=author.user_id if approved else None,
+            approved_at=NOW - timedelta(days=1) if approved else None,
+            source="reported", confidence=1.0, payload=payload,
+        )  # fmt: skip
+        db.add(row)
+        db.flush()
+        return row
+
+    summary = {"lines": ["No jumping"], "effective_from": "2026-10-10", "ends_at": "2026-10-30"}
+    about_target = record(t, c, "practice_note", {"text": "Coach note"}, approved=True)
+    coach_draft = record(t, c, "practice_note", {"text": "Coach draft"}, approved=False)
+    own = record(t, t, "practice_note", {"text": "My own note"}, approved=True)
+    summary_about_target = record(t, c, "restriction_summary", summary, approved=True)
+    authored = record(o, t, "practice_note", {"text": AUTHORED_NOTE_TEXT}, approved=True)
+    authored_draft = record(o, t, "practice_note", {"text": "Draft about Otto"}, approved=False)
+    authored_summary = record(o, t, "restriction_summary", summary, approved=True)
+    coach_summary_to_target = record(o, c, "restriction_summary", summary, approved=True)
+    for row in (about_target, coach_draft, own, summary_about_target, authored_draft):
+        world.mark(row, about_target=True)
+    world.deleted_not_exported.add(coach_draft.id)
+    for row in (authored, authored_summary, coach_summary_to_target):
+        world.mark(row, about_target=False)
+    world.authored_approved_record_id = authored.id
+    world.authored_draft_record_id = authored_draft.id
+    world.others_draft_about_target_id = coach_draft.id
+
+    def recipient(row: Record, person: Person) -> RestrictionSummaryRecipient:
+        item = RestrictionSummaryRecipient(
+            record_id=row.id, athlete_id=row.athlete_id, recipient_user_id=person.user_id
+        )
+        db.add(item)
+        db.flush()
+        return item
+
+    to_other = recipient(summary_about_target, o)  # about the target: goes
+    to_coach = recipient(authored_summary, c)  # the target's summary about Otto: stays
+    to_target = recipient(coach_summary_to_target, t)  # names the target: goes
+    world.mark(to_other, about_target=True)
+    world.mark(to_coach, about_target=False)
+    world.mark(to_target, about_target=True)
+    world.deleted_not_exported.add(to_target.id)
+
+    def event(actor: Person, subject: Person, action: str, row: Record) -> AuditEvent:
+        item = AuditEvent(
+            actor_user_id=actor.user_id, subject_athlete_id=subject.athlete_id, team_id=None,
+            action=action, outcome="allowed", reason="grant", object_type="record",
+            object_id=row.id, endpoint="/api/v1/records/{record_id}",
+        )  # fmt: skip
+        db.add(item)
+        db.flush()
+        return item
+
+    about = event(c, t, "record_read", about_target)
+    as_actor = event(t, o, "record_read", authored)
+    unrelated = event(c, o, "record_read", coach_summary_to_target)
+    world.mark(about, about_target=True)
+    world.mark(as_actor, about_target=False)
+    world.mark(unrelated, about_target=False)
+    world.actor_audit_id = as_actor.id

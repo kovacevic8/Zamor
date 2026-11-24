@@ -334,11 +334,16 @@ STAFF_ROLE_VALUES = frozenset(role.value for role in GRANTEE_STAFF_ROLES)
 
 
 def active_member(
-    db: Session, user_id: uuid.UUID | None, team_id: uuid.UUID, *, staff: bool = False
+    db: Session,
+    user_id: uuid.UUID | None,
+    team_id: uuid.UUID,
+    *,
+    staff: bool = False,
+    role: str | None = None,
 ) -> bool:
     """True when `user_id` holds a stored `active` membership of `team_id` (in a staff role
-    from `GRANTEE_STAFF_ROLES` when `staff`). A `suspended`, `invited` or `ended` row is not
-    active."""
+    from `GRANTEE_STAFF_ROLES` when `staff`; in exactly `role` when given). A `suspended`,
+    `invited` or `ended` row is not active."""
     if user_id is None:
         return False
     query = (
@@ -352,18 +357,37 @@ def active_member(
     )
     if staff:
         query = query.where(Membership.role.in_(STAFF_ROLE_VALUES))
+    if role is not None:
+        query = query.where(Membership.role == role)
     return bool(db.scalar(query))
 
 
 def team_scope_active(db: Session, grant: Grant, owner: Athlete) -> bool:
-    """Phase 7b (P7-D4): True for a personal grant; for a team-scoped grant, True only while
-    the owner and the grantee (in a staff role) both hold an `active` membership of the team.
-    While either is suspended the grant stays stored as it is but allows nothing."""
+    """Phase 7b (P7-D4, P7-D32): True for a personal grant; for a team-scoped grant, True only
+    while the owner and the grantee both hold an `active` membership of the team, the grantee's
+    in a staff role equal to the grant's role (a team nutritionist's grant there can only be a
+    `nutritionist` grant; a stored grant whose role differs allows nothing). While either is
+    suspended the grant stays stored as it is but allows nothing."""
     if grant.team_id is None:
         return True
     return active_member(db, owner.user_id, grant.team_id) and active_member(
-        db, grant.grantee_user_id, grant.team_id, staff=True
+        db, grant.grantee_user_id, grant.team_id, staff=True, role=grant.role
     )
+
+
+class _AnyScope:
+    """Marker type of `ANY_SCOPE`."""
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return "ANY_SCOPE"
+
+
+ANY_SCOPE = _AnyScope()
+"""`team_scope` of `find_effective_grant` / `authorize` when the read is not scoped by team
+(every pre-records shared read: sessions, load, wellness, ...). Records pass the record's own
+`team_id` (None for a personal record), so only a grant of exactly that scope can read it."""
+
+TeamScope = uuid.UUID | None | _AnyScope
 
 
 def grant_status_now(db: Session, grant: Grant, owner: Athlete, now: datetime) -> GrantStatus:
@@ -377,6 +401,8 @@ def find_effective_grant(
     category: DataCategory,
     *,
     now: datetime,
+    team_scope: TeamScope = ANY_SCOPE,
+    roles: Iterable[str] | None = None,
 ) -> Grant | None:
     """The grant from `owner` to `viewer` that allows `category` at `now`, or None.
 
@@ -384,18 +410,30 @@ def find_effective_grant(
     `authorize`. Used where the caller must decide something before a logged read (the coach
     digest's `digest` option for minors) or where nothing of the owner's is returned to the
     viewer (hiding a lapsed coach's pending proposals from the athlete's own list).
+
+    Phase 7b T3: `team_scope` (a team id, or None for personal grants only) keeps only grants
+    whose `team_id` equals it (P7-D4: a record with `team_id = T` is read only through a grant
+    with `team_id = T`, a personal record only through a grant with no team); `roles` keeps
+    only grants in one of those roles (`READER_ROLES_FOR_RECORD_TYPE`,
+    `WRITER_ROLES_FOR_RECORD_TYPE`).
     """
     if owner.user_id == viewer.id or not viewer.is_active:
         return None
-    candidates = db.scalars(
-        select(Grant)
-        .where(
-            Grant.owner_athlete_id == owner.id,
-            Grant.grantee_user_id == viewer.id,
-            Grant.status == STORED_GRANT_ACTIVE,
+    query = select(Grant).where(
+        Grant.owner_athlete_id == owner.id,
+        Grant.grantee_user_id == viewer.id,
+        Grant.status == STORED_GRANT_ACTIVE,
+    )
+    if not isinstance(team_scope, _AnyScope):
+        query = query.where(
+            Grant.team_id.is_(None) if team_scope is None else Grant.team_id == team_scope
         )
-        .order_by(Grant.created_at, Grant.id)
-    ).all()
+    if roles is not None:
+        allowed = set(roles)
+        if not allowed:
+            return None
+        query = query.where(Grant.role.in_(allowed))
+    candidates = db.scalars(query.order_by(Grant.created_at, Grant.id)).all()
     if not candidates:
         return None
     guardians = active_guardian_ids(db, owner, now)
@@ -415,16 +453,21 @@ def authorize(
     *,
     now: datetime,
     endpoint: str,
+    team_scope: TeamScope = ANY_SCOPE,
+    roles: Iterable[str] | None = None,
 ) -> Grant | None:
     """Allow `viewer` to read `owner`'s `category` data at `now`, or raise `404 not_found`.
 
     Returns None when the viewer is the owner (no log row), else the grant that allowed the
     read, after adding an `access_log` row (viewer, owner, grant, category, `endpoint`) to `db`
-    without committing: the caller commits it with the read. Logs ids only.
+    without committing: the caller commits it with the read. Logs ids only. `team_scope` and
+    `roles` narrow the grants considered (`find_effective_grant`; Phase 7b records).
     """
     if owner.user_id == viewer.id:
         return None
-    grant = find_effective_grant(db, viewer, owner, category, now=now)
+    grant = find_effective_grant(
+        db, viewer, owner, category, now=now, team_scope=team_scope, roles=roles
+    )
     if grant is None:
         logger.info(
             "shared read denied owner_athlete_id=%s viewer_user_id=%s category=%s",

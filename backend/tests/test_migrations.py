@@ -2403,3 +2403,124 @@ def test_migration_0022_widens_roles_and_downgrade_only_narrows_sharing(postgres
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")
+
+
+# --- 0023: Phase 7b T3 records, restriction-summary recipients, audit events ------------------
+
+PHASE7B_RECORD_TABLES = {"records", "restriction_summary_recipients", "audit_events"}
+
+
+def test_migration_0023_creates_record_tables_widens_the_log_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0022 -> 0023 adds `records`, `restriction_summary_recipients` and `audit_events` exactly
+    as the ORM declares them (no drift; CASCADE from the athlete, RESTRICT to the team, SET NULL
+    from the author and the actor) and widens `access_log.category` to String 32, so a
+    `restriction_summary` read can be logged. 0023 -> 0022 drops the three tables and the log
+    rows whose category no longer fits (the reads of the dropped summaries), keeps every other
+    log row, and narrows the column; up again is clean (up / down / up)."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    owner = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    staff = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    stamp = datetime(2026, 10, 28, 12, 0, tzinfo=UTC)
+    org, team, record, recipient, event = (uuid.uuid4() for _ in range(5))
+    kept_log, summary_log = uuid.uuid4(), uuid.uuid4()
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0022")
+        assert _tables(postgres_url).isdisjoint(PHASE7B_RECORD_TABLES)
+        assert _columns(postgres_url, "access_log")["category"]["type"].length == 16
+        command.upgrade(cfg, "0023")
+        assert _tables(postgres_url) >= PHASE7B_RECORD_TABLES
+        assert _columns(postgres_url, "access_log")["category"]["type"].length == 32
+        assert _schema_drift(postgres_url) == []
+        fks = {
+            (table, fk["constrained_columns"][0]): str(fk["options"].get("ondelete", "")).upper()
+            for table in PHASE7B_RECORD_TABLES
+            for fk in inspect(engine).get_foreign_keys(table)
+        }
+        assert fks[("records", "athlete_id")] == "CASCADE"
+        assert fks[("records", "team_id")] == "RESTRICT"
+        assert fks[("records", "author_user_id")] == "SET NULL"
+        assert fks[("records", "approved_by_user_id")] == "SET NULL"
+        assert fks[("restriction_summary_recipients", "record_id")] == "CASCADE"
+        assert fks[("restriction_summary_recipients", "athlete_id")] == "CASCADE"
+        assert fks[("restriction_summary_recipients", "recipient_user_id")] == "CASCADE"
+        assert fks[("audit_events", "actor_user_id")] == "SET NULL"
+        assert fks[("audit_events", "subject_athlete_id")] == "CASCADE"
+        assert fks[("audit_events", "team_id")] == "SET NULL"
+
+        _insert_athlete(engine, owner, stamp, "mig23@example.com")
+        _insert_athlete(engine, staff, stamp, "mig23s@example.com")
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO organizations (id, name, created_at, updated_at) "
+                     "VALUES (:id, 'Club', :t, :t)"),
+                {"id": org, "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO teams (id, organization_id, name, created_at, updated_at) "
+                     "VALUES (:id, :o, 'First', :t, :t)"),
+                {"id": team, "o": org, "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO records (id, lineage_id, version, athlete_id, team_id, "
+                     "record_type, status, event_at, author_user_id, approved_by_user_id, "
+                     "approved_at, source, confidence, payload, created_at, updated_at) VALUES "
+                     "(:id, :id, 1, :a, :tm, 'restriction_summary', 'approved', :t, :u, :u, :t, "
+                     "'reported', 1.0, CAST(:p AS jsonb), :t, :t)"),
+                {"id": record, "a": owner["athlete"], "tm": team, "u": staff["user"], "t": stamp,
+                 "p": '{"lines": ["No serving"], "effective_from": "2026-10-28", '
+                      '"ends_at": "2026-11-28"}'},
+            )  # fmt: skip
+            # One version per number in a lineage.
+            with pytest.raises(IntegrityError), conn.begin_nested():
+                conn.execute(
+                    text("INSERT INTO records (id, lineage_id, version, athlete_id, "
+                         "record_type, status, event_at, source, confidence, payload, "
+                         "created_at, updated_at) VALUES (:id, :l, 1, :a, 'practice_note', "
+                         "'draft', :t, 'reported', 1.0, CAST('{}' AS jsonb), :t, :t)"),
+                    {"id": uuid.uuid4(), "l": record, "a": owner["athlete"], "t": stamp},
+                )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO restriction_summary_recipients (id, record_id, athlete_id, "
+                     "recipient_user_id, created_at, updated_at) VALUES (:id, :r, :a, :u, :t, "
+                     ":t)"),
+                {"id": recipient, "r": record, "a": owner["athlete"], "u": staff["user"],
+                 "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO audit_events (id, actor_user_id, subject_athlete_id, team_id, "
+                     "action, outcome, object_type, object_id, created_at, updated_at) VALUES "
+                     "(:id, :u, :a, :tm, 'record_read', 'allowed', 'record', :r, :t, :t)"),
+                {"id": event, "u": staff["user"], "a": owner["athlete"], "tm": team,
+                 "r": record, "t": stamp},
+            )  # fmt: skip
+            for log_id, category in ((kept_log, "training"), (summary_log, "restriction_summary")):
+                conn.execute(
+                    text("INSERT INTO access_log (id, owner_athlete_id, viewer_user_id, "
+                         "category, endpoint, created_at, updated_at) VALUES (:id, :a, :u, :c, "
+                         "'/api/v1/records/{record_id}', :t, :t)"),
+                    {"id": log_id, "a": owner["athlete"], "u": staff["user"], "c": category,
+                     "t": stamp},
+                )  # fmt: skip
+            # RESTRICT: a team referenced by a record cannot be deleted.
+            with pytest.raises(IntegrityError), conn.begin_nested():
+                conn.execute(text("DELETE FROM teams WHERE id = :id"), {"id": team})
+
+        command.downgrade(cfg, "0022")
+        assert _tables(postgres_url).isdisjoint(PHASE7B_RECORD_TABLES)
+        assert _columns(postgres_url, "access_log")["category"]["type"].length == 16
+        with engine.connect() as conn:
+            logs = set(conn.execute(text("SELECT id FROM access_log")).scalars())
+        assert logs == {kept_log}
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0022")
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")

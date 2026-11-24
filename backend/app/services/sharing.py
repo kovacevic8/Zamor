@@ -66,7 +66,15 @@ from app.core.permissions import (
 )
 from app.core.rate_limit import DatabaseRateLimiter
 from app.core.sharing import DataCategory, role_may_hold
-from app.db.models import AccessLogEntry, Athlete, Grant, GuardianInvite, GuardianLink, User
+from app.db.models import (
+    AccessLogEntry,
+    Athlete,
+    Grant,
+    GuardianInvite,
+    GuardianLink,
+    Membership,
+    User,
+)
 from app.schemas.sharing import (
     ADULT_GRANTEE_ROLES,
     AccessLogItem,
@@ -87,6 +95,7 @@ from app.schemas.sharing import (
     InvitationOut,
     SharingSummary,
 )
+from app.schemas.teams import MembershipStatus
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +274,23 @@ def _same_scope(team_id: uuid.UUID | None) -> ColumnElement[bool]:
     return Grant.team_id.is_(None) if team_id is None else Grant.team_id == team_id
 
 
+def _team_role_mismatch(db: Session, user_id: uuid.UUID, team_id: uuid.UUID, role: str) -> bool:
+    """P7-D32: True when `user_id` holds an open (active or suspended) membership of `team_id`
+    in a role other than `role`. Not a member yet: False (accepting needs the membership)."""
+    roles = set(
+        db.scalars(
+            select(Membership.role).where(
+                Membership.team_id == team_id,
+                Membership.user_id == user_id,
+                Membership.status.in_(
+                    [MembershipStatus.ACTIVE.value, MembershipStatus.SUSPENDED.value]
+                ),
+            )
+        ).all()
+    )
+    return bool(roles) and role not in roles
+
+
 def create_grant(
     db: Session,
     owner: Athlete,
@@ -326,6 +352,14 @@ def create_grant(
         attach_to: User | None = grantee
     else:
         attach_to = grantee if eligible else None
+    if (
+        payload.team_id is not None
+        and attach_to is not None
+        and _team_role_mismatch(db, attach_to.id, payload.team_id, role.value)
+    ):
+        # P7-D32: in a team, the grant's role is the grantee's membership role there.
+        logger.info("grant create refused (team role) owner_athlete_id=%s", owner.id)
+        raise errors.team_role_mismatch()
 
     # Lock the owner's row (Postgres) so two concurrent creates cannot both pass the
     # one-live-grant-per-grantee check below.
@@ -690,7 +724,10 @@ def accept_invitation(
         db.rollback()
         logger.info("grant acceptance refused (changed) grant_id=%s", grant_id)
         raise errors.invitation_changed()
-    if grant.team_id is not None and not active_member(db, user.id, grant.team_id, staff=True):
+    if grant.team_id is not None and not active_member(
+        db, user.id, grant.team_id, staff=True, role=grant.role
+    ):
+        # P7-D32: the grantee's active membership must be in the grant's own role.
         db.rollback()
         logger.info("grant acceptance refused (team membership) grant_id=%s", grant_id)
         raise errors.team_membership_required()

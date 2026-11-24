@@ -47,6 +47,12 @@ deletes another person's account. What happens to each kind of row:
   `ended_by_user_id` become NULL. An organization whose only `org_admin` deleted their account
   keeps its teams, members and seasons but has no admin until one is appointed (open question,
   P7-D16): nobody can add teams to it, and its team managers keep managing their own teams.
+- Phase 7b T3: records about the athlete (every version, of every author) and their summary
+  recipients go (CASCADE), as do the `audit_events` rows about them. Versions the user wrote
+  about other athletes that were never approved are deleted; approved ones stay on that
+  athlete's record with `author_user_id` / `approved_by_user_id` NULL (P7-D33). Recipient rows
+  naming the user go (CASCADE). Other athletes' `audit_events` rows in which the user was the
+  actor keep everything but the actor (`app.db.models.anonymise_audit_actor`).
 
 Log lines carry ids only.
 """
@@ -67,9 +73,11 @@ from app.db.models import (
     Athlete,
     Grant,
     PlannedSession,
+    Record,
     User,
     WaitlistSignup,
     anonymise_access_log_viewer,
+    anonymise_audit_actor,
 )
 from app.integrations.registry import ProviderRegistry
 from app.schemas.account import AccountDeleteRequest
@@ -158,6 +166,18 @@ def erase_account(
 
     anonymised = anonymise_access_log_viewer(db, user_id)
 
+    # Phase 7b T3: versions this user wrote about other athletes that were never approved
+    # (drafts, and drafts replaced by a newer draft) were never shown to anyone and go now;
+    # approved versions stay on that athlete's record with the author cleared (P7-D33, by the
+    # foreign keys' SET NULL). Records about this athlete go with the athlete (CASCADE).
+    drafts = db.execute(
+        delete(Record)
+        .where(Record.author_user_id == user_id, Record.approved_at.is_(None))
+        .execution_options(synchronize_session=False)
+    )
+    drafts_deleted = int(getattr(drafts, "rowcount", 0) or 0)
+    audit_anonymised = anonymise_audit_actor(db, user_id)
+
     waitlist = db.execute(
         delete(WaitlistSignup)
         .where(func.lower(WaitlistSignup.email) == user.email.strip().lower())
@@ -176,12 +196,14 @@ def erase_account(
         return  # a re-application (`reapply_deletions`) logs its count only, never ids
     logger.info(
         "account deleted user_id=%s athlete_id=%s approvals_reset=%s access_log_anonymised=%s "
-        "waitlist_rows=%s",
+        "waitlist_rows=%s record_drafts_deleted=%s audit_anonymised=%s",
         user_id,
         athlete_id,
         len(approved),
         anonymised,
         waitlist_rows,
+        drafts_deleted,
+        audit_anonymised,
     )
 
 

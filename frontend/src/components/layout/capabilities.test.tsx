@@ -6,7 +6,7 @@
  * and to tennis (every flag on).
  */
 import { render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ParsedSession, SessionDetail, Sport } from "@/lib/api/types";
 import { SPORT_EXAMPLES } from "@/lib/sport/examples";
 import { EQUIPMENT_HEADING, HANDEDNESS_HEADING, MATCHES_HEADING, SERVES_HEADING, SET_HANDEDNESS_MESSAGE } from "@/lib/tennis/copy";
@@ -134,6 +134,13 @@ describe.each(CASES)("capability gating for $name", ({ primary, secondary, tenni
   });
 
   it("You: the sports section always; dominant hand and equipment only with their capabilities", async () => {
+    // The seeded check-ins sit on FIXTURE_TODAY; the wellness table shows the last 14 days, so
+    // pin the clock there (as YouScreen.test.tsx does) or the table vanishes once real time moves on.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 9, 10, 12, 0, 0));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     setPathname("/you");
     inProvider(<YouScreen />);
     expect(await screen.findByRole("heading", { level: 2, name: SPORTS_HEADING })).toBeInTheDocument();
@@ -144,7 +151,9 @@ describe.each(CASES)("capability gating for $name", ({ primary, secondary, tenni
     } else {
       expect(screen.queryByRole("heading", { name: HANDEDNESS_HEADING })).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: EQUIPMENT_HEADING })).not.toBeInTheDocument();
-      expect(screen.queryByText(/racket|serve/i)).not.toBeInTheDocument();
+      // No tennis UI copy; a soreness note the athlete typed ("During serves") is their own data.
+      const tennisCopy = screen.queryAllByText(/racket|serve/i).filter((el) => el.closest('[data-testid="soreness-entry"]') === null);
+      expect(tennisCopy).toEqual([]);
     }
   });
 
