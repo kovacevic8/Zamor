@@ -2434,7 +2434,10 @@ def test_migration_0023_creates_record_tables_widens_the_log_and_is_reversible(
         command.upgrade(cfg, "0023")
         assert _tables(postgres_url) >= PHASE7B_RECORD_TABLES
         assert _columns(postgres_url, "access_log")["category"]["type"].length == 32
+        # The ORM models are the head schema (0024 added `users.primary_use`): compare there.
+        command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0023")
         fks = {
             (table, fk["constrained_columns"][0]): str(fk["options"].get("ondelete", "")).upper()
             for table in PHASE7B_RECORD_TABLES
@@ -2521,6 +2524,64 @@ def test_migration_0023_creates_record_tables_widens_the_log_and_is_reversible(
         command.downgrade(cfg, "0022")
         command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0024: Phase 7b T5 `users.primary_use` --------------------------------------------------
+
+
+def test_migration_0024_adds_primary_use_defaulting_to_athlete_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0023 -> 0024 adds `users.primary_use` NOT NULL String(16) with server default
+    `'athlete'`: an account created before it reads `athlete`, and an insert that omits the
+    column gets `athlete` too; no drift at head. 0024 -> 0023 drops only that column (the
+    account stays); up again is clean (up / down / up)."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    before = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    after = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    stamp = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0023")
+        assert "primary_use" not in _columns(postgres_url, "users")
+        _insert_athlete(engine, before, stamp, "mig24a@example.com")
+
+        command.upgrade(cfg, "0024")
+        column = _columns(postgres_url, "users")["primary_use"]
+        assert column["nullable"] is False
+        assert column["type"].length == 16
+        assert "athlete" in str(column["default"])
+        assert _schema_drift(postgres_url) == []
+        _insert_athlete(engine, after, stamp, "mig24b@example.com")
+        with engine.begin() as conn:
+            rows = conn.execute(text("SELECT id, primary_use FROM users")).all()
+            stored = {row.id: row.primary_use for row in rows}
+            assert stored == {before["user"]: "athlete", after["user"]: "athlete"}
+            conn.execute(
+                text("UPDATE users SET primary_use = 'guardian' WHERE id = :id"),
+                {"id": after["user"]},
+            )
+            with pytest.raises(IntegrityError), conn.begin_nested():
+                conn.execute(
+                    text("UPDATE users SET primary_use = NULL WHERE id = :id"),
+                    {"id": before["user"]},
+                )
+
+        command.downgrade(cfg, "0023")
+        assert "primary_use" not in _columns(postgres_url, "users")
+        with engine.connect() as conn:
+            users = set(conn.execute(text("SELECT id FROM users")).scalars())
+        assert users == {before["user"], after["user"]}
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        with engine.connect() as conn:
+            uses = set(conn.execute(text("SELECT primary_use FROM users")).scalars())
+        assert uses == {"athlete"}  # the downgrade dropped the stored choice
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

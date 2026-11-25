@@ -143,7 +143,7 @@ Two shapes, and only two:
 | `sports_conflict` | 422 | Signup or `PATCH /auth/profile` whose resulting `secondary_sports` would contain the resulting `primary_sport` (Phase 7; the stored value stands in for a field that is absent from a PATCH); nothing is stored | "Your main sport is already covered. Pick other sports as secondary sports." |
 | `email_taken` | 409 | `POST /auth/confirm-email-change` when another account uses the new address by now (the token stays unused) | "That email address can't be used. Please choose a different one." |
 | `email_unchanged` | 422 | `POST /auth/change-email` with the account's current address | "That's already the email address on your account." |
-| `adults_only` | 403 | Phase 7b: any endpoint under "Organizations and teams (Phase 7b)" or "Records (Phase 7b)" called by an account under 18 (checked right after authentication, before the body and before `email_not_verified`); a grant that is team-scoped, has an adults-only role (`clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`) or names `clinical` / `restriction_summary` / `nutrition` created, or widened by `PATCH`, by an owner under 18. Never for a minor *subject*: anyone else asking about an athlete under 18 (a record, a membership, an invitation to accept) gets `404 not_found`, so no adult learns an athlete's age (P7-D12) | "This part of Zamor is for people aged 18 or over." |
+| `adults_only` | 403 | Phase 7b: signup or `PATCH /auth/profile` by a person under 18 asking for `primary_use` `staff` / `guardian`; any endpoint under "Organizations and teams (Phase 7b)" or "Records (Phase 7b)" called by an account under 18 (checked right after authentication, before the body and before `email_not_verified`); a grant that is team-scoped, has an adults-only role (`clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`) or names `clinical` / `restriction_summary` / `nutrition` created, or widened by `PATCH`, by an owner under 18. Never for a minor *subject*: anyone else asking about an athlete under 18 (a record, a membership, an invitation to accept) gets `404 not_found`, so no adult learns an athlete's age (P7-D12) | "This part of Zamor is for people aged 18 or over." |
 | `category_not_allowed_for_role` | 422 | Phase 7b: `PATCH /sharing/grants/{id}` adding (not keeping) a category the grant's stored role may not hold (`ROLES_FOR_CATEGORY`, table in "Sharing (Phase 5)"; e.g. `clinical` for a coach, `nutrition` for an S&C coach, `soreness` for a nutritionist, anything but `wellness` for a sport psychologist; on create the same rule is a validation `422`) | "That kind of information can only be shared with someone in a different role." |
 | `team_membership_required` | 409 | Phase 7b: accepting a team-scoped grant while the caller is not an active member of that team in a staff role (`coach`, `s_and_c`, `physio`, `clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`), or (T3, P7-D32) whose membership role differs from the grant's role; it stays pending | "You need to be active staff on this team to accept this." |
 | `team_role_mismatch` | 422 | Phase 7b T3 (P7-D32): `POST /sharing/grants` with a `team_id` naming a person (an active, verified adult account with the typed email) who holds an active or suspended membership of that team in a role other than the grant's `role`; nothing is stored | "In a team, share with someone in the role they have on that team." |
@@ -274,6 +274,7 @@ Body: `SignupRequest`.
   "handedness": "right",
   "timezone": "Europe/Zagreb",
   "units": "metric",
+  "primary_use": "athlete",
   "accepted_terms_version": "3f9c1a0b7d2e",
   "accepted_privacy_version": "8b41c0de92aa"
 }
@@ -305,7 +306,16 @@ Rules:
   (`users.terms_accepted_at`, `terms_version`, `privacy_version`).
 - Launch final: `display_name` must not contain contact details (`422 display_name_not_allowed`,
   "Display names").
-- Order of checks: rate limits, legal versions, display name, sports, age, existing email.
+- Phase 7b: `primary_use` is optional, default `"athlete"` (clients that do not send it keep
+  working): `"athlete"` | `"staff"` (coach or staff) | `"guardian"` (parent or guardian); any
+  other value or `null` is a plain `422`. Stored as `users.primary_use` and returned as
+  `user.primary_use`. It only picks the home screen: it grants no access to anyone's data, and
+  every account keeps its own athlete profile and can log its own training. `staff` and
+  `guardian` are for people aged 18 or over: after the unchanged under-13 rule, an age of
+  13..17 (same computation, same timezone) with `primary_use` other than `athlete` is
+  `403 adults_only` and nothing is stored. A minor signs up as `athlete`.
+- Order of checks: rate limits, legal versions, display name, sports, age (under 13, then
+  `adults_only` for a minor supporter), existing email.
 - On success the response sets the auth cookie; the client is logged in immediately. The account
   starts **unverified** (`user.email_verified: false`) and a verification email is sent after
   the response ("Email links"). Unverified accounts can log and see their own training; creating
@@ -321,7 +331,7 @@ Response (`AuthResponse`):
 
 ```json
 {
-  "user": {"id": "6f1c2b4e-0d3a-4b7f-9c1e-2a5d8f0b3c71", "email": "ana.k@example.com", "created_at": "2026-09-28T10:00:00Z", "email_verified": false},
+  "user": {"id": "6f1c2b4e-0d3a-4b7f-9c1e-2a5d8f0b3c71", "email": "ana.k@example.com", "created_at": "2026-09-28T10:00:00Z", "email_verified": false, "primary_use": "athlete"},
   "athlete": {
     "id": "9a2b7c1d-5e4f-4a3b-8c2d-1e0f9a8b7c65",
     "display_name": "Ana",
@@ -347,6 +357,8 @@ Response (`AuthResponse`):
 `athlete.secondary_sports` and `athlete.capabilities` are Phase 7 ("Sport capabilities" below);
 every response carrying an `AthleteOut` (signup, login, `GET /auth/me`, `PATCH /auth/profile`,
 `POST /auth/change-password`) includes both.
+`user.primary_use` (Phase 7b) is on every `AuthResponse` (the same five endpoints), always one
+of `athlete`, `staff`, `guardian`.
 
 ### `POST /auth/login` -> `200 AuthResponse` + cookie
 
@@ -389,9 +401,10 @@ Requires auth. Returns the current user and athlete profile.
 
 ### `PATCH /auth/profile` -> `200 AuthResponse` (Phase 4, display name: launch final, sports: Phase 7)
 Requires auth (`401 not_authenticated` otherwise). Changes the caller's **own** `handedness`,
-`display_name`, `primary_sport` and/or `secondary_sports`. Body: `ProfilePatch`, any of
-`{"handedness": "left" | "right" | null, "display_name": "...", "primary_sport": "<Sport>",
-"secondary_sports": ["<Sport>", ...]}`; at least one field must be present (`{}` is a `422`). A
+`display_name`, `primary_sport`, `secondary_sports` and/or `primary_use` (Phase 7b). Body:
+`ProfilePatch`, any of `{"handedness": "left" | "right" | null, "display_name": "...",
+"primary_sport": "<Sport>", "secondary_sports": ["<Sport>", ...], "primary_use": "athlete" |
+"staff" | "guardian"}`; at least one field must be present (`{}` is a `422`). A
 field that is absent stays unchanged; `handedness: null` clears it; `display_name` (1-80
 characters after trimming) cannot be null and goes through the contact-detail filter (`422
 display_name_not_allowed`, nothing changes). `primary_sport` cannot be null. `secondary_sports`
@@ -399,7 +412,10 @@ cannot be null and **replaces the whole list** (`[]` clears it): up to 5 distinc
 values (a repeat, an unknown value or more than 5 is a plain `422`). The resulting pair must be
 consistent: the primary sport must not appear in the secondary list, checked against the
 stored value for whichever of the two fields is absent (`422 sports_conflict`, nothing
-changes); send both fields in one request to swap them. Changing sport makes nothing stale and
+changes); send both fields in one request to swap them. `primary_use` cannot be null; `staff` or
+`guardian` needs the caller to be 18 or over at request time (date of birth in their own
+timezone, never the stored `is_minor` flag), otherwise `403 adults_only` and nothing in the
+request changes; `athlete` is always allowed. It changes the home screen only. Changing sport makes nothing stale and
 hides nothing: sessions keep their own `sport`, and the tennis endpoints (matches,
 tournaments, equipment) stay readable and writable for every athlete; only `capabilities` in
 the response changes, and with it what the frontend shows. Every other field (date of birth,

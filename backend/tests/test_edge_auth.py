@@ -742,7 +742,14 @@ def test_openapi_schemas_never_expose_password_hash_or_token_version(client: Tes
         "PasswordResetConfirm",
         "ChangeEmailRequest",
     }
-    assert properties["UserOut"] == {"id", "email", "created_at", "email_verified"}
+    # Phase 7b: `primary_use` (athlete / staff / guardian) is the only addition.
+    assert properties["UserOut"] == {
+        "id",
+        "email",
+        "created_at",
+        "email_verified",
+        "primary_use",
+    }
     assert "is_active" not in properties["UserOut"]
 
 
@@ -846,7 +853,7 @@ def test_logs_never_contain_profile_fields_or_credentials(
 
 def test_signup_and_me_responses_carry_no_internal_user_fields(client: TestClient) -> None:
     body = signup(client, verify=False).json()
-    assert set(body["user"]) == {"id", "email", "created_at", "email_verified"}
+    assert set(body["user"]) == {"id", "email", "created_at", "email_verified", "primary_use"}
     assert set(body["athlete"]) == {
         "id", "display_name", "date_of_birth", "is_minor", "primary_sport", "secondary_sports",
         "handedness", "timezone", "units", "capabilities",

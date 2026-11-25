@@ -100,8 +100,16 @@ PROFILE_USER_COLUMNS: tuple[str, ...] = (
     "terms_accepted_at",
     "terms_version",
     "privacy_version",
+    "primary_use",
 )
 """`users` columns in the profile (the account's own email; never the hash or token version)."""
+
+PRIMARY_USE_LABELS: dict[str, str] = {
+    "athlete": "Athlete",
+    "staff": "Coach or staff",
+    "guardian": "Parent or guardian",
+}
+"""PDF labels for `users.primary_use` (JSON and CSV carry the stored value)."""
 
 NOT_EXPORTED: dict[str, str] = {
     "users": "the account itself: exported as `profile` (PROFILE_USER_COLUMNS) only",
@@ -579,6 +587,7 @@ def collect(
         "terms_accepted_at": _jsonable(user.terms_accepted_at),
         "terms_version": user.terms_version,
         "privacy_version": user.privacy_version,
+        "primary_use": user.primary_use,
         "athlete_id": str(athlete.id),
         "display_name": athlete.display_name,
         "date_of_birth": athlete.date_of_birth.isoformat(),
@@ -828,6 +837,7 @@ def to_pdf(snapshot: ExportSnapshot, kb: KnowledgeBase) -> bytes:
         ("Handedness", profile["handedness"] or "-"),
         ("Timezone", profile["timezone"]),
         ("Units", profile["units"]),
+        ("Main use", PRIMARY_USE_LABELS.get(profile["primary_use"], profile["primary_use"])),
         ("Account created", profile["account_created_at"][:10]),
     ):
         pdf.cell(40, 6, pdf_text(label))

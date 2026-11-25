@@ -517,7 +517,7 @@ def test_auth_response_user_has_email_verified_and_nothing_secret(
     client: TestClient,
 ) -> None:
     body = signup(client, verify=False).json()
-    assert set(body["user"]) == {"id", "email", "created_at", "email_verified"}
+    assert set(body["user"]) == {"id", "email", "created_at", "email_verified", "primary_use"}
 
 
 @pytest.fixture()

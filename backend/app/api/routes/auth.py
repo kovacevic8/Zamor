@@ -2,6 +2,8 @@
 `app.services.account_email`, set cookies, and hand emails to the sender after the response
 (`app.core.email.deliver` as a background task: a mail-server failure never breaks the request)."""
 
+from typing import cast
+
 from fastapi import APIRouter, BackgroundTasks, Response
 
 from app.api.deps import (
@@ -29,6 +31,7 @@ from app.schemas.auth import (
     LoginRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
+    PrimaryUse,
     ProfilePatch,
     RequestAccepted,
     SignupRequest,
@@ -48,6 +51,7 @@ def user_out(user: User) -> UserOut:
         email=user.email,
         created_at=user.created_at,
         email_verified=user.email_verified_at is not None,
+        primary_use=cast(PrimaryUse, user.primary_use),
     )
 
 
@@ -173,15 +177,18 @@ def me(user: CurrentUser, db: DbDep) -> AuthResponse:
     return _auth_response(user, athlete)
 
 
-@router.patch("/profile", response_model=AuthResponse, responses=error_responses(401, 422, 429))
+@router.patch(
+    "/profile", response_model=AuthResponse, responses=error_responses(401, 403, 422, 429)
+)
 def update_profile(
-    payload: ProfilePatch, user: CurrentUser, db: DbDep, limiters: RateLimitersDep
+    payload: ProfilePatch, user: CurrentUser, db: DbDep, limiters: RateLimitersDep, now: NowDep
 ) -> AuthResponse:
-    """Change the caller's own `handedness` and/or `display_name` (no contact details:
-    `422 display_name_not_allowed`). No other field is editable. At most 30 changes per hour,
-    refused ones included (`429 rate_limited`)."""
+    """Change the caller's own `handedness`, `display_name` (no contact details:
+    `422 display_name_not_allowed`), sports and/or `primary_use` (`staff` / `guardian` need an
+    age of 18 or over: `403 adults_only`). No other field is editable. At most 30 changes per
+    hour, refused ones included (`429 rate_limited`)."""
     auth_service.check_profile_rate(db, limiters.profile, user)
-    athlete = auth_service.update_profile(db, user, payload)
+    athlete = auth_service.update_profile(db, user, payload, now)
     return _auth_response(user, athlete)
 
 

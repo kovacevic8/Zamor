@@ -153,14 +153,26 @@ def test_auth_output_models_never_expose_secrets() -> None:
     _collect_names(AuthResponse.model_json_schema(), names)
     for forbidden in ("password", "token_version", "hash"):
         assert not any(forbidden in name.lower() for name in names), names
-    assert set(UserOut.model_fields) == {"id", "email", "created_at", "email_verified"}
+    assert set(UserOut.model_fields) == {
+        "id",
+        "email",
+        "created_at",
+        "email_verified",
+        "primary_use",
+    }
     assert "token_version" not in AthleteOut.model_fields
 
 
 def test_auth_response_round_trip() -> None:
     now = datetime.now(tz=UTC)
     res = AuthResponse(
-        user=UserOut(id=uuid4(), email="ana@example.com", created_at=now, email_verified=False),
+        user=UserOut(
+            id=uuid4(),
+            email="ana@example.com",
+            created_at=now,
+            email_verified=False,
+            primary_use="athlete",
+        ),
         athlete=AthleteOut(
             id=uuid4(),
             display_name="Ana",
@@ -178,7 +190,14 @@ def test_auth_response_round_trip() -> None:
     assert dumped["athlete"]["is_minor"] is True
     assert dumped["athlete"]["secondary_sports"] == ["strength"]
     assert dumped["athlete"]["capabilities"]["matches"] is True
-    assert set(dumped["user"]) == {"id", "email", "created_at", "email_verified"}
+    assert set(dumped["user"]) == {
+        "id",
+        "email",
+        "created_at",
+        "email_verified",
+        "primary_use",
+    }
+    assert dumped["user"]["primary_use"] == "athlete"
 
 
 # --- parse --------------------------------------------------------------------------------

@@ -109,6 +109,13 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     terms_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
     privacy_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
     """The accepted documents' versions (`app.core.legal.document_version`)."""
+    primary_use: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="athlete", server_default=text("'athlete'")
+    )
+    """Phase 7b (migration 0024): `athlete` | `staff` | `guardian` (`app.schemas.auth.PrimaryUse`),
+    chosen at signup, changeable through `PATCH /auth/profile`. Picks the home screen only; it
+    grants no access. `staff` / `guardian` need an age of 18 or over (`403 adults_only`). Rows
+    from before 0024 are `athlete`."""
 
     athlete: Mapped["Athlete"] = relationship(back_populates="user", uselist=False)
 

@@ -46,6 +46,13 @@ SecondarySports = Annotated[
 repeats the primary sport is checked by the service (`422 sports_conflict`)."""
 
 
+PrimaryUse = Literal["athlete", "staff", "guardian"]
+"""Phase 7b: how the account will mainly use Zamor (`users.primary_use`). `athlete` logs its own
+training; `staff` (coach or staff) and `guardian` (parent or guardian) land on the supporter
+home. Every account can still log its own training. `staff` and `guardian` are for people aged
+18 or over (`403 adults_only`)."""
+
+
 @cache
 def _known_timezones() -> frozenset[str]:
     return frozenset(available_timezones())
@@ -79,6 +86,13 @@ class SignupRequest(BaseModel):
     handedness: Handedness | None = None
     timezone: str = Field(default="UTC", description="IANA timezone name, e.g. Europe/Zagreb.")
     units: Units = Units.METRIC
+    primary_use: PrimaryUse = Field(
+        default="athlete",
+        description=(
+            "Phase 7b: `athlete` (default), `staff` (coach or staff) or `guardian` (parent or "
+            "guardian). `staff` and `guardian` need an age of 18 or over (`403 adults_only`)."
+        ),
+    )
     accepted_terms_version: LegalVersion = Field(
         description="The `version` of `GET /legal/terms` the person accepted; must be current."
     )
@@ -126,14 +140,15 @@ class ChangePasswordRequest(BaseModel):
 
 class ProfilePatch(BaseModel):
     """`PATCH /auth/profile` body: `handedness` (Phase 4), `display_name` (launch final),
-    `primary_sport` and/or `secondary_sports` (Phase 7).
+    `primary_sport` and/or `secondary_sports` (Phase 7), `primary_use` (Phase 7b).
 
     At least one field must be present (`{}` is a 422). An absent field is left unchanged;
     `handedness: null` clears it; `display_name` cannot be null and goes through the
     contact-detail filter (422 `display_name_not_allowed`); `primary_sport` cannot be null;
     `secondary_sports` replaces the whole list (`[]` clears it) and must not contain the
-    resulting primary sport (422 `sports_conflict`). Any other field is rejected (422); date of
-    birth, minor status and email are not editable here.
+    resulting primary sport (422 `sports_conflict`); `primary_use` cannot be null, and `staff` /
+    `guardian` need the caller to be 18 or over (403 `adults_only`). Any other field is
+    rejected (422); date of birth, minor status and email are not editable here.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -149,14 +164,19 @@ class ProfilePatch(BaseModel):
     secondary_sports: SecondarySports | None = Field(
         default=None, description="The full new list (up to 5, distinct, not the primary sport)."
     )
+    primary_use: PrimaryUse | None = Field(
+        default=None,
+        description="Phase 7b: `athlete`, `staff` or `guardian` (the last two: 18 or over).",
+    )
 
     @model_validator(mode="after")
     def _at_least_one_field(self) -> Self:
         if not self.model_fields_set:
             raise ValueError(
-                "send at least one of handedness, display_name, primary_sport, secondary_sports"
+                "send at least one of handedness, display_name, primary_sport, "
+                "secondary_sports, primary_use"
             )
-        for name in ("display_name", "primary_sport", "secondary_sports"):
+        for name in ("display_name", "primary_sport", "secondary_sports", "primary_use"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -188,6 +208,10 @@ class UserOut(BaseModel):
     email_verified: bool = Field(
         description="The current email address was confirmed through an emailed link. Sharing, "
         "guardian invites and connecting apps need it (`403 email_not_verified`)."
+    )
+    primary_use: PrimaryUse = Field(
+        description="Phase 7b: `athlete`, `staff` or `guardian`. Chooses the home screen only; "
+        "every account can log its own training. Never grants access to anyone's data."
     )
 
 

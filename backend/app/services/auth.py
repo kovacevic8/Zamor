@@ -16,6 +16,7 @@ from app.api import errors
 from app.core.config import Settings
 from app.core.contact_filter import contains_contact_details
 from app.core.legal import LegalDocuments
+from app.core.permissions import is_minor_at
 from app.core.rate_limit import (
     DatabaseRateLimiter,
     RateLimiters,
@@ -140,7 +141,9 @@ def signup(
     (`check_signup_rate`); direct service callers (seeds, tests) may omit them. Then the
     accepted legal versions must be current (`422 legal_not_accepted`), the display name
     free of contact details (`422 display_name_not_allowed`) and the secondary sports free of
-    the primary one (`422 sports_conflict`, Phase 7). The new account is unverified
+    the primary one (`422 sports_conflict`, Phase 7). After the under-13 check, a person under
+    18 may only sign up with `primary_use` `athlete` (`403 adults_only`, Phase 7b; nothing is
+    stored). The new account is unverified
     (`email_verified_at` null); the route sends the verification email after the commit."""
     if limiters is not None:
         check_signup_rate(db, limiters, payload.email, client_ip)
@@ -152,6 +155,9 @@ def signup(
     age = compute_age(payload.date_of_birth, today)
     if age < MIN_SIGNUP_AGE:
         raise errors.signup_under_13()
+    if age < ADULT_AGE and payload.primary_use != "athlete":
+        logger.info("signup refused: supporter use needs an adult")
+        raise errors.adults_only()
 
     if db.scalar(select(User.id).where(User.email == payload.email)) is not None:
         raise errors.email_taken()
@@ -162,6 +168,7 @@ def signup(
         terms_accepted_at=instant,
         terms_version=legal.terms.version,
         privacy_version=legal.privacy.version,
+        primary_use=payload.primary_use,
     )
     athlete = Athlete(
         user=user,
@@ -258,10 +265,12 @@ def check_profile_rate(db: Session, limiter: DatabaseRateLimiter, user: User) ->
         raise errors.profile_rate_limited(retry_after)
 
 
-def update_profile(db: Session, user: User, payload: ProfilePatch) -> Athlete:
-    """Change the calling user's own `handedness`, `display_name`, `primary_sport` and/or
-    `secondary_sports` (fields absent from the body stay unchanged; `handedness: null` clears
-    it; `secondary_sports` replaces the whole list).
+def update_profile(
+    db: Session, user: User, payload: ProfilePatch, now: datetime | None = None
+) -> Athlete:
+    """Change the calling user's own `handedness`, `display_name`, `primary_sport`,
+    `secondary_sports` and/or `primary_use` (fields absent from the body stay unchanged;
+    `handedness: null` clears it; `secondary_sports` replaces the whole list).
 
     Handedness is not part of any stored load estimate (LOAD_MODEL.md section 8.1), so nothing
     becomes stale; the next weekly read and session explanation use the new value. A display
@@ -269,6 +278,9 @@ def update_profile(db: Session, user: User, payload: ProfilePatch) -> Athlete:
     Sports: the resulting primary sport must not be in the resulting secondary list
     (`422 sports_conflict`, checked against the stored value for whichever field is absent);
     existing sessions keep their own `sport`, and tennis data stays readable (Phase 7).
+    `primary_use` `staff` / `guardian` needs the caller to be 18 or over at `now`, from the date
+    of birth in their own timezone (`403 adults_only`, Phase 7b; nothing changes); `athlete` is
+    always allowed.
     """
     fields = payload.model_fields_set
     if "display_name" in fields and payload.display_name is not None:
@@ -281,6 +293,13 @@ def update_profile(db: Session, user: User, payload: ProfilePatch) -> Athlete:
         else [Sport(value) for value in athlete.secondary_sports]
     )
     check_sports(primary, secondary)
+    if (
+        payload.primary_use is not None
+        and payload.primary_use != "athlete"
+        and is_minor_at(athlete, now if now is not None else utcnow())
+    ):
+        logger.info("profile update refused: supporter use needs an adult user_id=%s", user.id)
+        raise errors.adults_only()
     if "handedness" in fields:
         athlete.handedness = payload.handedness.value if payload.handedness is not None else None
     if "display_name" in fields and payload.display_name is not None:
@@ -289,6 +308,8 @@ def update_profile(db: Session, user: User, payload: ProfilePatch) -> Athlete:
         athlete.primary_sport = payload.primary_sport.value
     if payload.secondary_sports is not None:
         athlete.secondary_sports = [sport.value for sport in payload.secondary_sports]
+    if payload.primary_use is not None:
+        user.primary_use = payload.primary_use
     db.commit()
     db.refresh(athlete)
     logger.info("profile updated user_id=%s athlete_id=%s", user.id, athlete.id)
