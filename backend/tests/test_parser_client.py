@@ -11,12 +11,14 @@ from app.parser.client import (
     MAX_OUTPUT_TOKENS,
     NARRATIVE_TOOL_DESCRIPTION,
     NARRATIVE_TOOL_NAME,
+    SYSTEM_CACHE_BOUNDARY,
     TOOL_DESCRIPTION,
     AnthropicClient,
     FakeLLMClient,
     LLMClientError,
     StubLLMClient,
     build_request_kwargs,
+    cached_system_blocks,
     choose_model,
     extract_tool_input,
 )
@@ -186,7 +188,10 @@ def test_build_request_kwargs_uses_primary_model_by_default() -> None:
     kwargs = _request()
     assert kwargs["model"] == "primary-model"
     assert kwargs["max_tokens"] == MAX_OUTPUT_TOKENS
-    assert kwargs["system"] == "SYSTEM PROMPT"
+    # Prompt caching: the system prompt travels as text blocks that concatenate back to exactly
+    # the prompt (the model sees the same text), the fixed part marked as a cache breakpoint.
+    assert "".join(block["text"] for block in kwargs["system"]) == "SYSTEM PROMPT"
+    assert kwargs["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert kwargs["messages"] == [{"role": "user", "content": "USER MESSAGE"}]
     assert kwargs["tool_choice"] == {"type": "tool", "name": "record_parsed_session"}
     assert kwargs["tools"] == [
@@ -220,7 +225,10 @@ def test_parse_tool_kwargs_unchanged_by_per_tool_descriptions() -> None:
     assert kwargs == {
         "model": "primary-model",
         "max_tokens": MAX_OUTPUT_TOKENS,
-        "system": "SYSTEM PROMPT",
+        # The same text, as one block marked for prompt caching (`cached_system_blocks`).
+        "system": [
+            {"type": "text", "text": "SYSTEM PROMPT", "cache_control": {"type": "ephemeral"}}
+        ],
         "messages": [{"role": "user", "content": "USER MESSAGE"}],
         "tools": [
             {
@@ -323,3 +331,64 @@ def test_stub_narrative_branch_returns_a_valid_draft_and_parse_calls_are_unchang
     assert ParsedSession.model_validate(_stub_output("45 min rallying")).activities[0].name_raw == (
         "45 min rallying"
     )
+
+
+def test_cached_system_blocks_put_the_breakpoint_before_the_athlete_context() -> None:
+    fixed = "ROLE\n\n## Rules\nfixed for every request"
+    varying = f"{SYSTEM_CACHE_BOUNDARY}- today's date: 2026-12-01\n\n## Knowledge base\nid | name"
+    blocks = cached_system_blocks(fixed + varying)
+
+    assert [block["text"] for block in blocks] == [fixed, varying]
+    assert blocks[0]["cache_control"] == {"type": "ephemeral"}
+    # What changes per athlete and per day is never part of the cached prefix.
+    assert "cache_control" not in blocks[1]
+
+
+def test_cached_system_blocks_cache_a_fixed_prompt_whole() -> None:
+    blocks = cached_system_blocks("a prompt with no per-request part")
+    assert blocks == [
+        {
+            "type": "text",
+            "text": "a prompt with no per-request part",
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+
+
+def test_real_parse_prompt_fixed_part_is_identical_across_athletes() -> None:
+    from datetime import date
+
+    from app.knowledge.loader import load_knowledge_base
+    from app.parser.context import AthleteContext
+    from app.parser.prompt import build_system_prompt
+    from app.schemas.common import Handedness, Sport
+
+    kb = load_knowledge_base()
+    one = build_system_prompt(
+        AthleteContext(primary_sport=Sport.TENNIS, today=date(2026, 12, 1)), kb
+    )
+    other = build_system_prompt(
+        AthleteContext(
+            primary_sport=Sport.RUNNING,
+            handedness=Handedness.LEFT,
+            today=date(2027, 1, 9),
+            timezone="Europe/Zagreb",
+        ),
+        kb,
+    )
+    first, second = cached_system_blocks(one), cached_system_blocks(other)
+
+    assert len(first) == len(second) == 2
+    assert first[0]["text"] == second[0]["text"]
+    assert first[1]["text"] != second[1]["text"]
+    assert "".join(block["text"] for block in first) == one
+
+
+def test_anthropic_client_names_the_workspace_only_when_one_is_configured() -> None:
+    from app.parser.client import AnthropicClient
+
+    scoped = AnthropicClient(api_key="sk-ant-test", model="m")
+    org_level = AnthropicClient(api_key="sk-ant-test", model="m", workspace_id="wrkspc_123")
+
+    assert "anthropic-workspace-id" not in scoped._client.default_headers
+    assert org_level._client.default_headers["anthropic-workspace-id"] == "wrkspc_123"

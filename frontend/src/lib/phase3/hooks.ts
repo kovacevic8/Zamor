@@ -15,7 +15,9 @@ import {
   createVocabulary,
   deleteSoreness as deleteSorenessEndpoint,
   deleteVocabulary,
+  getSafetyInfo,
   getSoreness,
+  getSorenessAreas,
   getWeeklyReport,
   getWellness,
   listVocabulary,
@@ -26,6 +28,8 @@ import { useLoadRequest, type AsyncState } from "@/lib/load/hooks";
 import { addDays } from "@/lib/load/week";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import type {
+  BodyAreasResponse,
+  SafetyNotesResponse,
   SorenessCreateRequest,
   SorenessCreateResponse,
   SorenessRangeResponse,
@@ -85,6 +89,20 @@ export function useWellness(range: DateRange | null): AsyncState<WellnessRangeRe
 /** `GET /soreness?start=&end=` for `range` (null = not known yet, nothing is fetched). */
 export function useSoreness(range: DateRange | null): AsyncState<SorenessRangeResponse> {
   return useLoadRequest(rangeKey(range), fetchSoreness, SORENESS_FETCH_ERROR);
+}
+
+export const BODY_AREAS_FETCH_ERROR = "Couldn't fetch the list of body areas. Please try again.";
+const fetchBodyAreas = () => getSorenessAreas();
+const fetchSafetyInfo = () => getSafetyInfo();
+
+/** `GET /soreness/areas`: the 18 body areas, sides, training answers and ticks (null `enabled` = not fetched). */
+export function useBodyAreas(enabled = true): AsyncState<BodyAreasResponse> {
+  return useLoadRequest(enabled ? "body-areas" : null, fetchBodyAreas, BODY_AREAS_FETCH_ERROR);
+}
+
+/** `GET /safety-info`: the two static notes. A failure shows nothing (the notes are extra, never a blocker). */
+export function useSafetyNotes(enabled = true): AsyncState<SafetyNotesResponse> {
+  return useLoadRequest(enabled ? "safety-info" : null, fetchSafetyInfo, "");
 }
 
 /** `GET /reports/weekly?start=`: the week's narrative (generated on first view). */

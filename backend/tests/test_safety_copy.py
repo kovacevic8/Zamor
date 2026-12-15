@@ -50,6 +50,8 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     # Phase 3 T1 (docs/API.md "Vocabulary", "Wellness", "Soreness and pain").
     ("unknown_activity", errors.unknown_activity),
     ("unknown_region", errors.unknown_region),
+    # Health log (docs/API.md "Soreness and pain", "Health problems").
+    ("unknown_area", errors.unknown_area),
     ("invalid_phrase", errors.invalid_phrase),
     ("reserved_phrase", errors.reserved_phrase),
     ("date_in_future", errors.date_in_future),
@@ -125,7 +127,10 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     # Phase 7 (docs/API.md "Auth endpoints", "Sport capabilities").
     ("sports_conflict", errors.sports_conflict),
     # Phase 7b T3 (docs/API.md "Records (Phase 7b)", "Team-scoped grants").
-    ("team_role_mismatch", errors.team_role_mismatch),
+    # Review fix D: `team_role_mismatch` is gone (create answers as for a non-member).
+    # Review fixes J and P: the inviter's wording of `membership_exists`; `team_archived`.
+    ("membership_exists", errors.membership_invitation_exists),
+    ("team_archived", errors.team_archived),
     ("invalid_record_state", errors.invalid_record_state),
     ("record_version_conflict", errors.record_version_conflict),
     ("record_type_mismatch", errors.record_type_mismatch),
@@ -156,6 +161,8 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "signup_under_13", "not_found", "parser_unavailable", "parse_run_not_found",
         "invalid_activity", "wrong_password", "age_confirmation_required",
         "unknown_activity", "unknown_region", "invalid_phrase", "date_in_future", "invalid_range",
+        # Health log, migration 0028 (docs/API.md "Soreness and pain", "Health problems").
+        "unknown_area",
         "regenerate_limit", "reserved_phrase",
         # Phase 4 T3 (docs/API.md "Matches").
         "too_many_matches", "invalid_match",
@@ -191,7 +198,7 @@ def test_every_documented_error_code_has_a_factory() -> None:
         "adults_only", "category_not_allowed_for_role", "team_membership_required",
         "name_not_allowed", "membership_exists", "invalid_membership_state", "last_org_admin",
         # Phase 7b T3 (docs/API.md "Records (Phase 7b)", "Team-scoped grants": P7-D32).
-        "team_role_mismatch", "invalid_record_state", "record_version_conflict",
+        "team_archived", "invalid_record_state", "record_version_conflict",
         "record_type_mismatch", "invalid_event_time", "invalid_recipients",
         "invalid_summary_period", "share_confirmation_required", "summary_changed",
     }  # fmt: skip
@@ -380,3 +387,33 @@ def test_waitlist_error_responses_pass_the_safety_checker_and_never_echo_the_add
         for path, text in strings:
             assert find_violations(text) == [], (res.status_code, path, text)
             assert "someone.private" not in text.lower(), (res.status_code, path, text)
+
+
+# --- Phase 7b review fixes E and F: fixed team copy --------------------------------------------
+
+TEAM_JOIN_COPY = (
+    "Joining a team shows your name and role to the team. None of your training, wellness or "
+    "health information is shared unless you choose to share it."
+)
+
+
+def test_phase7b_team_copy_is_exact_and_passes_the_safety_checker(client: TestClient) -> None:
+    """E: the transition report's records note says authors keep what they wrote and the
+    athlete can delete any record; F: joining a team shows name and role (it is not "nothing
+    shared"), in the invitation email and in the accept endpoint's OpenAPI description."""
+    from app.core.email import team_invitation_email
+    from app.schemas.teams import TRANSITION_RECORDS_NOTE
+
+    assert TRANSITION_RECORDS_NOTE == (
+        "Records written in this team's context stay part of your record. This team's staff can "
+        "no longer see them through this team, but anyone who wrote a record keeps access to "
+        "what they wrote. You can delete any record about you."
+    )
+    email = team_invitation_email("someone@example.com", "https://zamor.example/teams")
+    for text in (TRANSITION_RECORDS_NOTE, email.text, email.html, email.subject):
+        assert find_violations(text) == [], text
+    assert TEAM_JOIN_COPY in email.text
+    assert "shares none of your information" not in email.text
+    spec = client.get("/openapi.json").json()
+    accept = spec["paths"]["/api/v1/memberships/invitations/{invitation_id}/accept"]["post"]
+    assert TEAM_JOIN_COPY in " ".join(accept["description"].split())

@@ -257,7 +257,8 @@ def test_a_team_manager_with_a_stored_coach_grant_reads_nothing(world: World) ->
         "restriction_summary", ana, "x", team, [coach])))  # fmt: skip
     for record in (note, summary):
         assert get(manager, record["id"]).json() == NOT_FOUND
-    assert listing(manager, athlete_id=ana.athlete_id).json() == NOT_FOUND
+    # Review fix C: never a 404 because of `athlete_id`; nothing readable is an empty list.
+    assert listing(manager, athlete_id=ana.athlete_id).json()["items"] == []
     assert manager.client.post(REC, json=create_body("practice_note", ana, "x", team)).json() == (
         NOT_FOUND
     )
@@ -315,7 +316,10 @@ def test_a_recipient_of_a_superseded_summary_sees_only_the_new_version_and_no_ol
     assert res.status_code == 201, res.text
     new = approved_ok(physio, res.json())
     assert _received(coach) == {new["id"]}
-    assert [v["id"] for v in versions(coach, v1["id"]).json()["items"]] == [new["id"]]
+    assert [v["id"] for v in versions(coach, new["id"]).json()["items"]] == [new["id"]]
+    # Review fix B: the superseded id is the unknown-id 404 (it used to answer with the new
+    # version, which pointed a recipient from an old id to the current one).
+    assert versions(coach, v1["id"]).json() == NOT_FOUND
     # Removed from the new version: the old one is superseded, so nothing at all.
     assert _received(dropped) == set()
     assert get(dropped, v1["id"]).json() == NOT_FOUND
@@ -554,13 +558,18 @@ MINOR_ENDPOINTS = ("get", "versions", "revise", "approve", "archive", "delete dr
 def test_a_record_about_a_minor_is_the_unknown_id_404_to_its_author_on_every_endpoint(
     world: World, clinical_on: None, endpoint: str
 ) -> None:
-    """P7-D12: the author too, never 403, the same body as an unknown id; nothing changes."""
+    """P7-D12: the author too, never 403, the same body as an unknown id; nothing changes.
+    The list answers a minor exactly as an unknown athlete too, but that answer is now an empty
+    `200` (review fix C: the list never answers 404 because of `athlete_id`)."""
     c = _minor_records(world)
     before = _record_count(world)
     res = _minor_call(c, endpoint, unknown=False)
     unknown = _minor_call(c, endpoint, unknown=True)
-    assert res.status_code == 404, res.text
-    assert res.json() == unknown.json() == NOT_FOUND
+    expected = (
+        {"items": [], "total": 0, "limit": 20, "offset": 0} if endpoint == "list" else NOT_FOUND
+    )
+    assert res.status_code == (200 if endpoint == "list" else 404), res.text
+    assert res.json() == unknown.json() == expected
     assert "SENTINEL-MINOR" not in res.text
     assert _record_count(world) == before
     with world.factory() as db:

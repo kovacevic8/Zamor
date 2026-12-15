@@ -1,0 +1,12 @@
+human-male.bin and human-female.bin are built from the MakeHuman base mesh hm08 and macro
+targets, released under Creative Commons CC0 1.0 Universal (public domain dedication),
+subdivided once and labelled with body regions. No attribution is required.
+
+anatomy.bin (muscles, tendons, skeleton and skin outline of the Detailed body) is built by
+tools/anatomy/build_anatomy.py from BodyParts3D 4.0:
+  "BodyParts3D, (c) The Database Center for Life Science licensed under CC Attribution 4.0
+  International" (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html).
+Changes made: meshes simplified, merged and relabelled as 114 structures; coordinates converted.
+Five structures absent from BodyParts3D 4.0 (latissimus dorsi, rectus abdominis, patellar tendon,
+quadriceps tendon, plantar fascia) were drawn by Zamor from landmarks of the same model and are
+marked "drawn" in the file header. Attribution is required wherever the model is shown.

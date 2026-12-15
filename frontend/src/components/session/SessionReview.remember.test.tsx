@@ -86,7 +86,8 @@ describe("SessionReview: Remember this", () => {
     const card = await pickFootwork(user);
     const toggle = within(card).getByRole("checkbox", { name: TOGGLE_NAME });
     expect(toggle).toBeChecked();
-    expect(toggle).toHaveAccessibleDescription("Next time you write it, it's matched straight away.");
+    // The label says what it does; no helper sentence under it (trim of 2026-12-03).
+    expect(within(card).queryByText("Next time you write it, it's matched straight away.")).toBeNull();
     expect(await runAxe(container)).toHaveNoViolations();
 
     await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));

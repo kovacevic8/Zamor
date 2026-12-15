@@ -3,7 +3,7 @@
  * framing, and no weight-loss or calorie wording (minors), anywhere in the Phase 2 and 3 copy.
  * Checked two ways: every string literal in the source files (the load screens, Today and the
  * check-in, the session components, the soreness log, the profile), and the rendered text of
- * the Trends (with the narrative), Body (in log mode, with the guidance), Today, You and
+ * the Trends (with the narrative), Body (with the soreness sheet and the guidance), Today, You and
  * session-detail screens with every panel open.
  */
 import { render, screen, within } from "@testing-library/react";
@@ -45,7 +45,6 @@ import { explainSession } from "@/lib/load/explain";
 import { CLAY_SIDE_TO_SIDE_FACTORS, SESSION_LOAD_EXPLANATION_FIXTURE } from "@/test/loadFixtures";
 import { FIXTURE_DROPPED_WEEK_START, FIXTURE_SURFACE_WEEK_START, setFixtureHandedness } from "@/test/fixtureEndpoints";
 import { SessionLoadCard } from "@/components/session/SessionLoadCard";
-import { SURFACE_ADJUSTED_NOTE } from "@/lib/tennis/copy";
 import { TOURNAMENT_IDS } from "@/test/tennisFixtures";
 
 
@@ -63,6 +62,8 @@ const NEW_SOURCE_DIRS = [
   join(__dirname, "..", "session"),
   join(__dirname, "..", "..", "lib", "session"),
   join(__dirname, "..", "today"),
+  // 2026-12-04: the log dock
+  join(__dirname, "..", "log"),
   join(__dirname, "..", "ui"),
   join(__dirname, "..", "layout"),
   // Phase 3
@@ -88,6 +89,13 @@ const NEW_SOURCE_DIRS = [
   join(__dirname, "..", "..", "lib", "insights"),
   join(__dirname, "..", "ask"),
   join(__dirname, "..", "..", "lib", "ask"),
+  // Phase 7b: teams, records, the supporter home
+  join(__dirname, "..", "teams"),
+  join(__dirname, "..", "..", "lib", "teams"),
+  join(__dirname, "..", "records"),
+  join(__dirname, "..", "..", "lib", "records"),
+  join(__dirname, "..", "home"),
+  join(__dirname, "..", "..", "lib", "home"),
 ];
 
 /** Single files outside those directories (the route that renders the profile). */
@@ -106,6 +114,13 @@ const NEW_SOURCE_FILES = [
   join(__dirname, "..", "..", "app", "(app)", "recovery", "page.tsx"),
   join(__dirname, "..", "..", "app", "(app)", "insights", "page.tsx"),
   join(__dirname, "..", "..", "app", "(app)", "ask", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "teams", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "teams", "[id]", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "teams", "transitions", "[membershipId]", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "records", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "records", "[id]", "page.tsx"),
+  join(__dirname, "..", "..", "app", "(app)", "home", "page.tsx"),
+  join(__dirname, "..", "..", "lib", "auth", "copy.ts"),
 ];
 
 describe("Phase 2, 3, 4 and 5 copy", () => {
@@ -138,23 +153,29 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
     setPathname("/trends");
     setSearch("start=2026-10-05");
     render(<TrendsScreen />);
-    await screen.findByText("Estimated weekly total");
+    await screen.findByText("Weekly total");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
 
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
     await within(screen.getByRole("region", { name: NARRATIVE_HEADING })).findByTestId("narrative-paragraphs");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     const buttons = screen.getAllByRole("button", { name: EXPLAIN_BUTTON_LABEL });
-    expect(buttons.length).toBeGreaterThanOrEqual(5);
+    // The weekly total and the two rolling averages; monotony and strain left the screen on
+    // 2026-12-02 (they were the other two). Every explanation still on the screen is opened below.
+    expect(buttons).toHaveLength(3);
     for (const button of buttons) {
       await user.click(button);
       expect(document.body.textContent).not.toMatch(BANNED_WORDING);
       await user.click(screen.getByRole("button", { name: "Done" }));
     }
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
-    // Every load number is labelled as an estimate with its unit.
-    expect(document.body.textContent).toContain("Estimated");
+    // Phase 7b (AC7b.13): load numbers carry their unit and an info control, not the word "Estimated".
+    // (AI-written narrative text may say "estimated"; it is prose, not a load number.)
+    for (const value of document.querySelectorAll("[data-testid=load-stat], [data-testid=compact-load-value], [data-load-info-scope]")) {
+      expect(value.textContent).not.toMatch(/\bestimated\b/i);
+    }
     expect(document.body.textContent).toMatch(/\d AU\b/);
+    expect(document.querySelectorAll("button[data-load-info]").length).toBeGreaterThan(0);
   });
 
   it("renders the fallback narrative without banned wording once the exact SAFE_FALLBACK string is exempted", async () => {
@@ -162,7 +183,7 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
     setPathname("/trends");
     setSearch(`start=${FIXTURE_FALLBACK_REPORT_START}`);
     render(<TrendsScreen />);
-    await screen.findByText("Estimated weekly total");
+    await screen.findByText("Weekly total");
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
     const fallback = await within(screen.getByRole("region", { name: NARRATIVE_HEADING })).findByTestId("narrative-fallback");
     // The API's text is rendered verbatim, and it is the only thing the exemption removes.
@@ -175,13 +196,14 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
     setPathname("/body");
     setSearch("start=2026-10-05");
     render(<BodyScreen />);
-    await screen.findByRole("heading", { name: "Estimated exposure by region" });
+    await screen.findByRole("heading", { name: "Muscle groups, estimated" });
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
 
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
 
-    await user.click(screen.getByRole("button", { name: /^Shoulder:/ }));
+    // In Detailed the figure's region and the "Highest this week" group row share a name: take the figure's.
+    await user.click(within(screen.getByTestId("body-card")).getByRole("button", { name: /^Shoulder:/ }));
     const detail = screen.getByRole("region", { name: "Shoulder" });
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     await user.click(within(detail).getByRole("button", { name: EXPLAIN_BUTTON_LABEL }));
@@ -194,18 +216,24 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
 
-    // Log mode, the sheet and the guidance for severe pain (Phase 3).
+    // The sheet and the guidance for severe pain (Phase 3). No log mode on the map since
+    // 2026-12-04 (docs/DESIGN.md 16.20): the button opens the sheet, and the area is chosen from
+    // its plain list of the 18 body areas.
     await screen.findByRole("list", { name: SORENESS_RECENT_LABEL });
     await user.click(screen.getByRole("button", { name: LOG_SORENESS_LABEL }));
-    await user.click(screen.getByRole("button", { name: /^Quadriceps:/ }));
     const sheet = screen.getByRole("dialog", { name: SORENESS_SHEET_TITLE });
+    const where = await within(sheet).findByRole("combobox", { name: "Where?" });
+    expect(where).toHaveAttribute("id", "soreness-area");
+    // The placeholder and the 18 areas.
+    expect(within(where).getAllByRole("option").filter((option) => (option as HTMLOptionElement).value !== "")).toHaveLength(18);
+    await user.selectOptions(where, "Thigh");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     await user.click(within(sheet).getByRole("radio", { name: "Pain" }));
     await user.click(within(within(sheet).getByRole("radiogroup", { name: "How much?" })).getByRole("radio", { name: "9" }));
     await user.click(within(sheet).getByRole("button", { name: LOG_IT_LABEL }));
     await within(screen.getByTestId("soreness-log-control")).findByTestId("guidance-box");
     // The persistent guidance in "Soreness and pain" as well.
-    await within(screen.getByTestId("soreness-guidance")).findByText("Quadriceps");
+    await within(screen.getByTestId("soreness-guidance")).findByText("Thigh");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
   });
 
@@ -221,7 +249,12 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
     await user.click(screen.getByRole("button", { name: SAVE_CHECKIN_LABEL }));
     await screen.findByTestId("checkin-collapsed");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
-    expect(document.body.textContent).not.toMatch(/\b(good|bad)\b/i);
+    // No verdict on the athlete's state. The one exception is the approved end label of the
+    // sleep-quality item ("7 very good", docs/research/medical-biomechanics-review.md 4.5),
+    // which names the end of the athlete's own rating; it is removed before the check, verbatim.
+    const text = document.body.textContent.replaceAll("7 very good", "");
+    expect(document.body.textContent).toContain("7 very good");
+    expect(text).not.toMatch(/\b(good|bad)\b/i);
   });
 
   it("renders the profile without banned wording", async () => {
@@ -236,10 +269,10 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
   it("renders Today's body section in both modes without banned wording", async () => {
     setPathname("/today");
     const { rerender } = render(<BodyThisWeek start="2026-10-05" mode="simple" panelId="p" />);
-    await screen.findByText("Estimated weekly total");
+    await screen.findByText("Weekly total");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     rerender(<BodyThisWeek start="2026-10-05" mode="detailed" panelId="p" />);
-    await screen.findByRole("list", { name: "Regions by estimated exposure" });
+    await screen.findByRole("list", { name: "Regions by exposure" });
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(document.body.textContent).toMatch(/\d AU\b/);
   });
@@ -249,9 +282,10 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
     setPathname("/sessions/0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a02");
     render(<SessionDetailScreen id="0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a02" />);
     await screen.findByRole("heading", { name: SESSION_LOAD_HEADING });
-    await screen.findByText("Estimated session load");
+    await screen.findByText("Session load");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
-    expect(document.body.textContent).toMatch(/\d AU\b/);
+    // The value is followed by its confidence word in textContent ("630 AUHigh"), so no \b here.
+    expect(document.body.textContent).toMatch(/\d AU/);
 
     await user.click(screen.getByRole("button", { name: EXPLAIN_BUTTON_LABEL }));
     await screen.findByRole("dialog");
@@ -288,7 +322,7 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
   });
 
-  it("renders the serves card, the dominant-side split, its prompt, a dropped region and the surface factor without banned wording", async () => {
+  it("renders the serves card, the shoulder detail, a dropped region and the surface factor without banned wording", async () => {
     const user = userEvent.setup();
     setPathname("/trends");
     setSearch("start=2026-10-05");
@@ -306,7 +340,8 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
           <BodyScreen />
         </AthleteProvider>,
       );
-      await screen.findByTestId("side-split");
+      await screen.findByRole("heading", { level: 1, name: "Shoulder" });
+      expect(screen.queryByTestId("side-split")).not.toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(BANNED_WORDING);
       body.unmount();
     }
@@ -314,9 +349,9 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
     setPathname("/body");
     setSearch(`start=${FIXTURE_DROPPED_WEEK_START}`);
     const dropped = render(<BodyScreen />);
-    await screen.findByRole("heading", { name: "Estimated exposure by region" });
+    await screen.findByRole("heading", { name: "Muscle groups, estimated" });
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
-    expect(document.body.textContent).toContain("down from last week");
+    expect(document.body.textContent).not.toContain("down from last week");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     dropped.unmount();
 
@@ -327,33 +362,34 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
       ),
     };
     const explain = render(<ExplainPanel open content={explainSession(clay)} onClose={() => undefined} />);
-    expect(screen.getByText("Clay: impact x0.9, expert estimate, not yet reviewed")).toBeInTheDocument();
+    // The surface factor is no longer listed in the sheet (review 4.2).
+    expect(document.body.textContent).not.toContain("impact x0.9");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     explain.unmount();
 
-    // Engine 0.3.1: the surface-adjusted note on the Body rows and detail, and on Trends.
+    // Engine 0.3.1 flags surface-adjusted regions; the note is no longer shown (review 4.2).
     setPathname("/body");
     setSearch(`start=${FIXTURE_SURFACE_WEEK_START}`);
     const surfaceBody = render(<BodyScreen />);
-    await screen.findByRole("heading", { name: "Estimated exposure by region" });
+    await screen.findByRole("heading", { name: "Muscle groups, estimated" });
     await user.click(screen.getByRole("tab", { name: "Detailed" }));
-    expect(screen.getAllByText(SURFACE_ADJUSTED_NOTE).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/surface adjustment/i);
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
-    // Engine 0.3.2: clay adjusts impact only, so the knee (impact) carries the note.
     await user.click(screen.getByRole("button", { name: /^Knee \(incl\. patellar tendon\):/ }));
     await screen.findByRole("heading", { level: 1, name: /^Knee/ });
-    expect(screen.getByText(SURFACE_ADJUSTED_NOTE)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/surface adjustment/i);
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     surfaceBody.unmount();
     setPathname("/trends");
     setSearch(`start=${FIXTURE_SURFACE_WEEK_START}`);
     const surfaceTrends = render(<TrendsScreen />);
-    await screen.findByText(SURFACE_ADJUSTED_NOTE);
+    await screen.findByText("Weekly total");
+    expect(document.body.textContent).not.toMatch(/surface adjustment/i);
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     surfaceTrends.unmount();
 
-    // The session load card with its split, and with the prompt to set the dominant hand.
-    for (const [handedness, testId] of [["right", "side-split-text"], [null, "session-side-split"]] as const) {
+    // The session load card, with and without a dominant hand: no split, no prompt (review 4.2).
+    for (const handedness of ["right", null] as const) {
       setFixtureHandedness(handedness);
       const card = render(
         <AthleteProvider>
@@ -367,7 +403,8 @@ describe("Phase 2, 3, 4 and 5 copy", () => {
           />
         </AthleteProvider>,
       );
-      expect((await screen.findAllByTestId(testId)).length).toBeGreaterThan(0);
+      await screen.findByText("Session load");
+      expect(screen.queryByTestId("session-side-split")).not.toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(BANNED_WORDING);
       card.unmount();
     }

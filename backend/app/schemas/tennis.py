@@ -62,6 +62,16 @@ class RetiredBy(StrEnum):
     OPPONENT = "opponent"
 
 
+class MatchFormat(StrEnum):
+    """The format a match was played in (migration 0030), as the athlete entered it."""
+
+    BEST_OF_3 = "best_of_3"
+    BEST_OF_5 = "best_of_5"
+    PRO_SET = "pro_set"
+    TIEBREAK_SETS = "tiebreak_sets"
+    OTHER = "other"
+
+
 class EquipmentKind(StrEnum):
     RACKET = "racket"
     STRINGS = "strings"
@@ -191,10 +201,45 @@ class MatchIn(BaseModel):
         return self
 
 
+GamesPlayed = Annotated[int, Field(ge=0, le=200)]
+"""Games played in one match, entered by hand (0 for a walkover)."""
+
+
+class MatchCreate(MatchIn):
+    """`POST /sessions/{id}/matches` body: `MatchIn` plus the hand-entered match detail of
+    migration 0030. A separate model on purpose: `MatchIn` is part of the parser tool schema
+    (`app.parser.extras`) and must not gain fields."""
+
+    format: MatchFormat | None = Field(
+        default=None, description="How the match was played; null when not said."
+    )
+    games_played: GamesPlayed | None = Field(
+        default=None, description="Games played, 0-200, entered by hand; null when not entered."
+    )
+    doubles: bool | None = Field(
+        default=None, description="True for doubles, false for singles, null when not said."
+    )
+
+
+class MatchDetail(BaseModel):
+    """The hand-entered detail of one match of a session being saved
+    (`SessionCreateRequest.match_details`), by position in `extras.matches`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    position: Annotated[int, Field(ge=0)] = Field(
+        description="Index of the match in `extras.matches`."
+    )
+    format: MatchFormat | None = None
+    games_played: GamesPlayed | None = None
+    doubles: bool | None = None
+
+
 class MatchPatch(BaseModel):
     """Partial update of a match: only keys present are applied; an explicit null clears a
     nullable field (`result` cannot be null). At least one key. The merged match is re-checked
-    against the `MatchIn` rules by the service."""
+    against the `MatchIn` rules by the service. `format`, `games_played` and `doubles`
+    (migration 0030) are applied as sent."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -205,6 +250,9 @@ class MatchPatch(BaseModel):
     surface: Surface | None = None
     self_rating: SelfRating | None = None
     tournament_id: UUID | None = None
+    format: MatchFormat | None = None
+    games_played: GamesPlayed | None = None
+    doubles: bool | None = None
 
     @field_validator("score")
     @classmethod
@@ -234,6 +282,15 @@ class MatchOut(BaseModel):
     surface: Surface | None
     self_rating: int | None
     tournament_id: UUID | None
+    format: MatchFormat | None = Field(
+        default=None, description="Migration 0030: how the match was played; null when not said."
+    )
+    games_played: int | None = Field(
+        default=None, description="Migration 0030: games played, entered by hand; null if not."
+    )
+    doubles: bool | None = Field(
+        default=None, description="Migration 0030: true doubles, false singles, null not said."
+    )
     created_at: dt.datetime
     updated_at: dt.datetime
 

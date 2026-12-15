@@ -8,6 +8,8 @@ import { toApiError } from "@/lib/api/client";
 import { LEGAL_CHANGED_ERROR, LEGAL_UNAVAILABLE_ERROR } from "@/lib/auth/copy";
 
 const signup = vi.fn();
+/** A successful `POST /auth/signup` (only the field the screen reads matters here). */
+const SIGNED_UP = { user: { primary_use: "athlete" } };
 const getLegalVersions = vi.fn();
 const router = { replace: vi.fn(), push: vi.fn(), refresh: vi.fn() };
 
@@ -63,7 +65,7 @@ describe("SignupScreen, 429 rate_limited", () => {
     expect(container.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
 
-    signup.mockResolvedValueOnce({});
+    signup.mockResolvedValueOnce(SIGNED_UP);
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(signup).toHaveBeenCalledTimes(2);
     expect(router.replace).toHaveBeenCalledTimes(1);
@@ -88,7 +90,7 @@ describe("SignupScreen, legal acceptance", () => {
 
   it("sends the versions that were current when the form opened", async () => {
     getLegalVersions.mockResolvedValue(LEGAL_V1);
-    signup.mockResolvedValueOnce({});
+    signup.mockResolvedValueOnce(SIGNED_UP);
     render(<SignupScreen />);
     await fillAndSubmit();
 
@@ -111,7 +113,7 @@ describe("SignupScreen, legal acceptance", () => {
     expect(box).not.toBeChecked();
 
     // Ticking again is required; the next signup carries the new versions.
-    signup.mockResolvedValueOnce({});
+    signup.mockResolvedValueOnce(SIGNED_UP);
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(signup).toHaveBeenCalledTimes(1);
     await user.click(box);

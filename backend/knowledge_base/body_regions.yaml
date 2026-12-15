@@ -1,7 +1,12 @@
+# Region ids are stable: stored estimates and soreness reports reference them. Never rename an id;
+# change the display name instead (KB 0.5.0: ankle_foot is now shown as "Ankle").
 body_regions:
+  - {id: neck, name: Neck}
   - {id: shoulder, name: Shoulder}
+  - {id: upper_arm, name: Upper arm (biceps and triceps)}
   - {id: elbow, name: Elbow}
   - {id: forearm_wrist, name: Forearm and wrist}
+  - {id: hand, name: Hand and fingers}
   - {id: upper_back, name: Upper back and scapular muscles}
   - {id: chest, name: Chest}
   - {id: trunk_obliques, name: Trunk and obliques}
@@ -13,6 +18,8 @@ body_regions:
   - {id: hamstrings, name: Hamstrings}
   - {id: knee, name: Knee (incl. patellar tendon)}
   - {id: calves, name: Calves}
+  - {id: shin, name: Shin (tibialis anterior and tibia)}
   - {id: achilles, name: Achilles tendon}
-  - {id: ankle_foot, name: Ankle and foot}
+  - {id: ankle_foot, name: Ankle}
+  - {id: foot, name: Foot (incl. plantar fascia)}
   - {id: whole_body, name: Whole body (systemic), description: Used for metabolic and global neuromuscular demand.}

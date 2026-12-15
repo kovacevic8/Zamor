@@ -157,8 +157,11 @@ DIGEST_TEMPLATES: dict[str, str] = {
     "total_none_this_week": (
         "No estimated weekly load logged this week, below their average of the last 4 weeks"
     ),
-    "region_above_previous_week": "{region}: estimated exposure about {n}% above the previous week",
-    "region_below_previous_week": "{region}: estimated exposure about {n}% below the previous week",
+    # No percentage for regions (owner decision 2026-12-04, medical-biomechanics review steps
+    # 1-2): the region split is an estimate, so only the direction is shown; `pct` still
+    # selects and orders the regions.
+    "region_above_previous_week": "{region}: estimated exposure above the previous week",
+    "region_below_previous_week": "{region}: estimated exposure below the previous week",
     "region_none_this_week": (
         "{region}: no estimated exposure logged this week, after some the previous week"
     ),
@@ -203,9 +206,7 @@ def _region_observations(week: WeeklySummary, threshold_pct: float) -> list[Dige
     observations = []
     for region, pct in candidates[:DIGEST_MAX_REGIONS]:
         if pct > 0:
-            text = DIGEST_TEMPLATES["region_above_previous_week"].format(
-                region=region.name, n=_about(pct)
-            )
+            text = DIGEST_TEMPLATES["region_above_previous_week"].format(region=region.name)
             observations.append(
                 DigestObservation(
                     code="region_above_previous_week",
@@ -216,7 +217,7 @@ def _region_observations(week: WeeklySummary, threshold_pct: float) -> list[Dige
             )
             continue
         template = "region_none_this_week" if region.total == 0 else "region_below_previous_week"
-        text = DIGEST_TEMPLATES[template].format(region=region.name, n=_about(pct))
+        text = DIGEST_TEMPLATES[template].format(region=region.name)
         observations.append(
             DigestObservation(
                 code="region_below_previous_week", region_id=region.region_id, pct=pct, text=text

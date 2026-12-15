@@ -90,10 +90,11 @@ Two shapes, and only two:
 | `age_confirmation_required` | 422 | `POST /waitlist` with `age_confirmed` not `true`; nothing is stored | "You need to be 13 or older to join the waitlist." |
 | `unknown_activity` | 422 | `POST /vocabulary` with a `canonical_id` the knowledge base does not have | "That activity isn't in the knowledge base. Pick one from the list." |
 | `unknown_region` | 422 | `POST /soreness` with a `region_id` that is not a knowledge-base body region | "That body region isn't one Zamor knows. Pick one from the body map." |
+| `unknown_area` | 422 | `POST /soreness`, `POST` / `PUT /health-problems` with an `area` that is not one of the 18 body areas (`GET /soreness/areas`) | "That body area isn't one Zamor knows. Pick one from the list." |
 | `invalid_phrase` | 422 | A vocabulary phrase that is empty once normalised (the DTO rejects it first as a validation error; the service refuses it too) | "The phrase needs at least one letter or number." |
 | `reserved_phrase` | 422 | `POST /vocabulary` with a phrase the parser treats as a repeat phrase ("the usual", "same as last time"); nothing is stored | "That phrase is used for repeating a session, so it can't be saved." |
-| `date_in_future` | 422 | `PUT /wellness/{date}`, `POST /soreness` or `POST /equipment/{id}/events` dated after today in the athlete's timezone | "That date hasn't happened yet." |
-| `invalid_range` | 422 | `GET /wellness` / `GET /soreness` with `start > end` or `end - start > 90` days (`GET /planning/plans`: 92 days; `GET /sessions` with both `from` and `to`: `to` before `from` or more than 366 days inclusive); `PATCH /tournaments/{id}` whose merged dates have `end_date < start_date` or span more than 31 days | "The date range must run forwards and cover at most 90 days." (31 for tournaments) |
+| `date_in_future` | 422 | `PUT /wellness/{date}`, `POST /soreness`, `POST` / `PUT /illness-log`, `/health-problems`, `/measurements` or `POST /equipment/{id}/events` dated after today in the athlete's timezone | "That date hasn't happened yet." |
+| `invalid_range` | 422 | `GET /wellness` / `GET /soreness` / `GET /illness-log` with `start > end` or `end - start > 90` days (`GET /planning/plans`: 92 days; `GET /sessions` with both `from` and `to`: `to` before `from` or more than 366 days inclusive); `PATCH /tournaments/{id}` whose merged dates have `end_date < start_date` or span more than 31 days | "The date range must run forwards and cover at most 90 days." (31 for tournaments) |
 | `regenerate_limit` | 429 | A 4th `POST /reports/weekly/regenerate` by the same athlete in one UTC day | "You can refresh this summary 3 times a day. Please try again tomorrow." |
 | `too_many_matches` | 422 | `POST /sessions/{id}/matches` on a session that already holds 10 matches; nothing is stored | "A session can hold at most 10 matches." |
 | `invalid_match` | 422 | `PATCH /matches/{id}` whose merged match fails validation (score `w/o` and result `walkover` go together); nothing is stored | The validation message, e.g. "score 'w/o' and result 'walkover' go together" |
@@ -146,9 +147,9 @@ Two shapes, and only two:
 | `adults_only` | 403 | Phase 7b: signup or `PATCH /auth/profile` by a person under 18 asking for `primary_use` `staff` / `guardian`; any endpoint under "Organizations and teams (Phase 7b)" or "Records (Phase 7b)" called by an account under 18 (checked right after authentication, before the body and before `email_not_verified`); a grant that is team-scoped, has an adults-only role (`clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`) or names `clinical` / `restriction_summary` / `nutrition` created, or widened by `PATCH`, by an owner under 18. Never for a minor *subject*: anyone else asking about an athlete under 18 (a record, a membership, an invitation to accept) gets `404 not_found`, so no adult learns an athlete's age (P7-D12) | "This part of Zamor is for people aged 18 or over." |
 | `category_not_allowed_for_role` | 422 | Phase 7b: `PATCH /sharing/grants/{id}` adding (not keeping) a category the grant's stored role may not hold (`ROLES_FOR_CATEGORY`, table in "Sharing (Phase 5)"; e.g. `clinical` for a coach, `nutrition` for an S&C coach, `soreness` for a nutritionist, anything but `wellness` for a sport psychologist; on create the same rule is a validation `422`) | "That kind of information can only be shared with someone in a different role." |
 | `team_membership_required` | 409 | Phase 7b: accepting a team-scoped grant while the caller is not an active member of that team in a staff role (`coach`, `s_and_c`, `physio`, `clinician`, and from T2b `nutritionist`, `sport_psychologist`, `athletic_trainer`), or (T3, P7-D32) whose membership role differs from the grant's role; it stays pending | "You need to be active staff on this team to accept this." |
-| `team_role_mismatch` | 422 | Phase 7b T3 (P7-D32): `POST /sharing/grants` with a `team_id` naming a person (an active, verified adult account with the typed email) who holds an active or suspended membership of that team in a role other than the grant's `role`; nothing is stored | "In a team, share with someone in the role they have on that team." |
+| `team_archived` | 409 | Phase 7b review: `POST /records` with the `team_id` of an archived team, by a caller who holds the write right in that scope (anyone else gets the `404` first); nothing stored | "This team is archived, so records can't be added to it." |
 | `name_not_allowed` | 422 | Phase 7b: an organization or team name with contact details (same filter as display names); never echoed | "Names can't include contact details like phone numbers, emails or social handles." |
-| `membership_exists` | 409 | Phase 7b: accepting a team invitation while the caller already has a non-ended membership of that team; `POST /teams/{id}/invitations` when the email's keyed hash matches a non-ended membership or waiting invitation of that team (same answer for known and unknown emails) | "You're already part of this team." |
+| `membership_exists` | 409 | Phase 7b: accepting a team invitation while the caller already has a non-ended membership of that team ("You're already part of this team."); `POST /teams/{id}/invitations` when the email's keyed hash matches a non-ended membership or waiting invitation of that team (same answer for known and unknown emails), worded for the inviter: "This address already has an invitation or membership on this team." | "You're already part of this team." (accept) |
 | `invalid_membership_state` | 409 | Phase 7b: accepting, declining or withdrawing an invitation that no longer waits; suspending, reinstating or ending a membership whose status does not allow it | "This membership can't be changed in its current state." |
 | `last_org_admin` | 409 | Phase 7b: ending the only active `org_admin` membership of an organization | "An organization needs at least one admin." |
 | `rate_limited` | 429 | Phase 7b: more than `MEMBERSHIP_INVITE_RATE_LIMIT_ATTEMPTS` (50) `POST /teams/{id}/invitations` by the same user per 24 hours, any outcome | "You've sent a lot of invitations today. Please try again later." |
@@ -233,10 +234,11 @@ echoed, in a response or a log (test-guarded); `input` and `ctx` are always stri
 | `SessionPatch` | `schemas/session.py` | `PATCH /sessions/{id}` |
 | `ActivityOut`, `CorrectionOut`, `SessionSummary`, `SessionDetail`, `SessionListResponse` | `schemas/session.py` | responses |
 | `ParsedSession`, `ParsedActivity`, `ParseFailure` | `schemas/parsed_session.py` | embedded in the above; unchanged |
-| `WeeklySummary` (= `WeeklyLoadResponse`), `DailyLoad`, `SportShare`, `RegionSummary`, `RegionDay`, `Contributor`, `UnmappedActivityRef`, `SideSplit`, `WeeklyServes`, `ServeDay` | `schemas/load.py` | `GET /load/weekly` |
+| `WeeklySummary` (= `WeeklyLoadResponse`), `DailyLoad`, `SportShare`, `RegionSummary`, `RegionDay`, `Contributor`, `UnmappedActivityRef`, `SideSplit`, `WeeklyServes`, `ServeDay`, `StructureLoad`, `StructureReference` | `schemas/load.py` | `GET /load/weekly` |
 | `SessionLoadExplanation`, `LoadEstimate`, `ActivityExplanation`, `ActivityFactors`, `RegionalLoadResult`, `SideSplit` | `schemas/load.py` | `GET /load/sessions/{id}` |
 | `RecomputeResponse` | `schemas/load.py` | `POST /load/recompute` |
 | `KBActivitiesResponse`, `KBActivityOut`, `KBMovementPattern`, `KBRegionWeight` | `schemas/load.py` | `GET /kb/activities` |
+| `KBStructuresResponse`, `KBStructureOut` | `schemas/load.py` | `GET /kb/structures` |
 | `WaitlistRequest`, `WaitlistResponse` | `schemas/waitlist.py` | `POST /waitlist` (pre-launch, unauthenticated) |
 | `VocabularyEntryIn`, `VocabularyEntryOut`, `VocabularyListResponse` | `schemas/vocabulary.py` | `/vocabulary` (Phase 3) |
 | `WellnessIn`, `WellnessOut`, `WellnessBaseline`, `WellnessRangeResponse` | `schemas/wellness.py` | `/wellness` (Phase 3) |
@@ -340,6 +342,8 @@ Response (`AuthResponse`):
     "primary_sport": "tennis",
     "secondary_sports": ["strength", "running"],
     "handedness": "right",
+    "backhand": null,
+    "max_heart_rate": null,
     "timezone": "Europe/Zagreb",
     "units": "metric",
     "capabilities": {
@@ -428,6 +432,19 @@ display name is what people the athlete shares with see from the next read. Rate
 (`PROFILE_RATE_LIMIT_ATTEMPTS`, `PROFILE_RATE_LIMIT_WINDOW_SECONDS`), so the contact filter
 cannot be probed at length: `429 rate_limited` "Too many profile changes. Please try again
 later." with `Retry-After`.
+
+**Backhand and maximum heart rate (2026-12-04, migration 0030).** `ProfilePatch` also takes
+`"backhand": "one_handed" | "two_handed" | null` and `"max_heart_rate": <integer 100..230> |
+null`; either counts as the "at least one field", an absent key stays unchanged and `null`
+clears it. `max_heart_rate` is whole beats per minute, the athlete's own entered or tested
+value: a number below 100 or above 230, a fraction, a string or a boolean is a `422`. Both are
+returned on `AthleteOut` (`athlete.backhand`, `athlete.max_heart_rate`; null until entered) by
+every endpoint that returns `AuthResponse`, which is only ever the account's own. Neither is
+accepted at signup (`422`), neither is part of any stored load estimate, and neither appears in
+any shared payload, digest or guardian view. `backhand` only words which arm a stroke is on
+(the weekly `sites` block); `max_heart_rate` is only the divisor of `avg_hr_pct_of_max` on the
+owner's own `SessionDetail` ("Session timing and context" below). Both are in the account
+export (`profile.backhand`, `profile.max_heart_rate`) and go with the account.
 
 ### Sport capabilities (Phase 7)
 
@@ -788,6 +805,31 @@ Saves a confirmed (possibly edited) draft. Body: `SessionCreateRequest`:
   `parse_run_id`, so none of them can collide.
 - `session.session_date` null -> today in the athlete's timezone.
 - `session.clarification` is ignored (not stored).
+- `activity_distances` (optional, 2026-12-04): `[{"position": 0, "reported_distance_m": 8000}]`, the
+  distance in metres entered by hand for activities of this session, by index in
+  `session.activities`. Beside `session`, never inside it: `session` stays a `ParsedSession`.
+  A position that is not an activity of the session, a repeated position, or a distance not in
+  (0, 1,000,000] -> `422`. Stored in `activities.reported_distance_m`.
+- Entered by hand, beside `session` and never inside it (2026-12-04, migration 0030; `session`
+  stays a `ParsedSession` and the parser never fills these): `start_time` (`"HH:MM"`, the local
+  time of day the session started; seconds are dropped, a value with a UTC offset or `Z` is a
+  `422`), `effort_legs`, `effort_upper_body`, `effort_breathing` (each a number 0..10 or
+  absent; the athlete's own record, used in no number) and `match_details`
+  (`[{"position": 0, "format": "best_of_3", "games_played": 20, "doubles": false}]`: the format,
+  games and singles or doubles of matches in `extras.matches`, by index; a position that is not
+  a match of the request or is repeated -> `422`). `extras.matches[]` itself stays `MatchIn`
+  and rejects these three keys. `rpe_rated_at` is never accepted from the client: the server
+  sets it to the save time when `session.session_rpe` is not null. See "Session timing and
+  context" under `GET /sessions/{id}`.
+- AI estimates (2026-12-03, only under `AI_ESTIMATE_POLICY=unmatched` or `always`; "Load endpoints",
+  "AI estimates"): saving may schedule an AI estimate for each activity the knowledge base does
+  not know (under `always`, for every activity with a stated quantity). The response is not delayed and its shape is unchanged; the estimate runs after
+  the response and the session's stored load estimate is then rewritten. The same holds for
+  `PATCH /sessions/{id}/activities/{position}` and `PATCH /sessions/{id}`. Editing minutes,
+  sets, reps, count or effort of an activity that already has a profile makes no new call:
+  the engine recomputes from the stored profile. Exception under `always`: for an activity
+  the knowledge base knows, a change of sets, reps or kilograms is a new description and a
+  new estimate.
 - `sessions.source` is `"reported"` for every Phase 1 session; each activity keeps its own `source`.
 - Activities are stored in list order; `position` = list index (0-based).
 - Phase 4: optional `extras` (`SessionExtras`, default null): `matches` (0..10 `MatchIn`, stored in
@@ -912,11 +954,69 @@ activity rows precede session rows that share a timestamp.
 }
 ```
 
+#### Session timing and context (2026-12-04, migration 0030)
+
+`SessionDetail` (the owner's view only; `SessionSummary` list items are unchanged) also carries
+five stored fields and four derived ones. All nine are always present and null when unknown.
+
+```json
+{
+  "start_time": "07:15:00",
+  "rpe_rated_at": "2026-11-10T09:00:00Z",
+  "effort_legs": 7.0,
+  "effort_upper_body": 4.5,
+  "effort_breathing": null,
+  "hours_since_previous_session": 12.3,
+  "rating_delay_hours": 0.8,
+  "rating_recalled": false,
+  "avg_hr_pct_of_max": 76
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `start_time` | `"HH:MM:SS"` or null | Stored. Local time of day the session started: the athlete's wall clock on `session_date`. Entered by hand, kept to the minute. |
+| `rpe_rated_at` | UTC timestamp or null | Stored, set by the server only: the time `session_rpe` was given (on `POST /sessions`, on adding a session from a wearable workout with a rating) or last changed (`PATCH /sessions/{id}` with a different `session_rpe`). Null when the session has no rating, and for ratings stored before migration 0030 (the time is not known and is not made up). |
+| `effort_legs`, `effort_upper_body`, `effort_breathing` | number 0..10 or null | Stored. The athlete's own optional ratings of how hard the session was for each part. For the athlete's own record: never an input to any load number, estimate, insight or report, and never shared. |
+| `hours_since_previous_session` | number >= 0 or null | Derived. Hours from the end of the previous session (its `start_time` plus its `duration_min`) to this session's `start_time`, in real elapsed time in the athlete's timezone, one decimal (half up). |
+| `rating_delay_hours` | number >= 0 or null | Derived. Hours from this session's end (`start_time` plus `duration_min`) to `rpe_rated_at`, one decimal (half up); `0` when the rating was given before the logged end. Null without a rating time, a start time or a duration. |
+| `rating_recalled` | boolean or null | Derived. `true` when the rating was given more than 24 hours after the session ended (exactly 24 hours is `false`). |
+| `avg_hr_pct_of_max` | integer >= 0 or null | Derived. The average heart rate of the wearable workout linked to (or the origin of) this session, as a whole percent (half up) of the athlete's own `max_heart_rate`. Null without a linked workout with an average heart rate, or without an entered maximum. |
+
+Rules for the derived fields (computed at read by `app/services/session_context.py`, stored
+nowhere, each a description and never an input to a load number):
+
+- **Previous session.** This session needs a `start_time`. Among the athlete's other sessions on
+  the same `session_date`, those with an earlier `start_time` are candidates; when there is
+  none, the sessions of the latest earlier date are. The candidate with the latest `start_time`
+  is the previous session. When a session whose order matters has no `start_time` (another
+  session on the same date, or any session on that earlier date), the order is not known and
+  the field is null. It is also null when the previous session has no `duration_min` (its end
+  is not known) or had not ended when this one started. Only this session's `duration_min` is
+  not needed. Another athlete's sessions are never considered.
+- **Recall without a known end.** When the session has no `start_time` or no `duration_min`,
+  `rating_delay_hours` is null and `rating_recalled` says only what is certain, taking the
+  session to lie within its `session_date` in the athlete's timezone: `false` when rated before
+  the end of that date, `true` when rated on or after the start of the second day after it,
+  null in between. Null whenever `rpe_rated_at` is null.
+- **Heart rate.** `avg_hr_pct_of_max = round(avg_hr / max_heart_rate x 100)`. It is not capped:
+  a value above 100 means the entered maximum is lower than the device's average. No zone,
+  band or threshold is derived from it. It is wearable-derived: it exists only on the owner's
+  `SessionDetail` and is never part of a shared payload, a digest, a report or Ask Zamor.
+
 ### `PATCH /sessions/{id}/activities/{position}` -> `200 SessionDetail`
 
 Corrects one activity. Body: `ActivityPatch`: any subset of the `ParsedActivity` fields
 (`name_raw, canonical_id, kind, duration_min, sets, reps, load_kg, count, count_unit, intensity,
-rpe, side, confidence, source, assumptions`), at least one; unknown keys -> `422`.
+rpe, side, confidence, source, assumptions`) and, from 2026-12-04, `reported_distance_m`, at least one;
+unknown keys -> `422`.
+
+`reported_distance_m` (metres, above 0 and at most 1,000,000; explicit `null` clears it) is the one
+field that is **not** a `ParsedActivity` field: it is entered by hand, the parser never fills
+it, and it is not part of any load estimate. It is returned on every `ActivityOut`
+(`activities[].reported_distance_m`, null when not entered), written as its own `corrections` row
+(`field: "reported_distance_m"`, after the `ParsedActivity` fields of the same PATCH) and summed into
+the running-distance counts of `GET /load/weekly` `sites`.
 
 ```json
 {"rpe": 7.5, "duration_min": 45}
@@ -961,6 +1061,13 @@ Semantics:
   (`session_rpe`, `duration_min`, `surface`, `notes`, `temperature_band`, `humidity_band`,
   `indoor`) and all with the same `created_at`.
   Sending the same value as stored writes no row.
+- 2026-12-04 (migration 0030): `SessionPatch` also takes `start_time` (`"HH:MM"`, no UTC
+  offset) and `effort_legs`, `effort_upper_body`, `effort_breathing` (0..10), each nullable and
+  cleared by an explicit `null`. Each change writes a `corrections` row like the fields above,
+  after them and in this order (`start_time` as `"HH:MM:SS"`). When `session_rpe` changes, the
+  server also sets `rpe_rated_at` to the time of the request (null when the rating is cleared);
+  sending the stored rating, or any other field, leaves it alone. `rpe_rated_at` and the
+  derived fields are never accepted in the body (`422`). None of these changes any load number.
 - Activities are untouched and `activity_count` is unchanged; `sessions.updated_at` is bumped
   even when nothing changed.
 - Session not owned or unknown -> `404 not_found`. Corrections are append-only.
@@ -1030,9 +1137,18 @@ Rules that hold for every number these endpoints return:
   least certain source among the session's inputs, `reported < wearable < video <
   ai_estimated`), so a per-session number is never shown without both its confidence and where
   its inputs came from.
-- **The LLM never computes load.** Estimates are a pure function of the stored session, the
-  knowledge base (`kb_version`) and the deterministic engine (`engine_version`): the same session
-  and versions always give byte-identical JSON (AC2.1).
+- **Every number is computed by the engine; a model's number is never stored.** Estimates are
+  a pure function of the stored session, the knowledge base (`kb_version`) and the
+  deterministic engine (`engine_version`): the same session and versions always give
+  byte-identical JSON (AC2.1). The parse call returns no load number. `AI_ESTIMATE_POLICY`
+  is `off`, `unmatched` or `always`. With `off` (the default) nothing else is involved. With
+  `always` (2026-12-04) an activity the knowledge base knows may in addition have each of its
+  levels moved by at most one by a stored AI profile (`activity_factors[].ai_adjustment`).
+  With `unmatched` or `always`, an
+  activity the knowledge base does not know may be estimated from a stored AI profile
+  (involvement levels checked and combined by the program, ADR 0003, docs/LOAD_MODEL.md
+  section 14); the stored profile is then one more input of that pure function, and the engine
+  still computes every value. See "AI estimates" below.
 - **Stored per session, recomputed on every write.** `POST /sessions`,
   `PATCH /sessions/{id}/activities/{position}` and `PATCH /sessions/{id}` each replace the
   session's single `load_estimates` row after they commit (`on_session_changed`). If that
@@ -1048,11 +1164,44 @@ Rules that hold for every number these endpoints return:
   differs from the current ones is **stale**. Reads use it as stored and say so
   (`LoadEstimate.stale`, `WeeklySummary.stale_estimates`); the response's top-level
   `kb_version` / `engine_version` are always the *current* ones, the estimate's own fields are
-  the ones it was computed with. Only `POST /load/recompute` replaces stale rows.
+  the ones it was computed with. Only `POST /load/recompute` replaces stale rows. A row with AI
+  parts (`LoadEstimate.estimator_version` not null) is also stale when the AI estimator's
+  rulebook, prompt or schema version changed, or when `AI_ESTIMATE_POLICY` was switched off
+  (docs/LOAD_MODEL.md section 14.9).
+- **AI estimates (2026-12-03, ADR 0003; off by default).** Under
+  `AI_ESTIMATE_POLICY=unmatched` or `always`, an activity with reason `no_match` or `unknown_id` and a
+  stated quantity (minutes, sets x reps or a count) may get a regional estimate from a stored
+  AI profile. No model call is ever made inside a request (decision D6). A session write
+  (`POST /sessions`, both PATCHes, the import actions `link`, `unlink` and `add`, and
+  `POST /planning/proposals/{id}/accept`) and
+  `POST /load/recompute` only **schedule** a missing estimate; the response is sent with the
+  activity listed as unmapped with `ai_state: "pending"`. The estimate runs after the response,
+  and the athlete's sessions that describe the activity the same way are then recomputed, so a
+  later read shows it under `regional.ai_estimates[]` with `provenance: "ai"` contributions.
+  There is no push: a client that shows `pending` reads again later. Reads never schedule; a
+  read of a session nobody has scheduled yet shows `ai_reason_code: "not_requested"`, or
+  `"daily_cap"` when the athlete's cap would not allow scheduling now. Estimates are capped
+  per athlete and UTC day (`ai_reason_code: "daily_cap"`). When a call or a check
+  fails, the activity stays unmapped and adds nothing to any region. The values are relative
+  estimates in AU from a method that is not validated; every one carries a confidence, and the
+  activity's `source` is `ai_estimated`. `LoadEstimate.source` is `ai_estimated` (the least
+  certain value in the order above) when the session has an AI-estimated activity or, under
+  `always`, a table activity whose `ai_adjustment` moved at least one level; a profile that
+  confirms the table leaves the source unchanged. The weekly `source` follows.
+  **Policy `always` (2026-12-04, docs/LOAD_MODEL.md section 14.16):** an activity the knowledge
+  base knows is scheduled and run the same way. It stays a table activity in every response
+  (`estimate_state: "table"`, `provenance: "table"`, never in `unmapped[]` or
+  `ai_estimates[]`, no `ai_state`); a stored profile is applied through
+  `activity_factors[].ai_adjustment`, and while there is none (pending, failed, deferred by
+  the cap) `ai_adjustment` is null and the numbers are the table's alone. **Every field this adds is additive with a
+  default** (empty list, 0, null or `"table"`), so existing clients and rows stored earlier
+  are unaffected; with the policy off the new fields keep those defaults, except
+  `activities[].estimate_state` on `GET /load/sessions/{id}`, which is always set.
 - **Unmapped activities are returned, never dropped** (AC2.6): an activity with no
   `canonical_id`, an id the current knowledge base does not know, or no quantity for the KB
   entry's base unit is listed with a human `reason` and a stable `reason_code` (`no_match`,
-  `unknown_id`, `missing_quantity`); `GET /kb/activities` feeds the "help us understand this
+  `unknown_id`, `missing_quantity`), plus, under `AI_ESTIMATE_POLICY=unmatched` or `always`, `ai_state`
+  and `ai_reason_code` (below); `GET /kb/activities` feeds the "help us understand this
   drill" picker, whose choice is saved as a `canonical_id` correction through the activity
   PATCH, which recomputes.
 - **Engine 0.3.0 deploy note (Phase 4).** Every stored row computed by an engine 0.2.x is
@@ -1262,7 +1411,24 @@ window), which is a load-model decision.
     "source": "reported",
     "unit": "AU",
     "label": "Estimated"
-  }
+  },
+  "regional_reference": {
+    "weeks": 1,
+    "region": 20.7,
+    "region_day": 12.4,
+    "whole_body": 31.0,
+    "by_load_type": {"deceleration": 12.1, "impact": 8.6},
+    "whole_body_by_load_type": {"metabolic": 31.0}
+  },
+  "structures": [
+    {"structure_id": "vastus_lateralis", "region_id": "quadriceps", "value": 7.9, "share_of_region": 0.38, "confidence": 0.3, "source": "reported"},
+    {"structure_id": "rectus_femoris", "region_id": "quadriceps", "value": 5.0, "share_of_region": 0.24, "confidence": 0.3, "source": "reported"}
+  ],
+  "structure_reference": {"weeks": 1, "structure": 7.9},
+  "sessions_without_load": 0,
+  "four_week_baseline_weeks": 1,
+  "four_week_logged_weeks": 1,
+  "first_session_date": "2026-09-30"
 }
 ```
 
@@ -1277,9 +1443,17 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   (unrounded). Missing days are reported, not imputed: they count as 0 AU everywhere (AC2.3).
 - `monotony` (mean / population SD of the 7 daily totals) is **null when the SD is 0** (every
   day equal, including an empty week); `strain` (total x monotony) is then null too.
-- `ewma_7` / `ewma_28`: EWMA at `end` over the gap-free daily series from the athlete's earliest
-  logged day before `start` (else `start`) to `end` (rest days = 0); null only when the athlete
-  has no session at all (docs/LOAD_MODEL.md section 6.6).
+- `ewma_7` / `ewma_28`: the 7-day and 28-day weighted daily averages at `end`
+  (docs/LOAD_MODEL.md section 6.6). **Changed meaning in engine 0.8.0:** the average advances
+  only on fed days. A day with a session-RPE load feeds that load; a rest day feeds 0; a day
+  not logged is skipped; a logged day whose sessions all lack a load (no duration or effort)
+  is skipped; a day after today is never fed. A skipped day leaves the average where it was,
+  so it no longer decays across a gap in logging. Until 0.8.0 every day without a session
+  counted as 0, so the same history now gives different (usually higher) values. Null when no
+  day was fed. The same number in every view (own, shared, reports).
+- `ewma_settling_days` (42) and `ewma_days_fed` (engine 0.8.0): how many fed days the client
+  waits before it stops calling the averages still settling, and how many days were fed up to
+  `end`. The counts `coverage.ewma_7_days_not_logged` / `ewma_28_days_not_logged` are kept.
 - `change_vs_previous_week_pct` / `change_vs_4_week_average_pct`: descriptors
   ("this week vs your 4-week average"), null when the baseline has no logged week or is 0.
   Never a ratio labelled as risk.
@@ -1289,7 +1463,12 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   region with a positive total in the previous week (`start-7..start-1`) and none this week,
   sorted by `total` desc then id (zero-total regions last, by id): `total`, `confidence` (value-weighted), `by_load_type{}` and `top_contributors[]` (one per
   knowledge-base activity: `value`, `pct` of the region total, `sessions` it appeared in;
-  **all** contributors, sorted by value desc then id, the UI truncates). `sum(by_load_type) =
+  **all** contributors, sorted by value desc then id, the UI truncates). Each contributor
+  carries `provenance` (2026-12-03, additive, default `"table"`): `"table"` for a
+  knowledge-base activity, `"ai"` for an activity estimated from a stored AI profile. An
+  `"ai"` contributor's `canonical_id` is an opaque `ai:<hex>` reference (never a
+  knowledge-base id, never the athlete's words) and its `name` is the fixed text "Activity
+  estimated by AI". `sum(by_load_type) =
   sum(contributor values) = total` and the `pct`s sum to 100 +- float noise (AC2.2).
   `by_day[7]` (engine 0.2.3, docs/LOAD_MODEL.md section 6.12): the region's total on each day
   of the week (`date`, `total`), exactly 7 entries in the same order and with the same dates as
@@ -1316,8 +1495,9 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   week has no logged day, null for a load type first loaded this week, -100.0 for one that
   dropped to zero (a region that dropped to zero lists last week's load types at -100.0). Lets a
   load-type filter on Body show "vs last week". No 4-week variant. Descriptors only.
-  `side_split` (engine 0.3.0, docs/LOAD_MODEL.md section 8): for `shoulder`, `elbow` and
-  `forearm_wrist` only, a `SideSplit` `{dominant_side, dominant, non_dominant, unsplit,
+  `side_split` (engine 0.3.0, docs/LOAD_MODEL.md section 8): for the upper-limb regions
+  `shoulder`, `upper_arm`, `elbow`, `forearm_wrist` and `hand` only (`upper_arm` and `hand`
+  from engine 0.5.1), a `SideSplit` `{dominant_side, dominant, non_dominant, unsplit,
   dominant_pct, confidence, unit: "AU", label: "Estimated"}` over the week's contributions:
   `dominant + non_dominant + unsplit = total`, `dominant_pct = dominant / (dominant +
   non_dominant) x 100` (the split part only; `unsplit` is exposure from activities without a
@@ -1337,9 +1517,12 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
 - `sessions[]`: every session of the week (`session_id`, `session_date`, `sport`,
   `session_rpe_load`, `confidence`, `source` (the stored estimate's), `stale`, `unmapped` = that
   session's unmapped count), ordered by date then id, so the UI can link days, regions and
-  unmapped items back to a session. **Launch final L4 (additive):** `canonical_ids`, the
-  distinct knowledge-base activity ids that contributed exposure in that session, sorted
-  (unmapped activities add none). The sessions behind a region's `top_contributors[]` entry
+  unmapped items back to a session. `ai_estimated_activities` (int, 2026-12-03, additive,
+  default 0): how many of the session's activities are estimated from an AI profile; they are
+  counted neither in `unmapped` nor in `matched_activities`. **Launch final L4 (additive):**
+  `canonical_ids`, the distinct contribution ids that contributed exposure in that session,
+  sorted: knowledge-base activity ids and, for AI-estimated activities, `ai:<hex>` profile
+  references (unmapped activities add none). The sessions behind a region's `top_contributors[]` entry
   ("What built it") are the refs whose `canonical_ids` contain its `canonical_id`; their number
   is at least `Contributor.sessions` (equal unless the activity contributed to other regions
   only in some session). Filled by the service, not the engine. **Empty (`[]`) in the shared
@@ -1347,7 +1530,15 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   data, not `load`.
 - `unmapped[]`: every unmapped activity of the week with its session reference, its human
   `reason` and a stable `reason_code` (`no_match`, `unknown_id`, `missing_quantity`) for the UI
-  to switch on (AC2.6).
+  to switch on (AC2.6). 2026-12-03, additive: `ai_state` (`"pending"` | `"not_estimated"` |
+  null) and `ai_reason_code` (null, or one of `missing_quantity`, `cannot_estimate`,
+  `check_failed`, `provider_failed`, `daily_cap`, `not_requested`), both null when
+  `AI_ESTIMATE_POLICY` is off, for rows stored before it, and for a knowledge-base activity
+  with a missing quantity. `pending`: an AI estimate is scheduled or running; `not_estimated`:
+  there is none and the code says why (table in docs/LOAD_MODEL.md section 14.11). An activity
+  that has an AI estimate is no longer in `unmapped[]`. The shared weekly view passes
+  `ai_state`, `ai_reason_code`, `ai_estimated_activities` and contributor `provenance` through
+  unchanged (codes and counts, no text).
 - `stale_estimates`: how many of the week's stored rows are stale (see "Rules").
 - `confidence`: value-weighted mean of the region confidences; null without regions.
 - `source`: the least certain source among the week's sessions (`reported < wearable < video <
@@ -1365,6 +1556,23 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   null when `total = 0`. Counted: `tennis_serve_practice` `count` (any unit), and
   `tennis_match` `count` whose unit normalises to `serve`/`serves` (a match count in games or
   points is not counted).
+- `tennis` (`WeeklyTennisCounts`, 2026-12-02, additive; set by this endpoint for the athlete's
+  own view; null in the engine's own output and in every shared view, because sets come from
+  `matches`; docs/LOAD_MODEL.md section 9.4). Counts beside the load, not AU, never a limit:
+  `sets` (set scores in the week's stored match scores), `matches`, `matches_without_score`,
+  `match_minutes` (sum of `duration_min` of `tennis_match` activities),
+  `match_activities_without_minutes`, `match_minutes_source` (least certain source among them,
+  or null), `serves_estimated_from_sets` (`sets x serves_per_set_assumed` over the sessions that
+  have sets and no stated match serve count; 0 when none; never added into `serves.total`),
+  `sets_behind_serve_estimate`, `serves_per_set_assumed` (40), `serves_estimate_confidence`
+  (fixed 0.5 placeholder; null when the estimate is 0), `serves_estimate_source` (`reported`, the
+  source of its input; null when 0), `serves_estimate_label` (`Estimated`), `label`
+  (`Reported`), `previous_week_sets` and `previous_week_match_minutes` (null when the week
+  before has no session). 2026-12-04 (migration 0030): `games_played` (the sum of
+  `matches.games_played` the athlete entered on the week's matches; entered by hand, never
+  worked out from a score), `matches_without_games` (matches of the week with no games
+  entered; they add 0) and `previous_week_games_played` (null when the week before has no
+  session).
 - `previous_week` (`PreviousWeek`, launch final L4, additive): the week `start - 7 .. start - 1`
   aggregated by the same engine call over that week's sessions only, so the "vs last week" UI
   needs no second request. `logged` (at least one session dated in it: the engine's rule for
@@ -1374,6 +1582,208 @@ Field semantics (all AU unless stated; full definitions in docs/LOAD_MODEL.md se
   Identical to the matching fields of `GET /load/weekly?start=<start - 7>` (its `regions` minus
   those listed at `total: 0`). Null only for `start` before `0001-02-05` (that week's own
   windows would leave the `date` type). The shared view carries it too (same `load` category).
+- Disclosure fields (2026-12-02, additive; set by this endpoint like `previous_week`, the
+  engine's own output leaves them null; docs/LOAD_MODEL.md section 6.14,
+  docs/research/app-data-audit.md B1, B3, C1). Counts and a date that say what the week's numbers
+  rest on; no load value changes and `ENGINE_VERSION` is not bumped.
+  - `sessions_without_load` (int): how many of `sessions` have `session_rpe_load: null` (no
+    duration or no session RPE). They add 0 AU to every total while their day still counts as
+    logged.
+  - `four_week_baseline_weeks` (0..4): how many of the 4 previous weeks entered the mean behind
+    the week's `change_vs_4_week_average_pct` (logged, with a session-RPE total above 0). With 1
+    the "4-week average" is that one week; with 0 the change is null.
+  - `four_week_logged_weeks` (0..4): how many of the 4 previous weeks entered the means behind
+    the regions' and the serves' `change_vs_4_week_average_pct` (any session logged).
+  - `first_session_date` (date or null): the athlete's earliest session date up to `end`, the
+    day the EWMA series starts; a client can say how many days of data `ewma_7` / `ewma_28` rest
+    on. Null without any session.
+- `sessions[].matched_activities` (int or null, 2026-12-02, additive; set by this endpoint): how
+  many of the session's activities were matched to the knowledge base and so stand behind its
+  region estimates. With `sessions[].unmapped` a client can say "N of M activities matched".
+  Null when the stored estimate predates per-activity factors (it then says nothing rather than
+  guess). Kept in shared views (a count, not which activities).
+- `regional_reference` (`RegionalReference`, 2026-12-02, additive; set by this endpoint, the
+  engine's own output leaves it null; docs/LOAD_MODEL.md section 6.15): what a region's level and
+  colour are compared with. `weeks` (0..4: the logged weeks among the 4 before `start`),
+  `region` (largest weekly total of any single mapped region in the shown week or those weeks;
+  `whole_body` excluded), `region_day` (largest single-day total of any single mapped region),
+  `whole_body`, and `by_load_type` / `whole_body_by_load_type` (the same per load type). Never
+  below the shown week's own values. A client shows a region as `total / region` in coarse bands
+  and never as an AU figure; with `weeks` 0 it says regions are compared with each other. Not a
+  limit or a target. `GET /load/sessions/{id}` carries the same object for the session's
+  Monday-to-Sunday week (`SessionLoadExplanation.regional_reference`), and the shared weekly
+  view carries it too (same `load` category).
+- `structures` (`StructureLoad[]`, engine 0.6.0, 2026-12-03, additive; set by this endpoint, the
+  engine's own output leaves it empty; docs/LOAD_MODEL.md section 13): each region's `total`
+  shared out between the region's muscles, tendons, fascia and ligaments. One row per structure
+  with a value above 0, ordered by `value` descending then `structure_id`:
+  `structure_id` (an id of `GET /kb/structures`), `region_id`, `value` (AU on the regional
+  scale, above 0), `share_of_region` (`value` / the region's `total`, in (0, 1]), `confidence`
+  (the region's `confidence` x 0.5) and `source` (the summary's `source`). The rows of one
+  region sum to that region's `total`; `whole_body` has no rows; an empty list for a week
+  without exposure. **Estimates from knowledge-base shares that are expert estimates pending a
+  sport scientist's review: no validated method exists for splitting load between the muscles
+  of a region. Not forces and not measurements.** A client shows them as estimates and does not
+  print the values as AU figures (the rule for regions, LOAD_MODEL.md section 6.15). (The
+  example above lists two of the quadriceps' four rows.)
+- `structure_reference` (`StructureReference`, engine 0.6.0, additive; set by this endpoint,
+  null in the engine's own output; LOAD_MODEL.md section 13.6): what a structure's colour is
+  compared with, built like `regional_reference`. `weeks` (0..4, the same number as
+  `regional_reference.weeks`) and `structure` (the largest weekly value of any single structure
+  in the shown week or the logged weeks among the 4 before `start`). Never below any `value` in
+  `structures`; 0 when there is no exposure. Not a limit or a target.
+- Shared views: `structures` and `structure_reference` are part of the same `WeeklySummary`
+  the shared weekly view returns, under the same `load` category as `regions`. Whoever can see
+  the regions sees the structures; nobody else does. They carry no athlete text.
+- `days[].state` and `coverage` (`WeekCoverage`, 2026-12-02, additive; set by this endpoint
+  for the athlete's own view; null in the engine's own output and in every shared view;
+  docs/LOAD_MODEL.md section 6.16). `state` is `logged` (a session is dated on the day),
+  `rest` (no session, the athlete marked it, see "Rest days"), `not_logged` (no session, no
+  mark, not after today) or `upcoming` (after today in the athlete's timezone). `coverage`:
+  `today`, `days_elapsed`, `days_logged`, `rest_days`, `days_not_logged`, `days_upcoming` (the
+  four state counts add up to 7), `completeness` ((elapsed days with a session + rest days) /
+  `days_elapsed`; null before the week starts), `previous_week_days_not_logged` and
+  `four_week_days_not_logged` (the windows behind the two `change_vs_*` fields),
+  `ewma_7_days_not_logged` and `ewma_28_days_not_logged` (the 7 and 28 days ending at `end`).
+  The four window counts run from `first_session_date` and stop at today; null when there is
+  nothing to count. Counts only: `days[].session_rpe_load`, `total_session_rpe_load`, the
+  changes, `ewma_*`, `days_logged` and the top-level `completeness` (`days_logged / 7`) are what
+  they were, whatever is marked. A rest day and a day not logged both add 0 AU.
+  Clients must not show the regions' `confidence` beside `total_session_rpe_load`, `ewma_*`,
+  `monotony` or `strain`: it is the value-weighted mean of the region confidences and says
+  nothing about session-RPE numbers. The field stays in the payload (CLAUDE.md rule 3).
+
+#### Engine 0.8.0 additions to `WeeklySummary` (2026-12-04)
+All additive; every older field is still returned. The app shows `muscle_view` in place of the
+all-types `regions` / `regional_reference`, which stay for older clients. Formulas:
+docs/LOAD_MODEL.md sections 6.17, 6.18, 15 and 16. Types: `MuscleView`, `MuscleRegion`,
+`MuscleReference`, `SessionTypeLoad`, `WeeklyStrength`, `StrengthLift`, `StrengthLiftTotals`,
+`SiteSummary`, `SiteFact` (`schemas/load.py`).
+
+```json
+{
+  "ewma_settling_days": 42,
+  "ewma_days_fed": 31,
+  "muscle_view": {
+    "load_type": "muscular",
+    "regions": [
+      {
+        "region_id": "quadriceps",
+        "name": "Quadriceps",
+        "value": 22.35,
+        "confidence": 0.63,
+        "sessions": 2,
+        "by_day": [{"date": "2026-10-05", "total": 6.76}, {"date": "2026-10-06", "total": 15.59}]
+      }
+    ],
+    "reference": {"weeks": 1, "region": 31.2, "region_day": 15.59},
+    "confidence": 0.61,
+    "source": "reported",
+    "unit": "AU",
+    "label": "Estimated"
+  },
+  "by_session_type": [
+    {"type": "court", "session_rpe_load": 420.0, "minutes": 60.0, "sessions": 1},
+    {"type": "match", "session_rpe_load": 0.0, "minutes": 0.0, "sessions": 0},
+    {"type": "gym", "session_rpe_load": 320.0, "minutes": 40.0, "sessions": 1},
+    {"type": "conditioning", "session_rpe_load": 160.0, "minutes": 40.0, "sessions": 1},
+    {"type": "other", "session_rpe_load": 0.0, "minutes": 0.0, "sessions": 0}
+  ],
+  "hard_days": 2,
+  "rest_days": 1,
+  "strength": {
+    "lifts": [
+      {
+        "canonical_id": "back_squat",
+        "name": "Back squat",
+        "sets": 7,
+        "reps": 50,
+        "heaviest_kg": 100.0,
+        "volume_load_kg": 3800.0,
+        "hard_sets": 4,
+        "entries": 2,
+        "entries_without_volume": 0,
+        "previous_week": {
+          "sets": 2, "reps": 10, "heaviest_kg": 90.0, "volume_load_kg": 900.0,
+          "hard_sets": 0, "entries": 1, "entries_without_volume": 0
+        }
+      }
+    ],
+    "sets": 7,
+    "volume_load_kg": 3800.0,
+    "hard_sets": 4,
+    "previous_week_logged": true,
+    "previous_week_sets": 2,
+    "previous_week_volume_load_kg": 900.0,
+    "previous_week_hard_sets": 0,
+    "hard_effort_from": 7.0,
+    "unit": "kg",
+    "label": "Reported"
+  },
+  "sites": [
+    {
+      "id": "shoulder_elbow",
+      "name": "Shoulder and elbow (racket arm)",
+      "facts": [
+        {"key": "serves_counted", "label": "Serves counted", "value": 190.0, "unit": "serves",
+         "basis": "stated", "previous_week_value": 240.0},
+        {"key": "match_serves_estimated", "label": "Match serves estimated from sets",
+         "value": 120.0, "unit": "serves", "basis": "estimated", "previous_week_value": 0.0},
+        {"key": "serve_overhead_minutes", "label": "Minutes of serve and overhead practice",
+         "value": 45.0, "unit": "min", "basis": "logged", "previous_week_value": 30.0}
+      ]
+    },
+    {
+      "id": "wrist",
+      "name": "Wrist",
+      "facts": [
+        {"key": "court_minutes", "label": "Court minutes", "value": 310.0, "unit": "min",
+         "basis": "logged", "previous_week_value": 280.0},
+        {"key": "playing_hand", "label": "Playing hand", "value": "right", "unit": null,
+         "basis": "stated", "previous_week_value": null}
+      ]
+    }
+  ]
+}
+```
+
+- `muscle_view` (every view, same `load` category as `regions`): per region the `muscular`
+  exposure only; `whole_body` never listed; only regions above 0; value desc then id.
+  `by_day` has the 7 dates of `days` (the example is shortened). `reference` is the view's own
+  (largest muscular region value, weekly and single-day, over the shown week and the logged
+  weeks among the 4 before; `weeks` = how many of those). Levels: `value / reference.region`
+  with the existing cut-offs. `confidence` and `source` are null for a week without muscular
+  exposure; `reference` is always set by this endpoint.
+- `by_session_type`, `hard_days`, `rest_days`, `strength`, `sites`: **the athlete's own view
+  only**. In shared views, reports and the fact pack `by_session_type` and `sites` are `[]`
+  and the other three are null.
+- `by_session_type`: always the five types in this order. A session with several activity
+  kinds is split by activity minutes, or in equal parts when any activity has no minutes; the
+  five loads add up to `total_session_rpe_load`; `sessions` counts a session once in every
+  type it holds.
+- `hard_days`: days with a session rated 7 or more. `rest_days`: days marked as rest (equals
+  `coverage.rest_days`). Plain counts; clients add no wording about limits.
+- `strength`: one row per lift (activities of kind `strength`) logged this week or last week.
+  `volume_load_kg` = sum of sets x reps x kg, in kg, over entries stating all three
+  (`entries_without_volume` counts the rest); never converted to AU. `canonical_id` is null
+  and `name` is the athlete's own words for a lift the knowledge base does not know.
+  `previous_week` (and the `previous_week_*` totals) are null when last week has no logged
+  session. `hard_sets`: sets of entries rated 7 or more, or with intensity `high` /
+  `very_high` (the entry's own rating, else the session's).
+- `sites`: joint, tendon and bone sites as plain counts; defined in the knowledge base
+  (`sites.yaml`, expert-set). `value` is a number, or text for the two profile facts
+  (`backhand`, `playing_hand`; raw profile values such as `right`, `two_handed`), which carry
+  `unit` null. `unit` is `serves`, `sets`, `min` or `m` (running distance is in metres).
+  `basis` is `stated`, `estimated` or `logged`. `previous_week_value` is the same count over
+  the last completed week, null when that week has no logged session. A count with nothing
+  logged in both weeks is omitted, as is a site without counts. Court minutes for Shin and
+  foot come per surface: keys `court_minutes_hard`, `_indoor_hard`, `_clay`, `_grass`,
+  `_carpet`, `_other`, `_surface_not_stated`. Sites carry no level, share, percentage or
+  colour, and clients add no comparison wording beyond the two numbers.
+- `structures[].display` is always `"group"`: shade a structure by its muscle group
+  (`region_id`, using `muscle_view`), never by the row's own `value`.
+- `tennis.serves_estimate_note`: "Assumes about 40 serves per set. Counts per set vary a lot
+  between players and are usually lower in women's matches."
 
 ### `GET /load/sessions/{id}` -> `200 SessionLoadExplanation`
 
@@ -1465,7 +1875,39 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   `unmapped`, `activity_factors`), `confidence` (value-weighted mean of the exposure
   confidences; null when nothing was mapped), `source` (the least certain source among the
   session and its activities, ordered `reported < wearable < video < ai_estimated`;
-  docs/LOAD_MODEL.md section 6.3), `computed_at`, `stale`.
+  docs/LOAD_MODEL.md section 6.3; `ai_estimated` when the session has an AI-estimated
+  activity), `computed_at`, `stale`. 2026-12-03, additive:
+  `estimator_version` (string or null: the AI estimator's rulebook, prompt and schema versions,
+  for example `rules-0.3.0+prompt-1.2.0+schema-1.1.0`, when the estimate has AI parts (an
+  AI-estimated activity or an `ai_adjustment`, moved or not), else null) and `estimator_model` (the model id behind the AI parts, else null). Inside `regional`:
+  `ai_estimates[]` (default `[]`), `exposures[].contributions[].provenance` (default
+  `"table"`; `"ai"` contributions have an `ai:<hex>` `canonical_id`) and
+  `unmapped[].ai_state` / `ai_reason_code` (as on the weekly response).
+- `regional.ai_estimates[]` (`AiActivityEstimate`, one per AI-estimated activity, in activity
+  order): `activity_index`, `profile_ref` (the `ai:<hex>` reference its contributions carry),
+  `source` (always `"ai_estimated"`), `confidence` (value-weighted mean of its levels'),
+  `base_unit`, `base_units`, `intensity`, `intensity_defaulted`, `intensity_multiplier`,
+  `unit_scale_class` (`very_low` | `low` | `standard` | `high`), `unit_scale`, `scaled_units`,
+  `anchor_id` (nearest knowledge-base activity or null), `anchor_fit` (`exact` | `close` |
+  `none`), `levels[]` (`region_id`, `load_type`, `level` 1 to 5, `weight` = level / 5, `rule`
+  (`published_exact` | `analogy` | `resistance_rule` | `expert`), `value` in AU computed by the
+  engine, `confidence`), `ranked_regions[]` (`region_id`, `value` = the region's sum over load
+  types, `rank`; regions within 10% of a group's top value share its rank),
+  `structure_emphasis` (`structure_id -> 0.5 | 1.5 | 2.0`), `model`, `rulebook_version`,
+  `prompt_version`, `schema_version`, `sample_count`, `agreement` (share of cells with the same
+  level in every sample, 0 to 1), `arithmetic_mismatches` and `clamps` (counts of recorded
+  check events). The model's own numbers and its text are not in the response.
+- `activities[].estimate_state` (2026-12-03; always present): `"table"` (matched in the
+  knowledge base and computed from its entry), `"ai_estimated"` (not in the table; computed
+  from a stored AI profile, see `ai`), `"ai_pending"` (not in the table; an AI estimate is
+  scheduled or running) or `"not_estimated"` (no region estimate).
+  `activities[].not_estimated_reason` (null unless `not_estimated`): the AI reason code when
+  there is one (`missing_quantity`, `cannot_estimate`, `check_failed`, `provider_failed`,
+  `daily_cap`, `not_requested`), else the unmapped `reason_code` (`no_match`, `unknown_id`,
+  `missing_quantity`). `activities[].ai` (`AiActivityEstimate` or null): the same object as in
+  `regional.ai_estimates[]` for that activity. An AI-estimated activity has `factors: null`,
+  `unmapped_reason: null`, `canonical_id` as stored (null or an unknown id), `name: null`, and
+  its own `exposures`, each with the confidence of that cell.
 - `activities[]`: one row per activity. A mapped activity carries its `factors` (the numbers
   section 4 used) and only **its own** `exposures` (value = its contribution); an unmapped one
   carries `unmapped_reason` and empty `exposures`. `name` is the knowledge-base display name
@@ -1473,6 +1915,17 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   activity. The stable key for an unmapped row is `estimate.regional.unmapped[].reason_code`
   (`no_match`, `unknown_id`, `missing_quantity`, matched by `activity_index`); `unmapped_reason`
   is the human text.
+- `activity_factors[].ai_adjustment` (`AiAdjustment` or null, 2026-12-04, additive, default
+  null; policy `always`, docs/LOAD_MODEL.md section 14.16): the stored AI profile applied to
+  this table activity. `profile_ref` (`ai:<hex>`), `changed[]` (`region_id`, `load_type`,
+  `table_level` 0 to 5 = the knowledge-base weight x 5, `level` 0 to 5 = the level used, at
+  most 1 from the table's; empty when the samples confirmed the table, in which case every
+  number is the table's own), `model`, `rulebook_version`, `prompt_version`,
+  `schema_version`, `sample_count`, `agreement`, `clamps`. The dose, `unit_scale`, surface
+  multipliers and `dominant_side_share` in the factors are always the table's. When `changed`
+  is not empty, `confidence` in the factors includes the profile's confidence factor. Null
+  when no profile was applied (policy `off` or `unmatched`, an estimate that is pending,
+  failed or deferred, or a row stored earlier): the estimate is then the table's alone.
 - `activity_factors[]` (engine 0.3.0) also carry `surface` (the session's surface when the
   surface modifier applied: a tennis KB entry in a session with a `surface`; else null),
   `surface_multipliers` (`load_type -> multiplier` for every load type in the entry's regions,
@@ -1489,20 +1942,126 @@ activity in position order. Unknown or not-owned id -> `404 not_found`.
   activity has a `dominant_side_share`. Same shape and wording rules as
   `RegionSummary.side_split`. Shown on the session explain sheet (Phase 4 review fix) with the
   section 8.5 descriptor and "expert estimate, not yet reviewed".
-- `formula` is the fixed text from docs/LOAD_MODEL.md sections 6.2 and 7.4.
+- `formula` is the fixed text from docs/LOAD_MODEL.md sections 6.2 and 7.4. When the session has
+  an AI-estimated activity, a fixed sentence is appended: "; for an activity estimated by AI:
+  exposure = base_units x intensity_multiplier x unit_scale x level / 5, with the levels from a
+  stored AI profile and every number computed by the engine; for a table activity checked by
+  AI, a level may differ from the table's by at most one" (sections 14.7 and 14.16). It is
+  also appended when a table activity has an `ai_adjustment`.
+- `muscle_view` (engine 0.8.0): this session's body estimate as muscle groups only, the same
+  `MuscleView` shape as on `GET /load/weekly` except that its rows have no `by_day` (schema
+  `SessionMuscleView`): `regions[]` holds the session's `muscular` exposure per region
+  (`sessions` is 1) and `reference` is the muscle
+  reference of the Monday-to-Sunday week that holds the session (null where
+  `regional_reference` is null). `estimate.regional.activity_factors[].base_unit` may now be
+  `sets` (strength entries; `base_units` is then the number of sets).
 
 ### `POST /load/recompute?force=false` -> `200 RecomputeResponse`
 
-Recomputes the calling athlete's **stale** rows (knowledge base or engine version changed) and
-creates the missing ones; `force=true` recomputes every session. Idempotent: a second call
-without changes recomputes 0. No body.
+Recomputes the calling athlete's **stale** rows (knowledge base or engine version changed, or,
+for a row with AI parts, the estimator version changed or the policy was switched off) and
+creates the missing ones; `force=true` recomputes every session. Idempotent with
+`AI_ESTIMATE_POLICY=off`: a second call without changes recomputes 0. No body.
 
 ```json
-{"recomputed": 2, "skipped": 0, "kb_version": "0.2.0", "engine_version": "0.3.2"}
+{"recomputed": 2, "skipped": 0, "kb_version": "0.2.0", "engine_version": "0.3.2",
+ "ai_estimates_scheduled": 0, "ai_estimates_deferred": 0}
 ```
 
 `recomputed` = rows written (stale, missing, or all with `force`); `skipped` = rows left
 untouched. Only the caller's sessions are touched.
+
+AI estimates (2026-12-03, additive; both fields are 0 when `AI_ESTIMATE_POLICY` is off). Under
+`always` (2026-12-04), Recompute in addition rewrites every current row that holds a
+knowledge-base activity without an `ai_adjustment` and schedules its estimate. Under
+`unmatched` or `always`, Recompute also rewrites every current row that still lists a `no_match` or
+`unknown_id` activity (so such rows count in `recomputed` on every call, also when nothing
+else changed) and schedules an AI estimate for each such activity that has a stated quantity
+and no stored profile, most recent sessions first, within the athlete's daily cap.
+- `ai_estimates_scheduled`: distinct activity descriptions scheduled by this call. They run
+  after the response; no model call is made during the request. The affected sessions are
+  recomputed when the estimates are stored, so the client reads again later.
+- `ai_estimates_deferred`: distinct activity descriptions left for later by the daily cap
+  (`unmapped[].ai_reason_code: "daily_cap"` on those sessions). A later Recompute, on another
+  UTC day, schedules them.
+An activity whose earlier estimate failed is scheduled again only after the retry wait
+(`ESTIMATOR_RETRY_AFTER_SECONDS`, default one hour); a `cannot_estimate` result is not asked
+again.
+
+### Body regions (KB 0.5.0)
+
+Every `region_id` in the load, soreness, planning, digest and coach-facts responses is an id of
+`backend/knowledge_base/body_regions.yaml`; `name` is that file's display name. There is no
+endpoint that lists the regions: a client that draws a body map keeps its own id-to-shape table
+and must know every id below. The shape of every response is unchanged by KB 0.5.0; only the
+set of `region_id` values and one display name changed.
+
+| `region_id` | `name` | since |
+|---|---|---|
+| `neck` | Neck | KB 0.5.0 |
+| `shoulder` | Shoulder | |
+| `upper_arm` | Upper arm (biceps and triceps) | KB 0.5.0 |
+| `elbow` | Elbow | |
+| `forearm_wrist` | Forearm and wrist | |
+| `hand` | Hand and fingers | KB 0.5.0 |
+| `upper_back` | Upper back and scapular muscles | |
+| `chest` | Chest | |
+| `trunk_obliques` | Trunk and obliques | |
+| `lumbar` | Lower back | |
+| `hip_glutes` | Glutes and hip abductors | |
+| `hip_adductors` | Adductors and groin | |
+| `hip_flexors` | Hip flexors | |
+| `quadriceps` | Quadriceps | |
+| `hamstrings` | Hamstrings | |
+| `knee` | Knee (incl. patellar tendon) | |
+| `calves` | Calves | |
+| `shin` | Shin (tibialis anterior and tibia) | KB 0.5.0 |
+| `achilles` | Achilles tendon | |
+| `ankle_foot` | Ankle | id unchanged; `name` was "Ankle and foot" before KB 0.5.0 |
+| `foot` | Foot (incl. plantar fascia) | KB 0.5.0 |
+| `whole_body` | Whole body (systemic) | |
+
+Changes a client must follow for KB 0.5.0 / engine 0.5.1:
+- five new `region_id` values (`neck`, `upper_arm`, `hand`, `shin`, `foot`) can appear wherever a
+  region id appears, and `POST /soreness` accepts them;
+- `ankle_foot` now means the ankle only and is named "Ankle"; foot exposure is on `foot`;
+- `side_split` (weekly `regions[].side_split`, session `side_split{}`) can now be present for
+  `upper_arm` and `hand` as well as `shoulder`, `elbow` and `forearm_wrist`;
+- `kb_version` is `"0.5.0"` and `engine_version` is `"0.5.1"`; every estimate stored before is
+  reported stale (`stale`, `stale_estimates`) until `POST /load/recompute` rewrites it. A stale
+  row has no exposure on the five new regions and still carries the old `ankle_foot` values.
+- From 2026-12-03 `kb_version` is `"0.6.0"` and `engine_version` is `"0.6.0"` (per-structure
+  estimates, LOAD_MODEL.md section 13). Every estimate stored before is reported stale until
+  `POST /load/recompute` rewrites it; recomputing changes only the two versions (no exposure
+  value changes), and `structures` is computed the same for a stale row.
+- From the AI estimator change (2026-12-03, ADR 0003) `engine_version` is `"0.7.0"`;
+  `kb_version` stays `"0.6.0"`. An output-shape change only (the AI estimate fields under
+  "Load endpoints", "AI estimates"). Every estimate stored with 0.6.0 is reported stale until
+  `POST /load/recompute` rewrites it, and with `AI_ESTIMATE_POLICY=off` recomputing changes
+  only `engine_version`.
+(The JSON examples in this document keep the versions and regions they were written with.)
+
+### `GET /kb/structures` -> `200 KBStructuresResponse`
+
+The muscles, tendons, fascia and ligaments of the knowledge base (KB 0.6.0, 2026-12-03): the
+names behind the `structure_id`s of `GET /load/weekly` `structures` and the ids of the 3D
+anatomy model. Requires auth (401 `not_authenticated` otherwise); static per deployment, no
+athlete data. Items are in knowledge-base order (grouped by region). Base shares, volumes,
+emphasis factors and evidence notes stay server-side.
+
+```json
+{
+  "kb_version": "0.6.0",
+  "items": [
+    {"id": "sternocleidomastoid", "name": "Sternocleidomastoid", "kind": "muscle", "region_id": "neck"},
+    {"id": "patellar_tendon", "name": "Patellar tendon", "kind": "tendon", "region_id": "knee"},
+    {"id": "plantar_fascia", "name": "Plantar fascia", "kind": "fascia", "region_id": "foot"}
+  ]
+}
+```
+
+(114 items; three shown.) `kind` is `muscle`, `tendon`, `fascia` or `ligament`. `region_id` is
+a body region id; no structure is on `whole_body`. Structure ids are permanent, like region ids.
 
 ### `GET /kb/activities` -> `200 KBActivitiesResponse`
 
@@ -1518,7 +2077,7 @@ then `id`.
   "kb_version": "0.2.0",
   "items": [
     {
-      "id": "back_squat", "name": "Back squat", "sport": "strength", "kind": "strength", "base_unit": "reps",
+      "id": "back_squat", "name": "Back squat", "sport": "strength", "kind": "strength", "base_unit": "sets",
       "movement_patterns": [{"id": "squat", "name": "Squat"}],
       "regions": [
         {"region_id": "quadriceps", "name": "Quadriceps", "weight": 1.0},
@@ -1541,6 +2100,10 @@ then `id`.
 (The second item's `movement_patterns` and `regions` are cut short here.)
 
 Field semantics:
+- `base_unit`: `minutes`, `sets`, `count` or `reps`. From KB 0.7.0 every strength entry is
+  `sets` (it was `reps`); no entry is `reps` today. An activity with a `sets` entry is still
+  written with `sets` and `reps` together (the activity schema requires both); only the number
+  of sets enters the estimate.
 - `movement_patterns[]`: the entry's movement patterns (`id`, `name` from the knowledge-base
   vocabulary) in the entry's order; never empty.
 - `regions[]`: every body region the entry loads, including `whole_body` when the entry has it
@@ -1663,7 +2226,8 @@ Forgets the phrase. Unknown or not owned -> `404 not_found`.
 ## Wellness (Phase 3)
 
 Daily check-ins: four self-ratings on a 1-7 scale (`sleep_quality`, `fatigue`, `stress`,
-`soreness`) and an optional private note (<= 500 characters), one per athlete and day. The
+`soreness`), optional self-reported hours slept (`sleep_hours`, 0 to 16 in steps of 0.5; migration
+0028) and an optional private note (<= 500 characters), one per athlete and day. The
 response compares each rating with the athlete's own recent history ("vs your usual"); it is a
 description relative to that history, never a score against a norm and never a health assessment.
 
@@ -1675,53 +2239,90 @@ AC3.3). Minors' check-ins are subject to the same rule. All three routes require
 calling athlete's rows only, and never reveal another athlete's rows. Rows are deleted per entry
 on request (below) and with the account in Phase 6; there is no retention window.
 
-**Baselines ("vs your usual").** For a check-in dated `date` and each metric:
+**Baselines and "different from your usual"** (changed 2026-12-04 by the medical and
+biomechanics review, package H4; it was "+-0.5 from the mean of 3 or more days"). For a check-in
+dated `date` and each of the four ratings and `sleep_hours`:
 - the window is the 28 days before `date` (`date - 28 .. date - 1`), excluding `date` itself and
-  anything older;
-- `mean_28d` is the mean of the metric over the check-ins logged in that window (rounded to 2
-  decimals in the response), or `null` when fewer than 3 days were logged;
-- `vs_usual` is `"about your usual"` when the day's value is within +-0.5 of the (unrounded)
-  mean, else `"above your usual"` / `"below your usual"`, or `null` when there is no mean.
-Pure functions in `backend/app/services/wellness.py` (`baseline_window`, `baseline`,
-`describe_vs_usual`); only the athlete's own check-ins feed them.
+  anything older; only days on which that value was logged count (a check-in without
+  `sleep_hours` is not a logged night);
+- `mean_28d` is the mean over those days (rounded to 2 decimals in the response), or `null` when
+  fewer than 3 days were logged; `sd_28d` is their sample standard deviation (n - 1), or `null`
+  when fewer than 14 days were logged;
+- the comparison has four statuses, each with fixed words:
+
+  | `status` | `label` | When |
+  |---|---|---|
+  | `not_enough_days` | "not enough days yet" | fewer than 14 logged days in the window |
+  | `above` | "above your usual" | 14 or more days and the value is at least one standard deviation above the (unrounded) mean; with a standard deviation of 0, any value above the mean |
+  | `below` | "below your usual" | the same, below the mean |
+  | `about` | "about your usual" | 14 or more days and closer to the mean than one standard deviation |
+
+- `comparison[metric]` is `{status, label, days_used, mean_28d, sd_28d}`; `days_used` is the
+  number of logged days the comparison used (0..28); `mean_28d` and `sd_28d` are `null` with
+  `not_enough_days`. `comparison.sleep_hours` is `null` on a day without hours.
+- `vs_usual` (older clients; the four ratings only) is the `label` of `above` / `below` / `about`,
+  and `null` where the status is `not_enough_days`. Same keys and value set as before; it is now
+  `null` until 14 days are logged (it was 3) and "above" / "below" need one standard deviation.
+- `sleep` is `{mean_7d, days_7d, mean_28d, sd_28d, days_logged}` for hours slept: `mean_7d` is the
+  mean over the days with hours in the 7 days **ending on** the date (inclusive; `null` when
+  none), the other three are the 28-day window above. No target and no recommended amount is
+  returned.
+
+It describes the athlete's own entries, is never an alert, and there is no summed score. Pure
+functions in `backend/app/services/wellness.py` (`baseline_window`, `baseline`,
+`compare_with_usual`, `describe_vs_usual`, `sleep_summary`); only the athlete's own check-ins
+feed them. The weekly narrative facts use the same rule on the week mean
+(`app.services.reports.build_wellness`), so they too stay silent under 14 baseline days.
 
 ### `PUT /wellness/{date}` -> `200 WellnessOut`
 
-Body: `WellnessIn` (`extra="forbid"`):
+Body: `WellnessIn` (`extra="forbid"`); `sleep_hours` and `note` are optional:
 
 ```json
-{"sleep_quality": 5, "fatigue": 3, "stress": 2, "soreness": 4, "note": "slept badly"}
+{"sleep_quality": 5, "fatigue": 3, "stress": 2, "soreness": 4, "sleep_hours": 7.5, "note": "slept badly"}
 ```
 
 Creates or replaces the check-in for `date` (ISO date in the path; one row per athlete and
 day). `date` after today in the athlete's timezone -> `422 date_in_future`. Each rating must be
-an integer 1..7 and `note` at most 500 characters (blank stores `null`); violations are `422`
-validation errors and nothing is stored. Response:
+an integer 1..7, `sleep_hours` a number 0..16 in steps of 0.5 (left out or `null` stores `null`;
+a replace without it clears it) and `note` at most 500 characters (blank stores `null`);
+violations are `422` validation errors and nothing is stored. Response:
 
 ```json
 {
   "date": "2026-10-10",
   "sleep_quality": 5, "fatigue": 3, "stress": 2, "soreness": 4,
+  "sleep_hours": 7.5,
   "note": "slept badly",
   "vs_usual": {"sleep_quality": "above your usual", "fatigue": "about your usual", "stress": null, "soreness": "below your usual"},
+  "comparison": {
+    "sleep_quality": {"status": "above", "label": "above your usual", "days_used": 20, "mean_28d": 3.8, "sd_28d": 0.9},
+    "fatigue": {"status": "about", "label": "about your usual", "days_used": 20, "mean_28d": 3.25, "sd_28d": 1.1},
+    "stress": {"status": "not_enough_days", "label": "not enough days yet", "days_used": 9, "mean_28d": null, "sd_28d": null},
+    "soreness": {"status": "below", "label": "below your usual", "days_used": 20, "mean_28d": 5.1, "sd_28d": 0.7},
+    "sleep_hours": {"status": "about", "label": "about your usual", "days_used": 16, "mean_28d": 7.8, "sd_28d": 0.6}
+  },
+  "sleep": {"mean_7d": 7.4, "days_7d": 6, "mean_28d": 7.8, "sd_28d": 0.6, "days_logged": 16},
   "baselines": [
-    {"metric": "sleep_quality", "mean_28d": 4.0, "days_logged": 3},
-    {"metric": "fatigue", "mean_28d": 3.25, "days_logged": 4},
-    {"metric": "stress", "mean_28d": null, "days_logged": 2},
-    {"metric": "soreness", "mean_28d": 4.67, "days_logged": 3}
+    {"metric": "sleep_quality", "mean_28d": 3.8, "days_logged": 20, "sd_28d": 0.9},
+    {"metric": "fatigue", "mean_28d": 3.25, "days_logged": 20, "sd_28d": 1.1},
+    {"metric": "stress", "mean_28d": 4.0, "days_logged": 9, "sd_28d": null},
+    {"metric": "soreness", "mean_28d": 5.1, "days_logged": 20, "sd_28d": 0.7}
   ]
 }
 ```
 
-`baselines` always lists the four metrics in that order; `vs_usual` has the same four keys.
+`baselines` always lists the four ratings in that order (never `sleep_hours`; its numbers are in
+`sleep`); `vs_usual` has the same four keys; `comparison` has those four plus `sleep_hours`.
 
 ### `GET /wellness?start=YYYY-MM-DD&end=YYYY-MM-DD` -> `200 WellnessRangeResponse`
 
 Both parameters are required and inclusive. `start > end` or `end - start > 90` days ->
-`422 invalid_range`. Returns `{items, baselines, start, end}`: `items` are the check-ins in the
-range, oldest first, each a `WellnessOut` with its own `vs_usual` / `baselines` (computed from
-the 28 days before that item's date); `baselines` are the four means as of `end` (the 28 days
-before `end`, excluding it).
+`422 invalid_range`. Returns `{items, baselines, sleep, start, end}`: `items` are the check-ins
+in the range, oldest first, each a `WellnessOut` with its own `vs_usual` / `comparison` / `sleep`
+/ `baselines` (computed from the 28 days before that item's date); `baselines` are the four
+means as of `end` (the 28 days before `end`, excluding it); `sleep` is the hours-slept summary as
+of `end` (`mean_7d` over the 7 days ending on `end`).
 
 ### `DELETE /wellness/{date}` -> `204`
 
@@ -1735,82 +2336,474 @@ writes a new one from the remaining data (a first narrative: not counted against
 automatic-rewrite budget, but counted against the 30/day total of narrative model calls; see
 "Weekly report" "Caching").
 
-## Soreness and pain (Phase 3)
+## Rest days (2026-12-02)
 
-Per-region entries from the body map: one entry is one knowledge-base body region
-(`region_id`, the ids of `backend/knowledge_base/body_regions.yaml`) on one day with a
-`severity` 0..10, a `kind` (`soreness` or `pain`) and an optional private note (<= 500
-characters). Several entries per region and day are allowed. Every response carries
-server-computed `guidance` (AC3.4).
+A rest day is a day the athlete says they did not train. It is a stated fact with no number: it
+tells a known rest day from a day that was simply not logged (docs/LOAD_MODEL.md section 6.16)
+and changes no load value. All three endpoints need a signed-in athlete (`401
+not_authenticated`) and only ever touch the caller's own rows. Data category: `training`
+(private by default; no shared read returns rest days in this version, and
+`GET /shared/athletes/{id}/load/weekly` carries no day states). Included in the account export
+(`tables.rest_days`) and removed with the account.
+
+### `PUT /rest-days/{date}` -> `200 RestDayOut`
+Marks `date` as a rest day. No body. Idempotent: marking a marked day returns the same `200`
+and keeps one row. `date` after today in the athlete's timezone: `422 date_in_future`. A day
+that has a session can be marked; the mark is ignored while a session is dated on that day (the
+day reads `logged`). Response: `{"date": "2026-10-06"}`.
+
+### `GET /rest-days?start=YYYY-MM-DD&end=YYYY-MM-DD` -> `200 RestDayListResponse`
+The caller's rest days in `start..end`, oldest first: `{"items": [{"date": ...}], "start",
+"end"}`. `start` after `end` or more than 90 days apart: `422 invalid_range`.
+
+### `DELETE /rest-days/{date}` -> `204`
+Removes the mark. None (never marked, or another athlete's): `404 not_found`.
+
+## Soreness and pain (Phase 3; pain log 2026-12-04)
+
+One entry is one place on the body on one day with a `severity` 0..10 (0 = none, 10 = worst
+imaginable), a `kind` (`soreness` or `pain`) and an optional private note (<= 500 characters).
+Since the medical and biomechanics review (2026-12-04, package H, migration 0028) the place is a
+**body area** and the entry may carry more:
+
+| Field | Values | Note |
+|---|---|---|
+| `area` | one of the 18 body areas (`GET /soreness/areas`) | new clients |
+| `region_id` | a knowledge-base load region (`body_regions.yaml`) | older clients and taps on the body map; still accepted on its own |
+| `side` | `left`, `right`, `both`, `centre` | optional |
+| `participation` | `none`, `full_with_symptoms`, `reduced`, `could_not_train` | optional; the answer to "Did it change your training?": "No" / "Trained fully but felt it" / "Did less or changed it" / "Could not train" |
+| `flags` | zero or more of `night_pain`, `hurts_to_walk`, `swelling`, `locking_giving_way`, `numbness_weakness`, `sudden_onset` | optional ticks; the athlete's own statements |
+
+An entry carries `area`, `region_id` or both; at least one is required. Every new field is
+optional, so a body with only `region_id`, `date`, `severity` and `kind` is valid exactly as
+before, and rows written before the change read as before. The 18 areas are not load regions: no
+estimate exists for an area and they were not added to the 21 regions. Every load region except
+`whole_body` maps to one area (`region_to_area` below), so an entry with only a `region_id` shows
+under an area; an entry is grouped by the area it was sent with, else the area its region maps
+to, and by its side (an entry without a side is its own group). Several entries per area and day
+are allowed. Every response carries server-computed `guidance` (AC3.4).
 
 **Privacy.** Same rule as wellness: the `soreness` category is one of the
 `SENSITIVE_CATEGORIES` in `backend/app/core/sharing.py`, private by default, never shared
-without an explicit per-category grant (Phase 5), never visible to another athlete, deleted per
-entry on request and with the account in Phase 6, no retention window.
+without an explicit per-category grant (for a minor: approved by a guardian with an active
+link), never visible to another athlete, deleted per entry on request and with the account, no
+retention window. A shared viewer with the `soreness` grant gets the same response with every
+`note` null: the area, side, ticks, training answer and the guidance reasons, never free text.
 
-**The guidance rule** (`app.services.soreness.evaluate_guidance`; docs/SAFETY_AND_LANGUAGE.md
-"Always"). For one region as of a reference date, looking at the 7 days ending on that date
-(inclusive) and at `kind = "pain"` entries only (soreness entries never count):
-- `severe`: any pain entry in the window with `severity >= 7`;
-- `persistent`: pain entries on 3 or more consecutive dates within the window (two entries on
-  one day are one date; a day with only a soreness entry does not bridge a gap).
+**The guidance rules** (`app.services.soreness.evaluate_guidance`; docs/SAFETY_AND_LANGUAGE.md
+"Always"). These replace "pain rated 7 or more, or 3 consecutive days" (2026-12-04). They are
+evaluated for one body area and side as of a reference date, over the athlete's own entries.
+Each reason is a stable code plus one fixed sentence that repeats what the athlete logged:
 
-`guidance` is `{"show": bool, "reasons": ["severe" | "persistent", ...], "message": string |
-null}`; `show` is true when either reason holds and `message` is then exactly this backend
-constant (`GUIDANCE_MESSAGE`), which the UI renders verbatim:
+| `code` | `text` | Rule |
+|---|---|---|
+| `changed_training` | "You said it stopped or changed your training." | In the 14 days ending on the date: `participation` is `reduced` or `could_not_train` on 2 or more entries, or `could_not_train` on one. Any `kind`. |
+| `flag:night_pain` | "You ticked: woke me at night." | That tick on any entry in those 14 days. Any `kind`. |
+| `flag:hurts_to_walk` | "You ticked: hurts to walk on." | as above |
+| `flag:swelling` | "You ticked: swollen." | as above |
+| `flag:locking_giving_way` | "You ticked: locks, catches or gives way." | as above |
+| `flag:numbness_weakness` | "You ticked: numbness, tingling or weakness." | as above |
+| `flag:sudden_onset` | "You ticked: started with a specific moment." | as above |
+| `several_days` | "Logged on 3 or more days this week." | `pain` entries on 3 or more days of the 7 ending on the date (not necessarily consecutive; two entries on one day are one day). |
+| `over_three_weeks` | "Logged for more than 3 weeks." | 3 or more `pain` entries in the 42 days ending on the date, the first and last more than 21 days apart, the last within the 14 days ending on the date. |
+| `rated_high` | "You rated it 7 or more." | A `pain` entry with `severity >= 7` in the 7 days ending on the date. |
 
-> This pain has been severe or has lasted several days. It may be worth talking to a qualified
-> professional, such as a physio or doctor. Zamor can't tell you what is causing it.
+`soreness` entries count only through the ticks and the training answer. Entries dated after the
+reference date never count; no rule reads further back than 42 days. Reasons are reported in the
+order of the table.
 
-It names no condition and no cause; it passes `app.safety.language.find_violations`
-(test-guarded). Nothing else in these responses is server-authored text.
+`guidance` is
+
+```json
+{
+  "show": true,
+  "reasons": ["changed_training", "flag:night_pain"],
+  "reason_details": [
+    {"code": "changed_training", "text": "You said it stopped or changed your training."},
+    {"code": "flag:night_pain", "text": "You ticked: woke me at night."}
+  ],
+  "message": "This may be worth having checked by a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."
+}
+```
+
+`show` is true when at least one reason holds; `message` is then exactly the backend constant
+`GUIDANCE_MESSAGE` above, which the UI renders verbatim, else `null`; with no reason `reasons`
+and `reason_details` are empty. The sentence and every reason text name no condition and no
+cause and pass `app.safety.language.find_violations` (test-guarded).
+
+**For clients written against the older shape.** `guidance.show` and `guidance.message` are
+unchanged in meaning. `guidance.reasons` is still a list of strings, but the values `severe` and
+`persistent` are no longer produced: the codes are the ones above (the nearest equivalents are
+`rated_high` and `several_days`, which no longer needs consecutive days). `reason_details` is
+new. The message text changed (it no longer says "severe or has lasted several days").
+`guidance_by_region` is still returned (see `GET /soreness`) and is superseded by
+`guidance_by_area`. `region_id` in a response can now be `null` (an entry that names only an
+area); `region_name` is always a string.
+
+### `GET /soreness/areas` -> `200 BodyAreasResponse`
+
+The fixed lists the pain log is entered from. Static per deployment; auth required. `areas` are
+the 18 body areas of `backend/knowledge_base/body_areas.yaml` in display order; `region_to_area`
+maps each of the 21 load regions to its area (`whole_body` is absent: it has none).
+
+```json
+{
+  "kb_version": "0.7.0",
+  "areas": [
+    {"id": "head", "name": "Head"}, {"id": "neck", "name": "Neck"},
+    {"id": "shoulder", "name": "Shoulder"}, {"id": "upper_arm", "name": "Upper arm"},
+    {"id": "elbow", "name": "Elbow"}, {"id": "forearm", "name": "Forearm"},
+    {"id": "wrist", "name": "Wrist"}, {"id": "hand", "name": "Hand and fingers"},
+    {"id": "chest", "name": "Chest"}, {"id": "thoracic_spine", "name": "Upper and middle back"},
+    {"id": "lumbosacral", "name": "Lower back"}, {"id": "abdomen", "name": "Abdomen"},
+    {"id": "hip_groin", "name": "Hip and groin"}, {"id": "thigh", "name": "Thigh"},
+    {"id": "knee", "name": "Knee"}, {"id": "lower_leg", "name": "Lower leg"},
+    {"id": "ankle", "name": "Ankle"}, {"id": "foot", "name": "Foot and toes"}
+  ],
+  "region_to_area": {
+    "neck": "neck", "shoulder": "shoulder", "upper_arm": "upper_arm", "elbow": "elbow",
+    "forearm_wrist": "forearm", "hand": "hand", "upper_back": "thoracic_spine", "chest": "chest",
+    "trunk_obliques": "abdomen", "lumbar": "lumbosacral", "hip_glutes": "hip_groin",
+    "hip_adductors": "hip_groin", "hip_flexors": "hip_groin", "quadriceps": "thigh",
+    "hamstrings": "thigh", "knee": "knee", "calves": "lower_leg", "shin": "lower_leg",
+    "achilles": "lower_leg", "ankle_foot": "ankle", "foot": "foot"
+  },
+  "sides": [
+    {"id": "left", "label": "Left"}, {"id": "right", "label": "Right"},
+    {"id": "both", "label": "Both sides"}, {"id": "centre", "label": "Centre"}
+  ],
+  "participation": [
+    {"id": "none", "label": "No"},
+    {"id": "full_with_symptoms", "label": "Trained fully but felt it"},
+    {"id": "reduced", "label": "Did less or changed it"},
+    {"id": "could_not_train", "label": "Could not train"}
+  ],
+  "flags": [
+    {"id": "night_pain", "label": "Woke me at night"},
+    {"id": "hurts_to_walk", "label": "Hurts to walk on"},
+    {"id": "swelling", "label": "Swollen"},
+    {"id": "locking_giving_way", "label": "Locks, catches or gives way"},
+    {"id": "numbness_weakness", "label": "Numbness, tingling or weakness"},
+    {"id": "sudden_onset", "label": "Started with a specific moment"}
+  ]
+}
+```
 
 ### `POST /soreness` -> `201 SorenessCreateResponse`
 
-Body: `SorenessIn` (`extra="forbid"`):
+Body: `SorenessIn` (`extra="forbid"`). Required: `date`, `severity`, `kind`, and at least one
+of `area` / `region_id`. A new client:
+
+```json
+{"date": "2026-10-10", "area": "abdomen", "side": "left", "severity": 4, "kind": "pain",
+ "participation": "reduced", "flags": ["night_pain"], "note": "after the match"}
+```
+
+An older client (still valid):
 
 ```json
 {"date": "2026-10-10", "region_id": "knee", "severity": 7, "kind": "pain", "note": "after the match"}
 ```
 
-`region_id` not a knowledge-base body region -> `422 unknown_region`; `date` after today in the
-athlete's timezone -> `422 date_in_future`; `severity` outside 0..10, a `kind` other than the two
-values, a note over 500 characters or unknown keys -> `422` validation error. Nothing is stored
-on any error. Response (`SorenessCreateResponse`: `SorenessOut` plus one field): the entry plus
-the region's guidance **as of the entry's date** in `guidance` (the 7 days ending on it, so a
-back-filled entry is judged on its own window), and the region's guidance **as of today** in the
-athlete's timezone in `guidance_today` (the 7 days ending today). They are equal for an entry
-dated today; for a back-filled entry `guidance_today` shows at once whether the guidance applies
-now (e.g. pain on D-2 and D, then back-filling D-1: `guidance` is no guidance, as of D-1 there
-are only two pain days; `guidance_today` is `persistent`, D-2..D). `GET /soreness` items carry
-`guidance` only (`guidance_by_region` gives the as-of-`end` view):
+`region_id` sent and not a knowledge-base body region -> `422 unknown_region`; `area` sent and
+not a body area -> `422 unknown_area`; `date` after today in the athlete's timezone -> `422
+date_in_future`; neither `area` nor `region_id`, `severity` outside 0..10, a `kind`, `side`,
+`participation` or flag other than the listed values, a note over 500 characters or unknown keys
+-> `422` validation error. Nothing is stored on any error. Duplicate flags are dropped and flags
+are stored and returned in the fixed order. When both `area` and `region_id` are sent the entry
+shows under the `area` sent. Response (`SorenessCreateResponse`: `SorenessOut` plus one field):
+the entry plus the guidance of its area and side **as of the entry's date** in `guidance` (so a
+back-filled entry is judged on its own date), and **as of today** in the athlete's timezone in
+`guidance_today`. They are equal for an entry dated today; for a back-filled entry
+`guidance_today` shows at once whether the guidance applies now (e.g. pain on D-2 and D, then
+back-filling D-1: `guidance` has no reason, as of D-1 there are only two pain days;
+`guidance_today` is `several_days`). `GET /soreness` items carry `guidance` only:
 
 ```json
 {
   "id": "6d1e2f3a-4b5c-4d6e-8f90-a1b2c3d4e5f6",
   "date": "2026-10-10",
-  "region_id": "knee",
-  "region_name": "Knee (incl. patellar tendon)",
-  "severity": 7,
+  "region_id": null,
+  "region_name": "Abdomen",
+  "area": "abdomen",
+  "area_name": "Abdomen",
+  "side": "left",
+  "severity": 4,
   "kind": "pain",
+  "participation": "reduced",
+  "flags": ["night_pain"],
   "note": "after the match",
-  "guidance": {"show": true, "reasons": ["severe"], "message": "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."},
-  "guidance_today": {"show": true, "reasons": ["severe"], "message": "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."}
+  "guidance": {"show": true, "reasons": ["flag:night_pain"], "reason_details": [{"code": "flag:night_pain", "text": "You ticked: woke me at night."}], "message": "This may be worth having checked by a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."},
+  "guidance_today": {"show": true, "reasons": ["flag:night_pain"], "reason_details": [{"code": "flag:night_pain", "text": "You ticked: woke me at night."}], "message": "This may be worth having checked by a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."}
 }
 ```
+
+`region_id` is the load region the entry was logged against, or `null`; `region_name` is that
+region's display name, or the area's display name when `region_id` is `null`. `area` /
+`area_name` are the area sent, else the one `region_id` maps to; both are `null` only for an
+entry logged against the `whole_body` region. `side` and `participation` are `null` and `flags`
+is `[]` when not sent (every row written before migration 0028).
 
 ### `GET /soreness?start=YYYY-MM-DD&end=YYYY-MM-DD` -> `200 SorenessRangeResponse`
 
 Both parameters required and inclusive; `start > end` or more than 90 days -> `422
-invalid_range`. Returns `{items, start, end, guidance_by_region}`: `items` are the entries in the
-range, oldest first (then creation order), each with its own as-of-date guidance;
-`guidance_by_region` maps every region that has an entry in the range or in the 7 days ending on
-`end` to its guidance **as of `end`** (a short range still looks back 7 days from `end`).
+invalid_range`. Returns `{items, start, end, guidance_by_area, guidance_by_region}`:
+- `items`: the entries in the range, oldest first (then creation order), each with the guidance
+  of its area and side as of its own date.
+- `guidance_by_area`: the guidance **as of `end`**, one row per body area and side that has an
+  entry in the range or in the 42 days ending on `end` (a short range still looks back from
+  `end`), sorted by area in list order, then side (`left`, `right`, `both`, `centre`, not
+  stated). Each row is a guidance object plus `area`, `area_name` and `side`:
+
+  ```json
+  {"area": "knee", "area_name": "Knee", "side": "right", "show": true,
+   "reasons": ["several_days"],
+   "reason_details": [{"code": "several_days", "text": "Logged on 3 or more days this week."}],
+   "message": "This may be worth having checked by a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."}
+  ```
+
+  Rows with nothing to show are included with `show: false`. Entries logged against the
+  `whole_body` region form one row with `area: "whole_body"`.
+- `guidance_by_region` (older clients; superseded by `guidance_by_area`): a map from every
+  region id that has an entry in the range or in the 42 days ending on `end` (it was 7) to a
+  guidance object as of `end`, holding the reasons of every area and side that region's entries
+  belong to. Entries that name only an area do not appear here.
 
 ### `DELETE /soreness/{id}` -> `204`
 
-Deletes one entry; unknown or not owned -> `404 not_found`. Deleting a pain day can break a
-run, so the next range read may no longer show the guidance.
+Deletes one entry; unknown or not owned -> `404 not_found`. A reason that rested on the deleted
+entry is gone on the next read.
+
+## Illness notes (2026-12-04, migration 0028)
+
+Routes are under `/illness-log` (and the static notes under `/safety-info`): no route path may
+contain the word "note", which the Phase 5 route inventory reserves as a sign of a free-text
+channel between accounts (`tests/test_permissions.py`).
+
+A note is the symptoms an athlete ticked on one day, whether they trained, and an optional
+private note (<= 500 characters). Symptoms present and nothing else: there is no field for a
+cause or a condition name. Several notes per day are allowed.
+
+**Privacy.** Owner-only (`OWNER_ONLY_TABLES` in `backend/app/core/sharing.py`): no data category
+maps to `illness_notes`, so no grant, guardian link or team role exposes it, for adults and
+minors alike, and no shared route reads it. All routes require auth and act on the calling
+athlete's rows only (another athlete's note is a `404`). Exported and deleted with the account.
+
+`symptoms`: one or more of `fever`, `sore_throat`, `cough`, `blocked_nose`, `chest_symptoms`,
+`breathless_at_rest`, `stomach`, `aches`, `fatigue`, `other` (duplicates dropped, stored in this
+order). `trained`: `yes`, `reduced` or `no`.
+
+**Guidance.** From the note's own ticks only: when `fever`, `chest_symptoms` or
+`breathless_at_rest` is ticked, `guidance` shows the same fixed sentence as the pain log with one
+reason per tick, in that order: `symptom:fever` "You ticked: fever.", `symptom:chest_symptoms`
+"You ticked: chest symptoms.", `symptom:breathless_at_rest` "You ticked: breathless at rest."
+Same object shape as soreness `guidance`. No other symptom shows it.
+
+### `GET /illness-log/options` -> `200 IllnessOptionsResponse`
+
+```json
+{
+  "symptoms": [
+    {"id": "fever", "label": "Fever"}, {"id": "sore_throat", "label": "Sore throat"},
+    {"id": "cough", "label": "Cough"}, {"id": "blocked_nose", "label": "Blocked or runny nose"},
+    {"id": "chest_symptoms", "label": "Chest symptoms"},
+    {"id": "breathless_at_rest", "label": "Breathless at rest"},
+    {"id": "stomach", "label": "Stomach upset"}, {"id": "aches", "label": "Aches"},
+    {"id": "fatigue", "label": "Unusually tired"}, {"id": "other", "label": "Something else"}
+  ],
+  "trained": [
+    {"id": "yes", "label": "Trained as planned"},
+    {"id": "reduced", "label": "Did less or changed it"},
+    {"id": "no", "label": "Did not train"}
+  ]
+}
+```
+
+### `POST /illness-log` -> `201 IllnessNoteOut`
+
+Body (`IllnessNoteIn`, `extra="forbid"`; `note` optional):
+
+```json
+{"date": "2026-10-10", "symptoms": ["fever", "cough"], "trained": "no", "note": "stayed in bed"}
+```
+
+`date` after today in the athlete's timezone -> `422 date_in_future`; an empty `symptoms`, an
+unknown symptom, a `trained` other than the three values, a note over 500 characters or unknown
+keys -> `422` validation error. Response:
+
+```json
+{
+  "id": "0b6c2c1e-6f0a-4a57-9a55-1f6f0f1f7a11",
+  "date": "2026-10-10",
+  "symptoms": ["fever", "cough"],
+  "trained": "no",
+  "note": "stayed in bed",
+  "guidance": {"show": true, "reasons": ["symptom:fever"], "reason_details": [{"code": "symptom:fever", "text": "You ticked: fever."}], "message": "This may be worth having checked by a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it."}
+}
+```
+
+### `GET /illness-log?start=YYYY-MM-DD&end=YYYY-MM-DD` -> `200 IllnessNoteListResponse`
+
+Both required and inclusive; `start > end` or more than 90 days -> `422 invalid_range`. Returns
+`{items, dates, start, end}`: `items` are the notes in the range, oldest first (then creation
+order); `dates` are the distinct days in the range that have a note, oldest first (for marking
+days on the Recovery screen).
+
+### `PUT /illness-log/{id}` -> `200 IllnessNoteOut`
+
+Replaces one note (same body and errors as `POST`). Unknown or not owned -> `404 not_found`.
+
+### `DELETE /illness-log/{id}` -> `204`
+
+Deletes one note; unknown or not owned -> `404 not_found`.
+
+## Health problems (2026-12-04, migration 0028)
+
+A record the athlete keeps about themselves: when a problem started, the body area and side,
+whether it began with a specific moment, the days of training or competition missed, an optional
+end date and a private note. There is deliberately no field for a cause or a condition name, on
+the request, the response or the table; unknown keys are a `422`.
+
+These are two small tables of their own (`health_problems`, `measurements`), not `records` rows:
+the Phase 7b record model is versioned, staff-authored and adult-only, and none of that fits a
+private log every athlete, including a minor, keeps for themselves.
+
+**Privacy.** Owner-only, exactly as illness notes: no grant, guardian link or team role exposes
+it; no shared route; another athlete's record is a `404`. Exported and deleted with the account.
+
+### `POST /health-problems` -> `201 HealthProblemOut`
+
+Body (`HealthProblemIn`, `extra="forbid"`; only `onset_date` and `area` are required):
+
+```json
+{"onset_date": "2026-10-01", "area": "shoulder", "side": "right", "sudden_onset": false,
+ "days_missed": 9, "end_date": null, "note": "started after the long serve session"}
+```
+
+`area` not one of the 18 body areas -> `422 unknown_area`; `onset_date` or `end_date` after today
+in the athlete's timezone -> `422 date_in_future`; `end_date` before `onset_date`, `days_missed`
+outside 0..3650 or not an integer, a `side` other than `left` / `right` / `both` / `centre`, a
+note over 500 characters or unknown keys -> `422` validation error. `days_missed` defaults to 0;
+`sudden_onset` may be `null` (not said). Response:
+
+```json
+{
+  "id": "5f0e7c7e-52f7-4c1c-8a0e-3d2b1a0f9e8d",
+  "onset_date": "2026-10-01",
+  "area": "shoulder",
+  "area_name": "Shoulder",
+  "side": "right",
+  "sudden_onset": false,
+  "days_missed": 9,
+  "days_missed_band": "8-28",
+  "end_date": null,
+  "note": "started after the long serve session"
+}
+```
+
+`days_missed_band` is `none` (0), `1-7`, `8-28` or `over-28` (29 or more). It is the only derived
+value.
+
+### `GET /health-problems` -> `200 HealthProblemListResponse`
+
+`{items, total}`: the athlete's records, newest `onset_date` first (at most 500).
+
+### `GET /health-problems/{id}` -> `200 HealthProblemOut`
+
+### `PUT /health-problems/{id}` -> `200 HealthProblemOut`
+
+Replaces one record (same body and errors as `POST`), for example to add the end date or update
+the days missed.
+
+### `DELETE /health-problems/{id}` -> `204`
+
+For all three: unknown or not owned -> `404 not_found`.
+
+## Measurements (2026-12-04, migration 0028)
+
+A measurement a professional took of the athlete, kept by the athlete: the date, who measured
+(free text, <= 80 characters), the kind, a left and a right value, the unit and a private note.
+**Stored and returned exactly as entered.** The API computes nothing from the two values: no
+difference, ratio, threshold, band, flag or colour, on any route. Owner-only, as above.
+
+`kind`: `shoulder_internal_rotation_deg`, `shoulder_external_rotation_deg`,
+`shoulder_er_strength`, `shoulder_ir_strength`, `hip_internal_rotation_deg`, `grip_strength_kg`,
+`other`.
+
+### `GET /measurements/kinds` -> `200 MeasurementKindsResponse`
+
+```json
+{"kinds": [
+  {"id": "shoulder_internal_rotation_deg", "label": "Shoulder internal rotation range", "default_unit": "deg"},
+  {"id": "shoulder_external_rotation_deg", "label": "Shoulder external rotation range", "default_unit": "deg"},
+  {"id": "shoulder_er_strength", "label": "Shoulder external rotation strength", "default_unit": null},
+  {"id": "shoulder_ir_strength", "label": "Shoulder internal rotation strength", "default_unit": null},
+  {"id": "hip_internal_rotation_deg", "label": "Hip internal rotation range", "default_unit": "deg"},
+  {"id": "grip_strength_kg", "label": "Grip strength", "default_unit": "kg"},
+  {"id": "other", "label": "Other", "default_unit": null}
+]}
+```
+
+`default_unit` is only a suggestion for the form; `unit` is always sent.
+
+### `POST /measurements` -> `201 MeasurementOut`
+
+Body (`MeasurementIn`, `extra="forbid"`; required: `date`, `kind`, `unit` and at least one of
+`left_value` / `right_value`):
+
+```json
+{"date": "2026-10-01", "measured_by": "Club physio", "kind": "shoulder_internal_rotation_deg",
+ "left_value": 62, "right_value": 48, "unit": "deg", "note": "seated, arm at 90 degrees"}
+```
+
+`date` after today in the athlete's timezone -> `422 date_in_future`; no value at all, a value
+outside -1000..100000, an unknown `kind`, a `unit` that is empty or over 16 characters,
+`measured_by` over 80 or `note` over 500 characters, or unknown keys -> `422` validation error.
+Blank `measured_by` / `note` store `null`. Response:
+
+```json
+{
+  "id": "a3c1d2e4-1b2c-4d3e-9f8a-7b6c5d4e3f2a",
+  "date": "2026-10-01",
+  "measured_by": "Club physio",
+  "kind": "shoulder_internal_rotation_deg",
+  "kind_label": "Shoulder internal rotation range",
+  "left_value": 62.0,
+  "right_value": 48.0,
+  "unit": "deg",
+  "note": "seated, arm at 90 degrees"
+}
+```
+
+### `GET /measurements?kind=` -> `200 MeasurementListResponse`
+
+`{items, total}`: the athlete's measurements, oldest `date` first (at most 500), optionally only
+one `kind` (an unknown kind -> `422`).
+
+### `PUT /measurements/{id}` -> `200 MeasurementOut`
+
+### `DELETE /measurements/{id}` -> `204`
+
+Replace (same body and errors as `POST`) or delete one measurement; unknown or not owned ->
+`404 not_found`.
+
+## Safety notes (2026-12-04)
+
+### `GET /safety-info` -> `200 SafetyNotesResponse`
+
+The two static safety notes (docs/SAFETY_AND_LANGUAGE.md "Static safety notes"). Fixed text, the
+same for every athlete, not chosen from anything the athlete logged; auth required. The app
+renders `text` verbatim. `shown_when`: `area_head` = show when a soreness, pain or health-problem
+entry's body area is `head`; `always` = a standing note reachable from the log sheet.
+
+```json
+{"items": [
+  {"id": "head_knock", "title": "A knock to the head", "shown_when": "area_head",
+   "text": "After a knock to the head: neck pain, double vision, weakness or tingling in arms or legs, a severe or worsening headache, a seizure, passing out, repeated vomiting, or growing confusion are reasons to get urgent medical help. After any knock to the head with symptoms, sports medicine guidance is to stop activity until assessed by a doctor."},
+  {"id": "exertion_symptoms", "title": "Symptoms during exercise", "shown_when": "always",
+   "text": "During exercise: chest pain or pressure, fainting or nearly fainting, a racing or irregular heartbeat, or breathlessness far beyond the effort are reasons to stop and get medical assessment."}
+]}
+```
 
 ## Weekly report (Phase 3)
 
@@ -1960,8 +2953,23 @@ athlete's own report: it carries no load number and does not change the session'
 
 `MatchOut`: `id`, `session_id`, `session_date` (the session's date), `position` (order within
 the session), `score` (null when no score was reported), `result`, `retired_by`,
-`opponent_level`, `surface`, `self_rating`, `tournament_id`,
+`opponent_level`, `surface`, `self_rating`, `tournament_id`, `format`, `games_played`, `doubles`,
 `created_at`, `updated_at`.
+
+**Match detail (2026-12-04, migration 0030).** Three optional fields entered by hand, all null
+until entered:
+
+| Field | Type | Rule |
+|---|---|---|
+| `format` | `best_of_3|best_of_5|pro_set|tiebreak_sets|other` or null | How the match was played |
+| `games_played` | integer 0..200 or null | Games played, as the athlete entered them (0 for a walkover). Never derived from `score` |
+| `doubles` | boolean or null | `true` doubles, `false` singles, null not said |
+
+They are accepted by `POST /sessions/{id}/matches` (body `MatchCreate` = `MatchIn` plus these
+three), by `PATCH /matches/{id}` and, when a session is saved with matches, by `match_details`
+on `POST /sessions`. They are **not** fields of `MatchIn`: `MatchIn` is the shape the parser
+proposes (`SessionExtras.matches[]`) and is unchanged, so `extras.matches[]` rejects them. They
+travel with the match under the `matches` category, like `score`.
 
 ### `POST /sessions/{id}/matches` -> `201 MatchOut`
 
@@ -1978,7 +2986,8 @@ applied; an explicit `null` clears a nullable field, including `score` and `reti
 changing the result or score away from a retirement needs `"retired_by": null` in the same
 body): `422 invalid_match`, nothing stored. A new
 `tournament_id` must be the athlete's (`404`). `position` and `session_id` are not patchable.
-No corrections rows are written for matches.
+`format`, `games_played` and `doubles` (2026-12-04) are applied as sent, with no cross-field
+rule. No corrections rows are written for matches.
 
 ### `DELETE /matches/{id}` -> `204`
 
@@ -2209,8 +3218,11 @@ to, null for a personal grant. `ended_reason` is
 otherwise. The grantee's email is never returned.
 
 ### `POST /sharing/grants` -> `201 GrantOut`
-Body `GrantCreate`: `grantee_email`, `role`, `categories` (1-7, unique, grantable, allowed for
-the role: `ROLES_FOR_CATEGORY`, else a validation `422`), `purpose`
+Body `GrantCreate`: `grantee_email`, `role` (what the grantee is to the athlete; it limits the
+categories. A `sport_psychologist` grant, which may name `wellness` only, **also lets that
+person write sport-psychology notes (`psych_note`) about the athlete**, which only the athlete
+and that person can read: see "Records (Phase 7b)"), `categories` (1-7, unique, grantable,
+allowed for the role: `ROLES_FOR_CATEGORY`, else a validation `422`), `purpose`
 (1-120 characters after trimming), `ends_at` (timezone-aware; after now and `<= now + 365
 days`), `digest` (default false; for minors it is part of what the guardian approves).
 `starts_at` is now. Launch final: the caller's email must be verified (`403
@@ -2462,10 +3474,18 @@ Owners see their own data unchanged on their own endpoints:
 |---|---|---|
 | `GET /shared/athletes` | - | `SharedAthletesResponse`: athletes with an effective grant to the caller (`athlete_id`, `display_name`, `grant_id`, `role`, `categories` (effective ones), `ends_at`, `is_minor`); `is_minor` is set only for the athlete's active guardian, null for everyone else. No date of birth. Not logged (no athlete data) |
 | `GET /shared/athletes/{id}/sessions?limit=20&offset=0` | `training` | `SharedSessionListResponse`: `SharedSessionOut` items (session fields and `activities`) without `notes`, `original_text`, `parse_run_id`, corrections and matches; each activity's `name_raw` (the athlete's words) is replaced by the knowledge-base name when the activity is mapped to a known entry, else `"Unrecognised activity"`, and `assumptions` (parser text) is always `[]` (Phase 5 T3); unknown `canonical_id` null, `count_unit` allowlisted (Phase 5 T5) |
-| `GET /shared/athletes/{id}/load/weekly?start=` | `load` | `WeeklySummary`, identical to the owner's `GET /load/weekly` except that every `unmapped[].name_raw` (the athlete's own words) is replaced by `"Unrecognised activity"` and every `unmapped[].reason` by the fixed text of its code (reason codes and session references unchanged; Phase 5 T3/T5) |
-| `GET /shared/athletes/{id}/wellness?start=&end=` | `wellness` | `WellnessRangeResponse` with every `note` null |
-| `GET /shared/athletes/{id}/soreness?start=&end=` | `soreness` | `SorenessRangeResponse` with every `note` null |
+| `GET /shared/athletes/{id}/load/weekly?start=` | `load` | `WeeklySummary`, identical to the owner's `GET /load/weekly` except that every `unmapped[].name_raw` (the athlete's own words) is replaced by `"Unrecognised activity"` and every `unmapped[].reason` by the fixed text of its code (reason codes and session references unchanged; Phase 5 T3/T5). `structures` and `structure_reference` (engine 0.6.0) are included, as `regions` is |
+| `GET /shared/athletes/{id}/wellness?start=&end=` | `wellness` | `WellnessRangeResponse` with every `note` null (ratings, `sleep_hours`, `comparison`, `sleep` as the owner sees them) |
+| `GET /shared/athletes/{id}/soreness?start=&end=` | `soreness` | `SorenessRangeResponse` with every `note` null: area, side, ticks, training answer and the guidance reasons (codes and fixed text), never free text. Illness notes, health problems and measurements have no shared route. |
 | `GET /shared/athletes/{id}/matches?limit=20&offset=0` | `matches` | `SharedMatchListResponse` (`MatchOut` items, newest session first) with `opponent_level` null (it can name a third party) |
+
+2026-12-04 (migration 0030): nothing new is shared. `SharedSessionOut` gains `start_time` (it
+travels with the session under `training`) and shared `MatchOut` items carry `format`,
+`games_played` and `doubles` (they travel with the match under `matches`). `effort_legs`,
+`effort_upper_body`, `effort_breathing`, `rpe_rated_at`, `rating_delay_hours`, `rating_recalled`,
+`hours_since_previous_session`, `avg_hr_pct_of_max` and the profile's `max_heart_rate` and
+`backhand` are in no shared payload (test-guarded in
+`tests/test_session_profile_fields_sharing.py`).
 
 `/shared/athletes` is the only route that lists athletes; it lists only those who currently
 grant the caller something (test-guarded in `test_edge_auth.py` and `test_permissions.py`).
@@ -2605,7 +3625,9 @@ category `load`, endpoint `coach.digest`) and computed exactly as `GET /shared/.
 `digest_entries` keeps only athletes with at least one observation. Response: `start`, `end`,
 `threshold_pct` (30, a presentation threshold for "worth reviewing", never a risk threshold),
 `items[]` (`athlete_id`, `display_name`, `entry`: the engine's `DigestEntry` with fixed-template
-observations, confidence, source, versions). Items are in the engine's order (by athlete id),
+observations, confidence, source, versions; a region observation reads "{Region}: estimated
+exposure above (below) the previous week", with no percentage since 2026-12-04, while its `pct`
+field is unchanged; the weekly-total sentence keeps "about N%"). Items are in the engine's order (by athlete id),
 never ranked by size of change. Text is deterministic and descriptive, passes the safety
 checker, and contains no athlete free text. An account with no such grants gets `items: []`.
 
@@ -2627,8 +3649,9 @@ Binding decisions: docs/PROGRESS.md "Phase 7b ... plan (2026-10-28)" P7-D1..P7-D
 Rules for every endpoint in this section and in "Records (Phase 7b)":
 - Cookie required (`401 not_authenticated`), then **adults only**: a caller under 18 (age from
   date of birth in their timezone, at request time) gets `403 adults_only` before the body is
-  read. Writes also need a verified email (`403 email_not_verified`, after `adults_only`). Then
-  body validation (`422`), then the rules of the endpoint.
+  read. Writes also need a verified email (`403 email_not_verified`, after `adults_only`), except
+  those that only narrow: declining an invitation, ending a membership and deleting a record
+  lineage about oneself. Then body validation (`422`), then the rules of the endpoint.
 - **Membership is not consent.** Nothing here returns athlete data. Admins, managers and staff
   see roster names, roles and statuses only; reading an athlete's data still goes through
   `authorize` and an explicit grant (docs/API.md "Shared reads").
@@ -2702,7 +3725,9 @@ to `{PUBLIC_BASE_URL}/teams`; at most one per team and address in 7 days. Attach
 changes the row's `updated_at`. Expires 14 days after creation (it then reads `ended`,
 reason `expired`, and the same email can be invited again). `409 membership_exists` only when the hash matches a
 non-ended membership or waiting invitation of the same team (same answer for known and unknown
-emails). Rate limited per inviter (`429 rate_limited`).
+emails; message "This address already has an invitation or membership on this team."). Rate
+limited per inviter (`429 rate_limited`). The response-time floor applies to every answer after
+the rate limit, the `404` and `409` refusals included.
 
 ### `GET /teams/{team_id}/invitations` -> `200 MembershipInvitationSentListResponse`
 `{items: [MembershipInvitationSent]}`, newest first. Waiting invitations of the team: all of them
@@ -2724,7 +3749,8 @@ changed invitation is a new one). Status `active`, `valid_from` = now. Not the c
 No longer waiting: `409 invalid_membership_state`. Already a member: `409 membership_exists`.
 
 ### `POST /memberships/invitations/{id}/decline` -> `200 MembershipInvitationDecision`
-Status `ended`, reason `declined`. Same `404` / `409` as accept.
+Status `ended`, reason `declined`. Same `404` / `409` as accept. Needs **no verified email**
+(declining only narrows; review fix G).
 
 ### `GET /memberships` -> `200 MembershipListResponse`
 The caller's own memberships, any status (an invitation attached to them included, with status
@@ -2743,7 +3769,8 @@ roster and may leave.
 
 ### `POST /memberships/{id}/end` -> `200 MembershipEndResponse`
 By the member (`ended_reason: "left"`), or an `org_admin` / the team's active `team_manager`
-(`removed`); anyone else `404`. In **the same transaction** (P7-D8, AC7b.6): status `ended`,
+(`removed`); anyone else `404`. Needs **no verified email** (ending only narrows what is
+shared; review fix G). In **the same transaction** (P7-D8, AC7b.6): status `ended`,
 `valid_to` = now, and every live grant (not revoked, declined or expired) with that `team_id`
 where the member is owner or grantee becomes stored `revoked` (`revoked_at` = now, `revoked_by_user_id` = the caller,
 `ended_by_membership_id` = this membership). Personal records stay with the athlete
@@ -2759,7 +3786,10 @@ memberships. Each lists `grants_ended` (grantee display name, role, categories, 
 `ended_at`), `summaries_no_longer_visible` (restriction summaries about the caller that a
 recipient could see before the end and no longer can: recipient name, the summary's `ends_at`)
 and the fixed `records_note` ("Records written in this team's context stay part of your record.
-This team's staff can no longer see them through this team."). Computed from stored rows
+This team's staff can no longer see them through this team, but anyone who wrote a record keeps
+access to what they wrote. You can delete any record about you."). A member whose account was
+deleted after the end is named null ("a deleted account"); the report and the `team` label of
+the grants it revoked stay (review fix M). Computed from stored rows
 (`grants.ended_by_membership_id`, `records`, `restriction_summary_recipients`); nothing is
 copied. A grantee is named only if they had accepted the grant (as in `GET /sharing/grants`).
 T3: a summary is listed when it was approved before the end, was not superseded or archived
@@ -2777,10 +3807,10 @@ must be an active member of that team in any role (`404` otherwise) and the gran
 accept, an active member in a staff role (`409 team_membership_required` otherwise, it stays
 pending). **Role match (T3, P7-D32):** a team-scoped grant's `role` must equal the grantee's
 membership role in that team (a team nutritionist there can only receive a `nutritionist`
-grant). On create, `422 team_role_mismatch` when the typed email belongs to an active, verified
-adult account holding an open membership of that team in another role (an address with no such
-account, or one not on the team yet, is answered as before); on accept, a different active
-membership role is `409 team_membership_required`; on every read
+grant). Create answers exactly as for any other address (review fix D, supersedes P7-D37: the
+answer never depends on whether the typed email belongs to a team member, or in which role); on
+accept, no active membership in the grant's role is `409 team_membership_required` (it stays
+pending); on every read
 (`app.core.permissions.team_scope_active`, used by `authorize`, the records service and
 `GET /shared/athletes`) a stored grant whose role differs from the grantee's active membership
 role allows nothing. Personal grants keep the owner-chosen role. One live grant per person **and scope**: a personal grant and a team-scoped grant to
@@ -2877,7 +3907,8 @@ null means the caller), `ClinicalNoteCreate`, `RestrictionSummaryCreate`; each w
 author = caller. There is no field for the author, approver, status, version, lineage, category,
 sensitivity, `source` or `confidence`: any of them is a `422` (unknown field). Errors: `404`
 (unknown athlete, no write right, team scope mismatch, clinical note while the setting is off),
-`404` also for a minor subject (see above), `422 invalid_event_time`, `422 invalid_recipients`,
+`404` also for a minor subject (see above), `409 team_archived` (the team is archived; asked
+only after the write right is established), `422 invalid_event_time`, `422 invalid_recipients`,
 `422 invalid_summary_period`, `422` validation.
 
 ### `GET /records?athlete_id=&team_id=&record_type=&status=&from=&to=&q=&limit=20&offset=0` -> `200 RecordListResponse`
@@ -2886,19 +3917,22 @@ current non-draft version, an author's latest version, a grantee's approved vers
 `athlete_id`: records about the caller. This is also the athlete page **timeline** (`from` /
 `to`, dates in the athlete's timezone, at most 366 days) and **search** (`q`, 1-100 characters,
 case-insensitive match on note text and summary lines of readable versions only). `total` counts
-only readable items, so a hidden type leaks no count. A caller who can read nothing about
-`athlete_id` gets `404` (same as an unknown athlete). T3: "can read nothing" means the caller wrote
-no record about that athlete and holds no effective grant from them in a reader role for any
-record category (any scope); otherwise the answer is `200` with only readable items (possibly
-none). `from` after `to`, or more than 366 days: `422 invalid_range`.
+only readable items, so a hidden type leaks no count. **Never `404` because of `athlete_id`**
+(review fix C, supersedes P7-D38): an unknown athlete, an athlete under 18 (P7-D12) and an
+athlete the caller may read nothing of all answer `200` with `items: []`, `total: 0`, so the
+answer never tells them apart. `from` after `to`, or more than 366 days: `422 invalid_range`.
 
 ### `GET /records/{id}` -> `200 RecordOut`
 One version by id, if the caller may read that version. A recipient's view of a restriction
-summary has `payload.recipients: null`. Anything else: `404`.
+summary has `payload.recipients: null` and `event_at` = `effective_from` at 00:00 UTC (the time
+the author entered is never shown to a recipient; review fix H). Anything else: `404`.
 
 ### `GET /records/{id}/versions` -> `200 RecordVersionListResponse`
 Versions of the lineage the caller may read, newest first: the author all of theirs, the athlete
-the non-draft ones, a grantee or recipient only the current approved one.
+the non-draft ones, a grantee or recipient only the current approved one. `{id}` itself must be
+a version the caller may read (review fix B): another author's draft id, or for a grantee a
+superseded or pending version's id, is `404` exactly like an unknown id (audited as a denied read
+of that id).
 
 ### `POST /records/{id}/revisions` -> `201 RecordOut`
 Body `RecordRevision` (`record_type`, `base_version`, `event_at`, `payload`). Lineage author
@@ -2910,10 +3944,13 @@ the setting off for either type), then `422 record_type_mismatch`, then `409`.
 
 ### `GET /records/{id}/share-preview` -> `200 RestrictionSharePreview`
 Author only, for a `restriction_summary` draft: exactly who will see it (recipients' display
-names and grant roles), which fields (`fields_shown`: lines, dates, athlete's and author's
-display names; never a clinical note), the lines and `effective_from` / `ends_at`, and whether
-every recipient is still eligible. The client shows this before the author confirms
-(P7-D11 copy: "Coaches see only these lines."). A read: no verified email needed. Not a
+names and grant roles), which fields (`fields_shown` = `SUMMARY_FIELDS_SHOWN_TO_RECIPIENTS`:
+exactly every field of `RestrictionSummaryOut` a recipient receives, top-level fields then
+`lines`, `effective_from`, `ends_at`; `payload.recipients` is always null for them and is not
+listed; never a clinical note), the lines and `effective_from` / `ends_at`, and whether
+every recipient is still eligible (a recipient's `role` is that of their live grant, null when
+none). The client shows this before the author confirms
+(P7-D11 copy: "Coaches see only these lines."). A read: no verified email needed, no row lock. Not a
 restriction summary: `404`; not a draft: `409 invalid_record_state`.
 
 ### `POST /records/{id}/approve` -> `200 RecordOut`
@@ -2981,8 +4018,11 @@ filename="zamor-export-YYYY-MM-DD.<ext>"` (the date in the athlete's timezone) a
   `timezone`, `units`, `ai_coach_opt_in`, `ai_coach_opt_in_at` (Phase 6 T4). Never the password
   hash or token version.
 - `tables`: one key per exported table (`sessions`, `activities`, `corrections`, `parse_runs`,
-  `load_estimates`, `vocabulary_entries`, `wellness_checkins`, `soreness_entries`,
-  `weekly_reports`, `tournaments`, `matches`, `equipment`, `equipment_events`,
+  `load_estimates`, `ai_activity_profiles` (2026-12-03: the activity descriptors sent to the
+  AI load estimator, its raw answers and the check results; empty while the estimator is off),
+  `vocabulary_entries`, `wellness_checkins`, `soreness_entries`,
+  `illness_notes`, `health_problems`, `measurements` (2026-12-04, migration 0028),
+  `rest_days` (2026-12-02), `weekly_reports`, `tournaments`, `matches`, `equipment`, `equipment_events`,
   `planned_sessions`, `grants`, `guardian_invites`, `guardian_links`, `access_log`,
   `group_plans`, and from Phase 6 T4 `import_batches`, `wearable_workouts`,
   `recovery_metrics`, `coach_qa_audit`), each a list of rows (oldest first) with every column of the table, raw data
@@ -3011,7 +4051,10 @@ filename="zamor-export-YYYY-MM-DD.<ext>"` (the date in the athlete's timezone) a
   person's draft, plus every version the user wrote about anyone, drafts included; the subject
   of a record the user wrote appears by display name only, with no other data of that athlete;
   extra column `team_name`), `restriction_summary_recipients` of those records (as display
-  names) and `audit_events` about the athlete. A psych note is only ever in its author's and its
+  names) and `audit_events` about the athlete (review fix L: of the rows about a record, only
+  those whose object is a version about the athlete that was ever approved, and the athlete's
+  own `record_delete_all_versions` rows, so nothing reveals a staff draft; in `created_at`,
+  `seq` order; `seq` itself is not exported). A psych note is only ever in its author's and its
   athlete's export. Each export writes one `audit_events` row (`account_export`, reason = the
   format) after it is built.
 - CSV: UTF-8, header row always (also for an empty table), CRLF line ends. Objects and lists are
@@ -3051,6 +4094,10 @@ Body `AccountDeleteRequest`: `{password, confirm}`; `confirm` must be exactly `"
   account"), because they are part of that athlete's record (the athlete can still delete them,
   P7-D15). Other athletes' `audit_events` rows where this user was the actor keep everything but
   the actor.
+- Phase 7b review (M): the user's open memberships and waiting team invitations are deleted;
+  their ended memberships stay, anonymised (no user, no invited-email hash or hint), and so do
+  the grants to them that a membership end revoked (`revoked`, no grantee), so each athlete's
+  transition report and the `team` revoke label remain, naming "a deleted account" (null).
 - A pre-launch waitlist row whose email equals the account's email (case-insensitive) is
   deleted too (decision 2026-10-11, the protective option).
 - The same transaction adds the account's random user id and the time (nothing else) to the
@@ -3316,7 +4363,10 @@ another workout (`409 session_already_linked`; also enforced by unique constrain
   `422 invalid_workout`.
 
 ### `POST /imports/workouts/{id}/unlink` -> `200 WorkoutOut`
-Only a `linked` workout (`409` otherwise). Back to `unreviewed`. If the link had replaced the
+Only a `linked` workout (`409` otherwise). Back to `unreviewed`. Like `link` and `add`, this
+action goes through the session pipeline when it changes a session, so under
+`AI_ESTIMATE_POLICY=unmatched` or `always` it may schedule an AI estimate that runs after the response
+("Load endpoints", "AI estimates"). If the link had replaced the
 duration and the session still has the workout's duration, the previous duration and source are
 restored (with a correction row) and the load recomputed; a duration the athlete edited since is
 kept.
@@ -3359,28 +4409,60 @@ Owner-only; not a grant category and no shared read path.
       "metric": "resting_hr",
       "summary": {
         "metric": "resting_hr", "unit": "bpm",
+        "precision": "standard", "count_unit": "nights",
+        "as_of": "2026-10-11", "week_start": "2026-10-05",
+        "week_n": 7, "min_week_n": 3, "week_mean": 60.0,
         "latest_date": "2026-10-11", "latest_value": 60.0,
-        "baseline_start": "2026-09-13", "baseline_end": "2026-10-10",
+        "baseline_start": "2026-09-07", "baseline_end": "2026-10-04",
         "n": 14, "min_n": 7, "baseline_median": 51.5,
-        "usual_low": 50.25, "usual_high": 52.75,
+        "usual_low": 50.0, "usual_high": 53.0,
+        "range_label": "the range most of your last 28 days fell in",
         "difference": 8.5, "difference_pct": 16.5,
         "descriptor": "above_usual",
-        "sentence": "Your resting heart rate on 11 Oct 2026 was 60 bpm, above your usual range of 50 to 53 over the last 28 days.",
+        "sentence": "Over the 7 days to 11 Oct 2026 your resting heart rate averaged 60 bpm (from 7 nights), above the range most of your last 28 days fell in (50 bpm to 53 bpm).",
         "source": "wearable", "confidence": 0.9,
-        "label": "Measured", "engine_version": "0.4.0"
+        "label": "Measured", "engine_version": "0.8.0"
       },
       "series": [{"date": "2026-09-27", "value": 50.0, "source_app": "apple_health"}]
     }
   ],
-  "engine_version": "0.4.0"
+  "engine_version": "0.8.0"
 }
 ```
 
 `metrics` is always the four metrics in the order `resting_hr`, `hrv_sdnn`, `hrv_rmssd`,
 `sleep_min` (`hrv_rmssd`: WHOOP, Garmin, Health Connect; never mixed with Apple's `hrv_sdnn`).
-`summary` is the engine's `RecoverySummary` (docs/LOAD_MODEL.md section 11.2: latest value vs
-the median and 25th-75th percentile of the 28 days before it, `not_enough_data` under 7 values,
-fixed descriptive sentences; no score, no verdict) over every stored value up to today.
+`summary` is the engine's `RecoverySummary` (docs/LOAD_MODEL.md section 11.2) over every stored
+value up to today. **Changed 2026-12-04 (medical and biomechanics review 4.6, impl spec E6;
+computed at read time, nothing stored):**
+- The headline is `week_mean`: the mean of the values in the 7 days ending today
+  (`week_start` .. `as_of`, athlete's timezone), from `week_n` of them. Under `min_week_n` (3)
+  values it is null and `descriptor` is `not_enough_nights` (new descriptor value).
+- It is compared with `usual_low` .. `usual_high`, now the **10th to 90th percentile** (was 25th
+  to 75th) of the 28 days **before those 7** (`baseline_start` = today - 34 .. `baseline_end` =
+  today - 7; was the 28 days before the latest value). `n` counts the values in that window;
+  under `min_n` (7) the range, the median and the differences are null and, when there is a
+  `week_mean`, `descriptor` is `not_enough_data`. With too few nights this week the range is
+  still sent when it exists.
+- `descriptor` (`within_usual` / `above_usual` / `below_usual`) and `difference` /
+  `difference_pct` describe `week_mean`, no longer `latest_value`. The comparison uses the
+  shown values (whole bpm / ms; sleep to the nearest 15 minutes). `latest_date` /
+  `latest_value` stay, as context only.
+- `range_label`: the one name of the range, "the range most of your last 28 days fell in"
+  (never "your usual range"; "the middle half" named the old band and is gone).
+- `precision`: `lower` for `hrv_sdnn` (Apple Health samples it through the day; the client
+  shows "Less precise; trend only"), `standard` for the others. `count_unit`: `days` for
+  `hrv_sdnn`, `nights` for the others (the word in "from N nights").
+- Sentences are fixed templates; no score, no verdict. Not enough nights: "Not enough nights
+  this week for a 7-day average of your resting heart rate: 2 of the 7 days to 11 Oct 2026 have
+  a value; it needs at least 3." Not enough data: "Over the 7 days to 11 Oct 2026 your resting
+  heart rate averaged 52 bpm (from 6 nights). There are 4 values in the 28 days before that;
+  the range needs at least 7."
+- Without any value: `week_n` 0, `week_mean`, `latest_*`, `baseline_*` null, `as_of` and
+  `week_start` still set, `descriptor` `not_enough_data`.
+
+Existing clients: the field names `usual_low`, `usual_high`, `n`, `min_n`, `baseline_median`,
+`difference`, `descriptor` are unchanged but now carry the meanings above.
 `series` holds the values of the 28 days ending today (athlete's timezone), oldest first. One
 value per date, all from **one source app per metric** (integrations J4, docs/INTEGRATIONS.md
 section 13): the engine's `select_recovery_source` picks the source app with the most days in
@@ -3405,9 +4487,15 @@ provider come back at its next sync unless it is disconnected: `DELETE
 engine's fixed `CATALOGUE` in order (`weekly_load_vs_next_week_soreness`,
 `daily_load_vs_next_day_sleep`, `daily_load_vs_next_day_resting_hr`,
 `weekly_load_vs_weekly_fatigue`), each the engine's `Association` (docs/LOAD_MODEL.md section
-11.3): `n` always, `status` `shown` only at or above `min_n` (8 weeks / 20 days) and when
-neither series is constant, Spearman's `rho`, fixed "In your data, ... tended to ..." sentence
-with `n`, the fixed caveat, `source` and `confidence`. Series: the 52 complete weeks before the
+11.3): `n` always, `status` `shown` only at or above `min_n` (12 weeks / 30 days; 8 / 20
+until 2026-12-04) and when neither series is constant, Spearman's `rho`, the fixed sentence with
+`n`, the fixed caveat ("A pattern in your own log, not proof of cause; it may change."),
+`source` and `confidence`. Since 2026-12-04 a tendency ("Across {n} weeks in your log, heavier
+weeks tended to ...", no strength adjective) is described only when `|rho|` reaches the
+two-sided 5% critical value for `n` (LOAD_MODEL.md 11.3, "Chance threshold"); below it the item
+is still `shown` with the "no clear pattern" sentence, `strength` `no_clear_pattern` and
+`direction` null, so `strength` no longer follows `|rho|` alone. No field was added or
+removed. Series: the 52 complete weeks before the
 current week (`first_date` .. `last_date` = yesterday); weekly analyses use complete weeks on
 both sides; x = session-RPE totals of logged weeks / days (engine `window_load` /
 `daily_totals`), with `x_source` / `x_confidence` from the engine's window over the whole
@@ -3461,7 +4549,8 @@ question is never echoed).
 - Otherwise `429 coach_qa_limit` (with `Retry-After` to the next UTC day) after
   `COACH_QA_DAILY_LIMIT` (20) questions that reached the model today; then the fact pack is
   built from engine outputs only (`backend/app/services/coach_facts.py`: the last 12 weeks'
-  load, top regions, wellness and soreness summaries, sessions of the last 28 days, matches of
+  load (total, sessions, days logged and the two change descriptors; never monotony or strain,
+  owner decision 2026-12-04), top regions, wellness and soreness summaries, sessions of the last 28 days, matches of
   the last 12 weeks, recovery summaries, shown analyses, primary sport and playing hand; no
   notes, original text, activity names in the athlete's words, opponent levels, tournament
   names or the athlete's name) and `run_coach_qa` is called. `status` is `answered`,
@@ -3584,7 +4673,10 @@ docs/INTEGRATIONS.md section 12.5.
 
 - `GET /health` -> `{"status": "ok", "kb_version": "0.2.0"}`
 - `POST /api/v1/load/preview` (`ParsedSession` -> `SessionLoadPreview`): stateless load preview
-  used by tests and tooling; it stores nothing and needs no account. Not called by the UI.
+  used by tests and tooling; it stores nothing and needs no account. Not called by the UI. It
+  never uses AI profiles and never schedules an AI estimate, whatever `AI_ESTIMATE_POLICY` is:
+  an activity the knowledge base does not know is unmapped there, with `ai_state` null and
+  `ai_estimates` empty.
 - `POST /api/v1/waitlist` (`WaitlistRequest` -> `202 WaitlistResponse`, added pre-launch
   2026-10-09): the early-access waitlist (section above). Stores an email and an age
   self-declaration only; rate limited per email, plus per client IP when it is known.

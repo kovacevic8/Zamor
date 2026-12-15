@@ -30,7 +30,6 @@ export function ClarificationCard({
       <h2 id={headingId} className="mt-1 text-base font-semibold">
         {clarification.question}
       </h2>
-      <p className="mt-1 text-sm text-muted">{clarification.reason}</p>
       <div role="group" aria-label="Your answer" className="mt-3 flex flex-wrap gap-2">
         {clarification.options.map((option) => (
           <Chip
@@ -46,14 +45,13 @@ export function ClarificationCard({
       {reparsing ? (
         <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted">
           <Spinner size="sm" label="Working" />
-          Re-parsing with your answer…
+          Reading your text again with your answer…
         </p>
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <Button variant="ghost" className="px-2 text-sm" onClick={onSkip}>
             Skip for now
           </Button>
-          <span className="text-xs text-muted">You can save without answering.</span>
         </div>
       )}
       {error ? <ErrorMessage className="mt-3">{error}</ErrorMessage> : null}

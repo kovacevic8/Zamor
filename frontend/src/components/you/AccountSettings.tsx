@@ -16,7 +16,6 @@ import {
   CHANGE_EMAIL_OPEN,
   CHANGE_EMAIL_RATE_LIMITED,
   CHANGE_EMAIL_SUBMIT,
-  CURRENT_PASSWORD_HINT,
   CURRENT_PASSWORD_LABEL,
   DISPLAY_NAME_NOT_ALLOWED,
   EMAIL_CONFIRMED,
@@ -150,7 +149,6 @@ function ChangeEmail({ currentEmail }: { currentEmail: string }) {
             name="password"
             type="password"
             label={CURRENT_PASSWORD_LABEL}
-            hint={CURRENT_PASSWORD_HINT}
             autoComplete="current-password"
             required
             error={errors.password}

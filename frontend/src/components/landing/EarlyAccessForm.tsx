@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button, FieldError, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import {
   WAITLIST_COPY,
@@ -14,6 +13,7 @@ import {
   type WaitlistSource,
 } from "@/lib/waitlist";
 import { LANDING_COPY } from "./copy";
+import { Zeta } from "./parts";
 
 const { earlyAccess } = LANDING_COPY;
 
@@ -26,7 +26,8 @@ export const RESULT_ID = "waitlist-result";
  * box, Join. Validation runs on the device first (nothing is sent without a plausible email
  * and the box ticked); the server's answer is mapped by `describeWaitlistError` to a message
  * under the field it concerns or to the result line, which is a live region so the outcome is
- * announced. On success the form is replaced by the confirmation.
+ * announced. On success the form is replaced by the confirmation. Laid out as the design
+ * handoff draws it: the field and the Join pill share one rounded row.
  */
 export function EarlyAccessForm() {
   const [errors, setErrors] = useState<WaitlistFieldErrors>({});
@@ -87,58 +88,67 @@ export function EarlyAccessForm() {
     }
   }
 
+  const emailError = errors.email;
+  const ageError = errors.ageConfirmed;
   return (
-    <div className="site-form flex flex-col gap-4">
+    <>
       {joined ? null : (
-        <form noValidate onSubmit={handleSubmit} onChange={clearError} className="flex flex-col gap-4">
-          <Input
-            ref={emailRef}
-            id={EMAIL_ID}
-            name="email"
-            type="email"
-            label={earlyAccess.emailLabel}
-            autoComplete="email"
-            autoCapitalize="none"
-            inputMode="email"
-            required
-            error={errors.email}
-          />
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-3">
-              <input
-                ref={ageRef}
-                id={AGE_ID}
-                name="age_confirmed"
-                type="checkbox"
-                required
-                className="h-5 w-5 shrink-0 accent-accent"
-                aria-invalid={errors.ageConfirmed ? true : undefined}
-                aria-describedby={errors.ageConfirmed ? `${AGE_ID}-error` : undefined}
-              />
-              <label htmlFor={AGE_ID} className="flex min-h-11 items-center text-base font-medium">
-                {earlyAccess.ageLabel}
-              </label>
-            </div>
-            <FieldError id={`${AGE_ID}-error`}>{errors.ageConfirmed}</FieldError>
+        <form noValidate onSubmit={handleSubmit} onChange={clearError} className="join">
+          <label className="lb" htmlFor={EMAIL_ID}>
+            {earlyAccess.emailLabel}
+          </label>
+          <div className={cn("fld", emailError && "err")}>
+            <input
+              ref={emailRef}
+              id={EMAIL_ID}
+              name="email"
+              type="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              inputMode="email"
+              placeholder={earlyAccess.emailPlaceholder}
+              required
+              aria-invalid={emailError ? true : undefined}
+              aria-describedby={emailError ? `${EMAIL_ID}-error` : undefined}
+            />
+            <button className="pill wh" type="submit" disabled={pending} aria-busy={pending || undefined}>
+              {earlyAccess.submit}
+            </button>
           </div>
-          <Button type="submit" loading={pending} className="min-h-12 sm:min-w-40 sm:self-start">
-            {earlyAccess.submit}
-          </Button>
+          {emailError ? (
+            <p className="msg" id={`${EMAIL_ID}-error`}>
+              {emailError}
+            </p>
+          ) : null}
+          <label className="chk" htmlFor={AGE_ID}>
+            <input
+              ref={ageRef}
+              id={AGE_ID}
+              name="age_confirmed"
+              type="checkbox"
+              required
+              aria-invalid={ageError ? true : undefined}
+              aria-describedby={ageError ? `${AGE_ID}-error` : undefined}
+            />{" "}
+            {earlyAccess.ageLabel}
+          </label>
+          {ageError ? (
+            <p className="msg" id={`${AGE_ID}-error`}>
+              {ageError}
+            </p>
+          ) : null}
         </form>
       )}
-      <p
-        id={RESULT_ID}
-        role="status"
-        aria-live="polite"
-        className={cn(
-          "text-base",
-          joined && "rounded-card bg-accent-soft px-4 py-3 font-semibold",
-          formError && "rounded-card border border-error bg-error-soft px-4 py-3",
-          !joined && !formError && "sr-only",
-        )}
-      >
-        {joined ? WAITLIST_COPY.success : formError}
-      </p>
-    </div>
+      <div className={cn(joined ? "done" : formError ? "join" : "vh")}>
+        {joined ? (
+          <span className="mkc">
+            <Zeta />
+          </span>
+        ) : null}
+        <p id={RESULT_ID} role="status" aria-live="polite" className={cn(formError && !joined && "msg")}>
+          {joined ? WAITLIST_COPY.success : formError}
+        </p>
+      </div>
+    </>
   );
 }

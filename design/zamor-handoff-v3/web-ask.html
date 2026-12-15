@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zamor web app, Ask Zamor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="zamor-web.css">
+</head>
+<body>
+<style>body{margin:0;background:#0A0A0B}</style>
+<div class="wp">
+<div class="glow"></div>
+<header class="wnav">
+  <a class="awm" href="web-today.html"><svg viewBox="0 0 20 26" aria-hidden="true"><path d="M4 3h11L7.5 12c-2.4 2.9-1.6 5.6 2 6.2 3 .5 5 1.2 4.6 3.6-.2 1.3-1.3 2-2.9 2.1"/></svg>Zamor</a>
+  <nav class="wlinks" aria-label="Main"><a href="web-today.html">Today</a><a href="web-body.html">Body</a><a href="#trends">Trends</a><a href="web-history.html">History</a><a class="on" href="web-ask.html">Ask Zamor</a></nav>
+  <div class="wact"><a class="wbtn" href="web-log.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Log session</a><span class="ib" role="img" aria-label="Maya, profile">M</span></div>
+</header>
+<main class="wmain" style="max-width: 860px; display: flex; flex-direction: column; gap: 22px">
+  <svg class="wave" viewBox="0 0 350 84" preserveAspectRatio="none" aria-hidden="true" style="height: 110px">
+    <path stroke="#FF9B6A" d="M0 42C40 42 60 42 100 42S150 12 175 42 220 72 250 42 310 42 350 42"/>
+    <path stroke="#8EE6B8" d="M0 42C50 42 80 42 110 42S160 66 185 42 230 20 260 42 320 42 350 42"/>
+    <path stroke="#F5F5F2" d="M0 42C60 42 90 42 125 42S165 28 180 42 215 56 240 42 300 42 350 42"/>
+  </svg>
+  <h1 class="wttl" style="text-align: center"><span class="dim">Ask</span> Zamor</h1>
+  <div class="stack" style="margin-top: 20px"><p class="md">Your question</p><p class="mut">Ask about your logged sessions, load, check-ins or matches.</p></div>
+  <div class="stack" style="gap: 12px">
+    <p class="wask">How did this week compare with last week?</p>
+    <div style="height: 2px; border-radius: 1px; background: #8EE6B8"></div>
+    <p class="mono" style="text-align: right">41/300</p>
+  </div>
+  <div class="row" style="flex-wrap: wrap">
+    <div class="row" style="gap: 10px"><button class="cta wh" type="button">Ask</button><button class="plus" type="button" aria-label="Speak your question" style="border: 0; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="4" width="6" height="10" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3"/></svg></button></div>
+    <p class="mut">20 questions left today</p>
+  </div>
+  <div class="sep" style="margin-top: 16px"></div>
+  <div class="row">
+    <div class="stack" style="gap: 2px"><p class="md">Ask Zamor</p><p class="sm mut">Answers cite the sessions they used.</p></div>
+    <div class="row" style="gap: 10px"><span>On</span><span class="tog" role="img" aria-label="Ask Zamor is on"></span></div>
+  </div>
+</main>
+</div>
+
+</body>
+</html>

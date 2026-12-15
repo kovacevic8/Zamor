@@ -35,7 +35,7 @@ export const DISPLAY_NAME_NOT_ALLOWED =
 
 // --- Email verification -------------------------------------------------------------------------
 
-export const VERIFY_BANNER_TEXT = "Confirm your email so your account is fully set up.";
+export const VERIFY_BANNER_TEXT = "Confirm your email to share or connect apps.";
 export const RESEND_LABEL = "Resend email";
 
 export function resendSent(email: string | null): string {
@@ -49,8 +49,7 @@ export const RESEND_FAILED = "Couldn't send the email. Please try again.";
 
 /** Shown in place of the error on a gated action (`403 email_not_verified`). */
 export const GATE_TITLE = "Confirm your email first";
-export const GATE_TEXT =
-  "To share or accept sharing, link or approve as a guardian, send proposals or connect apps, confirm your email address. Open the link we emailed you, or ask for a new one.";
+export const GATE_TEXT = "Open the link we emailed you, or ask for a new one.";
 
 export const VERIFY_TITLE = "Confirm your email";
 export const VERIFY_INTRO = "Tap the button to confirm this is your email address.";
@@ -69,7 +68,7 @@ export const VERIFY_ASK_NEW = "Ask for a new link in your account settings";
 
 export const FORGOT_LINK = "Forgot password?";
 export const FORGOT_TITLE = "Reset your password";
-export const FORGOT_INTRO = "Enter the email you signed up with. We'll send you a link to choose a new password.";
+export const FORGOT_INTRO = "We'll email you a link to choose a new password.";
 export const FORGOT_SUBMIT = "Send link";
 export const FORGOT_SENT_TITLE = "Check your email";
 /** Always the same after a `202`: never says whether an account exists. */
@@ -130,3 +129,17 @@ export const CONFIRM_CHANGE_DONE_TEXT = "Your account now uses your new email ad
 /** `409 email_taken`. */
 export const CONFIRM_CHANGE_TAKEN = "That email address can't be used. Please choose a different one.";
 export const GO_TO_ACCOUNT = "Go to your account";
+
+// --- Signup: how the account will be used (Phase 7b) --------------------------------------------
+
+export const PRIMARY_USE_LEGEND = `How will you use ${APP_NAME}?`;
+export const PRIMARY_USE_HINT = "This only picks your home screen. Every account can log its own training.";
+/** One short line under each choice. */
+export const PRIMARY_USE_DESCRIPTIONS = {
+  athlete: "Log your own training and see your week.",
+  staff: "Support athletes who choose to share with you.",
+  guardian: "Approve who sees your child's training.",
+} as const;
+/** `403 adults_only` at signup: a person under 18 chose coach / staff or parent / guardian. */
+export const PRIMARY_USE_ADULTS_ONLY =
+  "Coach, staff and parent accounts are for people aged 18 or over. Choose “As an athlete” to continue.";

@@ -52,12 +52,12 @@ export function SegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className={cn("relative grid h-11 rounded-full bg-surface-muted p-1 text-sm", className)}
+      className={cn("ui-seg relative grid h-11 rounded-full bg-surface-muted p-1 text-sm", className)}
       style={{ gridTemplateColumns: `repeat(${String(count)}, minmax(0, 1fr))` }}
     >
       <span
         aria-hidden="true"
-        className="absolute top-1 bottom-1 left-1 rounded-full bg-surface shadow-card transition-transform duration-200"
+        className="ui-seg-thumb absolute top-1 bottom-1 left-1 rounded-full bg-surface shadow-card transition-transform duration-200"
         style={{
           width: `calc((100% - 0.5rem) / ${String(count)})`,
           transform: `translateX(${String(index * 100)}%)`,

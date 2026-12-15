@@ -1,9 +1,12 @@
 """`/api/v1/soreness` and the pain-guidance rule (docs/API.md "Soreness and pain",
 docs/SAFETY_AND_LANGUAGE.md; AC3.3, AC3.4).
 
-Guidance shows for `pain` entries only: severity >= 7 in the 7 days ending on the reference
-date (`severe`), or pain on 3+ consecutive dates for the same region in that window
-(`persistent`). The message is one backend constant that passes the safety checker. Clocks are
+Since the medical and biomechanics review (2026-12-04, package H) the rule "pain >= 7 or 3
+consecutive days" is replaced: this file keeps the count and rating rules over `pain` entries
+(`several_days`: 3 or more days of the 7 ending on the reference date, consecutive or not;
+`rated_high`: a rating of 7 or more in that window) per body area and side; the ticks, the
+training answer and the 3-week rule are in `test_health_log_soreness.py`. The message is one
+backend constant that passes the safety checker. Clocks are
 injected through `app.services.soreness.utcnow`. Athlete-scoped: 401 without a cookie, 404 for
 another athlete's entry. Notes, regions and severities are never logged.
 """
@@ -24,7 +27,7 @@ from app.db.models import SorenessEntry
 from app.knowledge.models import KnowledgeBase
 from app.safety.language import find_violations
 from app.services import soreness as soreness_service
-from app.services.soreness import GUIDANCE_MESSAGE, evaluate_guidance
+from app.services.soreness import GUIDANCE_MESSAGE, REASON_TEXT, evaluate_guidance
 from tests.conftest import (
     SORENESS_URL,
     api_create_soreness,
@@ -39,12 +42,29 @@ NOT_FOUND = {"detail": {"code": "not_found", "message": "Not found."}}
 NOT_AUTHENTICATED = {
     "detail": {"code": "not_authenticated", "message": "Please log in to continue."}
 }
-OUT_KEYS = {"id", "date", "region_id", "region_name", "severity", "kind", "note", "guidance"}
+OUT_KEYS = {
+    "id", "date", "region_id", "region_name", "area", "area_name", "side", "severity", "kind",
+    "participation", "flags", "note", "guidance",
+}  # fmt: skip
 CREATE_KEYS = OUT_KEYS | {"guidance_today"}  # POST also answers the guidance as of today
-NO_GUIDANCE = {"show": False, "reasons": [], "message": None}
-SEVERE = {"show": True, "reasons": ["severe"], "message": GUIDANCE_MESSAGE}
-PERSISTENT = {"show": True, "reasons": ["persistent"], "message": GUIDANCE_MESSAGE}
-BOTH = {"show": True, "reasons": ["severe", "persistent"], "message": GUIDANCE_MESSAGE}
+
+
+def guidance(*codes: str) -> dict[str, Any]:
+    """The API's guidance object for `codes` (already in rule order)."""
+    return {
+        "show": bool(codes),
+        "reasons": list(codes),
+        "reason_details": [{"code": code, "text": REASON_TEXT[code]} for code in codes],
+        "message": GUIDANCE_MESSAGE if codes else None,
+    }
+
+
+NO_GUIDANCE = guidance()
+# The names of the rule this replaced are kept so each test reads as before: "severe" is now
+# `rated_high`, "persistent" is now `several_days` (3 days of 7, consecutive or not).
+SEVERE = guidance("rated_high")
+PERSISTENT = guidance("several_days")
+BOTH = guidance("several_days", "rated_high")
 DAY1 = date(2026, 10, 1)  # "day n" below is DAY1 + (n - 1)
 SECRET_NOTE = "XYZZY-9977 pickled kumquat twinge"
 D = timedelta
@@ -76,14 +96,15 @@ class Entry:
     date: date
     severity: int
     kind: str = "pain"
+    participation: str | None = None
+    flags: list[str] | None = None
 
 
 def test_guidance_message_passes_the_safety_checker_and_names_no_condition() -> None:
     """AC3.4: the message suggests a qualified professional and nothing else (CLAUDE.md rule 2)."""
     assert GUIDANCE_MESSAGE == (
-        "This pain has been severe or has lasted several days. It may be worth talking to a "
-        "qualified professional, such as a physio or doctor. Zamor can't tell you what is "
-        "causing it."
+        "This may be worth having checked by a qualified professional, such as a physio or "
+        "doctor. Zamor can't tell you what is causing it."
     )
     assert find_violations(GUIDANCE_MESSAGE) == []
     lowered = GUIDANCE_MESSAGE.lower()
@@ -103,27 +124,33 @@ def test_severe_threshold_is_7(severity: int, expected: dict[str, Any]) -> None:
     assert evaluate_guidance([Entry(day(1), severity)], day(1)).model_dump() == expected
 
 
-def test_persistent_needs_three_consecutive_dates_and_a_gap_breaks_the_run() -> None:
+def test_several_days_needs_three_pain_dates_in_the_week_consecutive_or_not() -> None:
     assert (
         evaluate_guidance([Entry(day(1), 6), Entry(day(2), 6)], day(2)).model_dump() == NO_GUIDANCE
     )
     three = [Entry(day(1), 6), Entry(day(2), 6), Entry(day(3), 6)]
     assert evaluate_guidance(three, day(3)).model_dump() == PERSISTENT
+    # Changed by the review: a gap no longer matters, 3 days of the 7 are enough.
     gap = [Entry(day(1), 6), Entry(day(2), 6), Entry(day(4), 6)]
-    assert evaluate_guidance(gap, day(4)).model_dump() == NO_GUIDANCE
+    assert evaluate_guidance(gap, day(4)).model_dump() == PERSISTENT
     # Two entries on one day are one date, not two.
     doubled = [Entry(day(1), 6), Entry(day(1), 5), Entry(day(2), 6)]
     assert evaluate_guidance(doubled, day(2)).model_dump() == NO_GUIDANCE
-    # Soreness days do not bridge a gap in pain days.
+    # A soreness day is not a pain day: two pain dates only.
     bridged = [Entry(day(1), 6), Entry(day(2), 6, kind="soreness"), Entry(day(3), 6)]
     assert evaluate_guidance(bridged, day(3)).model_dump() == NO_GUIDANCE
 
 
-def test_run_of_1_2_then_4_5_6_is_persistent_from_day_6() -> None:
+def test_days_1_2_then_4_5_6_show_from_the_third_pain_date() -> None:
+    """Changed by the review: under the old rule (3 consecutive dates) this showed from day 6;
+    now the third pain date inside the week (day 4) is enough."""
     entries = [Entry(day(n), 6) for n in (1, 2, 4, 5, 6)]
-    assert evaluate_guidance(entries, day(5)).model_dump() == NO_GUIDANCE
-    assert evaluate_guidance(entries, day(6)).model_dump() == PERSISTENT
+    assert evaluate_guidance(entries, day(2)).model_dump() == NO_GUIDANCE
+    assert evaluate_guidance(entries, day(3)).model_dump() == NO_GUIDANCE
+    assert evaluate_guidance(entries, day(4)).model_dump() == PERSISTENT
+    assert evaluate_guidance(entries, day(5)).model_dump() == PERSISTENT
     assert evaluate_guidance(entries, day(7)).model_dump() == PERSISTENT  # 4..6 still in window
+    assert evaluate_guidance(entries, day(12)).model_dump() == NO_GUIDANCE  # window 6..12
 
 
 def test_window_is_the_seven_days_ending_on_the_reference_date() -> None:
@@ -212,12 +239,12 @@ def test_pain_on_three_consecutive_days_is_persistent_on_the_third_only(
         NO_GUIDANCE,
         PERSISTENT,
     )
-    # Day 5 (a gap on day 4) still shows it: the 1..3 run is inside day 5's 7-day window.
+    # Day 5 (a gap on day 4) still shows it: days 1..3 are inside day 5's 7-day window.
     assert (
         api_create_soreness(auth_client, date=day(5), kind="pain", severity=6).json()["guidance"]
         == PERSISTENT
     )
-    # Day 10's window is days 4..10: pain dates 5 and 10 only, so the run is broken.
+    # Day 10's window is days 4..10: pain dates 5 and 10 only.
     assert (
         api_create_soreness(auth_client, date=day(10), kind="pain", severity=6).json()["guidance"]
         == NO_GUIDANCE
@@ -353,7 +380,7 @@ def test_range_lists_entries_with_guidance_by_region_as_of_end(
     res = api_get_soreness(auth_client, day(1), day(4))
     assert res.status_code == 200, res.text
     body = res.json()
-    assert set(body) == {"items", "start", "end", "guidance_by_region"}
+    assert set(body) == {"items", "start", "end", "guidance_by_area", "guidance_by_region"}
     assert (body["start"], body["end"]) == (day(1).isoformat(), day(4).isoformat())
     assert [(i["date"], i["region_id"]) for i in body["items"]] == [
         (day(1).isoformat(), "knee"),
@@ -379,12 +406,18 @@ def test_range_lists_entries_with_guidance_by_region_as_of_end(
     }
 
     # As of day 9 the window is days 3..9: knee has one pain date, shoulder's day 2 is out.
+    # Changed by the review: the per-region view now lists everything logged in the 42 days
+    # ending on `end`, so the shoulder is listed (with nothing to show), not left out.
     later = api_get_soreness(auth_client, day(3), day(9)).json()
     assert [i["region_id"] for i in later["items"]] == ["knee", "calves"]
     assert later["items"][0]["guidance"] == PERSISTENT  # day 3 itself, as of day 3
-    assert later["guidance_by_region"] == {"calves": NO_GUIDANCE, "knee": NO_GUIDANCE}
+    assert later["guidance_by_region"] == {
+        "calves": NO_GUIDANCE,
+        "knee": NO_GUIDANCE,
+        "shoulder": NO_GUIDANCE,
+    }
 
-    # A short range still evaluates `end` against the 7 days before it, even outside the range.
+    # A short range still evaluates `end` against the days before it, even outside the range.
     short = api_get_soreness(auth_client, day(4), day(4)).json()
     assert [i["region_id"] for i in short["items"]] == ["calves"]
     assert short["guidance_by_region"] == {
@@ -421,7 +454,9 @@ def test_delete_is_204_then_404(
     assert auth_client.delete(f"{SORENESS_URL}/not-a-uuid").status_code == 422
 
 
-def test_deleting_a_pain_day_breaks_the_run(auth_client: TestClient, clock: list[datetime]) -> None:
+def test_deleting_a_pain_day_leaves_two_dates_and_no_guidance(
+    auth_client: TestClient, clock: list[datetime]
+) -> None:
     ids = [
         api_create_soreness(auth_client, date=day(n), kind="pain", severity=6).json()["id"]
         for n in (1, 2, 3)
@@ -539,13 +574,17 @@ def test_openapi_documents_the_soreness_endpoints_and_guidance_shape(client: Tes
     get = spec["paths"][SORENESS_URL]["get"]
     assert {p["name"] for p in get["parameters"] if p["required"]} == {"start", "end"}
     assert "204" in spec["paths"][f"{SORENESS_URL}/{{entry_id}}"]["delete"]["responses"]
-    guidance = spec["components"]["schemas"]["Guidance"]
-    assert set(guidance["required"]) == {"show", "reasons", "message"}
-    assert guidance["properties"]["reasons"]["items"]["enum"] == ["severe", "persistent"]
+    shape = spec["components"]["schemas"]["Guidance"]
+    assert set(shape["required"]) == {"show", "reasons", "message"}
+    # Changed by the review: reasons are open string codes (`flag:<name>` among them), each
+    # with its fixed text in `reason_details`; the enum `severe` / `persistent` is gone.
+    assert shape["properties"]["reasons"]["items"] == {"type": "string"}
+    assert shape["properties"]["reason_details"]["items"]["$ref"].endswith("/GuidanceReasonOut")
+    assert set(spec["components"]["schemas"]["GuidanceReasonOut"]["required"]) == {"code", "text"}
     assert spec["components"]["schemas"]["SorenessIn"]["properties"]["kind"]["enum"] == [
         "soreness",
         "pain",
     ]
     severity = spec["components"]["schemas"]["SorenessIn"]["properties"]["severity"]
     assert (severity["minimum"], severity["maximum"]) == (0, 10)
-    assert soreness_service.SEVERE_THRESHOLD == 7 and soreness_service.PERSISTENT_DAYS == 3
+    assert soreness_service.RATED_HIGH_THRESHOLD == 7 and soreness_service.SEVERAL_DAYS == 3

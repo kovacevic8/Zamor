@@ -31,6 +31,8 @@ D = timedelta
 REASON_CODES = {"no_match", "unknown_id", "missing_quantity"}
 SESSION_REF_KEYS = {
     "canonical_ids",
+    "matched_activities",  # 2026-12-02, additive: "N of M activities matched"
+    "ai_estimated_activities",  # 2026-12-03, additive: 0 with the AI estimator off
     "session_id",
     "session_date",
     "sport",
@@ -47,6 +49,8 @@ UNMAPPED_REF_KEYS = {
     "name_raw",
     "reason",
     "reason_code",
+    "ai_state",  # 2026-12-03, additive: null with the AI estimator off
+    "ai_reason_code",
 }
 
 
@@ -177,14 +181,16 @@ def test_window_is_seven_days_from_start_whatever_the_weekday(auth_client: TestC
     # the "previous week" is start-7 .. start-1 (Wed .. Tue): just the 120-AU Tuesday
     assert body["change_vs_previous_week_pct"] == pytest.approx((570 - 120) / 120 * 100)
     assert body["change_vs_4_week_average_pct"] == pytest.approx((570 - 120) / 120 * 100)
-    # EWMA over the gap-free series from the earliest history day (start-1) to the week end:
-    # [120, 300, 0, 0, 0, 0, 0, 270]; lambda_7 = 0.25:
-    # 120 -> 165 -> 123.75 -> 92.8125 -> 69.609375 -> 52.20703125 -> 39.1552734375
-    # -> 0.25 x 270 + 0.75 x 39.1552734375 = 96.866455078125
-    series = [120, 300, 0, 0, 0, 0, 0, 270]
-    assert body["ewma_7"] == pytest.approx(96.866455078125)
-    assert body["ewma_7"] == pytest.approx(ewma(series, 7)[-1])
-    assert body["ewma_28"] == pytest.approx(ewma(series, 28)[-1])
+    # Engine 0.8.0 (LOAD_MODEL.md 6.6): the EWMA is fed the logged days only, from the earliest
+    # history day (start-1) to the week end: 120, 300, then 270; the five days between are not
+    # logged and are skipped, not read as 0. lambda_7 = 0.25:
+    # 120 -> 0.25 x 300 + 0.75 x 120 = 165 -> 0.25 x 270 + 0.75 x 165 = 191.25
+    # (until 0.8.0, with zeros for the empty days: 96.866455078125)
+    fed = [120, 300, 270]
+    assert body["ewma_7"] == pytest.approx(191.25)
+    assert body["ewma_7"] == pytest.approx(ewma(fed, 7)[-1])
+    assert body["ewma_28"] == pytest.approx(ewma(fed, 28)[-1])
+    assert body["ewma_days_fed"] == 3
 
     # the session on start+7 belongs to the following window only
     following = week(auth_client, WEDNESDAY + D(days=7))
@@ -214,7 +220,8 @@ def test_week_where_every_session_lacks_rpe_has_zero_loads_and_undefined_monoton
 ) -> None:
     """Sessions without duration or RPE are logged days with 0 AU (6.4): every daily total is
     0, so the SD is 0 and monotony/strain are null (6.5); the sport mix is empty (6.8); the
-    regional exposure is still aggregated; the EWMA is 0, not null (6.6)."""
+    regional exposure is still aggregated; the EWMA is null (6.6, engine 0.8.0: a day whose
+    sessions all lack a load is skipped, so no day was fed; until 0.8.0 it was 0)."""
     ids = [
         create_on(auth_client, MONDAY, duration_min=60)["id"],  # duration, no RPE
         create_on(auth_client, MONDAY + D(days=1), duration_min=45)["id"],
@@ -234,13 +241,15 @@ def test_week_where_every_session_lacks_rpe_has_zero_loads_and_undefined_monoton
     assert body["regions"], "regional exposure does not need a session-RPE load"
     assert region(body, "quadriceps")["sessions"] == 3
     assert body["confidence"] == pytest.approx(0.6)  # 0.8 x 0.75 for every drill
-    assert body["ewma_7"] == 0 and body["ewma_28"] == 0  # a series of zeros, not "no session"
+    # engine 0.8.0: the size of these sessions is unknown, so nothing is fed (not a 0)
+    assert body["ewma_7"] is None and body["ewma_28"] is None
+    assert body["ewma_days_fed"] == 0
 
-    # The week after: a 0-AU baseline gives null descriptors (6.7), and the EWMA stays 0.
+    # The week after: a 0-AU baseline gives null descriptors (6.7), and the EWMA stays null.
     following = week(auth_client, MONDAY + D(days=7))
     assert following["change_vs_previous_week_pct"] is None
     assert following["change_vs_4_week_average_pct"] is None
-    assert following["ewma_7"] == 0 and following["ewma_28"] == 0
+    assert following["ewma_7"] is None and following["ewma_28"] is None
 
 
 def test_rpe_less_session_counts_as_a_logged_zero_day_in_monotony(auth_client: TestClient) -> None:
@@ -286,9 +295,11 @@ def test_start_far_in_the_past_or_future_is_an_empty_week_without_error(
     assert future["start"] == "2999-12-27" and future["end"] == "3000-01-02"
     assert future["days_logged"] == 0 and future["total_session_rpe_load"] == 0
     assert future["monotony"] is None and future["strain"] is None
-    # the 2026 session is history: the EWMA has decayed to ~0 but is defined
-    assert future["ewma_7"] is not None and 0 <= future["ewma_7"] < 1e-6
-    assert future["ewma_28"] is not None and 0 <= future["ewma_28"] < 1e-6
+    # the 2026 session is history and the only fed day. Engine 0.8.0: the days after it are
+    # not logged and are skipped, so the average holds at its 300 AU instead of decaying to ~0
+    assert future["ewma_7"] == pytest.approx(300.0)
+    assert future["ewma_28"] == pytest.approx(300.0)
+    assert future["ewma_days_fed"] == 1
     assert future["change_vs_previous_week_pct"] is None  # no logged day in 2999-12-20..26
     assert future["change_vs_4_week_average_pct"] is None
     assert future["sessions"] == [] and future["regions"] == []
@@ -455,19 +466,24 @@ def test_whole_body_region_carries_metabolic_load_for_a_run(
     assert_week_invariants(body)
     # scaled = 30 min x low 0.75 x unit_scale 0.8 = 18.0; confidence = 0.9 x moderate 0.75 = 0.675
     # whole_body: metabolic 0.8 -> 14.4; calves: muscular 0.6 + impact 0.6 -> 21.6;
-    # achilles tendon 0.6 -> 10.8; ankle_foot impact 0.6 -> 10.8;
-    # hip_flexors 0.4, knee 0.4, quadriceps 0.4 -> 7.2 each (ties broken by region id)
+    # achilles tendon 0.6 -> 10.8;
+    # hip_flexors 0.4, knee 0.4, quadriceps 0.4 -> 7.2 each (ties broken by region id).
+    # KB 0.5.0: the old ankle_foot impact 0.6 (10.8) is shared as ankle_foot impact 0.2 -> 3.6
+    # and foot impact 0.4 -> 7.2; foot also has tendon 0.4 -> 7.2, total 14.4;
+    # shin: impact 0.4 + muscular 0.4 -> 14.4. foot, shin and whole_body tie at 14.4 (by id).
     assert [r["region_id"] for r in body["regions"]] == [
         "calves",
+        "foot",
+        "shin",
         "whole_body",
         "achilles",
-        "ankle_foot",
         "hip_flexors",
         "knee",
         "quadriceps",
+        "ankle_foot",
     ]
     assert [r["total"] for r in body["regions"]] == pytest.approx(
-        [21.6, 14.4, 10.8, 10.8, 7.2, 7.2, 7.2]
+        [21.6, 14.4, 14.4, 14.4, 10.8, 7.2, 7.2, 7.2, 3.6]
     )
     whole_body = region(body, "whole_body")
     assert whole_body["name"] == "Whole body (systemic)"
@@ -531,7 +547,7 @@ def test_many_contributors_in_one_region_share_out_to_exactly_100_percent(
                 kind="strength",
                 duration_min=None,
                 intensity=None,
-                rpe=8,  # high from the activity RPE: 21 reps x 1.3 x 0.3 = 8.19
+                rpe=8,  # high from the activity RPE: 3 sets x 1.3 x 3.0 = 11.7 (KB 0.7.0: sets)
                 sets=3,
                 reps=7,
             ),
@@ -540,7 +556,7 @@ def test_many_contributors_in_one_region_share_out_to_exactly_100_percent(
                 canonical_id="trap_bar_deadlift",
                 kind="strength",
                 duration_min=None,
-                intensity=None,  # high from the session RPE 6.5: 15 reps x 1.3 x 0.3 = 5.85
+                intensity=None,  # high from the session RPE 6.5: 5 sets x 1.3 x 3.0 = 19.5
                 sets=5,
                 reps=3,
             ),
@@ -549,7 +565,7 @@ def test_many_contributors_in_one_region_share_out_to_exactly_100_percent(
                 canonical_id="bulgarian_split_squat",
                 kind="strength",
                 duration_min=None,
-                intensity="low",  # 27 reps x 0.75 x 0.3 = 6.075
+                intensity="low",  # 3 sets x 0.75 x 3.0 = 6.75
                 sets=3,
                 reps=9,
             ),
@@ -608,32 +624,34 @@ def test_many_contributors_in_one_region_share_out_to_exactly_100_percent(
     #   footwork       21.312 x (0.6 + 0.8) = 29.8368
     #   rally          23.7   x (0.6 + 0.6) = 28.44
     #   side-to-side   12.337 x (0.8 + 1.0) = 22.2066
+    #   trap_bar       19.5   x  0.8        = 15.6
     #   interval_run   24.0   x  0.6        = 14.4
+    #   back_squat     11.7   x  1.0        = 11.7
     #   easy_run       22.2   x  0.4        =  8.88
-    #   back_squat      8.19  x  1.0        =  8.19
-    #   bulgarian       6.075 x  1.0        =  6.075
-    #   trap_bar        5.85  x  0.8        =  4.68
+    #   bulgarian       6.75  x  1.0        =  6.75
     #   flat_sprints    7.2   x  0.6        =  4.32
-    #   total 127.0284; muscular 79.1018, deceleration 47.9266
+    #   total 142.1334; muscular 94.2068, deceleration 47.9266
+    # (KB 0.7.0 measures the three lifts in sets; in reps they were 8.19, 6.075 and 4.68 and
+    # the total 127.0284. Every other row is unchanged.)
     quad = region(body, "quadriceps")
-    assert quad["total"] == pytest.approx(127.0284)
-    assert quad["by_load_type"] == pytest.approx({"muscular": 79.1018, "deceleration": 47.9266})
+    assert quad["total"] == pytest.approx(142.1334)
+    assert quad["by_load_type"] == pytest.approx({"muscular": 94.2068, "deceleration": 47.9266})
     assert quad["sessions"] == 3
     expected = [
         ("tennis_footwork_drill", 29.8368),
         ("tennis_groundstroke_rally", 28.44),
         ("tennis_side_to_side_drill", 22.2066),
+        ("trap_bar_deadlift", 15.6),
         ("interval_run", 14.4),
+        ("back_squat", 11.7),
         ("easy_run", 8.88),
-        ("back_squat", 8.19),
-        ("bulgarian_split_squat", 6.075),
-        ("trap_bar_deadlift", 4.68),
+        ("bulgarian_split_squat", 6.75),
         ("flat_sprints", 4.32),
     ]
     assert [c["canonical_id"] for c in quad["top_contributors"]] == [i for i, _ in expected]
     assert [c["value"] for c in quad["top_contributors"]] == pytest.approx([v for _, v in expected])
     assert [c["pct"] for c in quad["top_contributors"]] == pytest.approx(
-        [v / 127.0284 * 100 for _, v in expected]
+        [v / 142.1334 * 100 for _, v in expected]
     )
     assert all(c["sessions"] == 1 for c in quad["top_contributors"])
     assert all(c["pct"] > 0 for c in quad["top_contributors"])
@@ -671,23 +689,19 @@ def test_history_feeds_ewma_and_both_comparison_descriptors(auth_client: TestCli
     # logged baseline weeks: 840, 700 + 500 = 1200, 1440 -> mean 1160; week -5 is outside
     assert body["change_vs_4_week_average_pct"] == pytest.approx((1260 - 1160) / 1160 * 100)
     assert body["change_vs_4_week_average_pct"] == pytest.approx(8.6207, rel=1e-5)
-    # gap-free series from start-29 (the earliest session) to start+6: 36 days
-    series = [0.0] * 36
-    for offset, load in (
-        (0, 6000),
-        (7, 1440),
-        (8, 700),
-        (14, 500),
-        (22, 840),
-        (29, 960),
-        (32, 300),
-    ):
-        series[offset] = load
-    assert body["ewma_7"] == pytest.approx(ewma(series, 7)[-1])
-    assert body["ewma_28"] == pytest.approx(ewma(series, 28)[-1])
-    # ... which is not the week-only value (202.5): history changed it
-    assert abs(body["ewma_7"] - 202.5) > 1
-    assert abs(body["ewma_28"] - ewma([960, 0, 0, 300, 0, 0, 0], 28)[-1]) > 1
+    # Engine 0.8.0 (LOAD_MODEL.md 6.6): the EWMA is fed the seven logged days in date order,
+    # from start-29 (the earliest session) to start+6; the 29 days without a session are not
+    # logged and are skipped. lambda_7 = 0.25:
+    # 6000 -> 4860 -> 3820 -> 2990 -> 2452.5 -> 2079.375 -> 0.25 x 300 + 0.75 x 2079.375
+    # = 1634.53125
+    fed = [6000, 1440, 700, 500, 840, 960, 300]
+    assert body["ewma_7"] == pytest.approx(1634.53125)
+    assert body["ewma_7"] == pytest.approx(ewma(fed, 7)[-1])
+    assert body["ewma_28"] == pytest.approx(ewma(fed, 28)[-1])
+    assert body["ewma_days_fed"] == 7
+    # ... which is not the week-only value (795 from 960 then 300): history changed it
+    assert abs(body["ewma_7"] - 795.0) > 1
+    assert abs(body["ewma_28"] - ewma([960, 300], 28)[-1]) > 1
 
 
 def test_previous_week_without_sessions_gives_null_change_but_a_four_week_average(

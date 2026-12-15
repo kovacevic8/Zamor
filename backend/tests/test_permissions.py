@@ -810,6 +810,40 @@ def test_no_athlete_or_parser_text_leaves_through_any_shared_payload(
     assert own["activities"][0]["assumptions"] == ["SENTINEL-ASSUME"]
 
 
+def without_own_view_fields(own: dict[str, Any]) -> dict[str, Any]:
+    """The owner's weekly payload without what only the owner's own view carries (2026-12-02):
+    day states and `coverage` (they rest on `rest_days`, a `training` table) and `tennis` (sets
+    come from `matches`). A `load` grant shows none of them. Engine 0.8.0 (2026-12-04): the
+    same holds for the counts of what was logged (`by_session_type`, `hard_days`, `rest_days`,
+    `strength`, `sites`): they are built from activities, rest days, matches and the profile,
+    not from the load estimate. `muscle_view` and the rolling averages are in both views."""
+    assert own["coverage"] is not None and own["tennis"] is not None
+    assert all(day["state"] is not None for day in own["days"])
+    assert len(own["by_session_type"]) == 5 and own["strength"] is not None
+    assert own["hard_days"] is not None and own["rest_days"] is not None
+    assert own["muscle_view"] is not None
+    return {
+        **own,
+        "coverage": None,
+        "tennis": None,
+        "days": [{**day, "state": None} for day in own["days"]],
+        "by_session_type": [],
+        "hard_days": None,
+        "rest_days": None,
+        "strength": None,
+        "sites": [],
+    }
+
+
+def assert_no_own_view_fields(shared: dict[str, Any]) -> None:
+    assert shared["coverage"] is None
+    assert shared["tennis"] is None
+    assert all(day["state"] is None for day in shared["days"])
+    assert shared["by_session_type"] == [] and shared["sites"] == []
+    assert shared["hard_days"] is None and shared["rest_days"] is None
+    assert shared["strength"] is None
+
+
 def test_shared_weekly_load_equals_the_owners_own(world: World) -> None:
     owner = world.person("Owner")
     seed_owner_data(owner)
@@ -821,7 +855,9 @@ def test_shared_weekly_load_equals_the_owners_own(world: World) -> None:
     assert any(ref["canonical_ids"] for ref in own["sessions"])
     assert all(ref["canonical_ids"] == [] for ref in shared["sessions"])
     own["sessions"] = [{**ref, "canonical_ids": []} for ref in own["sessions"]]
-    assert shared == own
+    # 2026-12-02: day states, coverage and the tennis counts are in the owner's own view only.
+    assert_no_own_view_fields(shared)
+    assert shared == without_own_view_fields(own)
 
 
 def test_shared_athletes_lists_exactly_the_athletes_who_granted_me(world: World) -> None:
@@ -1326,6 +1362,10 @@ def test_no_update_or_delete_route_touches_the_access_log_and_no_messaging_exist
         "WellnessIn",
         "SorenessIn",
         "EquipmentEventIn",
+        # Health log (migration 0028): owner-only tables, no shared read path at all.
+        "IllnessNoteIn",
+        "HealthProblemIn",
+        "MeasurementIn",
     }
     assert with_text <= record_payloads | owner_only_text, (
         with_text - record_payloads - owner_only_text

@@ -15,10 +15,12 @@ function allStrings(): string[] {
 
 describe("account email copy", () => {
   it("has the required lines verbatim", () => {
-    expect(copy.VERIFY_BANNER_TEXT).toBe("Confirm your email so your account is fully set up.");
+    expect(copy.VERIFY_BANNER_TEXT).toBe("Confirm your email to share or connect apps.");
     expect(`${copy.LEGAL_AGREE_PREFIX} ${copy.LEGAL_TERMS_LINK} ${copy.LEGAL_AND} ${copy.LEGAL_PRIVACY_LINK}`).toBe(
       "I agree to the Terms and the Privacy notice",
     );
+    // One short line (owner 2026-12-03: no explanatory sentences on the screens).
+    expect(copy.VERIFY_BANNER_TEXT.split(" ").length).toBeLessThanOrEqual(12);
     expect(copy.DISPLAY_NAME_NOT_ALLOWED).toBe("Names can't include contact details like phone numbers, emails or social handles.");
     expect(copy.LINK_INVALID_TEXT).toBe("This link is invalid or has expired. Please ask for a new one.");
   });

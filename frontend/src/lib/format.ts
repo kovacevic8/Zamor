@@ -80,3 +80,11 @@ export function formatCorrectionValue(value: unknown): string {
   if (Array.isArray(value)) return value.length === 0 ? "empty" : value.map(String).join(", ");
   return JSON.stringify(value);
 }
+
+/** An ISO timestamp as its local calendar day: `2026-11-24T09:00:00Z` -> `Tue 24 Nov 2026` (Phase 7b). */
+export function formatInstantDate(value: string, locale?: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const iso = `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return formatDate(iso, locale);
+}

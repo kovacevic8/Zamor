@@ -82,7 +82,7 @@ test("trends and body screens open from the navigation, default to the current w
   await expect(page).toHaveURL(/\/trends\?start=\d{4}-\d{2}-\d{2}$/);
   await expect(page.getByRole("heading", { level: 1, name: "Trends" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Trends" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("Estimated weekly total")).toBeVisible();
+  await expect(page.getByText("Weekly total", { exact: true })).toBeVisible();
   await expect(page.getByRole("tablist", { name: "View" })).toBeVisible();
   await checkLoadScreen(page);
 
@@ -90,15 +90,17 @@ test("trends and body screens open from the navigation, default to the current w
   await expect(page).toHaveURL(/\/body\?start=\d{4}-\d{2}-\d{2}$/);
   await expect(page.getByRole("heading", { level: 1, name: "Body load" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Body" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("Estimated whole body (systemic)")).toBeVisible();
+  // No whole-body stat (review 2.2, 2026-12-04); Simple / Detailed is the first control under the title.
+  await expect(page.getByText("Whole body (systemic)", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("screen-head").getByRole("tablist", { name: "View" })).toBeVisible();
   await checkLoadScreen(page);
 
   // The Simple / Detailed choice is remembered per screen.
   await page.getByRole("tab", { name: "Detailed" }).click();
-  await expect(page.getByRole("heading", { name: "All 16 regions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "All 21 regions" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("tab", { name: "Detailed" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("heading", { name: "All 16 regions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "All 21 regions" })).toBeVisible();
   await checkLoadScreen(page);
 });
 

@@ -25,7 +25,7 @@ import { EXPLAIN_TITLE } from "@/components/load/ExplainPanel";
 import { EXPLAIN_BUTTON_LABEL } from "@/components/load/LoadStat";
 import { STALE_MESSAGE } from "@/components/load/StaleNotice";
 import { NO_CHANGES_MESSAGE, SessionDetailScreen } from "./SessionDetailScreen";
-import { NO_REGIONS_MESSAGE, NO_SESSION_LOAD_HINT, SESSION_LOAD_HEADING, SESSION_STALE_DETAIL } from "./SessionLoadCard";
+import { NO_REGIONS_MESSAGE, NO_SESSION_LOAD_HINT, SESSION_LOAD_BASIS, SESSION_LOAD_HEADING } from "./SessionLoadCard";
 
 const ID = SESSION_DETAIL_FIXTURE.id;
 
@@ -61,28 +61,49 @@ describe("SessionDetailScreen (Phase 2)", () => {
     getSessionLoad.mockReset().mockResolvedValue(SESSION_LOAD_EXPLANATION_FIXTURE);
   });
 
-  it("shows the estimated session load with confidence, source, regions and versions (AC2.4)", async () => {
+  it("shows the estimated session load with what it rests on, its source and muscle groups (AC2.4)", async () => {
     await renderDetail();
 
     const card = screen.getByRole("region", { name: SESSION_LOAD_HEADING });
     const stat = within(card).getByTestId("load-stat");
-    expect(within(stat).getByText("Estimated session load")).toBeInTheDocument();
+    expect(within(stat).getByText("Session load")).toBeInTheDocument();
     expect(within(stat).getByTestId("load-stat-value")).toHaveTextContent("630 AU");
-    // The session load's own confidence (engine 0.3.2: the parse's 0.85), not the regional 0.66.
-    expect(within(stat).getByText("High confidence")).toBeInTheDocument();
-    expect(within(stat).getByText("Confidence 85% (High)")).toBeInTheDocument();
-    expect(within(stat).queryByText("Medium confidence")).not.toBeInTheDocument();
+    // 2026-12-02: what the session load is made of, in place of a confidence word (the parse's
+    // 0.85 and the regional 0.66 are in "How was this calculated?").
+    expect(within(stat).getByTestId("load-stat-basis")).toHaveTextContent(SESSION_LOAD_BASIS);
+    expect(stat).not.toHaveTextContent(/confidence/i);
     expect(within(stat).getByText("Reported by you")).toBeInTheDocument();
-    expect(within(card).getByText("Knowledge base version 0.1.0 · Engine version 0.2.4")).toBeInTheDocument();
+    // The rule-set versions are in "How was this calculated?" only (2026-12-02; asserted below).
+    expect(within(card).queryByText(/Engine version/)).not.toBeInTheDocument();
 
-    // The regions this session touched: numbers and confidence, largest first, 5 then "Show all".
-    const regions = within(card).getByRole("list", { name: "Regions this session" });
+    // The muscle groups this session involved (engine 0.8.0: the session's muscle view, the
+    // muscular estimate only): shares, largest first (ties by id), 5 then "Show all"; their
+    // basis ("N of M activities matched") once for the group; no confidence word.
+    expect(within(card).getByRole("heading", { level: 3, name: "Muscle groups, estimated" })).toBeInTheDocument();
+    const regions = within(card).getByRole("list", { name: "Muscle groups this session" });
+    expect(within(card).queryByRole("list", { name: "Regions this session" })).not.toBeInTheDocument();
     const rows = within(regions).getAllByRole("listitem");
     expect(rows).toHaveLength(5);
-    expect(rows[0]).toHaveAttribute("data-region-id", "quadriceps");
-    expect(rows[0]).toHaveTextContent("Quadriceps");
-    expect(rows[0]).toHaveTextContent(/\d+ AU estimated/);
-    expect(rows[0]).toHaveTextContent("Medium confidence");
+    expect(rows.map((row) => row.getAttribute("data-region-id"))).toEqual(["hip_adductors", "hip_glutes", "quadriceps", "calves", "shoulder"]);
+    expect(rows[2]).toHaveTextContent("Quadriceps");
+    // 2026-12-02: a share of the reference to the nearest 5%, never an AU figure.
+    expect(rows.map((row) => row.querySelector("[data-load-number]")?.textContent)).toEqual(["about 100%", "about 100%", "about 100%", "about 90%", "about 60%"]);
+    expect(regions.textContent).not.toMatch(/\bAU\b/);
+    // Knee and ankle (joint, tendon and impact exposure, no muscular part) are in the all-types
+    // estimate and not in the muscle view: never listed here.
+    expect(SESSION_LOAD_EXPLANATION_FIXTURE.estimate.regional.exposures.some((item) => item.region_id === "knee")).toBe(true);
+    expect(card.querySelector('[data-region-id="knee"], [data-region-id="ankle_foot"]')).toBeNull();
+    expect(within(card).getByTestId("session-regions-note")).toHaveTextContent(/^% of this week's highest muscle group$/);
+    expect(within(card).getByTestId("muscle-caption")).toHaveTextContent("Which muscle groups your logged activities involved, estimated from expert-set weights. Not a measurement.");
+    expect(within(card).queryByText(/Each percentage is a share of/)).toBeNull();
+    expect(rows[0]).not.toHaveTextContent(/confidence/i);
+    const matched = SESSION_LOAD_EXPLANATION_FIXTURE.activities.filter((activity) => activity.unmapped_reason === null).length;
+    const total = SESSION_LOAD_EXPLANATION_FIXTURE.activities.length;
+    // What the rows rest on is in the info control, not a line on the screen (trim of 2026-12-03).
+    expect(within(card).queryByTestId("session-regions-basis")).toBeNull();
+    expect(matched).toBeLessThanOrEqual(total);
+    expect(within(card).getByRole("link", { name: "How Zamor works" })).toHaveAttribute("href", "/science#session-load");
+    expect(card).not.toHaveTextContent(/(low|medium|high) confidence/i);
     expect(within(card).getByRole("link", { name: "See this week on the body map" })).toHaveAttribute(
       "href",
       "/body?start=2026-10-05",
@@ -90,14 +111,20 @@ describe("SessionDetailScreen (Phase 2)", () => {
     expect(screen.queryByText(STALE_MESSAGE)).not.toBeInTheDocument();
   });
 
-  it("expands the region list", async () => {
+  it("expands the muscle-group list", async () => {
     const user = userEvent.setup();
     await renderDetail();
     const card = screen.getByRole("region", { name: SESSION_LOAD_HEADING });
-    await user.click(within(card).getByRole("button", { name: /Show all \d+ regions/ }));
-    expect(within(card).getAllByRole("listitem").length).toBeGreaterThan(5);
-    await user.click(within(card).getByRole("button", { name: "Show fewer regions" }));
-    expect(within(within(card).getByRole("list", { name: "Regions this session" })).getAllByRole("listitem")).toHaveLength(5);
+    await user.click(within(card).getByRole("button", { name: "Show all 6 muscle groups" }));
+    const all = within(within(card).getByRole("list", { name: "Muscle groups this session" })).getAllByRole("listitem");
+    expect(all).toHaveLength(6);
+    expect(all[5]).toHaveAttribute("data-region-id", "hamstrings");
+    expect(all[5]).toHaveTextContent("about 20%");
+    // Mapped regions only: no "Whole body (systemic)" row (medical-biomechanics review 4.2).
+    expect(within(card).queryByText("Whole body (systemic)")).toBeNull();
+    expect(card.querySelector('[data-region-id="whole_body"]')).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Show fewer muscle groups" }));
+    expect(within(within(card).getByRole("list", { name: "Muscle groups this session" })).getAllByRole("listitem")).toHaveLength(5);
   });
 
   it("opens How was this calculated? with the activities, the formula, versions and assumptions", async () => {
@@ -110,21 +137,21 @@ describe("SessionDetailScreen (Phase 2)", () => {
     expect(within(dialog).getByText("Amount: 20 minutes")).toBeInTheDocument();
     expect(within(dialog).getByTestId("explain-formula")).toHaveTextContent(SESSION_LOAD_EXPLANATION_FIXTURE.formula);
     expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent("Engine version 0.2.4");
-    expect(within(dialog).getByText("Session load uses the session's duration and RPE as you logged them.")).toBeInTheDocument();
+    // Which sentences the sheet prints is the sheet's own business (components/load, shortened on 2026-12-03).
     expect(within(dialog).getByText("Not matched: We couldn't match this to an activity we know.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("says 'Confidence not available' for the session load when it has no confidence, even with a regional one", async () => {
+  it("shows no confidence word for the session load, whatever the stored values are", async () => {
     getSessionLoad.mockResolvedValue({
       ...SESSION_LOAD_EXPLANATION_FIXTURE,
       estimate: { ...SESSION_LOAD_EXPLANATION_FIXTURE.estimate, session_rpe_confidence: null, confidence: 0.66 },
     });
     await renderDetail();
     const stat = within(screen.getByRole("region", { name: SESSION_LOAD_HEADING })).getByTestId("load-stat");
-    expect(within(stat).getByText("Confidence not available")).toBeInTheDocument();
-    expect(within(stat).queryByText("Medium confidence")).not.toBeInTheDocument();
+    expect(stat).not.toHaveTextContent(/confidence/i);
+    expect(within(stat).getByTestId("load-stat-basis")).toHaveTextContent(SESSION_LOAD_BASIS);
   });
 
   it("says when there is no session load and no region estimate, and flags a stale estimate", async () => {
@@ -138,19 +165,23 @@ describe("SessionDetailScreen (Phase 2)", () => {
         stale: true,
         regional: { ...SESSION_LOAD_EXPLANATION_FIXTURE.estimate.regional, exposures: [] },
       },
+      // No region estimate, so the session's muscle view (what the card lists since engine 0.8.0) is empty too.
+      muscle_view: SESSION_LOAD_EXPLANATION_FIXTURE.muscle_view ? { ...SESSION_LOAD_EXPLANATION_FIXTURE.muscle_view, regions: [], reference: null, confidence: null, source: null } : undefined,
     });
     await renderDetail();
 
     const card = screen.getByRole("region", { name: SESSION_LOAD_HEADING });
+    expect(within(card).queryByRole("list", { name: "Muscle groups this session" })).not.toBeInTheDocument();
+    expect(within(card).queryByTestId("session-regions-note")).not.toBeInTheDocument();
     expect(within(card).getByTestId("load-stat-value")).toHaveTextContent("Not available");
-    expect(within(card).getByText("Confidence not available")).toBeInTheDocument();
+    // No session load: nothing is claimed about what it rests on.
+    expect(within(card).queryByTestId("load-stat-basis")).not.toBeInTheDocument();
     expect(within(card).getByText(NO_SESSION_LOAD_HINT)).toBeInTheDocument();
     expect(within(card).getByText(NO_REGIONS_MESSAGE)).toBeInTheDocument();
     expect(within(card).getByText(STALE_MESSAGE)).toBeInTheDocument();
-    // Recompute touches every stale estimate, so the notice says so instead of "1 session".
-    expect(within(card).getByText(SESSION_STALE_DETAIL)).toBeInTheDocument();
-    expect(SESSION_STALE_DETAIL).toBe("This session's estimate (and any other out-of-date ones) will be refreshed.");
-    expect(within(card).queryByText("1 session will be refreshed.")).not.toBeInTheDocument();
+    // The notice is one line and the action (trim of 2026-12-03): no detail sentence.
+    expect(within(card).queryByText(/will be worked out again/)).not.toBeInTheDocument();
+    expect(within(card).queryByText("1 session will be worked out again.")).not.toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Recompute" })).toBeInTheDocument();
   });
 
@@ -165,7 +196,7 @@ describe("SessionDetailScreen (Phase 2)", () => {
     expect(await within(card).findByRole("alert")).toHaveTextContent("Couldn't reach AthleteOS.");
     expect(screen.getByRole("heading", { level: 2, name: "Session" })).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Try again" }));
-    expect(await within(card).findByText("Estimated session load")).toBeInTheDocument();
+    expect(await within(card).findByText("Session load")).toBeInTheDocument();
   });
 
   it("edits the session fields and sends one PATCH with only the changed fields, null when cleared", async () => {
@@ -224,7 +255,7 @@ describe("SessionDetailScreen (Phase 2)", () => {
     await user.type(rpe, "11");
     await user.click(screen.getByRole("button", { name: "Save session" }));
     expect(patchSession).not.toHaveBeenCalled();
-    expect(screen.getByText("RPE goes from 0 (rest) to 10 (all out).")).toBeInTheDocument();
+    expect(screen.getByText("Effort goes from 0 (rest) to 10 (maximal).")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Some fields need a second look before saving.");
   });
 

@@ -64,6 +64,9 @@ def test_sport_capabilities_model_has_exactly_the_documented_flags() -> None:
         "primary_sport",
         "secondary_sports",
         "handedness",
+        # 2026-12-04 (migration 0030): the account's own profile fields.
+        "backhand",
+        "max_heart_rate",
         "timezone",
         "units",
         "capabilities",

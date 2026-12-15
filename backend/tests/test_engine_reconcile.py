@@ -281,7 +281,7 @@ def test_full_match_scores_one() -> None:
         "duration_similar",
     ]
     assert suggestion.start_gap_min == pytest.approx(10.0)
-    assert match.engine_version == ENGINE_VERSION == "0.5.0"
+    assert match.engine_version == ENGINE_VERSION == "0.8.0"
 
 
 def test_incompatible_family_never_matches() -> None:

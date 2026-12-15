@@ -3,7 +3,7 @@
 import { useId, type ReactNode } from "react";
 import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import { Button } from "@/components/ui";
-import type { DataCategory } from "@/lib/api/types";
+import type { DataCategory, GrantRole } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import {
   CATEGORY_DESCRIPTIONS,
@@ -13,10 +13,13 @@ import {
   EVERYDAY_CATEGORIES,
   HEALTH_CATEGORIES,
   HEALTH_GROUP_HEADING,
+  RECORD_CATEGORIES,
+  RECORD_GROUP_HEADING,
   categoryLabel,
+  type GrantableCategory,
   type SharableCategory,
 } from "@/lib/sharing/copy";
-import { orderedCategories, toggleCategory } from "@/lib/sharing/grantForm";
+import { orderedCategories, roleMayHold, toggleCategory } from "@/lib/sharing/grantForm";
 
 /** The shared categories as small static chips (text, never colour alone). */
 export function CategoryChips({ categories, label }: { categories: readonly DataCategory[]; label: string }) {
@@ -99,7 +102,7 @@ function CategoryToggle({
   onToggle,
   disabled,
 }: {
-  category: SharableCategory;
+  category: GrantableCategory;
   checked: boolean;
   onToggle: () => void;
   disabled: boolean;
@@ -141,7 +144,7 @@ function CategoryToggle({
  */
 export function everydayCategoriesFor(
   capabilities: { matches: boolean },
-  value: readonly SharableCategory[],
+  value: readonly GrantableCategory[],
 ): readonly SharableCategory[] {
   return EVERYDAY_CATEGORIES.filter(
     (category) => category !== "matches" || capabilities.matches || value.includes("matches"),
@@ -159,18 +162,27 @@ export function CategoryToggles({
   onChange,
   error,
   disabled = false,
+  role,
+  recordCategories = false,
 }: {
   legend: string;
   hint?: string;
-  value: readonly SharableCategory[];
-  onChange: (next: SharableCategory[]) => void;
+  value: readonly GrantableCategory[];
+  onChange: (next: GrantableCategory[]) => void;
   error?: string;
   disabled?: boolean;
+  /** Phase 7b: offer only what this grant role may hold (`ROLES_FOR_CATEGORY`); already-on ones stay. */
+  role?: GrantRole;
+  /** Phase 7b: offer the staff-written record categories (adults only). */
+  recordCategories?: boolean;
 }) {
   const hintId = useId();
   const errorId = useId();
   const capabilities = useAthleteCapabilities();
-  const everyday = everydayCategoriesFor(capabilities, value);
+  const allowed = (category: GrantableCategory) => role === undefined || roleMayHold(role, category) || value.includes(category);
+  const everyday = everydayCategoriesFor(capabilities, value).filter(allowed);
+  const health = HEALTH_CATEGORIES.filter(allowed);
+  const records = recordCategories ? RECORD_CATEGORIES.filter(allowed) : RECORD_CATEGORIES.filter((category) => value.includes(category));
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
   return (
     <fieldset className="flex flex-col gap-2" aria-describedby={describedBy}>
@@ -196,7 +208,7 @@ export function CategoryToggles({
           {HEALTH_GROUP_HEADING}
         </p>
         <ul className="flex flex-col gap-2">
-          {HEALTH_CATEGORIES.map((category) => (
+          {health.map((category) => (
             <CategoryToggle
               key={category}
               category={category}
@@ -207,6 +219,24 @@ export function CategoryToggles({
           ))}
         </ul>
       </div>
+      {records.length > 0 ? (
+        <div className="flex flex-col gap-2 rounded-card border border-dashed border-border p-3" role="group" aria-labelledby={`${hintId}-records`}>
+          <p id={`${hintId}-records`} className="text-sm font-semibold">
+            {RECORD_GROUP_HEADING}
+          </p>
+          <ul className="flex flex-col gap-2">
+            {records.map((category) => (
+              <CategoryToggle
+                key={category}
+                category={category}
+                checked={value.includes(category)}
+                disabled={disabled}
+                onToggle={() => onChange(toggleCategory(value, category))}
+              />
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {error ? (
         <p id={errorId} className="text-sm text-error">
           {error}

@@ -77,7 +77,7 @@ export function Sheet({ open, title, onClose, children, closeLabel = "Close", cl
         onKeyDown={handleKeyDown}
         onClick={(event) => event.stopPropagation()}
         className={cn(
-          "flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-2xl border border-border bg-surface shadow-lg",
+          "flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-2xl border border-border bg-surface-solid shadow-lg",
           "pb-[var(--safe-bottom)]",
           className,
         )}

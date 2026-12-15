@@ -13,7 +13,6 @@ import { useMutation } from "@/lib/phase3/hooks";
 import {
   SPORTS_CONFLICT_MESSAGE,
   SPORTS_HEADING,
-  SPORTS_NOTE,
   SPORTS_SAVE,
   SPORTS_SAVED,
   SPORTS_SAVE_ERROR,
@@ -54,7 +53,6 @@ export function SportsSetting() {
       <h2 id="sports-heading" className="text-lg font-bold">
         {SPORTS_HEADING}
       </h2>
-      <p className="text-sm text-muted">{SPORTS_NOTE}</p>
       <SportsForm
         key={storedKey}
         stored={{

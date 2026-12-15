@@ -11,6 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
 
+from app.api.ai_estimates import RunsAiEstimates
 from app.api.deps import (
     CurrentAthlete,
     DbDep,
@@ -57,6 +58,7 @@ def parse_session_text(
     status_code=201,
     response_model=SessionDetail,
     responses=error_responses(401, 404, 409, 422),
+    dependencies=[RunsAiEstimates],
 )
 def create_session(
     payload: SessionCreateRequest, athlete: CurrentAthlete, db: DbDep
@@ -65,7 +67,7 @@ def create_session(
     `parse_run_id` backs at most one session (`409 parse_run_already_used` on a repeated save)
     and must be a successful parse (`422 parse_run_failed`)."""
     session = session_service.create_session(db, athlete, payload)
-    return session_service.to_detail(session)
+    return session_service.to_detail(db, athlete, session)
 
 
 @router.get("", response_model=SessionListResponse, responses=error_responses(401, 422))
@@ -94,13 +96,14 @@ def list_sessions(
 @router.get("/{session_id}", response_model=SessionDetail, responses=error_responses(401, 404))
 def get_session(session_id: uuid.UUID, athlete: CurrentAthlete, db: DbDep) -> SessionDetail:
     session = session_service.get_session(db, athlete, session_id)
-    return session_service.to_detail(session)
+    return session_service.to_detail(db, athlete, session)
 
 
 @router.patch(
     "/{session_id}/activities/{position}",
     response_model=SessionDetail,
     responses=error_responses(401, 404, 422),
+    dependencies=[RunsAiEstimates],
 )
 def patch_activity(
     session_id: uuid.UUID,
@@ -111,13 +114,14 @@ def patch_activity(
 ) -> SessionDetail:
     """Correct one activity; every changed field is recorded as a `corrections` row."""
     session = session_service.patch_activity(db, athlete, session_id, position, patch)
-    return session_service.to_detail(session)
+    return session_service.to_detail(db, athlete, session)
 
 
 @router.patch(
     "/{session_id}",
     response_model=SessionDetail,
     responses=error_responses(401, 404, 422),
+    dependencies=[RunsAiEstimates],
 )
 def patch_session(
     session_id: uuid.UUID,
@@ -125,7 +129,8 @@ def patch_session(
     athlete: CurrentAthlete,
     db: DbDep,
 ) -> SessionDetail:
-    """Correct session-level fields (`session_rpe`, `duration_min`, `surface`, `notes`); every
+    """Correct session-level fields (`session_rpe`, `duration_min`, `surface`, `notes`, the
+    weather context, `start_time` and the three private `effort_*` ratings); every
     changed field is recorded as a `corrections` row with `activity_id = null`."""
     return session_service.patch_session(db, athlete, session_id, patch)
 

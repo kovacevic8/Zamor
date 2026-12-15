@@ -16,7 +16,7 @@ async function startWhoopConsent(page: Page): Promise<void> {
   await whoop.getByRole("button", { name: "Connect WHOOP" }).click();
   const consent = page.getByTestId("consent-step");
   await expect(consent.getByRole("heading", { name: "Before you connect WHOOP" })).toBeVisible();
-  await expect(consent).toContainText("WHOOP also sends its Recovery and Strain scores; Zamor doesn't keep or show them.");
+  await expect(consent).toContainText("WHOOP's Recovery and Strain scores are not kept or shown.");
   await expect(consent).toContainText("Workouts don't count toward your load until you confirm them.");
   await expect(consent).toContainText("If you're under 18, check with a parent or guardian first.");
   await consent.getByRole("button", { name: "Continue to WHOOP" }).click();
@@ -27,8 +27,9 @@ test("connect WHOOP, review its workouts and recovery values, sync now, then dis
   await signUpViaApi(page, { verified: true, display_name: "Whoop Wren", timezone: "UTC" });
   await page.goto("/you/connections");
   await expect(page.getByRole("heading", { level: 2, name: "Connected apps" })).toBeVisible();
-  // Garmin is listed with what it reads; whether it is available depends on the server (J3).
-  await expect(page.getByTestId("provider-garmin")).toContainText("Garmin also sends Body Battery, stress and readiness; Zamor doesn't keep or show them.");
+  // Garmin is listed; what it reads is said at the point of connecting (trim of 2026-12-03). Whether it is available depends on the server (J3).
+  await expect(page.getByTestId("provider-garmin").getByRole("heading", { name: "Garmin" })).toBeVisible();
+  await expect(page.getByTestId("provider-garmin")).not.toContainText("Body Battery");
   await expectFitsViewport(page);
   await expectNoAlarmWording(page);
   await expectNoSeriousAxeViolations(page);
@@ -122,7 +123,7 @@ test("connect Garmin, review its workouts and RMSSD, sync now, then disconnect a
   await garmin.getByRole("button", { name: "Connect Garmin" }).click();
   const consent = page.getByTestId("consent-step");
   await expect(consent.getByRole("heading", { name: "Before you connect Garmin" })).toBeVisible();
-  await expect(consent).toContainText("Garmin also sends Body Battery, stress and readiness; Zamor doesn't keep or show them.");
+  await expect(consent).toContainText("Garmin's Body Battery, stress and readiness are not kept or shown.");
   await expect(consent).toContainText("Workouts don't count toward your load until you confirm them.");
   await expect(consent).toContainText("If you're under 18, check with a parent or guardian first.");
   await expectNoSeriousAxeViolations(page);

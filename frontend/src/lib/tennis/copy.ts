@@ -1,6 +1,6 @@
 /**
  * Athlete-facing copy for the Phase 4 tennis screens (matches, weather, tournaments and the
- * brief, equipment, serves, the dominant-side split, the surface factor). Rules
+ * brief, equipment, serves, handedness, the surface factor). Rules
  * (docs/SAFETY_AND_LANGUAGE.md, docs/LOAD_MODEL.md sections 7-9): plain facts relative to the
  * athlete's own log; no advice; a split is never good or bad; serve counts are never compared
  * with a "safe" number; equipment copy never mentions wear or the body. The surface multipliers
@@ -18,11 +18,9 @@ export const ADD_MATCH_LABEL = "Add a match";
 export const SAVE_MATCH_LABEL = "Save match";
 export const REMOVE_MATCH_LABEL = "Remove match";
 export const DELETE_MATCH_LABEL = "Delete match";
-export const MATCHES_NOTE = "Your own record of the match. It does not change the estimated load.";
 export const SCORE_LABEL = "Score";
 /** The API's score format (docs/API.md "Matches"), as a hint under the score input. */
-export const SCORE_HINT =
-  "Sets separated by spaces, for example 6-4 7-6(5). Add “ret” if the match stopped early, or enter just “ret” or “w/o”. Leave it empty if you don't have the score.";
+export const SCORE_HINT = "For example 6-4 7-6(5), “ret” or “w/o”. Optional.";
 /** In the one-line match summary when the athlete gave a result without a score (Phase 5 T0). */
 export const NO_SCORE_SUMMARY = "no score";
 export const RETIRED_BY_LABEL = "Who retired";
@@ -33,18 +31,25 @@ export const WALKOVER_ERROR = "A “w/o” score goes with the result Walkover. 
 export const RESULT_LABEL = "Result";
 export const RESULT_REQUIRED_ERROR = "Choose a result.";
 export const OPPONENT_LEVEL_LABEL = "Opponent level";
-export const OPPONENT_LEVEL_HINT = "In your own words, for example 4.5, UTR 8 or club.";
+export const OPPONENT_LEVEL_HINT = "For example 4.5, UTR 8 or club.";
 export const SELF_RATING_LABEL = "How you rated your play";
 export const SELF_RATING_HINT = "1 = far from your usual · 10 = your best";
 export const MATCH_SURFACE_LABEL = "Match surface";
 export const TOO_MANY_MATCHES_MESSAGE = "A session can hold up to 10 matches.";
 export const MATCH_SAVE_ERROR = "Couldn't save the match. Please try again.";
 export const MATCH_DELETE_ERROR = "Couldn't delete the match. Please try again.";
+// Match detail entered by hand (2026-12-04, migration 0030): format, games, singles or doubles.
+export const MATCH_FORMAT_LABEL = "Format";
+export const GAMES_PLAYED_LABEL = "Games played";
+export const GAMES_PLAYED_HINT = "All games in the match, won and lost.";
+export const GAMES_PLAYED_ERROR = "Enter games as a whole number from 0 to 200.";
+export const SINGLES_OR_DOUBLES_LABEL = "Singles or doubles";
+export const SINGLES_LABEL = "Singles";
+export const DOUBLES_LABEL = "Doubles";
 
 // --- Weather context -------------------------------------------------------------------------
 
 export const CONDITIONS_HEADING = "Conditions";
-export const CONDITIONS_NOTE = "Your own note on the conditions, shown as context. It does not change the estimated load.";
 export const NOT_SAID_LABEL = "Not said";
 export const TEMPERATURE_LABEL = "Temperature";
 export const HUMIDITY_LABEL = "Humidity";
@@ -57,7 +62,7 @@ export const CONDITIONS_SAVE_ERROR = "Couldn't save the conditions. Please try a
 // --- Tournaments -----------------------------------------------------------------------------
 
 export const TOURNAMENTS_HEADING = "Tournaments";
-export const NO_TOURNAMENTS_MESSAGE = "No tournaments yet. Add one to group its matches and see the facts from the weeks before it.";
+export const NO_TOURNAMENTS_MESSAGE = "No tournaments yet.";
 export const ADD_TOURNAMENT_LABEL = "Add a tournament";
 export const SAVE_TOURNAMENT_LABEL = "Save tournament";
 export const EDIT_TOURNAMENT_LABEL = "Edit tournament";
@@ -84,6 +89,7 @@ export const TOURNAMENT_NO_SESSIONS = "No sessions logged in these dates yet.";
 // --- Brief -----------------------------------------------------------------------------------
 
 export const BRIEF_HEADING = "Before the tournament";
+/** Said once above the brief: what it is and what it is not (docs/SAFETY_AND_LANGUAGE.md). */
 export const BRIEF_INTRO = "Facts from your own log. Nothing here is advice.";
 export const BRIEF_NO_SESSIONS = "No sessions logged in the 28 days before the tournament.";
 
@@ -94,8 +100,7 @@ export const EQUIPMENT_HEADING = "Equipment";
  * Usage is all logged tennis since the item's date (sessions carry no equipment), so the note
  * says so plainly: the hours are not time spent with that particular item.
  */
-export const EQUIPMENT_NOTE =
-  "Hours are all the tennis you logged since each item's date, not time with that particular item. Sessions are not linked to equipment.";
+export const EQUIPMENT_NOTE = "Hours are all the tennis you logged since each item's date, not time with that item.";
 export const NO_EQUIPMENT_MESSAGE = "No equipment yet.";
 export const ADD_EQUIPMENT_LABEL = "Add equipment";
 export const SAVE_EQUIPMENT_LABEL = "Save equipment";
@@ -125,7 +130,7 @@ export const EQUIPMENT_EVENT_ERROR = "Couldn't save the date. Please try again."
 export const EQUIPMENT_DELETE_ERROR = "Couldn't delete the equipment. Please try again.";
 export const EQUIPMENT_FETCH_ERROR = "Couldn't fetch your equipment. Please try again.";
 export const NOT_IN_USE_LABEL = "Not in use";
-export const NO_START_DATE_MESSAGE = "Add a restrung, replaced or started-using date to count hours of tennis.";
+export const NO_START_DATE_MESSAGE = "Add a date to count hours of tennis.";
 
 // --- Serves ----------------------------------------------------------------------------------
 
@@ -134,24 +139,39 @@ export const SERVES_NOTE = "A count from your log, not a load estimate.";
 export const NO_SERVES_MESSAGE =
   "No serves counted this week. Serves are counted from serve practice with a number, or a match with a number of serves.";
 
-// --- Dominant-side split ---------------------------------------------------------------------
+// --- Match play counts (2026-12-02, docs/DESIGN.md section 16.12) ------------------------------
 
-export const SIDE_SPLIT_HEADING = "Dominant and non-dominant side";
-export const SET_HANDEDNESS_MESSAGE = "Set your dominant hand on You to see the split";
-/** The session load card lists the split of each upper-limb region the session touched. */
-export const SESSION_SIDE_SPLIT_LABEL = "Dominant and non-dominant side by region";
-
-// --- Surface adjustment (engine 0.3.1) ------------------------------------------------------
-
-/**
- * Next to a region total (Body row and detail) and the week on Trends when
- * `surface_adjusted` is true: some of the estimate includes a surface multiplier.
- */
-export const SURFACE_ADJUSTED_NOTE = `Includes a surface adjustment (${EXPERT_ESTIMATE_NOTE})`;
+export const MATCH_PLAY_HEADING = "Match play this week";
+export const MATCH_PLAY_NOTE = "Counts from your log, not load estimates.";
+export const SETS_LABEL = "Sets played";
+export const MATCH_TIME_LABEL = "Match time";
+export const ESTIMATED_SERVES_LABEL = "Match serves, estimated";
+/** The label of a number the athlete gave. */
+export const STATED_LABEL = "Stated";
+/** The label of a number worked out from an assumption. */
+export const ESTIMATE_LABEL = "Estimate";
+export const SETS_BASIS = "from the scores of your matches";
+/** Weekly games played (2026-12-04): the games the athlete entered on the week's matches, never worked out from a score. */
+export const GAMES_BASIS = "as entered on your matches";
+export const MATCH_TIME_BASIS = "from the duration of your match activities";
+/** When a match duration did not come straight from the athlete's own report. */
+export const MATCH_TIME_NOT_STATED = "Not all stated: a duration was assumed or imported";
+export const ESTIMATE_NOT_ADDED = "It is not added to the serve count above. A serve count you give for a match replaces it.";
 
 // --- Handedness setting (/you) ---------------------------------------------------------------
 
 export const HANDEDNESS_HEADING = "Dominant hand";
-/** /you is held to the no-load wording rule (e2e `checkScreen`), so this says "exposure", not "load". */
-export const HANDEDNESS_NOTE = `Used to show how the estimated tennis exposure of your shoulder, elbow and forearm divides between your dominant and non-dominant side (${EXPERT_ESTIMATE_NOTE}).`;
+/**
+ * No screen shows a dominant-side split since the medical-biomechanics review (4.2, 2026-12-04);
+ * the hand is still saved and the engine still reads sessions with it, so the note says only
+ * that. /you is held to the no-load wording rule (e2e `checkScreen`).
+ */
+export const HANDEDNESS_NOTE = `Saved with your profile; used to read your sessions (${EXPERT_ESTIMATE_NOTE}).`;
 export const HANDEDNESS_SAVE_ERROR = "Couldn't save your dominant hand. Please try again.";
+
+// --- Backhand setting (/you, 2026-12-04) -------------------------------------------------------
+
+export const BACKHAND_HEADING = "Backhand";
+/** The backhand only words which arm a stroke is on; it is in no number. */
+export const BACKHAND_NOTE = "Saved with your profile; used only to say which arm a stroke is on.";
+export const BACKHAND_SAVE_ERROR = "Couldn't save your backhand. Please try again.";

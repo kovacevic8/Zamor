@@ -44,6 +44,8 @@ export async function signUpViaApi(
     /** Phase 7: the main sport (default tennis, which every older spec assumes) and other sports. */
     primary_sport: string;
     secondary_sports: string[];
+    /** Phase 7b: how the account will use Zamor (default: the API's default, athlete). */
+    primary_use: "athlete" | "staff" | "guardian";
   }> = {},
 ): Promise<{ email: string; password: string; display_name: string }> {
   const email = overrides.email ?? uniqueEmail();
@@ -60,6 +62,7 @@ export async function signUpViaApi(
       handedness: overrides.handedness === undefined ? "right" : overrides.handedness,
       timezone: overrides.timezone ?? "UTC",
       units: "metric",
+      ...(overrides.primary_use ? { primary_use: overrides.primary_use } : {}),
       accepted_terms_version: legal.terms_version,
       accepted_privacy_version: legal.privacy_version,
     },
@@ -263,4 +266,97 @@ export async function createSessionViaApi(
   });
   expect(response.status(), await response.text()).toBe(201);
   return ((await response.json()) as { id: string }).id;
+}
+
+/**
+ * Phase 7b (AC7b.13): on a load screen no load number says "Estimated", and every load number
+ * (`[data-load-number]`) sits in a scope (`[data-load-info-scope]`) with an info control
+ * (`button[data-load-info]`) named "About <name>: how it is worked out, what it rests on and source".
+ * `except` removes AI-written prose (the narrative card) from the word check: it is text, not a
+ * load number. Returns the number of load numbers checked.
+ */
+export async function expectQuietLoadNumbers(page: Page, except: string[] = []): Promise<number> {
+  const result = await page.evaluate((exceptSelectors) => {
+    const main = document.querySelector("main");
+    if (!main) return { words: ["no main"], orphans: 0, numbers: 0, badNames: [] as string[] };
+    // Every text node, screen-reader-only text included (accessible names count too).
+    const excluded = exceptSelectors.flatMap((selector) => [...main.querySelectorAll(selector)]);
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    const words: string[] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("[hidden]") || excluded.some((element) => element.contains(parent))) continue;
+      if (/\bestimated\b/i.test(node.textContent ?? "")) words.push((node.textContent ?? "").trim());
+    }
+    for (const element of main.querySelectorAll("[aria-label]")) {
+      if (excluded.some((excludedElement) => excludedElement.contains(element))) continue;
+      const label = element.getAttribute("aria-label") ?? "";
+      if (/\bestimated\b/i.test(label)) words.push(label);
+    }
+    const numbers = [...main.querySelectorAll("[data-load-number]")];
+    const orphans = numbers.filter((number) => !number.closest("[data-load-info-scope]")?.querySelector("button[data-load-info]")).length;
+    const badNames = [...main.querySelectorAll("button[data-load-info]")]
+      .map((button) => button.getAttribute("aria-label") ?? "")
+      .filter((name) => !/^About .+: how it is worked out, what it rests on and source$/.test(name));
+    return { words, orphans, numbers: numbers.length, badNames };
+  }, except);
+  expect(result.words, "no load number or label says Estimated").toEqual([]);
+  expect(result.orphans, "every load number has an info control").toBe(0);
+  expect(result.badNames).toEqual([]);
+  return result.numbers;
+}
+
+/**
+ * Opens the first info control with the keyboard (focus + Enter), checks the panel says the
+ * number is an estimate and links to the Science page, then closes it with Escape and checks
+ * focus returns.
+ */
+export async function expectInfoControlWorksByKeyboard(page: Page): Promise<void> {
+  const info = page.locator("main button[data-load-info]").first();
+  await info.focus();
+  await expect(info).toBeFocused();
+  await expect(info).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Enter");
+  await expect(info).toHaveAttribute("aria-expanded", "true");
+  const panelId = await info.getAttribute("aria-controls");
+  const panel = page.locator(`[id="${panelId ?? ""}"]`);
+  await expect(panel).toBeVisible();
+  // 2026-12-03: two short sentences and a link to the Science page; no headings, no confidence word.
+  await expect(panel).toContainText("An estimate, not a medical measurement.");
+  await expect(panel).not.toContainText(/(low|medium|high) confidence/i);
+  await expect(panel.getByRole("link", { name: "How Zamor works" })).toHaveAttribute("href", /^\/science#[a-z-]+$/);
+  await page.keyboard.press("Escape");
+  await expect(info).toHaveAttribute("aria-expanded", "false");
+  await expect(info).toBeFocused();
+  await expect(panel).toBeHidden();
+}
+
+/**
+ * Opens the load screens in Detailed from the first paint (the choice is remembered per screen
+ * in localStorage). Since 2026-12-01 Simple shows one number, the body and one input; the
+ * comparisons, legends, badges and lists these specs check live in Detailed.
+ */
+export async function preferDetailedView(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    for (const screen of ["today", "body", "trends"]) window.localStorage.setItem(`zamor.view.${screen}`, "detailed");
+  });
+}
+
+/**
+ * Logs out through the top bar: "Log out" sits behind the profile button since the handoff
+ * restyle (2026-12-01). The profile button is a real button with `aria-expanded`; the menu's
+ * "Log out" is a real button too.
+ */
+export async function logOutFromHeader(page: Page): Promise<void> {
+  const profile = page.getByTestId("profile-button");
+  await expect(profile).toHaveAttribute("aria-expanded", "false");
+  await profile.click();
+  await expect(profile).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Log out" }).click();
+}
+
+/** Opens the check-in on Today (one row until tapped, since 2026-12-01). */
+export async function openCheckin(page: Page): Promise<void> {
+  const disclosure = page.getByTestId("checkin-disclosure");
+  if ((await disclosure.getAttribute("open")) === null) await disclosure.locator("summary").click();
 }

@@ -77,11 +77,9 @@ describe("grant form: family role and the weekly overview", () => {
     const form = await openForm(user);
     const overview = within(form).getByRole("checkbox", { name: "Include me in their weekly overview" });
     // The option applies to adults too (the overview lists only athletes who turned it on).
-    expect(overview).toHaveAccessibleDescription(
-      "If on, they see a short weekly list of notable changes in your estimated load. It only applies when Load is on. Off by default.",
-    );
+    expect(overview).toHaveAccessibleDescription("They see a weekly list of notable changes in your load. Needs Load on.");
     expect(overview).not.toBeChecked();
-    expect(within(form).getByLabelText("What it's for")).toHaveAccessibleDescription(/A short label just for you, for example “Autumn block”\. It isn't shown to them\./);
+    expect(within(form).getByLabelText("What it's for")).toHaveAccessibleDescription(/Just for you\. Not shown to them\./);
     expect(overview).not.toHaveAccessibleDescription(new RegExp(DIGEST_MINOR_NOTE));
     await user.click(within(form).getByRole("radio", { name: "Family member" }));
     expect(within(form).getByTestId("role-description")).toHaveTextContent("A parent or family member");

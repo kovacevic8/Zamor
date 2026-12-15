@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { getLegalVersions, signup } from "@/lib/api/endpoints";
 import type { LegalVersions } from "@/lib/api/types";
 import { LEGAL_UNAVAILABLE_ERROR } from "@/lib/auth/copy";
-import { nextPathFromLocation } from "@/lib/nextPath";
+import { landingPath } from "@/lib/home/landing";
 import { SignupForm } from "./SignupForm";
 import { toSubmitError } from "./submitError";
 import type { SignupValues, SubmitError } from "./validation";
@@ -52,12 +52,14 @@ export function SignupScreen() {
       setSubmitError({ code: "legal_unavailable", message: LEGAL_UNAVAILABLE_ERROR });
       return;
     }
+    let destination: string;
     try {
-      await signup({
+      const response = await signup({
         ...values,
         accepted_terms_version: legal.terms_version,
         accepted_privacy_version: legal.privacy_version,
       });
+      destination = landingPath(response.user.primary_use);
     } catch (error) {
       const next = toSubmitError(error);
       if (next.code === "legal_not_accepted") {
@@ -68,7 +70,7 @@ export function SignupScreen() {
       setSubmitError(next);
       return;
     }
-    router.replace(nextPathFromLocation());
+    router.replace(destination);
     router.refresh();
   }
 

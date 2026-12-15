@@ -1,8 +1,9 @@
 """Recovery metrics (Phase 6 AC6.3; docs/API.md "Recovery"; docs/LOAD_MODEL.md section 11.2).
 
 Resting heart rate, HRV (SDNN, Apple Health), HRV (RMSSD, WHOOP / Garmin / Health Connect) and
-sleep duration, each described by the engine's `recovery_summary` against the athlete's own
-28-day baseline (fixed descriptive templates; no readiness score, no verdict). Owner-only:
+sleep duration, each described by the engine's `recovery_summary`: the mean of the 7 days
+ending today against the athlete's own range over the 28 days before those 7 (fixed descriptive
+templates; no readiness score, no verdict). Owner-only:
 recovery is not a sharing category and has no shared read path.
 
 One source per metric (integrations default 3): when several source apps hold values of a
@@ -85,8 +86,11 @@ def daily_rows(
     return {day: row for day, row in rows.items() if day >= first}
 
 
-def summary_of(rows: dict[dt.date, RecoveryMetricRow], metric: RecoveryMetric) -> RecoverySummary:
-    return recovery_summary(metric, [_value(row) for row in rows.values()])
+def summary_of(
+    rows: dict[dt.date, RecoveryMetricRow], metric: RecoveryMetric, today: dt.date
+) -> RecoverySummary:
+    """The 7 days ending `today` (athlete's timezone) against the 28 days before them."""
+    return recovery_summary(metric, [_value(row) for row in rows.values()], as_of=today)
 
 
 class MetricView(NamedTuple):
@@ -101,7 +105,7 @@ def summaries(db: Session, athlete: Athlete, today: dt.date) -> dict[RecoveryMet
     out: dict[RecoveryMetric, MetricView] = {}
     for metric in RECOVERY_METRICS:
         selection, rows = select_source(db, athlete, metric, today)
-        out[metric] = MetricView(summary_of(rows, metric), rows, selection)
+        out[metric] = MetricView(summary_of(rows, metric, today), rows, selection)
     return out
 
 

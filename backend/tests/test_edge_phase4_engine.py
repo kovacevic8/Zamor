@@ -31,7 +31,8 @@ from tests.conftest import collect_keys, collect_strings, make_activity, make_se
 
 MONDAY = dt.date(2026, 10, 5)
 D = dt.timedelta
-UPPER = ("elbow", "forearm_wrist", "shoulder")
+# KB 0.5.0 / engine 0.5.1: upper_arm and hand join the upper-limb regions of the side split.
+UPPER = ("elbow", "forearm_wrist", "hand", "shoulder", "upper_arm")
 
 # Section 7.3, written out by hand (not read from the engine constant). Engine 0.3.2: clay and
 # grass deceleration 1.1 -> 1.0, carpet impact 0.9 -> 1.0 (literature review).
@@ -48,7 +49,8 @@ TABLE: dict[str, tuple[float, float]] = {
 # All at explicit moderate intensity -> intensity multiplier 1.0.
 FOOTWORK = make_activity(
     name_raw="footwork", canonical_id="tennis_footwork_drill", duration_min=10, intensity="moderate"
-)  # scaled 10 x 1.2 = 12; ankle_foot impact 0.6, quadriceps deceleration 0.8, calves tendon 0.8
+)  # scaled 10 x 1.2 = 12; ankle_foot impact 0.2 and foot impact 0.4 (KB 0.5.0 split of the old
+# ankle_foot 0.6), quadriceps deceleration 0.8, calves tendon 0.8
 SERVES_100 = make_activity(
     name_raw="serves",
     canonical_id="tennis_serve_practice",
@@ -183,9 +185,11 @@ def test_surface_applies_to_a_tennis_entry_in_a_non_tennis_session(
 ) -> None:
     impact, decel = TABLE[surface]
     result = _regional(kb, [FOOTWORK], surface, sport=session_sport)
-    # footwork scaled 12: ankle_foot impact 12 x m x 0.6, quadriceps deceleration 12 x m x 0.8,
+    # footwork scaled 12: ankle_foot impact 12 x m x 0.2, foot impact 12 x m x 0.4 (KB 0.5.0
+    # shares the old ankle_foot 0.6 between them), quadriceps deceleration 12 x m x 0.8,
     # calves tendon 12 x 0.8 = 9.6 (never modified)
-    assert _value(result, "ankle_foot", "impact") == pytest.approx(12 * impact * 0.6)
+    assert _value(result, "ankle_foot", "impact") == pytest.approx(12 * impact * 0.2)
+    assert _value(result, "foot", "impact") == pytest.approx(12 * impact * 0.4)
     assert _value(result, "quadriceps", "deceleration") == pytest.approx(12 * decel * 0.8)
     assert _value(result, "calves", "tendon") == pytest.approx(9.6)
     factors = result.activity_factors[0]
@@ -202,15 +206,17 @@ def test_surface_applies_to_a_tennis_entry_in_a_non_tennis_session(
 def test_surface_never_applies_to_a_non_tennis_entry(
     kb: KnowledgeBase, session_sport: str, surface: str
 ) -> None:
-    # A running entry (impact on calves, knee, ankle_foot) is not modified on any surface even
-    # inside a tennis session: easy run 10 min x 0.8 = 8; ankle_foot impact 8 x 0.6 = 4.8.
+    # A running entry (impact on calves, knee, ankle_foot, foot, shin) is not modified on any
+    # surface even inside a tennis session: easy run 10 min x 0.8 = 8; KB 0.5.0 shares the old
+    # ankle_foot impact 0.6 as ankle_foot 0.2 -> 8 x 0.2 = 1.6 and foot 0.4 -> 8 x 0.4 = 3.2.
     run = make_activity(
         name_raw="jog", canonical_id="easy_run", kind="conditioning", duration_min=10,
         intensity="moderate",
     )  # fmt: skip
     plain = _regional(kb, [run], None, sport=session_sport)
     result = _regional(kb, [run], surface, sport=session_sport)
-    assert _value(result, "ankle_foot", "impact") == pytest.approx(4.8)
+    assert _value(result, "ankle_foot", "impact") == pytest.approx(1.6)
+    assert _value(result, "foot", "impact") == pytest.approx(3.2)
     assert result.exposures == plain.exposures
     factors = result.activity_factors[0]
     assert factors.surface is None and factors.surface_multipliers is None
@@ -276,13 +282,23 @@ def test_regional_output_is_identical_across_fresh_kb_loads(kb: KnowledgeBase) -
         ("0.3.0", "0.3.2", True),  # engine 0.3.2 -> 0.4.0 (Phase 6 outputs, version policy)
         ("0.3.0", "0.4.0", True),  # engine 0.4.0 -> 0.5.0 (WHOOP/Garmin additions, policy)
         ("0.3.0", "0.5.0", True),  # KB 0.3.0 -> 0.4.0 (Phase 7 multi-sport entries, patterns)
-        ("0.4.0", "0.5.0", False),
+        ("0.4.0", "0.5.0", True),  # KB 0.4.0 -> 0.5.0 (region coverage) and engine -> 0.5.1
+        ("0.4.0", "0.5.1", True),  # KB 0.4.0 -> 0.5.0 alone
+        ("0.5.0", "0.5.0", True),  # engine 0.5.0 -> 0.5.1 alone (upper_arm, hand in the split)
+        ("0.5.0", "0.5.1", True),  # KB 0.5.0 -> 0.6.0 (structures) and engine -> 0.6.0
+        ("0.5.0", "0.6.0", True),  # KB 0.5.0 -> 0.6.0 alone
+        ("0.6.0", "0.5.1", True),  # engine 0.5.1 -> 0.6.0 alone (per-structure estimates)
+        ("0.6.0", "0.6.0", True),  # engine 0.6.0 -> 0.7.0 (AI-estimate fields, output shape)
+        ("0.6.0", "0.7.0", True),  # KB 0.6.0 -> 0.7.0 (sets, sites) and engine -> 0.8.0
+        ("0.7.0", "0.7.0", True),  # engine 0.7.0 -> 0.8.0 alone (skip rule, new blocks)
+        ("0.6.0", "0.8.0", True),  # KB 0.6.0 -> 0.7.0 alone (strength entries in sets)
+        ("0.7.0", "0.8.0", False),
     ],
 )
 def test_rows_from_before_kb_0_2_0_or_engine_0_3_0_are_stale(
     kb: KnowledgeBase, kb_version: str, engine_version: str, stale: bool
 ) -> None:
-    assert (kb.version, ENGINE_VERSION) == ("0.4.0", "0.5.0")
+    assert (kb.version, ENGINE_VERSION) == ("0.7.0", "0.8.0")
     assert is_stale(kb_version, engine_version, kb.version, ENGINE_VERSION) is stale
 
 

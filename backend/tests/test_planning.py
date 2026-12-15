@@ -1,9 +1,10 @@
 """Planned vs actual (LOAD_MODEL.md section 10.2). Expected values are hand-computed in comments.
 
-KB entries used (KB 0.3.x, expert estimates):
+KB entries used (KB 0.5.0, expert estimates):
 - easy_run: minutes, unit_scale 0.8, mapping moderate (0.75); calves {muscular 0.6, impact 0.6},
-  achilles {tendon 0.6}, knee {impact 0.4}, ankle_foot {impact 0.6}, quadriceps {muscular 0.4},
-  hip_flexors {muscular 0.4}, whole_body {metabolic 0.8}
+  achilles {tendon 0.6}, knee {impact 0.4}, ankle_foot {impact 0.2}, foot {impact 0.4, tendon
+  0.4}, shin {impact 0.4, muscular 0.4}, quadriceps {muscular 0.4}, hip_flexors {muscular 0.4},
+  whole_body {metabolic 0.8} (until KB 0.4.0: ankle_foot {impact 0.6}, no foot or shin)
 - back_squat: reps, unit_scale 0.3, mapping moderate; quadriceps {muscular 1.0}, hip_glutes
   {muscular 0.8}, hip_adductors {muscular 0.4}, knee {joint 0.6, tendon 0.4}, lumbar {muscular
   0.4, joint 0.4}, whole_body {neuromuscular 0.6}
@@ -106,7 +107,9 @@ def planned() -> ParsedSession:
 @pytest.fixture()
 def actual(kb: KnowledgeBase) -> LoadEstimate:
     # easy run 50 min + back squat 3 x 5, session RPE 7 -> high (1.3)
-    # run scaled = 50 x 1.3 x 0.8 = 52; squat scaled = 15 x 1.3 x 0.3 = 5.85
+    # run scaled = 50 x 1.3 x 0.8 = 52
+    # squat, KB 0.7.0 (strength entries are measured in sets, unit scale 3.0):
+    # scaled = 3 sets x 1.3 x 3.0 = 11.7 (until 0.7.0, in reps: 15 x 1.3 x 0.3 = 5.85)
     return _estimate(_session([_run(50), _squat(3, 5)], duration=50, rpe=7), kb)
 
 
@@ -135,14 +138,16 @@ def test_region_values_hand_computed(
     assert calves.change_pct == pytest.approx(62.5)
     assert calves.name == "Calves"
     whole_body = _region(result, "whole_body")
-    # planned 32 x 0.8 = 25.6; actual 52 x 0.8 + 5.85 x 0.6 = 41.6 + 3.51 = 45.11
+    # planned 32 x 0.8 = 25.6; actual 52 x 0.8 + 11.7 x 0.6 = 41.6 + 7.02 = 48.62
+    # (45.11 while the squat was 5.85)
     assert whole_body.planned == pytest.approx(25.6)
-    assert whole_body.actual == pytest.approx(45.11)
+    assert whole_body.actual == pytest.approx(48.62)
     knee = _region(result, "knee")
-    # planned 32 x 0.4 = 12.8; actual 52 x 0.4 + 5.85 x (0.6 + 0.4) = 20.8 + 5.85 = 26.65
+    # planned 32 x 0.4 = 12.8; actual 52 x 0.4 + 11.7 x (0.6 + 0.4) = 20.8 + 11.7 = 32.5
+    # (26.65 while the squat was 5.85)
     assert knee.planned == pytest.approx(12.8)
-    assert knee.actual == pytest.approx(26.65)
-    assert knee.change_pct == pytest.approx((26.65 - 12.8) / 12.8 * 100)
+    assert knee.actual == pytest.approx(32.5)
+    assert knee.change_pct == pytest.approx((32.5 - 12.8) / 12.8 * 100)
     # confidence = 0.9 x 0.75 (moderate mapping) = 0.675 for every exposure on both sides
     assert calves.planned_confidence == pytest.approx(0.675)
     assert calves.actual_confidence == pytest.approx(0.675)
@@ -154,10 +159,11 @@ def test_region_only_in_actual_has_null_change_and_planned_confidence(
     kb: KnowledgeBase, planned: ParsedSession, actual: LoadEstimate
 ) -> None:
     lumbar = _region(planned_vs_actual(planned, actual, kb), "lumbar")
-    # lumbar comes from the squat only: 5.85 x (0.4 + 0.4) = 4.68; planned 0 -> change null
+    # lumbar comes from the squat only: 11.7 x (0.4 + 0.4) = 9.36 (KB 0.7.0, sets; it was
+    # 5.85 x 0.8 = 4.68 in reps); planned 0 -> change null
     assert lumbar.planned == 0.0
-    assert lumbar.actual == pytest.approx(4.68)
-    assert lumbar.difference == pytest.approx(4.68)
+    assert lumbar.actual == pytest.approx(9.36)
+    assert lumbar.difference == pytest.approx(9.36)
     assert lumbar.change_pct is None
     assert lumbar.planned_confidence is None
     assert lumbar.actual_confidence == pytest.approx(0.675)
@@ -199,6 +205,8 @@ def test_regions_sorted_by_larger_side_then_id(
         "achilles",
         "knee",
         "ankle_foot",
+        "foot",
+        "shin",
         "quadriceps",
         "hip_flexors",
         "whole_body",

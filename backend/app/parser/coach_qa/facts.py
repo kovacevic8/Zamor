@@ -97,8 +97,6 @@ def sample_fact_pack() -> FactPack:
                 "days_logged": 4,
                 "change_vs_previous_week_pct": 20.0,
                 "change_vs_4_week_average_pct": -5.0,
-                "monotony": 1.4,
-                "strain": 2604,
             },
             source=reported,
             confidence=0.8,
@@ -186,8 +184,16 @@ def sample_fact_pack() -> FactPack:
             id=recovery_fact_id("resting_hr"),
             kind="recovery",
             date=dt.date(2026, 10, 11),
-            label="Resting heart rate (bpm) vs your 28-day median",
-            values={"latest_bpm": 52, "median_28d_bpm": 54, "vs_usual": "within your usual range"},
+            label=(
+                "Resting heart rate (bpm), 7-day average vs the range most of your last 28 "
+                "days fell in"
+            ),
+            values={
+                "mean_7d_bpm": 52,
+                "latest_bpm": 52,
+                "median_28d_bpm": 54,
+                "vs_usual": "within the range most of your last 28 days fell in",
+            },
             source=Source.WEARABLE,
             confidence=0.7,
         ),

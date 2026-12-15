@@ -51,7 +51,8 @@ MATCHES_URL = "/api/v1/matches"
 TOURNAMENTS_URL = "/api/v1/tournaments"
 EQUIPMENT_URL = "/api/v1/equipment"
 PROFILE_URL = "/api/v1/auth/profile"
-UPPER = ("elbow", "forearm_wrist", "shoulder")
+# KB 0.5.0 / engine 0.5.1: upper_arm and hand join the upper-limb regions of the side split.
+UPPER = ("elbow", "forearm_wrist", "hand", "shoulder", "upper_arm")
 EN, EM, MINUS = chr(0x2013), chr(0x2014), chr(0x2212)
 
 FOOTWORK = make_activity(
@@ -190,10 +191,12 @@ def test_surface_patch_recomputes_and_changes_only_tennis_impact(
             assert c_new["value"] == pytest.approx(c_old["value"] * m)
             if m != 1.0:
                 changed.add((old["region_id"], old["load_type"]))
-    # only lower-limb regions moved (the serve's knee/calves impact included)
+    # only lower-limb regions moved (the serve's knee/calves impact included; KB 0.5.0 adds the
+    # lower-limb regions foot and shin, which carry footwork and serve-landing impact)
     assert {region for region, _ in changed} <= {
-        "ankle_foot", "calves", "hip_adductors", "hip_glutes", "knee", "quadriceps",
+        "ankle_foot", "calves", "foot", "hip_adductors", "hip_glutes", "knee", "quadriceps", "shin",
     }  # fmt: skip
+    assert {"ankle_foot", "foot", "shin"} <= {region for region, _ in changed}
     assert {load_type for _, load_type in changed} == {"impact"}
     for region in UPPER:
         assert (
@@ -239,6 +242,12 @@ def _make_pre_0_3_0(row: LoadEstimateRow, kb_version: str, engine_version: str) 
         ("0.1.0", ENGINE_VERSION),
         ("0.2.0", "0.2.4"),
         ("0.3.0", ENGINE_VERSION),  # KB 0.3.0 -> 0.4.0 (Phase 7): current engine, old KB
+        ("0.4.0", ENGINE_VERSION),  # KB 0.4.0 -> 0.5.0 (region coverage): current engine, old KB
+        ("0.4.0", "0.5.0"),  # the versions every row had before KB 0.5.0 / engine 0.5.1
+        ("0.5.0", "0.5.1"),  # the versions every row had before KB 0.6.0 / engine 0.6.0
+        ("0.6.0", "0.6.0"),  # engine 0.6.0 -> 0.7.0 (AI-estimate fields): old engine
+        ("0.6.0", "0.7.0"),  # the versions every row had before KB 0.7.0 / engine 0.8.0
+        ("0.7.0", "0.7.0"),  # engine 0.7.0 -> 0.8.0 alone: current KB, old engine
     ],
 )
 def test_rows_from_kb_0_1_0_or_engine_0_2_4_are_stale_until_recomputed(
@@ -271,6 +280,8 @@ def test_rows_from_kb_0_1_0_or_engine_0_2_4_are_stale_until_recomputed(
         "skipped": 0,
         "kb_version": kb.version,
         "engine_version": ENGINE_VERSION,
+        "ai_estimates_scheduled": 0,  # 2026-12-03, additive: estimator off
+        "ai_estimates_deferred": 0,
     }
     body = _weekly(auth_client)
     assert body["stale_estimates"] == 0
@@ -846,6 +857,7 @@ def test_logs_never_carry_scores_opponents_names_details_or_notes(
 VOLATILE = {
     "id", "session_id", "tournament_id", "equipment_id", "parse_run_id", "created_at",
     "updated_at", "computed_at", "activity_id",
+    "rpe_rated_at",  # 2026-12-04: a server timestamp, like `created_at`
 }  # fmt: skip
 
 

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Response
 
 from app.api.deps import CurrentAthlete, DbDep
 from app.api.errors import error_responses
-from app.schemas.tennis import MatchIn, MatchOut, MatchPatch
+from app.schemas.tennis import MatchCreate, MatchOut, MatchPatch
 from app.services import matches as match_service
 
 router = APIRouter(prefix="/api/v1", tags=["matches"])
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/api/v1", tags=["matches"])
     responses=error_responses(401, 404, 422),
 )
 def create_match(
-    session_id: uuid.UUID, payload: MatchIn, athlete: CurrentAthlete, db: DbDep
+    session_id: uuid.UUID, payload: MatchCreate, athlete: CurrentAthlete, db: DbDep
 ) -> MatchOut:
     """Add a match to one of the athlete's sessions (after its last match; at most 10 per
     session, else `422 too_many_matches`). A `tournament_id` must be the athlete's own."""

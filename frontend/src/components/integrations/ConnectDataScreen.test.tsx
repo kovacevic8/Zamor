@@ -51,8 +51,11 @@ describe("ConnectDataScreen", () => {
     const { container } = renderScreen();
     expect(screen.getByRole("heading", { level: 1, name: "Connect data" })).toBeInTheDocument();
     const steps = within(screen.getByTestId("how-to-steps")).getAllByRole("listitem");
-    expect(steps).toHaveLength(4);
-    expect(steps[1]).toHaveTextContent("Tap your profile picture, then Export All Health Data.");
+    // Three short steps (trim of 2026-12-03).
+    expect(steps).toHaveLength(3);
+    expect(steps[1]).toHaveTextContent("Tap Export All Health Data.");
+    expect(screen.queryByText(/Bring in workouts, heart rate and sleep/)).toBeNull();
+    expect(screen.queryByText(/Large exports can take a minute/)).toBeNull();
     for (const line of PRIVACY_LINES) expect(screen.getByText(line)).toBeInTheDocument();
     expect(screen.getByTestId("health-connect-note")).toHaveTextContent(HEALTH_CONNECT_NOTE);
     expect(screen.getByLabelText("Apple Health export (.zip or .xml)")).toHaveAttribute("accept", expect.stringContaining(".zip"));

@@ -448,6 +448,7 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/load/sessions/{session_id}"),
     ("POST", "/api/v1/load/recompute"),
     ("GET", "/api/v1/kb/activities"),
+    ("GET", "/api/v1/kb/structures"),  # KB 0.6.0: the structure catalogue
     # Pre-launch: the landing page's early-access waitlist (docs/API.md "Waitlist").
     # Unauthenticated by design; it stores an email and an age self-declaration only, has no
     # foreign keys and is never joined to users or athletes.
@@ -463,9 +464,36 @@ PHASE_1_ROUTES: set[tuple[str, str]] = {
     ("PUT", "/api/v1/wellness/{date}"),
     ("GET", "/api/v1/wellness"),
     ("DELETE", "/api/v1/wellness/{date}"),
+    # 2026-12-02: rest days (the caller's own rows only; no list of people)
+    ("PUT", "/api/v1/rest-days/{date}"),
+    ("GET", "/api/v1/rest-days"),
+    ("DELETE", "/api/v1/rest-days/{date}"),
     ("POST", "/api/v1/soreness"),
     ("GET", "/api/v1/soreness"),
     ("DELETE", "/api/v1/soreness/{entry_id}"),
+    # Health log (medical and biomechanics review 2026-12-04, migration 0028; docs/API.md
+    # "Soreness and pain", "Illness notes", "Health problems", "Measurements", "Safety notes").
+    # All require auth. The option lists and the two safety notes are static and hold no athlete
+    # data; every other route reads or writes the calling athlete's own rows only (another
+    # athlete's row is a 404). Illness notes, health problems and measurements are owner-only
+    # (`OWNER_ONLY_TABLES`): none has a shared counterpart.
+    ("GET", "/api/v1/soreness/areas"),
+    ("GET", "/api/v1/safety-info"),
+    ("GET", "/api/v1/illness-log/options"),
+    ("POST", "/api/v1/illness-log"),
+    ("GET", "/api/v1/illness-log"),
+    ("PUT", "/api/v1/illness-log/{entry_id}"),
+    ("DELETE", "/api/v1/illness-log/{entry_id}"),
+    ("POST", "/api/v1/health-problems"),
+    ("GET", "/api/v1/health-problems"),
+    ("GET", "/api/v1/health-problems/{problem_id}"),
+    ("PUT", "/api/v1/health-problems/{problem_id}"),
+    ("DELETE", "/api/v1/health-problems/{problem_id}"),
+    ("GET", "/api/v1/measurements/kinds"),
+    ("POST", "/api/v1/measurements"),
+    ("GET", "/api/v1/measurements"),
+    ("PUT", "/api/v1/measurements/{measurement_id}"),
+    ("DELETE", "/api/v1/measurements/{measurement_id}"),
     # Phase 3 T4: the weekly narrative (docs/API.md "Weekly report (Phase 3)"). Both require
     # auth and cite only the calling athlete's own sessions of that week.
     ("GET", "/api/v1/reports/weekly"),
@@ -857,7 +885,10 @@ def test_signup_and_me_responses_carry_no_internal_user_fields(client: TestClien
     assert set(body["athlete"]) == {
         "id", "display_name", "date_of_birth", "is_minor", "primary_sport", "secondary_sports",
         "handedness", "timezone", "units", "capabilities",
+        # 2026-12-04 (migration 0030): the account's own profile fields, null until entered.
+        "backhand", "max_heart_rate",
     }  # fmt: skip
+    assert (body["athlete"]["backhand"], body["athlete"]["max_heart_rate"]) == (None, None)
     assert uuid.UUID(body["athlete"]["id"]) != uuid.UUID(body["user"]["id"])
     assert client.get(ME).json() == body
 

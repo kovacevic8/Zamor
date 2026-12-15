@@ -172,7 +172,7 @@ def test_response_strings_come_only_from_the_public_vocabulary(
     collect_strings(body, found)
     served = {text for _, text in found}
     allowed = (
-        {kb.version, "minutes", "reps", "count"}
+        {kb.version, "minutes", "reps", "sets", "count"}
         | {s.value for s in Sport}
         | {k.value for k in ActivityKind}
         | set(kb.activities)

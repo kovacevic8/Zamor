@@ -1,119 +1,53 @@
-// Generates the PWA icons (public/icons/icon-192.png, icon-512.png) and the Apple touch icon
-// (src/app/apple-icon.png, a Next.js file convention) without any image dependency.
-// Each icon is a solid brand-blue square with a lime "Z" (the Zamor wordmark initial, the same
-// shape as src/app/icon.svg), written as an 8-bit RGB PNG by hand (PNG signature + IHDR +
-// zlib-deflated IDAT + IEND). Run with `npm run make:icons`; the output is committed, so this
-// only needs re-running when the brand colours or the glyph change.
-import { deflateSync } from "node:zlib";
-import { mkdirSync, writeFileSync } from "node:fs";
+// Generates the PWA icons (public/icons/icon-192.png, icon-512.png), the Apple touch icon
+// (src/app/apple-icon.png, a Next.js file convention) and the iPhone app icon
+// (../ios/Zamor/Assets.xcassets/AppIcon.appiconset/icon-1024.png): the Zamor mark, a lower-case
+// Greek zeta in peach on the evergreen canvas lit from above (the same path as
+// src/components/site/ZetaMark.tsx and src/app/icon.svg). Square with no rounded corners and no
+// transparency: iOS and Android apply their own mask. Rendered with the Chromium that Playwright
+// installs (a dev dependency). Run with `npm run make:icons`; the output is committed, so this
+// only needs re-running when the brand colours or the mark change.
+import { chromium } from "@playwright/test";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BRAND = [0x2b, 0x5c, 0xf6]; // --primary (light theme)
-const LIME = [0xcb, 0xff, 0x3a]; // --accent, high contrast on the brand blue
-
-// The "Z" of src/app/icon.svg on a 64-unit grid: M17 17 H47 V25.5 L29.5 38.5 H47 V47 H17 V38.5 L34.5 25.5 Z
-const GLYPH = [
-  [17, 17],
-  [47, 17],
-  [47, 25.5],
-  [29.5, 38.5],
-  [47, 38.5],
-  [47, 47],
-  [17, 47],
-  [17, 38.5],
-  [34.5, 25.5],
-  [17, 25.5],
-];
-
-const CRC_TABLE = new Int32Array(256).map((_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c;
-});
-
-function crc32(bytes) {
-  let crc = -1;
-  for (const b of bytes) crc = CRC_TABLE[(crc ^ b) & 0xff] ^ (crc >>> 8);
-  return (crc ^ -1) >>> 0;
-}
-
-function chunk(type, data) {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const typeAndData = Buffer.concat([Buffer.from(type, "ascii"), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(typeAndData));
-  return Buffer.concat([len, typeAndData, crc]);
-}
-
-function png(size, pixelAt) {
-  const raw = Buffer.alloc((size * 3 + 1) * size);
-  for (let y = 0; y < size; y += 1) {
-    const row = y * (size * 3 + 1);
-    raw[row] = 0; // filter type: none
-    for (let x = 0; x < size; x += 1) {
-      const [r, g, b] = pixelAt(x, y);
-      const i = row + 1 + x * 3;
-      raw[i] = r;
-      raw[i + 1] = g;
-      raw[i + 2] = b;
-    }
-  }
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // colour type: RGB
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", ihdr),
-    chunk("IDAT", deflateSync(raw, { level: 9 })),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
-
-/** Even-odd point-in-polygon test on the 64-unit glyph grid. */
-function insideGlyph(x, y) {
-  let inside = false;
-  for (let i = 0, j = GLYPH.length - 1; i < GLYPH.length; j = i, i += 1) {
-    const [xi, yi] = GLYPH[i];
-    const [xj, yj] = GLYPH[j];
-    const crosses = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
-    if (crosses) inside = !inside;
-  }
-  return inside;
-}
-
-const SAMPLES = 4; // 4x4 supersampling gives a smooth edge at 192px
-
-function icon(size) {
-  const scale = 64 / size;
-  return png(size, (x, y) => {
-    let covered = 0;
-    for (let sy = 0; sy < SAMPLES; sy += 1) {
-      for (let sx = 0; sx < SAMPLES; sx += 1) {
-        const gx = (x + (sx + 0.5) / SAMPLES) * scale;
-        const gy = (y + (sy + 0.5) / SAMPLES) * scale;
-        if (insideGlyph(gx, gy)) covered += 1;
-      }
-    }
-    const t = covered / (SAMPLES * SAMPLES);
-    return BRAND.map((v, i) => Math.round(v + (LIME[i] - v) * t));
-  });
-}
-
+const ZETA = "M7.25 4.5H16.75C13 7.2 8 10.2 8 13.4C8 15.6 9.8 16.3 12 16.3H13.6C15.4 16.3 16.6 17.3 16.6 18.7C16.6 19.8 15.9 20.6 14.7 21";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const targets = [
-  { size: 192, file: join(root, "public", "icons", "icon-192.png") },
-  { size: 512, file: join(root, "public", "icons", "icon-512.png") },
-  { size: 180, file: join(root, "src", "app", "apple-icon.png") },
-];
-for (const { size, file } of targets) {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, icon(size));
-  console.log(`wrote ${file}`);
+
+function svg(size) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="0%" r="95%">
+      <stop offset="0" stop-color="#FF9F6E" stop-opacity=".5"/>
+      <stop offset=".55" stop-color="#FF9F6E" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#0A110E" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".55"/></filter>
+  </defs>
+  <rect width="24" height="24" fill="#0A110E"/>
+  <rect width="24" height="24" fill="url(#glow)"/>
+  <g transform="translate(12 12.4) scale(.74) translate(-12 -12.75)" fill="none" stroke="#FF9F6E" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="${ZETA}" filter="url(#soft)" opacity=".6"/>
+    <path d="${ZETA}"/>
+  </g>
+</svg>`;
 }
+
+const targets = [
+  [192, join(root, "public/icons/icon-192.png")],
+  [512, join(root, "public/icons/icon-512.png")],
+  [180, join(root, "src/app/apple-icon.png")],
+];
+const iosIcons = join(root, "../ios/Zamor/Assets.xcassets/AppIcon.appiconset");
+if (existsSync(iosIcons)) targets.push([1024, join(iosIcons, "icon-1024.png")]);
+
+const browser = await chromium.launch();
+for (const [size, file] of targets) {
+  const page = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 });
+  await page.setContent(`<body style="margin:0">${svg(size)}</body>`);
+  mkdirSync(dirname(file), { recursive: true });
+  await page.screenshot({ path: file, omitBackground: false });
+  await page.close();
+  console.log(file);
+}
+await browser.close();

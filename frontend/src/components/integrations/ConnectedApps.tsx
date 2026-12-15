@@ -15,7 +15,6 @@ import { callbackNotice, hasCallbackQuery, type CallbackNotice } from "@/lib/int
 import {
   CONFIRM_DISCONNECT,
   CONNECTED_APPS_HEADING,
-  CONNECTED_APPS_INTRO,
   CONNECTIONS_LOADING,
   CONNECT_ACTION,
   CONSENT_CANCEL,
@@ -29,7 +28,6 @@ import {
   DISMISS,
   KEEP_DATA_OPTION,
   NOT_AVAILABLE,
-  NOT_AVAILABLE_TEXT,
   NOT_UPDATED_YET,
   PROVIDER_NAMES,
   PROVIDER_READS,
@@ -132,7 +130,6 @@ export function ConnectedApps() {
       <h2 id="connected-apps-heading" className="text-lg font-bold">
         {CONNECTED_APPS_HEADING}
       </h2>
-      <p className="text-sm text-muted">{CONNECTED_APPS_INTRO}</p>
 
       <div ref={noticeRef} tabIndex={-1} data-testid="connection-notice" className="flex flex-col outline-none focus-visible:outline-2">
         <div
@@ -348,8 +345,6 @@ function ProviderCard({ connection, backfillDays, hasStoredValues, onChanged }: 
         </p>
       ) : null}
 
-      <p className="text-sm">{PROVIDER_READS[provider]}</p>
-      {!enabled ? <p className="text-sm text-muted">{NOT_AVAILABLE_TEXT}</p> : null}
 
       {panel === null && (enabled || hasStoredValues) ? (
         <div className="flex flex-wrap gap-2">

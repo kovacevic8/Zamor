@@ -32,7 +32,7 @@ from app.core.sharing import (
 )
 from app.db.base import Base
 from app.safety.language import find_violations
-from app.services.soreness import GUIDANCE_MESSAGE
+from app.services.soreness import GUIDANCE_MESSAGE, REASON_TEXT
 from tests.conftest import (
     KB_ACTIVITIES_URL,
     REPORTS_REGENERATE_URL,
@@ -67,9 +67,23 @@ WELLNESS_NOTE = "SENTINEL-WELLNESS slept in the car"
 SORENESS_NOTE = "SENTINEL-SORENESS twinge after serves"
 PHRASE = "zebra quokka drill"
 NARRATIVE = "SENTINEL-NARRATIVE you logged two sessions."
-NO_GUIDANCE = {"show": False, "reasons": [], "message": None}
-SEVERE = {"show": True, "reasons": ["severe"], "message": GUIDANCE_MESSAGE}
-PERSISTENT = {"show": True, "reasons": ["persistent"], "message": GUIDANCE_MESSAGE}
+
+
+def _guidance(*codes: str) -> dict[str, Any]:
+    return {
+        "show": bool(codes),
+        "reasons": list(codes),
+        "reason_details": [{"code": code, "text": REASON_TEXT[code]} for code in codes],
+        "message": GUIDANCE_MESSAGE if codes else None,
+    }
+
+
+NO_GUIDANCE = _guidance()
+# Medical and biomechanics review 2026-12-04 (package H): the reasons `severe` / `persistent`
+# became `rated_high` (a pain rating of 7 or more in the week) and `several_days` (pain on 3 or
+# more days of the week, consecutive or not). The constant names are kept.
+SEVERE = _guidance("rated_high")
+PERSISTENT = _guidance("several_days")
 WELLNESS_KEYS = {"sleep_quality", "fatigue", "stress", "soreness", "wellness", "vs_usual"}
 SORENESS_KEYS = {"severity", "guidance", "guidance_by_region", "region_name"}
 NOT_FOUND = {"detail": {"code": "not_found", "message": "Not found."}}
@@ -399,8 +413,11 @@ def test_severe_pain_older_than_the_window_no_longer_shows_on_a_later_read(
     auth_client: TestClient,
 ) -> None:
     _pain(auth_client, TODAY - timedelta(days=7), severity=9)  # 8 days ending today: outside
-    # docs/API.md: only regions with an entry in the range or in the 7 days ending on `end`
-    assert api_get_soreness(auth_client, TODAY, TODAY).json()["guidance_by_region"] == {}
+    # docs/API.md (changed by the review): every region with an entry in the range or in the
+    # 42 days ending on `end` is listed; a rating outside the 7-day window shows nothing.
+    assert api_get_soreness(auth_client, TODAY, TODAY).json()["guidance_by_region"] == {
+        "knee": NO_GUIDANCE
+    }
     week = api_get_soreness(auth_client, TODAY - timedelta(days=7), TODAY).json()
     assert week["guidance_by_region"] == {"knee": NO_GUIDANCE}  # in range, outside the window
     assert week["items"][0]["guidance"] == SEVERE  # as of its own date
@@ -418,7 +435,9 @@ def test_severe_pain_older_than_the_window_no_longer_shows_on_a_later_read(
         ((date(2026, 9, 30), date(2026, 10, 1), date(2026, 10, 2)), PERSISTENT),  # month end
         ((date(2025, 12, 31), date(2026, 1, 1), date(2026, 1, 2)), PERSISTENT),  # year end
         ((date(2026, 2, 27), date(2026, 2, 28), date(2026, 3, 1)), PERSISTENT),  # non-leap Feb
-        ((date(2024, 2, 28), date(2024, 3, 1), date(2024, 3, 2)), NO_GUIDANCE),  # 29th missing
+        # 29th missing. Changed by the review: 3 pain days in the week no longer need to be
+        # consecutive, so this shows too (it did not under "3 consecutive days").
+        ((date(2024, 2, 28), date(2024, 3, 1), date(2024, 3, 2)), PERSISTENT),
         ((date(2024, 2, 28), date(2024, 2, 29), date(2024, 3, 1)), PERSISTENT),  # leap day
     ],
 )

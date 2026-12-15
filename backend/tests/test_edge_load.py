@@ -291,6 +291,7 @@ def test_row_computed_with_an_older_kb_is_stale_until_recomputed(
         {
             "canonical_id": "tennis_shadow_swing_v0",
             "name": "tennis_shadow_swing_v0",  # not in the current KB: the id is the name
+            "provenance": "table",  # 2026-12-03, additive: a knowledge-base contribution
             "value": 10,
             "pct": 100.0,
             "sessions": 1,
@@ -321,6 +322,8 @@ def test_row_computed_with_an_older_kb_is_stale_until_recomputed(
         "skipped": 0,
         "kb_version": kb.version,
         "engine_version": ENGINE_VERSION,
+        "ai_estimates_scheduled": 0,  # 2026-12-03, additive: estimator off
+        "ai_estimates_deferred": 0,
     }
     assert count_rows(db_session) == 2  # rewritten in place, never duplicated
     for created in (in_week, history):
@@ -428,6 +431,8 @@ def test_repeated_reads_never_duplicate_rows(
         "skipped": 3,
         "kb_version": row_for(db_session, created[0]["id"]).kb_version,
         "engine_version": ENGINE_VERSION,
+        "ai_estimates_scheduled": 0,  # 2026-12-03, additive: estimator off
+        "ai_estimates_deferred": 0,
     }
     assert count_rows(db_session) == 3
     assert api_weekly(other_client, MONDAY).json()["sessions"] == []
@@ -520,6 +525,8 @@ def test_clearing_the_duration_of_a_minutes_activity_makes_it_missing_quantity(
             "name_raw": "side to side hitting",
             "reason": "missing quantity for base unit 'minutes'",
             "reason_code": "missing_quantity",
+            "ai_state": None,  # 2026-12-03, additive: no AI estimate was asked for
+            "ai_reason_code": None,
         }
     ]
     assert estimate["regional"]["exposures"] == []
@@ -740,6 +747,7 @@ def test_every_picker_item_maps_with_its_base_unit(
     quantity_for = {
         "minutes": {"duration_min": 10},
         "reps": {"sets": 3, "reps": 8},
+        "sets": {"sets": 3, "reps": 8},  # KB 0.7.0; `ParsedActivity` wants sets and reps together
         "count": {"count": 20, "count_unit": "reps"},
     }
     for item in items:

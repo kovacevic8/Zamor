@@ -27,6 +27,30 @@ def ewma(daily_loads: Sequence[float], span_days: int) -> list[float]:
     return result
 
 
+def ewma_skipping(daily_loads: Sequence[float | None], span_days: int) -> list[float | None]:
+    """EWMA over a daily series in which `None` marks a day that is not fed (engine 0.8.0,
+    docs/LOAD_MODEL.md sections 2 and 6.6).
+
+    The average advances only on days that carry a value: a fed day applies the same update as
+    `ewma` (lambda = 2 / (span_days + 1)), with the first fed day as the seed; a skipped day
+    leaves the average where it was, so it neither decays nor counts as 0. Returns one value
+    per input day: None until the first fed day, then the average as of that day. It equals
+    `ewma` applied to the fed values alone.
+    """
+    if span_days < 1:
+        raise ValueError("span_days must be >= 1")
+    if any(load is not None and load < 0 for load in daily_loads):
+        raise ValueError("daily loads must be non-negative")
+    lam = 2.0 / (span_days + 1)
+    result: list[float | None] = []
+    current: float | None = None
+    for load in daily_loads:
+        if load is not None:
+            current = float(load) if current is None else load * lam + (1.0 - lam) * current
+        result.append(current)
+    return result
+
+
 def weekly_monotony(daily_loads: Sequence[float]) -> float | None:
     """Foster (1998) monotony: mean daily load / standard deviation of daily load over 7 days.
 

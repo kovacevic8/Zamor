@@ -17,7 +17,6 @@ import {
   CONFIRM_LINK,
   DELETE_ACTION,
   DELETE_CONFIRM_TEXT,
-  IGNORED_NOTE,
   IGNORE_ACTION,
   LINKED_TO,
   LINK_ACTION,
@@ -27,7 +26,6 @@ import {
   PICK_OTHER_ACTION,
   OPEN_SESSION,
   RESTORE_ACTION,
-  RPE_HINT,
   RPE_LABEL,
   RPE_REQUIRED,
   SESSION_GONE,
@@ -44,6 +42,7 @@ import { SOURCE_APP_NAMES } from "@/lib/recovery/copy";
 import { SessionPicker } from "./SessionPicker";
 import { WatchDurationChoice } from "./WatchDurationChoice";
 import { SOURCE_APP_LABELS, minutesText, sportLabel, timeRange, weekdayOf, workoutTypeLabel } from "@/lib/integrations/format";
+import { EFFORT_ANCHORS, EFFORT_SCALE_MAX, EFFORT_SCALE_MIN, EFFORT_UNSELECTED_FOCUS } from "@/lib/session/effort";
 
 export type WorkoutAction =
   | { kind: "link"; sessionId: string; useWearableDuration: boolean }
@@ -203,10 +202,11 @@ export function WorkoutCard({ item, busy, onAction }: WorkoutCardProps) {
               <p className="text-sm">{addExplain(minutesText(workout.duration_min))}</p>
               <RatingGroup
                 label={RPE_LABEL}
-                hint={RPE_HINT}
-                min={0}
-                max={10}
+                anchors={EFFORT_ANCHORS}
+                min={EFFORT_SCALE_MIN}
+                max={EFFORT_SCALE_MAX}
                 value={rpe}
+                unselectedFocus={EFFORT_UNSELECTED_FOCUS}
                 onChange={(value) => {
                   setRpe(value);
                   setRpeError(false);
@@ -252,8 +252,6 @@ export function WorkoutCard({ item, busy, onAction }: WorkoutCardProps) {
           )}
         </div>
       ) : null}
-
-      {workout.status === "ignored" ? <p className="text-sm text-muted">{IGNORED_NOTE}</p> : null}
 
       {workout.status !== "unreviewed" && panel !== "delete" ? (
         <div className="flex flex-wrap gap-2">

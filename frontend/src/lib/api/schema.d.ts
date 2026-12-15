@@ -76,7 +76,8 @@ export interface paths {
         /**
          * Weekly Load
          * @description The athlete's week of stored estimates aggregated: daily totals, monotony, strain, EWMA,
-         *     sport mix, per-region totals with contributors, unmapped activities and completeness.
+         *     sport mix, per-region totals with contributors, unmapped activities, completeness and
+         *     which days are logged, rest days, not logged or still to come.
          */
         get: operations["weekly_load_api_v1_load_weekly_get"];
         put?: never;
@@ -119,8 +120,10 @@ export interface paths {
         put?: never;
         /**
          * Recompute Load
-         * @description Recompute the athlete's stale estimates (knowledge base or engine version changed);
-         *     sessions without an estimate get one.
+         * @description Recompute the athlete's stale estimates (knowledge base, engine or estimator version
+         *     changed); sessions without an estimate get one. Under `AI_ESTIMATE_POLICY=unmatched` it also
+         *     schedules AI estimates for activities the knowledge base does not know; they run after the
+         *     response.
          */
         post: operations["recompute_load_api_v1_load_recompute_post"];
         delete?: never;
@@ -262,9 +265,10 @@ export interface paths {
         head?: never;
         /**
          * Update Profile
-         * @description Change the caller's own `handedness` and/or `display_name` (no contact details:
-         *     `422 display_name_not_allowed`). No other field is editable. At most 30 changes per hour,
-         *     refused ones included (`429 rate_limited`).
+         * @description Change the caller's own `handedness`, `display_name` (no contact details:
+         *     `422 display_name_not_allowed`), sports and/or `primary_use` (`staff` / `guardian` need an
+         *     age of 18 or over: `403 adults_only`). No other field is editable. At most 30 changes per
+         *     hour, refused ones included (`429 rate_limited`).
          */
         patch: operations["update_profile_api_v1_auth_profile_patch"];
         trace?: never;
@@ -504,7 +508,8 @@ export interface paths {
         head?: never;
         /**
          * Patch Session
-         * @description Correct session-level fields (`session_rpe`, `duration_min`, `surface`, `notes`); every
+         * @description Correct session-level fields (`session_rpe`, `duration_min`, `surface`, `notes`, the
+         *     weather context, `start_time` and the three private `effort_*` ratings); every
          *     changed field is recorded as a `corrections` row with `activity_id = null`.
          */
         patch: operations["patch_session_api_v1_sessions__session_id__patch"];
@@ -543,6 +548,28 @@ export interface paths {
          *     name then id, with the knowledge-base version.
          */
         get: operations["list_kb_activities_api_v1_kb_activities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/structures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Kb Structures
+         * @description Every muscle, tendon, fascia and ligament of the knowledge base (`id`, `name`, `kind`,
+         *     `region_id`), in knowledge-base order, with the knowledge-base version. Names for the
+         *     `structures` rows of `GET /load/weekly`.
+         */
+        get: operations["list_kb_structures_api_v1_kb_structures_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -674,17 +701,39 @@ export interface paths {
         /**
          * List Soreness
          * @description Entries in `start..end` (at most 90 days), oldest first, each with its guidance, plus
-         *     `guidance_by_region` as of `end`.
+         *     `guidance_by_area` (and, for older clients, `guidance_by_region`) as of `end`.
          */
         get: operations["list_soreness_api_v1_soreness_get"];
         put?: never;
         /**
          * Create Soreness
-         * @description Log soreness or pain for one body region on one day (not after today in the athlete's
-         *     timezone). Returns the entry with the region's guidance as of that day (`guidance`) and as
-         *     of today (`guidance_today`).
+         * @description Log soreness or pain for one body area (or load region) on one day (not after today in
+         *     the athlete's timezone). Returns the entry with its area's guidance as of that day
+         *     (`guidance`) and as of today (`guidance_today`).
          */
         post: operations["create_soreness_api_v1_soreness_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/soreness/areas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Body Areas
+         * @description The fixed lists the pain log is entered from: the 18 body areas with display names, the
+         *     area each load region shows under, and the labels of the sides, the training answers and
+         *     the optional ticks. Static per deployment.
+         */
+        get: operations["list_body_areas_api_v1_soreness_areas_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -706,6 +755,262 @@ export interface paths {
          * @description Delete one entry. Unknown or not owned -> 404.
          */
         delete: operations["delete_soreness_api_v1_soreness__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/illness-log/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Illness Options
+         * @description The symptoms and the "did you train?" answers with their labels, in display order.
+         */
+        get: operations["illness_options_api_v1_illness_log_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/illness-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Illness Notes
+         * @description Notes in `start..end` (at most 90 days), oldest first, plus the days that have one.
+         */
+        get: operations["list_illness_notes_api_v1_illness_log_get"];
+        put?: never;
+        /**
+         * Create Illness Note
+         * @description Log the symptoms of one day (not after today in the athlete's timezone) and whether the
+         *     athlete trained. Returns the note with its guidance.
+         */
+        post: operations["create_illness_note_api_v1_illness_log_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/illness-log/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Illness Note
+         * @description Replace one note. Unknown or not owned -> 404.
+         */
+        put: operations["replace_illness_note_api_v1_illness_log__entry_id__put"];
+        post?: never;
+        /**
+         * Delete Illness Note
+         * @description Delete one note. Unknown or not owned -> 404.
+         */
+        delete: operations["delete_illness_note_api_v1_illness_log__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health-problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Health Problems
+         * @description The athlete's health-problem records, newest start date first.
+         */
+        get: operations["list_health_problems_api_v1_health_problems_get"];
+        put?: never;
+        /**
+         * Create Health Problem
+         * @description Record a health problem: when it started, the body area and side, and the days of
+         *     training or competition missed. The athlete's own record, private to them.
+         */
+        post: operations["create_health_problem_api_v1_health_problems_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health-problems/{problem_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Health Problem
+         * @description One record. Unknown or not owned -> 404.
+         */
+        get: operations["get_health_problem_api_v1_health_problems__problem_id__get"];
+        /**
+         * Replace Health Problem
+         * @description Replace one record (for example to add the end date). Unknown or not owned -> 404.
+         */
+        put: operations["replace_health_problem_api_v1_health_problems__problem_id__put"];
+        post?: never;
+        /**
+         * Delete Health Problem
+         * @description Delete one record. Unknown or not owned -> 404.
+         */
+        delete: operations["delete_health_problem_api_v1_health_problems__problem_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/measurements/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Measurement Kinds
+         * @description The measurement kinds with their labels and usual unit, in display order.
+         */
+        get: operations["list_measurement_kinds_api_v1_measurements_kinds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/measurements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Measurements
+         * @description The athlete's measurements, oldest first, optionally of one kind.
+         */
+        get: operations["list_measurements_api_v1_measurements_get"];
+        put?: never;
+        /**
+         * Create Measurement
+         * @description Record one measurement a professional took: the date, who measured, the kind, the left
+         *     and right values and the unit. Stored and returned as entered.
+         */
+        post: operations["create_measurement_api_v1_measurements_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/measurements/{measurement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Measurement
+         * @description Replace one measurement. Unknown or not owned -> 404.
+         */
+        put: operations["replace_measurement_api_v1_measurements__measurement_id__put"];
+        post?: never;
+        /**
+         * Delete Measurement
+         * @description Delete one measurement. Unknown or not owned -> 404.
+         */
+        delete: operations["delete_measurement_api_v1_measurements__measurement_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Safety Notes
+         * @description The two fixed safety notes, in display order. The text is the same for every athlete
+         *     and is not chosen from anything the athlete logged.
+         */
+        get: operations["list_safety_notes_api_v1_safety_info_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rest-days/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark Rest Day
+         * @description Mark `date` as a rest day (idempotent; not after today in the athlete's timezone).
+         */
+        put: operations["mark_rest_day_api_v1_rest_days__date__put"];
+        post?: never;
+        /**
+         * Unmark Rest Day
+         * @description Remove the rest-day mark of `date`. None -> 404.
+         */
+        delete: operations["unmark_rest_day_api_v1_rest_days__date__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rest-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rest Days
+         * @description Rest days in `start..end` (at most 90 days), oldest first.
+         */
+        get: operations["list_rest_days_api_v1_rest_days_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2123,6 +2428,566 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Organizations
+         * @description Organizations the caller belongs to, with the teams they can see.
+         */
+        get: operations["list_organizations_api_v1_organizations_get"];
+        put?: never;
+        /**
+         * Create Organization
+         * @description Create an organization (and optionally its first team); the caller becomes its only
+         *     `org_admin`. Names with contact details: `422 name_not_allowed`.
+         */
+        post: operations["create_organization_api_v1_organizations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{org_id}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Team
+         * @description Add a team (`org_admin` only; anyone else 404).
+         */
+        post: operations["create_team_api_v1_organizations__org_id__teams_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Teams
+         * @description The team switcher: the caller's teams and every team of an organization they run.
+         */
+        get: operations["list_teams_api_v1_teams_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Team */
+        get: operations["get_team_api_v1_teams__team_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team_id}/seasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Seasons */
+        get: operations["list_seasons_api_v1_teams__team_id__seasons_get"];
+        put?: never;
+        /**
+         * Create Season
+         * @description A labelled date range (`org_admin` or the team's `team_manager`).
+         */
+        post: operations["create_season_api_v1_teams__team_id__seasons_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Team Roster
+         * @description Names, roles and statuses only. Athlete members see staff and themselves only.
+         */
+        get: operations["team_roster_api_v1_teams__team_id__members_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team_id}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Team Invitations */
+        get: operations["list_team_invitations_api_v1_teams__team_id__invitations_get"];
+        put?: never;
+        /**
+         * Invite Member
+         * @description Invite one email in one role. The answer is the same whether or not the email has an
+         *     account; it expires after 14 days.
+         */
+        post: operations["invite_member_api_v1_teams__team_id__invitations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team_id}/invitations/{invitation_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw Invitation */
+        post: operations["withdraw_invitation_api_v1_teams__team_id__invitations__invitation_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Invitations
+         * @description Team invitations addressed to the caller that still wait for an answer.
+         */
+        get: operations["list_my_invitations_api_v1_memberships_invitations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/invitations/{invitation_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Invitation
+         * @description Join the team in the invitation's role. Joining a team shows your name and role to the
+         *     team. None of your training, wellness or health information is shared unless you choose to
+         *     share it.
+         */
+        post: operations["accept_invitation_api_v1_memberships_invitations__invitation_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/invitations/{invitation_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Invitation
+         * @description Decline a waiting invitation. Needs no verified email: declining only narrows.
+         */
+        post: operations["decline_invitation_api_v1_memberships_invitations__invitation_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Memberships
+         * @description The caller's own memberships, any status.
+         */
+        get: operations["list_memberships_api_v1_memberships_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{membership_id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend Membership
+         * @description `org_admin` or the team's `team_manager`. Team-scoped grants pause while suspended.
+         */
+        post: operations["suspend_membership_api_v1_memberships__membership_id__suspend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{membership_id}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reinstate Membership */
+        post: operations["reinstate_membership_api_v1_memberships__membership_id__reinstate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{membership_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End Membership
+         * @description Leave (the member) or remove (`org_admin`, `team_manager`). Every sharing scoped to this
+         *     team in which the member takes part ends in the same step. Needs no verified email: ending
+         *     only narrows what is shared.
+         */
+        post: operations["end_membership_api_v1_memberships__membership_id__end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/transition-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Transition Reports
+         * @description What membership ends changed for the caller as an athlete.
+         */
+        get: operations["list_transition_reports_api_v1_memberships_transition_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/transition-reports/{membership_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Transition Report */
+        get: operations["get_transition_report_api_v1_memberships_transition_reports__membership_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Capabilities
+         * @description What this server allows: `clinical_notes_enabled` false hides the clinical-note and
+         *     sport-psychology-note editors.
+         */
+        get: operations["capabilities_api_v1_records_capabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/restriction-summaries/received": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Received Summaries
+         * @description Restriction summaries addressed to the caller that they may read right now.
+         */
+        get: operations["received_summaries_api_v1_records_restriction_summaries_received_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/restriction-summaries/recipient-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recipient Options
+         * @description Who a restriction summary about this athlete in this scope can be addressed to.
+         */
+        get: operations["recipient_options_api_v1_records_restriction_summaries_recipient_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Records
+         * @description Readable records about one athlete (default: the caller), one per lineage: the list,
+         *     timeline (`from` / `to`) and search (`q`).
+         */
+        get: operations["list_records_api_v1_records_get"];
+        put?: never;
+        /**
+         * Create Record
+         * @description A new record (version 1, draft). Author, approver, status, version, category,
+         *     sensitivity, source and confidence are never client-set.
+         */
+        post: operations["create_record_api_v1_records_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Record */
+        get: operations["get_record_api_v1_records__record_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Draft
+         * @description Delete one of the caller's own drafts.
+         */
+        delete: operations["delete_draft_api_v1_records__record_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/{record_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Versions */
+        get: operations["list_versions_api_v1_records__record_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/{record_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revise Record
+         * @description Version n+1 as a draft (the lineage's author only).
+         */
+        post: operations["revise_record_api_v1_records__record_id__revisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/{record_id}/share-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Share Preview
+         * @description Exactly what approving this summary draft shares, with whom and until when.
+         */
+        get: operations["share_preview_api_v1_records__record_id__share_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/{record_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Record */
+        post: operations["approve_record_api_v1_records__record_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/{record_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Record */
+        post: operations["archive_record_api_v1_records__record_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/records/{record_id}/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Lineage
+         * @description P7-D15: the athlete deletes a record about them, every version, for everyone. Like
+         *     account deletion, removing data about oneself never waits for email verification.
+         */
+        delete: operations["delete_lineage_api_v1_records__record_id__lineage_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2177,6 +3042,19 @@ export interface components {
             confirm: "DELETE";
         };
         /**
+         * ActivityDistance
+         * @description The distance entered by hand for one activity of a session being saved.
+         */
+        ActivityDistance: {
+            /**
+             * Position
+             * @description Index of the activity in `session.activities`.
+             */
+            position: number;
+            /** Reported Distance M */
+            reported_distance_m: number;
+        };
+        /**
          * ActivityExplanation
          * @description One row of "How was this calculated?" for one activity of a session.
          */
@@ -2195,6 +3073,16 @@ export interface components {
             factors: components["schemas"]["ActivityFactors"] | null;
             /** Unmapped Reason */
             unmapped_reason: string | null;
+            /**
+             * Estimate State
+             * @description `table`: matched in the knowledge base and computed from its entry. `ai_estimated`: not in the table; computed from a stored AI profile (`ai`). `ai_pending`: not in the table; an AI estimate is on its way. `not_estimated`: no region estimate; `not_estimated_reason` says why.
+             * @enum {string}
+             */
+            estimate_state: "table" | "ai_estimated" | "ai_pending" | "not_estimated";
+            /** Not Estimated Reason */
+            not_estimated_reason?: ("no_match" | "unknown_id" | "missing_quantity" | "cannot_estimate" | "check_failed" | "provider_failed" | "daily_cap" | "not_requested") | null;
+            /** @description The AI estimate's inputs, levels and checked values. */
+            ai?: components["schemas"]["AiActivityEstimate"] | null;
             /** Assumptions */
             assumptions: string[];
             /**
@@ -2221,10 +3109,10 @@ export interface components {
              * Base Unit
              * @enum {string}
              */
-            base_unit: "minutes" | "reps" | "count";
+            base_unit: "minutes" | "reps" | "sets" | "count";
             /**
              * Base Units
-             * @description duration_min | sets x reps | count
+             * @description duration_min | sets x reps | sets (engine 0.8.0) | count
              */
             base_units: number;
             intensity: components["schemas"]["Intensity"];
@@ -2264,6 +3152,8 @@ export interface components {
              * @description The KB entry's dominant_side_share for tennis entries, else null (engine 0.3.0, LOAD_MODEL.md section 8.2). Expert estimate, not yet reviewed.
              */
             dominant_side_share?: number | null;
+            /** @description Policy `always` (LOAD_MODEL.md section 14.16): the stored AI profile applied to this table activity and the levels it moved (each by at most one). Null when no profile was applied: the estimate is then the table's alone. */
+            ai_adjustment?: components["schemas"]["AiAdjustment"] | null;
         };
         /**
          * ActivityKind
@@ -2326,6 +3216,11 @@ export interface components {
             id: string;
             /** Position */
             position: number;
+            /**
+             * Reported Distance M
+             * @description Distance in metres entered by hand (2026-12-04); null when not entered. Not a `ParsedActivity` field and not part of any load estimate.
+             */
+            reported_distance_m?: number | null;
         };
         /**
          * ActivityPatch
@@ -2367,6 +3262,11 @@ export interface components {
             source?: components["schemas"]["Source"] | null;
             /** Assumptions */
             assumptions?: string[] | null;
+            /**
+             * Reported Distance M
+             * @description Distance in metres entered by hand (2026-12-04): the one field here that is not a `ParsedActivity` field. Explicit null clears it.
+             */
+            reported_distance_m?: number | null;
         };
         /** AddAsSessionRequest */
         AddAsSessionRequest: {
@@ -2378,12 +3278,202 @@ export interface components {
              */
             canonical_id?: string | null;
         };
+        /**
+         * AiActivityEstimate
+         * @description The engine's estimate for one formerly unmatched activity, from a stored AI profile.
+         *
+         *     scaled_units = base_units x intensity_multiplier x unit_scale; each level's value is
+         *     scaled_units x level / 5: the formula of docs/LOAD_MODEL.md section 4 with the profile in
+         *     place of a knowledge-base entry. The model's own numbers are not in here.
+         */
+        AiActivityEstimate: {
+            /** Activity Index */
+            activity_index: number;
+            /** Profile Ref */
+            profile_ref: string;
+            /** @default ai_estimated */
+            source: components["schemas"]["Source"];
+            /**
+             * Confidence
+             * @description Value-weighted mean of the levels'.
+             */
+            confidence: number;
+            /**
+             * Base Unit
+             * @enum {string}
+             */
+            base_unit: "minutes" | "reps" | "sets" | "count";
+            /** Base Units */
+            base_units: number;
+            intensity: components["schemas"]["Intensity"];
+            /** Intensity Defaulted */
+            intensity_defaulted: boolean;
+            /** Intensity Multiplier */
+            intensity_multiplier: number;
+            /**
+             * Unit Scale Class
+             * @enum {string}
+             */
+            unit_scale_class: "very_low" | "low" | "standard" | "high";
+            /** Unit Scale */
+            unit_scale: number;
+            /** Scaled Units */
+            scaled_units: number;
+            /** Anchor Id */
+            anchor_id: string | null;
+            /**
+             * Anchor Fit
+             * @enum {string}
+             */
+            anchor_fit: "exact" | "close" | "none";
+            /** Levels */
+            levels: components["schemas"]["AiLevel"][];
+            /** Ranked Regions */
+            ranked_regions: components["schemas"]["AiRankedRegion"][];
+            /** Structure Emphasis */
+            structure_emphasis?: {
+                [key: string]: number;
+            };
+            /** Model */
+            model: string;
+            /** Rulebook Version */
+            rulebook_version: string;
+            /** Prompt Version */
+            prompt_version: string;
+            /** Schema Version */
+            schema_version: string;
+            /** Sample Count */
+            sample_count: number;
+            /** Agreement */
+            agreement: number;
+            /** Arithmetic Mismatches */
+            arithmetic_mismatches: number;
+            /** Clamps */
+            clamps: number;
+        };
+        /** AiAdjustedCell */
+        AiAdjustedCell: {
+            /** Region Id */
+            region_id: string;
+            /** Load Type */
+            load_type: string;
+            /**
+             * Table Level
+             * @description The knowledge-base weight x 5.
+             */
+            table_level: number;
+            /**
+             * Level
+             * @description The level used; at most 1 from the table's.
+             */
+            level: number;
+        };
+        /**
+         * AiAdjustment
+         * @description What a stored AI profile did to one activity the table knows (policy `always`,
+         *     docs/LOAD_MODEL.md section 14.16). The table's dose, unit scale, surface modifier and
+         *     dominant-side share are kept; only levels move, each by at most one. `changed` empty means
+         *     the samples confirmed the table and the estimate is the table's own.
+         */
+        AiAdjustment: {
+            /** Profile Ref */
+            profile_ref: string;
+            /** Changed */
+            changed: components["schemas"]["AiAdjustedCell"][];
+            /** Model */
+            model: string;
+            /** Rulebook Version */
+            rulebook_version: string;
+            /** Prompt Version */
+            prompt_version: string;
+            /** Schema Version */
+            schema_version: string;
+            /** Sample Count */
+            sample_count: number;
+            /** Agreement */
+            agreement: number;
+            /** Clamps */
+            clamps: number;
+        };
+        /** AiLevel */
+        AiLevel: {
+            /** Region Id */
+            region_id: string;
+            /** Load Type */
+            load_type: string;
+            /** Level */
+            level: number;
+            /**
+             * Weight
+             * @description level / 5, the table's own scale.
+             */
+            weight: number;
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "published_exact" | "analogy" | "resistance_rule" | "expert";
+            /**
+             * Value
+             * @description Computed by the engine (AU); relative.
+             */
+            value: number;
+            /** Confidence */
+            confidence: number;
+        };
+        /** AiRankedRegion */
+        AiRankedRegion: {
+            /** Region Id */
+            region_id: string;
+            /**
+             * Value
+             * @description Sum over the region's load types (AU).
+             */
+            value: number;
+            /**
+             * Rank
+             * @description Regions within 10% of a group's top share its rank.
+             */
+            rank: number;
+        };
         /** AnswerParagraph */
         AnswerParagraph: {
             /** Text */
             text: string;
             /** Citations */
             citations?: string[];
+        };
+        /**
+         * AreaGuidance
+         * @description The guidance for one body area and side.
+         */
+        AreaGuidance: {
+            /** Show */
+            show: boolean;
+            /**
+             * Reasons
+             * @description The reason codes, in rule order; empty when `show` is false. Same order as `reason_details`.
+             */
+            reasons: string[];
+            /**
+             * Reason Details
+             * @description Each reason as a code plus its fixed text; empty when `show` is false.
+             */
+            reason_details?: components["schemas"]["GuidanceReasonOut"][];
+            /**
+             * Message
+             * @description The fixed message when `show` is true, else null.
+             */
+            message: string | null;
+            /**
+             * Area
+             * @description A body area id, or `whole_body` for entries logged against the whole-body region.
+             */
+            area: string;
+            /** Area Name */
+            area_name: string;
+            /** Side */
+            side: ("left" | "right" | "both" | "centre") | null;
         };
         /**
          * Association
@@ -2421,7 +3511,10 @@ export interface components {
              * @description Spearman's rho; null unless `status` is `shown`.
              */
             rho: number | null;
-            /** Strength */
+            /**
+             * Strength
+             * @description `no_clear_pattern` when |rho| is below the chance threshold for n (critical_rho); otherwise the |rho| band, at least `weak`. Null unless `status` is `shown`.
+             */
             strength: ("no_clear_pattern" | "weak" | "moderate" | "clear") | null;
             /**
              * Direction
@@ -2442,7 +3535,7 @@ export interface components {
             sentence: string;
             /**
              * Caveat
-             * @default This describes your past data only. It does not show that one causes the other.
+             * @default A pattern in your own log, not proof of cause; it may change.
              */
             caveat: string;
             /** @description Least certain of the two series' sources. */
@@ -2460,7 +3553,7 @@ export interface components {
             label: "Association";
             /**
              * Engine Version
-             * @default 0.5.0
+             * @default 0.8.0
              */
             engine_version: string;
         };
@@ -2508,6 +3601,13 @@ export interface components {
              */
             secondary_sports: components["schemas"]["Sport"][];
             handedness: components["schemas"]["Handedness"] | null;
+            /** @description 2026-12-04: `one_handed` | `two_handed`; null when not said. */
+            backhand?: components["schemas"]["Backhand"] | null;
+            /**
+             * Max Heart Rate
+             * @description 2026-12-04: the athlete's own entered maximum heart rate (beats per minute); null when not entered. Only ever returned to the account itself.
+             */
+            max_heart_rate?: number | null;
             /** Timezone */
             timezone: string;
             units: components["schemas"]["Units"];
@@ -2519,6 +3619,13 @@ export interface components {
             user: components["schemas"]["UserOut"];
             athlete: components["schemas"]["AthleteOut"];
         };
+        /**
+         * Backhand
+         * @description How the athlete hits a backhand (profile, migration 0030). Used only to word which arm
+         *     a stroke is on; never an input to a load number.
+         * @enum {string}
+         */
+        Backhand: "one_handed" | "two_handed";
         /**
          * BatchRecoveryIn
          * @description One day's value. Sleep is dated by the wake-up date (minutes asleep that night).
@@ -2571,6 +3678,45 @@ export interface components {
             max_hr?: number | null;
             /** Distance M */
             distance_m?: number | null;
+        };
+        /** BodyAreaOut */
+        BodyAreaOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * BodyAreasResponse
+         * @description `GET /soreness/areas`: the fixed lists the pain log is entered from.
+         */
+        BodyAreasResponse: {
+            /** Kb Version */
+            kb_version: string;
+            /**
+             * Areas
+             * @description The 18 body areas, in display order.
+             */
+            areas: components["schemas"]["BodyAreaOut"][];
+            /**
+             * Region To Area
+             * @description Load region id -> the body area it shows under. `whole_body` is absent.
+             */
+            region_to_area: {
+                [key: string]: string;
+            };
+            /** Sides */
+            sides: components["schemas"]["OptionOut"][];
+            /**
+             * Participation
+             * @description The answers to "Did it change your training?".
+             */
+            participation: components["schemas"]["OptionOut"][];
+            /**
+             * Flags
+             * @description The optional ticks.
+             */
+            flags: components["schemas"]["OptionOut"][];
         };
         /**
          * BriefWindow
@@ -2663,6 +3809,135 @@ export interface components {
             activity_index?: number | null;
             /** Reason */
             reason: string;
+        };
+        /**
+         * ClinicalNoteCreate
+         * @description Only while `CLINICAL_NOTES_ENABLED` (else `404 not_found`); never by the athlete.
+         */
+        ClinicalNoteCreate: {
+            /**
+             * Team Id
+             * @description The team context. Set: readable by non-authors only through a live grant with this `team_id`. Null: only through a grant with no team (P7-D4).
+             */
+            team_id?: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             * @description When the documented event happened.
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "clinical_note";
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            payload: components["schemas"]["ClinicalNotePayload"];
+        };
+        /** ClinicalNoteOut */
+        ClinicalNoteOut: {
+            /**
+             * Id
+             * Format: uuid
+             * @description This version's id.
+             */
+            id: string;
+            /**
+             * Lineage Id
+             * Format: uuid
+             * @description Shared by every version of the record.
+             */
+            lineage_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Is Latest
+             * @description True for the newest version of the lineage.
+             */
+            is_latest: boolean;
+            /** @description Derived from `record_type`; never client-set. */
+            category: components["schemas"]["DataCategory"];
+            status: components["schemas"]["RecordStatus"];
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            /** Athlete Display Name */
+            athlete_display_name: string;
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Author Display Name
+             * @description Null if that account is gone.
+             */
+            author_display_name: string | null;
+            /** Is Author */
+            is_author: boolean;
+            /** Approved By Display Name */
+            approved_by_display_name: string | null;
+            /** Approved At */
+            approved_at: string | null;
+            /** Archived At */
+            archived_at: string | null;
+            /** @description `reported` for human-written records. */
+            source: components["schemas"]["Source"];
+            /** Confidence */
+            confidence: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            record_type: "clinical_note";
+            payload: components["schemas"]["ClinicalNotePayload"];
+        };
+        /**
+         * ClinicalNotePayload
+         * @description `clinical_note` payload (category `clinical`, sensitive). Text only.
+         */
+        ClinicalNotePayload: {
+            /** Text */
+            text: string;
+        };
+        /** ClinicalNoteRevision */
+        ClinicalNoteRevision: {
+            /**
+             * Base Version
+             * @description The latest version the author saw; anything else is `409 record_version_conflict`.
+             */
+            base_version: number;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "clinical_note";
+            payload: components["schemas"]["ClinicalNotePayload"];
         };
         /**
          * CoachAnswer
@@ -2836,7 +4111,14 @@ export interface components {
              */
             backfill_days: number;
         };
-        /** Contribution */
+        /**
+         * Contribution
+         * @description One activity's part of one exposure.
+         *
+         *     `provenance` (2026-12-03) defaults to `table`, so rows stored before the AI estimator load
+         *     unchanged. For `ai` the `canonical_id` is the opaque reference of the stored profile
+         *     (`AI_REF_PREFIX` + id), never a knowledge-base id and never the athlete's words.
+         */
         Contribution: {
             /** Activity Index */
             activity_index: number;
@@ -2844,16 +4126,29 @@ export interface components {
             canonical_id: string;
             /** Value */
             value: number;
+            /**
+             * Provenance
+             * @default table
+             * @enum {string}
+             */
+            provenance: "table" | "ai";
         };
         /**
          * Contributor
-         * @description One knowledge-base activity's share of a region's weekly exposure.
+         * @description One activity's share of a region's weekly exposure: a knowledge-base activity, or (with
+         *     `provenance` `ai`) an activity estimated from a stored AI profile, named generically.
          */
         Contributor: {
             /** Canonical Id */
             canonical_id: string;
             /** Name */
             name: string;
+            /**
+             * Provenance
+             * @default table
+             * @enum {string}
+             */
+            provenance: "table" | "ai";
             /** Value */
             value: number;
             /**
@@ -2917,13 +4212,22 @@ export interface components {
             sessions: number;
             /** Logged */
             logged: boolean;
+            /** @description Logged, rest day, not logged or still to come (2026-12-02). Set by `GET /load/weekly` for the athlete's own view; null in the engine's own output and in shared views. */
+            state?: components["schemas"]["DayState"] | null;
         };
         /**
          * DataCategory
          * @description The categories a sharing grant is scoped to (docs/DATA_MODEL.md).
          * @enum {string}
          */
-        DataCategory: "training" | "load" | "wellness" | "soreness" | "journal" | "matches" | "cycle";
+        DataCategory: "training" | "load" | "wellness" | "soreness" | "journal" | "matches" | "cycle" | "clinical" | "restriction_summary" | "nutrition" | "mental_health";
+        /**
+         * DayState
+         * @description What is known about one day (2026-12-02, docs/LOAD_MODEL.md section 6.16). A rest day and
+         *     a not-logged day both add 0 AU; the state says which zero is known rest.
+         * @enum {string}
+         */
+        DayState: "logged" | "rest" | "not_logged" | "upcoming";
         /**
          * DigestEntry
          * @description One athlete's observations for one week of the coach exception digest.
@@ -3198,6 +4502,7 @@ export interface components {
              * @description The person's email. The answer is the same whether or not it has an account. Never returned, logged or stored (only a keyed hash and a masked hint).
              */
             grantee_email: string;
+            /** @description What the grantee is to the athlete; it limits which categories the grant may name. A `sport_psychologist` grant (it may name `wellness` only) also lets that person write sport-psychology notes about the athlete, which only the athlete and that person can read. */
             role: components["schemas"]["GrantRole"];
             /**
              * Categories
@@ -3218,6 +4523,11 @@ export interface components {
              * @default false
              */
             digest: boolean;
+            /**
+             * Team Id
+             * @description Phase 7b: scope the grant to one team. The caller must be an active member of that team (else 404); the grantee accepts only as an active staff member of it (`409 team_membership_required`). Only for roles coach, s_and_c, physio, clinician, nutritionist, sport_psychologist and athletic_trainer (never guardian or family). Refused for an athlete under 18 (`403 adults_only`). Null: a personal grant, exactly as before Phase 7b.
+             */
+            team_id?: string | null;
         };
         /** GrantListResponse */
         GrantListResponse: {
@@ -3275,8 +4585,11 @@ export interface components {
             guardian_approved_at: string | null;
             /** Revoked At */
             revoked_at: string | null;
-            /** Revoked By */
-            revoked_by: ("athlete" | "guardian") | null;
+            /**
+             * Revoked By
+             * @description Who ended it: `athlete`, `guardian`, or (Phase 7b) `team` when it ended because a team membership ended (the athlete's own or the grantee's) or a team admin ended it; null while not revoked.
+             */
+            revoked_by: ("athlete" | "guardian" | "team") | null;
             /**
              * Ended Reason
              * @description `turned_18` when a guardian-role grant ended (status `expired`) because the athlete turned 18; null otherwise.
@@ -3293,6 +4606,11 @@ export interface components {
              */
             declined_at: string | null;
             /**
+             * Team Id
+             * @description Phase 7b: the team the grant is scoped to; null if personal.
+             */
+            team_id?: string | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -3306,7 +4624,9 @@ export interface components {
         /**
          * GrantPatch
          * @description `PATCH /sharing/grants/{id}`. Every field optional; none may be null. Any PATCH (even
-         *     `{}`) records that the owner reviewed the grant.
+         *     `{}`) records that the owner reviewed the grant. The role is stored, not sent, so the
+         *     Phase 7b role/category rule (`ROLES_FOR_CATEGORY`) is checked by the service
+         *     (`422 category_not_allowed_for_role`).
          */
         GrantPatch: {
             /** Categories */
@@ -3323,7 +4643,7 @@ export interface components {
          * @description The grantee's role. Roles are distinct: a physio grant implies no coach visibility.
          * @enum {string}
          */
-        GrantRole: "coach" | "s_and_c" | "physio" | "guardian" | "family";
+        GrantRole: "coach" | "s_and_c" | "physio" | "guardian" | "family" | "clinician" | "nutritionist" | "sport_psychologist" | "athletic_trainer";
         /**
          * GrantStatus
          * @description Effective status. `expired` is derived (`now > ends_at`, or a guardian-role grant once
@@ -3598,22 +4918,39 @@ export interface components {
         };
         /**
          * Guidance
-         * @description Whether the "consider a qualified professional" message applies to a region, and why.
-         *     `message` is one fixed backend sentence the UI renders verbatim; it never names a cause.
+         * @description Whether the "may be worth having checked" sentence applies, and why. `message` is one
+         *     fixed backend sentence the UI renders verbatim; it never names a cause. Each reason
+         *     repeats something the athlete logged.
          */
         Guidance: {
             /** Show */
             show: boolean;
             /**
              * Reasons
-             * @description Why it applies, in `severe`, `persistent` order; empty when `show` is false.
+             * @description The reason codes, in rule order; empty when `show` is false. Same order as `reason_details`.
              */
-            reasons: ("severe" | "persistent")[];
+            reasons: string[];
+            /**
+             * Reason Details
+             * @description Each reason as a code plus its fixed text; empty when `show` is false.
+             */
+            reason_details?: components["schemas"]["GuidanceReasonOut"][];
             /**
              * Message
              * @description The fixed message when `show` is true, else null.
              */
             message: string | null;
+        };
+        /**
+         * GuidanceReasonOut
+         * @description One reason the fixed sentence is shown: a stable code and one fixed sentence that
+         *     repeats what the athlete logged.
+         */
+        GuidanceReasonOut: {
+            /** Code */
+            code: string;
+            /** Text */
+            text: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3626,6 +4963,86 @@ export interface components {
          * @enum {string}
          */
         Handedness: "left" | "right";
+        /** HealthProblemIn */
+        HealthProblemIn: {
+            /**
+             * Onset Date
+             * Format: date
+             * @description When it started. Not after today in the athlete's timezone.
+             */
+            onset_date: string;
+            /**
+             * Area
+             * @description A body area id from `GET /soreness/areas`; unknown ids are a 422.
+             */
+            area: string;
+            /** Side */
+            side?: ("left" | "right" | "both" | "centre") | null;
+            /**
+             * Sudden Onset
+             * @description Whether it began with a specific moment; null when not said.
+             */
+            sudden_onset?: boolean | null;
+            /**
+             * Days Missed
+             * @description Days of training or competition missed so far.
+             * @default 0
+             */
+            days_missed: number;
+            /**
+             * End Date
+             * @description When it ended, if it has: on or after `onset_date`, not after today.
+             */
+            end_date?: string | null;
+            /**
+             * Note
+             * @description Optional private note (<= 500 characters). Blank stores null.
+             */
+            note?: string | null;
+        };
+        /** HealthProblemListResponse */
+        HealthProblemListResponse: {
+            /**
+             * Items
+             * @description Newest `onset_date` first.
+             */
+            items: components["schemas"]["HealthProblemOut"][];
+            /** Total */
+            total: number;
+        };
+        /** HealthProblemOut */
+        HealthProblemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Onset Date
+             * Format: date
+             */
+            onset_date: string;
+            /** Area */
+            area: string;
+            /** Area Name */
+            area_name: string;
+            /** Side */
+            side: ("left" | "right" | "both" | "centre") | null;
+            /** Sudden Onset */
+            sudden_onset: boolean | null;
+            /** Days Missed */
+            days_missed: number;
+            /**
+             * Days Missed Band
+             * @description `days_missed` as `none` (0), `1-7`, `8-28` or `over-28`.
+             * @enum {string}
+             */
+            days_missed_band: "none" | "1-7" | "8-28" | "over-28";
+            /** End Date */
+            end_date: string | null;
+            /** Note */
+            note: string | null;
+        };
         /** HealthResponse */
         HealthResponse: {
             /** Status */
@@ -3638,6 +5055,87 @@ export interface components {
          * @enum {string}
          */
         HumidityBand: "low" | "moderate" | "high";
+        /** IllnessNoteIn */
+        IllnessNoteIn: {
+            /**
+             * Date
+             * Format: date
+             * @description Not after today in the athlete's timezone.
+             */
+            date: string;
+            /**
+             * Symptoms
+             * @description One or more symptoms; duplicates are dropped and the stored order is fixed.
+             */
+            symptoms: ("fever" | "sore_throat" | "cough" | "blocked_nose" | "chest_symptoms" | "breathless_at_rest" | "stomach" | "aches" | "fatigue" | "other")[];
+            /**
+             * Trained
+             * @enum {string}
+             */
+            trained: "yes" | "reduced" | "no";
+            /**
+             * Note
+             * @description Optional private note (<= 500 characters). Blank stores null.
+             */
+            note?: string | null;
+        };
+        /** IllnessNoteListResponse */
+        IllnessNoteListResponse: {
+            /**
+             * Items
+             * @description Notes in `start..end`, oldest first.
+             */
+            items: components["schemas"]["IllnessNoteOut"][];
+            /**
+             * Dates
+             * @description The distinct days in `start..end` with a note, oldest first.
+             */
+            dates: string[];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+        };
+        /** IllnessNoteOut */
+        IllnessNoteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Symptoms */
+            symptoms: ("fever" | "sore_throat" | "cough" | "blocked_nose" | "chest_symptoms" | "breathless_at_rest" | "stomach" | "aches" | "fatigue" | "other")[];
+            /**
+             * Trained
+             * @enum {string}
+             */
+            trained: "yes" | "reduced" | "no";
+            /** Note */
+            note: string | null;
+            /** @description From this note's own ticks only: shown when `fever`, `chest_symptoms` or `breathless_at_rest` is ticked, with reason codes `symptom:<id>`. */
+            guidance: components["schemas"]["Guidance"];
+        };
+        /**
+         * IllnessOptionsResponse
+         * @description `GET /illness-log/options`: the fixed lists an illness note is entered from.
+         */
+        IllnessOptionsResponse: {
+            /** Symptoms */
+            symptoms: components["schemas"]["OptionOut"][];
+            /** Trained */
+            trained: components["schemas"]["OptionOut"][];
+        };
         /**
          * ImportBatchIn
          * @description `POST /imports/batch`: the normalized import contract for a native companion app.
@@ -3823,6 +5321,11 @@ export interface components {
              */
             ends_at: string;
             /**
+             * Team Id
+             * @description Phase 7b: the team the grant is scoped to; null if personal.
+             */
+            team_id?: string | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -3880,6 +5383,26 @@ export interface components {
              * @description Maximum of the entry's per-load-type weights for this region, rounded to 2 decimals. Relative demand in [0, 1], not a force.
              */
             weight: number;
+        };
+        /**
+         * KBStructureOut
+         * @description One muscle, tendon, fascia or ligament of the knowledge base (KB 0.6.0).
+         */
+        KBStructureOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            kind: components["schemas"]["StructureKind"];
+            /** Region Id */
+            region_id: string;
+        };
+        /** KBStructuresResponse */
+        KBStructuresResponse: {
+            /** Kb Version */
+            kb_version: string;
+            /** Items */
+            items: components["schemas"]["KBStructureOut"][];
         };
         /**
          * LegalDocumentKind
@@ -3985,6 +5508,16 @@ export interface components {
             /** Stale */
             stale: boolean;
             /**
+             * Estimator Version
+             * @description Rulebook, prompt and schema versions of the AI estimator when the estimate has AI parts (ADR 0003), else null. A row whose value differs from the current one is stale.
+             */
+            estimator_version?: string | null;
+            /**
+             * Estimator Model
+             * @description Model id behind the AI parts, else null.
+             */
+            estimator_model?: string | null;
+            /**
              * Unit
              * @default AU
              */
@@ -4010,6 +5543,68 @@ export interface components {
          * @enum {string}
          */
         MappingConfidence: "low" | "moderate" | "high";
+        /**
+         * MatchCreate
+         * @description `POST /sessions/{id}/matches` body: `MatchIn` plus the hand-entered match detail of
+         *     migration 0030. A separate model on purpose: `MatchIn` is part of the parser tool schema
+         *     (`app.parser.extras`) and must not gain fields.
+         */
+        MatchCreate: {
+            /**
+             * Score
+             * @description 1-5 sets like '6-4 3-6 7-6(5)', optionally ending in 'ret', or 'ret' / 'w/o'. Stored normalised (lowercase, single spaces, tiebreak without a space). Null when the athlete reported a result without a score.
+             */
+            score?: string | null;
+            result: components["schemas"]["MatchResult"];
+            /** @description Who retired ('self' or 'opponent'), only when the athlete said so. Allowed only with result 'retired' or a score ending in 'ret'. */
+            retired_by?: components["schemas"]["RetiredBy"] | null;
+            /** Opponent Level */
+            opponent_level?: string | null;
+            /** @description Null: the session's surface applies. */
+            surface?: components["schemas"]["Surface"] | null;
+            /** Self Rating */
+            self_rating?: number | null;
+            /**
+             * Tournament Id
+             * @description One of the calling athlete's tournaments, else 404.
+             */
+            tournament_id?: string | null;
+            /** @description How the match was played; null when not said. */
+            format?: components["schemas"]["MatchFormat"] | null;
+            /**
+             * Games Played
+             * @description Games played, 0-200, entered by hand; null when not entered.
+             */
+            games_played?: number | null;
+            /**
+             * Doubles
+             * @description True for doubles, false for singles, null when not said.
+             */
+            doubles?: boolean | null;
+        };
+        /**
+         * MatchDetail
+         * @description The hand-entered detail of one match of a session being saved
+         *     (`SessionCreateRequest.match_details`), by position in `extras.matches`.
+         */
+        MatchDetail: {
+            /**
+             * Position
+             * @description Index of the match in `extras.matches`.
+             */
+            position: number;
+            format?: components["schemas"]["MatchFormat"] | null;
+            /** Games Played */
+            games_played?: number | null;
+            /** Doubles */
+            doubles?: boolean | null;
+        };
+        /**
+         * MatchFormat
+         * @description The format a match was played in (migration 0030), as the athlete entered it.
+         * @enum {string}
+         */
+        MatchFormat: "best_of_3" | "best_of_5" | "pro_set" | "tiebreak_sets" | "other";
         /**
          * MatchIn
          * @description One match played in a session (`POST /sessions/{id}/matches`, `SessionExtras.matches`).
@@ -4071,6 +5666,18 @@ export interface components {
             self_rating: number | null;
             /** Tournament Id */
             tournament_id: string | null;
+            /** @description Migration 0030: how the match was played; null when not said. */
+            format?: components["schemas"]["MatchFormat"] | null;
+            /**
+             * Games Played
+             * @description Migration 0030: games played, entered by hand; null if not.
+             */
+            games_played?: number | null;
+            /**
+             * Doubles
+             * @description Migration 0030: true doubles, false singles, null not said.
+             */
+            doubles?: boolean | null;
             /**
              * Created At
              * Format: date-time
@@ -4086,7 +5693,8 @@ export interface components {
          * MatchPatch
          * @description Partial update of a match: only keys present are applied; an explicit null clears a
          *     nullable field (`result` cannot be null). At least one key. The merged match is re-checked
-         *     against the `MatchIn` rules by the service.
+         *     against the `MatchIn` rules by the service. `format`, `games_played` and `doubles`
+         *     (migration 0030) are applied as sent.
          */
         MatchPatch: {
             /** Score */
@@ -4100,12 +5708,574 @@ export interface components {
             self_rating?: number | null;
             /** Tournament Id */
             tournament_id?: string | null;
+            format?: components["schemas"]["MatchFormat"] | null;
+            /** Games Played */
+            games_played?: number | null;
+            /** Doubles */
+            doubles?: boolean | null;
         };
         /**
          * MatchResult
          * @enum {string}
          */
         MatchResult: "won" | "lost" | "retired" | "walkover" | "unfinished";
+        /** MeasurementIn */
+        MeasurementIn: {
+            /**
+             * Date
+             * Format: date
+             * @description When it was measured. Not after today.
+             */
+            date: string;
+            /**
+             * Measured By
+             * @description Who measured (<= 80 characters). Blank stores null.
+             */
+            measured_by?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "shoulder_internal_rotation_deg" | "shoulder_external_rotation_deg" | "shoulder_er_strength" | "shoulder_ir_strength" | "hip_internal_rotation_deg" | "grip_strength_kg" | "other";
+            /** Left Value */
+            left_value?: number | null;
+            /** Right Value */
+            right_value?: number | null;
+            /**
+             * Unit
+             * @description The unit as written, for example "deg", "kg" or "N".
+             */
+            unit: string;
+            /**
+             * Note
+             * @description Optional private note (<= 500 characters). Blank stores null.
+             */
+            note?: string | null;
+        };
+        /** MeasurementKindOut */
+        MeasurementKindOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Default Unit
+             * @description The unit this kind is usually written in; null where it varies.
+             */
+            default_unit: string | null;
+        };
+        /** MeasurementKindsResponse */
+        MeasurementKindsResponse: {
+            /** Kinds */
+            kinds: components["schemas"]["MeasurementKindOut"][];
+        };
+        /** MeasurementListResponse */
+        MeasurementListResponse: {
+            /**
+             * Items
+             * @description Oldest `date` first.
+             */
+            items: components["schemas"]["MeasurementOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * MeasurementOut
+         * @description One measurement exactly as entered. No band, threshold or comparison is attached.
+         */
+        MeasurementOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Measured By */
+            measured_by: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "shoulder_internal_rotation_deg" | "shoulder_external_rotation_deg" | "shoulder_er_strength" | "shoulder_ir_strength" | "hip_internal_rotation_deg" | "grip_strength_kg" | "other";
+            /** Kind Label */
+            kind_label: string;
+            /** Left Value */
+            left_value: number | null;
+            /** Right Value */
+            right_value: number | null;
+            /** Unit */
+            unit: string;
+            /** Note */
+            note: string | null;
+        };
+        /**
+         * MembershipEndResponse
+         * @description `POST /memberships/{id}/end`.
+         */
+        MembershipEndResponse: {
+            membership: components["schemas"]["MembershipOut"];
+            /**
+             * Grants Ended Count
+             * @description Team-linked grants revoked in the same transaction.
+             */
+            grants_ended_count: number;
+            /** @description Set when the caller ended their own athlete membership; null otherwise. */
+            transition_report: components["schemas"]["TransitionReportOut"] | null;
+        };
+        /**
+         * MembershipEndedReason
+         * @enum {string}
+         */
+        MembershipEndedReason: "declined" | "withdrawn" | "expired" | "left" | "removed";
+        /**
+         * MembershipInvitationCreate
+         * @description `POST /teams/{team_id}/invitations`. Same answer whether or not the email has an
+         *     account; the email is never stored, logged or returned.
+         */
+        MembershipInvitationCreate: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** @description Never `org_admin`; a coach may invite `athlete` only. */
+            role: components["schemas"]["TeamRole"];
+        };
+        /** MembershipInvitationDecision */
+        MembershipInvitationDecision: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accepted" | "declined";
+        };
+        /** MembershipInvitationListResponse */
+        MembershipInvitationListResponse: {
+            /**
+             * Items
+             * @description Newest first.
+             */
+            items: components["schemas"]["MembershipInvitationOut"][];
+        };
+        /**
+         * MembershipInvitationOut
+         * @description An invitation addressed to the caller (`GET /memberships/invitations`).
+         */
+        MembershipInvitationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Organization Name */
+            organization_name: string;
+            /** Team Name */
+            team_name: string;
+            role: components["schemas"]["TeamRole"];
+            /**
+             * Invited By Display Name
+             * @description Null if that account is gone.
+             */
+            invited_by_display_name: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * MembershipInvitationSent
+         * @description An invitation as the inviting side sees it (create response and roster detail).
+         */
+        MembershipInvitationSent: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Team Id
+             * Format: uuid
+             */
+            team_id: string;
+            role: components["schemas"]["TeamRole"];
+            /** Email Hint */
+            email_hint: string;
+            status: components["schemas"]["MembershipStatus"];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * MembershipInvitationSentListResponse
+         * @description `GET /teams/{team_id}/invitations`: waiting invitations of the team.
+         */
+        MembershipInvitationSentListResponse: {
+            /**
+             * Items
+             * @description Newest first.
+             */
+            items: components["schemas"]["MembershipInvitationSent"][];
+        };
+        /** MembershipListResponse */
+        MembershipListResponse: {
+            /**
+             * Items
+             * @description Active first, then newest.
+             */
+            items: components["schemas"]["MembershipOut"][];
+        };
+        /**
+         * MembershipOut
+         * @description One of the caller's memberships, or (for an admin / manager) one they changed.
+         */
+        MembershipOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Organization Id
+             * Format: uuid
+             */
+            organization_id: string;
+            /** Organization Name */
+            organization_name: string;
+            /**
+             * Team Id
+             * @description Null only for an `org_admin` membership.
+             */
+            team_id: string | null;
+            /** Team Name */
+            team_name: string | null;
+            role: components["schemas"]["TeamRole"];
+            status: components["schemas"]["MembershipStatus"];
+            /** Valid From */
+            valid_from: string | null;
+            /** Valid To */
+            valid_to: string | null;
+            ended_reason: components["schemas"]["MembershipEndedReason"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * MembershipStatus
+         * @description Effective status. A stored `invited` row past `invite_expires_at` reads `ended` with
+         *     reason `expired`.
+         * @enum {string}
+         */
+        MembershipStatus: "invited" | "active" | "suspended" | "ended";
+        /**
+         * MuscleReference
+         * @description What muscle-view levels are scaled against (LOAD_MODEL.md section 6.17): the athlete's
+         *     own highest muscular region value in the shown week and the logged weeks among the 4 before
+         *     it. Never a limit or a target.
+         */
+        MuscleReference: {
+            /**
+             * Weeks
+             * @description How many of the 4 previous weeks have a logged session.
+             */
+            weeks: number;
+            /**
+             * Region
+             * @description Largest weekly muscular value of any single region in those weeks.
+             */
+            region: number;
+            /**
+             * Region Day
+             * @description Largest single-day muscular value of any single region.
+             */
+            region_day: number;
+        };
+        /**
+         * MuscleRegion
+         * @description One muscle group's estimate in the weekly muscle view: the same, plus the daily values.
+         */
+        MuscleRegion: {
+            /** Region Id */
+            region_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Value
+             * @description Sum of the region's `muscular` exposures (AU); relative, not a force.
+             */
+            value: number;
+            /**
+             * Confidence
+             * @description Value-weighted mean confidence of those exposures.
+             */
+            confidence: number;
+            /**
+             * Sessions
+             * @description Distinct sessions with muscular exposure here.
+             */
+            sessions: number;
+            /**
+             * By Day
+             * @description The value per day, 7 entries with the dates of `WeeklySummary.days`, summing to `value`.
+             */
+            by_day: components["schemas"]["RegionDay"][];
+        };
+        /**
+         * MuscleView
+         * @description The body estimate the app shows from engine 0.8.0: muscle groups only. Per region, the
+         *     exposure of load type `muscular` and nothing else; joint, tendon, impact, deceleration and
+         *     neuromuscular exposure are not part of it (tendon, joint and bone are described by the
+         *     counts in `sites`). `whole_body` is never listed. Values are read from the stored
+         *     exposures; nothing is recomputed.
+         */
+        MuscleView: {
+            /**
+             * Load Type
+             * @default muscular
+             * @constant
+             */
+            load_type: "muscular";
+            /**
+             * Regions
+             * @description Value desc, then region id.
+             */
+            regions: components["schemas"]["MuscleRegion"][];
+            /** @description The muscle view's own reference. In a session's view it is the reference of the Monday-to-Sunday week that holds the session; null where that week cannot be read. */
+            reference: components["schemas"]["MuscleReference"] | null;
+            /**
+             * Confidence
+             * @description Value-weighted mean over `regions`; null when empty.
+             */
+            confidence: number | null;
+            /** @description Least certain source of the estimates behind it; null when empty. */
+            source: components["schemas"]["Source"] | null;
+            /**
+             * Unit
+             * @default AU
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Estimated
+             */
+            label: string;
+        };
+        /**
+         * NutritionNoteCreate
+         * @description A nutritionist with a live `nutrition` grant; never the athlete.
+         */
+        NutritionNoteCreate: {
+            /**
+             * Team Id
+             * @description The team context. Set: readable by non-authors only through a live grant with this `team_id`. Null: only through a grant with no team (P7-D4).
+             */
+            team_id?: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             * @description When the documented event happened.
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "nutrition_note";
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            payload: components["schemas"]["NutritionNotePayload"];
+        };
+        /** NutritionNoteOut */
+        NutritionNoteOut: {
+            /**
+             * Id
+             * Format: uuid
+             * @description This version's id.
+             */
+            id: string;
+            /**
+             * Lineage Id
+             * Format: uuid
+             * @description Shared by every version of the record.
+             */
+            lineage_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Is Latest
+             * @description True for the newest version of the lineage.
+             */
+            is_latest: boolean;
+            /** @description Derived from `record_type`; never client-set. */
+            category: components["schemas"]["DataCategory"];
+            status: components["schemas"]["RecordStatus"];
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            /** Athlete Display Name */
+            athlete_display_name: string;
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Author Display Name
+             * @description Null if that account is gone.
+             */
+            author_display_name: string | null;
+            /** Is Author */
+            is_author: boolean;
+            /** Approved By Display Name */
+            approved_by_display_name: string | null;
+            /** Approved At */
+            approved_at: string | null;
+            /** Archived At */
+            archived_at: string | null;
+            /** @description `reported` for human-written records. */
+            source: components["schemas"]["Source"];
+            /** Confidence */
+            confidence: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            record_type: "nutrition_note";
+            payload: components["schemas"]["NutritionNotePayload"];
+        };
+        /**
+         * NutritionNotePayload
+         * @description `nutrition_note` payload (category `nutrition`, sensitive). Text only.
+         */
+        NutritionNotePayload: {
+            /** Text */
+            text: string;
+        };
+        /** NutritionNoteRevision */
+        NutritionNoteRevision: {
+            /**
+             * Base Version
+             * @description The latest version the author saw; anything else is `409 record_version_conflict`.
+             */
+            base_version: number;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "nutrition_note";
+            payload: components["schemas"]["NutritionNotePayload"];
+        };
+        /** OptionOut */
+        OptionOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * OrganizationCreate
+         * @description `POST /organizations`. The caller becomes the organization's `org_admin`; there is no
+         *     owner, creator or admin field.
+         */
+        OrganizationCreate: {
+            /**
+             * Name
+             * @description Checked by the contact-detail filter, like display names.
+             */
+            name: string;
+            /**
+             * First Team Name
+             * @description Optional: also create the first team in the same request.
+             */
+            first_team_name?: string | null;
+        };
+        /** OrganizationListResponse */
+        OrganizationListResponse: {
+            /** Items */
+            items: components["schemas"]["OrganizationOut"][];
+        };
+        /** OrganizationOut */
+        OrganizationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Is Admin
+             * @description True when the caller is an active `org_admin`.
+             */
+            is_admin: boolean;
+            /**
+             * Teams
+             * @description Teams the caller can see in this organization.
+             */
+            teams: components["schemas"]["TeamOut"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /**
          * ParseFailure
          * @description Returned when the model output cannot be validated after the allowed retry.
@@ -4416,6 +6586,137 @@ export interface components {
              */
             label: string;
         };
+        /** PracticeNoteCreate */
+        PracticeNoteCreate: {
+            /**
+             * Team Id
+             * @description The team context. Set: readable by non-authors only through a live grant with this `team_id`. Null: only through a grant with no team (P7-D4).
+             */
+            team_id?: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             * @description When the documented event happened.
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "practice_note";
+            /**
+             * Athlete Id
+             * @description The subject athlete; null means the caller (their own note).
+             */
+            athlete_id?: string | null;
+            payload: components["schemas"]["PracticeNotePayload"];
+        };
+        /** PracticeNoteOut */
+        PracticeNoteOut: {
+            /**
+             * Id
+             * Format: uuid
+             * @description This version's id.
+             */
+            id: string;
+            /**
+             * Lineage Id
+             * Format: uuid
+             * @description Shared by every version of the record.
+             */
+            lineage_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Is Latest
+             * @description True for the newest version of the lineage.
+             */
+            is_latest: boolean;
+            /** @description Derived from `record_type`; never client-set. */
+            category: components["schemas"]["DataCategory"];
+            status: components["schemas"]["RecordStatus"];
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            /** Athlete Display Name */
+            athlete_display_name: string;
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Author Display Name
+             * @description Null if that account is gone.
+             */
+            author_display_name: string | null;
+            /** Is Author */
+            is_author: boolean;
+            /** Approved By Display Name */
+            approved_by_display_name: string | null;
+            /** Approved At */
+            approved_at: string | null;
+            /** Archived At */
+            archived_at: string | null;
+            /** @description `reported` for human-written records. */
+            source: components["schemas"]["Source"];
+            /** Confidence */
+            confidence: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            record_type: "practice_note";
+            payload: components["schemas"]["PracticeNotePayload"];
+        };
+        /**
+         * PracticeNotePayload
+         * @description `practice_note` payload (category `training`).
+         */
+        PracticeNotePayload: {
+            /** Text */
+            text: string;
+            /**
+             * Related Session Id
+             * @description Optional: one of the subject athlete's sessions this note is about. The author must be able to read that session (the athlete, or a live `training` grant).
+             */
+            related_session_id?: string | null;
+        };
+        /** PracticeNoteRevision */
+        PracticeNoteRevision: {
+            /**
+             * Base Version
+             * @description The latest version the author saw; anything else is `409 record_version_conflict`.
+             */
+            base_version: number;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "practice_note";
+            payload: components["schemas"]["PracticeNotePayload"];
+        };
         /** PreviousTournament */
         PreviousTournament: {
             /**
@@ -4505,14 +6806,16 @@ export interface components {
         /**
          * ProfilePatch
          * @description `PATCH /auth/profile` body: `handedness` (Phase 4), `display_name` (launch final),
-         *     `primary_sport` and/or `secondary_sports` (Phase 7).
+         *     `primary_sport` and/or `secondary_sports` (Phase 7), `primary_use` (Phase 7b).
          *
          *     At least one field must be present (`{}` is a 422). An absent field is left unchanged;
          *     `handedness: null` clears it; `display_name` cannot be null and goes through the
          *     contact-detail filter (422 `display_name_not_allowed`); `primary_sport` cannot be null;
          *     `secondary_sports` replaces the whole list (`[]` clears it) and must not contain the
-         *     resulting primary sport (422 `sports_conflict`). Any other field is rejected (422); date of
-         *     birth, minor status and email are not editable here.
+         *     resulting primary sport (422 `sports_conflict`); `primary_use` cannot be null, and `staff` /
+         *     `guardian` need the caller to be 18 or over (403 `adults_only`). `backhand` and
+         *     `max_heart_rate` (2026-12-04) are optional and `null` clears them. Any other field is
+         *     rejected (422); date of birth, minor status and email are not editable here.
          */
         ProfilePatch: {
             /** @description `left`, `right`, or null to clear. Names the dominant side of the split. */
@@ -4529,6 +6832,192 @@ export interface components {
              * @description The full new list (up to 5, distinct, not the primary sport).
              */
             secondary_sports?: components["schemas"]["Sport"][] | null;
+            /**
+             * Primary Use
+             * @description Phase 7b: `athlete`, `staff` or `guardian` (the last two: 18 or over).
+             */
+            primary_use?: ("athlete" | "staff" | "guardian") | null;
+            /** @description `one_handed`, `two_handed`, or null to clear. */
+            backhand?: components["schemas"]["Backhand"] | null;
+            /**
+             * Max Heart Rate
+             * @description The athlete's own entered or tested maximum heart rate, whole beats per minute, 100-230; null to clear.
+             */
+            max_heart_rate?: number | null;
+        };
+        /**
+         * PsychNoteCreate
+         * @description A sport psychologist with a live grant from the athlete; never the athlete. Only while
+         *     `CLINICAL_NOTES_ENABLED` (else `404 not_found`).
+         */
+        PsychNoteCreate: {
+            /**
+             * Team Id
+             * @description The team context. Set: readable by non-authors only through a live grant with this `team_id`. Null: only through a grant with no team (P7-D4).
+             */
+            team_id?: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             * @description When the documented event happened.
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "psych_note";
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            payload: components["schemas"]["PsychNotePayload"];
+        };
+        /**
+         * PsychNoteOut
+         * @description Returned only to the author and the subject athlete.
+         */
+        PsychNoteOut: {
+            /**
+             * Id
+             * Format: uuid
+             * @description This version's id.
+             */
+            id: string;
+            /**
+             * Lineage Id
+             * Format: uuid
+             * @description Shared by every version of the record.
+             */
+            lineage_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Is Latest
+             * @description True for the newest version of the lineage.
+             */
+            is_latest: boolean;
+            /** @description Derived from `record_type`; never client-set. */
+            category: components["schemas"]["DataCategory"];
+            status: components["schemas"]["RecordStatus"];
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            /** Athlete Display Name */
+            athlete_display_name: string;
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Author Display Name
+             * @description Null if that account is gone.
+             */
+            author_display_name: string | null;
+            /** Is Author */
+            is_author: boolean;
+            /** Approved By Display Name */
+            approved_by_display_name: string | null;
+            /** Approved At */
+            approved_at: string | null;
+            /** Archived At */
+            archived_at: string | null;
+            /** @description `reported` for human-written records. */
+            source: components["schemas"]["Source"];
+            /** Confidence */
+            confidence: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            record_type: "psych_note";
+            payload: components["schemas"]["PsychNotePayload"];
+        };
+        /**
+         * PsychNotePayload
+         * @description `psych_note` payload (category `mental_health`, highly sensitive). Text only; read by the
+         *     author and the subject athlete only.
+         */
+        PsychNotePayload: {
+            /** Text */
+            text: string;
+        };
+        /**
+         * PsychNoteRevision
+         * @description Only while `CLINICAL_NOTES_ENABLED` (else `404 not_found`).
+         */
+        PsychNoteRevision: {
+            /**
+             * Base Version
+             * @description The latest version the author saw; anything else is `409 record_version_conflict`.
+             */
+            base_version: number;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "psych_note";
+            payload: components["schemas"]["PsychNotePayload"];
+        };
+        /**
+         * ReceivedSummaryListResponse
+         * @description `GET /records/restriction-summaries/received`: summaries addressed to the caller that
+         *     they may read right now (each item's `payload.recipients` is null).
+         */
+        ReceivedSummaryListResponse: {
+            /**
+             * Items
+             * @description Soonest `ends_at` first.
+             */
+            items: components["schemas"]["RestrictionSummaryOut"][];
+        };
+        /** RecipientOptionsResponse */
+        RecipientOptionsResponse: {
+            /**
+             * Items
+             * @description Display name order.
+             */
+            items: components["schemas"]["RecipientOut"][];
+        };
+        /**
+         * RecipientOut
+         * @description A summary recipient (or a candidate): display name and the role of their grant.
+         */
+        RecipientOut: {
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /**
+             * Display Name
+             * @description Null if that account is gone.
+             */
+            display_name: string | null;
+            role: components["schemas"]["GrantRole"] | null;
         };
         /** RecomputeResponse */
         RecomputeResponse: {
@@ -4540,6 +7029,83 @@ export interface components {
             kb_version: string;
             /** Engine Version */
             engine_version: string;
+            /**
+             * Ai Estimates Scheduled
+             * @description AI estimates scheduled to run after this response (ADR 0003): distinct unmatched activities without a stored profile, most recent sessions first, within the daily cap. 0 when the policy is off. No model call is made during the request.
+             * @default 0
+             */
+            ai_estimates_scheduled: number;
+            /**
+             * Ai Estimates Deferred
+             * @description Distinct activities left for later by the daily cap.
+             * @default 0
+             */
+            ai_estimates_deferred: number;
+        };
+        /**
+         * RecordApproveRequest
+         * @description `POST /records/{id}/approve`. `share` is required for a restriction summary
+         *     (`422 share_confirmation_required`) and refused for any other type (`422`).
+         */
+        RecordApproveRequest: {
+            /**
+             * Version
+             * @description The version being approved, as seen.
+             */
+            version: number;
+            share?: components["schemas"]["RestrictionShareConfirmation"] | null;
+        };
+        /**
+         * RecordCapabilities
+         * @description `GET /records/capabilities`: what this server allows (drives hiding the editor).
+         */
+        RecordCapabilities: {
+            /**
+             * Clinical Notes Enabled
+             * @description False hides the clinical-note and (T2b) sport-psychology-note editors: creating, revising or approving either type is then `404`.
+             */
+            clinical_notes_enabled: boolean;
+        };
+        /**
+         * RecordListResponse
+         * @description Only records the caller may read; `total` counts only those (hidden types leak no
+         *     counts).
+         */
+        RecordListResponse: {
+            /**
+             * Items
+             * @description Newest `event_at` first.
+             */
+            items: (components["schemas"]["PracticeNoteOut"] | components["schemas"]["ClinicalNoteOut"] | components["schemas"]["RestrictionSummaryOut"] | components["schemas"]["NutritionNoteOut"] | components["schemas"]["PsychNoteOut"])[];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * RecordStatus
+         * @description `records.status`. `draft` -> `approved` (approve); `approved` -> `superseded` when a
+         *     later version of the lineage is approved; `approved` -> `archived` (archive); a draft
+         *     replaced by a newer draft is `superseded` too. Drafts are visible to their author only.
+         * @enum {string}
+         */
+        RecordStatus: "draft" | "approved" | "superseded" | "archived";
+        /**
+         * RecordType
+         * @description `records.record_type` (Phase 7b, docs/DATA_MODEL.md "Phase 7b"). Pure, so the category
+         *     mapping below can live next to the categories without importing the API schemas.
+         * @enum {string}
+         */
+        RecordType: "practice_note" | "clinical_note" | "restriction_summary" | "nutrition_note" | "psych_note";
+        /** RecordVersionListResponse */
+        RecordVersionListResponse: {
+            /**
+             * Items
+             * @description Newest version first.
+             */
+            items: (components["schemas"]["PracticeNoteOut"] | components["schemas"]["ClinicalNoteOut"] | components["schemas"]["RestrictionSummaryOut"] | components["schemas"]["NutritionNoteOut"] | components["schemas"]["PsychNoteOut"])[];
         };
         /** RecoveryMetricOut */
         RecoveryMetricOut: {
@@ -4594,7 +7160,7 @@ export interface components {
         };
         /**
          * RecoverySummary
-         * @description The latest value of one metric against the athlete's own 28-day baseline.
+         * @description The 7-day mean of one metric against the athlete's own 28-day range.
          */
         RecoverySummary: {
             /**
@@ -4604,9 +7170,52 @@ export interface components {
             metric: "resting_hr" | "hrv_sdnn" | "hrv_rmssd" | "sleep_min";
             /** Unit */
             unit: string;
-            /** Latest Date */
+            /**
+             * Precision
+             * @description `lower` for HRV recorded as SDNN (sampled through the day): shown as "Less precise; trend only". `standard` otherwise.
+             * @enum {string}
+             */
+            precision: "standard" | "lower";
+            /**
+             * Count Unit
+             * @description The word for one value in "from N nights": `days` for SDNN.
+             * @enum {string}
+             */
+            count_unit: "nights" | "days";
+            /**
+             * As Of
+             * @description Last day of the 7-day window.
+             */
+            as_of: string | null;
+            /**
+             * Week Start
+             * @description First day of the 7-day window (as_of - 6).
+             */
+            week_start: string | null;
+            /**
+             * Week N
+             * @description Values in the 7-day window.
+             */
+            week_n: number;
+            /**
+             * Min Week N
+             * @default 3
+             */
+            min_week_n: number;
+            /**
+             * Week Mean
+             * @description The headline: mean of the values in the 7-day window; null under `min_week_n` values.
+             */
+            week_mean: number | null;
+            /**
+             * Latest Date
+             * @description Date of the most recent value.
+             */
             latest_date: string | null;
-            /** Latest Value */
+            /**
+             * Latest Value
+             * @description The most recent value (context only).
+             */
             latest_value: number | null;
             /**
              * Baseline Start
@@ -4615,7 +7224,7 @@ export interface components {
             baseline_start: string | null;
             /**
              * Baseline End
-             * @description Last day of the window (latest - 1).
+             * @description Last day of the window (as_of - 7).
              */
             baseline_end: string | null;
             /**
@@ -4632,29 +7241,34 @@ export interface components {
             baseline_median: number | null;
             /**
              * Usual Low
-             * @description 25th percentile of the window (type 7).
+             * @description 10th percentile of the window (type 7).
              */
             usual_low: number | null;
             /**
              * Usual High
-             * @description 75th percentile of the window (type 7).
+             * @description 90th percentile of the window (type 7).
              */
             usual_high: number | null;
             /**
+             * Range Label
+             * @default the range most of your last 28 days fell in
+             */
+            range_label: string;
+            /**
              * Difference
-             * @description latest - median, in `unit`.
+             * @description week_mean - median, in `unit`.
              */
             difference: number | null;
             /**
              * Difference Pct
-             * @description (latest - median) / median x 100.
+             * @description (week_mean - median) / median x 100.
              */
             difference_pct: number | null;
             /**
              * Descriptor
              * @enum {string}
              */
-            descriptor: "within_usual" | "above_usual" | "below_usual" | "not_enough_data";
+            descriptor: "within_usual" | "above_usual" | "below_usual" | "not_enough_data" | "not_enough_nights";
             /** Sentence */
             sentence: string;
             source: components["schemas"]["Source"] | null;
@@ -4668,7 +7282,7 @@ export interface components {
             label: "Measured";
             /**
              * Engine Version
-             * @default 0.5.0
+             * @default 0.8.0
              */
             engine_version: string;
         };
@@ -4796,7 +7410,7 @@ export interface components {
              * @description The region's total per day of the week (engine 0.2.3): exactly 7 entries, in the same order and with the same dates as `WeeklySummary.days`; 0.0 on days without exposure. The entries sum to `total`.
              */
             by_day: components["schemas"]["RegionDay"][];
-            /** @description Dominant/non-dominant split (engine 0.3.0, LOAD_MODEL.md section 8) for shoulder, elbow and forearm_wrist; null without handedness, for other regions, or when no contribution has a dominant_side_share. */
+            /** @description Dominant/non-dominant split (engine 0.3.0, LOAD_MODEL.md section 8) for the upper-limb regions (shoulder, upper_arm, elbow, forearm_wrist, hand; upper_arm and hand from engine 0.5.1); null without handedness, for other regions, or when no contribution has a dominant_side_share. */
             side_split?: components["schemas"]["SideSplit"] | null;
             /**
              * Surface Adjusted
@@ -4823,6 +7437,11 @@ export interface components {
              */
             activity_factors?: components["schemas"]["ActivityFactors"][];
             /**
+             * Ai Estimates
+             * @description One entry per activity the knowledge base does not know whose exposure was computed from a stored AI profile (ADR 0003, LOAD_MODEL.md section 14), in activity order. Empty when the policy is off and for rows stored before it.
+             */
+            ai_estimates?: components["schemas"]["AiActivityEstimate"][];
+            /**
              * Serve Count
              * @description Reported serves in the session (engine 0.3.0, LOAD_MODEL.md section 9.1): a count, unit `serves`, not AU. 0 when none, and for rows stored before 0.3.0.
              * @default 0
@@ -4847,6 +7466,50 @@ export interface components {
             label: string;
         };
         /**
+         * RegionalReference
+         * @description What a region's level and colour are scaled against (2026-12-02, docs/LOAD_MODEL.md
+         *     section 6.15): the largest values the athlete's own recent weeks reached, so a light week
+         *     no longer reaches the top band. Built from the shown week plus those of the 4 previous
+         *     weeks that have a logged session. Values are on the regional scale (never a share of the
+         *     session load, never a limit or a target).
+         */
+        RegionalReference: {
+            /**
+             * Weeks
+             * @description How many of the 4 previous weeks have a logged session and so stand behind the reference. 0: only the shown week (regions are compared with each other).
+             */
+            weeks: number;
+            /**
+             * Region
+             * @description Largest weekly total of any single mapped region (whole_body excluded).
+             */
+            region: number;
+            /**
+             * Region Day
+             * @description Largest single-day total of any single mapped region (whole_body excluded).
+             */
+            region_day: number;
+            /**
+             * Whole Body
+             * @description Largest weekly total of `whole_body`.
+             */
+            whole_body: number;
+            /**
+             * By Load Type
+             * @description Per load type: the largest weekly value of any single mapped region.
+             */
+            by_load_type: {
+                [key: string]: number;
+            };
+            /**
+             * Whole Body By Load Type
+             * @description Per load type: the largest weekly value of `whole_body`.
+             */
+            whole_body_by_load_type: {
+                [key: string]: number;
+            };
+        };
+        /**
          * RequestAccepted
          * @description `202` body of requests whose outcome is deliberately not revealed (password reset) or
          *     happens later (email change): always exactly `{"status": "accepted"}`.
@@ -4858,6 +7521,257 @@ export interface components {
              * @constant
              */
             status: "accepted";
+        };
+        /** RestDayListResponse */
+        RestDayListResponse: {
+            /**
+             * Items
+             * @description Rest days in `start..end`, oldest first.
+             */
+            items: components["schemas"]["RestDayOut"][];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+        };
+        /** RestDayOut */
+        RestDayOut: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+        };
+        /**
+         * RestrictionShareConfirmation
+         * @description What the author saw in `GET /records/{id}/share-preview` when they confirmed. Approval
+         *     goes ahead only when the recipients (as a set) and both dates still match and every
+         *     recipient is still eligible; otherwise `409 summary_changed` and it stays a draft.
+         */
+        RestrictionShareConfirmation: {
+            /** Recipient User Ids */
+            recipient_user_ids: string[];
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Ends At
+             * Format: date
+             */
+            ends_at: string;
+        };
+        /**
+         * RestrictionSharePreview
+         * @description `GET /records/{id}/share-preview`: exactly what approving this summary draft shares, with
+         *     whom, and until when, before the author confirms.
+         */
+        RestrictionSharePreview: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Version */
+            version: number;
+            /** Athlete Display Name */
+            athlete_display_name: string;
+            /** Team Name */
+            team_name: string | null;
+            /** Recipients */
+            recipients: components["schemas"]["RecipientOut"][];
+            /**
+             * All Recipients Eligible
+             * @description False when a named recipient no longer holds a live `restriction_summary` grant in this scope; approval is then refused until the draft is revised.
+             */
+            all_recipients_eligible: boolean;
+            /**
+             * Fields Shown
+             * @description What recipients will see (`SUMMARY_FIELDS_SHOWN_TO_RECIPIENTS`).
+             */
+            fields_shown: ("id" | "lineage_id" | "version" | "is_latest" | "record_type" | "category" | "status" | "athlete_id" | "athlete_display_name" | "team_id" | "team_name" | "event_at" | "author_display_name" | "is_author" | "approved_by_display_name" | "approved_at" | "archived_at" | "source" | "confidence" | "created_at" | "updated_at" | "lines" | "effective_from" | "ends_at")[];
+            /** Lines */
+            lines: string[];
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Ends At
+             * Format: date
+             */
+            ends_at: string;
+        };
+        /** RestrictionSummaryCreate */
+        RestrictionSummaryCreate: {
+            /**
+             * Team Id
+             * @description The team context. Set: readable by non-authors only through a live grant with this `team_id`. Null: only through a grant with no team (P7-D4).
+             */
+            team_id?: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             * @description When the documented event happened.
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "restriction_summary";
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            payload: components["schemas"]["RestrictionSummaryPayload"];
+        };
+        /** RestrictionSummaryOut */
+        RestrictionSummaryOut: {
+            /**
+             * Id
+             * Format: uuid
+             * @description This version's id.
+             */
+            id: string;
+            /**
+             * Lineage Id
+             * Format: uuid
+             * @description Shared by every version of the record.
+             */
+            lineage_id: string;
+            /** Version */
+            version: number;
+            /**
+             * Is Latest
+             * @description True for the newest version of the lineage.
+             */
+            is_latest: boolean;
+            /** @description Derived from `record_type`; never client-set. */
+            category: components["schemas"]["DataCategory"];
+            status: components["schemas"]["RecordStatus"];
+            /**
+             * Athlete Id
+             * Format: uuid
+             */
+            athlete_id: string;
+            /** Athlete Display Name */
+            athlete_display_name: string;
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name: string | null;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Author Display Name
+             * @description Null if that account is gone.
+             */
+            author_display_name: string | null;
+            /** Is Author */
+            is_author: boolean;
+            /** Approved By Display Name */
+            approved_by_display_name: string | null;
+            /** Approved At */
+            approved_at: string | null;
+            /** Archived At */
+            archived_at: string | null;
+            /** @description `reported` for human-written records. */
+            source: components["schemas"]["Source"];
+            /** Confidence */
+            confidence: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            record_type: "restriction_summary";
+            payload: components["schemas"]["RestrictionSummaryPayloadOut"];
+        };
+        /**
+         * RestrictionSummaryPayload
+         * @description `restriction_summary` payload as written (category `restriction_summary`). Dates are days
+         *     in the subject athlete's timezone; `ends_at` is inclusive.
+         */
+        RestrictionSummaryPayload: {
+            /** Lines */
+            lines: string[];
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Ends At
+             * Format: date
+             * @description At most 90 days after effective_from.
+             */
+            ends_at: string;
+            /**
+             * Recipient User Ids
+             * @description From `GET /records/restriction-summaries/recipient-options`: people who hold a live `restriction_summary` grant from the athlete in the record's team scope.
+             */
+            recipient_user_ids: string[];
+        };
+        /** RestrictionSummaryPayloadOut */
+        RestrictionSummaryPayloadOut: {
+            /** Lines */
+            lines: string[];
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Ends At
+             * Format: date
+             */
+            ends_at: string;
+            /**
+             * Recipients
+             * @description Who it is addressed to: shown to the subject athlete and the author only; null for a recipient (recipients never see each other).
+             */
+            recipients: components["schemas"]["RecipientOut"][] | null;
+        };
+        /** RestrictionSummaryRevision */
+        RestrictionSummaryRevision: {
+            /**
+             * Base Version
+             * @description The latest version the author saw; anything else is `409 record_version_conflict`.
+             */
+            base_version: number;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Record Type
+             * @constant
+             */
+            record_type: "restriction_summary";
+            payload: components["schemas"]["RestrictionSummaryPayload"];
         };
         /**
          * ResultCounts
@@ -4882,6 +7796,124 @@ export interface components {
          * @enum {string}
          */
         RetiredBy: "self" | "opponent";
+        /**
+         * RosterMemberOut
+         * @description One roster row. No athlete data, no email, no date of birth.
+         */
+        RosterMemberOut: {
+            /**
+             * Membership Id
+             * Format: uuid
+             */
+            membership_id: string;
+            /**
+             * Display Name
+             * @description Null while an invitation waits (the person's name is shown once accepted).
+             */
+            display_name: string | null;
+            /**
+             * Email Hint
+             * @description The invited email, masked (`b***@example.com`), for a waiting invitation only, and only to an `org_admin`, a `team_manager` or the person who sent it; null otherwise.
+             */
+            email_hint: string | null;
+            role: components["schemas"]["TeamRole"];
+            status: components["schemas"]["MembershipStatus"];
+            /** Valid From */
+            valid_from: string | null;
+            /** Valid To */
+            valid_to: string | null;
+            /** Is You */
+            is_you: boolean;
+        };
+        /** SafetyNoteOut */
+        SafetyNoteOut: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "head_knock" | "exertion_symptoms";
+            /** Title */
+            title: string;
+            /**
+             * Text
+             * @description Fixed text; render it verbatim.
+             */
+            text: string;
+            /**
+             * Shown When
+             * @description `area_head`: show when an entry's body area is `head`. `always`: a standing note on the log sheet.
+             * @enum {string}
+             */
+            shown_when: "area_head" | "always";
+        };
+        /** SafetyNotesResponse */
+        SafetyNotesResponse: {
+            /** Items */
+            items: components["schemas"]["SafetyNoteOut"][];
+        };
+        /**
+         * SeasonCreate
+         * @description `POST /teams/{team_id}/seasons` (org_admin, team_manager). A label with dates; nothing is
+         *     filtered or hidden by season in Phase 7b.
+         */
+        SeasonCreate: {
+            /** Name */
+            name: string;
+            /**
+             * Starts On
+             * Format: date
+             */
+            starts_on: string;
+            /**
+             * Ends On
+             * Format: date
+             * @description On or after `starts_on`, at most 366 days.
+             */
+            ends_on: string;
+        };
+        /** SeasonListResponse */
+        SeasonListResponse: {
+            /**
+             * Items
+             * @description Newest `starts_on` first.
+             */
+            items: components["schemas"]["SeasonOut"][];
+        };
+        /** SeasonOut */
+        SeasonOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Team Id
+             * Format: uuid
+             */
+            team_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Starts On
+             * Format: date
+             */
+            starts_on: string;
+            /**
+             * Ends On
+             * Format: date
+             */
+            ends_on: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** ServeDay */
         ServeDay: {
             /**
@@ -4907,6 +7939,36 @@ export interface components {
             parse_run_id?: string | null;
             /** @description Phase 4: matches (stored in list order) and weather context. A `tournament_id` must be one of the calling athlete's tournaments, else 404. */
             extras?: components["schemas"]["SessionExtras"] | null;
+            /**
+             * Activity Distances
+             * @description Distances in metres entered by hand, by activity position (2026-12-04). Not a parser field: `session` stays a `ParsedSession`. Each position must exist in `session.activities` and appear once, else 422.
+             */
+            activity_distances?: components["schemas"]["ActivityDistance"][] | null;
+            /**
+             * Start Time
+             * @description Local time of day the session started, `HH:MM` (2026-12-04). Entered by hand; not a parser field.
+             */
+            start_time?: string | null;
+            /**
+             * Effort Legs
+             * @description Optional 0-10, for the athlete's own record; in no number.
+             */
+            effort_legs?: number | null;
+            /**
+             * Effort Upper Body
+             * @description Optional 0-10, for the athlete's own record; in no number.
+             */
+            effort_upper_body?: number | null;
+            /**
+             * Effort Breathing
+             * @description Optional 0-10, for the athlete's own record; in no number.
+             */
+            effort_breathing?: number | null;
+            /**
+             * Match Details
+             * @description Format, games played and singles or doubles entered by hand, by match position in `extras.matches` (2026-12-04). Each position must exist and appear once, else 422.
+             */
+            match_details?: components["schemas"]["MatchDetail"][] | null;
         };
         /** SessionDetail */
         SessionDetail: {
@@ -4976,6 +8038,51 @@ export interface components {
             humidity_band: components["schemas"]["HumidityBand"] | null;
             /** Indoor */
             indoor: boolean | null;
+            /**
+             * Start Time
+             * @description 2026-12-04: local time of day the session started; null when not entered.
+             */
+            start_time?: string | null;
+            /**
+             * Rpe Rated At
+             * @description When `session_rpe` was last given or changed (set by the server). Null without a rating and for ratings stored before 2026-12-04.
+             */
+            rpe_rated_at?: string | null;
+            /**
+             * Effort Legs
+             * @description The athlete's own 0-10 rating; used in no number.
+             */
+            effort_legs?: number | null;
+            /**
+             * Effort Upper Body
+             * @description The athlete's own 0-10 rating; used in no number.
+             */
+            effort_upper_body?: number | null;
+            /**
+             * Effort Breathing
+             * @description The athlete's own 0-10 rating; used in no number.
+             */
+            effort_breathing?: number | null;
+            /**
+             * Hours Since Previous Session
+             * @description Derived: hours from the end of the athlete's previous session to this session's start, one decimal. Null unless this session has a start time and the previous one has a start time and a duration.
+             */
+            hours_since_previous_session?: number | null;
+            /**
+             * Rating Delay Hours
+             * @description Derived: hours from the session's end (start time plus duration) to `rpe_rated_at`, one decimal; 0 when rated before the logged end. Null when unknown.
+             */
+            rating_delay_hours?: number | null;
+            /**
+             * Rating Recalled
+             * @description Derived: true when the effort rating was given more than 24 hours after the session ended. Null when there is no rating time or it cannot be told.
+             */
+            rating_recalled?: boolean | null;
+            /**
+             * Avg Hr Pct Of Max
+             * @description Derived: the linked wearable workout's average heart rate as a whole percent of the athlete's own entered maximum heart rate. Null without either. A description only; owner-only, never part of a shared payload.
+             */
+            avg_hr_pct_of_max?: number | null;
         };
         /**
          * SessionExtras
@@ -5023,6 +8130,10 @@ export interface components {
             side_split?: {
                 [key: string]: components["schemas"]["SideSplit"];
             };
+            /** @description The `regional_reference` of the Monday-to-Sunday week that contains the session (LOAD_MODEL.md section 6.15), so a client can scale this session's region values the same way as the week's. Additive (2026-12-02). */
+            regional_reference?: components["schemas"]["RegionalReference"] | null;
+            /** @description Engine 0.8.0: this session's body estimate as muscle groups only (the `muscular` exposures of `estimate.regional`), with the muscle reference of the session's week (LOAD_MODEL.md section 6.17). */
+            muscle_view?: components["schemas"]["SessionMuscleView"] | null;
         };
         /** SessionLoadPreview */
         SessionLoadPreview: {
@@ -5032,6 +8143,68 @@ export interface components {
              */
             session_rpe_load?: number | null;
             regional: components["schemas"]["RegionalLoadResult"];
+        };
+        /**
+         * SessionMuscleRegion
+         * @description One muscle group's estimate in a session's muscle view: the region's `muscular` exposure
+         *     only. No `by_day`: that is a weekly aggregate (`MuscleRegion`).
+         */
+        SessionMuscleRegion: {
+            /** Region Id */
+            region_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Value
+             * @description Sum of the region's `muscular` exposures (AU); relative, not a force.
+             */
+            value: number;
+            /**
+             * Confidence
+             * @description Value-weighted mean confidence of those exposures.
+             */
+            confidence: number;
+            /**
+             * Sessions
+             * @description Distinct sessions with muscular exposure here.
+             */
+            sessions: number;
+        };
+        /**
+         * SessionMuscleView
+         * @description `MuscleView` for one session: the same fields, the rows without `by_day`.
+         */
+        SessionMuscleView: {
+            /**
+             * Load Type
+             * @default muscular
+             * @constant
+             */
+            load_type: "muscular";
+            /**
+             * Regions
+             * @description Value desc, then region id.
+             */
+            regions: components["schemas"]["SessionMuscleRegion"][];
+            /** @description The muscle view's own reference. In a session's view it is the reference of the Monday-to-Sunday week that holds the session; null where that week cannot be read. */
+            reference: components["schemas"]["MuscleReference"] | null;
+            /**
+             * Confidence
+             * @description Value-weighted mean over `regions`; null when empty.
+             */
+            confidence: number | null;
+            /** @description Least certain source of the estimates behind it; null when empty. */
+            source: components["schemas"]["Source"] | null;
+            /**
+             * Unit
+             * @default AU
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Estimated
+             */
+            label: string;
         };
         /**
          * SessionPatch
@@ -5048,6 +8221,10 @@ export interface components {
          *       string value). Sending the stored value writes no row.
          *     - Phase 4: the weather context (`temperature_band`, `humidity_band`, `indoor`) is patchable
          *       the same way, with corrections rows; it is context only, never a load modifier.
+         *     - 2026-12-04: `start_time` and the three `effort_*` ratings are patchable the same way
+         *       (corrections rows, written after the fields above). Changing `session_rpe` also makes the
+         *       server set `rpe_rated_at` (now, or null when the rating is cleared); the client can never
+         *       send `rpe_rated_at`.
          *     - `sport`, `session_date`, `activities` and `original_text` are not patchable here.
          */
         SessionPatch: {
@@ -5062,6 +8239,14 @@ export interface components {
             humidity_band?: components["schemas"]["HumidityBand"] | null;
             /** Indoor */
             indoor?: boolean | null;
+            /** Start Time */
+            start_time?: string | null;
+            /** Effort Legs */
+            effort_legs?: number | null;
+            /** Effort Upper Body */
+            effort_upper_body?: number | null;
+            /** Effort Breathing */
+            effort_breathing?: number | null;
         };
         /** SessionSummary */
         SessionSummary: {
@@ -5103,6 +8288,33 @@ export interface components {
             wearable_linked: boolean;
         };
         /**
+         * SessionTypeLoad
+         * @description One session type's part of the week (LOAD_MODEL.md section 6.18). Counts and sums of
+         *     what was logged; no limit, no target.
+         */
+        SessionTypeLoad: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "court" | "match" | "gym" | "conditioning" | "other";
+            /**
+             * Session Rpe Load
+             * @description Session-RPE load (AU) attributed to this type; the five sum to the week's `total_session_rpe_load`.
+             */
+            session_rpe_load: number;
+            /**
+             * Minutes
+             * @description Minutes attributed to this type.
+             */
+            minutes: number;
+            /**
+             * Sessions
+             * @description Sessions with at least one activity of this type. A session with several types counts once in each, so the five can sum to more than the week's sessions.
+             */
+            sessions: number;
+        };
+        /**
          * SharedAthleteOut
          * @description An athlete who granted the caller something active.
          */
@@ -5132,6 +8344,11 @@ export interface components {
              * @description Set only for the athlete's verified guardian; null for everyone else.
              */
             is_minor: boolean | null;
+            /**
+             * Team Id
+             * @description Phase 7b: the team the grant is scoped to; null if personal.
+             */
+            team_id?: string | null;
         };
         /** SharedAthletesResponse */
         SharedAthletesResponse: {
@@ -5202,6 +8419,11 @@ export interface components {
             humidity_band: components["schemas"]["HumidityBand"] | null;
             /** Indoor */
             indoor: boolean | null;
+            /**
+             * Start Time
+             * @description 2026-12-04: local time of day the session started; null when not entered.
+             */
+            start_time?: string | null;
             /** Activities */
             activities: components["schemas"]["ActivityOut"][];
             /**
@@ -5311,6 +8533,13 @@ export interface components {
             /** @default metric */
             units: components["schemas"]["Units"];
             /**
+             * Primary Use
+             * @description Phase 7b: `athlete` (default), `staff` (coach or staff) or `guardian` (parent or guardian). `staff` and `guardian` need an age of 18 or over (`403 adults_only`).
+             * @default athlete
+             * @enum {string}
+             */
+            primary_use: "athlete" | "staff" | "guardian";
+            /**
              * Accepted Terms Version
              * @description The `version` of `GET /legal/terms` the person accepted; must be current.
              */
@@ -5322,8 +8551,86 @@ export interface components {
             accepted_privacy_version: string;
         };
         /**
+         * SiteFact
+         * @description One plain count about a site (LOAD_MODEL.md section 15). `basis` says where it comes
+         *     from: `stated` (a count or a profile answer the athlete gave), `estimated` (one labelled
+         *     estimate built from a stated count) or `logged` (summed from the log). Never a level, a
+         *     share or a comparison with a limit.
+         */
+        SiteFact: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Value
+             * @description This week's count; text for a profile fact (e.g. `two_handed`).
+             */
+            value: number | string;
+            /**
+             * Unit
+             * @description `serves`, `sets`, `min` or `m`; null for text.
+             */
+            unit: string | null;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "stated" | "estimated" | "logged";
+            /**
+             * Previous Week Value
+             * @description The same count over the last completed week (start-7..start-1); null when that week has no logged session, and for text.
+             */
+            previous_week_value?: number | null;
+        };
+        /**
+         * SiteSummary
+         * @description A joint, tendon or bone site and the counts logged for it. Defined in the knowledge
+         *     base (`sites.yaml`, expert-set). No estimate is computed for a site.
+         */
+        SiteSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Facts */
+            facts: components["schemas"]["SiteFact"][];
+        };
+        /**
+         * SleepHoursSummary
+         * @description Self-reported hours slept around one date. The athlete's own numbers only: no target
+         *     and no recommended amount.
+         */
+        SleepHoursSummary: {
+            /**
+             * Mean 7D
+             * @description Mean over the days with hours logged in the 7 days ending on the date (inclusive), rounded to 2 decimals; null when none.
+             */
+            mean_7d: number | null;
+            /**
+             * Days 7D
+             * @description Days with hours logged in those 7 days.
+             */
+            days_7d: number;
+            /**
+             * Mean 28D
+             * @description Mean over the days with hours logged in the 28 days before the date, rounded to 2 decimals; null when fewer than 3.
+             */
+            mean_28d: number | null;
+            /**
+             * Sd 28D
+             * @description Their sample standard deviation; null when fewer than 14.
+             */
+            sd_28d: number | null;
+            /**
+             * Days Logged
+             * @description Days with hours logged in the 28 days before the date.
+             */
+            days_logged: number;
+        };
+        /**
          * SorenessCreateResponse
-         * @description `POST /soreness`: the stored entry plus the region's guidance as of today.
+         * @description `POST /soreness`: the stored entry plus its area's guidance as of today.
          */
         SorenessCreateResponse: {
             /**
@@ -5336,13 +8643,25 @@ export interface components {
              * Format: date
              */
             date: string;
-            /** Region Id */
-            region_id: string;
+            /**
+             * Region Id
+             * @description The load region the entry was logged against; null when it names only an area.
+             */
+            region_id: string | null;
             /**
              * Region Name
-             * @description The knowledge-base display name of `region_id`.
+             * @description The knowledge-base display name of `region_id`; the area's display name when `region_id` is null.
              */
             region_name: string;
+            /**
+             * Area
+             * @description The body area the entry shows under: the one sent, else the one `region_id` maps to; null only for the whole-body region.
+             */
+            area: string | null;
+            /** Area Name */
+            area_name: string | null;
+            /** Side */
+            side: ("left" | "right" | "both" | "centre") | null;
             /** Severity */
             severity: number;
             /**
@@ -5350,11 +8669,15 @@ export interface components {
              * @enum {string}
              */
             kind: "soreness" | "pain";
+            /** Participation */
+            participation: ("none" | "full_with_symptoms" | "reduced" | "could_not_train") | null;
+            /** Flags */
+            flags: ("night_pain" | "hurts_to_walk" | "swelling" | "locking_giving_way" | "numbness_weakness" | "sudden_onset")[];
             /** Note */
             note: string | null;
-            /** @description For this entry's region as of this entry's date (the 7 days ending on it). */
+            /** @description For this entry's area and side as of this entry's date. */
             guidance: components["schemas"]["Guidance"];
-            /** @description For this entry's region as of today in the athlete's timezone (the 7 days ending today). Equals `guidance` for an entry dated today; for a back-filled entry it shows at once whether the region's guidance applies now. */
+            /** @description For this entry's area and side as of today in the athlete's timezone. Equals `guidance` for an entry dated today; for a back-filled entry it shows at once whether the guidance applies now. */
             guidance_today: components["schemas"]["Guidance"];
         };
         /** SorenessIn */
@@ -5367,9 +8690,16 @@ export interface components {
             date: string;
             /**
              * Region Id
-             * @description A knowledge-base body region id (the body map's regions); unknown ids are a 422.
+             * @description A knowledge-base body region id (the body map's regions); unknown ids are a 422. Send `region_id`, `area` or both; at least one is needed.
              */
-            region_id: string;
+            region_id?: string | null;
+            /**
+             * Area
+             * @description A body area id from `GET /soreness/areas`; unknown ids are a 422. When left out, the entry shows under the area its `region_id` maps to.
+             */
+            area?: string | null;
+            /** Side */
+            side?: ("left" | "right" | "both" | "centre") | null;
             /** Severity */
             severity: number;
             /**
@@ -5377,6 +8707,16 @@ export interface components {
              * @enum {string}
              */
             kind: "soreness" | "pain";
+            /**
+             * Participation
+             * @description The answer to "Did it change your training?".
+             */
+            participation?: ("none" | "full_with_symptoms" | "reduced" | "could_not_train") | null;
+            /**
+             * Flags
+             * @description Zero or more optional ticks; duplicates are dropped and the stored order is fixed.
+             */
+            flags?: ("night_pain" | "hurts_to_walk" | "swelling" | "locking_giving_way" | "numbness_weakness" | "sudden_onset")[];
             /**
              * Note
              * @description Optional private note (<= 500 characters). Blank stores null.
@@ -5395,13 +8735,25 @@ export interface components {
              * Format: date
              */
             date: string;
-            /** Region Id */
-            region_id: string;
+            /**
+             * Region Id
+             * @description The load region the entry was logged against; null when it names only an area.
+             */
+            region_id: string | null;
             /**
              * Region Name
-             * @description The knowledge-base display name of `region_id`.
+             * @description The knowledge-base display name of `region_id`; the area's display name when `region_id` is null.
              */
             region_name: string;
+            /**
+             * Area
+             * @description The body area the entry shows under: the one sent, else the one `region_id` maps to; null only for the whole-body region.
+             */
+            area: string | null;
+            /** Area Name */
+            area_name: string | null;
+            /** Side */
+            side: ("left" | "right" | "both" | "centre") | null;
             /** Severity */
             severity: number;
             /**
@@ -5409,9 +8761,13 @@ export interface components {
              * @enum {string}
              */
             kind: "soreness" | "pain";
+            /** Participation */
+            participation: ("none" | "full_with_symptoms" | "reduced" | "could_not_train") | null;
+            /** Flags */
+            flags: ("night_pain" | "hurts_to_walk" | "swelling" | "locking_giving_way" | "numbness_weakness" | "sudden_onset")[];
             /** Note */
             note: string | null;
-            /** @description For this entry's region as of this entry's date (the 7 days ending on it). */
+            /** @description For this entry's area and side as of this entry's date. */
             guidance: components["schemas"]["Guidance"];
         };
         /** SorenessRangeResponse */
@@ -5432,8 +8788,13 @@ export interface components {
              */
             end: string;
             /**
+             * Guidance By Area
+             * @description As of `end`: one row per body area and side with an entry in the range or in the 42 days ending on `end`, sorted by area in list order, then side.
+             */
+            guidance_by_area?: components["schemas"]["AreaGuidance"][];
+            /**
              * Guidance By Region
-             * @description Per region with an entry in the range or in the 7 days ending on `end`, the guidance as of `end`.
+             * @description Superseded by `guidance_by_area`; kept for older clients. Per region id with an entry in the range or in the 42 days ending on `end`: the reasons of every area and side that region's entries belong to, as of `end`.
              */
             guidance_by_region: {
                 [key: string]: components["schemas"]["Guidance"];
@@ -5495,7 +8856,7 @@ export interface components {
             other_sources: string[];
             /**
              * Engine Version
-             * @default 0.5.0
+             * @default 0.8.0
              */
             engine_version: string;
         };
@@ -5553,6 +8914,160 @@ export interface components {
              */
             pct: number;
         };
+        /**
+         * StrengthLift
+         * @description One lift this week, with the last completed week beside it.
+         */
+        StrengthLift: {
+            /**
+             * Sets
+             * @description Sum of the stated sets.
+             */
+            sets: number;
+            /**
+             * Reps
+             * @description Sum of sets x reps over the entries that state both.
+             */
+            reps: number;
+            /**
+             * Heaviest Kg
+             * @description Largest stated weight; null when no entry states one.
+             */
+            heaviest_kg: number | null;
+            /**
+             * Volume Load Kg
+             * @description Sum of sets x reps x kg over the entries that state all three. In kg; never converted to AU and never part of any load estimate.
+             */
+            volume_load_kg: number;
+            /**
+             * Hard Sets
+             * @description Sets of entries that were hard: effort 7 or more, or intensity high / very high (the entry's own rating, else the session's).
+             */
+            hard_sets: number;
+            /**
+             * Entries
+             * @description Logged entries of the lift.
+             */
+            entries: number;
+            /**
+             * Entries Without Volume
+             * @description Entries missing sets, reps or kg: they add nothing to `volume_load_kg`.
+             */
+            entries_without_volume: number;
+            /**
+             * Canonical Id
+             * @description Knowledge-base id; null for a lift the knowledge base does not know.
+             */
+            canonical_id: string | null;
+            /**
+             * Name
+             * @description Knowledge-base name, or the athlete's own words for an unknown lift.
+             */
+            name: string;
+            /** @description The same counts over the week before (start-7..start-1); null when that week has no logged session. A lift absent from a logged week reads as zeros. */
+            previous_week: components["schemas"]["StrengthLiftTotals"] | null;
+        };
+        /**
+         * StrengthLiftTotals
+         * @description One lift's counts over one week (LOAD_MODEL.md section 16).
+         */
+        StrengthLiftTotals: {
+            /**
+             * Sets
+             * @description Sum of the stated sets.
+             */
+            sets: number;
+            /**
+             * Reps
+             * @description Sum of sets x reps over the entries that state both.
+             */
+            reps: number;
+            /**
+             * Heaviest Kg
+             * @description Largest stated weight; null when no entry states one.
+             */
+            heaviest_kg: number | null;
+            /**
+             * Volume Load Kg
+             * @description Sum of sets x reps x kg over the entries that state all three. In kg; never converted to AU and never part of any load estimate.
+             */
+            volume_load_kg: number;
+            /**
+             * Hard Sets
+             * @description Sets of entries that were hard: effort 7 or more, or intensity high / very high (the entry's own rating, else the session's).
+             */
+            hard_sets: number;
+            /**
+             * Entries
+             * @description Logged entries of the lift.
+             */
+            entries: number;
+            /**
+             * Entries Without Volume
+             * @description Entries missing sets, reps or kg: they add nothing to `volume_load_kg`.
+             */
+            entries_without_volume: number;
+        };
+        /**
+         * StructureKind
+         * @enum {string}
+         */
+        StructureKind: "muscle" | "tendon" | "fascia" | "ligament";
+        /**
+         * StructureLoad
+         * @description One muscle, tendon, fascia or ligament's part of its region's estimate (engine 0.6.0,
+         *     docs/LOAD_MODEL.md section 13). The region's value shared out by knowledge-base shares
+         *     that are expert estimates pending a sport scientist's review: no validated method exists
+         *     for splitting load between the muscles of a region. Relative AU, not a force.
+         */
+        StructureLoad: {
+            /** Structure Id */
+            structure_id: string;
+            /** Region Id */
+            region_id: string;
+            /**
+             * Value
+             * @description Arbitrary units (AU) on the regional scale; the values of one region's structures sum to that region's total. Relative, not a force.
+             */
+            value: number;
+            /**
+             * Share Of Region
+             * @description `value` / the region's total, in (0, 1].
+             */
+            share_of_region: number;
+            /**
+             * Confidence
+             * @description The region's confidence x `STRUCTURE_SPLIT_CONFIDENCE` (0.5): the split adds an unvalidated step on top of the region estimate.
+             */
+            confidence: number;
+            /** @description The source of the region estimate it was split from. */
+            source: components["schemas"]["Source"];
+            /**
+             * Display
+             * @description How a client shows the row (engine 0.8.0, LOAD_MODEL.md section 13.7): `group` means shade the structure by its muscle group (`region_id`, with the group's value from `muscle_view`), never by this row's own `value`. The split is still computed and stored; it is not shown as a per-muscle number or shade.
+             * @default group
+             * @constant
+             */
+            display: "group";
+        };
+        /**
+         * StructureReference
+         * @description What a structure's level and colour are scaled against (engine 0.6.0, docs/LOAD_MODEL.md
+         *     section 13.6), built like `RegionalReference`: the shown week plus those of the 4 previous
+         *     weeks that have a logged session. Never a limit or a target.
+         */
+        StructureReference: {
+            /**
+             * Weeks
+             * @description How many of the 4 previous weeks have a logged session and so stand behind the reference. 0: only the shown week (structures are compared with each other).
+             */
+            weeks: number;
+            /**
+             * Structure
+             * @description Largest weekly value of any single structure in those weeks.
+             */
+            structure: number;
+        };
         /** SuggestedSession */
         SuggestedSession: {
             /**
@@ -5579,6 +9094,79 @@ export interface components {
          * @enum {string}
          */
         Surface: "hard" | "clay" | "grass" | "indoor_hard" | "carpet" | "other";
+        /**
+         * TeamCreate
+         * @description `POST /organizations/{org_id}/teams` (org_admin).
+         */
+        TeamCreate: {
+            /** Name */
+            name: string;
+        };
+        /**
+         * TeamListResponse
+         * @description `GET /teams`: the team switcher (teams with a non-ended membership of the caller, plus
+         *     every team of an organization the caller administers).
+         */
+        TeamListResponse: {
+            /**
+             * Items
+             * @description Organization name, then team name.
+             */
+            items: components["schemas"]["TeamOut"][];
+        };
+        /** TeamOut */
+        TeamOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Organization Id
+             * Format: uuid
+             */
+            organization_id: string;
+            /** Organization Name */
+            organization_name: string;
+            /** Name */
+            name: string;
+            /** @description The caller's role through an active (or suspended) membership of this team, or `org_admin` for an admin of the organization; null otherwise. */
+            my_role: components["schemas"]["TeamRole"] | null;
+            /** My Membership Id */
+            my_membership_id: string | null;
+            my_status: components["schemas"]["MembershipStatus"] | null;
+            /** Archived At */
+            archived_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * TeamRole
+         * @description `memberships.role`. `org_admin` is organization-wide (its membership has no team); every
+         *     other role belongs to one team.
+         * @enum {string}
+         */
+        TeamRole: "org_admin" | "team_manager" | "coach" | "s_and_c" | "physio" | "clinician" | "nutritionist" | "sport_psychologist" | "athletic_trainer" | "athlete";
+        /**
+         * TeamRosterResponse
+         * @description `GET /teams/{team_id}/members`. Staff see every row; an athlete member sees the staff
+         *     rows and their own row only (P7-D7: membership exposes no other athlete).
+         */
+        TeamRosterResponse: {
+            /**
+             * Items
+             * @description Role, then display name.
+             */
+            items: components["schemas"]["RosterMemberOut"][];
+        };
         /**
          * TemperatureBand
          * @description Athlete-entered temperature context for a session (no thresholds implied).
@@ -5783,6 +9371,103 @@ export interface components {
             match_count: number;
         };
         /**
+         * TransitionGrantItem
+         * @description A grant the membership end revoked: what was shared, with whom, and until when.
+         */
+        TransitionGrantItem: {
+            /**
+             * Grant Id
+             * Format: uuid
+             */
+            grant_id: string;
+            /**
+             * Grantee Display Name
+             * @description Null if that account is gone.
+             */
+            grantee_display_name: string | null;
+            role: components["schemas"]["GrantRole"] | null;
+            /** Categories */
+            categories: components["schemas"]["DataCategory"][];
+            /**
+             * Was Until
+             * Format: date-time
+             * @description The grant's own end date before it was ended.
+             */
+            was_until: string;
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+        };
+        /** TransitionReportListResponse */
+        TransitionReportListResponse: {
+            /**
+             * Items
+             * @description Newest `ended_at` first.
+             */
+            items: components["schemas"]["TransitionReportOut"][];
+        };
+        /**
+         * TransitionReportOut
+         * @description What a membership end changed for the caller as an athlete (P7-D8).
+         */
+        TransitionReportOut: {
+            /**
+             * Membership Id
+             * Format: uuid
+             * @description The membership that ended (theirs or the caller's).
+             */
+            membership_id: string;
+            /** Organization Name */
+            organization_name: string;
+            /** Team Name */
+            team_name: string;
+            /**
+             * Member Display Name
+             * @description Who left or was removed; null if that account is gone.
+             */
+            member_display_name: string | null;
+            /**
+             * You Left
+             * @description True when it was the caller's own membership.
+             */
+            you_left: boolean;
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+            /** Grants Ended */
+            grants_ended: components["schemas"]["TransitionGrantItem"][];
+            /** Summaries No Longer Visible */
+            summaries_no_longer_visible: components["schemas"]["TransitionSummaryItem"][];
+            /**
+             * Records Note
+             * @description Fixed text (`TRANSITION_RECORDS_NOTE`).
+             */
+            records_note: string;
+        };
+        /**
+         * TransitionSummaryItem
+         * @description A restriction summary that stopped being visible to one recipient.
+         */
+        TransitionSummaryItem: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Recipient Display Name */
+            recipient_display_name: string | null;
+            /**
+             * Ends At
+             * Format: date
+             * @description The summary's own end date.
+             */
+            ends_at: string;
+        };
+        /**
          * Units
          * @description Display units preference. Stored values are always metric.
          * @enum {string}
@@ -5804,6 +9489,13 @@ export interface components {
              * @enum {string}
              */
             reason_code: "no_match" | "unknown_id" | "missing_quantity";
+            /**
+             * Ai State
+             * @description Under `AI_ESTIMATE_POLICY=unmatched` (ADR 0003): `pending` while an AI estimate is on its way, `not_estimated` when there is none (`ai_reason_code` says why). Null when the policy is off and for rows stored before it.
+             */
+            ai_state?: ("pending" | "not_estimated") | null;
+            /** Ai Reason Code */
+            ai_reason_code?: ("missing_quantity" | "cannot_estimate" | "check_failed" | "provider_failed" | "daily_cap" | "not_requested") | null;
         };
         /** UnmappedActivityRef */
         UnmappedActivityRef: {
@@ -5828,6 +9520,10 @@ export interface components {
              * @enum {string}
              */
             reason_code: "no_match" | "unknown_id" | "missing_quantity";
+            /** Ai State */
+            ai_state?: ("pending" | "not_estimated") | null;
+            /** Ai Reason Code */
+            ai_reason_code?: ("missing_quantity" | "cannot_estimate" | "check_failed" | "provider_failed" | "daily_cap" | "not_requested") | null;
         };
         /**
          * UserOut
@@ -5851,6 +9547,12 @@ export interface components {
              * @description The current email address was confirmed through an emailed link. Sharing, guardian invites and connecting apps need it (`403 email_not_verified`).
              */
             email_verified: boolean;
+            /**
+             * Primary Use
+             * @description Phase 7b: `athlete`, `staff` or `guardian`. Chooses the home screen only; every account can log its own training. Never grants access to anyone's data.
+             * @enum {string}
+             */
+            primary_use: "athlete" | "staff" | "guardian";
         };
         /** ValidationError */
         ValidationError: {
@@ -5949,6 +9651,63 @@ export interface components {
              * @constant
              */
             status: "accepted";
+        };
+        /**
+         * WeekCoverage
+         * @description Which days the week's numbers rest on (2026-12-02, docs/LOAD_MODEL.md section 6.16).
+         *     Counts only: no total, comparison or average is changed by them.
+         */
+        WeekCoverage: {
+            /**
+             * Today
+             * Format: date
+             * @description Today in the athlete's timezone, as used for the states.
+             */
+            today: string;
+            /**
+             * Days Elapsed
+             * @description Days of the week up to today.
+             */
+            days_elapsed: number;
+            /** Days Logged */
+            days_logged: number;
+            /**
+             * Rest Days
+             * @description Days marked as rest, with no session.
+             */
+            rest_days: number;
+            /**
+             * Days Not Logged
+             * @description Elapsed days with neither a session nor a rest mark.
+             */
+            days_not_logged: number;
+            /** Days Upcoming */
+            days_upcoming: number;
+            /**
+             * Completeness
+             * @description (days_logged + rest_days) / days_elapsed; null before the week starts.
+             */
+            completeness: number | null;
+            /**
+             * Previous Week Days Not Logged
+             * @description Not-logged days in the week before (behind `change_vs_previous_week_pct`), counted from the athlete's first session; null when that week is before it.
+             */
+            previous_week_days_not_logged: number | null;
+            /**
+             * Four Week Days Not Logged
+             * @description Not-logged days in the 28 days before `start` (behind the 4-week averages), counted from the athlete's first session; null when all of them are before it.
+             */
+            four_week_days_not_logged: number | null;
+            /**
+             * Ewma 7 Days Not Logged
+             * @description Not-logged days among the 7 days ending at `end`, counted up to today and from the athlete's first session (the days that weigh most in `ewma_7`); null without any session or when none of those days can be counted.
+             */
+            ewma_7_days_not_logged: number | null;
+            /**
+             * Ewma 28 Days Not Logged
+             * @description The same over the 28 days ending at `end` (`ewma_28`).
+             */
+            ewma_28_days_not_logged: number | null;
         };
         /** WeeklyReportParagraph */
         WeeklyReportParagraph: {
@@ -6084,10 +9843,64 @@ export interface components {
              */
             unmapped: number;
             /**
+             * Matched Activities
+             * @description How many of the session's activities were matched to the knowledge base and so stand behind its region estimates (2026-12-02); with `unmapped` it gives 'N of M activities matched'. Null when the stored estimate predates per-activity factors. Set by `GET /load/weekly`; the engine's own output leaves it null.
+             */
+            matched_activities?: number | null;
+            /**
+             * Ai Estimated Activities
+             * @description How many of the session's activities are estimated from an AI profile (ADR 0003). They are not counted in `matched_activities` or `unmapped`.
+             * @default 0
+             */
+            ai_estimated_activities: number;
+            /**
              * Canonical Ids
-             * @description Launch final L4: the distinct knowledge-base activity ids (`canonical_id`) that contributed exposure in this session, sorted. The sessions behind a region's `top_contributors[]` entry are those whose list holds its `canonical_id`. Filled by `GET /load/weekly`; empty in shared views (which activities a session held is `training` data).
+             * @description Launch final L4: the distinct contribution ids (`canonical_id`: knowledge-base activity ids, and `ai:` profile references) that contributed exposure in this session, sorted. The sessions behind a region's `top_contributors[]` entry are those whose list holds its `canonical_id`. Filled by `GET /load/weekly`; empty in shared views (which activities a session held is `training` data).
              */
             canonical_ids?: string[];
+        };
+        /**
+         * WeeklyStrength
+         * @description Strength dose of the week as the athlete logged it (engine 0.8.0, LOAD_MODEL.md section
+         *     16): sets, reps, heaviest weight, volume load in kg and hard sets per lift. Reported counts,
+         *     not AU and not a load estimate; no limit, no target. Set by `GET /load/weekly` for the
+         *     athlete's own view.
+         */
+        WeeklyStrength: {
+            /**
+             * Lifts
+             * @description Lifts logged this week or last week (activities of kind `strength`), by this week's volume load desc, then sets desc, then name.
+             */
+            lifts: components["schemas"]["StrengthLift"][];
+            /** Sets */
+            sets: number;
+            /** Volume Load Kg */
+            volume_load_kg: number;
+            /** Hard Sets */
+            hard_sets: number;
+            /** Previous Week Logged */
+            previous_week_logged: boolean;
+            /** Previous Week Sets */
+            previous_week_sets: number | null;
+            /** Previous Week Volume Load Kg */
+            previous_week_volume_load_kg: number | null;
+            /** Previous Week Hard Sets */
+            previous_week_hard_sets: number | null;
+            /**
+             * Hard Effort From
+             * @description The effort rating from which a set is hard.
+             */
+            hard_effort_from: number;
+            /**
+             * Unit
+             * @default kg
+             */
+            unit: string;
+            /**
+             * Label
+             * @default Reported
+             */
+            label: string;
         };
         /**
          * WeeklySummary
@@ -6122,9 +9935,15 @@ export interface components {
             monotony: number | null;
             /** Strain */
             strain: number | null;
-            /** Ewma 7 */
+            /**
+             * Ewma 7
+             * @description 7-day weighted average at the week's end. Engine 0.8.0: it advances only on days with a session-RPE load or a rest mark; not-logged days are skipped, not counted as 0 (LOAD_MODEL.md section 6.6). Null when no day was fed.
+             */
             ewma_7: number | null;
-            /** Ewma 28 */
+            /**
+             * Ewma 28
+             * @description The same with a 28-day span.
+             */
             ewma_28: number | null;
             /** Change Vs Previous Week Pct */
             change_vs_previous_week_pct: number | null;
@@ -6171,6 +9990,177 @@ export interface components {
             surface_adjusted: boolean;
             /** @description Launch final L4: the previous week's totals. `GET /load/weekly` sets it for every start from 0001-02-05 on (null only for the first week of year 1); the engine's own output leaves it null. */
             previous_week?: components["schemas"]["PreviousWeek"] | null;
+            /** @description Which days the week's numbers rest on: logged, rest, not logged, still to come (LOAD_MODEL.md section 6.16). Set by `GET /load/weekly` for the athlete's own view; null in the engine's own output and in shared views. */
+            coverage?: components["schemas"]["WeekCoverage"] | null;
+            /** @description Sets, match minutes and a labelled sets-based serve estimate (LOAD_MODEL.md section 9.4). Set by `GET /load/weekly` for the athlete's own view; null in the engine's own output and in shared views. */
+            tennis?: components["schemas"]["WeeklyTennisCounts"] | null;
+            /** @description What region levels and colours are scaled against: the athlete's own highest region values in the shown week and the logged weeks among the 4 before it (LOAD_MODEL.md section 6.15). Set by `GET /load/weekly`; the engine's own `weekly_summary` output leaves it null. */
+            regional_reference?: components["schemas"]["RegionalReference"] | null;
+            /**
+             * Structures
+             * @description Each region's weekly total shared out between its muscles, tendons, fascia and ligaments (engine 0.6.0, LOAD_MODEL.md section 13): one row per structure with a value above 0, largest first then by id. The rows of one region sum to that region's `total`; `whole_body` has none. Estimates from knowledge-base shares pending a sport scientist's review, not forces. Set by `GET /load/weekly`; the engine's own `weekly_summary` output leaves it empty.
+             */
+            structures?: components["schemas"]["StructureLoad"][];
+            /** @description What structure levels and colours are scaled against: the athlete's own highest single structure in the shown week and the logged weeks among the 4 before it (LOAD_MODEL.md section 13.6). Set by `GET /load/weekly`; the engine's own `weekly_summary` output leaves it null. */
+            structure_reference?: components["schemas"]["StructureReference"] | null;
+            /**
+             * Sessions Without Load
+             * @description How many of the week's `sessions` have no session-RPE load (no duration or no session RPE): they add 0 AU to every total while their day still counts as logged. Set by `GET /load/weekly`; the engine's own output leaves it null.
+             */
+            sessions_without_load?: number | null;
+            /**
+             * Four Week Baseline Weeks
+             * @description How many of the 4 previous weeks stand behind `change_vs_4_week_average_pct` (logged, with a session-RPE total above 0). Set by `GET /load/weekly`; the engine's own output leaves it null.
+             */
+            four_week_baseline_weeks?: number | null;
+            /**
+             * Four Week Logged Weeks
+             * @description How many of the 4 previous weeks stand behind the regions' and the serves' `change_vs_4_week_average_pct` (any session logged). Set by `GET /load/weekly`; the engine's own output leaves it null.
+             */
+            four_week_logged_weeks?: number | null;
+            /**
+             * Ewma Settling Days
+             * @description How many fed days the rolling averages need before a client stops calling them still settling (engine 0.8.0, LOAD_MODEL.md section 6.6). A presentation length, not a threshold on load.
+             * @default 42
+             */
+            ewma_settling_days: number;
+            /**
+             * Ewma Days Fed
+             * @description Days fed into `ewma_7` and `ewma_28` up to the week's end: days with a session-RPE load plus days marked as rest. Not-logged days, days whose sessions all lack a load and days after today are skipped and not counted.
+             * @default 0
+             */
+            ewma_days_fed: number;
+            /** @description Engine 0.8.0: the week's body estimate as muscle groups only, with its own reference (LOAD_MODEL.md section 6.17). Set by `GET /load/weekly`; the engine's own `weekly_summary` output leaves it null. */
+            muscle_view?: components["schemas"]["MuscleView"] | null;
+            /**
+             * By Session Type
+             * @description Engine 0.8.0: load, minutes and sessions per session type, always the five types in the order court, match, gym, conditioning, other (LOAD_MODEL.md section 6.18). Set by `GET /load/weekly` for the athlete's own view; empty elsewhere.
+             */
+            by_session_type?: components["schemas"]["SessionTypeLoad"][];
+            /**
+             * Hard Days
+             * @description Days of the week with a session whose effort rating is 7 or more. A plain count. Set by `GET /load/weekly` for the athlete's own view; null elsewhere.
+             */
+            hard_days?: number | null;
+            /**
+             * Rest Days
+             * @description Days of the week marked as rest (the same number as `coverage.rest_days`). Set by `GET /load/weekly` for the athlete's own view; null elsewhere.
+             */
+            rest_days?: number | null;
+            /** @description Engine 0.8.0: sets, reps, heaviest weight, volume load (kg) and hard sets per lift, with the week before (LOAD_MODEL.md section 16). Set by `GET /load/weekly` for the athlete's own view; null elsewhere. */
+            strength?: components["schemas"]["WeeklyStrength"] | null;
+            /**
+             * Sites
+             * @description Engine 0.8.0: joint, tendon and bone sites described by plain counts of what was logged, this week and the last completed week (LOAD_MODEL.md section 15). A fact with nothing logged is omitted, as is a site without facts. Set by `GET /load/weekly` for the athlete's own view; empty elsewhere.
+             */
+            sites?: components["schemas"]["SiteSummary"][];
+            /**
+             * First Session Date
+             * @description The athlete's earliest session date up to the week's end: the day the EWMA series starts, so a client can say how many days of data `ewma_7` and `ewma_28` rest on. Null without any session. Set by `GET /load/weekly`; the engine's own output leaves it null.
+             */
+            first_session_date?: string | null;
+        };
+        /**
+         * WeeklyTennisCounts
+         * @description Weekly tennis counts beside the load (2026-12-02, docs/LOAD_MODEL.md section 9.4): sets
+         *     from the match scores the athlete entered, minutes of match play, and one labelled estimate
+         *     of match serves where none was stated. Counts, not AU; never a limit, a target or a risk
+         *     indicator. Set by `GET /load/weekly` for the athlete's own view only (sets come from
+         *     `matches`, a different sharing category than `load`).
+         */
+        WeeklyTennisCounts: {
+            /**
+             * Sets
+             * @description Sets in the scores of the week's matches (stated).
+             */
+            sets: number;
+            /**
+             * Matches
+             * @description Matches recorded in the week's sessions.
+             */
+            matches: number;
+            /**
+             * Matches Without Score
+             * @description Matches with no set score (none entered, `ret` or `w/o`): 0 sets.
+             */
+            matches_without_score: number;
+            /**
+             * Match Minutes
+             * @description Sum of `duration_min` over the week's `tennis_match` activities.
+             */
+            match_minutes: number;
+            /**
+             * Match Activities Without Minutes
+             * @description `tennis_match` activities without a duration: they add 0 minutes.
+             */
+            match_activities_without_minutes: number;
+            /** @description Least certain source among the counted match activities; null without any. */
+            match_minutes_source: components["schemas"]["Source"] | null;
+            /**
+             * Serves Estimated From Sets
+             * @description `sets x serves_per_set_assumed` over the sessions that have sets and no stated match serve count; 0 when none. An estimate, shown next to `serves.total` (the stated count) and never added into it.
+             */
+            serves_estimated_from_sets: number;
+            /**
+             * Sets Behind Serve Estimate
+             * @description The sets the serve estimate is built from.
+             */
+            sets_behind_serve_estimate: number;
+            /**
+             * Serves Per Set Assumed
+             * @description The assumption behind the estimate (a population default).
+             */
+            serves_per_set_assumed: number;
+            /**
+             * Serves Estimate Confidence
+             * @description Fixed placeholder for the estimate; null when it is 0.
+             */
+            serves_estimate_confidence: number | null;
+            /** @description Source of the estimate's input (the reported sets); null when it is 0. */
+            serves_estimate_source: components["schemas"]["Source"] | null;
+            /**
+             * Previous Week Sets
+             * @description Sets in the week before; null when that week has no session.
+             */
+            previous_week_sets: number | null;
+            /**
+             * Previous Week Match Minutes
+             * @description Match minutes in the week before; null when it has no session.
+             */
+            previous_week_match_minutes: number | null;
+            /**
+             * Games Played
+             * @description 2026-12-04: sum of the games the athlete entered on the week's matches (`matches.games_played`). Entered by hand; never worked out from a score.
+             * @default 0
+             */
+            games_played: number;
+            /**
+             * Matches Without Games
+             * @description Matches of the week with no games entered: they add 0 to `games_played`.
+             * @default 0
+             */
+            matches_without_games: number;
+            /**
+             * Previous Week Games Played
+             * @description Games entered in the week before; null when that week has no session.
+             */
+            previous_week_games_played?: number | null;
+            /**
+             * Serves Estimate Label
+             * @default Estimated
+             */
+            serves_estimate_label: string;
+            /**
+             * Serves Estimate Note
+             * @description Fixed explanation of the sets-based serve estimate (engine 0.8.0).
+             * @default Assumes about 40 serves per set. Counts per set vary a lot between players and are usually lower in women's matches.
+             */
+            serves_estimate_note: string;
+            /**
+             * Label
+             * @default Reported
+             */
+            label: string;
         };
         /**
          * WellnessBaseline
@@ -6193,6 +10183,45 @@ export interface components {
              * @description Logged days in the 28-day window.
              */
             days_logged: number;
+            /**
+             * Sd 28D
+             * @description Sample standard deviation over the same days, rounded to 2 decimals; null when fewer than 14 days were logged.
+             */
+            sd_28d?: number | null;
+        };
+        /**
+         * WellnessComparison
+         * @description One value against the athlete's own 28 days before it. A description of their own
+         *     entries: never an alert, a score or a comparison with anyone else.
+         */
+        WellnessComparison: {
+            /**
+             * Status
+             * @description `above` / `below`: at least one standard deviation from the 28-day mean (with a standard deviation of 0, any different value). `about`: closer than that. `not_enough_days`: fewer than 14 logged days in the window.
+             * @enum {string}
+             */
+            status: "above" | "below" | "about" | "not_enough_days";
+            /**
+             * Label
+             * @description The fixed words for `status`.
+             * @enum {string}
+             */
+            label: "above your usual" | "below your usual" | "about your usual" | "not enough days yet";
+            /**
+             * Days Used
+             * @description Logged days in the 28 days before the date that the comparison used.
+             */
+            days_used: number;
+            /**
+             * Mean 28D
+             * @description Their mean, rounded to 2 decimals; null with `not_enough_days`.
+             */
+            mean_28d: number | null;
+            /**
+             * Sd 28D
+             * @description Their sample standard deviation, rounded to 2 decimals; null with `not_enough_days`.
+             */
+            sd_28d: number | null;
         };
         /** WellnessIn */
         WellnessIn: {
@@ -6207,6 +10236,11 @@ export interface components {
              * @description Overall soreness, 1-7. Per-region entries go to `POST /soreness`.
              */
             soreness: number;
+            /**
+             * Sleep Hours
+             * @description Optional: hours slept, 0 to 16 in steps of 0.5. Left out stores null.
+             */
+            sleep_hours?: number | null;
             /**
              * Note
              * @description Optional private note (<= 500 characters). Blank stores null.
@@ -6228,18 +10262,29 @@ export interface components {
             stress: number;
             /** Soreness */
             soreness: number;
+            /** Sleep Hours */
+            sleep_hours?: number | null;
             /** Note */
             note: string | null;
             /**
              * Vs Usual
-             * @description Per metric, this day against the athlete's 28-day mean before it; null when fewer than 3 earlier days were logged in that window.
+             * @description Superseded by `comparison`; kept for older clients. Per rating, the label of `comparison`; null where `comparison` says `not_enough_days`.
              */
             vs_usual: {
                 [key: string]: ("about your usual" | "above your usual" | "below your usual") | null;
             };
             /**
+             * Comparison
+             * @description Per rating and for `sleep_hours`, this day against the athlete's own 28 days before it. `sleep_hours` is null when this day has no hours.
+             */
+            comparison?: {
+                [key: string]: components["schemas"]["WellnessComparison"] | null;
+            };
+            /** @description Hours slept around this day (7-day mean ends on it). */
+            sleep?: components["schemas"]["SleepHoursSummary"] | null;
+            /**
              * Baselines
-             * @description The 28-day means this day was compared with, one per metric.
+             * @description The 28-day means this day was compared with, one per rating.
              */
             baselines: components["schemas"]["WellnessBaseline"][];
         };
@@ -6255,6 +10300,8 @@ export interface components {
              * @description The 28-day means as of `end` (the 28 days before `end`, excluding it).
              */
             baselines: components["schemas"]["WellnessBaseline"][];
+            /** @description Hours slept as of `end`: the 7-day mean over the days ending on `end`, and the 28 days before `end`. */
+            sleep?: components["schemas"]["SleepHoursSummary"] | null;
             /**
              * Start
              * Format: date
@@ -6831,6 +10878,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7582,6 +11638,35 @@ export interface operations {
             };
         };
     };
+    list_kb_structures_api_v1_kb_structures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KBStructuresResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     join_waitlist_api_v1_waitlist_post: {
         parameters: {
             query?: never;
@@ -7970,6 +12055,35 @@ export interface operations {
             };
         };
     };
+    list_body_areas_api_v1_soreness_areas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BodyAreasResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     delete_soreness_api_v1_soreness__entry_id__delete: {
         parameters: {
             query?: never;
@@ -8013,6 +12127,811 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    illness_options_api_v1_illness_log_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IllnessOptionsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_illness_notes_api_v1_illness_log_get: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM-DD, inclusive. */
+                start: string;
+                /** @description YYYY-MM-DD, inclusive. */
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IllnessNoteListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_illness_note_api_v1_illness_log_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IllnessNoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IllnessNoteOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replace_illness_note_api_v1_illness_log__entry_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IllnessNoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IllnessNoteOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_illness_note_api_v1_illness_log__entry_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_health_problems_api_v1_health_problems_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthProblemListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_health_problem_api_v1_health_problems_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HealthProblemIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthProblemOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_health_problem_api_v1_health_problems__problem_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthProblemOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_health_problem_api_v1_health_problems__problem_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HealthProblemIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthProblemOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_health_problem_api_v1_health_problems__problem_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_measurement_kinds_api_v1_measurements_kinds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementKindsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_measurements_api_v1_measurements_get: {
+        parameters: {
+            query?: {
+                /** @description Only this kind. */
+                kind?: ("shoulder_internal_rotation_deg" | "shoulder_external_rotation_deg" | "shoulder_er_strength" | "shoulder_ir_strength" | "hip_internal_rotation_deg" | "grip_strength_kg" | "other") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_measurement_api_v1_measurements_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeasurementIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replace_measurement_api_v1_measurements__measurement_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                measurement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeasurementIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurementOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_measurement_api_v1_measurements__measurement_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                measurement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_safety_notes_api_v1_safety_info_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SafetyNotesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    mark_rest_day_api_v1_rest_days__date__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestDayOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unmark_rest_day_api_v1_rest_days__date__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_rest_days_api_v1_rest_days_get: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM-DD, inclusive. */
+                start: string;
+                /** @description YYYY-MM-DD, inclusive. */
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestDayListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -8119,7 +13038,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MatchIn"];
+                "application/json": components["schemas"]["MatchCreate"];
             };
         };
         responses: {
@@ -11802,6 +16721,1945 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_organizations_api_v1_organizations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_organization_api_v1_organizations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_team_api_v1_organizations__org_id__teams_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_teams_api_v1_teams_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_team_api_v1_teams__team_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_seasons_api_v1_teams__team_id__seasons_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeasonListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_season_api_v1_teams__team_id__seasons_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeasonCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeasonOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    team_roster_api_v1_teams__team_id__members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamRosterResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_team_invitations_api_v1_teams__team_id__invitations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipInvitationSentListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_member_api_v1_teams__team_id__invitations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MembershipInvitationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipInvitationSent"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdraw_invitation_api_v1_teams__team_id__invitations__invitation_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipInvitationSent"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_my_invitations_api_v1_memberships_invitations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipInvitationListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    accept_invitation_api_v1_memberships_invitations__invitation_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_invitation_api_v1_memberships_invitations__invitation_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipInvitationDecision"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_memberships_api_v1_memberships_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    suspend_membership_api_v1_memberships__membership_id__suspend_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reinstate_membership_api_v1_memberships__membership_id__reinstate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    end_membership_api_v1_memberships__membership_id__end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipEndResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_transition_reports_api_v1_memberships_transition_reports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransitionReportListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_transition_report_api_v1_memberships_transition_reports__membership_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransitionReportOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capabilities_api_v1_records_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordCapabilities"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    received_summaries_api_v1_records_restriction_summaries_received_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivedSummaryListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recipient_options_api_v1_records_restriction_summaries_recipient_options_get: {
+        parameters: {
+            query: {
+                athlete_id: string;
+                team_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipientOptionsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_records_api_v1_records_get: {
+        parameters: {
+            query?: {
+                athlete_id?: string | null;
+                team_id?: string | null;
+                record_type?: components["schemas"]["RecordType"] | null;
+                status?: components["schemas"]["RecordStatus"] | null;
+                from?: string | null;
+                to?: string | null;
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_record_api_v1_records_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PracticeNoteCreate"] | components["schemas"]["ClinicalNoteCreate"] | components["schemas"]["RestrictionSummaryCreate"] | components["schemas"]["NutritionNoteCreate"] | components["schemas"]["PsychNoteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeNoteOut"] | components["schemas"]["ClinicalNoteOut"] | components["schemas"]["RestrictionSummaryOut"] | components["schemas"]["NutritionNoteOut"] | components["schemas"]["PsychNoteOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_record_api_v1_records__record_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeNoteOut"] | components["schemas"]["ClinicalNoteOut"] | components["schemas"]["RestrictionSummaryOut"] | components["schemas"]["NutritionNoteOut"] | components["schemas"]["PsychNoteOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_draft_api_v1_records__record_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_versions_api_v1_records__record_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordVersionListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revise_record_api_v1_records__record_id__revisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PracticeNoteRevision"] | components["schemas"]["ClinicalNoteRevision"] | components["schemas"]["RestrictionSummaryRevision"] | components["schemas"]["NutritionNoteRevision"] | components["schemas"]["PsychNoteRevision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeNoteOut"] | components["schemas"]["ClinicalNoteOut"] | components["schemas"]["RestrictionSummaryOut"] | components["schemas"]["NutritionNoteOut"] | components["schemas"]["PsychNoteOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    share_preview_api_v1_records__record_id__share_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestrictionSharePreview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_record_api_v1_records__record_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeNoteOut"] | components["schemas"]["ClinicalNoteOut"] | components["schemas"]["RestrictionSummaryOut"] | components["schemas"]["NutritionNoteOut"] | components["schemas"]["PsychNoteOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    archive_record_api_v1_records__record_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeNoteOut"] | components["schemas"]["ClinicalNoteOut"] | components["schemas"]["RestrictionSummaryOut"] | components["schemas"]["NutritionNoteOut"] | components["schemas"]["PsychNoteOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_lineage_api_v1_records__record_id__lineage_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -7,6 +7,7 @@ import { APP_NAME } from "@/lib/brand";
 import { FALLBACK_SPORTS, logPlaceholder } from "@/lib/sport/examples";
 import { ComposerChips } from "./ComposerChips";
 import { MicButton } from "./MicButton";
+import { isNativeSpeech } from "@/lib/speech";
 import { useDictationSupported } from "./useSpeechRecognition";
 
 export const LOG_LABEL = "What did you do today?";
@@ -16,15 +17,21 @@ export const LOG_LABEL = "What did you do today?";
  */
 export const LOG_PLACEHOLDER = logPlaceholder(FALLBACK_SPORTS);
 export const LOG_MAX_CHARS = 4000;
-/** The textarea's id; the Today screen focuses it when opened at `#log`. */
+/** The textarea's id; the log dock focuses it when it opens. */
 export const LOG_TEXT_ID = "log-text";
 
 /**
- * Shown whenever the mic is available. Dictation runs through the browser's Web Speech API,
- * and Chrome, Edge and Safari send the audio to the browser vendor's speech service; the
- * athlete should know that before tapping the mic. Zamor itself only ever receives text.
+ * Shown whenever the mic is available (Detailed; the mic's accessible description in both
+ * views). Dictation runs through the browser's Web Speech API, and Chrome, Edge and Safari send
+ * the audio to the browser vendor's speech service; the athlete should know that before tapping
+ * the mic. Zamor itself only ever receives text. Tightened to two short sentences on 2026-12-03.
  */
-export const DICTATION_PRIVACY_HINT = `Dictation uses your browser's speech recognition, so your browser may send audio to its speech provider to turn it into text. Only the text in this box is sent to ${APP_NAME}, and only when you tap Parse or answer a follow-up question.`;
+export const DICTATION_PRIVACY_HINT = `Your browser may send audio to its speech provider. ${APP_NAME} only gets the text.`;
+
+/** Inside the iPhone app the phone's own speech recognition is used (`ios/Zamor/SpeechBridge.swift`). */
+export const DICTATION_PRIVACY_HINT_APP = `Your iPhone, or Apple, turns the audio into text. ${APP_NAME} only gets the text.`;
+/** The Done button of the listening screen: straight to the review of what was understood. */
+export const VOICE_DONE_PARSE = "Review";
 
 const DICTATION_HINT_ID = "log-dictation-hint";
 const PAUSED_NOTE_ID = "log-parse-paused-note";
@@ -55,6 +62,8 @@ type LogComposerProps = {
   phrases?: readonly string[];
   /** "Same as last time": the parent sends that text straight away. */
   onSameAsLastTime?: () => void;
+  /** Told when dictation starts and stops (see `MicButton`). */
+  onListeningChange?: (listening: boolean) => void;
 };
 
 /**
@@ -74,6 +83,7 @@ export function LogComposer({
   onParse,
   phrases = [],
   onSameAsLastTime,
+  onListeningChange,
 }: LogComposerProps) {
   const dictationBase = useRef("");
   const dictationSupported = useDictationSupported();
@@ -108,7 +118,7 @@ export function LogComposer({
         enterKeyHint="done"
         value={text}
         onChange={(event) => onTextChange(event.target.value)}
-        className="min-h-36 text-base"
+        className="app-compose-input min-h-28 text-base"
       />
       <div className="flex items-end justify-between gap-3">
         <Input
@@ -122,16 +132,25 @@ export function LogComposer({
         />
         <MicButton
           className="pb-0.5"
+          onListeningChange={onListeningChange}
           aria-describedby={dictationSupported ? DICTATION_HINT_ID : undefined}
           onStart={() => {
             dictationBase.current = text;
           }}
           onTranscript={(transcript) => onTextChange(joinDictation(dictationBase.current, transcript))}
+          voice={{
+            text,
+            doneLabel: VOICE_DONE_PARSE,
+            // Done hands what was said to the same Parse as the button: reviewed before saving.
+            onDone: () => {
+              if (text.trim().length > 0 && !parsing && !parsePaused) onParse();
+            },
+          }}
         />
       </div>
       {dictationSupported ? (
-        <p id={DICTATION_HINT_ID} className="text-xs text-muted">
-          {DICTATION_PRIVACY_HINT}
+        <p id={DICTATION_HINT_ID} className="app-detail-only text-xs text-muted">
+          {isNativeSpeech() ? DICTATION_PRIVACY_HINT_APP : DICTATION_PRIVACY_HINT}
         </p>
       ) : null}
       {error}

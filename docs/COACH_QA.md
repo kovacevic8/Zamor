@@ -50,6 +50,27 @@ package logs the question, facts or answer text; logs carry status, counts and p
 | `confidence` | float 0-1 \| null | |
 | `ref` | str \| null | UI link target (session UUID, week start); **never sent to the model** |
 
+The weekly load fact (`w{year}-{week}.load`) holds `total_load_au`, `sessions`, `days_logged`
+and, when defined, `change_vs_previous_week_pct` and `change_vs_4_week_average_pct`. Monotony
+and strain are **not** in the fact pack (owner decision 2026-12-04,
+`docs/research/medical-biomechanics-review.md` sections 2.1 and 7: weak evidence); the engine
+still computes them for the API. A question about them reaches the model (they stay data words
+for the classifier, "Redirects") and gets `not_in_data`, or an answer quoting only the facts
+that exist; a strain number cannot be grounded in any fact, so the validator rejects it.
+
+The recovery fact (`r.{metric}`) holds `mean_7d_{unit}` (the 7-day mean, when there is one),
+`latest_{unit}`, `median_28d_{unit}`, `usual_low_{unit}`, `usual_high_{unit}` (when defined;
+the 10th and 90th percentile since 2026-12-04), `vs_usual` (about the 7-day mean, never the
+latest value), `values_in_7_days`, `values_in_28_days` and, for SDNN only, `precision`
+("less precise; trend only"); its label ends "7-day average vs the range most of your last 28
+days fell in";
+bpm / ms are whole numbers (half up) and sleep minutes (`*_min`) are rounded half up to the
+nearest 15 minutes, as the screen shows them (since 2026-12-04; docs/LOAD_MODEL.md section
+11.2). The analysis fact (`a.{analysis}`) holds `pattern`, `n` and, when there is a tendency,
+`direction` (`higher` / `lower`). `pattern` is only "a tendency" or "no clear pattern": since
+2026-12-04 no strength word ("a weak / moderate / stronger tendency") is sent, because the screen
+shows none (docs/LOAD_MODEL.md section 11.3).
+
 Value keys are snake_case. Percentages use keys ending in `_pct` holding the percent number
 (20.0 = 20%, negative = below). Labels and string values must not contain control characters
 or angle brackets. **Never athlete free text** in a fact: no notes, original log text,
@@ -256,8 +277,11 @@ parentheses, so it cannot close `<athlete_question>` or open `<coach_facts>`.
    - `qa_link`: `http`, `www.`, `<tag`.
 
    The engine's fixed sentences (association "tended to" templates, recovery descriptor
-   sentences, "above your usual range") pass these rules, so the model can quote cited facts
-   (tested).
+   sentences, the recovery fact's `vs_usual` words such as "above the range most of your last
+   28 days fell in", "not enough values yet for the range" and "not enough values this week for
+   a 7-day average") pass these rules, so the model can quote cited facts (tested). The
+   recovery band is never called "your usual range", and since the band became the 10th to 90th
+   percentile it is no longer "the middle half" (2026-12-04, docs/LOAD_MODEL.md section 11.2).
 
 Error strings may quote a number or flagged phrase from the model; they go to the retry prompt
 and the eval output only, never to storage or logs.

@@ -52,6 +52,9 @@ describe("AskScreen", () => {
     expect(within(optIn).getByRole("heading", { name: "Turn on Ask Zamor" })).toBeInTheDocument();
     expect(within(optIn).getByText(OPT_IN_TEXT)).toBeInTheDocument();
     expect(within(optIn).getByTestId("ask-minor-line")).toHaveTextContent(OPT_IN_MINOR_LINE);
+    // The scope paragraph is no longer on the screen (trim of 2026-12-03).
+    expect(screen.queryByTestId("ask-scope")).toBeNull();
+    expect(optIn.textContent).not.toMatch(/last 12 weeks/);
     const toggle = within(optIn).getByRole("switch", { name: "Ask Zamor" });
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(toggle).toHaveTextContent("Off");
@@ -68,7 +71,7 @@ describe("AskScreen", () => {
     const box = await screen.findByLabelText("Your question");
     expect(box).toHaveAttribute("maxlength", "300");
     expect(box).toHaveAttribute("autocomplete", "off");
-    expect(screen.getByTestId("remaining-today")).toHaveTextContent("20 questions left today");
+    expect(screen.getByTestId("remaining-today")).toHaveTextContent("20 of 20 left today");
     expect(await runAxe(container)).toHaveNoViolations();
 
     await user.type(box, "How was my week?");
@@ -87,8 +90,8 @@ describe("AskScreen", () => {
     expect(chips[0]).toHaveAttribute("href", "/trends?start=2026-10-05");
     expect(chips[1]).toHaveAttribute("href", `/sessions/${PHASE6_IDS.citedSession}`);
     expect(chips[2]!.tagName).toBe("SPAN");
-    expect(answer).toHaveTextContent("Written by AI from your logged data.");
-    expect(screen.getByTestId("remaining-today")).toHaveTextContent("19 questions left today");
+    expect(answer).toHaveTextContent("Written by AI from your log.");
+    expect(screen.getByTestId("remaining-today")).toHaveTextContent("19 of 20 left today");
     expect(screen.getByLabelText("Your question")).toHaveValue("");
     expect(container.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
@@ -108,7 +111,7 @@ describe("AskScreen", () => {
     expect(within(answer).queryByTestId("citation-chip")).toBeNull();
     expect(within(answer).queryByText(/Written by AI/)).toBeNull();
     // Redirects are not counted.
-    expect(screen.getByTestId("remaining-today")).toHaveTextContent("20 questions left today");
+    expect(screen.getByTestId("remaining-today")).toHaveTextContent("20 of 20 left today");
     expect(container.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
   });
@@ -142,7 +145,7 @@ describe("AskScreen", () => {
     expect(within(answer).queryByTestId("citation-chip")).toBeNull();
     expect(within(answer).queryByRole("link")).toBeNull();
     expect(within(answer).queryByText(/Written by AI/)).toBeNull();
-    expect(screen.getByTestId("remaining-today")).toHaveTextContent("20 questions left today");
+    expect(screen.getByTestId("remaining-today")).toHaveTextContent("20 of 20 left today");
     expect(container.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
   });

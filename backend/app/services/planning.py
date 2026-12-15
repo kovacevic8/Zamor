@@ -180,8 +180,10 @@ def _visible_to_owner(db: Session, row: PlannedSession, athlete: Athlete, now: d
     proposer = db.get(User, row.created_by_user_id)
     if proposer is None:
         return False
-    grant = find_effective_grant(db, proposer, athlete, DataCategory.TRAINING, now=now)
-    return grant is not None and grant.role in PROPOSER_ROLES
+    grant = find_effective_grant(
+        db, proposer, athlete, DataCategory.TRAINING, now=now, roles=PROPOSER_ROLES
+    )
+    return grant is not None
 
 
 def _title_for_athlete(row: PlannedSession, athlete: Athlete) -> str:
@@ -362,7 +364,7 @@ def accept(
     )
     names = display_names(db, [row.created_by_user_id])
     return PlanAcceptResponse(
-        plan=_to_out(row, athlete, names), session=session_service.to_detail(session)
+        plan=_to_out(row, athlete, names), session=session_service.to_detail(db, athlete, session)
     )
 
 
@@ -385,9 +387,20 @@ def _recipient(db: Session, coach: User, row: PlannedSession, now: datetime) -> 
     owner = db.get(Athlete, row.athlete_id)
     if (
         owner is not None
-        and find_effective_grant(db, coach, owner, DataCategory.TRAINING, now=now) is not None
+        and find_effective_grant(
+            db, coach, owner, DataCategory.TRAINING, now=now, roles=PROPOSER_ROLES
+        )
+        is not None
     ):
-        authorize(db, coach, owner, DataCategory.TRAINING, now=now, endpoint=ENDPOINT_GROUPS)
+        authorize(
+            db,
+            coach,
+            owner,
+            DataCategory.TRAINING,
+            now=now,
+            endpoint=ENDPOINT_GROUPS,
+            roles=PROPOSER_ROLES,
+        )
         return GroupRecipientOut(
             planned_session_id=row.id,
             athlete_id=row.athlete_id,
@@ -650,6 +663,11 @@ def _without_unmapped_text(result: PlannedVsActual) -> PlannedVsActual:
 # --- coach exception digest ---------------------------------------------------------------------
 
 
+def _digest_on(grant: Grant) -> bool:
+    """A grant that puts its owner in the grantee's digest (`digest` option on)."""
+    return bool(grant.digest)
+
+
 def coach_digest(
     db: Session, viewer: User, start: date, kb: KnowledgeBase, now: datetime
 ) -> CoachDigestResponse:
@@ -677,10 +695,27 @@ def coach_digest(
         owner = db.get(Athlete, owner_id)
         if owner is None:
             continue
-        grant = find_effective_grant(db, viewer, owner, DataCategory.LOAD, now=now)
-        if grant is None or grant.role not in DIGEST_ROLES or not grant.digest:
+        grant = find_effective_grant(
+            db,
+            viewer,
+            owner,
+            DataCategory.LOAD,
+            now=now,
+            roles=DIGEST_ROLES,
+            predicate=_digest_on,
+        )
+        if grant is None:
             continue
-        authorize(db, viewer, owner, DataCategory.LOAD, now=now, endpoint=ENDPOINT_DIGEST)
+        authorize(
+            db,
+            viewer,
+            owner,
+            DataCategory.LOAD,
+            now=now,
+            endpoint=ENDPOINT_DIGEST,
+            roles=DIGEST_ROLES,
+            predicate=_digest_on,
+        )
         weeks[str(owner.id)] = load_service.weekly(db, owner, start, kb)
         owners[str(owner.id)] = owner
     entries = digest_entries(weeks, threshold_pct=DEFAULT_DIGEST_THRESHOLD_PCT)

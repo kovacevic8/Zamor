@@ -56,16 +56,18 @@ test("create a tournament, read its brief, edit it, delete it and keep the match
   // The brief: facts from the athlete's own log, the estimate with its confidence and source.
   const brief = page.getByRole("region", { name: "Before the tournament" });
   await expect(brief.getByTestId("brief-start")).toHaveText("Started yesterday");
-  await expect(brief.getByText("Facts from your own log. Nothing here is advice.", { exact: false })).toBeVisible();
+  await expect(brief.getByTestId("brief-intro")).toHaveText(/^Facts from your own log\. Nothing here is advice\. Counted up to /);
   await expect(brief.getByText("the day before the first day", { exact: false })).toBeVisible();
   const week = brief.getByTestId("brief-7");
-  await expect(week).toContainText("Last 7 days: 1 session, estimated 360 AU, 0 matches");
-  await expect(week).toContainText(/confidence/i);
+  await expect(week).toContainText("Last 7 days: 1 session, 360 AU, 0 matches");
+  // 2026-12-02: no Low / Medium / High confidence word on screens; facts instead (docs/DESIGN.md 16.10).
+  await expect(week).not.toContainText(/confidence/i);
   await expect(week.getByText("Reported by you")).toBeVisible();
-  await expect(brief.getByTestId("brief-28")).toContainText("Last 28 days: 1 session, estimated 360 AU, 0 matches");
+  await expect(brief.getByTestId("brief-28")).toContainText("Last 28 days: 1 session, 360 AU, 0 matches");
   await expect(brief.getByTestId("brief-surfaces")).toContainText("Last 28 days on clay: 60 min");
   await expect(brief.getByTestId("brief-surfaces")).toContainText("Matches on clay in the last 28 days: 0");
-  await expect(brief.getByText("Session load = duration x session RPE, an estimate in arbitrary units (AU).")).toBeVisible();
+  // The method is on the Science page (trim of 2026-12-03).
+  await expect(brief.getByRole("link", { name: "How Zamor works" })).toHaveAttribute("href", "/science#session-load");
   await checkLoadScreen(page);
   await expectNoSeriousAxeViolations(page);
 

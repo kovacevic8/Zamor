@@ -1,0 +1,90 @@
+/*
+ * The Science page (/science, src/components/science). It is set in the landing page's black
+ * band and reuses its classes (src/app/landing.css: .z, .blk, .sec, .rule, .g12, .dash, .tag,
+ * .step, .pill, the header and the footer); only what the landing page does not have is here,
+ * every rule scoped under `.z.sci`. Phone layout follows the wrapper's container query at 720px.
+ */
+.z.sci{background:#080808;color:#fff}
+/* The header stays dark on this page, and keeps its one action on phones (no menu here). */
+.z.sci .hd{grid-template-columns:1fr auto 1fr}
+.z.sci .top.dk .nav a{color:#E5E5E5}
+
+.z.sci .sci-hero{display:flex;flex-direction:column;align-items:flex-start;gap:20px;padding-bottom:96px}
+.z.sci .sci-hero h1{font-size:144px;line-height:.92;font-weight:500;letter-spacing:-.05em;margin-left:-.04em}
+.z.sci .sci-sum{max-width:640px;font-size:32px;line-height:38.4px;color:#B2B2B2}
+.z.sci .sci-facts{grid-template-columns:repeat(3,minmax(0,1fr));width:100%;margin:44px 0 0}
+.z.sci .sci-facts>div{flex-direction:column-reverse;justify-content:flex-end}
+.z.sci dd{margin:0}
+.z.sci .sci-facts dd{font-size:56px;line-height:56px}
+
+.z.sci .sci-toc ol{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.z.sci .sci-toc a{display:flex;align-items:baseline;gap:14px;min-height:44px;padding:11px 0;border-top:1px solid rgba(255,255,255,.15);color:#B2B2B2;transition:color .2s ease}
+.z.sci .sci-toc li:last-child a{border-bottom:1px solid rgba(255,255,255,.15)}
+.z.sci .sci-toc a:hover{color:#fff}
+
+.z.sci .sci-secs{display:flex;flex-direction:column;gap:120px}
+.z.sci .sci-sec{display:flex;flex-direction:column;align-items:flex-start;gap:20px}
+.z.sci .sci-meta{display:flex;align-items:center;gap:12px}
+.z.sci .sci-sec h2{font-size:56px;line-height:60px;letter-spacing:-.03em}
+.z.sci .sci-sec h3{margin-top:28px;font-size:24px;line-height:28.8px}
+.z.sci .sci-lead{max-width:620px;font-size:24px;line-height:30px;color:#fff}
+.z.sci .sci-text{display:flex;flex-direction:column;gap:16px;max-width:620px;color:#B2B2B2;font-size:17px;line-height:27px;letter-spacing:-.01em}
+.z.sci .sci-text p+p{padding-top:16px;border-top:1px solid rgba(255,255,255,.1)}
+.z.sci .lnk{color:#fff;text-decoration:underline;text-underline-offset:3px}
+
+/* The figures of a section: a large value over a short label. */
+.z.sci .sci-figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;width:100%;max-width:620px;margin:12px 0}
+.z.sci .sci-figs>div{display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:6px;padding-left:16px;border-left:1px solid rgba(255,255,255,.3)}
+.z.sci .sci-figs dd{font-size:56px;line-height:56px}
+
+/* The worked example: 90 min × 7 RPE = 630 AU. */
+.z.sci .sci-sum-fig{display:flex;flex-direction:column;gap:14px;width:100%;margin:12px 0;padding:28px 0;border-top:1px dashed rgba(255,255,255,.32);border-bottom:1px dashed rgba(255,255,255,.32)}
+.z.sci .sci-eq{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 22px}
+.z.sci .sci-term{display:inline-flex;align-items:baseline;gap:8px}
+.z.sci .sci-term b{font-weight:400;font-size:88px;line-height:88px;letter-spacing:-.04em}
+.z.sci .sci-term small{font-size:16px;color:#B2B2B2}
+.z.sci .sci-term i{font-style:normal;font-size:44px;line-height:1;color:#808080;margin-right:14px}
+.z.sci .sci-sum-fig figcaption{display:flex;align-items:center;gap:10px}
+
+/* The five levels. The colours are the app's one-hue load scale (`--load-*` in src/app/app.css). */
+.z.sci .sci-scale{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;width:100%;margin:12px 0;padding:0;list-style:none}
+.z.sci .sci-scale li{display:flex;flex-direction:column;gap:4px;padding-top:14px;border-top:6px solid var(--lv)}
+.z.sci .sci-scale b{font-weight:500}
+.z.sci .lv-rest{--lv:#33302b}
+.z.sci .lv-low{--lv:#615a50}
+.z.sci .lv-moderate{--lv:#958b7c}
+.z.sci .lv-high{--lv:#c8bca9}
+.z.sci .lv-very-high{--lv:#f2e8d8}
+
+.z.sci .sci-list{display:flex;flex-direction:column;width:100%;max-width:620px;margin:0;padding:0;list-style:none;font-size:17px;line-height:27px;color:#E5E5E5}
+.z.sci .sci-list li{padding:16px 0;border-top:1px solid rgba(255,255,255,.15)}
+.z.sci .sci-list li:last-child{border-bottom:1px solid rgba(255,255,255,.15)}
+.z.sci .sci-close{max-width:620px;font-size:24px;line-height:30px}
+
+.z.sci .sci-refs{display:flex;flex-direction:column;width:100%;max-width:720px;margin:0;padding:0;list-style:none;counter-reset:ref}
+.z.sci .sci-refs li{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:20px 0 20px 44px;border-top:1px solid rgba(255,255,255,.15);counter-increment:ref}
+.z.sci .sci-refs li:last-child{border-bottom:1px solid rgba(255,255,255,.15)}
+.z.sci .sci-refs li::before{content:counter(ref,decimal-leading-zero);position:absolute;left:0;top:21px;font-size:14px;line-height:19.6px;color:#808080}
+.z.sci .sci-cite{color:#E5E5E5}
+
+@container zp (max-width:720px){
+.z.sci .hd{grid-template-columns:1fr auto}
+.z.sci .hd .pill{display:inline-flex}
+.z.sci .sci-hero{padding-bottom:56px}
+.z.sci .sci-hero h1{font-size:76px}
+.z.sci .sci-sum{font-size:22px;line-height:28px}
+.z.sci .sci-facts{grid-template-columns:1fr;margin-top:24px}
+.z.sci .sci-facts>div{border-left:0;padding:18px 16px}
+.z.sci .sci-facts>div:nth-child(n+2){border-top:1px dashed rgba(255,255,255,.32)}
+.z.sci .sci-facts dd,.z.sci .sci-figs dd{font-size:44px;line-height:44px}
+.z.sci .sci-secs{gap:80px}
+.z.sci .sci-sec h2{font-size:36px;line-height:40px}
+.z.sci .sci-lead,.z.sci .sci-close{font-size:20px;line-height:26px}
+.z.sci .sci-term b{font-size:52px;line-height:52px}
+.z.sci .sci-term i{font-size:28px;margin-right:6px}
+.z.sci .sci-eq{gap:6px 12px}
+.z.sci .sci-figs{grid-template-columns:1fr}
+.z.sci .sci-scale{grid-template-columns:1fr;gap:0}
+.z.sci .sci-scale li{flex-direction:row;justify-content:space-between;align-items:baseline;padding:12px 0 12px 14px;border-top:0;border-left:6px solid var(--lv)}
+.z.sci .foot{padding-bottom:72px}
+}

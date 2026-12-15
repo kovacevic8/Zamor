@@ -22,3 +22,8 @@ export type { SegmentOption } from "./SegmentedControl";
 export { Select } from "./Select";
 export type { SelectOption, SelectProps } from "./Select";
 export { ViewToggle, viewPanelProps } from "./ViewToggle";
+export { ScreenHead } from "./ScreenHead";
+export { Tabs } from "./Tabs";
+export type { TabOption } from "./Tabs";
+export { SCIENCE_LINK_LABEL, ScienceLink, scienceHref } from "./ScienceLink";
+export type { ScienceAnchor } from "./ScienceLink";

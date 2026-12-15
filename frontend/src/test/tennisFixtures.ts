@@ -64,6 +64,9 @@ function match(id: string, sessionId: string, date: string, position: number, re
     surface: null,
     self_rating: null,
     tournament_id: null,
+    format: null,
+    games_played: null,
+    doubles: null,
     created_at: STAMP,
     updated_at: STAMP,
     ...rest,
@@ -227,9 +230,14 @@ export const ATHLETE_FIXTURE: AthleteOut = {
   capabilities: ALL_CAPABILITIES,
 };
 
-export function authResponse(athlete: AthleteOut, emailVerified = true, email = "sam@example.com"): AuthResponse {
+export function authResponse(
+  athlete: AthleteOut,
+  emailVerified = true,
+  email = "sam@example.com",
+  primaryUse: AuthResponse["user"]["primary_use"] = "athlete",
+): AuthResponse {
   return {
-    user: { id: "u7000000-0000-4000-8000-000000000001", email, created_at: "2026-08-01T10:00:00Z", email_verified: emailVerified },
+    user: { id: "u7000000-0000-4000-8000-000000000001", email, created_at: "2026-08-01T10:00:00Z", email_verified: emailVerified, primary_use: primaryUse },
     athlete,
   };
 }

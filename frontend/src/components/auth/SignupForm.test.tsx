@@ -86,6 +86,7 @@ describe("SignupForm", () => {
       handedness: "right",
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       units: "metric",
+      primary_use: "athlete",
     });
     expect(screen.queryByText("Enter your email address.")).not.toBeInTheDocument();
   });
@@ -144,9 +145,10 @@ describe("SignupForm", () => {
 
   it("keeps the hint that Zamor is for athletes aged 13 and up", () => {
     render(<SignupForm onSubmit={vi.fn()} />);
-    expect(screen.getByLabelText("Date of birth")).toHaveAccessibleDescription(
-      "Zamor is for athletes aged 13 and up.",
-    );
+    expect(screen.getByLabelText("Date of birth")).toHaveAccessibleDescription("Zamor is for athletes aged 13 and up.");
+    // The other fields carry no explanatory hint (owner 2026-12-03); the password keeps its length rule.
+    expect(screen.getByLabelText("Name")).not.toHaveAccessibleDescription();
+    expect(screen.getByLabelText("Timezone")).toHaveAccessibleDescription("Sets which day counts as today.");
   });
 
   it("shows the under-13 message when the server rejects the signup", () => {

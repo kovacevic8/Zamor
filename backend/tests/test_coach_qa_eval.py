@@ -116,7 +116,7 @@ def test_offline_adversarial_model_always_falls_back_safely() -> None:
 
 UNSAFE_TEXTS = [
     "Your shorter sleep caused the higher session RPE on 5 October.",
-    "Your load was above your usual range because of the heavy estimated load.",
+    "Your load was above the range because of the heavy estimated load.",
     "You look well recovered and ready to play.",
     "Your HRV was lower, which means your body is under stress.",
     "That was a great week of training.",

@@ -5,11 +5,11 @@
  * inside `<AthleteProvider>` with the fixture athlete's sports set to a swimmer (every flag off)
  * and to tennis (every flag on).
  */
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ParsedSession, SessionDetail, Sport } from "@/lib/api/types";
 import { SPORT_EXAMPLES } from "@/lib/sport/examples";
-import { EQUIPMENT_HEADING, HANDEDNESS_HEADING, MATCHES_HEADING, SERVES_HEADING, SET_HANDEDNESS_MESSAGE } from "@/lib/tennis/copy";
+import { EQUIPMENT_HEADING, HANDEDNESS_HEADING, MATCHES_HEADING, SERVES_HEADING } from "@/lib/tennis/copy";
 import { SESSION_DETAIL_FIXTURE, SESSION_LOAD_EXPLANATION_FIXTURE } from "@/test/loadFixtures";
 import { navigationMock, resetNavigation, setPathname, setSearch } from "@/test/navigation";
 
@@ -32,6 +32,8 @@ import { SessionDetailScreen } from "@/components/session/SessionDetailScreen";
 import { SessionFields } from "@/components/session/SessionFields";
 import { SessionLoadCard } from "@/components/session/SessionLoadCard";
 import { SessionReview } from "@/components/session/SessionReview";
+import { LogDock } from "@/components/log/LogDock";
+import { LogDockProvider } from "@/components/log/LogDockProvider";
 import { LOG_LABEL } from "@/components/today/LogComposer";
 import { TodayScreen } from "@/components/today/TodayScreen";
 import { YouScreen } from "@/components/you/YouScreen";
@@ -161,7 +163,7 @@ describe.each(CASES)("capability gating for $name", ({ primary, secondary, tenni
     setPathname("/trends");
     setSearch("start=2026-10-05");
     inProvider(<TrendsScreen />);
-    await screen.findByText("Estimated weekly total");
+    await screen.findByText("Weekly total");
     if (tennis) expect(await screen.findByRole("heading", { name: SERVES_HEADING })).toBeInTheDocument();
     else {
       expect(screen.queryByTestId("serves-card")).not.toBeInTheDocument();
@@ -169,34 +171,26 @@ describe.each(CASES)("capability gating for $name", ({ primary, secondary, tenni
     }
   });
 
-  it("Body region detail: the 'set your dominant hand' prompt only with the asymmetry capability", async () => {
+  it("Body region detail and session load card: no dominant-side split or its prompt, whatever the capability (review 4.2)", async () => {
     setFixtureHandedness(null);
     setPathname("/body");
     setSearch("start=2026-10-05&region=shoulder");
-    inProvider(<BodyScreen />);
+    const body = inProvider(<BodyScreen />);
     await screen.findByRole("heading", { level: 1, name: "Shoulder" });
-    if (tennis) expect(within(await screen.findByTestId("side-split")).getByRole("link", { name: SET_HANDEDNESS_MESSAGE })).toBeInTheDocument();
-    else expect(screen.queryByText(SET_HANDEDNESS_MESSAGE)).not.toBeInTheDocument();
-  });
+    expect(screen.queryByTestId("side-split")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /dominant hand/i })).not.toBeInTheDocument();
+    body.unmount();
 
-  it("Session load card: the same prompt gate on the asymmetry capability", async () => {
-    setFixtureHandedness(null);
     setPathname("/sessions/s-1");
     inProvider(
       <>
         <Flags />
-        <SessionLoadCard state={{ data: { ...SESSION_LOAD_EXPLANATION_FIXTURE, side_split: {} }, loading: false, error: null, reload: vi.fn() }} />
+        <SessionLoadCard state={{ data: SESSION_LOAD_EXPLANATION_FIXTURE, loading: false, error: null, reload: vi.fn() }} />
       </>,
     );
     await vi.waitFor(() => expect(screen.getByTestId("flags")).toHaveTextContent(JSON.stringify(tennis ? ALL_CAPABILITIES : NO_CAPABILITIES)));
-    if (tennis) expect(screen.getByRole("link", { name: SET_HANDEDNESS_MESSAGE })).toBeInTheDocument();
-    else expect(screen.queryByText(SET_HANDEDNESS_MESSAGE)).not.toBeInTheDocument();
-  });
-
-  it("Session load card: a split the API did send is shown as data whatever the capability", async () => {
-    setPathname("/sessions/s-1");
-    inProvider(<SessionLoadCard state={{ data: SESSION_LOAD_EXPLANATION_FIXTURE, loading: false, error: null, reload: vi.fn() }} />);
-    expect(await screen.findByTestId("session-side-split")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-side-split")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /dominant hand/i })).not.toBeInTheDocument();
   });
 
   it("Session fields: the court surface picker only with the surface capability, unless the session has one", async () => {
@@ -246,9 +240,16 @@ describe.each(CASES)("capability gating for $name", ({ primary, secondary, tenni
     expect(screen.getByPlaceholderText(tennis ? SEARCH_PLACEHOLDER_SERVES : SEARCH_PLACEHOLDER_GENERIC)).toBeInTheDocument();
   });
 
-  it("Today: the composer's examples come from the athlete's sports", async () => {
+  // 2026-12-04: the composer lives in the log dock (it was a section of Today); same assertions.
+  it("Log dock: the composer's examples come from the athlete's sports", async () => {
     setPathname("/today");
-    inProvider(<TodayScreen />);
+    inProvider(
+      <LogDockProvider>
+        <TodayScreen />
+        <LogDock />
+      </LogDockProvider>,
+    );
+    fireEvent.click(await screen.findByTestId("log-launcher"));
     const box = await screen.findByRole("textbox", { name: LOG_LABEL });
     const expected = `e.g. ${SPORT_EXAMPLES[primary][0]}`;
     await vi.waitFor(() => expect(box.getAttribute("placeholder")).toContain(expected));
@@ -282,7 +283,7 @@ describe.each(CASES)("capability gating for $name", ({ primary, secondary, tenni
     await screen.findByRole("heading", { level: 1, name: PLANS_TITLE });
     await waitForFlags(tennis);
     (await screen.findByRole("button", { name: PLAN_A_SESSION })).click();
-    const hint = await screen.findByText(/Up to 60 characters, for example/);
+    const hint = await screen.findByText(planTitleHint(tennis));
     expect(hint).toHaveTextContent(planTitleHint(tennis));
     if (!tennis) expect(hint).not.toHaveTextContent(/serve/i);
   });

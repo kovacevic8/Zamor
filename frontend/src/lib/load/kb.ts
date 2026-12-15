@@ -24,3 +24,14 @@ export const KB_TIER_CLASSES: Record<KbTier, string> = {
 /** The line under the chips, so nobody reads them as this session's estimate. */
 export const KB_CHIPS_NOTE =
   "Body parts come from the knowledge-base entry; the load estimate is computed after you save.";
+
+/** Prefix of a contribution id that points at a stored AI profile (ADR 0003), not a knowledge-base entry. */
+export const AI_REF_PREFIX = "ai:";
+
+/**
+ * True for an opaque AI profile reference (`ai:...`). Such an id is never looked up in the
+ * knowledge base, never linked to a knowledge-base page and never shown as text.
+ */
+export function isAiRef(canonicalId: string | null | undefined): boolean {
+  return typeof canonicalId === "string" && canonicalId.startsWith(AI_REF_PREFIX);
+}

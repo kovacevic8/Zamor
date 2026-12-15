@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
-import { Button, ConfidenceBadge, ErrorMessage, PAGE_TITLE_CLASS, SourceBadge } from "@/components/ui";
+import { Button, ErrorMessage, PAGE_TITLE_CLASS, SourceBadge, focusChoiceGroup } from "@/components/ui";
+import { usePageReview } from "@/components/log/LogDockProvider";
+import { SessionBasisNote } from "./SessionBasisNote";
 import { isApiError } from "@/lib/api/client";
 import type { ParsedSession, SessionCreateRequest, SessionExtras } from "@/lib/api/types";
 import { INTENSITY_LABELS, humanize, labelFor } from "@/lib/labels";
@@ -12,8 +14,10 @@ import { describePhrasesNotSaved, rememberPhrases, useRememberPhrase, type Phras
 import type { ParsePath } from "@/lib/phase3/types";
 import {
   activityToForm,
+  buildActivityDistances,
   buildParsedSession,
   fieldForAssumption,
+  formStartTime,
   formToActivity,
   hasErrors,
   sessionToForm,
@@ -26,6 +30,7 @@ import {
   type SessionFormErrors,
 } from "@/lib/session/activityForm";
 import { ActivityCard } from "./ActivityCard";
+import { ActivityEffort, effortMissingMessage, effortNumber, needsEffort, rateMissingLabel, sessionEffortForAllLabel } from "./ActivityEffort";
 import { ActivityFields, MORE_FIELD_SET, activityFieldId } from "./ActivityFields";
 import { ClarificationCard } from "./ClarificationCard";
 import { KbChips, kbEntry } from "./KbChips";
@@ -33,19 +38,25 @@ import { RememberPhraseToggle } from "./RememberPhraseToggle";
 import { SessionFields } from "./SessionFields";
 import {
   MatchesEditor,
+  draftsToMatchDetails,
   draftsToMatches,
   toMatchDrafts,
   validateMatchDrafts,
   type MatchDraft,
 } from "@/components/tennis/MatchesEditor";
 import { WeatherFields } from "@/components/tennis/WeatherFields";
-import { CONDITIONS_HEADING, CONDITIONS_NOTE } from "@/lib/tennis/copy";
+import { CONDITIONS_HEADING } from "@/lib/tennis/copy";
 import { buildExtras, weatherChips, weatherOf, type Weather } from "@/lib/tennis/weather";
 
 export const REVIEW_FIX_MESSAGE = "Some fields need a second look before saving.";
 export const SAVE_FAILED_MESSAGE = "Couldn't save the session. Please try again.";
 export const EDIT_CONDITIONS_LABEL = "Edit conditions";
 export const DECODE_TITLE = "Decode session";
+/** The label over the athlete's own text (it was the figure's screen-reader caption before the open layout). */
+export const WHAT_YOU_WROTE_LABEL = "What you wrote";
+/** The lead of the draft and the promise beside the save button: the two halves of the line the review always carried. */
+export const UNDERSTOOD_LABEL = "What Zamor understood";
+export const NOTHING_SAVED_YET = "Nothing is saved until you confirm";
 export const ADD_TO_BODY_LOAD = "Add to my body load";
 export const EDIT_DETAILS_LABEL = "Edit details";
 /** Activities the parser was sure about start with their fields folded away. */
@@ -178,7 +189,21 @@ type SessionReviewProps = {
   extras?: SessionExtras | null;
   /** Phase 5: review a plan (build one, or adjust one before accepting) instead of a parsed log. */
   variant?: ReviewVariant;
+  /**
+   * Inside the log dock's panel (docs/DESIGN.md section 16.17): one column that scrolls in the
+   * panel, the title as an `h2` (the screen behind keeps its own `h1`), the save button at the
+   * bottom of the panel, and the tab bar stays.
+   */
+  embedded?: boolean;
+  /**
+   * Prefix of every element id in the review. The dock passes its own while a screen is itself
+   * a review (building or accepting a plan), so no id is on the page twice.
+   */
+  idPrefix?: string;
 };
+
+/** The default prefix of the review's element ids (`review-session-sport`, `review-activity-0-rpe`, ...). */
+export const REVIEW_ID_PREFIX = "review";
 
 /**
  * "Decode session" (docs/DESIGN.md section 7): the athlete's text, one card per activity with
@@ -201,8 +226,14 @@ export function SessionReview({
   path = null,
   extras = null,
   variant,
+  embedded = false,
+  idPrefix = REVIEW_ID_PREFIX,
 }: SessionReviewProps) {
   const isLog = variant === undefined;
+  // A plan is what is intended, so it is not asked how hard it was; a log and an accepted plan are.
+  const asksEffort = variant?.kind !== "plan";
+  // Building or accepting a plan is a full-page review: the log dock's launcher steps back.
+  usePageReview(!isLog);
   // Phase 7: match logging is a tennis feature (`matches` capability); a match the parser
   // proposed is always shown so nothing it heard is dropped silently.
   const capabilities = useAthleteCapabilities();
@@ -247,6 +278,14 @@ export function SessionReview({
     setFocusField(null);
   }, [focusField]);
 
+  // What the draft rests on, from the fields as they stand now (it changes as they are filled in).
+  const basisInput = {
+    duration_min: sessionForm.duration_min.trim() === "" ? null : Number(sessionForm.duration_min),
+    session_rpe: sessionForm.session_rpe.trim() === "" ? null : Number(sessionForm.session_rpe),
+    source: "reported" as const,
+    activities: activities.map((activity) => ({ canonical_id: activity.form.canonical_id, assumptions: activity.form.assumptions })),
+  };
+
   function updateActivity(index: number, patch: Partial<ActivityForm>) {
     setActivities((current) =>
       current.map((activity, i) =>
@@ -274,8 +313,27 @@ export function SessionReview({
   function handleAssumptionTap(index: number, assumption: string) {
     setExpanded(index, true);
     const field = fieldForAssumption(assumption);
-    const idPrefix = `review-activity-${String(index)}`;
-    setFocusField({ id: activityFieldId(idPrefix, field), more: MORE_FIELD_SET.has(field) });
+    setFocusField({ id: activityFieldId(activityIdPrefix(index), field), more: MORE_FIELD_SET.has(field) });
+  }
+
+  /** Element ids of one activity's fields, and of its effort rating group. */
+  function activityIdPrefix(index: number): string {
+    return `${idPrefix}-activity-${String(index)}`;
+  }
+  function effortIdPrefix(index: number): string {
+    return `${activityIdPrefix(index)}-effort`;
+  }
+
+  // Effort is asked for, never forced: what is missing is said once above Save.
+  const withoutEffort = asksEffort ? activities.flatMap((activity, index) => (needsEffort(activity.form) ? [index] : [])) : [];
+  const sessionEffort = effortNumber(sessionForm.session_rpe);
+  const withoutRating = asksEffort ? activities.filter((activity) => activity.form.rpe.trim() === "").length : 0;
+
+  /** "Use N for all": the session's effort rating goes into the activities that have none; the others stay. */
+  function fillMissingEffort(value: number) {
+    setActivities((current) =>
+      current.map((activity) => (activity.form.rpe.trim() === "" ? { ...activity, form: { ...activity.form, rpe: String(value) } } : activity)),
+    );
   }
 
   function removeActivity(index: number) {
@@ -306,6 +364,16 @@ export function SessionReview({
     const request: SessionCreateRequest = { session, original_text: text, parse_run_id: parseRunId };
     const confirmedExtras = buildExtras(draftsToMatches(checkedMatches.drafts), weather);
     if (confirmedExtras) request.extras = confirmedExtras;
+    // Entered by hand, beside `session` and never inside it (docs/API.md `POST /sessions`). Only
+    // a logged session carries them: a plan and an accepted plan are saved through other bodies.
+    if (isLog) {
+      const startTime = formStartTime(sessionForm);
+      if (startTime) request.start_time = startTime;
+      const distances = buildActivityDistances(activities.map((activity) => activity.form));
+      if (distances) request.activity_distances = distances;
+      const matchDetails = draftsToMatchDetails(checkedMatches.drafts);
+      if (matchDetails) request.match_details = matchDetails;
+    }
     let saved: { id: string } | void;
     try {
       saved = await onSave(request);
@@ -351,7 +419,7 @@ export function SessionReview({
   const clarification = isLog ? (draft.clarification ?? null) : null;
 
   return (
-    <div ref={containerRef} className="flex flex-col gap-5">
+    <div ref={containerRef} className={isLog && !embedded ? "app-wide app-wgrid app-decode" : "flex flex-col gap-5"} data-decode={isLog && !embedded ? "" : undefined} data-review-embedded={embedded ? "" : undefined}>
       {variant ? (
         <div>
           <Button variant="ghost" className="-ml-2 px-2" onClick={onBack}>
@@ -364,48 +432,49 @@ export function SessionReview({
             <h1 className={`mt-1 ${PAGE_TITLE_CLASS}`}>{variant.title}</h1>
           )}
           <p className="mt-2 text-sm text-muted">{variant.intro}</p>
-          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-            <span>{variant.kind === "plan" ? "Overall parse:" : "Plan confidence:"}</span>
-            <ConfidenceBadge value={draft.overall_confidence} />
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+            <SessionBasisNote session={basisInput} />
             <SourceBadge source="reported" />
-          </p>
+          </div>
         </div>
       ) : (
-      <div>
-        <Button variant="ghost" className="-ml-2 px-2" onClick={onBack}>
-          <span aria-hidden="true">&larr;</span> Back to text
-        </Button>
-        <h1 className={`mt-1 ${PAGE_TITLE_CLASS}`}>{DECODE_TITLE}</h1>
-        <figure className="mt-3">
-          <figcaption className="sr-only">What you wrote</figcaption>
-          <blockquote
-            className="rounded-card rounded-bl-md bg-primary px-4 py-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-primary-foreground"
-            data-testid="decode-bubble"
-          >
+      <div className="flex flex-col gap-3.5 lg:gap-5">
+        {/* One way back, in mint (handoff app-log / web-log). */}
+        <button type="button" onClick={onBack} className="-mt-1 -ml-1.5 inline-flex min-h-11 items-center gap-1 self-start rounded-full pr-3 text-[var(--app-link)]">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 6l-6 6 6 6" />
+          </svg>
+          <span>Back to text</span>
+        </button>
+        {/* In the dock the screen behind keeps its own h1. */}
+        {embedded ? (
+          <h2 className="text-[28px] leading-8 font-medium tracking-[-.03em]">{DECODE_TITLE}</h2>
+        ) : (
+          <h1 className={PAGE_TITLE_CLASS}>{DECODE_TITLE}</h1>
+        )}
+        {/* What was written, as large quoted text under its label (the handoff's "You said"; the app's own words for it are "What you wrote"). */}
+        <figure className="flex flex-col gap-1.5 lg:mt-3 lg:gap-2.5">
+          <figcaption className="font-mono text-[11px] leading-[14px] tracking-[.08em] text-muted uppercase">{WHAT_YOU_WROTE_LABEL}</figcaption>
+          <blockquote className="app-said break-words whitespace-pre-wrap" data-testid="decode-bubble">
             {text}
           </blockquote>
         </figure>
-        <p aria-hidden="true" className="mt-3 text-xs font-semibold tracking-wide text-muted uppercase">
-          Activity &rarr; Movements &rarr; Body parts &rarr; Load
-        </p>
         {path && PARSE_PATH_MESSAGES[path] ? (
-          <p className="mt-2 inline-flex min-h-7 items-center rounded-chip bg-primary-soft px-2 text-xs font-semibold" data-testid="parse-path">
+          <p className="app-pill app-pill-mint self-start" data-testid="parse-path">
             {PARSE_PATH_MESSAGES[path]}
           </p>
         ) : null}
-        <p className="mt-2 text-sm text-muted">
-          Here is what we understood. Everything is editable; nothing is saved until you tap
-          &ldquo;{ADD_TO_BODY_LOAD}&rdquo;.
-        </p>
-        <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-          <span>Overall parse:</span>
-          <ConfidenceBadge value={draft.overall_confidence} />
+        {/* What the draft rests on, in facts (2026-12-02), instead of an "Overall parse" confidence word. */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <SessionBasisNote session={basisInput} />
           {/* Every Phase 1 session is what the athlete reported (docs/API.md, POST /sessions). */}
           <SourceBadge source="reported" />
-        </p>
+        </div>
       </div>
       )}
 
+      <div className={isLog && !embedded ? "app-decode-main" : "flex flex-col gap-5"}>
+      {isLog ? <hr aria-hidden="true" className={embedded ? "app-sep" : "app-sep lg:hidden"} /> : null}
       {clarification && !clarificationSkipped ? (
         <ClarificationCard
           clarification={clarification}
@@ -417,21 +486,24 @@ export function SessionReview({
         />
       ) : null}
 
-      <section aria-labelledby="review-session-heading" className="flex flex-col gap-3">
-        <h2 id="review-session-heading" className="text-lg font-bold">
+      <section aria-labelledby={`${idPrefix}-session-heading`} className="flex flex-col gap-3 lg:gap-5">
+        {/* The lead of the draft ("Here is what we understood"); the heading names the section for assistive technology. */}
+        {isLog ? <p className="font-mono text-[11px] leading-[14px] tracking-[.08em] text-muted uppercase">{UNDERSTOOD_LABEL}</p> : null}
+        <h2 id={`${idPrefix}-session-heading`} className={isLog ? "sr-only" : "text-lg font-bold"}>
           Session
         </h2>
         <SessionFields
-          idPrefix="review-session"
+          idPrefix={`${idPrefix}-session`}
           fields={variant?.kind === "plan" ? "plan" : "all"}
+          startTime={isLog}
           form={sessionForm}
           errors={sessionErrors}
           onChange={(patch) => setSessionForm((current) => ({ ...current, ...patch }))}
         />
       </section>
 
-      <section aria-labelledby="review-activities-heading" className="flex flex-col gap-3">
-        <h2 id="review-activities-heading" className="text-lg font-bold">
+      <section aria-labelledby={`${idPrefix}-activities-heading`} className="flex flex-col gap-3">
+        <h2 id={`${idPrefix}-activities-heading`} className="text-lg font-bold">
           Activities
         </h2>
         <ol className="flex flex-col gap-3">
@@ -443,6 +515,7 @@ export function SessionReview({
               <ActivityCard
                 key={key}
                 index={index}
+                idPrefix={idPrefix === REVIEW_ID_PREFIX ? undefined : idPrefix}
                 title={form.name_raw.trim().length > 0 ? form.name_raw : `Activity ${String(index + 1)}`}
                 summary={summarizeActivityForm(form, intensity)}
                 confidence={form.confidence}
@@ -459,7 +532,7 @@ export function SessionReview({
                     />
                     {isLog && isRemappable(activity) && form.canonical_id ? (
                       <RememberPhraseToggle
-                        id={`review-activity-${String(index)}-remember`}
+                        id={`${activityIdPrefix(index)}-remember`}
                         phrase={form.name_raw.trim()}
                         activityName={activityName(form.canonical_id)}
                         checked={remember}
@@ -477,6 +550,16 @@ export function SessionReview({
                   ) : null
                 }
               >
+                {asksEffort ? (
+                  <ActivityEffort
+                    idPrefix={effortIdPrefix(index)}
+                    rpe={form.rpe}
+                    // The rating is what counts from here on: a stated intensity word would outrank it in the estimate.
+                    onChange={(value) => updateActivity(index, { rpe: String(value), intensity: "" })}
+                    disabled={saving || savedWithFailures !== null}
+                    className="mb-3"
+                  />
+                ) : null}
                 <details
                   open={expanded || hasFieldErrors}
                   onToggle={(event) => setExpanded(index, event.currentTarget.open)}
@@ -488,7 +571,8 @@ export function SessionReview({
                   </summary>
                   <div className="px-3 pb-3">
                     <ActivityFields
-                      idPrefix={`review-activity-${String(index)}`}
+                      idPrefix={activityIdPrefix(index)}
+                      distance={isLog}
                       form={form}
                       errors={activityErrors[index] ?? {}}
                       onChange={(patch) => updateActivity(index, patch)}
@@ -503,7 +587,7 @@ export function SessionReview({
 
       {isLog && ((capabilities.matches && sessionForm.sport === "tennis") || matchDrafts.length > 0) ? (
         <MatchesEditor
-          idPrefix="review-match"
+          idPrefix={`${idPrefix}-match`}
           drafts={matchDrafts}
           onChange={setMatchDrafts}
           sessionSurface={sessionForm.surface === "" ? null : sessionForm.surface}
@@ -513,9 +597,9 @@ export function SessionReview({
 
       {/* Optional context, folded away unless the parser heard some, so logging stays quick. */}
       {isLog ? (
-      <section aria-labelledby="review-conditions-heading" className="rounded-card bg-surface shadow-card">
+      <section aria-labelledby={`${idPrefix}-conditions-heading`} className="rounded-card bg-surface shadow-card">
         {/* The heading sits outside <summary>, whose button role would hide its heading semantics. */}
-        <h2 id="review-conditions-heading" className="px-4 pt-3 text-lg font-bold">
+        <h2 id={`${idPrefix}-conditions-heading`} className="px-4 pt-3 text-lg font-bold">
           {CONDITIONS_HEADING}
         </h2>
         <details open={weatherInitiallyOpen} className="group" data-testid="review-conditions">
@@ -524,9 +608,8 @@ export function SessionReview({
             <span className="text-sm text-muted">{weatherSummary.length > 0 ? weatherSummary.join(" · ") : "Optional"}</span>
           </summary>
           <div className="flex flex-col gap-3 px-4 pb-4">
-            <p className="text-sm text-muted">{CONDITIONS_NOTE}</p>
             <WeatherFields
-              idPrefix="review-weather"
+              idPrefix={`${idPrefix}-weather`}
               value={weather}
               onChange={setWeather}
               disabled={saving || savedWithFailures !== null}
@@ -534,6 +617,24 @@ export function SessionReview({
           </div>
         </details>
       </section>
+      ) : null}
+
+      {savedWithFailures === null && (withoutEffort.length > 0 || (sessionEffort !== null && withoutRating > 0)) ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="effort-missing">
+          {withoutEffort.length > 0 ? (
+            <>
+              <p className="text-muted">{effortMissingMessage(withoutEffort.length, sessionEffort !== null)}</p>
+              <Button variant="ghost" className="px-2 text-sm" disabled={saving} onClick={() => focusChoiceGroup(effortIdPrefix(withoutEffort[0] ?? 0))}>
+                {rateMissingLabel(withoutEffort.length)}
+              </Button>
+            </>
+          ) : null}
+          {sessionEffort !== null && withoutRating > 0 ? (
+            <Button variant="secondary" className="px-3 text-sm" disabled={saving} onClick={() => fillMissingEffort(sessionEffort)}>
+              {sessionEffortForAllLabel(sessionEffort)}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
 
       {saveError ? <ErrorMessage>{saveError}</ErrorMessage> : null}
@@ -552,11 +653,26 @@ export function SessionReview({
             {OPEN_SESSION_LABEL}
           </Button>
         </>
+      ) : isLog ? (
+        /* The save button stays in reach under the long draft (handoff app-log), with the promise beside it. */
+        /* Phones: the button stays in reach under the long draft. From `lg`: the button and the promise side by side (handoff web-log). */
+        <>
+          <hr aria-hidden="true" className={embedded ? "hidden" : "app-sep hidden lg:block"} />
+          <div className={embedded ? "app-dock-savebar" : "app-savebar"}>
+            <p className="order-first text-center text-[13px] leading-[18px] text-muted lg:order-last lg:text-sm lg:leading-5">
+              {NOTHING_SAVED_YET}
+            </p>
+            <Button fullWidth loading={saving} onClick={handleSave}>
+              {ADD_TO_BODY_LOAD}
+            </Button>
+          </div>
+        </>
       ) : (
         <Button fullWidth loading={saving} onClick={handleSave}>
-          {variant ? variant.submitLabel : ADD_TO_BODY_LOAD}
+          {variant.submitLabel}
         </Button>
       )}
+      </div>
     </div>
   );
 }

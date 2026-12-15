@@ -3,7 +3,7 @@
 Formulas and their sources are documented in docs/LOAD_MODEL.md.
 """
 
-ENGINE_VERSION = "0.5.0"
+ENGINE_VERSION = "0.8.0"
 """Version of the deterministic engine, stored with every estimate next to `kb_version`.
 
 Bump it whenever any formula, factor table, aggregation rule or output shape changes

@@ -38,7 +38,7 @@ from app.schemas.auth import (
     UserOut,
     VerifyEmailRequest,
 )
-from app.schemas.common import Handedness, Sport, Units
+from app.schemas.common import Backhand, Handedness, Sport, Units
 from app.services import account_email
 from app.services import auth as auth_service
 
@@ -67,6 +67,8 @@ def athlete_out(athlete: Athlete) -> AthleteOut:
         primary_sport=primary,
         secondary_sports=secondary,
         handedness=Handedness(athlete.handedness) if athlete.handedness is not None else None,
+        backhand=Backhand(athlete.backhand) if athlete.backhand is not None else None,
+        max_heart_rate=athlete.max_heart_rate,
         timezone=athlete.timezone,
         units=Units(athlete.units),
         capabilities=capabilities_for(athlete_sports(primary, secondary)),

@@ -13,7 +13,7 @@ export function SourceBadge({ source, className }: SourceBadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border border-border bg-surface px-2 py-0.5 text-xs text-muted",
+        "ui-badge inline-flex items-center rounded-full border border-border bg-surface px-2 py-0.5 text-xs text-muted",
         className,
       )}
     >

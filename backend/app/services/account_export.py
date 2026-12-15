@@ -42,7 +42,7 @@ import uuid
 import zipfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from fpdf import FPDF
@@ -87,6 +87,9 @@ DROPPED_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("grants", "grantee_email_hash"),
         # Phase 7b: the keyed hash of an invited email (team invitations); the hint is exported.
         ("memberships", "invite_email_hash"),
+        # Phase 7b review (K): a platform-wide insertion counter; used for ordering only (it
+        # would tell how many audit rows everyone wrote in between).
+        ("audit_events", "seq"),
     }
 )
 
@@ -131,9 +134,14 @@ _OWN_ROWS_BY_ATHLETE_ID = (
     "parse_runs",
     "corrections",
     "load_estimates",
+    "ai_activity_profiles",
     "vocabulary_entries",
     "wellness_checkins",
     "soreness_entries",
+    "illness_notes",
+    "health_problems",
+    "measurements",
+    "rest_days",
     "weekly_reports",
     "tournaments",
     "matches",
@@ -274,10 +282,31 @@ def _restriction_summary_recipients(table: Table, subject: Subject) -> ColumnEle
     return table.c.record_id.in_(select(records.c.id).where(_records(records, subject)))
 
 
+AUDIT_ACTION_DELETE_ALL_VERSIONS = "record_delete_all_versions"
+
+
 def _audit_events(table: Table, subject: Subject) -> ColumnElement[bool]:
-    # Rows about this athlete only (like `access_log`): rows where the user was only the actor
-    # concern other athletes' records and are not exported.
-    return table.c.subject_athlete_id == subject.athlete_id
+    """Rows about this athlete only (like `access_log`): rows where the user was only the actor
+    concern other athletes' records and are not exported.
+
+    Phase 7b review (L, P7-D1 / D34): a row about a record is exported only when its object is
+    a version about the athlete that was ever approved, or it is the athlete's own deletion of
+    a whole lineage (object = lineage id). So the creation, revision, reads and deletion of a
+    draft (a version never approved, kept or deleted) never reach the athlete, and neither do
+    rows about versions that no longer exist (a lineage the athlete deleted, beyond their own
+    deletion row; drafts deleted with their author). Those rows stay stored (P7-D16)."""
+    records = Base.metadata.tables["records"]
+    shown_versions = select(records.c.id).where(
+        records.c.athlete_id == subject.athlete_id, records.c.approved_at.is_not(None)
+    )
+    return and_(
+        table.c.subject_athlete_id == subject.athlete_id,
+        or_(
+            table.c.object_type != "record",
+            table.c.action == AUDIT_ACTION_DELETE_ALL_VERSIONS,
+            table.c.object_id.in_(shown_versions),
+        ),
+    )
 
 
 TABLE_EXPORTS: tuple[TableExport, ...] = (
@@ -353,7 +382,12 @@ class ExportSnapshot:
 
 def _rows_about(db: Session, spec: TableExport, subject: Subject) -> list[Mapping[str, Any]]:
     table = Base.metadata.tables[spec.name]
-    order = [table.c.created_at, table.c.id] if "created_at" in table.c else [table.c.id]
+    if spec.name == "audit_events":
+        order = [table.c.created_at, table.c.seq]  # insertion order (K)
+    elif "created_at" in table.c:
+        order = [table.c.created_at, table.c.id]
+    else:
+        order = [table.c.id]
     statement = select(table).where(spec.where(table, subject)).order_by(*order)
     return [dict(row._mapping) for row in db.execute(statement)]
 
@@ -379,7 +413,7 @@ def _names(
 def _jsonable(value: Any) -> Any:
     if isinstance(value, uuid.UUID):
         return str(value)
-    if isinstance(value, datetime | date):
+    if isinstance(value, datetime | date | time):
         return value.isoformat()
     return value
 
@@ -595,6 +629,8 @@ def collect(
         "primary_sport": athlete.primary_sport,
         "secondary_sports": list(athlete.secondary_sports),
         "handedness": athlete.handedness,
+        "backhand": athlete.backhand,
+        "max_heart_rate": athlete.max_heart_rate,
         "timezone": athlete.timezone,
         "units": athlete.units,
         "ai_coach_opt_in": athlete.ai_coach_opt_in,
@@ -720,9 +756,14 @@ TABLE_LABELS: dict[str, str] = {
     "corrections": "Corrections",
     "parse_runs": "Parser runs",
     "load_estimates": "Session load estimates",
+    "ai_activity_profiles": "AI activity estimates (profiles, raw answers and checks)",
     "vocabulary_entries": "Saved phrases",
     "wellness_checkins": "Wellness check-ins",
     "soreness_entries": "Soreness and pain entries",
+    "illness_notes": "Illness notes",
+    "health_problems": "Health problems you recorded",
+    "measurements": "Measurements taken by a professional",
+    "rest_days": "Rest days",
     "weekly_reports": "Weekly summaries",
     "tournaments": "Tournaments",
     "matches": "Matches",

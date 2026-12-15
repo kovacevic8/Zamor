@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { Button } from "@/components/ui";
+import { Button, SourceBadge } from "@/components/ui";
 import type { ExplainContent } from "@/lib/load/explain";
-import { confidenceWord, describeUnmappedReason, formatAu } from "@/lib/load/format";
+import { confidenceWord, describeUnmappedReason, formatAiEstimatedCount, formatAu } from "@/lib/load/format";
 import { dayShort } from "@/lib/load/week";
 import { ConfidenceOrUnknown } from "./LoadStat";
+import { ScienceLink } from "./ScienceLink";
 import { Sheet } from "./Sheet";
 
 type ExplainPanelProps = {
@@ -15,15 +16,23 @@ type ExplainPanelProps = {
 };
 
 export const EXPLAIN_TITLE = "How was this calculated?";
+export const TECHNICAL_HEADING = "Technical detail";
+export const CONFIDENCE_VALUE_LABEL = "Confidence value";
+export const DETAILS_HEADING = "Details";
+/** Over the regions of an AI-estimated activity: level (n of 5), checked value and confidence. */
+export const AI_REGIONS_HEADING = "Regions (level 1 to 5)";
+/** Names the list of levels the AI comparison moved on a table activity. */
+export const AI_CHANGED_LEVELS_LABEL = "Levels changed";
 
 function Heading({ children }: { children: string }) {
   return <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{children}</h3>;
 }
 
 /**
- * The "How was this calculated?" sheet (AC2.4): what the number means, the rule, the activities
- * and the factors behind them, the sessions behind a weekly number, the assumptions, what was
- * left out, and the rule-set versions.
+ * The "How was this calculated?" sheet (AC2.4): what the number means and its rule in two short
+ * lines, then data only: the activities and the factors behind them (with what the parser
+ * assumed), the sessions behind a weekly number, what was left out, the confidence value and
+ * the rule-set versions. It ends with the link to the Science page, which holds the method.
  */
 export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
   if (!content) return null;
@@ -33,28 +42,16 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
         <div className="flex flex-col gap-1">
           <p className="text-base font-semibold">{content.subject}</p>
           <p className="text-muted">{content.summary}</p>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <span className="text-muted">Overall:</span>
-            <ConfidenceOrUnknown value={content.confidence} />
-          </div>
-        </div>
-
-        <section className="flex flex-col gap-1">
-          <Heading>The rule</Heading>
-          <ol className="list-decimal pl-5">
-            {content.formula.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ol>
+          <p data-testid="explain-rule">{content.rule}</p>
           {content.formulaRaw ? (
-            <p className="mt-1 text-xs text-muted">
+            <p className="text-xs text-muted">
               Engine formula:{" "}
               <code className="rounded bg-surface-muted px-1 py-0.5 break-words" data-testid="explain-formula">
                 {content.formulaRaw}
               </code>
             </p>
           ) : null}
-        </section>
+        </div>
 
         {content.activities.length > 0 ? (
           <section className="flex flex-col gap-2">
@@ -63,7 +60,20 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
               {content.activities.map((activity) => (
                 <li key={activity.key} className="rounded-lg border border-border px-3 py-2">
                   <p className="font-semibold">{activity.nameRaw}</p>
-                  {activity.unmappedReason ? (
+                  {activity.ai ? (
+                    <div className="flex flex-col gap-1" data-testid="explain-ai-estimate">
+                      <div>
+                        <SourceBadge source={activity.ai.source} />
+                      </div>
+                      <p className="text-muted">
+                        {activity.ai.note} {activity.ai.samples}
+                      </p>
+                    </div>
+                  ) : activity.aiStateText ? (
+                    <p className="text-muted" data-testid="explain-ai-state">
+                      {activity.aiStateText}
+                    </p>
+                  ) : activity.unmappedReason ? (
                     <p className="text-muted">
                       Not matched:{" "}
                       {activity.unmappedReasonCode
@@ -73,6 +83,26 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
                   ) : activity.mappedName && activity.mappedName !== activity.nameRaw ? (
                     <p className="text-muted">Matched to {activity.mappedName}</p>
                   ) : null}
+                  {activity.aiAdjustment ? (
+                    <div className="mt-1 flex flex-col gap-1" data-testid="explain-ai-adjustment">
+                      {activity.aiAdjustment.source ? (
+                        <div>
+                          <SourceBadge source={activity.aiAdjustment.source} />
+                        </div>
+                      ) : null}
+                      <p className="text-muted">
+                        {activity.aiAdjustment.note}
+                        {activity.aiAdjustment.samples ? ` ${activity.aiAdjustment.samples}` : ""}
+                      </p>
+                      {activity.aiAdjustment.changedLines.length > 0 ? (
+                        <ul className="list-disc pl-4 text-xs" aria-label={AI_CHANGED_LEVELS_LABEL}>
+                          {activity.aiAdjustment.changedLines.map((line) => (
+                            <li key={line}>{line}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {activity.factorLines.length > 0 ? (
                     <ul className="mt-1 list-disc pl-4">
                       {activity.factorLines.map((line) => (
@@ -80,12 +110,15 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
                       ))}
                     </ul>
                   ) : null}
-                  {activity.estimateNotes.length > 0 ? (
-                    <ul className="mt-1 flex flex-col gap-0.5 text-xs" aria-label="Expert estimates" data-testid="explain-estimate-notes">
-                      {activity.estimateNotes.map((line) => (
-                        <li key={line}>{line}</li>
-                      ))}
-                    </ul>
+                  {activity.ai && activity.ai.levelLines.length > 0 ? (
+                    <div className="mt-1">
+                      <p className="text-xs font-semibold text-muted">{AI_REGIONS_HEADING}</p>
+                      <ul className="list-disc pl-4 text-xs" aria-label={AI_REGIONS_HEADING}>
+                        {activity.ai.levelLines.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </div>
                   ) : null}
                   {activity.regionLines.length > 0 ? (
                     <p className="mt-1 text-xs text-muted">
@@ -124,8 +157,9 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
                     {dayShort(session.date)} · {session.sport}
                   </Link>
                   <span className="text-muted">
-                    {formatAu(session.load)} estimated · {confidenceWord(session.confidence)} · {session.source}
+                    {session.load === null ? "Not counted" : formatAu(session.load)} · region estimates: {confidenceWord(session.confidence)} · {session.source}
                     {session.stale ? " · older rule set" : ""}
+                    {session.aiEstimated ? ` · ${formatAiEstimatedCount(session.aiEstimated)}` : ""}
                     {session.unmapped > 0 ? ` · ${String(session.unmapped)} not matched` : ""}
                   </span>
                 </li>
@@ -134,18 +168,16 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
           </section>
         ) : null}
 
-        <section className="flex flex-col gap-1">
-          <Heading>Assumptions</Heading>
-          {content.assumptions.length === 0 ? (
-            <p className="text-muted">None.</p>
-          ) : (
-            <ul className="list-disc pl-5">
-              {content.assumptions.map((line) => (
+        {content.facts.length > 0 ? (
+          <section className="flex flex-col gap-1">
+            <Heading>{DETAILS_HEADING}</Heading>
+            <ul className="list-disc pl-5" data-testid="explain-facts">
+              {content.facts.map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
-          )}
-        </section>
+          </section>
+        ) : null}
 
         {content.unmapped.length > 0 ? (
           <section className="flex flex-col gap-1">
@@ -154,22 +186,29 @@ export function ExplainPanel({ open, content, onClose }: ExplainPanelProps) {
               {content.unmapped.map((item) => (
                 <li key={`${item.name}-${item.reasonCode}`}>
                   <span className="font-medium">{item.name}</span>:{" "}
-                  <span>{describeUnmappedReason(item.reasonCode, item.reason)}</span>
+                  <span>{item.text ?? describeUnmappedReason(item.reasonCode, item.reason)}</span>
                 </li>
               ))}
             </ul>
           </section>
         ) : null}
 
+        <section className="flex flex-col gap-1" data-testid="explain-technical">
+          <Heading>{TECHNICAL_HEADING}</Heading>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-muted">{CONFIDENCE_VALUE_LABEL}{content.confidenceLabel ? ` (${content.confidenceLabel.toLowerCase()})` : ""}:</span>
+            <ConfidenceOrUnknown value={content.confidence} />
+          </div>
+        </section>
+
         <section className="flex flex-col gap-1">
           <Heading>Rule set</Heading>
           <p className="text-muted" data-testid="explain-versions">
             Knowledge base version {content.kbVersion} · Engine version {content.engineVersion}
           </p>
-          <p className="text-xs text-muted">
-            All values are relative estimates in arbitrary units (AU), not measurements.
-          </p>
         </section>
+
+        <ScienceLink anchor={content.scienceAnchor} />
 
         <Button variant="secondary" fullWidth onClick={onClose}>
           Done

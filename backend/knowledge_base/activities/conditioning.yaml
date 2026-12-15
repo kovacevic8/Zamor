@@ -12,14 +12,22 @@ activities:
       calves: {muscular: 0.6, impact: 0.6}
       achilles: {tendon: 0.6}
       knee: {impact: 0.4}
-      ankle_foot: {impact: 0.6}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.4, tendon: 0.4}
       quadriceps: {muscular: 0.4}
       hip_flexors: {muscular: 0.4}
+      shin: {impact: 0.4, muscular: 0.4}
       whole_body: {metabolic: 0.8}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Repetitive low-to-moderate impact; aerobic emphasis.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: interval_run
     name: Running intervals
@@ -35,12 +43,20 @@ activities:
       hamstrings: {muscular: 0.6}
       quadriceps: {muscular: 0.6}
       hip_flexors: {muscular: 0.6}
-      ankle_foot: {impact: 0.6}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.4, tendon: 0.6}
+      shin: {impact: 0.6, muscular: 0.4}
       whole_body: {metabolic: 1.0, neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Duration should include only work plus short recoveries as reported.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: hill_sprints
     name: Hill sprints
@@ -56,11 +72,18 @@ activities:
       calves: {muscular: 0.8, tendon: 0.6}
       achilles: {tendon: 0.6}
       hip_flexors: {muscular: 0.6}
+      foot: {tendon: 0.4}
+      shin: {impact: 0.4}
       whole_body: {neuromuscular: 1.0, metabolic: 0.6}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Count = number of sprints. Posterior-chain and neuromuscular emphasis; lower impact than flat sprints.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot tendon for forefoot push-off (plantar fascia), shin for
+          tibial loading, which is reported to rise in uphill running. Expert estimate, not yet
+          reviewed by a sport scientist.
 
   - id: flat_sprints
     name: Flat sprints / accelerations
@@ -76,11 +99,18 @@ activities:
       calves: {muscular: 0.6, tendon: 0.8}
       achilles: {tendon: 0.8}
       quadriceps: {deceleration: 0.6}
+      foot: {impact: 0.4, tendon: 0.6}
+      shin: {impact: 0.4, muscular: 0.4}
       whole_body: {neuromuscular: 1.0}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Count = number of sprints; high-speed hamstring exposure.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot for forefoot contacts and push-off (plantar fascia), shin
+          for tibial loading and tibialis anterior work. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: jump_rope
     name: Jump rope
@@ -93,12 +123,19 @@ activities:
     regions:
       calves: {muscular: 0.8, impact: 0.6}
       achilles: {tendon: 0.8}
-      ankle_foot: {impact: 0.6}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.4, tendon: 0.4}
+      shin: {impact: 0.4}
       whole_body: {metabolic: 0.8}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: High ground-contact count at low amplitude.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hop impact formerly on ankle_foot is shared between ankle and
+          foot; foot tendon for forefoot rebounds, shin for tibial loading. Expert estimate, not yet
+          reviewed by a sport scientist.
 
   - id: easy_bike
     name: Easy cycling

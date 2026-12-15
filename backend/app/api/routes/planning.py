@@ -14,6 +14,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from app.api.ai_estimates import RunsAiEstimates
 from app.api.deps import (
     CurrentAthlete,
     CurrentUser,
@@ -124,6 +125,7 @@ def list_proposals(athlete: CurrentAthlete, db: DbDep, now: NowDep) -> PlannedSe
     status_code=201,
     response_model=PlanAcceptResponse,
     responses=error_responses(401, 404, 409, 422),
+    dependencies=[RunsAiEstimates],
 )
 def accept_plan(
     plan_id: uuid.UUID,

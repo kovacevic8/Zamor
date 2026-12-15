@@ -15,6 +15,7 @@ function input(overrides: Partial<SignupFormInput> = {}): SignupFormInput {
     handedness: "",
     timezone: "UTC",
     units: "metric",
+    primary_use: "athlete",
     ...overrides,
   };
 }

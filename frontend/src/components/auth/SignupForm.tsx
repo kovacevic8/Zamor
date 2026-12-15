@@ -11,7 +11,10 @@ import {
   LEGAL_REQUIRED_ERROR,
   LEGAL_TERMS_LINK,
   NEW_TAB_NOTE,
+  PRIMARY_USE_DESCRIPTIONS,
+  PRIMARY_USE_LEGEND,
 } from "@/lib/auth/copy";
+import { PRIMARY_USE_LABELS } from "@/lib/labels";
 import { SportPicker } from "@/components/sport/SportPicker";
 import { Button, FieldError, Input, Select } from "@/components/ui";
 import type { Sport } from "@/lib/api/types";
@@ -22,6 +25,7 @@ import {
   DISPLAY_NAME_MAX,
   PASSWORD_MAX,
   PASSWORD_MIN,
+  PRIMARY_USE_VALUES,
   UNITS_OPTIONS,
   detectTimezone,
   todayIso,
@@ -36,6 +40,7 @@ const AGREE_ID = "signup-accept-legal";
 const AGREE_ERROR_ID = `${AGREE_ID}-error`;
 
 const FIELDS: readonly SignupField[] = [
+  "primary_use",
   "display_name",
   "email",
   "password",
@@ -85,6 +90,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
     if (submitError?.code === "legal_not_accepted") agreeRef.current?.focus();
     if (submitError?.code === "display_name_not_allowed") document.getElementById("signup-display-name")?.focus();
     if (submitError?.code === "sports_conflict") document.getElementById("signup-primary-sport")?.focus();
+    if (submitError?.code === "adults_only") document.querySelector<HTMLInputElement>('input[name="primary_use"]:checked')?.focus();
   }, [submitError]);
 
   // The browser's timezone is only known on the client; fill it in after mount so the server
@@ -163,11 +169,38 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
 
   return (
     <form noValidate onSubmit={handleSubmit} onChange={clearError} className="flex flex-col gap-5">
+      <fieldset className="flex flex-col gap-2" data-testid="signup-primary-use">
+        <legend className="mb-1 text-sm font-medium">{PRIMARY_USE_LEGEND}</legend>
+        <div
+          className="flex flex-col gap-2"
+          role="radiogroup"
+          aria-describedby={fieldError("primary_use") ? "signup-primary-use-error" : undefined}
+        >
+          {PRIMARY_USE_VALUES.map((value) => (
+            <label
+              key={value}
+              className="flex min-h-11 items-start gap-3 rounded-button border border-border bg-surface px-4 py-3 text-sm has-checked:border-primary has-checked:bg-primary-soft"
+            >
+              <input
+                type="radio"
+                name="primary_use"
+                value={value}
+                defaultChecked={value === "athlete"}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+              />
+              <span className="flex flex-col">
+                <span className="font-semibold">{PRIMARY_USE_LABELS[value]}</span>
+                <span className="text-muted">{PRIMARY_USE_DESCRIPTIONS[value]}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <FieldError id="signup-primary-use-error">{fieldError("primary_use")}</FieldError>
+      </fieldset>
       <Input
         id="signup-display-name"
         name="display_name"
         label="Name"
-        hint="What we'll call you in the app."
         autoComplete="name"
         maxLength={DISPLAY_NAME_MAX}
         required
@@ -251,7 +284,7 @@ export function SignupForm({ onSubmit, submitError }: SignupFormProps) {
         id="signup-timezone"
         name="timezone"
         label="Timezone"
-        hint="Filled in from your device. Change it if it's wrong."
+        hint="Sets which day counts as today."
         autoComplete="off"
         autoCapitalize="none"
         required

@@ -92,8 +92,9 @@ def _region(summary: WeeklySummary, region_id: str) -> RegionSummary:
     return matches[0]
 
 
-def test_engine_version_is_0_5_0() -> None:
-    assert ENGINE_VERSION == "0.5.0"
+def test_engine_version_is_0_7_0() -> None:
+    # 0.7.0 when this test was named; 0.8.0 since the medical and biomechanics review changes.
+    assert ENGINE_VERSION == "0.8.0"
 
 
 # === item 3: per-load-type region deltas (LOAD_MODEL.md 6.9) =================================

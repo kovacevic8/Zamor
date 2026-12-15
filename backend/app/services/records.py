@@ -40,7 +40,7 @@ import logging
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import TypeAdapter
@@ -50,6 +50,7 @@ from sqlalchemy.orm import Session
 from app.api import errors
 from app.core.config import Settings
 from app.core.permissions import (
+    STORED_GRANT_ACTIVE,
     Actor,
     active_guardian_ids,
     active_member,
@@ -152,6 +153,12 @@ def _gated(record_type: RecordType, settings: Settings) -> bool:
 
 def _summary_ends(row: Record) -> date:
     return date.fromisoformat(str(row.payload["ends_at"]))
+
+
+def summary_start_instant(row: Record) -> datetime:
+    """`effective_from` of a summary at 00:00 UTC: the `event_at` a recipient is shown."""
+    start = date.fromisoformat(str(row.payload["effective_from"]))
+    return datetime(start.year, start.month, start.day, tzinfo=UTC)
 
 
 def _lineage(db: Session, lineage_id: uuid.UUID, *, lock: bool = False) -> list[Record]:
@@ -353,10 +360,15 @@ def _names_for(
 
 
 def _recipient_roles(
-    db: Session, subject: Athlete, team_id: uuid.UUID | None, user_ids: Iterable[uuid.UUID]
+    db: Session,
+    subject: Athlete,
+    team_id: uuid.UUID | None,
+    user_ids: Iterable[uuid.UUID],
+    now: datetime,
 ) -> dict[uuid.UUID, GrantRole | None]:
-    """The role of each recipient's newest grant from `subject` in that scope naming
-    `restriction_summary` (shown next to the name; None when there is none any more)."""
+    """The role of each recipient's newest *live* grant from `subject` in that scope that
+    allows `restriction_summary` at `now` (shown next to the name; None when there is none any
+    more: a revoked, declined, expired or out-of-scope grant names no role)."""
     ids = set(user_ids)
     out: dict[uuid.UUID, GrantRole | None] = dict.fromkeys(ids)
     if not ids:
@@ -364,15 +376,22 @@ def _recipient_roles(
     scope = Grant.team_id.is_(None) if team_id is None else Grant.team_id == team_id
     grants = db.scalars(
         select(Grant)
-        .where(Grant.owner_athlete_id == subject.id, Grant.grantee_user_id.in_(ids), scope)
+        .where(
+            Grant.owner_athlete_id == subject.id,
+            Grant.grantee_user_id.in_(ids),
+            Grant.status == STORED_GRANT_ACTIVE,
+            scope,
+        )
         .order_by(Grant.created_at, Grant.id)
     ).all()
     known = {role.value for role in GrantRole}
+    guardians = active_guardian_ids(db, subject, now)
     for grant in grants:
         if (
             grant.grantee_user_id is not None
-            and DataCategory.RESTRICTION_SUMMARY.value in grant.categories
             and grant.role in known
+            and grant_allows(grant, subject, DataCategory.RESTRICTION_SUMMARY, now, guardians)
+            and team_scope_active(db, grant, subject)
         ):
             out[grant.grantee_user_id] = GrantRole(grant.role)
     return out
@@ -386,13 +405,14 @@ def _payload_out(
     subject: Athlete,
     names: _Names,
     recipients: Sequence[uuid.UUID],
+    now: datetime,
 ) -> dict[str, Any]:
     payload = dict(row.payload)
     if record_type is not RecordType.RESTRICTION_SUMMARY:
         return payload
     shown: list[dict[str, Any]] | None = None
     if kind in {"author", "athlete"}:
-        roles = _recipient_roles(db, subject, row.team_id, recipients)
+        roles = _recipient_roles(db, subject, row.team_id, recipients, now)
         shown = [
             {
                 "user_id": user_id,
@@ -418,10 +438,16 @@ def to_out(
     names: _Names,
     *,
     is_latest: bool,
+    now: datetime,
     recipients: Sequence[uuid.UUID] = (),
 ) -> Any:
     """One version as `RecordOut` for a caller who may read it as `kind`."""
     record_type = RecordType(row.record_type)
+    event_at = row.event_at
+    if record_type is RecordType.RESTRICTION_SUMMARY and kind == "grantee":
+        # A recipient sees only the fixed summary fields (P7-D5): never the time the author
+        # entered for the documented event, only the day the summary starts (00:00 UTC).
+        event_at = summary_start_instant(row)
     return _RECORD_OUT.validate_python(
         {
             "id": row.id,
@@ -434,7 +460,7 @@ def to_out(
             "athlete_display_name": names.athletes.get(row.athlete_id, subject.display_name),
             "team_id": row.team_id,
             "team_name": None if row.team_id is None else names.teams.get(row.team_id),
-            "event_at": row.event_at,
+            "event_at": event_at,
             "author_display_name": (
                 None if row.author_user_id is None else names.users.get(row.author_user_id)
             ),
@@ -451,7 +477,7 @@ def to_out(
             "created_at": row.created_at,
             "updated_at": row.updated_at,
             "record_type": record_type,
-            "payload": _payload_out(db, row, record_type, kind, subject, names, recipients),
+            "payload": _payload_out(db, row, record_type, kind, subject, names, recipients, now),
         }
     )
 
@@ -610,7 +636,7 @@ def _audit_write(db: Session, actor: Actor, row: Record, action: str, now: datet
     )
 
 
-def _single_out(db: Session, actor: Actor, row: Record, subject: Athlete) -> Any:
+def _single_out(db: Session, actor: Actor, row: Record, subject: Athlete, now: datetime) -> Any:
     rows = _lineage(db, row.lineage_id)
     recipients = _recipient_ids(db, [row.id]).get(row.id, [])
     names = _names_for(db, [row], recipients)
@@ -622,6 +648,7 @@ def _single_out(db: Session, actor: Actor, row: Record, subject: Athlete) -> Any
         subject,
         names,
         is_latest=row.version == max(r.version for r in rows),
+        now=now,
         recipients=recipients,
     )
 
@@ -645,9 +672,12 @@ def create_record(
         raise errors.not_found()
     athlete_id = payload.athlete_id if payload.athlete_id is not None else actor.athlete.id
     subject = _subject_or_404(db, actor, athlete_id, now)
-    if payload.team_id is not None and db.get(Team, payload.team_id) is None:
+    team = None if payload.team_id is None else db.get(Team, payload.team_id)
+    if payload.team_id is not None and team is None:
         raise errors.not_found()
     write_grant(db, actor, subject, record_type, payload.team_id, now)
+    if team is not None and team.archived_at is not None:
+        raise errors.team_archived()  # after the write right: only a writer learns it
     if payload.event_at > now + EVENT_AT_FUTURE_LIMIT:
         raise errors.invalid_event_time()
     if record_type is RecordType.PRACTICE_NOTE:
@@ -685,14 +715,17 @@ def create_record(
         row.record_type,
         row.team_id,
     )
-    return _single_out(db, actor, row, subject)
+    return _single_out(db, actor, row, subject, now)
 
 
 def _authored_lineage(
-    db: Session, actor: Actor, record_id: uuid.UUID, now: datetime
+    db: Session, actor: Actor, record_id: uuid.UUID, now: datetime, *, lock: bool = True
 ) -> tuple[Record, Athlete, RecordType, list[Record]]:
-    """The version, its subject, its type and its whole lineage (locked), for its author only;
-    404 for anyone else, an unknown type, or a minor subject (P7-D12)."""
+    """The version, its subject, its type and its whole lineage (locked unless `lock=False`,
+    for a plain read), for its author only; 404 for anyone else, an unknown type, or a minor
+    subject (P7-D12). Also 404 when the lineage read under the lock no longer holds the
+    version (deleted between the first read and the lock: the athlete deleted the lineage, or
+    the author deleted the draft in another request)."""
     row = _record_or_404(db, record_id)
     subject = db.get(Athlete, row.athlete_id)
     record_type = known_type(row.record_type)
@@ -705,7 +738,12 @@ def _authored_lineage(
     ):
         db.rollback()
         raise errors.not_found()
-    return row, subject, record_type, _lineage(db, row.lineage_id, lock=True)
+    rows = _lineage(db, row.lineage_id, lock=lock)
+    current = next((r for r in rows if r.id == record_id), None)
+    if current is None:
+        db.rollback()
+        raise errors.not_found()
+    return current, subject, record_type, rows
 
 
 def revise_record(
@@ -779,7 +817,7 @@ def revise_record(
     logger.info(
         "record revised record_id=%s lineage_id=%s version=%s", new.id, new.lineage_id, new.version
     )
-    return _single_out(db, actor, new, subject)
+    return _single_out(db, actor, new, subject, now)
 
 
 def _share_matches(
@@ -855,7 +893,7 @@ def approve_record(
     logger.info(
         "record approved record_id=%s lineage_id=%s version=%s", row.id, row.lineage_id, row.version
     )
-    return _single_out(db, actor, row, subject)
+    return _single_out(db, actor, row, subject, now)
 
 
 def archive_record(db: Session, actor: Actor, record_id: uuid.UUID, now: datetime) -> Any:
@@ -879,7 +917,7 @@ def archive_record(db: Session, actor: Actor, record_id: uuid.UUID, now: datetim
     _audit_write(db, actor, target, "record_archive", now)
     db.commit()
     logger.info("record archived record_id=%s lineage_id=%s", target.id, target.lineage_id)
-    return _single_out(db, actor, target, subject)
+    return _single_out(db, actor, target, subject, now)
 
 
 def delete_draft(db: Session, actor: Actor, record_id: uuid.UUID, now: datetime) -> None:
@@ -906,6 +944,9 @@ def delete_lineage(db: Session, actor: Actor, record_id: uuid.UUID, now: datetim
     if row.athlete_id != actor.athlete.id:
         raise errors.not_found()
     rows = _lineage(db, row.lineage_id, lock=True)
+    if not any(r.id == record_id for r in rows):  # deleted before the lock was taken
+        db.rollback()
+        raise errors.not_found()
     lineage_id = row.lineage_id
     authored = row.author_user_id == actor.user.id
     if not authored and not ever_approved(row):  # the id must be a version they can read
@@ -963,6 +1004,7 @@ def get_record(db: Session, actor: Actor, record_id: uuid.UUID, now: datetime) -
         subject,
         names,
         is_latest=row.version == max(r.version for r in visible),
+        now=now,
         recipients=recipients,
     )
     db.commit()
@@ -973,22 +1015,25 @@ def list_versions(
     db: Session, actor: Actor, record_id: uuid.UUID, now: datetime
 ) -> RecordVersionListResponse:
     """The versions of the lineage the caller may read, newest first (author: all of theirs;
-    athlete: every ever-approved one; a grantee or recipient: the current approved one)."""
+    athlete: every ever-approved one; a grantee or recipient: the current approved one).
+    `record_id` itself must be a version the caller may read, else 404."""
     row = _record_or_404(db, record_id)
     subject = db.get(Athlete, row.athlete_id)
     if subject is None:  # pragma: no cover - CASCADE
         raise errors.not_found()
     rows = _lineage(db, row.lineage_id)
     recipients = _recipient_ids(db, [r.id for r in rows])
+    requested = decide(db, actor, row, subject, now, recipients=recipients.get(row.id, []))
+    if not requested.allowed:
+        # The id must be a version the caller can read (a pending or superseded draft id, or
+        # another author's draft, is the same 404 as an unknown id), audited against that id.
+        _audit_read(db, actor, row, requested, ENDPOINT_VERSIONS, now)
+        db.commit()
+        raise errors.not_found()
     decisions = [
         (r, decide(db, actor, r, subject, now, recipients=recipients.get(r.id, []))) for r in rows
     ]
     readable = [(r, d) for r, d in decisions if d.allowed]
-    if not readable:
-        denied = next(d for r, d in decisions if r.id == row.id)
-        _audit_read(db, actor, row, denied, ENDPOINT_VERSIONS, now)
-        db.commit()
-        raise errors.not_found()
     names = _names_for(
         db, [r for r, _ in readable], [u for ids in recipients.values() for u in ids]
     )
@@ -1002,7 +1047,7 @@ def list_versions(
             _log_grantee_read(db, actor, subject, r, now, ENDPOINT_VERSIONS)
             logged = True
         items.append(
-            to_out(db, actor, r, d.kind, subject, names, is_latest=r.version == newest,
+            to_out(db, actor, r, d.kind, subject, names, is_latest=r.version == newest, now=now,
                    recipients=recipients.get(r.id, []))
         )  # fmt: skip
     db.commit()
@@ -1044,44 +1089,17 @@ def _lineage_item(
     return None
 
 
-def _may_read_any(db: Session, actor: Actor, subject: Athlete, now: datetime) -> bool:
-    """True when the caller could read some record about `subject` (they wrote one, or hold an
-    effective grant from them in a reader role for some record category, any scope). Used only
-    to answer an empty list with 200 rather than 404 (same as an unknown athlete)."""
-    authored = db.scalar(
-        select(Record.id)
-        .where(Record.athlete_id == subject.id, Record.author_user_id == actor.user.id)
-        .limit(1)
-    )
-    if authored is not None:
-        return True
-    for record_type, roles in READER_ROLES_FOR_RECORD_TYPE.items():
-        if not roles:
-            continue
-        category = category_of_record_type(record_type)
-        grants = db.scalars(
-            select(Grant).where(
-                Grant.owner_athlete_id == subject.id,
-                Grant.grantee_user_id == actor.user.id,
-                Grant.status == "active",
-                Grant.role.in_(roles),
-            )
-        ).all()
-        for grant in grants:
-            if (
-                find_effective_grant(
-                    db,
-                    actor.user,
-                    subject,
-                    category,
-                    now=now,
-                    team_scope=grant.team_id,
-                    roles=roles,
-                )
-                is not None
-            ):
-                return True
-    return False
+def _list_subject(
+    db: Session, actor: Actor, athlete_id: uuid.UUID | None, now: datetime
+) -> Athlete | None:
+    """The athlete a list is about: the caller by default; None for an unknown athlete or one
+    under 18 who is not the caller (answered as an empty list, never 404)."""
+    if athlete_id is None or athlete_id == actor.athlete.id:
+        return actor.athlete
+    subject = db.get(Athlete, athlete_id)
+    if subject is None or is_minor_at(subject, now):
+        return None
+    return subject
 
 
 def _matches_text(row: Record, needle: str) -> bool:
@@ -1112,14 +1130,20 @@ def list_records(
 ) -> RecordListResponse:
     """The caller's readable records about one athlete (default: themselves), one item per
     lineage, newest `event_at` first: the athlete page list, timeline (`from` / `to`) and
-    search (`q`). `total` counts only readable items."""
+    search (`q`). `total` counts only readable items. Never 404 because of `athlete_id`: an
+    unknown athlete, a minor or someone the caller may read nothing of all answer an empty
+    `200` (P7-D12; supersedes P7-D38)."""
     if (
         date_from is not None
         and date_to is not None
         and (date_to < date_from or (date_to - date_from).days >= MAX_RANGE_DAYS)
     ):
         raise errors.invalid_range(MAX_RANGE_DAYS)
-    subject = actor.athlete if athlete_id is None else _subject_or_404(db, actor, athlete_id, now)
+    subject = _list_subject(db, actor, athlete_id, now)
+    if subject is None:
+        # Unknown athlete, an athlete under 18 (P7-D12) or anyone: the same empty answer as an
+        # athlete with nothing the caller may read, so the list never tells athletes apart.
+        return RecordListResponse(items=[], total=0, limit=limit, offset=offset)
     rows = db.scalars(
         select(Record)
         .where(Record.athlete_id == subject.id)
@@ -1138,8 +1162,6 @@ def list_records(
         item = _lineage_item(db, actor, subject, lineage_rows, recipients, now)
         if item is not None:
             items.append(item)
-    if subject.id != actor.athlete.id and not items and not _may_read_any(db, actor, subject, now):
-        raise errors.not_found()
     needle = q.casefold() if q else None
 
     def keep(item: _Item) -> bool:
@@ -1173,9 +1195,18 @@ def list_records(
             _log_grantee_read(db, actor, subject, item.row, now, ENDPOINT_LIST)
             logged.add(key)
         out.append(
-            to_out(db, actor, item.row, item.kind, subject, names, is_latest=item.is_latest,
-                   recipients=recipients.get(item.row.id, []))
-        )  # fmt: skip
+            to_out(
+                db,
+                actor,
+                item.row,
+                item.kind,
+                subject,
+                names,
+                is_latest=item.is_latest,
+                now=now,
+                recipients=recipients.get(item.row.id, []),
+            )
+        )
     db.commit()
     return RecordListResponse(items=out, total=len(kept), limit=limit, offset=offset)
 
@@ -1207,7 +1238,7 @@ def received_summaries(db: Session, actor: Actor, now: datetime) -> ReceivedSumm
     for row, subject in readable:
         _audit_read(db, actor, row, Decision("grantee", "grant"), ENDPOINT_RECEIVED, now)
         _log_grantee_read(db, actor, subject, row, now, ENDPOINT_RECEIVED)
-        out = to_out(db, actor, row, "grantee", subject, names, is_latest=True)
+        out = to_out(db, actor, row, "grantee", subject, names, is_latest=True, now=now)
         assert isinstance(out, RestrictionSummaryOut)
         items.append(out)
     db.commit()
@@ -1238,7 +1269,7 @@ def share_preview(
 ) -> RestrictionSharePreview:
     """Author only, for a restriction-summary draft: exactly who will see it, which fields and
     until when, and whether every recipient is still eligible."""
-    row, subject, record_type, _ = _authored_lineage(db, actor, record_id, now)
+    row, subject, record_type, _ = _authored_lineage(db, actor, record_id, now, lock=False)
     if record_type is not RecordType.RESTRICTION_SUMMARY:
         db.rollback()
         raise errors.not_found()
@@ -1248,9 +1279,9 @@ def share_preview(
     named = _recipient_ids(db, [row.id]).get(row.id, [])
     options = recipient_options(db, subject, row.team_id, actor.user.id, now)
     names = display_names(db, named)
-    roles = _recipient_roles(db, subject, row.team_id, named)
+    roles = _recipient_roles(db, subject, row.team_id, named, now)
     team_name = None if row.team_id is None else _team_names(db, [row.team_id]).get(row.team_id)
-    db.rollback()  # release the lineage lock; nothing was written
+    db.rollback()  # end the read transaction; nothing was written
     return RestrictionSharePreview(
         record_id=row.id,
         version=row.version,

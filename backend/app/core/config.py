@@ -51,11 +51,56 @@ class Settings(BaseSettings):
     """When true the app runs `Base.metadata.create_all` at startup (SQLite local dev, e2e).
     Refused when APP_ENV=production: production schemas come from Alembic migrations."""
 
+    demo_login_enabled: bool = False
+    """Development preview only: `GET /api/v1/auth/demo` signs the visitor in as one shared demo
+    athlete, so the app can be tried before real accounts are set up. Anyone who can reach the
+    server becomes that athlete. Refused when APP_ENV is a deployed environment; the route does
+    not exist while this is false."""
+
     anthropic_api_key: SecretStr | None = None
+    anthropic_workspace_id: str | None = None
+    """The workspace an organisation-level API key works in (`wrkspc_...`, from the Anthropic
+    Console). Sent as the `anthropic-workspace-id` header; leave empty for a key that is already
+    scoped to one workspace. Not a secret."""
     parser_model: str = "claude-haiku-4-5-20251001"
     parser_fallback_model: str = "claude-sonnet-5"
     llm_provider: Literal["anthropic", "stub"] = "anthropic"
     parser_timeout_seconds: float = 30.0
+
+    # --- AI load estimator (ADR 0003, docs/LOAD_MODEL.md section 14) ---
+    ai_estimate_policy: Literal["off", "unmatched", "always"] = "off"
+    """`off` (default, D9): no estimator call is ever made and estimates are what the table
+    gives. `unmatched` (D2): activities the knowledge base does not know get an AI estimate in
+    the background. `always` (owner decision of 2026-12-04): every logged activity with a stated
+    quantity is also sent to the estimator; an activity the table knows keeps the table's dose
+    and may move each level by at most one from the table, and falls back to the table alone
+    when the estimate fails."""
+    estimator_model: str = "claude-sonnet-5-5"
+    """One model for every estimate (D5); part of the stored profile key."""
+    estimator_effort: Literal["low", "medium", "high"] = "medium"
+    """`output_config.effort` of the estimator call; part of the stored profile key."""
+    estimator_samples: Annotated[int, Field(ge=1, le=9)] = 3
+    """Samples per estimate; the median level per cell is used (D5)."""
+    estimator_extra_samples: Annotated[int, Field(ge=0, le=6)] = 2
+    """Further samples when any cell differs by two levels or more between samples (D5)."""
+    estimator_timeout_seconds: Annotated[float, Field(gt=0)] = 60.0
+    """Timeout of one estimator call (one sample)."""
+    estimator_max_output_tokens: Annotated[int, Field(ge=1024)] = 16000
+    estimator_daily_call_cap: Annotated[int, Field(ge=0)] = 60
+    """Estimator provider calls per athlete per UTC day (each sample is one call). An estimate
+    is scheduled only while the calls made today plus the calls it may need
+    (`estimator_samples` + `estimator_extra_samples`) fit under the cap; stored profiles never
+    count. 0 schedules nothing."""
+    estimator_pending_timeout_seconds: Annotated[float, Field(gt=0)] = 900.0
+    """A scheduled estimate still pending after this long (the worker died) may be scheduled
+    again by the next session write or Recompute."""
+    estimator_retry_after_seconds: Annotated[float, Field(ge=0)] = 3600.0
+    """How long a failed estimate (provider or check failure) waits before a later session
+    write or Recompute may schedule it again."""
+    estimator_stub_profile: bool = False
+    """Only with `LLM_PROVIDER=stub`: return a fixed, deterministic test profile instead of
+    `cannot_estimate`, so the flow can be exercised locally without a provider. Refused in
+    production."""
     cors_origins: list[str] = ["http://localhost:3000"]
     parse_run_retention_days: Annotated[int, Field(ge=1)] = 30
     """Age in days after which the daily job (`python -m app.jobs.daily`, or
@@ -262,7 +307,12 @@ class Settings(BaseSettings):
     the header is ignored.
     See `app.api.deps.get_client_ip` and docs/API.md "POST /auth/login"."""
 
-    @field_validator("anthropic_api_key", mode="before")
+    @field_validator("ai_estimate_policy", mode="before")
+    @classmethod
+    def _normalise_policy(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("anthropic_api_key", "anthropic_workspace_id", mode="before")
     @classmethod
     def _empty_key_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
@@ -530,6 +580,10 @@ class Settings(BaseSettings):
             problems.append(
                 f"DB_AUTO_CREATE must be false when APP_ENV={env}; use Alembic migrations"
             )
+        if self.demo_login_enabled:
+            problems.append(f"DEMO_LOGIN_ENABLED must be false when APP_ENV={env}")
+        if self.estimator_stub_profile and env == "production":
+            problems.append("ESTIMATOR_STUB_PROFILE must be false when APP_ENV=production")
         if not self.cookie_secure:
             problems.append(f"COOKIE_SECURE must be true when APP_ENV={env}")
         if any(origin.strip() == "*" for origin in self.cors_origins):

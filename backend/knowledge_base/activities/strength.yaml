@@ -1,13 +1,14 @@
-# Strength exercises. base_unit "reps" = sets x reps. unit_scale converts one rep to a coarse
-# equivalent of one minute of moderate work. Expert estimates pending review.
+# Strength exercises. base_unit "sets" = the number of sets (KB 0.7.0; reps are not needed for the
+# estimate). unit_scale converts one set to a coarse equivalent of minutes of moderate work: it is
+# the pre-0.7.0 per-rep scale x 10, so a set of ten is unchanged. Expert estimates pending review.
 activities:
   - id: back_squat
     name: Back squat
     sport: strength
     kind: strength
     aliases: [squat, squats, barbell squat, high bar squat, low bar squat]
-    base_unit: reps
-    unit_scale: 0.3
+    base_unit: sets
+    unit_scale: 3.0
     movement_patterns: [squat]
     regions:
       quadriceps: {muscular: 1.0}
@@ -26,8 +27,8 @@ activities:
     sport: strength
     kind: strength
     aliases: [trap bar deadlift, trapbar deadlift, trap bar dl, hex bar deadlift, hex bar]
-    base_unit: reps
-    unit_scale: 0.3
+    base_unit: sets
+    unit_scale: 3.0
     movement_patterns: [hinge, squat]
     regions:
       hip_glutes: {muscular: 1.0}
@@ -36,37 +37,47 @@ activities:
       lumbar: {muscular: 0.6, joint: 0.4}
       upper_back: {muscular: 0.4}
       forearm_wrist: {muscular: 0.4}
+      hand: {muscular: 0.6}
       whole_body: {neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Hybrid hinge/squat; more quadriceps than a conventional deadlift.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: holding the bar is finger flexor and hand work (grip). Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: romanian_deadlift
     name: Romanian deadlift
     sport: strength
     kind: strength
     aliases: [rdl, rdls, romanian deadlifts, stiff leg deadlift]
-    base_unit: reps
-    unit_scale: 0.3
+    base_unit: sets
+    unit_scale: 3.0
     movement_patterns: [hinge]
     regions:
       hamstrings: {muscular: 1.0}
       hip_glutes: {muscular: 0.8}
       lumbar: {muscular: 0.6}
       forearm_wrist: {muscular: 0.4}
+      hand: {muscular: 0.6}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Hip-dominant with lengthened hamstring emphasis.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: holding the bar is finger flexor and hand work (grip). Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: bulgarian_split_squat
     name: Bulgarian split squat
     sport: strength
     kind: strength
     aliases: [split squat, split squats, bulgarians, rear foot elevated split squat, rfess]
-    base_unit: reps
-    unit_scale: 0.3
+    base_unit: sets
+    unit_scale: 3.0
     movement_patterns: [lunge_split, squat]
     regions:
       quadriceps: {muscular: 1.0}
@@ -85,61 +96,81 @@ activities:
     sport: strength
     kind: strength
     aliases: [bench, barbell bench, flat bench]
-    base_unit: reps
-    unit_scale: 0.25
+    base_unit: sets
+    unit_scale: 2.5
     movement_patterns: [horizontal_push]
     regions:
       chest: {muscular: 1.0}
       shoulder: {muscular: 0.6, joint: 0.6}
       elbow: {joint: 0.4}
+      upper_arm: {muscular: 0.8}
+      hand: {muscular: 0.2}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Horizontal press; triceps demand folded into elbow joint exposure in v0.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for the triceps (elbow extension); hand at low demand
+          for holding the bar. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: overhead_press
     name: Overhead press
     sport: strength
     kind: strength
     aliases: [ohp, military press, shoulder press, strict press, overhead presses]
-    base_unit: reps
-    unit_scale: 0.25
+    base_unit: sets
+    unit_scale: 2.5
     movement_patterns: [vertical_push]
     regions:
       shoulder: {muscular: 1.0, joint: 0.8}
       upper_back: {muscular: 0.4}
       trunk_obliques: {muscular: 0.4}
       elbow: {joint: 0.4}
+      upper_arm: {muscular: 0.8}
+      hand: {muscular: 0.2}
+      neck: {muscular: 0.2}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Overhead position adds shoulder joint exposure relevant for overhead athletes.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for the triceps (elbow extension), neck for upper
+          trapezius and neck stabilising work under an overhead load; hand at low demand. Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: pull_up
     name: Pull-up
     sport: strength
     kind: strength
     aliases: [pull ups, pullups, chin up, chin ups, chinups]
-    base_unit: reps
-    unit_scale: 0.3
+    base_unit: sets
+    unit_scale: 3.0
     movement_patterns: [vertical_pull]
     regions:
       upper_back: {muscular: 1.0}
       shoulder: {muscular: 0.6, joint: 0.4}
       elbow: {joint: 0.4}
       forearm_wrist: {muscular: 0.6}
+      upper_arm: {muscular: 0.8}
+      hand: {muscular: 0.6}
     mapping_confidence: moderate
     evidence:
       - type: expert_estimate
         note: Bodyweight vertical pull.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for the elbow flexors (biceps, brachialis), hand for
+          hanging grip. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: pallof_press
     name: Pallof press
     sport: strength
     kind: strength
     aliases: [pallof, pallofs, pallof presses, anti rotation press]
-    base_unit: reps
-    unit_scale: 0.1
+    base_unit: sets
+    unit_scale: 1.0
     movement_patterns: [anti_rotation, isometric_hold]
     regions:
       trunk_obliques: {muscular: 0.8, rotational: 0.6}
@@ -154,8 +185,8 @@ activities:
     sport: strength
     kind: strength
     aliases: [nordic, nordics, nordic curls, nordic hamstring curl]
-    base_unit: reps
-    unit_scale: 0.5
+    base_unit: sets
+    unit_scale: 5.0
     movement_patterns: [eccentric_knee_flexion]
     regions:
       hamstrings: {muscular: 1.0, tendon: 0.6}
@@ -170,8 +201,8 @@ activities:
     sport: strength
     kind: strength
     aliases: [copenhagen, copenhagens, copenhagen adduction, copenhagen planks]
-    base_unit: reps
-    unit_scale: 0.3
+    base_unit: sets
+    unit_scale: 3.0
     movement_patterns: [hip_adduction, isometric_hold]
     regions:
       hip_adductors: {muscular: 1.0, tendon: 0.6}

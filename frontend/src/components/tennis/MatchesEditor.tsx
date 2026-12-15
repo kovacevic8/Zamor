@@ -1,18 +1,19 @@
 "use client";
 
 import { Button } from "@/components/ui";
-import type { MatchIn, Surface } from "@/lib/api/types";
+import type { MatchDetail, MatchIn, Surface } from "@/lib/api/types";
 import { hasErrors } from "@/lib/session/activityForm";
 import {
   ADD_MATCH_LABEL,
   MATCHES_HEADING,
-  MATCHES_NOTE,
   REMOVE_MATCH_LABEL,
   TOO_MANY_MATCHES_MESSAGE,
 } from "@/lib/tennis/copy";
 import {
   MAX_MATCHES_PER_SESSION,
+  buildMatchDetails,
   emptyMatchForm,
+  formToMatchCreate,
   formToMatchIn,
   matchToForm,
   summarizeMatch,
@@ -57,6 +58,14 @@ export function draftsToMatches(drafts: readonly MatchDraft[]): MatchIn[] {
   return drafts.map((draft) => formToMatchIn(draft.form));
 }
 
+/**
+ * The drafts' hand-entered detail as `SessionCreateRequest.match_details` (validate first);
+ * null when no draft has any.
+ */
+export function draftsToMatchDetails(drafts: readonly MatchDraft[]): MatchDetail[] | null {
+  return buildMatchDetails(drafts.map((draft) => draft.form));
+}
+
 type MatchesEditorProps = {
   idPrefix: string;
   drafts: MatchDraft[];
@@ -68,7 +77,8 @@ type MatchesEditorProps = {
 /**
  * The Matches card of "Decode session": the parser's proposed matches (if any) and any the
  * athlete adds, each a one-line summary with "Edit" and "Remove", or its fields while open.
- * Nothing is sent until the session is saved (`SessionCreateRequest.extras.matches`).
+ * Nothing is sent until the session is saved (`SessionCreateRequest.extras.matches`, with the
+ * hand-entered detail beside it in `match_details`).
  */
 export function MatchesEditor({ idPrefix, drafts, onChange, sessionSurface, disabled = false }: MatchesEditorProps) {
   const full = drafts.length >= MAX_MATCHES_PER_SESSION;
@@ -86,12 +96,9 @@ export function MatchesEditor({ idPrefix, drafts, onChange, sessionSurface, disa
 
   return (
     <section aria-labelledby={`${idPrefix}-heading`} className="flex flex-col gap-3 rounded-card bg-surface p-4 shadow-card">
-      <div className="flex flex-col gap-1">
-        <h2 id={`${idPrefix}-heading`} className="text-lg font-bold">
-          {MATCHES_HEADING}
-        </h2>
-        <p className="text-sm text-muted">{MATCHES_NOTE}</p>
-      </div>
+      <h2 id={`${idPrefix}-heading`} className="text-lg font-bold">
+        {MATCHES_HEADING}
+      </h2>
       {drafts.length > 0 ? (
         <ol className="flex flex-col gap-3" aria-label={MATCHES_HEADING}>
           {drafts.map((draft, index) => {
@@ -133,7 +140,7 @@ export function MatchesEditor({ idPrefix, drafts, onChange, sessionSurface, disa
                   </>
                 ) : (
                   <p className="text-sm" data-testid="match-summary">
-                    {summarizeMatch(formToMatchIn(draft.form), sessionSurface)}
+                    {summarizeMatch(formToMatchCreate(draft.form), sessionSurface)}
                   </p>
                 )}
               </li>

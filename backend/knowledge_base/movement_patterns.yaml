@@ -1,35 +1,536 @@
+# Movement patterns. From KB 0.6.0 a pattern can also say which structures (structures.yaml) it
+# involves more or less than their base share of their region (docs/LOAD_MODEL.md section 13.3):
+#   structure_emphasis: structure_id -> factor, in coarse steps: 0.5 (less), 1.5 (more),
+#     2.0 (much more). A structure that is not listed has factor 1.0. A factor only moves
+#     estimate between the structures of one region; it never changes a region's value.
+#   structure_emphasis_evidence: required when structure_emphasis is set.
+# STATUS: every factor is an expert estimate from general functional anatomy, not yet reviewed by
+# a sport scientist. No validated method exists for splitting load between muscles. Relative
+# involvement, not forces; nothing here is a medical claim.
 movement_patterns:
-  - {id: lateral_push_off, name: Lateral push-off}
-  - {id: crossover_step, name: Crossover / recovery step}
-  - {id: deceleration, name: Deceleration / braking}
-  - {id: acceleration, name: Acceleration}
-  - {id: sprint, name: Sprint}
-  - {id: jog, name: Jog / easy running}
-  - {id: change_of_direction, name: Change of direction}
-  - {id: jump, name: Jump}
-  - {id: landing, name: Landing}
-  - {id: trunk_rotation, name: Trunk rotation}
-  - {id: overhead_serve_throw, name: Overhead serve / throw}
-  - {id: striking, name: Striking (racket or bat)}
-  - {id: squat, name: Squat}
-  - {id: hinge, name: Hip hinge}
-  - {id: lunge_split, name: Lunge / split stance}
-  - {id: horizontal_push, name: Horizontal push}
-  - {id: vertical_push, name: Vertical push}
-  - {id: horizontal_pull, name: Horizontal pull}
-  - {id: vertical_pull, name: Vertical pull}
-  - {id: anti_rotation, name: Anti-rotation}
-  - {id: isometric_hold, name: Isometric hold}
-  - {id: cycling, name: Cycling}
-  - {id: skipping_hops, name: Skipping / low hops}
-  - {id: eccentric_knee_flexion, name: Eccentric knee flexion}
-  - {id: hip_adduction, name: Hip adduction}
-  - {id: shoulder_rotation, name: Shoulder internal/external rotation}
+  - id: lateral_push_off
+    name: "Lateral push-off"
+    structure_emphasis:
+      gluteus_medius: 1.5
+      gluteus_minimus: 1.5
+      adductor_longus: 1.5
+      adductor_magnus: 1.5
+      fibularis_longus: 1.5
+      fibularis_brevis: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Pushing off sideways: the hip abductors drive the push, the adductors control
+          the wide stance and the peroneal muscles steady the ankle. Expert estimate of
+          relative involvement, not yet reviewed by a sport scientist; not a force.
+  - id: crossover_step
+    name: "Crossover / recovery step"
+    structure_emphasis:
+      gluteus_medius: 1.5
+      tensor_fasciae_latae: 1.5
+      adductor_longus: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Crossing one leg over the other: hip abductors on the stance leg, adductors
+          pulling the leg across. Expert estimate of relative involvement, not yet
+          reviewed by a sport scientist; not a force.
+  - id: deceleration
+    name: "Deceleration / braking"
+    structure_emphasis:
+      vastus_lateralis: 1.5
+      vastus_medialis: 1.5
+      vastus_intermedius: 1.5
+      patellar_tendon: 1.5
+      quadriceps_tendon: 1.5
+      gluteus_maximus: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Braking is mostly lengthening work of the knee extensors (the vasti) through
+          the quadriceps and patellar tendons, with the gluteus maximus controlling the
+          hip. Expert estimate of relative involvement, not yet reviewed by a sport
+          scientist; not a force.
+  - id: acceleration
+    name: "Acceleration"
+    structure_emphasis:
+      gluteus_maximus: 1.5
+      soleus: 1.5
+      gastrocnemius_medial: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          The first steps of a sprint lean forward and rely on hip extension (gluteus
+          maximus) and the calf muscles. Expert estimate of relative involvement, not
+          yet reviewed by a sport scientist; not a force.
+  - id: sprint
+    name: "Sprint"
+    structure_emphasis:
+      biceps_femoris_long_head: 2.0
+      semitendinosus: 1.5
+      semimembranosus: 1.5
+      soleus: 1.5
+      gastrocnemius_medial: 1.5
+      gastrocnemius_lateral: 1.5
+      gluteus_maximus: 1.5
+      psoas_major: 1.5
+      iliacus: 1.5
+      rectus_femoris: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Fast running: the hamstrings, the long head of biceps femoris most of all,
+          slow the swinging leg; the calf muscles take the ground contact; the hip
+          flexors and rectus femoris bring the leg forward. Expert estimate of relative
+          involvement, not yet reviewed by a sport scientist; not a force.
+  - id: jog
+    name: "Jog / easy running"
+    structure_emphasis:
+      soleus: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          At easy running speeds the soleus does more of the calf work than the
+          gastrocnemius. Expert estimate of relative involvement, not yet reviewed by a
+          sport scientist; not a force.
+  - id: change_of_direction
+    name: "Change of direction"
+    structure_emphasis:
+      vastus_lateralis: 1.5
+      vastus_medialis: 1.5
+      vastus_intermedius: 1.5
+      gluteus_medius: 1.5
+      adductor_longus: 1.5
+      fibularis_longus: 1.5
+      fibularis_brevis: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Cutting combines braking (vasti), sideways hip control (gluteus medius,
+          adductor longus) and ankle steadying (peroneal muscles). Expert estimate of
+          relative involvement, not yet reviewed by a sport scientist; not a force.
+  - id: jump
+    name: "Jump"
+    structure_emphasis:
+      vastus_lateralis: 1.5
+      vastus_medialis: 1.5
+      vastus_intermedius: 1.5
+      patellar_tendon: 1.5
+      quadriceps_tendon: 1.5
+      gluteus_maximus: 1.5
+      soleus: 1.5
+      gastrocnemius_medial: 1.5
+      gastrocnemius_lateral: 1.5
+      achilles_tendon: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Jumping extends the knee, hip and ankle together: vasti through the quadriceps
+          and patellar tendons, gluteus maximus, and the calf muscles through the
+          Achilles tendon. The Achilles tendon is the only structure of its region, so
+          its factor is recorded for completeness and changes nothing. Expert estimate
+          of relative involvement, not yet reviewed by a sport scientist; not a force.
+  - id: landing
+    name: "Landing"
+    structure_emphasis:
+      patellar_tendon: 2.0
+      quadriceps_tendon: 1.5
+      vastus_lateralis: 1.5
+      vastus_medialis: 1.5
+      vastus_intermedius: 1.5
+      gluteus_maximus: 1.5
+      soleus: 1.5
+      achilles_tendon: 1.5
+      plantar_fascia: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Landing is absorbed by the knee extensor mechanism (vasti, quadriceps tendon
+          and above all the patellar tendon), the gluteus maximus, the soleus through
+          the Achilles tendon, and the plantar fascia. Expert estimate of relative
+          involvement, not yet reviewed by a sport scientist; not a force.
+  - id: trunk_rotation
+    name: "Trunk rotation"
+    structure_emphasis:
+      external_oblique: 1.5
+      rectus_abdominis: 0.5
+      lumbar_rotators: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Rotation of the trunk is driven by the obliques more than the rectus
+          abdominis, with the deep rotators of the lower back. Expert estimate of
+          relative involvement, not yet reviewed by a sport scientist; not a force.
+  - id: overhead_serve_throw
+    name: "Overhead serve / throw"
+    structure_emphasis:
+      supraspinatus: 2.0
+      infraspinatus: 2.0
+      teres_minor: 2.0
+      subscapularis: 2.0
+      pectoralis_major_clavicular: 1.5
+      pectoralis_major_sternocostal: 1.5
+      serratus_anterior: 1.5
+      latissimus_dorsi: 1.5
+      triceps_long_head: 1.5
+      triceps_lateral_head: 1.5
+      triceps_medial_head: 1.5
+      pronator_teres: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          The overhead action: the rotator cuff (supraspinatus, infraspinatus, teres
+          minor, subscapularis) steadies and rotates the shoulder; pectoralis major and
+          latissimus dorsi rotate the arm inward; the triceps extends the elbow;
+          serratus anterior moves the shoulder blade; pronator teres turns the forearm.
+          Expert estimate of relative involvement, not yet reviewed by a sport
+          scientist; not a force.
+  - id: striking
+    name: "Striking (racket or bat)"
+    structure_emphasis:
+      flexor_carpi_radialis: 1.5
+      flexor_carpi_ulnaris: 1.5
+      flexor_digitorum_superficialis: 1.5
+      flexor_digitorum_profundus: 1.5
+      pronator_teres: 1.5
+      extensor_carpi_radialis_brevis: 2.0
+      extensor_carpi_radialis_longus: 1.5
+      extensor_digitorum: 1.5
+      external_oblique: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Hitting with a racket or bat: the wrist and finger flexors and pronator teres
+          grip and drive the implement, and the wrist extensors, extensor carpi radialis
+          brevis most of all, steady the wrist at contact; the obliques rotate the
+          trunk. Expert estimate of relative involvement, not yet reviewed by a sport
+          scientist; not a force.
+  - id: squat
+    name: "Squat"
+    structure_emphasis:
+      vastus_lateralis: 1.5
+      vastus_medialis: 1.5
+      vastus_intermedius: 1.5
+      rectus_femoris: 0.5
+      gluteus_maximus: 2.0
+      adductor_magnus: 1.5
+      patellar_tendon: 1.5
+      quadriceps_tendon: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          In a squat the vasti do more of the knee extension than rectus femoris, which
+          also crosses the bending hip; gluteus maximus and adductor magnus extend the
+          hip. Expert estimate of relative involvement, not yet reviewed by a sport
+          scientist; not a force.
+  - id: hinge
+    name: "Hip hinge"
+    structure_emphasis:
+      biceps_femoris_long_head: 1.5
+      semitendinosus: 1.5
+      semimembranosus: 1.5
+      biceps_femoris_short_head: 0.5
+      gluteus_maximus: 2.0
+      adductor_magnus: 1.5
+      longissimus_thoracis: 1.5
+      iliocostalis_lumborum: 1.5
+      thoracic_erectors: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          A hinge extends the hip with a nearly fixed knee: gluteus maximus, the
+          hamstrings that cross the hip (the short head of biceps femoris does not) and
+          adductor magnus, with the back erectors holding the spine. Expert estimate of
+          relative involvement, not yet reviewed by a sport scientist; not a force.
+  - id: lunge_split
+    name: "Lunge / split stance"
+    structure_emphasis:
+      vastus_lateralis: 1.5
+      vastus_medialis: 1.5
+      vastus_intermedius: 1.5
+      gluteus_maximus: 1.5
+      gluteus_medius: 1.5
+      adductor_magnus: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Split-stance work: vasti and gluteus maximus on the front leg, gluteus medius
+          steadying the pelvis on one leg, adductor magnus helping hip extension. Expert
+          estimate of relative involvement, not yet reviewed by a sport scientist; not a
+          force.
+  - id: horizontal_push
+    name: "Horizontal push"
+    structure_emphasis:
+      pectoralis_major_clavicular: 1.5
+      pectoralis_major_sternocostal: 1.5
+      deltoid_anterior: 2.0
+      deltoid_posterior: 0.5
+      triceps_long_head: 1.5
+      triceps_lateral_head: 1.5
+      triceps_medial_head: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Pressing forward: pectoralis major, the front of the deltoid and the triceps;
+          the rear of the deltoid does little. Expert estimate of relative involvement,
+          not yet reviewed by a sport scientist; not a force.
+  - id: vertical_push
+    name: "Vertical push"
+    structure_emphasis:
+      deltoid_anterior: 2.0
+      deltoid_middle: 2.0
+      deltoid_posterior: 0.5
+      supraspinatus: 1.5
+      triceps_long_head: 1.5
+      triceps_lateral_head: 1.5
+      triceps_medial_head: 1.5
+      trapezius_upper: 1.5
+      serratus_anterior: 1.5
+      pectoralis_major_clavicular: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Pressing overhead: the front and middle of the deltoid with supraspinatus, the
+          triceps, and upper trapezius and serratus anterior turning the shoulder blade
+          upward. Expert estimate of relative involvement, not yet reviewed by a sport
+          scientist; not a force.
+  - id: horizontal_pull
+    name: "Horizontal pull"
+    structure_emphasis:
+      trapezius_middle: 2.0
+      rhomboid_major: 2.0
+      rhomboid_minor: 2.0
+      latissimus_dorsi: 1.5
+      deltoid_posterior: 2.0
+      deltoid_anterior: 0.5
+      teres_major: 1.5
+      biceps_long_head: 1.5
+      biceps_short_head: 1.5
+      brachialis: 1.5
+      brachioradialis: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Rowing: middle trapezius and the rhomboids pull the shoulder blades back,
+          latissimus dorsi, teres major and the rear of the deltoid pull the arm, and
+          the elbow flexors bend the elbow. Expert estimate of relative involvement, not
+          yet reviewed by a sport scientist; not a force.
+  - id: vertical_pull
+    name: "Vertical pull"
+    structure_emphasis:
+      latissimus_dorsi: 2.0
+      teres_major: 2.0
+      trapezius_lower: 1.5
+      deltoid_posterior: 1.5
+      deltoid_anterior: 0.5
+      biceps_long_head: 1.5
+      biceps_short_head: 1.5
+      brachialis: 1.5
+      brachioradialis: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Pulling down from overhead: latissimus dorsi and teres major, lower trapezius
+          drawing the shoulder blade down, and the elbow flexors. Expert estimate of
+          relative involvement, not yet reviewed by a sport scientist; not a force.
+  - id: anti_rotation
+    name: "Anti-rotation"
+    structure_emphasis:
+      external_oblique: 1.5
+      lumbar_rotators: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Resisting rotation is work for the obliques and the deep rotators of the lower
+          back. Expert estimate of relative involvement, not yet reviewed by a sport
+          scientist; not a force.
+  - id: isometric_hold
+    name: "Isometric hold"
+  - id: cycling
+    name: "Cycling"
+    structure_emphasis:
+      vastus_lateralis: 1.5
+      vastus_medialis: 1.5
+      vastus_intermedius: 1.5
+      gluteus_maximus: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          The pedal downstroke is driven mainly by the vasti and gluteus maximus. Expert
+          estimate of relative involvement, not yet reviewed by a sport scientist; not a
+          force.
+  - id: skipping_hops
+    name: "Skipping / low hops"
+    structure_emphasis:
+      soleus: 1.5
+      gastrocnemius_medial: 1.5
+      gastrocnemius_lateral: 1.5
+      achilles_tendon: 1.5
+      plantar_fascia: 1.5
+      patellar_tendon: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Low, quick hops are spring-like work of the calf muscles through the Achilles
+          tendon and of the plantar fascia, with the patellar tendon at the knee. The
+          Achilles tendon is the only structure of its region, so its factor changes
+          nothing. Expert estimate of relative involvement, not yet reviewed by a sport
+          scientist; not a force.
+  - id: eccentric_knee_flexion
+    name: "Eccentric knee flexion"
+    structure_emphasis:
+      semitendinosus: 2.0
+      biceps_femoris_short_head: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Lengthening knee-flexion work with a fixed hip (the Nordic curl) involves the
+          semitendinosus and the short head of biceps femoris more than their size
+          suggests. Expert estimate of relative involvement, not yet reviewed by a sport
+          scientist; not a force.
+  - id: hip_adduction
+    name: "Hip adduction"
+    structure_emphasis:
+      adductor_longus: 2.0
+      adductor_brevis: 1.5
+      gracilis: 1.5
+      pectineus: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Squeezing the legs together: adductor longus most of all, with adductor
+          brevis, gracilis and pectineus; adductor magnus is also a hip extensor and
+          keeps its base share. Expert estimate of relative involvement, not yet
+          reviewed by a sport scientist; not a force.
+  - id: shoulder_rotation
+    name: "Shoulder internal/external rotation"
+    structure_emphasis:
+      infraspinatus: 2.0
+      teres_minor: 2.0
+      subscapularis: 2.0
+      supraspinatus: 1.5
+      deltoid_anterior: 0.5
+      deltoid_middle: 0.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Rotation drills with the arm at the side: infraspinatus and teres minor turn
+          the arm out, subscapularis turns it in, supraspinatus steadies the joint; the
+          deltoid does little. Expert estimate of relative involvement, not yet reviewed
+          by a sport scientist; not a force.
   # KB 0.4.0 (Phase 7, multi-sport)
-  - {id: kicking, name: "Kicking (ball strike with the foot)"}
-  - {id: throwing, name: "Throwing (overhand or sidearm)"}
-  - {id: golf_swing, name: "Golf swing"}
-  - {id: swim_stroke_freestyle, name: "Swimming stroke - freestyle / front crawl"}
-  - {id: swim_stroke_backstroke, name: "Swimming stroke - backstroke"}
-  - {id: swim_stroke_butterfly_breast, name: "Swimming stroke - butterfly / breaststroke"}
-  - {id: swim_kick, name: "Swimming kick (flutter, dolphin or breaststroke kick)"}
+  - id: kicking
+    name: "Kicking (ball strike with the foot)"
+    structure_emphasis:
+      rectus_femoris: 2.0
+      psoas_major: 1.5
+      iliacus: 1.5
+      adductor_longus: 2.0
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          A kick flexes the hip and extends the knee at speed: rectus femoris does both,
+          the iliopsoas flexes the hip and adductor longus swings the leg across. Expert
+          estimate of relative involvement, not yet reviewed by a sport scientist; not a
+          force.
+  - id: throwing
+    name: "Throwing (overhand or sidearm)"
+    structure_emphasis:
+      supraspinatus: 2.0
+      infraspinatus: 2.0
+      teres_minor: 2.0
+      subscapularis: 2.0
+      pectoralis_major_clavicular: 1.5
+      pectoralis_major_sternocostal: 1.5
+      latissimus_dorsi: 1.5
+      triceps_long_head: 1.5
+      triceps_lateral_head: 1.5
+      triceps_medial_head: 1.5
+      pronator_teres: 1.5
+      flexor_carpi_ulnaris: 1.5
+      flexor_digitorum_superficialis: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Throwing: the rotator cuff steadies and rotates the shoulder, pectoralis major
+          and latissimus dorsi rotate the arm inward, the triceps extends the elbow, and
+          the flexor and pronator muscles on the inner forearm steady the elbow. Expert
+          estimate of relative involvement, not yet reviewed by a sport scientist; not a
+          force.
+  - id: golf_swing
+    name: "Golf swing"
+    structure_emphasis:
+      external_oblique: 1.5
+      gluteus_maximus: 1.5
+      pectoralis_major_sternocostal: 1.5
+      latissimus_dorsi: 1.5
+      flexor_carpi_ulnaris: 1.5
+      extensor_carpi_radialis_brevis: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          The swing rotates the trunk (obliques) over the hips (gluteus maximus);
+          pectoralis major and latissimus dorsi bring the arms through, and the wrist
+          flexors and extensors control the club. Expert estimate of relative
+          involvement, not yet reviewed by a sport scientist; not a force.
+  - id: swim_stroke_freestyle
+    name: "Swimming stroke - freestyle / front crawl"
+    structure_emphasis:
+      latissimus_dorsi: 2.0
+      pectoralis_major_sternocostal: 1.5
+      teres_major: 1.5
+      subscapularis: 1.5
+      serratus_anterior: 1.5
+      triceps_long_head: 1.5
+      triceps_lateral_head: 1.5
+      triceps_medial_head: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          The pull of the crawl stroke: latissimus dorsi most of all, with pectoralis
+          major, teres major and subscapularis turning the arm inward, serratus anterior
+          moving the shoulder blade and the triceps finishing the push. Expert estimate
+          of relative involvement, not yet reviewed by a sport scientist; not a force.
+  - id: swim_stroke_backstroke
+    name: "Swimming stroke - backstroke"
+    structure_emphasis:
+      latissimus_dorsi: 2.0
+      teres_major: 1.5
+      subscapularis: 1.5
+      triceps_long_head: 1.5
+      triceps_lateral_head: 1.5
+      triceps_medial_head: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          The backstroke pull: latissimus dorsi, with teres major and subscapularis, and
+          the triceps finishing the push. Expert estimate of relative involvement, not
+          yet reviewed by a sport scientist; not a force.
+  - id: swim_stroke_butterfly_breast
+    name: "Swimming stroke - butterfly / breaststroke"
+    structure_emphasis:
+      latissimus_dorsi: 2.0
+      pectoralis_major_sternocostal: 2.0
+      teres_major: 1.5
+      triceps_long_head: 1.5
+      triceps_lateral_head: 1.5
+      triceps_medial_head: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Both arms pull together: latissimus dorsi and pectoralis major, with teres
+          major and the triceps. Expert estimate of relative involvement, not yet
+          reviewed by a sport scientist; not a force.
+  - id: swim_kick
+    name: "Swimming kick (flutter, dolphin or breaststroke kick)"
+    structure_emphasis:
+      rectus_femoris: 1.5
+      psoas_major: 1.5
+      iliacus: 1.5
+      gluteus_maximus: 1.5
+    structure_emphasis_evidence:
+      - type: expert_estimate
+        note: >-
+          Kicking from the hip: rectus femoris and the iliopsoas on the downbeat,
+          gluteus maximus on the upbeat. Expert estimate of relative involvement, not
+          yet reviewed by a sport scientist; not a force.

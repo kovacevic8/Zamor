@@ -13,9 +13,12 @@ from app.api.routes import (
     coach,
     coach_qa,
     connections,
+    demo,
     equipment,
     guardian,
     health,
+    health_records,
+    illness,
     imports,
     kb,
     legal,
@@ -25,6 +28,8 @@ from app.api.routes import (
     records,
     recovery,
     reports,
+    rest_days,
+    safety_notes,
     sessions,
     shared,
     sharing,
@@ -102,6 +107,9 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(load.router)
     app.include_router(auth.router)
+    if settings.demo_login_enabled:
+        # Development preview only; refused in production by the settings validation.
+        app.include_router(demo.router)
     app.include_router(legal.router)
     app.include_router(sessions.router)
     app.include_router(kb.router)
@@ -109,6 +117,11 @@ def create_app() -> FastAPI:
     app.include_router(vocabulary.router)
     app.include_router(wellness.router)
     app.include_router(soreness.router)
+    app.include_router(illness.router)
+    app.include_router(health_records.problems_router)
+    app.include_router(health_records.measurements_router)
+    app.include_router(safety_notes.router)
+    app.include_router(rest_days.router)
     app.include_router(reports.router)
     app.include_router(matches.router)
     app.include_router(tournaments.router)

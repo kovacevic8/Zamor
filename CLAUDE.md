@@ -12,9 +12,13 @@ Read these before doing any work (they are the source of truth, in this order):
 
 ## Non-negotiable rules
 
-1. **The LLM never computes load.** The LLM only turns text into a `ParsedSession`
-   (`backend/app/schemas/parsed_session.py`). All numbers (session-RPE load, regional exposure,
-   EWMA, monotony, strain) come from the deterministic `backend/app/load_engine/` package.
+1. **Every stored load number is computed or checked by code.** The parser LLM only turns text
+   into a `ParsedSession` (`backend/app/schemas/parsed_session.py`). Session-RPE load, EWMA,
+   monotony and strain come only from the deterministic `backend/app/load_engine/` package. Since
+   the owner's decision of 2026-12-03 (ADR 0003, `docs/research/ai-load-rules-proposal.md`
+   section 10) an AI estimator may return anchored involvement levels, and its own numbers, for
+   body regions; the engine recomputes every number from the model's stated inputs and stores
+   the checked value with source `ai_estimated`. A raw model number is never stored as an estimate.
 2. **No medical or diagnostic claims.** Never write copy or prompts that diagnose, predict injury,
    or promise prevention. Use "estimated", "associated with", "worth reviewing". The checker in
    `backend/app/safety/language.py` must pass on all user-facing AI text.

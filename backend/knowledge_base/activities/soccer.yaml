@@ -20,8 +20,11 @@ activities:
       knee: {joint: 0.4, deceleration: 0.6}
       calves: {muscular: 0.6, impact: 0.6}
       achilles: {tendon: 0.6}
-      ankle_foot: {joint: 0.6, impact: 0.6}
+      ankle_foot: {joint: 0.6, impact: 0.2}
+      foot: {impact: 0.4, repetition: 0.4}
       trunk_obliques: {rotational: 0.4}
+      shin: {muscular: 0.4, impact: 0.4}
+      neck: {muscular: 0.2}
       whole_body: {metabolic: 0.8, neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -31,6 +34,12 @@ activities:
           some conditioning. Intermittent running with frequent direction changes plus repeated
           kicking (adductor and hip-flexor demand). Duration includes coaching stoppages, which
           the unit_scale of 1.0 reflects.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: running impact formerly on ankle_foot is shared between ankle
+          and foot; foot repetition for ball contacts, shin for tibialis anterior work in kicking
+          and tibial loading in running, neck for heading. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: soccer_match
     name: Soccer match
@@ -49,8 +58,11 @@ activities:
       knee: {joint: 0.6, deceleration: 0.8}
       calves: {muscular: 0.8, impact: 0.8}
       achilles: {tendon: 0.8}
-      ankle_foot: {joint: 0.6, impact: 0.6, deceleration: 0.6}
+      ankle_foot: {joint: 0.6, impact: 0.2, deceleration: 0.6}
+      foot: {impact: 0.4, repetition: 0.4}
       trunk_obliques: {rotational: 0.4}
+      shin: {muscular: 0.4, impact: 0.4}
+      neck: {muscular: 0.2}
       whole_body: {metabolic: 1.0, neuromuscular: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -59,6 +71,12 @@ activities:
           Competitive match; duration is minutes actually played. Higher density of sprints,
           decelerations and tackles than training, so hamstring, knee and ankle demands are a step
           up. Goalkeepers have a very different profile and are not modelled separately.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: running impact formerly on ankle_foot is shared between ankle
+          and foot; foot repetition for ball contacts, shin for tibialis anterior work in kicking
+          and tibial loading in running, neck for heading. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: soccer_small_sided_games
     name: Small-sided games
@@ -79,6 +97,8 @@ activities:
       achilles: {tendon: 0.6}
       ankle_foot: {joint: 0.6, deceleration: 0.6}
       trunk_obliques: {rotational: 0.4}
+      foot: {impact: 0.4, repetition: 0.4}
+      shin: {muscular: 0.4, impact: 0.2}
       whole_body: {metabolic: 1.0, neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -88,6 +108,11 @@ activities:
           lowering top-speed sprinting; metabolic and change-of-direction demand are the emphasis.
           Rondos are included even though they are lower-running: the intensity multiplier can
           correct for that.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot for many ball contacts and foot plants in a small space,
+          shin for tibialis anterior work in kicking and braking. Expert estimate, not yet reviewed
+          by a sport scientist.
 
   - id: soccer_passing_drill
     name: Soccer passing drill
@@ -103,6 +128,8 @@ activities:
       quadriceps: {muscular: 0.2}
       calves: {muscular: 0.2}
       ankle_foot: {joint: 0.4}
+      foot: {impact: 0.4, repetition: 0.6}
+      shin: {muscular: 0.4}
       whole_body: {metabolic: 0.4}
     mapping_confidence: low
     evidence:
@@ -111,6 +138,11 @@ activities:
           Low-tempo technical work; repeated inside-of-foot passing loads the adductors and hip
           flexors with little running. Aliases are prefixed with the sport where a bare word
           (passing, ball work) would be ambiguous with basketball or volleyball.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot for repeated ball contacts, shin for the tibialis anterior
+          holding the ankle firm in side-foot passes. Expert estimate, not yet reviewed by a sport
+          scientist.
 
   - id: soccer_shooting_drill
     name: Soccer shooting / finishing drill
@@ -128,7 +160,9 @@ activities:
       trunk_obliques: {rotational: 0.6}
       lumbar: {rotational: 0.4}
       knee: {joint: 0.4}
-      ankle_foot: {joint: 0.4, impact: 0.4}
+      ankle_foot: {joint: 0.4}
+      foot: {impact: 0.4, repetition: 0.4}
+      shin: {muscular: 0.4}
       whole_body: {neuromuscular: 0.6, metabolic: 0.4}
     mapping_confidence: low
     evidence:
@@ -138,6 +172,11 @@ activities:
           knee demand on the plant leg, with trunk rotation. The kicking leg is loaded far more
           than the support leg, but the KB has no lower-limb side field, so weights describe both
           legs together.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: ball-strike impact formerly on ankle_foot moves to foot (the
+          contact is on the foot); shin for ankle stabilising work at ball contact. Expert estimate,
+          not yet reviewed by a sport scientist.
 
   - id: soccer_dribbling_drill
     name: Soccer dribbling drill
@@ -155,6 +194,8 @@ activities:
       calves: {muscular: 0.6, tendon: 0.4}
       knee: {deceleration: 0.4}
       ankle_foot: {joint: 0.6, deceleration: 0.4}
+      foot: {repetition: 0.6, muscular: 0.2}
+      shin: {muscular: 0.4}
       whole_body: {metabolic: 0.6, neuromuscular: 0.4}
     mapping_confidence: low
     evidence:
@@ -162,6 +203,10 @@ activities:
         note: >-
           Close control at low running speed with many small touches and cuts; ankle and adductor
           demand from the repeated inside/outside-of-foot contacts, little sprinting.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot for many light ball touches, shin for tibialis anterior
+          work in quick foot placement. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: soccer_conditioning_runs
     name: Soccer conditioning runs
@@ -179,7 +224,9 @@ activities:
       calves: {muscular: 0.8, impact: 0.6, tendon: 0.6}
       achilles: {tendon: 0.8}
       knee: {deceleration: 0.6}
-      ankle_foot: {impact: 0.6, deceleration: 0.6}
+      ankle_foot: {impact: 0.2, deceleration: 0.6}
+      foot: {impact: 0.4, tendon: 0.4}
+      shin: {impact: 0.4, muscular: 0.4}
       whole_body: {metabolic: 1.0, neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -188,3 +235,9 @@ activities:
           Ball-less running conditioning with 180-degree turns (shuttles, beep/yo-yo tests). High
           sprint and deceleration density per minute; duration should be work plus short
           recoveries, as for interval_run.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.

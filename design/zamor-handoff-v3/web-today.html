@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zamor web app, Today</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="zamor-web.css">
+</head>
+<body>
+<style>body{margin:0;background:#0A0A0B}</style>
+<div class="wp">
+<div class="glow"></div>
+<header class="wnav">
+  <a class="awm" href="web-today.html"><svg viewBox="0 0 20 26" aria-hidden="true"><path d="M4 3h11L7.5 12c-2.4 2.9-1.6 5.6 2 6.2 3 .5 5 1.2 4.6 3.6-.2 1.3-1.3 2-2.9 2.1"/></svg>Zamor</a>
+  <nav class="wlinks" aria-label="Main"><a class="on" href="web-today.html">Today</a><a href="web-body.html">Body</a><a href="#trends">Trends</a><a href="web-history.html">History</a><a href="web-ask.html">Ask Zamor</a></nav>
+  <div class="wact"><a class="wbtn" href="web-log.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Log session</a><span class="ib" role="img" aria-label="Maya, profile">M</span></div>
+</header>
+<main class="wmain wgrid">
+  <div class="wcol">
+    <div class="stack" style="gap: 10px"><p class="mono">Tuesday 1 Dec</p><h1 class="wttl">Your body <span class="dim">this week</span></h1></div>
+    <div class="seg"><a href="#simple">Simple</a><span class="on">Detailed</span></div>
+    <div class="stack" style="gap: 12px">
+      <p class="mono">Weekly total · est.</p>
+      <div class="row" style="justify-content: flex-start; gap: 20px; flex-wrap: wrap"><p class="wnum">1,360<small>AU</small></p><span class="pc pe">−20% vs last week</span></div>
+      <p class="mut">Last week: 1,680 AU, from 4 sessions</p>
+      <div class="chips"><span class="pc">Medium confidence</span><span class="pc">Reported by you</span><a class="pc mi" href="#how" style="margin-left: 8px">How was this calculated?</a></div>
+    </div>
+    <div class="sep"></div>
+    <div class="stack" style="gap: 14px">
+      <div class="row" style="max-width: 460px"><p class="mono">Est. AU per day</p><p class="sm mut">2 of 7 days logged</p></div>
+      <div class="bars"><div class="bar"><i class="" style="height: 128px"></i><span class="mono">M</span></div><div class="bar"><i class="hot" style="height: 90px"></i><span class="mono">T</span></div><div class="bar"><i class="e"></i><span class="mono">W</span></div><div class="bar"><i class="e"></i><span class="mono">T</span></div><div class="bar"><i class="e"></i><span class="mono">F</span></div><div class="bar"><i class="e"></i><span class="mono">S</span></div><div class="bar"><i class="e"></i><span class="mono">S</span></div></div>
+      <p class="sm mut">Days with nothing logged count as 0 in this week's numbers.</p>
+    </div>
+  </div>
+  <div class="wcol">
+    <a class="wfig" href="web-body.html" style="display: block">
+      <div class="halo"></div>
+      <img class="fig" src="app-figure.png" alt="3D body coloured by load: thighs highest, shoulders and core in the middle, lower legs lowest" style="position: relative">
+      <div class="stack" style="position: absolute; left: 0; top: 24px; width: 180px; gap: 14px"><p class="mono">Carrying the most</p><div class="row"><span class="row" style="justify-content: flex-start; gap: 8px"><span class="dot" style="background: #E5533D"></span>Thighs</span><span class="sm mut">High</span></div><div class="row"><span class="row" style="justify-content: flex-start; gap: 8px"><span class="dot" style="background: #F0B03C"></span>Shoulders</span><span class="sm mut">Mid</span></div><div class="row"><span class="row" style="justify-content: flex-start; gap: 8px"><span class="dot" style="background: #C9CF4A"></span>Core</span><span class="sm mut">Mid</span></div><div class="row"><span class="row" style="justify-content: flex-start; gap: 8px"><span class="dot" style="background: #2FA36B"></span>Lower legs</span><span class="sm mut">Low</span></div></div>
+      <div class="stack" style="position: absolute; right: 0; bottom: 24px; width: 180px; gap: 8px"><div class="scale"></div><div class="row mono"><span>Low</span><span>High</span></div><p class="sm mint" style="margin-top: 8px">Open body ›</p></div>
+    </a>
+    <div class="sep"></div>
+    <div class="wstats">
+      <div class="stack"><p class="mono">vs 4-week average</p><p class="num2">+10%<small>about</small></p></div>
+      <div class="stack"><p class="mono">Briefing</p><p>2 sessions on 2 days this week.</p></div>
+    </div>
+  </div>
+</main>
+</div>
+
+</body>
+</html>

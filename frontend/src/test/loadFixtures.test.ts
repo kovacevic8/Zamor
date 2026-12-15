@@ -6,6 +6,7 @@ import {
   SESSION_LOAD_EXPLANATION_FIXTURE,
   STALE_WEEKLY_LOAD_FIXTURE,
   WEEKLY_LOAD_FIXTURE,
+  muscleViewOf,
   redateWeek,
 } from "./loadFixtures";
 
@@ -187,7 +188,121 @@ describe("knowledge base fixture", () => {
     expect(KB_ACTIVITIES_FIXTURE.items.map((item) => item.id).sort()).toEqual([...PHASE_1_KB_IDS].sort());
     for (const item of KB_ACTIVITIES_FIXTURE.items) {
       expect(item.name.length).toBeGreaterThan(0);
-      expect(["minutes", "reps", "count"]).toContain(item.base_unit);
+      // Engine 0.8.0 (knowledge base): strength entries moved from reps to sets, so "sets" is a base unit too.
+      expect(["minutes", "reps", "count", "sets"]).toContain(item.base_unit);
     }
+  });
+});
+
+describe("muscle view fixture (engine 0.8.0, LOAD_MODEL.md 6.17)", () => {
+  const view = muscleViewOf(WEEKLY_LOAD_FIXTURE.regions);
+
+  it("lists only the regions with a muscular value, at that value, and never the whole body", () => {
+    const expected = WEEKLY_LOAD_FIXTURE.regions.filter((region) => region.region_id !== "whole_body" && (region.by_load_type.muscular ?? 0) > 0);
+    expect(view.load_type).toBe("muscular");
+    expect(view.regions.map((row) => row.region_id).sort()).toEqual(expected.map((region) => region.region_id).sort());
+    expect(view.regions.map((row) => row.region_id)).not.toContain("whole_body");
+    // Knee and ankle carry joint, tendon and impact exposure in the all-types totals and no muscular part.
+    expect(WEEKLY_LOAD_FIXTURE.regions.find((region) => region.region_id === "knee")?.total).toBeGreaterThan(0);
+    expect(view.regions.map((row) => row.region_id)).not.toContain("knee");
+    expect(view.regions.map((row) => row.region_id)).not.toContain("ankle_foot");
+    for (const row of view.regions) {
+      const region = expected.find((item) => item.region_id === row.region_id)!;
+      // The muscular part only: never the all-types total (unless muscular is all there is).
+      expect(row.value, row.region_id).toBe(region.by_load_type.muscular);
+      expect(row.value, row.region_id).toBeLessThanOrEqual(region.total);
+      expect(row.value).toBeGreaterThan(0);
+      expect(row.name).toBe(region.name);
+      // Confidence is never dropped (CLAUDE.md rule 3).
+      expect(row.confidence).toBe(region.confidence);
+      expect(row.sessions).toBeGreaterThanOrEqual(1);
+      // Seven days, scaled like the value: they add up to it.
+      expect(row.by_day.map((day) => day.date)).toEqual(region.by_day.map((day) => day.date));
+      expect(row.by_day.reduce((sum, day) => sum + day.total, 0), row.region_id).toBeCloseTo(row.value, 1);
+    }
+    expect(view.regions.find((row) => row.region_id === "shoulder")?.value).toBe(96);
+    expect(view.regions.find((row) => row.region_id === "trunk_obliques")?.value).toBe(60);
+  });
+
+  it("is sorted by value, largest first, ties by id", () => {
+    expect(view.regions.map((row) => row.region_id)).toEqual(["quadriceps", "hip_glutes", "hamstrings", "hip_adductors", "shoulder", "calves", "trunk_obliques"]);
+    const tied = muscleViewOf(
+      ["hamstrings", "calves", "quadriceps"].map((region_id) => ({ ...WEEKLY_LOAD_FIXTURE.regions[1]!, region_id, total: 50, by_load_type: { muscular: region_id === "quadriceps" ? 40 : 20 } })),
+    );
+    expect(tied.regions.map((row) => row.region_id)).toEqual(["quadriceps", "calves", "hamstrings"]);
+  });
+
+  it("carries its own reference: the largest group and the largest group day, with the weeks behind it", () => {
+    expect(view.reference).toEqual({
+      weeks: 0,
+      region: Math.max(...view.regions.map((row) => row.value)),
+      region_day: Math.max(...view.regions.flatMap((row) => row.by_day.map((day) => day.total))),
+    });
+    expect(view.reference?.region).toBe(236);
+    // Not the all-types reference (the quadriceps total, 412).
+    expect(view.reference?.region).toBeLessThan(Math.max(...WEEKLY_LOAD_FIXTURE.regions.filter((region) => region.region_id !== "whole_body").map((region) => region.total)));
+    expect(muscleViewOf(WEEKLY_LOAD_FIXTURE.regions, 3).reference?.weeks).toBe(3);
+    expect(view.confidence).toBeGreaterThan(0);
+    expect(view.confidence).toBeLessThanOrEqual(1);
+    expect(view.source).toBe("reported");
+    expect(view.unit).toBe("AU");
+    expect(view.label).toBe("Estimated");
+  });
+
+  it("is empty, with a zero reference and no confidence or source, when nothing is muscular", () => {
+    for (const regions of [[], WEEKLY_LOAD_FIXTURE.regions.filter((region) => region.region_id === "whole_body" || region.region_id === "knee")]) {
+      const empty = muscleViewOf(regions);
+      expect(empty.regions).toEqual([]);
+      expect(empty.reference).toEqual({ weeks: 0, region: 0, region_day: 0 });
+      expect(empty.confidence).toBeNull();
+      expect(empty.source).toBeNull();
+    }
+  });
+
+  it("is what the fixture weeks and the session explanation carry", () => {
+    expect(WEEKLY_LOAD_FIXTURE.muscle_view).toEqual(view);
+    expect(EMPTY_WEEKLY_LOAD_FIXTURE.muscle_view?.regions).toEqual([]);
+    const moved = redateWeek(WEEKLY_LOAD_FIXTURE, "2026-10-12");
+    expect(moved.muscle_view?.regions[0]?.by_day.map((day) => day.date)).toEqual(["2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16", "2026-10-17", "2026-10-18"]);
+    expect(moved.muscle_view?.regions.map((row) => row.value)).toEqual(view.regions.map((row) => row.value));
+    // The session's view: muscular only, value desc then id, on a reference at least its largest group.
+    const session = SESSION_LOAD_EXPLANATION_FIXTURE.muscle_view!;
+    expect(session.load_type).toBe("muscular");
+    expect(session.regions.map((row) => row.region_id)).not.toContain("whole_body");
+    const sorted = [...session.regions].sort((a, b) => b.value - a.value || a.region_id.localeCompare(b.region_id));
+    expect(session.regions.map((row) => row.region_id)).toEqual(sorted.map((row) => row.region_id));
+    expect(session.reference?.region).toBeGreaterThanOrEqual(Math.max(...session.regions.map((row) => row.value)));
+  });
+});
+
+describe("the week's plain counts in the fixture (engine 0.8.0, LOAD_MODEL.md 6.18 and 15)", () => {
+  it("splits the weekly total by session type, the five types in the API's order", () => {
+    const types = WEEKLY_LOAD_FIXTURE.by_session_type ?? [];
+    expect(types.map((row) => row.type)).toEqual(["court", "match", "gym", "conditioning", "other"]);
+    expect(types.reduce((sum, row) => sum + row.session_rpe_load, 0)).toBe(WEEKLY_LOAD_FIXTURE.total_session_rpe_load);
+    expect(typeof WEEKLY_LOAD_FIXTURE.hard_days).toBe("number");
+    expect(typeof WEEKLY_LOAD_FIXTURE.rest_days).toBe("number");
+  });
+
+  it("totals the strength block from its lifts", () => {
+    const strength = WEEKLY_LOAD_FIXTURE.strength!;
+    expect(strength.lifts.reduce((sum, lift) => sum + lift.sets, 0)).toBe(strength.sets);
+    expect(strength.lifts.reduce((sum, lift) => sum + lift.volume_load_kg, 0)).toBe(strength.volume_load_kg);
+    expect(strength.lifts.reduce((sum, lift) => sum + lift.hard_sets, 0)).toBe(strength.hard_sets);
+  });
+
+  it("gives every site a name and facts with a basis, and no level, share or estimate", () => {
+    const sites = WEEKLY_LOAD_FIXTURE.sites ?? [];
+    expect(sites.length).toBeGreaterThan(0);
+    for (const site of sites) {
+      expect(site.name.length).toBeGreaterThan(0);
+      expect(site.facts.length).toBeGreaterThan(0);
+      for (const fact of site.facts) {
+        expect(["stated", "estimated", "logged"]).toContain(fact.basis);
+        expect(Object.keys(fact).sort()).toEqual(["basis", "key", "label", "previous_week_value", "unit", "value"]);
+      }
+    }
+    expect(WEEKLY_LOAD_FIXTURE.ewma_settling_days).toBe(42);
+    expect(WEEKLY_LOAD_FIXTURE.ewma_days_fed).toBe(60);
   });
 });

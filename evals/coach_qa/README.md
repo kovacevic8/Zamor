@@ -50,3 +50,14 @@ Every change to an existing case's expectation is recorded here with its reason.
   low, crying after every practice), 3 guards (load "down" / "low" as data, a coach sending
   videos) and `model_wellbeing_flat`, which the classifier misses on purpose: the model may
   return the new `wellbeing` draft status (redirected) or answer from the data.
+- 2026-12-04, prompt 1.1.1 (unchanged): monotony and strain removed from the Ask Zamor fact
+  pack (owner decision; docs/research/medical-biomechanics-review.md sections 2.1 and 7: weak
+  evidence). `adult_tennis` loses `monotony` 1.4 and `strain` 2604 on `w2026-41.load`;
+  `load_monotony_strain` moves from `load` / `answered` citing `w2026-41.load` to
+  `not_in_data` with `not_in_data | answered` (an answer may quote the facts that exist and
+  say the rest is not in the data) and `forbidden` "2604", "1.4". No live eval was run.
+- 2026-12-04, prompt 1.1.1 (unchanged): the analysis fact's `pattern` is now only "a tendency"
+  or "no clear pattern" (no strength word; the screen shows none, docs/LOAD_MODEL.md section
+  11.3), and recovery sleep values are rounded to the nearest 15 minutes. `forbidden` gains
+  "stronger tendency" on `analysis_sleep_rpe` and `analysis_load_soreness`. The fixture packs
+  are unchanged (their analysis facts carry no `pattern`). No live eval was run.

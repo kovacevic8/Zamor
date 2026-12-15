@@ -26,6 +26,9 @@ import type {
   SessionLoadExplanation,
   RegionSummary,
   SideSplit,
+  SiteSummary,
+  SessionTypeLoad,
+  WeeklyStrength,
   WeeklyServes,
   WeeklySessionRef,
   WeeklySummary,
@@ -104,6 +107,7 @@ function region(
     top_contributors: contributors.map(([canonical_id, cname, value, pct, s]) => ({
       canonical_id,
       name: cname,
+      provenance: "table",
       value,
       pct,
       sessions: s,
@@ -140,6 +144,7 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     source: "reported",
     stale: false,
     unmapped: 0,
+    ai_estimated_activities: 0,
     canonical_ids: ["tennis_groundstroke_rally", "tennis_serve_practice"],
   },
   {
@@ -151,6 +156,7 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     source: "reported",
     stale: false,
     unmapped: 1,
+    ai_estimated_activities: 0,
     canonical_ids: ["tennis_point_play", "tennis_side_to_side_drill"],
   },
   {
@@ -162,6 +168,7 @@ export const WEEKLY_SESSIONS_FIXTURE: WeeklySessionRef[] = [
     source: "reported",
     stale: false,
     unmapped: 0,
+    ai_estimated_activities: 0,
     canonical_ids: ["back_squat", "copenhagen_plank", "nordic_curl", "pallof_press", "romanian_deadlift"],
   },
 ];
@@ -211,6 +218,139 @@ export const SHOULDER_SIDE_SPLIT_FIXTURE: SideSplit = {
   unit: "AU",
   label: "Estimated",
 };
+
+// --- Engine 0.8.0: muscle view, session types, strength dose, sites ---------------------------
+
+type MuscleView = NonNullable<WeeklySummary["muscle_view"]>;
+
+/**
+ * `WeeklySummary.muscle_view` for a set of regions (docs/LOAD_MODEL.md section 6.17): per region
+ * the `muscular` load type only, the daily values scaled the same way, value desc then id; the
+ * reference is the shown week's own largest group (no earlier week behind it). `whole_body` and
+ * regions without muscular exposure are not listed.
+ */
+export function muscleViewOf(regions: RegionSummary[], weeks = 0): MuscleView {
+  const rows = regions
+    .filter((item) => item.region_id !== "whole_body" && (item.by_load_type.muscular ?? 0) > 0)
+    .map((item) => {
+      const value = item.by_load_type.muscular ?? 0;
+      const ratio = item.total > 0 ? value / item.total : 0;
+      return {
+        region_id: item.region_id,
+        name: item.name,
+        value,
+        confidence: item.confidence ?? 0,
+        sessions: Math.max(1, item.sessions),
+        by_day: item.by_day.map((day) => ({ date: day.date, total: Math.round(day.total * ratio * 100) / 100 })),
+      };
+    })
+    .sort((a, b) => b.value - a.value || a.region_id.localeCompare(b.region_id));
+  const total = rows.reduce((sum, row) => sum + row.value, 0);
+  return {
+    load_type: "muscular",
+    regions: rows,
+    reference: {
+      weeks,
+      region: Math.max(0, ...rows.map((row) => row.value)),
+      region_day: Math.max(0, ...rows.flatMap((row) => row.by_day.map((day) => day.total))),
+    },
+    confidence: total > 0 ? Math.round((rows.reduce((sum, row) => sum + row.value * row.confidence, 0) / total) * 100) / 100 : null,
+    source: rows.length > 0 ? "reported" : null,
+    unit: "AU",
+    label: "Estimated",
+  };
+}
+
+/** The week by session type (LOAD_MODEL.md 6.18): always the five types in this order; the loads sum to 1,365. */
+export const BY_SESSION_TYPE_FIXTURE: SessionTypeLoad[] = [
+  { type: "court", session_rpe_load: 675, minutes: 105, sessions: 2 },
+  { type: "match", session_rpe_load: 315, minutes: 45, sessions: 1 },
+  { type: "gym", session_rpe_load: 375, minutes: 75, sessions: 1 },
+  { type: "conditioning", session_rpe_load: 0, minutes: 0, sessions: 0 },
+  { type: "other", session_rpe_load: 0, minutes: 0, sessions: 0 },
+];
+
+/** Saturday's lifts as logged (LOAD_MODEL.md section 16): the nordics state no weight, so they add no volume load. */
+export const STRENGTH_FIXTURE: WeeklyStrength = {
+  lifts: [
+    {
+      canonical_id: "back_squat",
+      name: "Back squat",
+      sets: 4,
+      reps: 20,
+      heaviest_kg: 80,
+      volume_load_kg: 1600,
+      hard_sets: 4,
+      entries: 1,
+      entries_without_volume: 0,
+      previous_week: { sets: 3, reps: 15, heaviest_kg: 75, volume_load_kg: 1125, hard_sets: 0, entries: 1, entries_without_volume: 0 },
+    },
+    {
+      canonical_id: "romanian_deadlift",
+      name: "Romanian deadlift",
+      sets: 3,
+      reps: 24,
+      heaviest_kg: 60,
+      volume_load_kg: 1440,
+      hard_sets: 0,
+      entries: 1,
+      entries_without_volume: 0,
+      previous_week: { sets: 0, reps: 0, heaviest_kg: null, volume_load_kg: 0, hard_sets: 0, entries: 0, entries_without_volume: 0 },
+    },
+    {
+      canonical_id: "nordic_curl",
+      name: "Nordic hamstring curl",
+      sets: 3,
+      reps: 15,
+      heaviest_kg: null,
+      volume_load_kg: 0,
+      hard_sets: 3,
+      entries: 1,
+      entries_without_volume: 1,
+      previous_week: { sets: 3, reps: 15, heaviest_kg: null, volume_load_kg: 0, hard_sets: 0, entries: 1, entries_without_volume: 1 },
+    },
+  ],
+  sets: 10,
+  volume_load_kg: 3040,
+  hard_sets: 7,
+  previous_week_logged: true,
+  previous_week_sets: 6,
+  previous_week_volume_load_kg: 1125,
+  previous_week_hard_sets: 0,
+  hard_effort_from: 7,
+  unit: "kg",
+  label: "Reported",
+};
+
+/** Joint, tendon and bone sites as plain counts (LOAD_MODEL.md section 15): no level, share or colour. */
+export const SITES_FIXTURE: SiteSummary[] = [
+  {
+    id: "shoulder_elbow",
+    name: "Shoulder and elbow (racket arm)",
+    facts: [
+      { key: "serves_counted", label: "Serves counted", value: 190, unit: "serves", basis: "stated", previous_week_value: 150 },
+      { key: "match_serves_estimated", label: "Match serves estimated from sets", value: 120, unit: "serves", basis: "estimated", previous_week_value: 90 },
+      { key: "serve_overhead_minutes", label: "Minutes of serve and overhead practice", value: 25, unit: "min", basis: "logged", previous_week_value: 0 },
+    ],
+  },
+  {
+    id: "wrist",
+    name: "Wrist",
+    facts: [
+      { key: "court_minutes", label: "Court minutes", value: 150, unit: "min", basis: "logged", previous_week_value: 120 },
+      { key: "backhand", label: "Backhand", value: "two_handed", unit: null, basis: "stated", previous_week_value: null },
+      { key: "playing_hand", label: "Playing hand", value: "right", unit: null, basis: "stated", previous_week_value: null },
+    ],
+  },
+  {
+    id: "knee",
+    name: "Knee (front)",
+    facts: [
+      { key: "running_distance", label: "Running distance", value: 5200, unit: "m", basis: "logged", previous_week_value: null },
+      { key: "hard_lower_body_strength_sets", label: "Hard lower-body strength sets", value: 4, unit: "sets", basis: "logged", previous_week_value: null },
+    ],
+  },
+];
 
 export const WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   start: FIXTURE_WEEK_START,
@@ -381,11 +521,19 @@ export const WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   source: "reported",
   serves: SERVES_FIXTURE,
   surface_adjusted: false,
+  ewma_settling_days: 42,
+  ewma_days_fed: 60,
+  by_session_type: BY_SESSION_TYPE_FIXTURE,
+  hard_days: 1,
+  rest_days: 0,
+  strength: STRENGTH_FIXTURE,
+  sites: SITES_FIXTURE,
 };
 
 WEEKLY_LOAD_FIXTURE.regions = WEEKLY_LOAD_FIXTURE.regions.map((item) =>
   item.region_id === "shoulder" ? { ...item, side_split: SHOULDER_SIDE_SPLIT_FIXTURE } : item,
 );
+WEEKLY_LOAD_FIXTURE.muscle_view = muscleViewOf(WEEKLY_LOAD_FIXTURE.regions);
 
 /** The same week after a knowledge-base bump: two of the three estimates are stale. */
 export const STALE_WEEKLY_LOAD_FIXTURE: WeeklySummary = {
@@ -427,6 +575,14 @@ export const EMPTY_WEEKLY_LOAD_FIXTURE: WeeklySummary = {
   source: null,
   serves: emptyServes("2026-09-28"),
   surface_adjusted: false,
+  ewma_settling_days: 42,
+  ewma_days_fed: 0,
+  muscle_view: muscleViewOf([]),
+  by_session_type: BY_SESSION_TYPE_FIXTURE.map((item) => ({ ...item, session_rpe_load: 0, minutes: 0, sessions: 0 })),
+  hard_days: 0,
+  rest_days: 0,
+  strength: null,
+  sites: [],
 };
 
 /** Moves every date in a fixture week so `start` is its first day. */
@@ -448,6 +604,15 @@ export function redateWeek(week: WeeklySummary, start: string): WeeklySummary {
     sessions: week.sessions.map((item) => ({ ...item, session_date: moved(item.session_date) })),
     serves: { ...week.serves, by_day: week.serves.by_day.map((day, index) => ({ ...day, date: addDays(start, index) })) },
     unmapped: week.unmapped.map((item) => ({ ...item, session_date: moved(item.session_date) })),
+    muscle_view: week.muscle_view
+      ? {
+          ...week.muscle_view,
+          regions: week.muscle_view.regions.map((region) => ({
+            ...region,
+            by_day: region.by_day.map((day, index) => ({ ...day, date: addDays(start, index) })),
+          })),
+        }
+      : week.muscle_view,
   };
 }
 
@@ -575,7 +740,7 @@ function activityExposures(factors: ActivityFactors): RegionExposure[] {
         load_type,
         value,
         confidence: factors.confidence,
-        contributions: [{ activity_index: factors.activity_index, canonical_id: factors.canonical_id, value }],
+        contributions: [{ activity_index: factors.activity_index, canonical_id: factors.canonical_id, value, provenance: "table" }],
       });
     }
   }
@@ -610,6 +775,24 @@ const SESSION_EXPOSURES = aggregateExposures([SIDE_TO_SIDE_EXPOSURES, POINT_PLAY
 const REGION_TOTALS: Record<string, number> = {};
 for (const row of SESSION_EXPOSURES) {
   REGION_TOTALS[row.region_id] = round2((REGION_TOTALS[row.region_id] ?? 0) + row.value);
+}
+
+/** `SessionLoadExplanation.muscle_view`: the session's `muscular` exposures per region, on the session's own largest group. */
+function sessionMuscleViewOf(exposures: RegionExposure[]): NonNullable<SessionLoadExplanation["muscle_view"]> {
+  const rows = exposures
+    .filter((row) => row.load_type === "muscular" && row.region_id !== "whole_body" && row.value > 0)
+    .map((row) => ({ region_id: row.region_id, name: regionName(row.region_id), value: row.value, confidence: row.confidence, sessions: 1 }))
+    .sort((x, y) => y.value - x.value || x.region_id.localeCompare(y.region_id));
+  const largest = Math.max(0, ...rows.map((row) => row.value));
+  return {
+    load_type: "muscular",
+    regions: rows,
+    reference: { weeks: 0, region: largest, region_day: largest },
+    confidence: rows.length > 0 ? 0.6 : null,
+    source: rows.length > 0 ? "reported" : null,
+    unit: "AU",
+    label: "Estimated",
+  };
 }
 
 export const SESSION_LOAD_ESTIMATE_FIXTURE: LoadEstimate = {
@@ -699,6 +882,7 @@ export const SESSION_LOAD_EXPLANATION_FIXTURE: SessionLoadExplanation = {
       name: "Side-to-side groundstroke drill",
       factors: SIDE_TO_SIDE_FACTORS,
       unmapped_reason: null,
+      estimate_state: "table",
       assumptions: ["Took 'hard' as the intensity for this drill."],
       exposures: SIDE_TO_SIDE_EXPOSURES,
     },
@@ -709,6 +893,7 @@ export const SESSION_LOAD_EXPLANATION_FIXTURE: SessionLoadExplanation = {
       name: "Point play / practice sets",
       factors: POINT_PLAY_FACTORS,
       unmapped_reason: null,
+      estimate_state: "table",
       assumptions: ["Read '45' as 45 minutes.", "Used the session RPE (7) as the intensity."],
       exposures: POINT_PLAY_EXPOSURES,
     },
@@ -719,6 +904,8 @@ export const SESSION_LOAD_EXPLANATION_FIXTURE: SessionLoadExplanation = {
       name: null,
       factors: null,
       unmapped_reason: "no confident knowledge-base match",
+      estimate_state: "not_estimated",
+      not_estimated_reason: "no_match",
       assumptions: ["Could not match 'red-ball footwork' to a known drill."],
       exposures: [],
     },
@@ -727,6 +914,7 @@ export const SESSION_LOAD_EXPLANATION_FIXTURE: SessionLoadExplanation = {
   kb_version: FIXTURE_KB_VERSION,
   engine_version: FIXTURE_ENGINE_VERSION,
   side_split: SESSION_SIDE_SPLIT_FIXTURE,
+  muscle_view: sessionMuscleViewOf(SESSION_EXPOSURES),
 };
 
 // --- Knowledge base -------------------------------------------------------------------------
@@ -880,6 +1068,8 @@ export const RECOMPUTE_FIXTURE: RecomputeResponse = {
   skipped: 1,
   kb_version: "0.2.0",
   engine_version: FIXTURE_ENGINE_VERSION,
+  ai_estimates_scheduled: 0,
+  ai_estimates_deferred: 0,
 };
 
 // --- The Wednesday session as `GET /sessions/{id}` returns it ---------------------------------
@@ -914,6 +1104,16 @@ export const SESSION_DETAIL_FIXTURE: SessionDetail = {
   wearable_linked: false,
   original_text: "side to side 20 min hard, then points for 45, red-ball footwork to finish",
   parse_run_id: "3c9e5d1f-7a2b-4c8d-9e0f-6b5a4c3d2e19",
+  // Migration 0030: always present on the owner's detail, null until entered or derivable.
+  start_time: null,
+  rpe_rated_at: null,
+  effort_legs: null,
+  effort_upper_body: null,
+  effort_breathing: null,
+  hours_since_previous_session: null,
+  rating_delay_hours: null,
+  rating_recalled: null,
+  avg_hr_pct_of_max: null,
   activities: [
     {
       ...ACTIVITY_DEFAULTS,

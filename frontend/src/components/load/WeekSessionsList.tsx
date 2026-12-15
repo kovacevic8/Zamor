@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { ConfidenceDots, SourceBadge } from "@/components/ui";
+import { SourceBadge } from "@/components/ui";
 import type { WeeklySessionRef } from "@/lib/api/types";
 import { SPORT_LABELS, labelFor } from "@/lib/labels";
 import { formatAu } from "@/lib/load/format";
 import { dayShort } from "@/lib/load/week";
+import { METHODS } from "@/lib/load/method";
+import { LoadInfo } from "./LoadInfo";
 
 type WeekSessionsListProps = {
   sessions: WeeklySessionRef[];
@@ -11,13 +13,24 @@ type WeekSessionsListProps = {
 
 export const WEEK_SESSIONS_HEADING = "Sessions this week";
 
-/** The week's sessions with their estimated load, confidence and source, each linking to its detail. */
+/** Shown instead of a load for a session without a duration or an effort rating. */
+export const NOT_COUNTED_LABEL = "Not counted";
+
+/**
+ * The week's sessions with their session load and source, each linking to its detail; one info
+ * control for the list (AC7b.13). No confidence dots: `WeeklySessionRef.confidence` describes the
+ * session's body-region estimate, not its session load (docs/research/app-data-audit.md A6). A
+ * session without a duration or an effort rating reads "Not counted".
+ */
 export function WeekSessionsList({ sessions }: WeekSessionsListProps) {
   return (
     <section aria-labelledby="week-sessions-heading" className="flex flex-col gap-2">
-      <h2 id="week-sessions-heading" className="text-lg font-bold">
-        {WEEK_SESSIONS_HEADING}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between" data-load-info-scope="">
+        <h2 id="week-sessions-heading" className="text-lg font-bold">
+          {WEEK_SESSIONS_HEADING}
+        </h2>
+        <LoadInfo name={WEEK_SESSIONS_HEADING} method={METHODS.sessionsList} confidence="logged" source={sessions[0]?.source ?? null} />
+      </div>
       {sessions.length === 0 ? (
         <p className="text-sm text-muted">Nothing logged this week.</p>
       ) : (
@@ -38,9 +51,8 @@ export function WeekSessionsList({ sessions }: WeekSessionsListProps) {
                     {session.unmapped > 0 ? <span>{String(session.unmapped)} not matched</span> : null}
                   </span>
                 </span>
-                <span className="flex shrink-0 flex-col items-end gap-0.5">
-                  <span className="text-sm font-semibold tabular-nums">{formatAu(session.session_rpe_load)} estimated</span>
-                  <ConfidenceDots value={session.confidence} />
+                <span className="shrink-0 text-sm font-semibold tabular-nums">
+                  {session.session_rpe_load === null ? NOT_COUNTED_LABEL : formatAu(session.session_rpe_load)}
                 </span>
               </Link>
             </li>

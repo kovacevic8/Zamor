@@ -1,50 +1,50 @@
 /*
- * The public website (landing page, log in / sign up, privacy notice and terms): the light
- * marketing look of the VITAL reference (design/vital/reference/website/landing.html,
- * docs/DESIGN.md section 8). Cream #F4F1EC, ink #0F1F1A, peach #FF9F6E and mint #8FE3B9 as the
- * only accents, a dark evergreen band #0A110E, Geist + Geist Mono (self-hosted by the `geist`
- * package; the route files put the font variables on the wrapper).
+ * The public website (landing page, log in / sign up, privacy notice and terms). Since
+ * 2026-12-01 (owner request, docs/DESIGN.md section 8) it follows a monochrome agency layout:
+ * near-white #FAFAFA, ink #080808, greys for secondary text, black bands, Geist at weight 400
+ * with tight tracking, pill buttons, pictures with 8px corners and hairline rules. Geist and
+ * Geist Mono are self-hosted by the `geist` package; the route files put the font variables on
+ * the wrapper.
  *
  * Scoped under [data-theme="site"] with the same token names as globals.css, so the shared
  * components (BodyMap, LoadStat, Button, Input, LevelPill, ...) restyle themselves inside it and
- * the logged-in app is untouched. The load ramp is ordinal ink, never red, orange or green.
- * Peach and mint are never text on cream (too little contrast); they mark dots, bars and fills.
+ * the logged-in app is untouched. The load ramp is ordinal grey to ink.
  */
 [data-theme="site"] {
   color-scheme: light;
 
-  --background: #f4f1ec;
-  --foreground: #0f1f1a;
+  --background: #fafafa;
+  --foreground: #080808;
   --surface: #ffffff;
-  --surface-muted: #eae5dc;
-  --border: #d9d3c9;
-  /* 5.9:1 on the cream, 5.3:1 on the #EAE5DC band (the reference's #5C6B65 is 4.4:1 there). */
-  --muted: #4f5d57;
-  --primary: #0f1f1a;
-  --primary-strong: #143c33;
-  --primary-foreground: #f4f1ec;
-  --primary-soft: #e3ece6;
-  --accent: #ff9f6e;
-  --accent-foreground: #0f1f1a;
-  --accent-soft: #ffe7da;
-  --load-rest: #eae5dc;
-  --load-low: #d2d8d3;
-  --load-moderate: #98a8a0;
-  --load-high: #3d5a50;
-  --load-very-high: #0f1f1a;
-  --on-load-rest: #0f1f1a;
-  --on-load-low: #0f1f1a;
-  --on-load-moderate: #0f1f1a;
+  --surface-muted: #efefef;
+  --border: #e5e5e5;
+  /* 5.9:1 on the cream, 5.3:1 on the #efefef band (the reference's #5C6B65 is 4.4:1 there). */
+  --muted: #6b6b6b;
+  --primary: #080808;
+  --primary-strong: #1f1f1f;
+  --primary-foreground: #fafafa;
+  --primary-soft: #efefef;
+  --accent: #e5e5e5;
+  --accent-foreground: #080808;
+  --accent-soft: #efefef;
+  --load-rest: #efefef;
+  --load-low: #d4d4d4;
+  --load-moderate: #9a9a9a;
+  --load-high: #4a4a4a;
+  --load-very-high: #080808;
+  --on-load-rest: #080808;
+  --on-load-low: #080808;
+  --on-load-moderate: #080808;
   --on-load-high: #ffffff;
   --on-load-very-high: #ffffff;
   --error: #b42318;
   --error-soft: #fdecea;
-  --focus: #143c33;
+  --focus: #080808;
 
-  --site-ink: #0f1f1a;
-  --site-cream: #f4f1ec;
-  --site-sand: #eae5dc;
-  --site-night: #0a110e;
+  --site-ink: #080808;
+  --site-cream: #fafafa;
+  --site-sand: #efefef;
+  --site-night: #080808;
   --site-peach: #ff9f6e;
   --site-mint: #8fe3b9;
   --site-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -55,30 +55,32 @@
 
 /* Dark bands (the product rail, early access + footer) and the hero: light text, peach focus. */
 [data-theme="site"] .site-dark {
-  --foreground: #f4f1ec;
-  --muted: rgba(244, 241, 236, 0.72);
-  --border: rgba(244, 241, 236, 0.18);
-  --surface: rgba(244, 241, 236, 0.06);
-  --surface-muted: rgba(244, 241, 236, 0.12);
-  --primary: #f4f1ec;
+  --foreground: #fafafa;
+  --muted: rgba(250, 250, 250, 0.72);
+  --border: rgba(250, 250, 250, 0.18);
+  --surface: rgba(250, 250, 250, 0.06);
+  --surface-muted: rgba(250, 250, 250, 0.12);
+  --primary: #fafafa;
   --primary-strong: #ffffff;
-  --primary-foreground: #0f1f1a;
-  --primary-soft: rgba(244, 241, 236, 0.1);
+  --primary-foreground: #080808;
+  --primary-soft: rgba(250, 250, 250, 0.1);
   --accent-soft: rgba(143, 227, 185, 0.14);
   --error: #ffb4ab;
   --error-soft: rgba(255, 180, 171, 0.12);
-  --focus: #ff9f6e;
+  --focus: #fafafa;
+  --muted: #b2b2b2;
+  --accent: #e5e5e5;
   color: var(--foreground);
 }
 
 /* The document behind the page, so overscroll never flashes the app's background. */
 html:has([data-theme="site"]) {
-  background: #f4f1ec;
+  background: #fafafa;
 }
 
 /* Anchored sections land below the top edge with a little air. */
 [data-theme="site"] [id] {
-  scroll-margin-top: 1rem;
+  scroll-margin-top: 6.5rem;
 }
 
 /* ------------------------------------------------------------------ type */
@@ -87,17 +89,15 @@ html:has([data-theme="site"]) {
 }
 /* Mono, upper case, spaced: section numbers ("01 / The idea"), card labels, units. */
 .site-label {
-  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.4;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  letter-spacing: -0.02em;
 }
 /* Large, light display headings; one word inside is set in `.site-em` (weight 500). */
 .site-display {
-  font-weight: 300;
-  letter-spacing: -0.045em;
-  line-height: 0.98;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
 }
 .site-em {
   font-weight: 500;
@@ -106,7 +106,7 @@ html:has([data-theme="site"]) {
 
 /* ------------------------------------------------------------------ surfaces */
 .site-glass-dark {
-  background: rgba(10, 17, 14, 0.62);
+  background: rgba(8, 8, 8, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(22px) saturate(150%);
   -webkit-backdrop-filter: blur(22px) saturate(150%);
@@ -119,18 +119,18 @@ html:has([data-theme="site"]) {
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .site-glass-dark {
-    background: rgba(10, 17, 14, 0.88);
+    background: rgba(8, 8, 8, 0.88);
   }
   .site-glass-light {
     background: #ffffff;
   }
 }
 .site-card {
-  border-radius: 28px;
+  border-radius: 8px;
   background: #ffffff;
   box-shadow:
-    0 1px 2px rgba(15, 31, 26, 0.05),
-    0 18px 40px rgba(15, 31, 26, 0.06);
+    0 1px 2px rgba(8, 8, 8, 0.05),
+    0 18px 40px rgba(8, 8, 8, 0.06);
 }
 
 /* Photo tiles: the photo settles slowly and zooms a touch on hover. */
@@ -272,7 +272,7 @@ html:has([data-theme="site"]) {
   animation: site-mark 0.8s var(--site-ease) var(--site-delay, 0s) both;
 }
 .site-entity--sport {
-  background-image: linear-gradient(rgba(244, 241, 236, 0.2), rgba(244, 241, 236, 0.2));
+  background-image: linear-gradient(rgba(250, 250, 250, 0.2), rgba(250, 250, 250, 0.2));
 }
 .site-entity--time {
   background-image: linear-gradient(rgba(143, 227, 185, 0.28), rgba(143, 227, 185, 0.28));
@@ -325,7 +325,7 @@ html:has([data-theme="site"]) {
   border-radius: 999px;
 }
 .site-dark .site-form input[type="email"] {
-  border-color: rgba(244, 241, 236, 0.5);
+  border-color: rgba(250, 250, 250, 0.5);
   border-radius: 999px;
   padding-inline: 1.125rem;
 }
@@ -337,9 +337,9 @@ html:has([data-theme="site"]) {
 /* Page titles on the auth and legal pages take the site's display style. Unlayered, so it wins
    over the Tailwind utilities the shared screens put on their h1. */
 .site-shell-main h1 {
-  font-weight: 300;
-  letter-spacing: -0.04em;
-  line-height: 1.02;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
   font-size: 2.5rem;
 }
 @media (min-width: 640px) {
@@ -378,5 +378,195 @@ html:has([data-theme="site"]) {
   }
   .site-ticker-copy li {
     white-space: normal;
+  }
+}
+
+/* ------------------------------------------------------------ phone frames */
+/*
+ * "What it does": each phone shows the app in its own look. The screen is the app's dark
+ * canvas lit from above (the app's ambient photo, as a plain glow here), its content is laid
+ * out 375px wide and scaled to the frame, and what does not fit fades out above the tab bar.
+ */
+.site-phone-screen {
+  position: relative;
+  isolation: isolate;
+}
+.site-phone-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(120% 55% at 50% -8%, rgba(255, 159, 110, 0.34) 0%, rgba(255, 159, 110, 0.1) 45%, rgba(8, 8, 8, 0) 75%),
+    #080808;
+}
+/* `zoom` (not a transform) so the layout box shrinks with the content: 300px shows the app's 375px. */
+.site-phone-content {
+  zoom: 0.8;
+}
+.site-phone-fade {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 150px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(8, 8, 8, 0) 0%, #080808 62%);
+}
+.site-phone-tabbar {
+  position: absolute;
+  inset: auto 14px 12px 14px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: center;
+  justify-items: center;
+  height: 50px;
+  border-radius: 999px;
+  background: #151515;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+.site-phone-tabbar > span {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.site-phone-tabbar > span:first-child {
+  background: rgba(255, 255, 255, 0.5);
+}
+.site-phone-tabbar > .site-phone-plus {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-top: -18px;
+  border-radius: 999px;
+  background: #ff9f6e;
+  color: #080808;
+  font-size: 24px;
+  line-height: 1;
+  box-shadow: 0 0 0 4px #080808;
+}
+
+/* ------------------------------------------------------------ monochrome layout (2026-12-01) */
+/* Secondary text. On #FAFAFA: #6B6B6B is 5.1:1 (body), #808080 is 3.8:1 (large text only). */
+.site-tone {
+  color: #808080;
+}
+/* The large list of what the product does: grey, each line darkens under the pointer or focus. */
+.site-biglist a {
+  color: #8a8a8a;
+  transition: color 0.3s ease;
+}
+.site-biglist a:hover,
+.site-biglist a:focus-visible {
+  color: #080808;
+}
+/* Small tags under a picture. */
+.site-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 2px;
+  background: #efefef;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  color: #4a4a4a;
+}
+/* A figure beside a picture: a hairline on its left, the number large above its caption. */
+.site-stat {
+  border-left: 1px solid var(--border);
+  padding-left: 16px;
+}
+/* The questions: a row that opens. */
+.site-faq > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.site-faq > summary::-webkit-details-marker {
+  display: none;
+}
+.site-faq > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  margin-right: 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.3s var(--site-ease);
+}
+.site-faq[open] > summary::after {
+  transform: rotate(225deg);
+}
+
+/* ------------------------------------------------------------ header (2026-12-01) */
+/* Light over the white sections, dark glass over the black bands (`data-tone`, set by
+   `LandingNav` from the section under the header). The blur lives on its own layer so the
+   fixed call-to-action on phones is positioned against the window, not the header. */
+.site-header-bar {
+  color: #080808;
+  transition: color 0.3s ease;
+}
+.site-header-glass {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(250, 250, 250, 0.95);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: background-color 0.3s ease;
+}
+.site-header[data-tone="dark"] .site-header-bar {
+  color: #fafafa;
+}
+.site-header[data-tone="dark"] .site-header-glass {
+  background: rgba(8, 8, 8, 0.9);
+}
+.site-header-cta {
+  background: #080808;
+  color: #fafafa;
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease,
+    opacity 0.3s ease;
+}
+@media (min-width: 1024px) {
+  .site-header[data-tone="dark"] .site-header-cta {
+    background: #e5e5e5;
+    color: #080808;
+  }
+}
+/* Phones: the call to action is a wide pill fixed to the bottom of the window; it takes the
+   tone of the section behind it and steps aside once the form itself is on screen. */
+@media (max-width: 1023px) {
+  .site-header-cta {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    left: 16px;
+    z-index: 40;
+    min-height: 48px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  }
+  .site-header[data-cta-tone="dark"] .site-header-cta {
+    background: #e5e5e5;
+    color: #080808;
+  }
+  .site-header[data-cta="away"] .site-header-cta {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .site-menu-panel {
+    background: #fafafa;
+    color: #080808;
+    border-top: 1px solid #e5e5e5;
+    box-shadow: 0 30px 40px rgba(0, 0, 0, 0.12);
   }
 }

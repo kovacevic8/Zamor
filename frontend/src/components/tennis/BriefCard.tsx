@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { Card, SourceBadge } from "@/components/ui";
-import { ConfidenceOrUnknown } from "@/components/load/LoadStat";
+import { Card, ScienceLink, SourceBadge } from "@/components/ui";
+import { LoadInfo } from "@/components/load/LoadInfo";
+import { METHODS } from "@/lib/load/method";
 import type { BriefWindow, Surface, TournamentBrief } from "@/lib/api/types";
 import {
   describeAsOf,
@@ -21,9 +22,9 @@ function WindowRow({ label, window, testId }: { label: string; window: BriefWind
     <li className="flex flex-col gap-1 border-t border-border pt-2 first:border-t-0 first:pt-0" data-testid={testId}>
       <p className="text-sm font-semibold">{describeWindow(label, window)}</p>
       <p className="text-xs text-muted">{formatDateRange(window.start, window.end)}</p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <ConfidenceOrUnknown value={window.confidence} />
+      <div className="flex flex-wrap items-center gap-1.5" data-load-info-scope="">
         {window.source ? <SourceBadge source={window.source} /> : null}
+        <LoadInfo name={label} method={METHODS.brief} confidence="logged" source={window.source ?? null} />
       </div>
       {withLoad ? <p className="text-xs text-muted">{withLoad}</p> : null}
     </li>
@@ -34,7 +35,7 @@ function WindowRow({ label, window, testId }: { label: string; window: BriefWind
  * The deterministic pre-tournament brief (docs/API.md "Tournaments and brief"): sessions,
  * estimated session-RPE load and matches over the last 7 and 28 days before the tournament,
  * minutes per surface, matches on the tournament's surface and the previous tournament. Plain
- * facts with confidence and source on the estimate; no advice and no AI text.
+ * facts with the source on the estimate; no advice and no AI text.
  */
 export function BriefCard({ brief, surface }: { brief: TournamentBrief; surface: Surface | null }) {
   const surfaceLines = describeSurfaceExposure(brief.surface_exposure_28d);
@@ -51,7 +52,7 @@ export function BriefCard({ brief, surface }: { brief: TournamentBrief; surface:
         <p className="text-sm font-semibold" data-testid="brief-start">
           {describeStart(brief.days_until_start)}
         </p>
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted" data-testid="brief-intro">
           {BRIEF_INTRO} {describeAsOf(brief)}
         </p>
       </div>
@@ -78,7 +79,7 @@ export function BriefCard({ brief, surface }: { brief: TournamentBrief; surface:
         </p>
       ) : null}
       {stale ? <p className="text-xs text-muted">{stale}</p> : null}
-      <p className="text-xs text-muted">Session load = duration x session RPE, an estimate in arbitrary units (AU).</p>
+      <ScienceLink anchor="session-load" />
     </Card>
   );
 }

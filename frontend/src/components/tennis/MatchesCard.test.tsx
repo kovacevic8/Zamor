@@ -13,7 +13,15 @@ vi.mock("@/lib/api/endpoints", async () => ({
 }));
 
 import { createMatch, deleteMatch, patchMatch, patchSession } from "@/lib/api/endpoints";
-import { CONDITIONS_HEADING, MATCHES_HEADING, NO_CONDITIONS_MESSAGE, NO_MATCHES_MESSAGE, TOO_MANY_MATCHES_MESSAGE } from "@/lib/tennis/copy";
+import {
+  CONDITIONS_HEADING,
+  GAMES_PLAYED_ERROR,
+  GAMES_PLAYED_HINT,
+  MATCHES_HEADING,
+  NO_CONDITIONS_MESSAGE,
+  NO_MATCHES_MESSAGE,
+  TOO_MANY_MATCHES_MESSAGE,
+} from "@/lib/tennis/copy";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
 import { SEPTEMBER_MATCHES } from "@/test/tennisFixtures";
 import { MatchesCard } from "./MatchesCard";
@@ -147,6 +155,68 @@ describe("MatchesCard (session detail)", () => {
     await user.click(screen.getByRole("radio", { name: "Retired" }));
     await user.click(screen.getByRole("button", { name: "Save match" }));
     expect(await screen.findByText(TOO_MANY_MATCHES_MESSAGE)).toBeInTheDocument();
+  });
+
+  it("adds a match with its format, games played and singles or doubles (2026-12-04)", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    const { container } = render(
+      <main>
+        <MatchesCard sessionId="s-1" matches={[]} sessionSurface={null} onChanged={onChanged} />
+      </main>,
+    );
+    await user.click(screen.getByRole("button", { name: "Add a match" }));
+    expect(within(screen.getByLabelText(/^Format/)).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Not said",
+      "Best of 3",
+      "Best of 5",
+      "Pro set",
+      "Tiebreak sets",
+      "Other",
+    ]);
+    const doubles = screen.getByRole("radiogroup", { name: /Singles or doubles/ });
+    expect(within(doubles).getAllByRole("radio").map((chip) => chip.textContent)).toEqual(["Singles", "Doubles", "Not said"]);
+    expect(within(doubles).getByRole("radio", { name: "Not said" })).toBeChecked();
+    expect(await runAxe(container)).toHaveNoViolations();
+
+    await user.click(screen.getByRole("radio", { name: "Won" }));
+    await user.selectOptions(screen.getByLabelText(/^Format/), "pro_set");
+    await user.type(screen.getByLabelText(/^Games played/), "14");
+    await user.click(within(doubles).getByRole("radio", { name: "Singles" }));
+    await user.click(screen.getByRole("button", { name: "Save match" }));
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(createMatch).toHaveBeenCalledWith("s-1", expect.objectContaining({ result: "won", format: "pro_set", games_played: 14, doubles: false }));
+  });
+
+  it("does not save games that are not a whole number from 0 to 200", async () => {
+    const user = userEvent.setup();
+    vi.mocked(createMatch).mockClear();
+    render(<MatchesCard sessionId="s-1" matches={[]} sessionSurface={null} onChanged={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Add a match" }));
+    await user.click(screen.getByRole("radio", { name: "Won" }));
+    await user.type(screen.getByLabelText(/^Games played/), "12.5");
+    await user.click(screen.getByRole("button", { name: "Save match" }));
+    expect(screen.getByLabelText(/^Games played/)).toHaveAccessibleDescription(`${GAMES_PLAYED_HINT} ${GAMES_PLAYED_ERROR}`);
+    expect(createMatch).not.toHaveBeenCalled();
+  });
+
+  it("shows the detail in the summary and patches only the detail that changed", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    const detailed: MatchOut[] = [{ ...stored[0]!, format: "best_of_3", games_played: 23, doubles: false }];
+    vi.mocked(patchMatch).mockClear();
+    vi.mocked(patchMatch).mockResolvedValueOnce(detailed[0]!);
+    render(<MatchesCard sessionId="s-1" matches={detailed} sessionSurface="hard" onChanged={onChanged} />);
+    expect(screen.getByTestId("match-summary")).toHaveTextContent("Won · 6-4 7-6(5) · Best of 3 · Singles · 23 games · vs 4.5 · Hard · Your rating 7/10");
+    await user.click(screen.getByRole("button", { name: "Edit match 1" }));
+    expect(screen.getByLabelText(/^Format/)).toHaveValue("best_of_3");
+    expect(screen.getByLabelText(/^Games played/)).toHaveValue(23);
+    await user.click(within(screen.getByRole("radiogroup", { name: /Singles or doubles/ })).getByRole("radio", { name: "Not said" }));
+    await user.clear(screen.getByLabelText(/^Games played/));
+    await user.type(screen.getByLabelText(/^Games played/), "24");
+    await user.click(screen.getByRole("button", { name: "Save match" }));
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(patchMatch).toHaveBeenCalledWith(detailed[0]!.id, { games_played: 24, doubles: null });
   });
 });
 

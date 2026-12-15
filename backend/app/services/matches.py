@@ -21,6 +21,9 @@ from app.db.models import Athlete, Match, Tournament, TrainingSession
 from app.schemas.common import Surface
 from app.schemas.tennis import (
     MAX_MATCHES_PER_SESSION,
+    MatchCreate,
+    MatchDetail,
+    MatchFormat,
     MatchIn,
     MatchOut,
     MatchPatch,
@@ -49,10 +52,19 @@ def check_tournaments_owned(
         raise errors.not_found()
 
 
-def match_row(athlete: Athlete, match: MatchIn, position: int) -> Match:
+def match_row(
+    athlete: Athlete, match: MatchIn, position: int, detail: MatchDetail | None = None
+) -> Match:
     """A new (unsaved) row for `match` at `position`; ownership of `tournament_id` is the
-    caller's check (`check_tournaments_owned`)."""
+    caller's check (`check_tournaments_owned`). The hand-entered `format`, `games_played` and
+    `doubles` (migration 0030) come from `detail` when given, else from a `MatchCreate`."""
+    extra: MatchDetail | MatchCreate | None = (
+        detail if detail is not None else (match if isinstance(match, MatchCreate) else None)
+    )
     return Match(
+        format=extra.format.value if extra is not None and extra.format is not None else None,
+        games_played=extra.games_played if extra is not None else None,
+        doubles=extra.doubles if extra is not None else None,
         athlete_id=athlete.id,
         position=position,
         score=match.score,
@@ -78,6 +90,9 @@ def to_out(match: Match, session_date: date) -> MatchOut:
         surface=Surface(match.surface) if match.surface is not None else None,
         self_rating=match.self_rating,
         tournament_id=match.tournament_id,
+        format=MatchFormat(match.format) if match.format is not None else None,
+        games_played=match.games_played,
+        doubles=match.doubles,
         created_at=match.created_at,
         updated_at=match.updated_at,
     )
@@ -111,7 +126,8 @@ def _owned_match(db: Session, athlete: Athlete, match_id: uuid.UUID) -> tuple[Ma
 
 def create(db: Session, athlete: Athlete, session_id: uuid.UUID, payload: MatchIn) -> MatchOut:
     """Append a match to the session (`position` = after the last one). At most
-    `MAX_MATCHES_PER_SESSION` per session (`422 too_many_matches`)."""
+    `MAX_MATCHES_PER_SESSION` per session (`422 too_many_matches`). The API passes a
+    `MatchCreate`, which may carry the hand-entered match detail of migration 0030."""
     session = _owned_session(db, athlete, session_id)
     check_tournaments_owned(db, athlete, [payload.tournament_id])
     count, last = db.execute(
@@ -171,6 +187,12 @@ def patch(db: Session, athlete: Athlete, match_id: uuid.UUID, payload: MatchPatc
     match.surface = valid.surface.value if valid.surface is not None else None
     match.self_rating = valid.self_rating
     match.tournament_id = valid.tournament_id
+    if "format" in fields:
+        match.format = payload.format.value if payload.format is not None else None
+    if "games_played" in fields:
+        match.games_played = payload.games_played
+    if "doubles" in fields:
+        match.doubles = payload.doubles
     match.updated_at = utcnow()
     db.commit()
     logger.info(

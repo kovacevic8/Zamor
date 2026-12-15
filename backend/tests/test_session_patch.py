@@ -497,7 +497,10 @@ def test_openapi_documents_patch_session(client: TestClient) -> None:
         "session_rpe", "duration_min", "surface", "notes",
         # Phase 4: athlete-entered weather context (docs/API.md "Session weather context").
         "temperature_band", "humidity_band", "indoor",
+        # 2026-12-04 (migration 0030): hand-entered start time and differential effort.
+        "start_time", "effort_legs", "effort_upper_body", "effort_breathing",
     }  # fmt: skip
+    assert "rpe_rated_at" not in patch_schema["properties"]  # set by the server only
     assert patch_schema["additionalProperties"] is False
     assert "required" not in patch_schema
 

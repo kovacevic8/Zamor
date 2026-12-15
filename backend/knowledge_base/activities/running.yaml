@@ -15,11 +15,13 @@ activities:
       calves: {muscular: 0.6, impact: 0.6}
       achilles: {tendon: 0.6}
       knee: {impact: 0.6, joint: 0.4}
-      ankle_foot: {impact: 0.6}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.4, tendon: 0.4}
       quadriceps: {muscular: 0.4}
       hamstrings: {muscular: 0.4}
       hip_flexors: {muscular: 0.4}
       hip_glutes: {muscular: 0.4}
+      shin: {impact: 0.4, muscular: 0.4}
       whole_body: {metabolic: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -29,6 +31,12 @@ activities:
           or track practice. Repetitive foot-strike loading on the lower leg with an aerobic
           emphasis; the intensity multiplier carries pace differences. Easy jogging resolves to
           easy_run and interval work to interval_run (conditioning.yaml).
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: running_race
     name: Running race
@@ -42,11 +50,13 @@ activities:
       calves: {muscular: 0.8, impact: 0.8}
       achilles: {tendon: 0.8}
       knee: {impact: 0.6, joint: 0.4}
-      ankle_foot: {impact: 0.6}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.4, tendon: 0.6}
       quadriceps: {muscular: 0.6}
       hamstrings: {muscular: 0.6}
       hip_flexors: {muscular: 0.6}
       hip_glutes: {muscular: 0.6}
+      shin: {impact: 0.6, muscular: 0.4}
       whole_body: {metabolic: 1.0, neuromuscular: 0.4}
     mapping_confidence: moderate
     evidence:
@@ -55,6 +65,12 @@ activities:
           Competitive effort from 5k to marathon; duration is the race time only. Treated as a
           sustained high-intensity run (unit_scale above a training run). Distance-specific
           differences (sprint vs marathon) are not modelled in this version.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: tempo_run
     name: Tempo run
@@ -68,11 +84,13 @@ activities:
       calves: {muscular: 0.8, impact: 0.6}
       achilles: {tendon: 0.8}
       knee: {impact: 0.6}
-      ankle_foot: {impact: 0.6}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.4, tendon: 0.6}
       quadriceps: {muscular: 0.6}
       hamstrings: {muscular: 0.6}
       hip_flexors: {muscular: 0.6}
       hip_glutes: {muscular: 0.4}
+      shin: {impact: 0.6, muscular: 0.4}
       whole_body: {metabolic: 1.0}
     mapping_confidence: moderate
     evidence:
@@ -80,6 +98,12 @@ activities:
         note: >-
           Sustained run around threshold pace. Metabolic demand is the main differentiator from a
           moderate run; the stride is faster so calf and Achilles elastic loading are a step higher.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: long_run
     name: Long run
@@ -93,11 +117,13 @@ activities:
       calves: {muscular: 0.6, impact: 0.8}
       achilles: {tendon: 0.8}
       knee: {impact: 0.6, joint: 0.4}
-      ankle_foot: {impact: 0.6}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.4, tendon: 0.6}
       quadriceps: {muscular: 0.4}
       hamstrings: {muscular: 0.4}
       hip_flexors: {muscular: 0.4}
       hip_glutes: {muscular: 0.4}
+      shin: {impact: 0.6, muscular: 0.4}
       whole_body: {metabolic: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -106,6 +132,12 @@ activities:
           Easy-to-moderate pace held for a long duration. Per-minute demand is slightly below a
           generic run; the high total duration is what drives exposure, especially the cumulative
           foot-strike count on calves, Achilles and knee.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: strides
     name: Strides
@@ -121,7 +153,9 @@ activities:
       achilles: {tendon: 0.8}
       hip_flexors: {muscular: 0.6}
       hip_glutes: {muscular: 0.6}
-      ankle_foot: {impact: 0.4}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.2, tendon: 0.4}
+      shin: {impact: 0.2, muscular: 0.2}
       whole_body: {neuromuscular: 0.8, metabolic: 0.2}
     mapping_confidence: low
     evidence:
@@ -130,6 +164,12 @@ activities:
           Count = number of strides (roughly 15-25 s controlled fast running with full recovery,
           typically 4-8 after an easy run). Lower than flat_sprints because strides are
           sub-maximal and relaxed; high-speed hamstring and calf elastic exposure is the point.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: fartlek
     name: Fartlek run
@@ -147,7 +187,9 @@ activities:
       hip_flexors: {muscular: 0.6}
       hip_glutes: {muscular: 0.4}
       knee: {impact: 0.6}
-      ankle_foot: {impact: 0.6}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.4, tendon: 0.4}
+      shin: {impact: 0.4, muscular: 0.4}
       whole_body: {metabolic: 1.0, neuromuscular: 0.4}
     mapping_confidence: low
     evidence:
@@ -155,6 +197,12 @@ activities:
         note: >-
           Continuous run with unstructured faster surges. Sits between a tempo run and a track
           interval session; the whole duration counts because the recoveries are still running.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: treadmill_run
     name: Treadmill run
@@ -168,10 +216,12 @@ activities:
       calves: {muscular: 0.6, impact: 0.6}
       achilles: {tendon: 0.6}
       knee: {impact: 0.4, joint: 0.4}
-      ankle_foot: {impact: 0.4}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.2, tendon: 0.4}
       quadriceps: {muscular: 0.4}
       hamstrings: {muscular: 0.4}
       hip_flexors: {muscular: 0.4}
+      shin: {impact: 0.4, muscular: 0.4}
       whole_body: {metabolic: 0.8}
     mapping_confidence: low
     evidence:
@@ -180,3 +230,9 @@ activities:
           Same aerobic demand as an outdoor run at the same effort; the belt is a softer, uniform
           surface so impact on knee and ankle is set a step lower than running_training_session.
           Incline treadmill work would raise calf and glute demand and is not modelled here.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.

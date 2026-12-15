@@ -20,6 +20,9 @@ activities:
       elbow: {tendon: 0.6, repetition: 0.6}
       shoulder: {muscular: 0.4, joint: 0.4, repetition: 0.6}
       knee: {joint: 0.4}
+      hand: {muscular: 0.6, repetition: 0.6}
+      upper_arm: {repetition: 0.2}
+      neck: {joint: 0.2}
       whole_body: {neuromuscular: 0.4, metabolic: 0.2}
     mapping_confidence: low
     evidence:
@@ -29,6 +32,11 @@ activities:
           low in systemic demand; the rotational demand on the trunk, lower back and hips from
           repeated swings is what the model tracks. Intended dominant_side_share about 0.6
           (two-handed grip, trail-side shoulder and lead-side wrist/elbow loaded differently).
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for club grip through impact, upper_arm at low demand, neck
+          for holding the head still while the trunk rotates. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: golf_round
     name: Round of golf
@@ -47,7 +55,8 @@ activities:
       shoulder: {repetition: 0.4}
       calves: {muscular: 0.4}
       knee: {joint: 0.2}
-      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.2}
+      hand: {repetition: 0.4}
       whole_body: {metabolic: 0.4}
     mapping_confidence: low
     evidence:
@@ -58,6 +67,11 @@ activities:
           range session, and the walking adds a modest aerobic and calf demand. A ride-on cart
           round would be lower; carrying a bag adds upper-back demand not modelled. Intended
           dominant_side_share about 0.6.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: the walking ground-contact weight formerly on ankle_foot moves
+          to foot (too small to share in 0.2 steps); hand for club grip. Expert estimate, not yet
+          reviewed by a sport scientist.
 
   - id: golf_range_session
     name: Driving range session
@@ -76,6 +90,9 @@ activities:
       elbow: {tendon: 0.8, repetition: 0.8}
       shoulder: {muscular: 0.6, joint: 0.6, repetition: 0.8}
       knee: {joint: 0.4}
+      hand: {muscular: 0.6, repetition: 0.8}
+      upper_arm: {repetition: 0.4}
+      neck: {joint: 0.2}
       whole_body: {neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -87,6 +104,11 @@ activities:
           is below the tennis serve because a range swing is less whole-body explosive. If the
           athlete reports minutes rather than balls, golf_training_session is the fallback.
           Intended dominant_side_share about 0.6.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for club grip through impact on every ball, upper_arm for
+          repeated swings, neck for holding the head still while the trunk rotates. Expert estimate,
+          not yet reviewed by a sport scientist.
 
   - id: golf_short_game_practice
     name: Short game practice
@@ -102,6 +124,7 @@ activities:
       shoulder: {repetition: 0.4}
       trunk_obliques: {rotational: 0.4}
       lumbar: {rotational: 0.2, joint: 0.2}
+      hand: {muscular: 0.4, repetition: 0.6}
       whole_body: {metabolic: 0.2}
     mapping_confidence: low
     evidence:
@@ -110,6 +133,10 @@ activities:
           Partial swings (chips, pitches, bunker shots) with little body rotation and no
           high-speed impact; wrist and forearm repetition is the main exposure. Bunker shots
           are heavier on the wrists than chips but are not modelled separately.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for grip and feel shots at high repetition. Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: golf_putting_practice
     name: Putting practice
@@ -124,6 +151,8 @@ activities:
       upper_back: {muscular: 0.2}
       forearm_wrist: {repetition: 0.4}
       shoulder: {repetition: 0.2}
+      hand: {repetition: 0.4}
+      neck: {muscular: 0.2}
       whole_body: {metabolic: 0.2}
     mapping_confidence: low
     evidence:
@@ -131,6 +160,10 @@ activities:
         note: >-
           Very low physical demand; included so a putting session is captured rather than
           unmapped. The sustained bent-over posture is the only notable exposure (lower back).
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for the grip, neck for the sustained head-down posture.
+          Expert estimate, not yet reviewed by a sport scientist.
 
   - id: golf_speed_training
     name: Golf swing speed training
@@ -149,6 +182,8 @@ activities:
       elbow: {tendon: 0.6, repetition: 0.6}
       forearm_wrist: {muscular: 0.6, repetition: 0.6}
       knee: {joint: 0.4}
+      hand: {muscular: 0.6, repetition: 0.6}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
       whole_body: {neuromuscular: 1.0}
     mapping_confidence: low
     evidence:
@@ -159,6 +194,10 @@ activities:
           rotational demand are at the top of the scale and neuromuscular demand is high; without
           ball impact the elbow and wrist weights sit below a range session. Intended
           dominant_side_share about 0.6.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for grip at maximal swing speed, upper_arm for the arm's
+          part in accelerating the club. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: golf_simulator_session
     name: Golf simulator session
@@ -176,6 +215,9 @@ activities:
       elbow: {tendon: 0.8, repetition: 0.6}
       shoulder: {muscular: 0.4, joint: 0.4, repetition: 0.6}
       knee: {joint: 0.4}
+      hand: {muscular: 0.6, repetition: 0.6}
+      upper_arm: {repetition: 0.2}
+      neck: {joint: 0.2}
       whole_body: {neuromuscular: 0.4}
     mapping_confidence: low
     evidence:
@@ -185,3 +227,8 @@ activities:
           range session but with pauses for the software. Hitting off mats is commonly reported to
           be harder on the elbows and wrists than turf, so elbow tendon is set a step above the
           practice session. Intended dominant_side_share about 0.6.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for club grip through impact, upper_arm at low demand, neck
+          for holding the head still while the trunk rotates. Expert estimate, not yet reviewed by a
+          sport scientist.

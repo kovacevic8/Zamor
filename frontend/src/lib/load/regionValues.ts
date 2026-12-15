@@ -1,11 +1,12 @@
 /**
- * The 16 mapped regions of a week as one ranked list: value (the total, or one load type when
- * a filter is active), level relative to the largest region (docs/DESIGN.md section 1.4) and the
- * change vs last week (section 1.3). Every screen that colours, ranks or compares regions goes
+ * The 21 mapped regions of a week as one ranked list: value (the total, or one load type when
+ * a filter is active) and level compared with the athlete's own reference (docs/DESIGN.md 16.9).
+ * Every screen that colours, ranks or compares regions goes
  * through here so the numbers agree everywhere.
  */
-import type { RegionSummary, WeeklySummary } from "@/lib/api/types";
+import type { RegionSummary, RegionalReference, WeeklySummary } from "@/lib/api/types";
 import { loadLevel, type LoadLevel } from "./levels";
+import { scaleOf, shareOf } from "./reference";
 import { MAPPED_REGION_IDS, WHOLE_BODY_ID, regionName } from "./regions";
 import { addDays } from "./week";
 
@@ -16,36 +17,22 @@ export type RegionValue = {
   region: RegionSummary;
   /** The total, or `by_load_type[loadType]` when a filter is active. */
   value: number;
-  /** Relative to the largest of the 16 regions in the same period and filter. */
+  /** From `share` and the unchanged band cut-offs (`lib/load/levels.ts`). */
   level: LoadLevel;
   /**
-   * Change vs last week in percent: the total's (engine 0.2.4,
-   * `RegionSummary.change_vs_previous_week_pct`), or under a load-type filter that load type's
-   * (engine 0.3.2, `RegionSummary.by_load_type_change_vs_previous_week_pct[loadType]`). Null
-   * without a baseline (see `hadPrevious`).
+   * `value` over the reference: the athlete's highest region in the shown week or the logged
+   * weeks among the 4 before it (`lib/load/reference.ts`), under the same filter. 0..1.
    */
-  deltaPct: number | null;
-  /**
-   * False when there was no previous week to compare with, so no row can show a delta. Always
-   * false under a load-type filter: a null per-type change is hidden, never explained.
-   */
-  hadPrevious: boolean;
+  share: number;
+  /** Earlier logged weeks behind the reference; 0 = none; null = the API sent no reference. */
+  referenceWeeks: number | null;
   /** The load-type filter this row was ranked under, or null for the totals. */
   loadType: string | null;
-  /**
-   * Change vs the athlete's average of the last 4 weeks in percent (engine 0.2.4,
-   * `RegionSummary.change_vs_4_week_average_pct`); null without a baseline. Null under a
-   * load-type filter.
-   */
-  fourWeekPct: number | null;
 };
 
 export type RankOptions = {
-  /**
-   * Whether the previous week had anything to compare with (`hasPreviousWeek`). Defaults to
-   * "some region has a `change_vs_previous_week_pct`".
-   */
-  hadPrevious?: boolean;
+  /** `WeeklySummary.regional_reference`: what levels and shares are compared with. */
+  reference?: RegionalReference | null;
   /** A load-type id to filter by, or null for the totals. */
   loadType?: string | null;
   /**
@@ -103,15 +90,13 @@ export function regionValueOf(region: RegionSummary | undefined, loadType: strin
 }
 
 /**
- * All 16 mapped regions, largest first (ties by id), with levels relative to the largest and the
- * engine's deltas against the previous week (per load type under a filter, engine 0.3.2) and the
- * last 4 weeks (totals only). The whole-body stat is left out.
+ * All 21 mapped regions, largest first (ties by id), with levels and shares relative to the
+ * reference. No change vs last week or vs the 4-week average is carried: no screen shows a
+ * region's percentage change since the medical-biomechanics review (4.2, 2026-12-04). The
+ * whole-body summary is left out.
  */
 export function rankRegions(regions: RegionSummary[], options: RankOptions = {}): RegionValue[] {
   const loadType = options.loadType ?? null;
-  const hadPrevious =
-    loadType === null &&
-    (options.hadPrevious ?? regions.some((region) => region.change_vs_previous_week_pct !== null));
   const start = options.start ?? weekStartOf(regions);
   const byId = new Map(regions.map((region) => [region.region_id, region]));
 
@@ -119,7 +104,7 @@ export function rankRegions(regions: RegionSummary[], options: RankOptions = {})
     const region = byId.get(id) ?? emptyRegion(id, start);
     return { id, region, value: regionValueOf(region, loadType) };
   });
-  const max = Math.max(0, ...rows.map((row) => row.value));
+  const scale = scaleOf(regions, options.reference, loadType);
 
   return rows
     .map((row) => ({
@@ -127,13 +112,10 @@ export function rankRegions(regions: RegionSummary[], options: RankOptions = {})
       name: regionName(row.id, row.region.name),
       region: row.region,
       value: row.value,
-      level: loadLevel(row.value, max),
-      deltaPct: loadType
-        ? (row.region.by_load_type_change_vs_previous_week_pct?.[loadType] ?? null)
-        : row.region.change_vs_previous_week_pct,
-      hadPrevious,
+      level: loadLevel(row.value, scale.region),
+      share: shareOf(row.value, scale.region),
+      referenceWeeks: scale.weeks,
       loadType,
-      fourWeekPct: loadType ? null : row.region.change_vs_4_week_average_pct,
     }))
     .sort((a, b) => b.value - a.value || a.id.localeCompare(b.id));
 }
@@ -141,31 +123,4 @@ export function rankRegions(regions: RegionSummary[], options: RankOptions = {})
 /** The whole-body (systemic) summary of a week, or an empty one aligned with the week when its start is known. */
 export function wholeBodyOf(regions: RegionSummary[], start?: string | null): RegionSummary {
   return regions.find((region) => region.region_id === WHOLE_BODY_ID) ?? emptyRegion(WHOLE_BODY_ID, start ?? weekStartOf(regions));
-}
-
-export type RegionHighlights = {
-  /** The largest region, or null when nothing was logged. */
-  mostLoaded: RegionValue | null;
-  /** The second largest region with a value, or null (its own level word is shown, never "High" by position). */
-  nextHighest: RegionValue | null;
-  /** The smallest region that still has a value, or null when at most one region has any. */
-  leastLoaded: RegionValue | null;
-};
-
-/** The three stat cards of Today (docs/DESIGN.md section 4) from a ranked list. */
-export function pickHighlights(ranked: RegionValue[]): RegionHighlights {
-  const withValue = ranked.filter((row) => row.value > 0);
-  const mostLoaded = withValue[0] ?? null;
-  const nextHighest = withValue[1] ?? null;
-  const last = withValue[withValue.length - 1] ?? null;
-  const leastLoaded = withValue.length > 1 && last !== mostLoaded ? last : null;
-  return { mostLoaded, nextHighest, leastLoaded };
-}
-
-/** The regions whose value moved most vs last week, largest absolute change first. */
-export function biggestChanges(ranked: RegionValue[], limit = 3): RegionValue[] {
-  return ranked
-    .filter((row) => row.deltaPct !== null)
-    .sort((a, b) => Math.abs(b.deltaPct ?? 0) - Math.abs(a.deltaPct ?? 0) || a.id.localeCompare(b.id))
-    .slice(0, limit);
 }

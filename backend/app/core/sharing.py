@@ -116,6 +116,9 @@ CATEGORY_OF_TABLE: dict[str, DataCategory] = {
     # Phase 5 T3: an athlete's planned sessions (own plans and coaches' proposals) are their
     # training data; the coach sees a proposal's status only through a `training` grant.
     "planned_sessions": DataCategory.TRAINING,
+    # 2026-12-02: a rest-day mark says the athlete did not train that day; it belongs with the
+    # sessions and is never shared more widely than they are.
+    "rest_days": DataCategory.TRAINING,
     # Phase 7b T3: every row is one named recipient of one restriction summary about the
     # athlete (`athlete_id`); it is part of the summary and shares its category.
     "restriction_summary_recipients": DataCategory.RESTRICTION_SUMMARY,
@@ -153,12 +156,21 @@ OWNER_ONLY_TABLES: frozenset[str] = frozenset(
         "coach_qa_audit",
         "provider_connections",
         "oauth_states",
+        "ai_activity_profiles",
+        "illness_notes",
+        "health_problems",
+        "measurements",
     }
 )
 """Phase 6: athlete data with no `DataCategory`, so no grant can ever include it: imported
 wearable workouts, recovery metrics (resting heart rate, HRV, sleep), import records, the
 background import jobs (launch final L4, migration 0019) and the Ask Zamor audit; and
-(integrations, migration 0016) provider connections and OAuth states.
+(integrations, migration 0016) provider connections and OAuth states; and (ADR 0003, migration
+0027) the stored AI activity profiles with their raw model answers: a grantee sees only the
+engine's checked values, through `load_estimates` under the `load` category; and (medical and
+biomechanics review, migration 0028) the athlete's own illness notes, health-problem records
+and professional measurements, which are private to the athlete: for a minor too, no adult
+reads them under any grant.
 Shown only to the owner through their own endpoints (docs/API.md "Imports",
 "Recovery", "Ask Zamor"); no shared read path exists. Covered by export and deletion. A table
 with an `athlete_id` must be in `CATEGORY_OF_TABLE` or here, never in both (test-enforced)."""

@@ -23,6 +23,8 @@ activities:
       hamstrings: {muscular: 0.4}
       quadriceps: {muscular: 0.4}
       calves: {muscular: 0.4}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      hand: {muscular: 0.4, repetition: 0.4}
       whole_body: {metabolic: 0.4, neuromuscular: 0.6}
     mapping_confidence: low
     evidence:
@@ -32,6 +34,10 @@ activities:
           running. Much of the time is standing, hence unit_scale below 1.0. Throwing-arm shoulder
           and elbow exposure is the emphasis; intended dominant_side_share about 0.9 (throwing is
           one-armed, the bat is two-handed).
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for biceps and triceps work in throwing, hand for bat
+          grip, ball release and catching. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: baseball_game
     name: Baseball / softball game
@@ -52,6 +58,9 @@ activities:
       quadriceps: {muscular: 0.4, deceleration: 0.4}
       calves: {muscular: 0.4, tendon: 0.4}
       ankle_foot: {deceleration: 0.4}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      hand: {muscular: 0.4, repetition: 0.4}
+      foot: {impact: 0.2}
       whole_body: {metabolic: 0.4, neuromuscular: 0.8}
     mapping_confidence: low
     evidence:
@@ -62,6 +71,11 @@ activities:
           high while metabolic demand is modest. A pitcher's game should be logged as pitches in
           baseball_pitching_bullpen or softball_pitching in addition. Intended dominant_side_share
           about 0.9.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for biceps and triceps work in throwing, hand for bat
+          grip, ball release and catching, foot for sprint contacts. Expert estimate, not yet
+          reviewed by a sport scientist.
 
   - id: baseball_batting_practice
     name: Batting practice
@@ -80,6 +94,8 @@ activities:
       elbow: {repetition: 0.4}
       shoulder: {muscular: 0.4, repetition: 0.6}
       quadriceps: {muscular: 0.2}
+      hand: {muscular: 0.6, repetition: 0.8}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
       whole_body: {neuromuscular: 0.6, metabolic: 0.2}
     mapping_confidence: moderate
     evidence:
@@ -89,6 +105,11 @@ activities:
           lead-shoulder repetition. The bat is held two-handed, so upper-limb load is nearly
           symmetric (intended dominant_side_share about 0.55). Swing density per minute varies
           between tee work and live BP; the intensity multiplier carries part of that.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for bat grip and ball-contact shock at every swing,
+          upper_arm for elbow extension through contact. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: baseball_throwing_program
     name: Throwing / long toss
@@ -105,6 +126,8 @@ activities:
       trunk_obliques: {rotational: 0.8}
       lumbar: {rotational: 0.4}
       hip_glutes: {rotational: 0.4, muscular: 0.4}
+      upper_arm: {muscular: 0.6, tendon: 0.4, repetition: 0.8}
+      hand: {muscular: 0.4, repetition: 0.6}
       whole_body: {neuromuscular: 0.6, metabolic: 0.2}
     mapping_confidence: moderate
     evidence:
@@ -114,6 +137,11 @@ activities:
           throwing-arm shoulder and elbow repetition of any non-pitching entry; the long-toss
           phase is near-maximal effort. Intended dominant_side_share about 0.9 (one-armed throw;
           the glove arm does light catching work).
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for triceps elbow extension in acceleration and biceps
+          braking of the elbow after release, hand for finger flexor work at release. Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: baseball_pitching_bullpen
     name: Pitching / bullpen (baseball)
@@ -133,6 +161,8 @@ activities:
       hip_adductors: {muscular: 0.6}
       quadriceps: {deceleration: 0.6}
       knee: {deceleration: 0.4}
+      upper_arm: {muscular: 0.8, tendon: 0.6, repetition: 1.0}
+      hand: {muscular: 0.6, repetition: 0.8}
       whole_body: {neuromuscular: 0.8, metabolic: 0.2}
     mapping_confidence: moderate
     evidence:
@@ -143,6 +173,11 @@ activities:
           top of the scale, with hip-trunk rotation and lead-leg braking. unit_scale mirrors the
           tennis serve (one maximal overhead action). Game pitches should be logged here as well
           as the game itself. Intended dominant_side_share about 0.9.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for triceps elbow extension in acceleration and biceps
+          braking of the elbow after release at pitching effort, hand for finger flexor work and
+          grip on every pitch. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: softball_pitching
     name: Windmill pitching (softball)
@@ -162,6 +197,8 @@ activities:
       hip_glutes: {rotational: 0.6, muscular: 0.6}
       quadriceps: {deceleration: 0.6}
       knee: {deceleration: 0.4}
+      upper_arm: {muscular: 0.8, tendon: 0.6, repetition: 1.0}
+      hand: {muscular: 0.6, repetition: 0.8}
       whole_body: {neuromuscular: 0.8, metabolic: 0.2}
     mapping_confidence: low
     evidence:
@@ -172,6 +209,11 @@ activities:
           valgus stress than overhand pitching so elbow is set a step lower. Windmill pitchers
           commonly throw many more pitches per week than baseball pitchers, which the count
           captures. Intended dominant_side_share about 0.9.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for the high biceps demand reported in the windmill
+          delivery, hand for grip and release on every pitch. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: baseball_fielding_drill
     name: Fielding drill
@@ -192,6 +234,9 @@ activities:
       shoulder: {muscular: 0.4, repetition: 0.6}
       elbow: {repetition: 0.6}
       trunk_obliques: {rotational: 0.4}
+      hand: {repetition: 0.4, impact: 0.2}
+      upper_arm: {repetition: 0.4}
+      foot: {impact: 0.2}
       whole_body: {metabolic: 0.6, neuromuscular: 0.6}
     mapping_confidence: low
     evidence:
@@ -201,6 +246,11 @@ activities:
           sub-maximal and fewer per minute than catch play, so shoulder/elbow repetition is set
           below the throwing entries. Catcher-specific squatting adds knee demand not modelled
           separately. Intended dominant_side_share about 0.9 for the throwing component.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for catching (glove-hand ball impact) and release,
+          upper_arm for the throws, foot for quick first steps. Expert estimate, not yet reviewed by
+          a sport scientist.
 
   - id: baseball_baserunning_drill
     name: Baserunning drill
@@ -219,6 +269,8 @@ activities:
       quadriceps: {deceleration: 0.6}
       knee: {deceleration: 0.4}
       ankle_foot: {deceleration: 0.4, joint: 0.4}
+      foot: {impact: 0.4, tendon: 0.4}
+      shin: {impact: 0.4, muscular: 0.2}
       whole_body: {neuromuscular: 1.0, metabolic: 0.4}
     mapping_confidence: moderate
     evidence:
@@ -227,3 +279,7 @@ activities:
           Short maximal sprints from a standing or leading-off start, with hard stops and turns at
           bases; high-speed hamstring exposure as in flat_sprints. Duration is the drill time
           including walk-back recoveries.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot for sprint contacts and push-off (plantar fascia), shin for
+          tibial loading in sprinting. Expert estimate, not yet reviewed by a sport scientist.

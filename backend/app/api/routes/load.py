@@ -14,7 +14,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import AfterValidator
 
-from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep
+from app.api.ai_estimates import RunsAiEstimates
+from app.api.deps import CurrentAthlete, DbDep, KnowledgeBaseDep, NowDep
 from app.api.errors import error_responses
 from app.load_engine.aggregate import COMPARISON_WEEKS, WEEK_DAYS
 from app.load_engine.regional import compute_regional_exposure
@@ -27,6 +28,7 @@ from app.schemas.load import (
 )
 from app.schemas.parsed_session import ParsedSession
 from app.services import load as load_service
+from app.services.auth import today_in_timezone
 
 router = APIRouter(prefix="/api/v1/load", tags=["load"])
 
@@ -85,10 +87,13 @@ def weekly_load(
     db: DbDep,
     kb: KnowledgeBaseDep,
     start: WeeklyStart,
+    now: NowDep,
 ) -> WeeklySummary:
     """The athlete's week of stored estimates aggregated: daily totals, monotony, strain, EWMA,
-    sport mix, per-region totals with contributors, unmapped activities and completeness."""
-    return load_service.weekly(db, athlete, start, kb)
+    sport mix, per-region totals with contributors, unmapped activities, completeness and
+    which days are logged, rest days, not logged or still to come."""
+    today = today_in_timezone(athlete.timezone, now)
+    return load_service.weekly(db, athlete, start, kb, today=today)
 
 
 @router.get(
@@ -104,7 +109,12 @@ def explain_session_load(
     return load_service.explain(db, athlete, session_id, kb)
 
 
-@router.post("/recompute", response_model=RecomputeResponse, responses=error_responses(401))
+@router.post(
+    "/recompute",
+    response_model=RecomputeResponse,
+    responses=error_responses(401),
+    dependencies=[RunsAiEstimates],
+)
 def recompute_load(
     athlete: CurrentAthlete,
     db: DbDep,
@@ -113,6 +123,8 @@ def recompute_load(
         bool, Query(description="Recompute every estimate, not only the stale ones.")
     ] = False,
 ) -> RecomputeResponse:
-    """Recompute the athlete's stale estimates (knowledge base or engine version changed);
-    sessions without an estimate get one."""
+    """Recompute the athlete's stale estimates (knowledge base, engine or estimator version
+    changed); sessions without an estimate get one. Under `AI_ESTIMATE_POLICY=unmatched` it also
+    schedules AI estimates for activities the knowledge base does not know; they run after the
+    response."""
     return load_service.recompute(db, athlete, kb, force=force)

@@ -14,7 +14,8 @@ activities:
     movement_patterns: [jump, landing, overhead_serve_throw, lateral_push_off, deceleration, squat, change_of_direction]
     regions:
       knee: {impact: 0.8, tendon: 0.8, joint: 0.6, deceleration: 0.4}
-      ankle_foot: {impact: 0.6, joint: 0.6}
+      ankle_foot: {impact: 0.2, joint: 0.6}
+      foot: {impact: 0.4, tendon: 0.4}
       calves: {impact: 0.6, tendon: 0.6}
       achilles: {tendon: 0.6}
       quadriceps: {muscular: 0.6, deceleration: 0.6}
@@ -23,6 +24,10 @@ activities:
       forearm_wrist: {repetition: 0.4, impact: 0.4}
       trunk_obliques: {rotational: 0.4}
       lumbar: {rotational: 0.4, joint: 0.4}
+      shin: {impact: 0.4}
+      hand: {impact: 0.4, joint: 0.4, repetition: 0.4}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      neck: {joint: 0.2}
       whole_body: {metabolic: 0.6, neuromuscular: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -32,6 +37,13 @@ activities:
           Repeated maximal jumps and landings make knee (patellar tendon) and ankle the emphasis;
           the hitting arm adds shoulder demand. Intended dominant_side_share about 0.8 for the
           upper-limb regions (one-armed attacks and serves, two-armed passing and blocking).
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: landing and foot-strike impact formerly on ankle_foot is shared
+          between ankle and foot; foot tendon stands for plantar fascia loading in jumps and
+          push-offs, shin for tibial loading in landings and running. Hand for finger and palm ball
+          contacts (setting, blocking, hitting), upper_arm for the arm swing and setting, neck for
+          looking up at the ball. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: volleyball_match
     name: Volleyball match
@@ -43,7 +55,8 @@ activities:
     movement_patterns: [jump, landing, overhead_serve_throw, lateral_push_off, deceleration, squat, change_of_direction]
     regions:
       knee: {impact: 0.8, tendon: 0.8, joint: 0.6, deceleration: 0.6}
-      ankle_foot: {impact: 0.8, joint: 0.6, deceleration: 0.4}
+      ankle_foot: {impact: 0.4, joint: 0.6, deceleration: 0.4}
+      foot: {impact: 0.4, tendon: 0.4}
       calves: {impact: 0.8, tendon: 0.6}
       achilles: {tendon: 0.8}
       quadriceps: {muscular: 0.6, deceleration: 0.6}
@@ -53,6 +66,10 @@ activities:
       forearm_wrist: {repetition: 0.4, impact: 0.4}
       trunk_obliques: {rotational: 0.6}
       lumbar: {rotational: 0.4, joint: 0.4}
+      shin: {impact: 0.4}
+      hand: {impact: 0.4, joint: 0.4, repetition: 0.4}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      neck: {joint: 0.2}
       whole_body: {metabolic: 0.6, neuromuscular: 1.0}
     mapping_confidence: moderate
     evidence:
@@ -62,6 +79,13 @@ activities:
           which keeps unit_scale at 1.0 despite maximal jumps. Position matters a lot (liberos
           barely jump, middles jump every rally) and is not modelled. Intended dominant_side_share
           about 0.8.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: landing and foot-strike impact formerly on ankle_foot is shared
+          between ankle and foot; foot tendon stands for plantar fascia loading in jumps and
+          push-offs, shin for tibial loading in landings and running. Hand for finger and palm ball
+          contacts (setting, blocking, hitting), upper_arm for the arm swing and setting, neck for
+          looking up at the ball. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: volleyball_serving_practice
     name: Volleyball serving practice
@@ -79,7 +103,11 @@ activities:
       lumbar: {rotational: 0.6, joint: 0.4}
       knee: {impact: 0.4, tendon: 0.4}
       calves: {impact: 0.4}
-      ankle_foot: {impact: 0.4}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.2}
+      hand: {impact: 0.4, repetition: 0.6}
+      upper_arm: {muscular: 0.4, repetition: 0.6}
+      neck: {joint: 0.2}
       whole_body: {neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -88,6 +116,11 @@ activities:
           Count = serves. Overhead one-armed striking action comparable to the tennis serve
           (same unit_scale); jump serves add a jump and landing per serve, float serves do not, so
           the lower-limb impact weights are a blend. Intended dominant_side_share about 0.9.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for the palm contact of every serve, upper_arm for the arm
+          swing, neck for looking up at the toss; landing impact formerly on ankle_foot is shared
+          between ankle and foot. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: volleyball_hitting_drill
     name: Hitting / spiking drill
@@ -99,7 +132,8 @@ activities:
     movement_patterns: [jump, landing, overhead_serve_throw, trunk_rotation, acceleration]
     regions:
       knee: {impact: 1.0, tendon: 1.0, joint: 0.6}
-      ankle_foot: {impact: 0.8, joint: 0.6}
+      ankle_foot: {impact: 0.4, joint: 0.6}
+      foot: {impact: 0.4, tendon: 0.4}
       calves: {impact: 0.8, tendon: 0.8}
       achilles: {tendon: 0.8}
       quadriceps: {muscular: 0.6, deceleration: 0.6}
@@ -109,6 +143,10 @@ activities:
       forearm_wrist: {repetition: 0.4}
       trunk_obliques: {rotational: 0.8}
       lumbar: {rotational: 0.6, joint: 0.4}
+      shin: {impact: 0.4}
+      hand: {impact: 0.6, repetition: 0.6}
+      upper_arm: {muscular: 0.6, repetition: 0.6}
+      neck: {joint: 0.2}
       whole_body: {neuromuscular: 0.8, metabolic: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -117,6 +155,13 @@ activities:
           Repeated approach-jump-spike-land cycles; the highest jump density and the highest
           hitting-arm demand of the volleyball entries, so knee impact/tendon and shoulder
           repetition sit at the top of the scale. Intended dominant_side_share about 0.9.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: landing and foot-strike impact formerly on ankle_foot is shared
+          between ankle and foot; foot tendon stands for plantar fascia loading in jumps and
+          push-offs, shin for tibial loading in landings and running. Hand for the palm contact of
+          every spike, upper_arm for the arm swing, neck for tracking the set. Expert estimate, not
+          yet reviewed by a sport scientist.
 
   - id: volleyball_blocking_drill
     name: Blocking drill
@@ -128,13 +173,17 @@ activities:
     movement_patterns: [jump, landing, lateral_push_off, vertical_push]
     regions:
       knee: {impact: 0.8, tendon: 0.8, joint: 0.6}
-      ankle_foot: {impact: 0.8, joint: 0.6}
+      ankle_foot: {impact: 0.4, joint: 0.6}
+      foot: {impact: 0.4, tendon: 0.4}
       calves: {impact: 0.8, tendon: 0.6}
       achilles: {tendon: 0.8}
       quadriceps: {muscular: 0.6}
       hip_glutes: {muscular: 0.6}
       shoulder: {muscular: 0.4, repetition: 0.4}
       forearm_wrist: {impact: 0.4}
+      shin: {impact: 0.4}
+      hand: {impact: 0.6, joint: 0.6}
+      upper_arm: {muscular: 0.2}
       whole_body: {neuromuscular: 0.8, metabolic: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -143,6 +192,13 @@ activities:
           Repeated near-maximal vertical jumps from a standing or short lateral approach with a
           two-armed overhead reach; the arms are symmetric, so no side share is intended. Ball
           contact on the hands/forearms is included as a small impact weight.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: landing and foot-strike impact formerly on ankle_foot is shared
+          between ankle and foot; foot tendon stands for plantar fascia loading in jumps and
+          push-offs, shin for tibial loading in landings and running. Hand for finger contacts with
+          a hit ball, upper_arm for holding the arms overhead. Expert estimate, not yet reviewed by
+          a sport scientist.
 
   - id: volleyball_passing_drill
     name: Passing / serve-receive drill
@@ -183,6 +239,9 @@ activities:
       shoulder: {repetition: 0.6, muscular: 0.4}
       quadriceps: {muscular: 0.4}
       knee: {impact: 0.2}
+      hand: {repetition: 0.8, joint: 0.6, muscular: 0.4}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      neck: {joint: 0.4}
       whole_body: {metabolic: 0.4}
     mapping_confidence: low
     evidence:
@@ -191,3 +250,8 @@ activities:
           High-volume two-handed overhead ball contacts: finger, wrist and forearm repetition is
           the exposure, with light leg work and occasional jump sets. Symmetric action, so no
           side share is intended.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: setting is finger work first (hand), with triceps elbow
+          extension (upper_arm) and sustained looking up at the ball (neck). Expert estimate, not
+          yet reviewed by a sport scientist.

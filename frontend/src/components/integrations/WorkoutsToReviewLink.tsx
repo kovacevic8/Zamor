@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { WORKOUTS_TO_REVIEW_HINT, workoutsToReviewLabel } from "@/lib/integrations/copy";
+import { workoutsToReviewLabel } from "@/lib/integrations/copy";
 import { useWorkouts } from "@/lib/integrations/hooks";
 
 /**
@@ -15,14 +15,18 @@ export function WorkoutsToReviewLink() {
   return (
     <Link
       href="/you/connections/workouts"
-      className="flex min-h-11 items-center justify-between gap-2 rounded-card bg-surface px-4 py-3 text-sm shadow-card hover:bg-surface-muted"
+      className="app-item"
       data-testid="workouts-to-review"
     >
-      <span className="flex flex-col">
-        <span className="font-semibold">{workoutsToReviewLabel(count)}</span>
-        <span className="text-muted">{WORKOUTS_TO_REVIEW_HINT}</span>
+      <span className="app-item-icon">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M12 4v10M8 10l4 4 4-4M5 19h14" />
+        </svg>
       </span>
-      <span aria-hidden="true">›</span>
+      <span className="app-item-title min-w-0 flex-1 font-medium">{workoutsToReviewLabel(count)}</span>
+      <svg className="app-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path d="M6 3l5 5-5 5" />
+      </svg>
     </Link>
   );
 }

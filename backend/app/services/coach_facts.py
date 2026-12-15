@@ -10,7 +10,8 @@ the pack (`athlete_first_name` stays null).
 
 Contents (oldest first within each kind; ids from `app.parser.coach_qa.facts`):
 - the last 12 weeks (the current week and the 11 before it) with at least one session:
-  `w{year}-{week}.load` (`week_summary`) and `.regions` (top 3 estimated regions);
+  `w{year}-{week}.load` (`week_summary`: total, sessions, days logged and the two change
+  descriptors; never monotony or strain) and `.regions` (top 3 estimated regions);
   weeks with check-ins: `.wellness` (`wellness_week`); weeks with soreness ratings:
   `.soreness` (`soreness_week`, soreness entries only, never pain entries);
 - sessions of the last 28 days (at most `MAX_SESSIONS`, the most recent): `s{n}`;
@@ -32,8 +33,13 @@ from sqlalchemy.orm import Session, selectinload
 from app.db.models import Athlete, Match, SorenessEntry, TrainingSession
 from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
-from app.load_engine.associations import STRENGTH_WORDS, Association
-from app.load_engine.recovery import RecoveryMetric, RecoverySummary
+from app.load_engine.associations import Association
+from app.load_engine.recovery import (
+    RANGE_LABEL,
+    RecoveryMetric,
+    RecoverySummary,
+    presentation_value,
+)
 from app.parser.coach_qa.facts import (
     analysis_fact_id,
     match_fact_id,
@@ -68,11 +74,12 @@ RECOVERY_IDS: dict[RecoveryMetric, str] = {
     "hrv_rmssd": "hrv_rmssd",
     "sleep_min": "sleep_duration",
 }
+_RECOVERY_LABEL_TAIL = f"7-day average vs {RANGE_LABEL}"
 RECOVERY_LABELS: dict[RecoveryMetric, str] = {
-    "resting_hr": "Resting heart rate (bpm), latest value vs your 28-day usual range",
-    "hrv_sdnn": "Heart rate variability, SDNN (ms), latest value vs your 28-day usual range",
-    "hrv_rmssd": "Heart rate variability, RMSSD (ms), latest value vs your 28-day usual range",
-    "sleep_min": "Sleep duration (minutes), latest night vs your 28-day usual range",
+    "resting_hr": f"Resting heart rate (bpm), {_RECOVERY_LABEL_TAIL}",
+    "hrv_sdnn": f"Heart rate variability, SDNN (ms), {_RECOVERY_LABEL_TAIL}",
+    "hrv_rmssd": f"Heart rate variability, RMSSD (ms), {_RECOVERY_LABEL_TAIL}",
+    "sleep_min": f"Sleep duration (minutes), {_RECOVERY_LABEL_TAIL}",
 }
 RECOVERY_UNIT_KEY: dict[RecoveryMetric, str] = {
     "resting_hr": "bpm",
@@ -81,11 +88,19 @@ RECOVERY_UNIT_KEY: dict[RecoveryMetric, str] = {
     "sleep_min": "min",
 }
 DESCRIPTOR_WORDS: dict[str, str] = {
-    "within_usual": "within your usual range",
-    "above_usual": "above your usual range",
-    "below_usual": "below your usual range",
-    "not_enough_data": "not enough values yet for a usual range",
+    "within_usual": f"within {RANGE_LABEL}",
+    "above_usual": f"above {RANGE_LABEL}",
+    "below_usual": f"below {RANGE_LABEL}",
+    "not_enough_data": "not enough values yet for the range",
+    "not_enough_nights": "not enough values this week for a 7-day average",
 }
+"""The engine's descriptor in the engine's own words (docs/LOAD_MODEL.md section 11.2). It
+describes the 7-day average, never the latest value. The 10th-90th percentile band is "the
+range most of your last 28 days fell in" (the engine's `RANGE_LABEL`), never "your usual range"
+(docs/research/medical-biomechanics-review.md 3.8) and no longer "the middle half" (that named
+the 25th-75th band)."""
+LOWER_PRECISION_WORDS = "less precise; trend only"
+"""The fact's `precision` value when the engine marks the metric `precision: lower` (SDNN)."""
 ANALYSIS_LABELS: dict[str, str] = {
     "weekly_load_vs_next_week_soreness": (
         "Weekly estimated load and the following week's soreness ratings"
@@ -143,8 +158,9 @@ def _week_facts(db: Session, athlete: Athlete, week: dt.date, kb: KnowledgeBase)
         }
         _put(values, "change_vs_previous_week_pct", summary.change_vs_previous_week_pct)
         _put(values, "change_vs_4_week_average_pct", summary.change_vs_4_week_average_pct)
-        _put(values, "monotony", summary.monotony, 1)
-        _put(values, "strain", summary.strain)
+        # Monotony and strain are deliberately not given to Ask Zamor (owner decision
+        # 2026-12-04; docs/research/medical-biomechanics-review.md sections 2.1 and 7: weak
+        # evidence). The engine still computes them for the API.
         source = summary.source if summary.source is not None else Source.REPORTED
         facts.append(
             Fact(
@@ -204,9 +220,13 @@ def _week_facts(db: Session, athlete: Athlete, week: dt.date, kb: KnowledgeBase)
         )
     )
     if entries:
-        counts = Counter(entry.region_id for entry in entries)
+        # An entry names a load region, a body area (migration 0028) or both; one that names
+        # only an area is counted under that area ("area:<id>" never collides with a region id).
+        counts = Counter(entry.region_id or f"area:{entry.area}" for entry in entries)
         top_region = min(counts, key=lambda region: (-counts[region], region))
-        region = kb.body_regions.get(top_region)
+        region = kb.body_regions.get(top_region) or kb.body_areas.get(
+            top_region.removeprefix("area:")
+        )
         s_values: dict[str, FactValue] = {
             "entries": len(entries),
             "highest_rating": max(entry.severity for entry in entries),
@@ -337,12 +357,27 @@ def _recovery_fact(metric: RecoveryMetric, summary: RecoverySummary) -> Fact | N
     if summary.latest_value is None or summary.latest_date is None:
         return None
     unit = RECOVERY_UNIT_KEY[metric]
-    values: dict[str, FactValue] = {f"latest_{unit}": display(summary.latest_value)}
-    _put(values, f"median_28d_{unit}", summary.baseline_median)
-    _put(values, f"usual_low_{unit}", summary.usual_low)
-    _put(values, f"usual_high_{unit}", summary.usual_high)
+    values: dict[str, FactValue] = {}
+    numbers = {
+        f"mean_7d_{unit}": summary.week_mean,
+        f"latest_{unit}": summary.latest_value,
+        f"median_28d_{unit}": summary.baseline_median,
+        f"usual_low_{unit}": summary.usual_low,
+        f"usual_high_{unit}": summary.usual_high,
+    }
+    for key, number in numbers.items():
+        if number is None:
+            continue
+        # Sleep to the nearest 15 minutes, as the screen shows it (LOAD_MODEL.md 11.2); whole
+        # bpm / ms otherwise.
+        values[key] = (
+            presentation_value(metric, number) if metric == "sleep_min" else display(number)
+        )
     values["vs_usual"] = DESCRIPTOR_WORDS[summary.descriptor]
+    values["values_in_7_days"] = summary.week_n
     values["values_in_28_days"] = summary.n
+    if summary.precision == "lower":
+        values["precision"] = LOWER_PRECISION_WORDS
     return Fact(
         id=recovery_fact_id(RECOVERY_IDS[metric]),
         kind="recovery",
@@ -358,7 +393,9 @@ def _analysis_fact(result: Association) -> Fact | None:
     if result.status != "shown" or result.strength is None:
         return None
     values: dict[str, FactValue] = {
-        "pattern": STRENGTH_WORDS[result.strength],
+        # No strength adjective (2026-12-04): the screen says only "tended to", so the model
+        # gets the same two words, never "a stronger tendency".
+        "pattern": "no clear pattern" if result.strength == "no_clear_pattern" else "a tendency",
         "n": result.n,
     }
     if result.direction is not None:

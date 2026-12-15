@@ -15,7 +15,7 @@ vi.mock("@/lib/api/endpoints", async () => ({
 }));
 
 import { createGroupPlan, getCoachDigest, getPlanComparison, withdrawGroupPlan } from "@/lib/api/endpoints";
-import { DIGEST_INTRO, DIGEST_NOT_WARNINGS, GROUP_TITLE_HINT, PROPOSAL_TITLES, PROPOSE_NOT_FOUND } from "@/lib/planning/copy";
+import { DIGEST_NOT_WARNINGS, GROUP_TITLE_HINT, PROPOSAL_TITLES, PROPOSE_NOT_FOUND } from "@/lib/planning/copy";
 import { resetFixtureState, setFixtureEmailVerified } from "@/test/fixtureEndpoints";
 import { FIXTURE_EMPTY_WEEK_START } from "@/test/loadFixtures";
 import { PLANNING_IDS, planFixture } from "@/test/planningFixtures";
@@ -74,10 +74,11 @@ describe("CoachScreen", () => {
     await user.click(within(recipients[0]!).getByRole("button", { name: "Planned vs logged: Mia" }));
     expect(getPlanComparison).toHaveBeenCalledWith(PLANNING_IDS.miaCopy);
     const comparison = await within(recipients[0]!).findByTestId("planned-vs-actual", {}, WAIT);
-    expect(comparison).toHaveTextContent("Estimated planned session load");
+    expect(comparison).toHaveTextContent("Planned session load");
     expect(comparison).toHaveTextContent("270 AU");
-    expect(comparison).toHaveTextContent("Estimated about 20% more than planned");
-    expect(within(comparison).getAllByText(/confidence/).length).toBeGreaterThan(1);
+    expect(comparison).toHaveTextContent("About 20% more than planned");
+    // 2026-12-02: the two session loads show their source, not a confidence word.
+    expect(comparison).not.toHaveTextContent(/(low|medium|high) confidence/i);
     expect(screen.getByRole("link", { name: /Weekly overview/ })).toHaveAttribute("href", "/coach/digest");
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
@@ -197,27 +198,28 @@ describe("DigestScreen", () => {
     resetFixtureState();
   });
 
-  it("shows each athlete's observations, Estimated with confidence and source, and says they are not warnings", async () => {
+  it("shows each athlete's observations in AU with source and an info control, and says they are not warnings", async () => {
     setSearch("start=2026-10-05");
     const { container } = render(<main><DigestScreen /></main>);
     const entry = await screen.findByTestId("digest-entry", {}, WAIT);
     expect(getCoachDigest).toHaveBeenCalledWith("2026-10-05");
     expect(entry).toHaveTextContent("Mia");
-    expect(entry).toHaveTextContent("Estimated · AU");
-    expect(entry).toHaveTextContent("High confidence");
+    // Phase 7b (AC7b.13): the API's "Estimated" label is no longer printed; the unit and the info control are.
+    expect(within(entry).getByText("AU")).toBeInTheDocument();
+    expect(within(entry).getByRole("button", { name: /^About Mia: how it is worked out, what it rests on and source$/ })).toBeInTheDocument();
+    expect(entry).not.toHaveTextContent(/(low|medium|high) confidence/i);
     expect(entry).toHaveTextContent("Reported");
     expect(within(entry).getByRole("list", { name: "Observations for Mia" })).toHaveTextContent(
       "Estimated weekly total about 41% above their average of the last 4 weeks",
     );
     expect(screen.getByTestId("digest-not-warnings")).toHaveTextContent(DIGEST_NOT_WARNINGS);
     // Only athletes who chose to be included and share Load: Mia opted in; Leo shares Load without it.
-    expect(screen.getByText(DIGEST_INTRO)).toBeInTheDocument();
-    expect(DIGEST_INTRO).toBe(
-      "Changes in estimated load for athletes who chose to be included in this overview and share Load with you, each compared with their own history. For athletes under 18, their guardian approved it too.",
-    );
+    // The paragraph under the title is gone (trim of 2026-12-03); one short line says what is listed.
+    expect(screen.queryByText(/Changes in estimated load for athletes who chose to be included/)).toBeNull();
+    expect(screen.getByText(/against each athlete's own history\. Fixed order, not ranked\./)).toBeInTheDocument();
     expect(screen.getAllByTestId("digest-entry")).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/Leo/);
-    expect(screen.getByText(/Lists changes larger than 30%/)).toBeInTheDocument();
+    expect(screen.getByText(/Changes over 30%/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
   });

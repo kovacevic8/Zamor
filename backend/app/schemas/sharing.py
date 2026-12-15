@@ -167,7 +167,14 @@ class GrantCreate(BaseModel):
             "returned, logged or stored (only a keyed hash and a masked hint)."
         )
     )
-    role: GrantRole
+    role: GrantRole = Field(
+        description=(
+            "What the grantee is to the athlete; it limits which categories the grant may name. "
+            "A `sport_psychologist` grant (it may name `wellness` only) also lets that person "
+            "write sport-psychology notes about the athlete, which only the athlete and that "
+            "person can read."
+        )
+    )
     categories: GrantCategories = Field(
         description="Each category named explicitly; health-adjacent ones are separate opt-ins."
     )
@@ -531,6 +538,10 @@ class SharedSessionOut(BaseModel):
     temperature_band: TemperatureBand | None
     humidity_band: HumidityBand | None
     indoor: bool | None
+    start_time: dt.time | None = Field(
+        default=None,
+        description="2026-12-04: local time of day the session started; null when not entered.",
+    )
     activities: list[ActivityOut]
     created_at: dt.datetime
     updated_at: dt.datetime

@@ -25,7 +25,8 @@ ME_URL = "/api/v1/auth/me"
 
 MONDAY = date(2026, 10, 5)
 D = timedelta
-UPPER = ["elbow", "forearm_wrist", "shoulder"]
+# KB 0.5.0 / engine 0.5.1: upper_arm and hand join the upper-limb regions of the side split.
+UPPER = ["elbow", "forearm_wrist", "hand", "shoulder", "upper_arm"]
 
 
 def serves(count: int, *, confidence: float = 0.8) -> dict[str, Any]:
@@ -108,6 +109,11 @@ def test_weekly_side_split_for_right_handed_athlete(auth_client: TestClient) -> 
     regions = regions_by_id(body)
     expected = {"shoulder": (48.0, 43.2, 4.8), "elbow": (30.0, 27.0, 3.0)}
     expected["forearm_wrist"] = (15.0, 13.5, 1.5)
+    # KB 0.5.0 regions, serve scaled 15, share 0.9:
+    # upper_arm muscular 15 x 0.6 = 9 + repetition 9 = 18 -> dominant 16.2, non-dominant 1.8
+    # hand muscular 15 x 0.4 = 6 + repetition 15 x 0.6 = 9 = 15 -> dominant 13.5, non-dominant 1.5
+    expected["upper_arm"] = (18.0, 16.2, 1.8)
+    expected["hand"] = (15.0, 13.5, 1.5)
     for region_id, (total, dominant, non_dominant) in expected.items():
         region = regions[region_id]
         assert region["total"] == pytest.approx(total)
@@ -165,7 +171,7 @@ def test_explain_carries_side_split(auth_client: TestClient) -> None:
     assert split["elbow"]["dominant_pct"] == pytest.approx(90.0)
     assert split["forearm_wrist"]["confidence"] == pytest.approx(0.6)
     assert body["estimate"]["regional"]["serve_count"] == 100
-    assert body["engine_version"] == "0.5.0"
+    assert body["engine_version"] == "0.8.0"
     assert "surface_multiplier" in body["formula"]
 
 

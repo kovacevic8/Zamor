@@ -19,7 +19,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/history",
 }));
 
-import { HistoryScreen } from "./HistoryScreen";
+import { HistoryScreen, LAST_WEEK_LABEL, groupSessionsByWeek } from "./HistoryScreen";
 
 function summary(index: number): SessionSummary {
   return {
@@ -100,5 +100,22 @@ describe("HistoryScreen", () => {
     render(<HistoryScreen />);
 
     await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/login?next=%2Fhistory"));
+  });
+});
+
+describe("groupSessionsByWeek", () => {
+  const on = (date: string, index: number): SessionSummary => ({ ...summary(index), session_date: date });
+
+  it("lists sessions under This week, Last week, or the week's own range, keeping their order", () => {
+    // Wednesday 2 Dec 2026: this week starts Mon 30 Nov, last week Mon 23 Nov.
+    const now = new Date(2026, 11, 2);
+    const groups = groupSessionsByWeek([on("2026-12-01", 0), on("2026-11-30", 1), on("2026-11-29", 2), on("2026-11-10", 3)], now);
+    expect(groups.map((group) => group.label)).toEqual(["This week", LAST_WEEK_LABEL, expect.stringContaining("2026")]);
+    expect(groups.map((group) => group.items.map((item) => item.id))).toEqual([["session-0", "session-1"], ["session-2"], ["session-3"]]);
+    expect(groups.map((group) => group.start)).toEqual(["2026-11-30", "2026-11-23", "2026-11-09"]);
+  });
+
+  it("returns nothing for an empty list", () => {
+    expect(groupSessionsByWeek([], new Date(2026, 11, 2))).toEqual([]);
   });
 });

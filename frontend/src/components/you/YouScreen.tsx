@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { todayIso } from "@/components/auth/validation";
 import { useAthleteCapabilities, useOptionalAthlete } from "@/components/layout/AthleteProvider";
-import { GuidanceList, regionNamesOf } from "@/components/soreness/GuidanceList";
+import { GuidanceList } from "@/components/soreness/GuidanceList";
 import { SorenessList } from "@/components/soreness/SorenessList";
-import { Button, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
+import { Button, ErrorMessage, PageTitle, SCIENCE_LINK_LABEL, Spinner, scienceHref } from "@/components/ui";
 import { logout } from "@/lib/api/endpoints";
-import { lastDaysRange, useDeleteSoreness, useForgetPhrase, useMutation, useSoreness, useVocabulary, useWellness } from "@/lib/phase3/hooks";
+import { lastDaysRange, useBodyAreas, useDeleteSoreness, useForgetPhrase, useMutation, useSoreness, useVocabulary, useWellness } from "@/lib/phase3/hooks";
 import { deleteWellness } from "@/lib/api/endpoints";
 import type { SorenessEntry, VocabularyItem, WellnessCheckin } from "@/lib/phase3/types";
 import { useHydrated } from "@/lib/useHydrated";
@@ -22,17 +22,20 @@ import { YOUR_DATA_HEADING, YOUR_DATA_LINK } from "@/lib/account/copy";
 import { CONNECTIONS_HEADING, CONNECTIONS_LINK } from "@/lib/integrations/copy";
 import { AskZamorLink } from "@/components/ask/AskZamorLink";
 import { HandednessSetting } from "@/components/tennis/HandednessSetting";
+import { BackhandSetting } from "@/components/tennis/BackhandSetting";
+import { MaxHeartRateSetting } from "./MaxHeartRateSetting";
 import { SportsSetting } from "./SportsSetting";
 import { SAVED_PHRASES_HEADING, VocabularyList } from "./VocabularyList";
 import { WELLNESS_HEADING, WellnessTable } from "./WellnessTable";
 import { AccountSettings } from "./AccountSettings";
+import { PrimaryUseSetting } from "./PrimaryUseSetting";
+import { MY_RECORD_LINK } from "@/lib/records/copy";
+import { TEAMS_TITLE } from "@/lib/teams/copy";
 
 export const YOU_TITLE = "You";
 export const SORENESS_HEADING = "Soreness and pain";
 export const SORENESS_LIST_LABEL = "Soreness and pain, last 14 days";
-/** Phase 5: accurate now that sharing exists (was "private to you and not shared with anyone"). */
-export const PRIVACY_NOTE =
-  "Your check-ins and soreness or pain entries are private unless you share them. You control who sees what on Sharing. Your weekly check-in averages (never your notes) help write “Your week in words”.";
+export const ABOUT_HEADING = "About";
 export const SHARING_HEADING = "Sharing";
 export const SHARING_LINK_LABEL = "Sharing and who can see what";
 export const CHECKIN_DELETE_ERROR = "Couldn't delete that check-in. Please try again.";
@@ -72,6 +75,7 @@ export function YouScreen() {
   const vocabulary = useVocabulary();
   const wellness = useWellness(range);
   const soreness = useSoreness(range);
+  const bodyAreas = useBodyAreas();
   const { forgetPhrase, deleting: deletingPhrase, error: phraseError } = useForgetPhrase();
   const { deleteSoreness, deleting: deletingSoreness, error: sorenessDeleteError } = useDeleteSoreness();
   const checkinDelete = useMutation(deleteWellness, CHECKIN_DELETE_ERROR);
@@ -107,8 +111,9 @@ export function YouScreen() {
     <div className="flex flex-col gap-6">
       <PageTitle eyebrow={athlete?.display_name}>{YOU_TITLE}</PageTitle>
       <SharedWithIndicator className="self-start" />
-      <p className="text-sm text-muted">{PRIVACY_NOTE}</p>
 
+      {/* From `lg` the sections flow into two columns, read down the left one first; a section never splits. */}
+      <div className="flex flex-col gap-6 lg:block lg:columns-2 lg:gap-x-[72px] lg:[&>*]:mb-8 lg:[&>*]:break-inside-avoid">
       <section aria-labelledby="you-sharing-heading" className="flex flex-col gap-2">
         <h2 id="you-sharing-heading" className="text-lg font-bold">
           {SHARING_HEADING}
@@ -132,8 +137,23 @@ export function YouScreen() {
               <span aria-hidden="true">›</span>
             </Link>
           ) : null}
+          {/* Phase 7b: teams and the shared record are adults-only. */}
+          {athlete && !isMinor ? (
+            <Link href="/teams" className={SHARING_LINK_CLASS}>
+              <span>{TEAMS_TITLE}</span>
+              <span aria-hidden="true">›</span>
+            </Link>
+          ) : null}
+          {/* Health problems and measurements on /records are every athlete's own log, minors included. */}
+          {athlete ? (
+            <Link href="/records" className={SHARING_LINK_CLASS}>
+              <span>{MY_RECORD_LINK}</span>
+              <span aria-hidden="true">›</span>
+            </Link>
+          ) : null}
         </nav>
       </section>
+      <PrimaryUseSetting />
 
       <section aria-labelledby="phrases-heading" className="flex flex-col gap-2">
         <h2 id="phrases-heading" className="text-lg font-bold">
@@ -166,6 +186,7 @@ export function YouScreen() {
           <WellnessTable
             items={wellness.data.items}
             baselines={wellness.data.baselines}
+            sleep={wellness.data.sleep}
             deleting={checkinDelete.busy}
             onDelete={(item) => void handleDeleteCheckin(item)}
           />
@@ -183,10 +204,11 @@ export function YouScreen() {
         ) : null}
         {soreness.error ? <SectionError message={soreness.error} onRetry={soreness.reload} /> : null}
         {sorenessDeleteError ? <ErrorMessage>{sorenessDeleteError}</ErrorMessage> : null}
-        {soreness.data ? <GuidanceList guidanceByRegion={soreness.data.guidance_by_region} names={regionNamesOf(soreness.data.items)} /> : null}
+        {soreness.data ? <GuidanceList guidanceByArea={soreness.data.guidance_by_area} /> : null}
         {soreness.data ? (
           <SorenessList
             items={soreness.data.items}
+            options={bodyAreas.data}
             label={SORENESS_LIST_LABEL}
             deleting={deletingSoreness}
             onDelete={(entry) => void handleDeleteSoreness(entry)}
@@ -197,6 +219,10 @@ export function YouScreen() {
       <SportsSetting />
 
       {capabilities.asymmetry ? <HandednessSetting /> : null}
+        {/* Backhand: with the playing hand it words which arm a stroke is on (docs/DESIGN.md 16.20). */}
+        {capabilities.asymmetry ? <BackhandSetting /> : null}
+
+        <MaxHeartRateSetting />
 
       {capabilities.equipment ? <EquipmentSection today={today} /> : null}
 
@@ -223,6 +249,16 @@ export function YouScreen() {
         </Link>
       </section>
 
+      <section aria-labelledby="you-about-heading" className="flex flex-col gap-2">
+        <h2 id="you-about-heading" className="text-lg font-bold">
+          {ABOUT_HEADING}
+        </h2>
+        <Link href={scienceHref()} className={SHARING_LINK_CLASS} data-testid="you-science-link">
+          <span>{SCIENCE_LINK_LABEL}</span>
+          <span aria-hidden="true">›</span>
+        </Link>
+      </section>
+
       <section aria-labelledby="logout-heading" className="flex flex-col gap-2">
         <h2 id="logout-heading" className="sr-only">
           Log out
@@ -231,6 +267,7 @@ export function YouScreen() {
           Log out
         </Button>
       </section>
+      </div>
     </div>
   );
 }

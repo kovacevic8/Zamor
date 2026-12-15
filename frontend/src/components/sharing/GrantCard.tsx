@@ -35,6 +35,8 @@ import {
   grantDisplayStatus,
   grantRoleLine,
   grantStatusText,
+  sharingSince,
+  sharingSinceText,
   stopSharingQuestion,
   withdrawInvitationQuestion,
 } from "@/lib/sharing/copy";
@@ -49,6 +51,7 @@ import {
   type GrantEditForm,
   type GrantFormErrors,
 } from "@/lib/sharing/grantForm";
+import { TEAM_SCOPED_NOTE } from "@/lib/sharing/copy";
 import { CategoryChips, CategoryToggles, DigestToggle, InlineConfirm, StatusPill, type StatusTone } from "./SharingParts";
 
 type GrantCardProps = {
@@ -126,6 +129,7 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
 
   const status = grantDisplayStatus(grant);
   const ended = !live;
+  const since = sharingSince(grant);
 
   return (
     <Card as="li" className="flex flex-col gap-3" aria-labelledby={headingId} data-testid="grant-card" data-status={status}>
@@ -135,6 +139,11 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
             {name}
           </h3>
           <p className="text-sm text-muted">{grantRoleLine(grant.role)}</p>
+          {grant.team_id ? (
+            <p className="text-xs text-muted" data-testid="grant-team-scope">
+              {TEAM_SCOPED_NOTE}
+            </p>
+          ) : null}
         </div>
         <StatusPill tone={toneOf(grant)}>{grantStatusText(grant)}</StatusPill>
       </div>
@@ -143,6 +152,11 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
         <span className="text-muted">{PURPOSE_LABEL}: </span>
         {grant.purpose}
       </p>
+      {live && since ? (
+        <p className="text-sm text-muted" data-testid="grant-since">
+          {sharingSinceText(formatDate(toIsoDate(new Date(since))))}
+        </p>
+      ) : null}
       {canOnlyStop ? null : <p className="text-sm text-muted">
         {endsOnText(formatDate(toIsoDate(new Date(grant.declined_at ?? grant.revoked_at ?? grant.ends_at))), ended)}
       </p>}
@@ -156,7 +170,14 @@ export function GrantCard({ grant, today, isMinor, onChanged }: GrantCardProps) 
 
       {mode === "edit" ? (
         <form onSubmit={(event) => void handleSave(event)} noValidate className="flex flex-col gap-3" aria-label={`${EDIT_GRANT_LABEL} ${name}`}>
-          <CategoryToggles legend={CATEGORIES_LABEL} value={form.categories} error={errors.categories} onChange={(categories) => setForm({ ...form, categories })} />
+          <CategoryToggles
+            legend={CATEGORIES_LABEL}
+            value={form.categories}
+            error={errors.categories}
+            role={grant.role ?? undefined}
+            recordCategories={!isMinor}
+            onChange={(categories) => setForm({ ...form, categories })}
+          />
           {offersDigest(grant.role) ? (
             <DigestToggle checked={form.digest} isMinor={isMinor} onChange={(digest) => setForm({ ...form, digest })} />
           ) : null}

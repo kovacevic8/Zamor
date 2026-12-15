@@ -50,7 +50,8 @@
  *
  * Phase 6 imports, reconciliation, recovery, analyses and Ask Zamor: `phase6Endpoints.ts`
  * (re-exported here, reset with everything else). Provider connections (WHOOP, Garmin):
- * `connectionsEndpoints.ts`, likewise.
+ * `connectionsEndpoints.ts`, likewise. Phase 7b teams, memberships and records: `teamsEndpoints.ts`,
+ * likewise.
  *
  * Only the functions the load, Today, Body, Trends, /you, tournament and session-detail screens
  * call are provided; a test that needs `getSession`, `patchSession`, ... adds its own mocks on top.
@@ -59,6 +60,9 @@ import { validationFailure } from "./validationFixtures";
 import { vi } from "vitest";
 import { resetPhase6FixtureState, wearableLinkedSessionIds } from "./phase6Endpoints";
 import { resetConnectionsFixtureState } from "./connectionsEndpoints";
+import { resetTeamsFixtureState } from "./teamsEndpoints";
+import { resetIllnessFixtureState } from "./illnessEndpoints";
+import { resetHealthRecordsFixtureState } from "./healthRecordsEndpoints";
 import type { SessionDateRange } from "@/lib/api/endpoints";
 import type {
   CoachDigestResponse,
@@ -140,6 +144,8 @@ import { ALL_CAPABILITIES, NO_CAPABILITIES } from "@/lib/sport/capabilities";
 import { MAX_MATCHES_PER_SESSION, WALKOVER_SCORE, isValidScore, normalizeScore, scoreEndsInRetirement } from "@/lib/tennis/matchForm";
 import { USAGE_RESET_EVENTS } from "@/lib/tennis/equipment";
 import type {
+  BodyAreasResponse,
+  SafetyNotesResponse,
   SorenessCreateRequest,
   SorenessCreateResponse,
   SorenessEntry,
@@ -202,11 +208,15 @@ import {
   WEEKLY_REPORT_FALLBACK_FIXTURE,
   WEEKLY_REPORT_FIXTURE,
   WEEKLY_REPORT_UNAVAILABLE_FIXTURE,
+  BODY_AREAS_FIXTURE,
+  SAFETY_NOTES_FIXTURE,
   baselinesAsOf,
   checkinWithUsual,
-  fixtureRegionName,
   guidanceAsOf,
+  guidanceByArea,
   guidanceByRegion,
+  sleepSummaryAsOf,
+  sorenessRow,
   normalizePhrase,
   seededSoreness,
   seededWellness,
@@ -502,6 +512,14 @@ export const deleteVocabulary = vi.fn((id: string): Promise<void> => {
   return settle(undefined);
 });
 
+// --- Rest days (2026-12-02) ------------------------------------------------------------------
+
+/** `PUT /rest-days/{date}`: answers the marked day (the fixture weeks carry no day states). */
+export const markRestDay = vi.fn((date: string): Promise<{ date: string }> => settle({ date }));
+
+/** `DELETE /rest-days/{date}`. */
+export const unmarkRestDay = vi.fn((date: string): Promise<void> => settle(date ? undefined : undefined));
+
 // --- Wellness (Phase 3) ----------------------------------------------------------------------
 
 let wellness = new Map<string, WellnessCheckin>();
@@ -513,7 +531,7 @@ function wellnessEntries(): WellnessCheckin[] {
 /** `PUT /wellness/{date}`: upserts and compares the day with the 28 days before it. */
 export const putWellness = vi.fn((date: string, body: WellnessUpsertRequest): Promise<WellnessCheckin> => {
   const others = wellnessEntries().filter((entry) => entry.date !== date);
-  const entry = checkinWithUsual(date, { ...body, note: body.note ? body.note : null }, baselinesAsOf(others, date));
+  const entry = checkinWithUsual(date, { ...body, note: body.note ? body.note : null }, others);
   wellness.set(date, entry);
   return settle(entry);
 });
@@ -523,6 +541,7 @@ export const getWellness = vi.fn((start: string, end: string): Promise<WellnessR
   settle({
     items: wellnessEntries().filter((entry) => entry.date >= start && entry.date <= end),
     baselines: baselinesAsOf(wellnessEntries(), end),
+    sleep: sleepSummaryAsOf(wellnessEntries(), end),
     start,
     end,
   }),
@@ -539,20 +558,15 @@ export const deleteWellness = vi.fn((date: string): Promise<void> => {
 
 let soreness: SorenessEntry[] = [];
 
-/** `POST /soreness`: stores the entry and attaches the guidance as of its date and as of `FIXTURE_TODAY`. */
+/** `POST /soreness`: stores the entry and attaches its area's guidance as of its date and as of `FIXTURE_TODAY`. */
 export const createSoreness = vi.fn((body: SorenessCreateRequest): Promise<SorenessCreateResponse> => {
-  const stored = { ...body, note: body.note ? body.note : null, id: fixtureId("sore") };
-  const all = [...soreness, stored];
-  const entry: SorenessEntry = {
-    ...stored,
-    region_name: fixtureRegionName(body.region_id),
-    guidance: guidanceAsOf(all, body.region_id, body.date),
-  };
+  const row = sorenessRow({ ...body, note: body.note ? body.note : null, id: fixtureId("sore") });
+  const entry: SorenessEntry = { ...row, guidance: guidanceAsOf([...soreness, row], row, body.date) };
   soreness = [...soreness, entry];
-  return settle({ ...entry, guidance_today: guidanceAsOf(soreness, body.region_id, FIXTURE_TODAY) });
+  return settle({ ...entry, guidance_today: guidanceAsOf(soreness, row, FIXTURE_TODAY) });
 });
 
-/** `GET /soreness?start=&end=`: entries in the range, oldest first, plus the guidance per region as of `end`. */
+/** `GET /soreness?start=&end=`: entries in the range, oldest first, plus the guidance per area and side as of `end`. */
 export const getSoreness = vi.fn((start: string, end: string): Promise<SorenessRangeResponse> =>
   settle({
     items: soreness
@@ -560,9 +574,16 @@ export const getSoreness = vi.fn((start: string, end: string): Promise<SorenessR
       .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)),
     start,
     end,
+    guidance_by_area: guidanceByArea(soreness, start, end),
     guidance_by_region: guidanceByRegion(soreness, start, end),
   }),
 );
+
+/** `GET /soreness/areas`: the fixed lists the pain log is entered from. */
+export const getSorenessAreas = vi.fn((): Promise<BodyAreasResponse> => settle(BODY_AREAS_FIXTURE));
+
+/** `GET /safety-info`: the two static notes. */
+export const getSafetyInfo = vi.fn((): Promise<SafetyNotesResponse> => settle(SAFETY_NOTES_FIXTURE));
 
 /** `DELETE /soreness/{id}` */
 export const deleteSoreness = vi.fn((id: string): Promise<void> => {
@@ -637,6 +658,11 @@ let athlete: AthleteOut = { ...ATHLETE_FIXTURE };
 /** Sets the fixture athlete's dominant hand (tests of the "set your dominant hand" prompt). */
 export function setFixtureHandedness(handedness: AthleteOut["handedness"]): void {
   athlete = { ...athlete, handedness };
+}
+
+/** Sets how the fixture athlete hits a backhand (unset in the fixture; the left-and-right sentence on Body needs it). */
+export function setFixtureBackhand(backhand: AthleteOut["backhand"]): void {
+  athlete = { ...athlete, backhand };
 }
 
 /**
@@ -720,7 +746,13 @@ function emailNotVerified(): ApiError {
 }
 
 /** `GET /auth/me` */
-export const me = vi.fn(() => settle(authResponse(athlete, emailVerified, FIXTURE_EMAIL)));
+export const me = vi.fn(() => settle(authResponse(athlete, emailVerified, FIXTURE_EMAIL, primaryUse)));
+
+/** Phase 7b: how the fixture account uses Zamor (`UserOut.primary_use`), athlete unless set. */
+let primaryUse: AuthResponse["user"]["primary_use"] = "athlete";
+export function setFixturePrimaryUse(use: AuthResponse["user"]["primary_use"]): void {
+  primaryUse = use;
+}
 
 /** The backend's display-name filter, roughly: an `@`, a URL/domain or 7+ digits is refused. */
 const CONTACT_LIKE = /@|https?:|www\.|\.(?:com|net|org|io)\b|(?:\d[\s-]?){7,}/i;
@@ -738,15 +770,22 @@ export const updateProfile = vi.fn((body: ProfilePatch): Promise<AuthResponse> =
   if (secondary.includes(primary)) {
     return Promise.reject(invalid("sports_conflict", "Your main sport is already covered. Pick other sports as secondary sports."));
   }
+  // Phase 7b: staff / guardian need an adult (`403 adults_only`); athlete is always allowed.
+  if (body.primary_use && body.primary_use !== "athlete" && athlete.is_minor) {
+    return Promise.reject(new ApiError({ status: 403, code: "adults_only", message: "This is for people aged 18 or over." }));
+  }
+  if (body.primary_use) primaryUse = body.primary_use;
   athlete = {
     ...athlete,
     ...(body.handedness !== undefined ? { handedness: body.handedness } : {}),
+    ...(body.backhand !== undefined ? { backhand: body.backhand } : {}),
+    ...(body.max_heart_rate !== undefined ? { max_heart_rate: body.max_heart_rate } : {}),
     ...(typeof body.display_name === "string" ? { display_name: body.display_name.trim() } : {}),
     primary_sport: primary,
     secondary_sports: [...secondary],
     capabilities: fixtureCapabilities([primary, ...secondary]),
   };
-  return settle(authResponse(athlete, emailVerified, FIXTURE_EMAIL));
+  return settle(authResponse(athlete, emailVerified, FIXTURE_EMAIL, primaryUse));
 });
 
 /** `POST /auth/resend-verification`: 204. */
@@ -782,7 +821,7 @@ function matchRuleError(score: string | null, result: MatchOut["result"], retire
 }
 
 /** `POST /sessions/{id}/matches`: validates the score and pairings like the API and appends. */
-export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<MatchOut> => {
+export const createMatch = vi.fn((sessionId: string, body: MatchIn & Pick<MatchOut, "format" | "games_played" | "doubles">): Promise<MatchOut> => {
   const score = body.score === null || body.score === undefined ? null : normalizeScore(body.score);
   if (score !== null && !isValidScore(score)) return Promise.reject(validationFailure("score", "value_error", "Value error, score must be 1-5 sets like '6-4 7-6(5)'"));
   const ruleError = matchRuleError(score, body.result, body.retired_by ?? null);
@@ -804,6 +843,9 @@ export const createMatch = vi.fn((sessionId: string, body: MatchIn): Promise<Mat
     surface: body.surface ?? null,
     self_rating: body.self_rating ?? null,
     tournament_id: body.tournament_id ?? null,
+    format: body.format ?? null,
+    games_played: body.games_played ?? null,
+    doubles: body.doubles ?? null,
     created_at: now,
     updated_at: now,
   };
@@ -1448,19 +1490,28 @@ export const getSharedWeeklyLoad = vi.fn(async (athleteId: string, start: string
   await sharedGate(athleteId, "load");
   const week = withPreviousWeek(withRegionDeltas(redateWeek(WEEKLY_LOAD_FIXTURE, start), start), start);
   // Which activities a session held is `training` data, not `load`: empty in the shared view.
-  return settle({ ...week, sessions: week.sessions.map((item) => ({ ...item, canonical_ids: [] })) });
+  // Session types, hard and rest days, the strength dose and the sites are own-view only.
+  return settle({
+    ...week,
+    sessions: week.sessions.map((item) => ({ ...item, canonical_ids: [] })),
+    by_session_type: [],
+    hard_days: null,
+    rest_days: null,
+    strength: null,
+    sites: [],
+  });
 });
 
 export const getSharedWellness = vi.fn(async (athleteId: string, start: string, end: string): Promise<WellnessRangeResponse> => {
   await sharedGate(athleteId, "wellness");
   const items = [...wellness.values()].filter((entry) => entry.date >= start && entry.date <= end).map((entry) => ({ ...entry, note: null }));
-  return settle({ items, baselines: baselinesAsOf(wellnessEntries(), end), start, end });
+  return settle({ items, baselines: baselinesAsOf(wellnessEntries(), end), sleep: sleepSummaryAsOf(wellnessEntries(), end), start, end });
 });
 
 export const getSharedSoreness = vi.fn(async (athleteId: string, start: string, end: string): Promise<SorenessRangeResponse> => {
   await sharedGate(athleteId, "soreness");
   const items = soreness.filter((entry) => entry.date >= start && entry.date <= end).map((entry) => ({ ...entry, note: null }));
-  return settle({ items, start, end, guidance_by_region: guidanceByRegion(soreness, start, end) });
+  return settle({ items, start, end, guidance_by_area: guidanceByArea(soreness, start, end), guidance_by_region: guidanceByRegion(soreness, start, end) });
 });
 
 export const getSharedMatches = vi.fn(
@@ -1617,10 +1668,16 @@ export const listGuardianProposals = vi.fn((minorId: string): Promise<GuardianPr
 
 export * from "./phase6Endpoints";
 export * from "./connectionsEndpoints";
+export * from "./teamsEndpoints";
+export * from "./illnessEndpoints";
+export * from "./healthRecordsEndpoints";
 
 export function resetFixtureState(): void {
   resetPhase6FixtureState();
   resetConnectionsFixtureState();
+  resetTeamsFixtureState();
+  resetIllnessFixtureState();
+  resetHealthRecordsFixtureState();
   sessionSummaries = [];
   plannedSessions = [...seededProposals(), ...seededOwnPlans()];
   groupPlans = seededGroups();
@@ -1632,6 +1689,7 @@ export function resetFixtureState(): void {
   nextId = 0;
   athlete = { ...ATHLETE_FIXTURE };
   emailVerified = true;
+  primaryUse = "athlete";
   matches = [];
   tournaments = [OCTOBER_OPEN, SEPTEMBER_OPEN];
   equipment = seededEquipment();
@@ -1651,6 +1709,8 @@ export function resetFixtureState(): void {
     deleteAccount,
     logout,
     getWeeklyLoad,
+    markRestDay,
+    unmarkRestDay,
     getSessionLoad,
     listKbActivities,
     recomputeLoad,
@@ -1662,6 +1722,8 @@ export function resetFixtureState(): void {
     getWellness,
     deleteWellness,
     createSoreness,
+    getSorenessAreas,
+    getSafetyInfo,
     getSoreness,
     deleteSoreness,
     getWeeklyReport,

@@ -19,9 +19,13 @@ activities:
       knee: {joint: 0.6, tendon: 0.6, impact: 0.6, deceleration: 0.6}
       calves: {muscular: 0.6, impact: 0.6}
       achilles: {tendon: 0.6}
-      ankle_foot: {joint: 0.6, impact: 0.6, deceleration: 0.4}
+      ankle_foot: {joint: 0.6, impact: 0.2, deceleration: 0.4}
+      foot: {impact: 0.4, tendon: 0.4}
       shoulder: {repetition: 0.4}
       forearm_wrist: {repetition: 0.4}
+      shin: {impact: 0.4}
+      hand: {repetition: 0.4, joint: 0.2}
+      upper_arm: {repetition: 0.2}
       whole_body: {metabolic: 0.8, neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -30,6 +34,13 @@ activities:
           Catch-all for a team practice: drills, shooting and some live play. Frequent jumps,
           landings and hard decelerations on a hard floor make knee (incl. patellar tendon) and
           ankle the emphasised regions; shooting and passing add upper-limb repetition.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: landing and foot-strike impact formerly on ankle_foot is shared
+          between ankle and foot; foot tendon stands for plantar fascia loading in jumps and
+          push-offs, shin for tibial loading in landings and running. Hand for catching, dribbling
+          and shooting contacts (finger joints), upper_arm for passing and shooting. Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: basketball_game
     name: Basketball game
@@ -47,9 +58,13 @@ activities:
       knee: {joint: 0.6, tendon: 0.8, impact: 0.8, deceleration: 0.8}
       calves: {muscular: 0.6, impact: 0.8}
       achilles: {tendon: 0.8}
-      ankle_foot: {joint: 0.6, impact: 0.8, deceleration: 0.6}
+      ankle_foot: {joint: 0.6, impact: 0.4, deceleration: 0.6}
+      foot: {impact: 0.4, tendon: 0.4}
       shoulder: {repetition: 0.4}
       forearm_wrist: {repetition: 0.4}
+      shin: {impact: 0.4}
+      hand: {repetition: 0.4, joint: 0.2}
+      upper_arm: {repetition: 0.2}
       whole_body: {metabolic: 1.0, neuromuscular: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -58,6 +73,13 @@ activities:
           Competitive full-court play; duration is minutes on the floor, not game clock or time in
           the gym. Maximal jumps, contested landings and sprint-stop sequences push knee and ankle
           impact and deceleration above practice.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: landing and foot-strike impact formerly on ankle_foot is shared
+          between ankle and foot; foot tendon stands for plantar fascia loading in jumps and
+          push-offs, shin for tibial loading in landings and running. Hand for catching, dribbling
+          and shooting contacts (finger joints), upper_arm for passing and shooting. Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: basketball_scrimmage
     name: Basketball scrimmage
@@ -75,9 +97,13 @@ activities:
       knee: {joint: 0.6, tendon: 0.8, impact: 0.8, deceleration: 0.8}
       calves: {muscular: 0.6, impact: 0.6}
       achilles: {tendon: 0.6}
-      ankle_foot: {joint: 0.6, impact: 0.6, deceleration: 0.6}
+      ankle_foot: {joint: 0.6, impact: 0.2, deceleration: 0.6}
+      foot: {impact: 0.4, tendon: 0.4}
       shoulder: {repetition: 0.4}
       forearm_wrist: {repetition: 0.4}
+      shin: {impact: 0.4}
+      hand: {repetition: 0.4, joint: 0.2}
+      upper_arm: {repetition: 0.2}
       whole_body: {metabolic: 0.8, neuromuscular: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -86,6 +112,13 @@ activities:
           Live play in practice (half or full court). Same movement content as a game with more
           stoppages for coaching. The bare word "scrimmage" is used in several sports and is
           deliberately not an alias anywhere; sport-prefixed forms are used instead.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: landing and foot-strike impact formerly on ankle_foot is shared
+          between ankle and foot; foot tendon stands for plantar fascia loading in jumps and
+          push-offs, shin for tibial loading in landings and running. Hand for catching, dribbling
+          and shooting contacts (finger joints), upper_arm for passing and shooting. Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: basketball_shooting_drill
     name: Basketball shooting drill
@@ -102,6 +135,9 @@ activities:
       knee: {impact: 0.4, tendon: 0.4}
       calves: {impact: 0.4, muscular: 0.2}
       quadriceps: {muscular: 0.2}
+      hand: {repetition: 0.6, muscular: 0.2}
+      upper_arm: {muscular: 0.2, repetition: 0.6}
+      foot: {impact: 0.2}
       whole_body: {metabolic: 0.2, neuromuscular: 0.2}
     mapping_confidence: low
     evidence:
@@ -111,6 +147,11 @@ activities:
           lower-limb impact is low per shot. Intended dominant_side_share would be about 0.8
           (one-handed release with the guide hand assisting) if the engine supported side splits
           outside tennis; recorded here only, not set.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for triceps elbow extension in every shot, hand for
+          the release, foot for low jump-shot landings. Expert estimate, not yet reviewed by a sport
+          scientist.
 
   - id: basketball_ball_handling_drill
     name: Ball-handling drill
@@ -126,6 +167,8 @@ activities:
       quadriceps: {muscular: 0.4}
       hip_glutes: {muscular: 0.4}
       calves: {muscular: 0.2}
+      hand: {repetition: 0.6, muscular: 0.4}
+      upper_arm: {repetition: 0.2}
       whole_body: {metabolic: 0.4}
     mapping_confidence: low
     evidence:
@@ -133,6 +176,10 @@ activities:
         note: >-
           Stationary or walking dribbling in a low athletic stance; forearm and wrist repetition
           plus a sustained quadriceps/glute demand from the stance. Low systemic demand.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: dribbling is finger and hand work first; upper_arm for the
+          repeated push. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: basketball_defensive_slides
     name: Defensive slides / closeouts
@@ -150,6 +197,8 @@ activities:
       calves: {muscular: 0.6, tendon: 0.4}
       achilles: {tendon: 0.4}
       ankle_foot: {joint: 0.6, deceleration: 0.6}
+      foot: {impact: 0.4}
+      shin: {muscular: 0.4}
       whole_body: {metabolic: 0.8, neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -158,6 +207,11 @@ activities:
           Low-stance lateral shuffling with sprint-to-stop closeouts. Adductor, glute and
           quadriceps demand from the stance and push-offs; ankle and knee deceleration from the
           stops. No upper-limb regions, so no side share question arises.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot for repeated lateral foot plants, shin for tibialis
+          anterior work in the low stance and braking steps. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: basketball_conditioning_runs
     name: Basketball conditioning runs
@@ -175,7 +229,9 @@ activities:
       calves: {muscular: 0.8, impact: 0.6, tendon: 0.6}
       achilles: {tendon: 0.8}
       knee: {deceleration: 0.8, impact: 0.4}
-      ankle_foot: {impact: 0.6, deceleration: 0.6}
+      ankle_foot: {impact: 0.2, deceleration: 0.6}
+      foot: {impact: 0.4, tendon: 0.4}
+      shin: {impact: 0.4, muscular: 0.4}
       whole_body: {metabolic: 1.0, neuromuscular: 0.6}
     mapping_confidence: moderate
     evidence:
@@ -183,6 +239,12 @@ activities:
         note: >-
           Court-length sprint repeats with hard stops and turns on a hard floor; duration is work
           plus short recoveries. Deceleration density is the main difference from track intervals.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: foot-strike impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading at push-off, shin for tibial
+          loading and tibialis anterior work at foot strike. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: basketball_rebounding_finishing_drill
     name: Rebounding / layup drill
@@ -194,13 +256,17 @@ activities:
     movement_patterns: [jump, landing, acceleration, deceleration, vertical_push]
     regions:
       knee: {impact: 0.8, tendon: 0.8, joint: 0.6}
-      ankle_foot: {impact: 0.8, joint: 0.6}
+      ankle_foot: {impact: 0.4, joint: 0.6}
+      foot: {impact: 0.4, tendon: 0.4}
       calves: {impact: 0.8, tendon: 0.6}
       achilles: {tendon: 0.8}
       quadriceps: {muscular: 0.6, deceleration: 0.4}
       hip_glutes: {muscular: 0.6}
       shoulder: {repetition: 0.4, muscular: 0.2}
       forearm_wrist: {repetition: 0.4}
+      shin: {impact: 0.4}
+      hand: {repetition: 0.4, joint: 0.2}
+      upper_arm: {repetition: 0.2}
       whole_body: {neuromuscular: 0.8, metabolic: 0.6}
     mapping_confidence: low
     evidence:
@@ -208,3 +274,10 @@ activities:
         note: >-
           High jump-and-land density (repeated layups, rebounds, post finishes) with light upper-limb
           repetition. Jump count per minute is the real driver and varies a lot between drills.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: landing and foot-strike impact formerly on ankle_foot is shared
+          between ankle and foot; foot tendon stands for plantar fascia loading in jumps and
+          push-offs, shin for tibial loading in landings and running. Hand for catching and
+          finishing contacts (finger joints), upper_arm for reaching and finishing. Expert estimate,
+          not yet reviewed by a sport scientist.

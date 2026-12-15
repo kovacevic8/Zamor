@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Button, Card, ErrorMessage, PageTitle, Spinner } from "@/components/ui";
+import { Button, Card, ErrorMessage, Spinner } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { askCoach, setCoachQAOptIn } from "@/lib/api/endpoints";
 import type { CoachAskResponse, CoachQAStatus } from "@/lib/api/types";
@@ -32,6 +32,9 @@ import { cn } from "@/lib/cn";
 import { useCoachQAStatus } from "@/lib/integrations/hooks";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { AnswerView } from "./AnswerView";
+import { AssistantWave } from "./AssistantWave";
+import { joinDictation } from "@/components/today/LogComposer";
+import { MicButton } from "@/components/today/MicButton";
 import { OptInSwitch } from "./OptInSwitch";
 
 type Asked = { question: string; response: CoachAskResponse };
@@ -53,6 +56,8 @@ export function askErrorMessage(error: unknown, dailyLimit: number | null): stri
  * sources, and how many questions are left today. The question and answer live only in this
  * screen's state: nothing is written to the browser's storage, and the box has autocomplete off.
  */
+export const ASK_VOICE_PROMPT = "Ask your question.";
+
 export function AskScreen() {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const initial = useCoachQAStatus();
@@ -68,6 +73,7 @@ export function AskScreen() {
   const [asked, setAsked] = useState<Asked | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const answerHeading = useRef<HTMLHeadingElement>(null);
+  const dictationBase = useRef("");
   const questionId = useId();
   const hintId = useId();
   const counterId = useId();
@@ -131,8 +137,14 @@ export function AskScreen() {
   const describedBy = [hintId, counterId, questionError ? errorId : null].filter(Boolean).join(" ");
 
   return (
-    <div className="flex flex-col gap-5">
-      <PageTitle>{ASK_TITLE}</PageTitle>
+    <div className="flex flex-col gap-4 lg:gap-[22px]">
+      {/* Zamor's presence (handoff app-ask): the wave listens while you type and ripples while it works. */}
+      <div className="flex flex-col items-center gap-4 text-center lg:gap-[22px]">
+        <AssistantWave state={asking || toggling ? "thinking" : question.trim().length > 0 ? "listening" : "idle"} height={asked ? 64 : 84} className={asked ? "w-full" : "w-full lg:!h-[110px]"} />
+        <h1 className="!text-[34px] !leading-[38px] lg:!text-[56px] lg:!leading-[60px]">
+          <span className="dim">Ask</span> Zamor
+        </h1>
+      </div>
 
       {initial.loading && !status ? (
         <div className="flex justify-center py-6">
@@ -151,7 +163,7 @@ export function AskScreen() {
       ) : null}
 
       {status && !status.enabled ? (
-        <Card as="section" aria-labelledby="opt-in-heading" className="flex flex-col gap-3" data-testid="ask-opt-in">
+        <Card as="section" aria-labelledby="opt-in-heading" className="app-plain flex flex-col gap-3" data-testid="ask-opt-in">
           <h2 id="opt-in-heading" className="text-lg font-bold">
             {OPT_IN_HEADING}
           </h2>
@@ -172,16 +184,16 @@ export function AskScreen() {
 
       {status && status.enabled ? (
         <>
-          <form onSubmit={(event) => void handleAsk(event)} noValidate className="flex flex-col gap-2" aria-label={ASK_TITLE}>
-            <label htmlFor={questionId} className="text-sm font-medium">
+          <form onSubmit={(event) => void handleAsk(event)} noValidate className="mt-2 flex flex-col gap-2.5 lg:mt-5 lg:gap-3" aria-label={ASK_TITLE}>
+            <label htmlFor={questionId} className="-mb-1 font-medium">
               {QUESTION_LABEL}
             </label>
-            <p id={hintId} className="text-sm text-muted">
+            <p id={hintId} className="text-[13px] leading-[18px] text-muted lg:text-base lg:leading-[22px]">
               {QUESTION_HINT}
             </p>
             <textarea
               id={questionId}
-              rows={3}
+              rows={2}
               maxLength={QUESTION_MAX}
               autoComplete="off"
               spellCheck
@@ -195,8 +207,8 @@ export function AskScreen() {
               aria-invalid={questionError ? true : undefined}
               disabled={asking}
               className={cn(
-                "w-full rounded-button border bg-surface px-3 py-3 text-base leading-relaxed text-foreground placeholder:text-muted",
-                questionError ? "border-error" : "border-border",
+                "app-ask-input mt-1.5 w-full border-0 border-b bg-transparent px-0 pt-0 pb-2.5 text-[26px] leading-8 font-normal tracking-[-0.03em] text-foreground placeholder:text-muted lg:text-[44px] lg:leading-[52px] lg:tracking-[-0.04em]",
+                questionError ? "border-error" : "border-focus",
               )}
             />
             <div className="flex items-start justify-between gap-3">
@@ -207,18 +219,28 @@ export function AskScreen() {
               ) : (
                 <span />
               )}
-              <p id={counterId} className="shrink-0 text-xs text-muted tabular-nums" data-testid="question-counter">
+              <p id={counterId} className="shrink-0 font-mono text-[11px] leading-[14px] tracking-[.08em] text-muted tabular-nums" data-testid="question-counter">
                 {counterText(question.length)}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
               {/* Never disabled at 0 left: redirects (crisis, health) are answered past the limit. */}
-              <Button type="submit" loading={asking}>
-                {ASK_BUTTON}
-              </Button>
+              <div className="flex items-center gap-2.5">
+                <Button type="submit" loading={asking} className="app-cta-white">
+                  {ASK_BUTTON}
+                </Button>
+                {/* Ask by voice: the words land in the question box; Done leaves them there to send. */}
+                <MicButton
+                  onStart={() => {
+                    dictationBase.current = question;
+                  }}
+                  onTranscript={(transcript) => setQuestion(joinDictation(dictationBase.current, transcript).slice(0, QUESTION_MAX))}
+                  voice={{ text: question, onDone: () => {}, prompt: ASK_VOICE_PROMPT, hint: QUESTION_HINT }}
+                />
+              </div>
               {remainingToday !== null ? (
-                <p className="text-sm text-muted" data-testid="remaining-today">
-                  {remainingText(remainingToday)}
+                <p className="text-[13px] leading-[18px] text-muted lg:text-base lg:leading-[22px]" data-testid="remaining-today">
+                  {remainingText(remainingToday, status.daily_limit)}
                 </p>
               ) : null}
             </div>
@@ -230,8 +252,9 @@ export function AskScreen() {
 
           {asked ? <AnswerView ref={answerHeading} question={asked.question} response={asked.response} /> : null}
 
-          <section aria-labelledby="ask-settings-heading" className="flex flex-col gap-2 border-t border-border pt-4">
-            <h2 id="ask-settings-heading" className="text-base font-bold">
+          <hr aria-hidden="true" className="app-sep lg:mt-4" />
+          <section aria-labelledby="ask-settings-heading" className="flex flex-col gap-2">
+            <h2 id="ask-settings-heading" className="sr-only">
               {SETTINGS_HEADING}
             </h2>
             <OptInSwitch checked busy={toggling} onChange={(next) => void toggle(next)} />

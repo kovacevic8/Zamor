@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isApiError } from "@/lib/api/client";
+import { describeRecomputeNote } from "@/lib/load/format";
 import { addDays } from "@/lib/load/week";
 import { getSessionLoad, getWeeklyLoad, listKbActivities, recomputeLoad } from "@/lib/api/endpoints";
 import type { KBActivitiesResponse, SessionLoadExplanation, WeeklySummary } from "@/lib/api/types";
@@ -166,17 +167,22 @@ export const RECOMPUTE_ERROR = "Couldn't refresh the estimates. Please try again
 export function useRecompute(onDone: () => void): {
   recomputing: boolean;
   error: string | null;
+  /** What the last Recompute did about AI estimates (`describeRecomputeNote`); null when nothing. */
+  note: string | null;
   recompute: () => void;
 } {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const [recomputing, setRecomputing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
 
   const recompute = useCallback(() => {
     setRecomputing(true);
     setError(null);
+    setNote(null);
     recomputeLoad(false)
-      .then(() => {
+      .then((response) => {
+        setNote(describeRecomputeNote(response));
         setRecomputing(false);
         onDone();
       })
@@ -187,5 +193,5 @@ export function useRecompute(onDone: () => void): {
       });
   }, [onDone, redirectIfUnauthorized]);
 
-  return { recomputing, error, recompute };
+  return { recomputing, error, note, recompute };
 }

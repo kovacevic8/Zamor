@@ -721,13 +721,15 @@ PHASE3_COLUMNS: dict[str, set[str]] = {
         "id", "athlete_id", "phrase_normalized", "canonical_id", "confirmed_at",
         "created_at", "updated_at",
     },
+    # The Phase 3 tables as they are at head: `sleep_hours` and the four pain-log columns
+    # came with migration 0028 (health log), all nullable.
     "wellness_checkins": {
         "id", "athlete_id", "date", "sleep_quality", "fatigue", "stress", "soreness", "note",
-        "created_at", "updated_at",
+        "sleep_hours", "created_at", "updated_at",
     },
     "soreness_entries": {
         "id", "athlete_id", "date", "region_id", "severity", "kind", "note",
-        "created_at", "updated_at",
+        "area", "side", "participation", "flags", "created_at", "updated_at",
     },
     "weekly_reports": {
         "id", "athlete_id", "week_start", "inputs_hash", "content", "model", "prompt_version",
@@ -2555,7 +2557,11 @@ def test_migration_0024_adds_primary_use_defaulting_to_athlete_and_is_reversible
         assert column["nullable"] is False
         assert column["type"].length == 16
         assert "athlete" in str(column["default"])
+        # The ORM models are the head schema (0025 added `audit_events.seq` and changed a
+        # foreign key): compare there, as the 0023 test does.
+        command.upgrade(cfg, "head")
         assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0024")
         _insert_athlete(engine, after, stamp, "mig24b@example.com")
         with engine.begin() as conn:
             rows = conn.execute(text("SELECT id, primary_use FROM users")).all()
@@ -2582,6 +2588,342 @@ def test_migration_0024_adds_primary_use_defaulting_to_athlete_and_is_reversible
         with engine.connect() as conn:
             uses = set(conn.execute(text("SELECT primary_use FROM users")).scalars())
         assert uses == {"athlete"}  # the downgrade dropped the stored choice
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0025: Phase 7b review `audit_events.seq`, `memberships.user_id` SET NULL ----------------
+
+
+def test_migration_0025_numbers_audit_rows_sets_null_on_membership_users_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0024 -> 0025 adds `audit_events.seq` BIGINT NOT NULL, numbering existing rows in
+    (`created_at`, `id`) order, backed by the sequence `audit_events_seq` (the column's server
+    default, continuing after the backfill), and turns `memberships.user_id`'s foreign key into
+    ON DELETE SET NULL: deleting a user keeps their (ended) membership row with `user_id` NULL.
+    No drift at head. 0025 -> 0024 drops the column and the sequence and restores CASCADE;
+    up / down / up is clean."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    person = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+    early, late = datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 11, 2, tzinfo=UTC)
+    org, team, membership = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    # Two rows share `created_at`; `id` breaks the tie in the backfill.
+    first, second = sorted([uuid.uuid4(), uuid.uuid4()], key=str)
+    third = uuid.uuid4()
+    engine = create_engine(postgres_url)
+
+    def fk_ondelete() -> str:
+        for fk in inspect(engine).get_foreign_keys("memberships"):
+            if fk["constrained_columns"] == ["user_id"]:
+                return str(fk["options"].get("ondelete", "")).upper()
+        raise AssertionError("no memberships.user_id foreign key")
+
+    try:
+        command.upgrade(cfg, "0024")
+        assert fk_ondelete() == "CASCADE"
+        _insert_athlete(engine, person, early, "mig25@example.com")
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO organizations (id, name, created_at, updated_at) "
+                     "VALUES (:id, 'Club', :t, :t)"),
+                {"id": org, "t": early},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO teams (id, organization_id, name, created_at, updated_at) "
+                     "VALUES (:id, :o, 'First', :t, :t)"),
+                {"id": team, "o": org, "t": early},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO memberships (id, organization_id, team_id, user_id, role, "
+                     "status, ended_reason, created_at, updated_at) VALUES (:id, :o, :tm, :u, "
+                     "'coach', 'ended', 'left', :t, :t)"),
+                {"id": membership, "o": org, "tm": team, "u": person["user"], "t": early},
+            )  # fmt: skip
+            for event_id, stamp in ((third, late), (second, early), (first, early)):
+                conn.execute(
+                    text("INSERT INTO audit_events (id, actor_user_id, action, outcome, "
+                         "object_type, created_at, updated_at) VALUES (:id, :u, 'probe', "
+                         "'done', 'export', :t, :t)"),
+                    {"id": event_id, "u": person["user"], "t": stamp},
+                )  # fmt: skip
+
+        command.upgrade(cfg, "0025")
+        column = _columns(postgres_url, "audit_events")["seq"]
+        assert column["nullable"] is False
+        assert "nextval" in str(column["default"])
+        assert fk_ondelete() == "SET NULL"
+        with engine.begin() as conn:
+            numbered = dict(conn.execute(text("SELECT id, seq FROM audit_events")).all())
+            assert [numbered[i] for i in (first, second, third)] == [1, 2, 3]
+            new = uuid.uuid4()
+            conn.execute(
+                text("INSERT INTO audit_events (id, action, outcome, object_type, created_at, "
+                     "updated_at) VALUES (:id, 'probe', 'done', 'export', :t, :t)"),
+                {"id": new, "t": late},
+            )  # fmt: skip
+            assert (
+                conn.execute(
+                    text("SELECT seq FROM audit_events WHERE id = :id"), {"id": new}
+                ).scalar_one()
+                == 4
+            )
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": person["user"]})
+            kept = conn.execute(
+                text("SELECT user_id FROM memberships WHERE id = :id"), {"id": membership}
+            ).all()
+            assert kept == [(None,)]
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+
+        command.downgrade(cfg, "0024")
+        assert "seq" not in _columns(postgres_url, "audit_events")
+        assert fk_ondelete() == "CASCADE"
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 4
+            assert (
+                conn.execute(
+                    text("SELECT count(*) FROM pg_class WHERE relname = 'audit_events_seq'")
+                ).scalar_one()
+                == 0
+            )
+            assert conn.execute(
+                text("SELECT user_id FROM memberships WHERE id = :id"), {"id": membership}
+            ).all() == [(None,)]
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0024")
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        engine.dispose()
+        command.downgrade(cfg, "base")
+
+
+# --- 0029: package E `activities.reported_distance_m` ----------------------------------------
+
+
+def test_migration_0029_adds_activity_distance_and_is_reversible(postgres_url: str) -> None:
+    """0028 -> 0029 adds `activities.reported_distance_m`, a nullable double precision column and
+    nothing else: the table's other columns are untouched. 0029 -> 0028 drops only that
+    column; up again is clean (up / down / up) with no drift at head."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    try:
+        command.upgrade(cfg, "0028")
+        before = _columns(postgres_url, "activities")
+        assert "reported_distance_m" not in before
+
+        command.upgrade(cfg, "0029")
+        after = _columns(postgres_url, "activities")
+        assert set(after) == {*before, "reported_distance_m"}
+        assert after["reported_distance_m"]["nullable"] is True
+        assert "DOUBLE" in str(after["reported_distance_m"]["type"]).upper()
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+
+        command.downgrade(cfg, "0028")
+        assert set(_columns(postgres_url, "activities")) == set(before)
+
+        command.upgrade(cfg, "head")
+        assert "reported_distance_m" in _columns(postgres_url, "activities")
+        assert _schema_drift(postgres_url) == []
+    finally:
+        command.downgrade(cfg, "base")
+
+
+# --- 0030: package S session, match and profile fields ---------------------------------------
+
+SESSION_PROFILE_COLUMNS: dict[str, dict[str, str]] = {
+    "sessions": {
+        "start_time": "TIME",
+        "rpe_rated_at": "TIMESTAMP",
+        "effort_legs": "DOUBLE",
+        "effort_upper_body": "DOUBLE",
+        "effort_breathing": "DOUBLE",
+    },
+    "matches": {"format": "VARCHAR", "games_played": "INTEGER", "doubles": "BOOLEAN"},
+    "athletes": {"backhand": "VARCHAR", "max_heart_rate": "SMALLINT"},
+}
+
+
+def test_migration_0030_adds_session_match_and_profile_fields_and_is_reversible(
+    postgres_url: str,
+) -> None:
+    """0029 -> 0030 adds ten nullable columns (five on `sessions`, three on `matches`, two on
+    `athletes`) and nothing else; `sessions.rpe_rated_at` is timezone-aware. 0030 -> 0029
+    drops exactly those; up again is clean (up / down / up) with no drift at head."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    try:
+        command.upgrade(cfg, "0029")
+        before = {table: _columns(postgres_url, table) for table in SESSION_PROFILE_COLUMNS}
+        for table, new in SESSION_PROFILE_COLUMNS.items():
+            assert set(new).isdisjoint(before[table]), table
+
+        command.upgrade(cfg, "0030")
+        for table, new in SESSION_PROFILE_COLUMNS.items():
+            after = _columns(postgres_url, table)
+            assert set(after) == {*before[table], *new}, table
+            for name, kind in new.items():
+                assert after[name]["nullable"] is True, (table, name)
+                assert after[name]["default"] is None, (table, name)
+                assert kind in str(after[name]["type"]).upper(), (table, name)
+        sessions = _columns(postgres_url, "sessions")
+        assert sessions["rpe_rated_at"]["type"].timezone is True
+        assert sessions["start_time"]["type"].timezone is False
+        for table, name in (("matches", "format"), ("athletes", "backhand")):
+            assert _columns(postgres_url, table)[name]["type"].length == 16
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+
+        command.downgrade(cfg, "0029")
+        for table in SESSION_PROFILE_COLUMNS:
+            assert set(_columns(postgres_url, table)) == set(before[table]), table
+
+        command.upgrade(cfg, "head")
+        for table, new in SESSION_PROFILE_COLUMNS.items():
+            assert set(new) <= set(_columns(postgres_url, table)), table
+        assert _schema_drift(postgres_url) == []
+    finally:
+        command.downgrade(cfg, "base")
+
+
+HEALTH_LOG_TABLES = {"illness_notes", "health_problems", "measurements"}
+HEALTH_LOG_SORENESS_COLUMNS = {"area", "side", "participation", "flags"}
+
+
+def test_migration_0028_adds_the_health_log_and_is_reversible(postgres_url: str) -> None:
+    """0027 -> 0028 (medical and biomechanics review, package H): `soreness_entries` gains
+    nullable `area`, `side`, `participation` and `flags` (JSONB) and `region_id` becomes
+    nullable; `wellness_checkins` gains nullable `sleep_hours`; `illness_notes`,
+    `health_problems` and `measurements` are created with `athlete_id` ON DELETE CASCADE and
+    one composite index each. Rows written before it read exactly as before. No drift at head.
+    0028 -> 0027 drops the tables and columns and restores NOT NULL on `region_id`, keeping an
+    area-only entry with the area id as its region. Up / down / up is clean."""
+    cfg = alembic_config(postgres_url)
+    command.downgrade(cfg, "base")
+    ids = {name: uuid.uuid4() for name in ("user", "athlete", "soreness", "wellness")}
+    stamp = datetime(2026, 12, 1, tzinfo=UTC)
+    area_only = uuid.uuid4()
+    engine = create_engine(postgres_url)
+    try:
+        command.upgrade(cfg, "0027")
+        assert HEALTH_LOG_TABLES.isdisjoint(_tables(postgres_url))
+        _insert_athlete(engine, ids, stamp, "mig28@example.com")
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO soreness_entries (id, athlete_id, date, region_id, severity, "
+                     "kind, note, created_at, updated_at) VALUES (:id, :a, '2026-11-30', 'knee', "
+                     "6, 'pain', 'old note', :t, :t)"),
+                {"id": ids["soreness"], "a": ids["athlete"], "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO wellness_checkins (id, athlete_id, date, sleep_quality, "
+                     "fatigue, stress, soreness, created_at, updated_at) VALUES (:id, :a, "
+                     "'2026-11-30', 5, 3, 2, 4, :t, :t)"),
+                {"id": ids["wellness"], "a": ids["athlete"], "t": stamp},
+            )  # fmt: skip
+
+        command.upgrade(cfg, "0028")
+        assert _tables(postgres_url) >= HEALTH_LOG_TABLES
+        soreness = _columns(postgres_url, "soreness_entries")
+        assert all(soreness[name]["nullable"] is True for name in HEALTH_LOG_SORENESS_COLUMNS)
+        assert soreness["region_id"]["nullable"] is True
+        assert "JSONB" in str(soreness["flags"]["type"]).upper()
+        assert _columns(postgres_url, "wellness_checkins")["sleep_hours"]["nullable"] is True
+        assert "ix_soreness_entries_athlete_id_region_id_date" in _index_names(
+            postgres_url, "soreness_entries"
+        )
+        for table, index in (
+            ("illness_notes", "ix_illness_notes_athlete_id_date"),
+            ("health_problems", "ix_health_problems_athlete_id_onset_date"),
+            ("measurements", "ix_measurements_athlete_id_date"),
+        ):
+            assert index in _index_names(postgres_url, table)
+            (fk,) = inspect(engine).get_foreign_keys(table)
+            assert fk["referred_table"] == "athletes"
+            assert str(fk["options"].get("ondelete", "")).upper() == "CASCADE"
+        with engine.begin() as conn:
+            old = conn.execute(
+                text("SELECT region_id, severity, kind, note, area, side, participation, flags "
+                     "FROM soreness_entries WHERE id = :id"),
+                {"id": ids["soreness"]},
+            ).one()  # fmt: skip
+            assert tuple(old) == ("knee", 6, "pain", "old note", None, None, None, None)
+            assert (
+                conn.execute(
+                    text("SELECT sleep_hours FROM wellness_checkins WHERE id = :id"),
+                    {"id": ids["wellness"]},
+                ).scalar_one()
+                is None
+            )
+            conn.execute(
+                text("INSERT INTO soreness_entries (id, athlete_id, date, region_id, severity, "
+                     "kind, area, side, participation, flags, created_at, updated_at) VALUES "
+                     "(:id, :a, '2026-12-01', NULL, 3, 'pain', 'head', 'left', 'reduced', "
+                     "CAST(:flags AS JSONB), :t, :t)"),
+                {"id": area_only, "a": ids["athlete"], "flags": '["night_pain"]', "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("UPDATE wellness_checkins SET sleep_hours = 7.5 WHERE id = :id"),
+                {"id": ids["wellness"]},
+            )
+            conn.execute(
+                text("INSERT INTO illness_notes (id, athlete_id, date, symptoms, trained, "
+                     "created_at, updated_at) VALUES (:id, :a, '2026-12-01', "
+                     "CAST(:symptoms AS JSONB), 'no', :t, :t)"),
+                {"id": uuid.uuid4(), "a": ids["athlete"], "symptoms": '["fever"]', "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO health_problems (id, athlete_id, onset_date, area, days_missed, "
+                     "created_at, updated_at) VALUES (:id, :a, '2026-12-01', 'knee', 0, :t, :t)"),
+                {"id": uuid.uuid4(), "a": ids["athlete"], "t": stamp},
+            )  # fmt: skip
+            conn.execute(
+                text("INSERT INTO measurements (id, athlete_id, date, kind, left_value, unit, "
+                     "created_at, updated_at) VALUES (:id, :a, '2026-12-01', 'other', 1.5, 'kg', "
+                     ":t, :t)"),
+                {"id": uuid.uuid4(), "a": ids["athlete"], "t": stamp},
+            )  # fmt: skip
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+
+        # Deleting the athlete removes the health-log rows with it (account deletion).
+        probe = {"user": uuid.uuid4(), "athlete": uuid.uuid4()}
+        _insert_athlete(engine, probe, stamp, "mig28-probe@example.com")
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO measurements (id, athlete_id, date, kind, left_value, unit, "
+                     "created_at, updated_at) VALUES (:id, :a, '2026-12-01', 'other', 2, 'kg', "
+                     ":t, :t)"),
+                {"id": uuid.uuid4(), "a": probe["athlete"], "t": stamp},
+            )  # fmt: skip
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": probe["user"]})
+        assert _count(engine, "measurements") == 1
+
+        command.downgrade(cfg, "0027")
+        assert HEALTH_LOG_TABLES.isdisjoint(_tables(postgres_url))
+        soreness = _columns(postgres_url, "soreness_entries")
+        assert HEALTH_LOG_SORENESS_COLUMNS.isdisjoint(soreness)
+        assert soreness["region_id"]["nullable"] is False
+        assert "sleep_hours" not in _columns(postgres_url, "wellness_checkins")
+        with engine.connect() as conn:
+            found = conn.execute(text("SELECT id, region_id FROM soreness_entries")).all()
+            assert {row[0]: row[1] for row in found} == {
+                ids["soreness"]: "knee",
+                area_only: "head",
+            }
+            assert conn.execute(text("SELECT count(*) FROM wellness_checkins")).scalar_one() == 1
+
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
+        command.downgrade(cfg, "0027")
+        command.upgrade(cfg, "head")
+        assert _schema_drift(postgres_url) == []
     finally:
         engine.dispose()
         command.downgrade(cfg, "base")

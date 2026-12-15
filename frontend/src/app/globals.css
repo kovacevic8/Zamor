@@ -12,6 +12,8 @@
   --background: #f4f6fb;
   --foreground: #0e1a4b;
   --surface: #ffffff;
+  /* An opaque surface for overlays (sheets, menus); equals --surface where that is opaque. */
+  --surface-solid: #ffffff;
   --surface-muted: #e9edf5;
   --border: #dde3ef;
   --muted: #5b6480;
@@ -22,15 +24,22 @@
   --accent: #cbff3a;
   --accent-foreground: #0e1a4b;
   --accent-soft: #f3ffcc;
-  --load-rest: #e9edf5;
-  --load-low: #d9e2fb;
-  --load-moderate: #93a9f2;
-  --load-high: #2b5cf6;
-  --load-very-high: #0e2a8f;
-  /* Text that sits on a load swatch (pills, stat cards). */
-  --on-load-rest: #0e1a4b;
-  --on-load-low: #0e1a4b;
-  --on-load-moderate: #0e1a4b;
+  /*
+   * The load scale outside the app theme: the same one warm sand hue as `app.css` (2026-12-04,
+   * medical-biomechanics review 3.4: one hue everywhere, never blue in one place and sand in
+   * another), from faint (None) to strong (Very high) on a light canvas (white surface). Steps of
+   * 1.5:1 or more, None 1.8:1 from Low; text on every swatch at 4.5:1 or more
+   * (`lib/load/loadScale.test.ts`). Every swatch still prints its level word or code.
+   */
+  --load-rest: #cfcbc4;
+  --load-low: #9f9688;
+  --load-moderate: #7f7567;
+  --load-high: #61594e;
+  --load-very-high: #433e36;
+  /* Text that sits on a load swatch (pills, stat cards, heat-map codes). */
+  --on-load-rest: #000000;
+  --on-load-low: #000000;
+  --on-load-moderate: #000000;
   --on-load-high: #ffffff;
   --on-load-very-high: #ffffff;
   --error: #b42318;
@@ -51,6 +60,7 @@
     --background: #0b1026;
     --foreground: #f2f4fb;
     --surface: #121a3d;
+    --surface-solid: #121a3d;
     --surface-muted: #1c2652;
     --border: #2a3566;
     --muted: #aeb6d6;
@@ -62,16 +72,17 @@
     --accent-foreground: #0b1026;
     --accent-soft: #2b3714;
     /* Same roles, same order (rest darkest -> very high lightest) so the scale stays ordinal. */
-    --load-rest: #1c2652;
-    --load-low: #2b3c7e;
-    --load-moderate: #4d6bd9;
-    --load-high: #7d98ff;
-    --load-very-high: #c9d5ff;
-    --on-load-rest: #f2f4fb;
-    --on-load-low: #f2f4fb;
-    --on-load-moderate: #ffffff;
-    --on-load-high: #0b1026;
-    --on-load-very-high: #0b1026;
+    /* The app theme's dark sand ramp (`app.css`), unchanged. */
+    --load-rest: #33302b;
+    --load-low: #615a50;
+    --load-moderate: #958b7c;
+    --load-high: #c8bca9;
+    --load-very-high: #f2e8d8;
+    --on-load-rest: #f5f5f2;
+    --on-load-low: #f5f5f2;
+    --on-load-moderate: #0a0a0b;
+    --on-load-high: #0a0a0b;
+    --on-load-very-high: #0a0a0b;
     --error: #f08c85;
     --error-soft: #3a1f1d;
     --focus: #9db4ff;
@@ -83,6 +94,7 @@
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
+  --color-surface-solid: var(--surface-solid);
   --color-border: var(--border);
   --color-muted: var(--muted);
   --color-primary: var(--primary);

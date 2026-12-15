@@ -40,8 +40,9 @@ DraftStatus = Literal["answered", "not_in_data", "health_question", "distress", 
 # Q&A-specific rules on top of the shared checker (docs/COACH_QA.md "Q&A language rules"):
 # Ask Zamor answers from logged data only, so any mention of injuries, causal links, readiness
 # or recovery verdicts, judgement, advice phrasing, safety verdicts, links or markup is rejected.
-# The engine's own fixed wording ("tended to be followed by", "above your usual range", "not
-# enough values yet for a usual range") stays allowed so the model can quote cited facts.
+# The engine's own fixed wording ("tended to be followed by", "above the range most of your
+# last 28 days fell in", "not enough values yet for the range", "not enough values this week
+# for a 7-day average") stays allowed so the model can quote cited facts.
 _QA_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("qa_injury_mention", re.compile(r"\binjur\w*", re.IGNORECASE)),
     (

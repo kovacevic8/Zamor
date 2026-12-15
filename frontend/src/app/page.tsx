@@ -3,11 +3,12 @@ import { LandingPage } from "@/components/landing/LandingPage";
 import { APP_NAME } from "@/lib/brand";
 import { SITE_FONT_CLASS } from "@/lib/siteFonts";
 import "./site.css";
+import "./landing.css";
 
 export const metadata: Metadata = {
   // Absolute: the layout's "%s · Zamor" template would double the name.
   title: { absolute: APP_NAME },
-  description: `Know what training does to your body. Tell ${APP_NAME} about your session the way you'd tell a teammate.`,
+  description: `A training record for athletes, coaches and parents. Describe a session in a sentence; ${APP_NAME} saves it and estimates its load. The athlete decides who sees what.`,
 };
 
 /**

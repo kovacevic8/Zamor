@@ -125,7 +125,7 @@ def test_worked_example(example: WeeklySummary) -> None:
     assert [o.text for o in observations] == [
         "Estimated weekly total about 40% above their average of the last 4 weeks",
         "Calves: no estimated exposure logged this week, after some the previous week",
-        "Shoulder: estimated exposure about 100% above the previous week",
+        "Shoulder: estimated exposure above the previous week",  # no region percentage
     ]
 
 
@@ -207,7 +207,13 @@ def test_at_most_three_regions_by_size_of_change_then_id(kb: KnowledgeBase) -> N
         ("elbow", pytest.approx(-60.0)),
         ("knee", pytest.approx(60.0)),
     ]
-    assert regions[1].text == "Elbow: estimated exposure about 60% below the previous week"
+    # owner decision 2026-12-04: direction only, no percentage, for regions
+    assert [o.text for o in regions] == [
+        "Shoulder: estimated exposure above the previous week",
+        "Elbow: estimated exposure below the previous week",
+        "Knee (incl. patellar tendon): estimated exposure above the previous week",
+    ]
+    assert all("%" not in o.text for o in regions)
 
 
 def test_region_without_previous_week_is_not_listed(kb: KnowledgeBase) -> None:

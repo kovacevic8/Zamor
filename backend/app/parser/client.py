@@ -19,6 +19,7 @@ call.
 """
 
 import json
+import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Protocol
@@ -49,6 +50,37 @@ _TOOL_DESCRIPTIONS = {
 `TOOL_DESCRIPTION`. A wording change here changes the prompt: bump the matching prompt version
 (narrative 1.1.1 introduced `NARRATIVE_TOOL_DESCRIPTION`)."""
 MAX_OUTPUT_TOKENS = 4096
+
+logger = logging.getLogger(__name__)
+
+SYSTEM_CACHE_BOUNDARY = "\n\n## Athlete context\n"
+"""Where the parse prompt stops being the same for every request (`app/parser/prompt.py`):
+everything before this heading is fixed rules; the athlete's context and the knowledge-base
+slice for their sports follow. The narrative and Ask Zamor system prompts have no such heading
+and are fixed as a whole."""
+
+_EPHEMERAL: dict[str, str] = {"type": "ephemeral"}
+
+
+def cached_system_blocks(system: str) -> list[dict[str, Any]]:
+    """Pure: the system prompt as text blocks with one prompt-cache breakpoint.
+
+    Prompt caching is a prefix match over tools, then system, then messages, so the breakpoint
+    sits at the end of the part that never changes between requests: a later request with the
+    same tool schema and the same fixed rules reads that prefix from the cache at a tenth of the
+    input price instead of paying for it again (cache lifetime 5 minutes, refreshed on each
+    read). The blocks concatenate back to exactly `system`: the model sees the same text.
+    A prefix shorter than the model's minimum (4096 tokens on Haiku 4.5, 512 on Haiku 5.5) is
+    simply not cached; the marker is then harmless.
+    """
+    cut = system.find(SYSTEM_CACHE_BOUNDARY)
+    if cut <= 0:
+        return [{"type": "text", "text": system, "cache_control": _EPHEMERAL}]
+    return [
+        {"type": "text", "text": system[:cut], "cache_control": _EPHEMERAL},
+        {"type": "text", "text": system[cut:]},
+    ]
+
 
 _OPEN_TAG = "<athlete_log>"
 _CLOSE_TAG = "</athlete_log>"
@@ -314,7 +346,7 @@ def build_request_kwargs(
     return {
         "model": choose_model(model, fallback_model, use_fallback),
         "max_tokens": MAX_OUTPUT_TOKENS,
-        "system": system,
+        "system": cached_system_blocks(system),
         "messages": [{"role": "user", "content": user}],
         "tools": [
             {
@@ -352,10 +384,15 @@ class AnthropicClient:
         model: str,
         fallback_model: str | None = None,
         timeout_s: float = 30.0,
+        workspace_id: str | None = None,
     ) -> None:
         self.model = model
         self.fallback_model = fallback_model
-        self._client = anthropic.Anthropic(api_key=api_key, timeout=timeout_s, max_retries=2)
+        # An organisation-level key must name its workspace on every request.
+        headers = {"anthropic-workspace-id": workspace_id} if workspace_id else None
+        self._client = anthropic.Anthropic(
+            api_key=api_key, timeout=timeout_s, max_retries=2, default_headers=headers
+        )
 
     def model_for(self, use_fallback: bool) -> str:
         return choose_model(self.model, self.fallback_model, use_fallback)
@@ -386,4 +423,20 @@ class AnthropicClient:
             ) from exc
         except anthropic.APIError as exc:  # connection errors, timeouts, response validation
             raise LLMClientError(f"provider request failed ({type(exc).__name__})") from exc
+        _log_usage(kwargs["model"], tool_name, getattr(response, "usage", None))
         return extract_tool_input(response.content)
+
+
+def _log_usage(model: str, tool_name: str, usage: object) -> None:
+    """Token counts only (never prompt or athlete text), so cache hits can be checked in logs."""
+    if usage is None:
+        return
+    logger.info(
+        "llm_usage model=%s tool=%s input=%s cache_read=%s cache_write=%s output=%s",
+        model,
+        tool_name,
+        getattr(usage, "input_tokens", None),
+        getattr(usage, "cache_read_input_tokens", None),
+        getattr(usage, "cache_creation_input_tokens", None),
+        getattr(usage, "output_tokens", None),
+    )

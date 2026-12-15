@@ -25,7 +25,6 @@ from tests.phase7b_helpers import (
     AUTHOR_ROLE,
     CATEGORY,
     FULL_CATEGORIES,
-    LIST_ROLES,
     READERS,
     RECORD_TYPES,
     ROLES,
@@ -86,7 +85,6 @@ def _check_reader(world: World, scene: ReadScene, state: str, person: Person) ->
     role, rtype = scene.role, scene.record_type
     is_athlete = role == "athlete"
     readable = is_athlete or (state == "matching" and role in READERS[rtype])
-    list_ok = is_athlete or (role in LIST_ROLES and state in {"matching", "other_scope"})
     v1, v2, v3, draft = scene.v1["id"], scene.v2["id"], scene.v3["id"], scene.draft["id"]
     never = [scene.text("V3"), scene.text("DRAFT")]
     if not is_athlete:
@@ -156,6 +154,28 @@ def _check_reader(world: World, scene: ReadScene, state: str, person: Person) ->
     res = person.client.get(f"{REC}/{draft}/versions")
     bodies.append(res.text)
     expect("versions of a draft-only lineage", res.json() == NOT_FOUND)
+    # Review fix B: the id asked for must itself be readable. The pending draft's id is a 404
+    # to everyone but its author (the athlete and a reading grantee included), audited as a
+    # denied read of that id; a superseded id is a 404 to a grantee.
+    seen = audit_ids(world, person)
+    res = person.client.get(f"{REC}/{v3}/versions")
+    bodies.append(res.text)
+    expect(f"versions(v3 draft) -> {res.status_code}", res.json() == NOT_FOUND)
+    new = audit_since(world, person, seen)
+    if is_athlete:
+        expect("the athlete's own denied versions read is audited", len(new) == 1)
+    else:
+        expect(f"one audit row for versions(v3) (got {len(new)})", len(new) == 1)
+    if new:
+        expect("versions(v3) audited against v3", str(new[0].object_id) == v3)
+        expect("versions(v3) audited as denied", new[0].outcome == "denied")
+    res = person.client.get(f"{REC}/{v1}/versions")
+    bodies.append(res.text)
+    if is_athlete:
+        got = [v["version"] for v in res.json().get("items", [])]
+        expect(f"versions(v1) for the athlete {got}", got == [2, 1])
+    else:
+        expect(f"versions(v1 superseded) -> {res.status_code}", res.json() == NOT_FOUND)
 
     # List, timeline, search and filters about the athlete.
     variants: list[dict[str, str]] = [
@@ -170,9 +190,8 @@ def _check_reader(world: World, scene: ReadScene, state: str, person: Person) ->
         query = {"athlete_id": str(scene.ana.athlete_id), **params}
         res = person.client.get(REC, params=query)
         bodies.append(res.text)
-        if not list_ok:
-            expect(f"list {params} -> {res.status_code}", res.json() == NOT_FOUND)
-            continue
+        # Review fix C (supersedes P7-D38): never a 404 because of `athlete_id`; a caller who
+        # may read nothing gets the same empty 200 as for an unknown athlete or a minor.
         expect(f"list {params} -> {res.status_code}", res.status_code == 200)
         if res.status_code == 200:
             want = {v2} if readable else set()
@@ -183,10 +202,7 @@ def _check_reader(world: World, scene: ReadScene, state: str, person: Person) ->
             REC, params={"athlete_id": str(scene.ana.athlete_id), "q": scene.text(hidden)}
         )
         bodies.append(res.text)
-        if list_ok:
-            expect(f"search {hidden} finds nothing", res.json().get("total") == 0)
-        else:
-            expect(f"search {hidden} -> 404", res.json() == NOT_FOUND)
+        expect(f"search {hidden} finds nothing", res.json().get("total") == 0)
     if is_athlete:
         res = person.client.get(REC)  # default: records about the caller
         bodies.append(res.text)

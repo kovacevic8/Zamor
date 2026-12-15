@@ -267,7 +267,10 @@ def test_weekly_returns_days_totals_monotony_strain_and_regions(
     assert body["completeness"] == pytest.approx(2 / 7)
     assert body["monotony"] == pytest.approx(0.5375787, rel=1e-6)
     assert body["strain"] == pytest.approx(677.3491, rel=1e-6)
-    assert body["ewma_7"] == pytest.approx(202.5)
+    # engine 0.8.0: fed the two logged days only, lambda_7 = 0.25: 960 -> 0.25 x 300 + 0.75 x 960
+    # = 795 (until 0.8.0, with zeros for the five not-logged days: 202.5)
+    assert body["ewma_7"] == pytest.approx(795.0)
+    assert body["ewma_days_fed"] == 2 and body["ewma_settling_days"] == 42
     assert body["ewma_28"] is not None
     assert body["change_vs_previous_week_pct"] is None
     assert body["change_vs_4_week_average_pct"] is None
@@ -311,6 +314,8 @@ def test_weekly_returns_days_totals_monotony_strain_and_regions(
             "name_raw": "mystery shadow drill",
             "reason": "no confident knowledge-base match",
             "reason_code": "no_match",
+            "ai_state": None,  # 2026-12-03, additive: no AI estimate was asked for
+            "ai_reason_code": None,
         }
     ]
 
@@ -382,6 +387,7 @@ def test_session_without_duration_or_rpe_is_logged_with_zero_load(
         "session_rpe_load": 0,
         "sessions": 1,
         "logged": True,
+        "state": "logged",  # 2026-12-02, additive: the day's state in the athlete's own view
     }
     assert body["days_logged"] == 1
     assert body["regions"], "regional exposure is still aggregated"
@@ -469,6 +475,8 @@ def test_stale_estimates_are_reported_and_recomputed_on_demand(
         "skipped": 2,
         "kb_version": kb.version,
         "engine_version": ENGINE_VERSION,
+        "ai_estimates_scheduled": 0,  # 2026-12-03, additive: estimator off
+        "ai_estimates_deferred": 0,
     }
 
     # The engine moves on: every stored row is now stale, reads say so without recomputing.
@@ -489,6 +497,8 @@ def test_stale_estimates_are_reported_and_recomputed_on_demand(
         "skipped": 0,
         "kb_version": body["kb_version"],
         "engine_version": "9.9.9-test",
+        "ai_estimates_scheduled": 0,  # 2026-12-03, additive: estimator off
+        "ai_estimates_deferred": 0,
     }
     assert {r.engine_version for r in rows(db_session)} == {"9.9.9-test"}
     assert count_rows(db_session) == 2
@@ -518,6 +528,8 @@ def test_recompute_fills_sessions_without_a_row(
         "skipped": 2,
         "kb_version": row_for(db_session, created["id"]).kb_version,
         "engine_version": ENGINE_VERSION,
+        "ai_estimates_scheduled": 0,  # 2026-12-03, additive: estimator off
+        "ai_estimates_deferred": 0,
     }
 
 
@@ -844,9 +856,14 @@ def _break_estimates(monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
         raise RuntimeError(f"boom {SECRET}")
 
     def attach_then_boom(
-        db: Session, session: TrainingSession, kb: KnowledgeBase, *, now: datetime | None = None
+        db: Session,
+        session: TrainingSession,
+        kb: KnowledgeBase,
+        *,
+        now: datetime | None = None,
+        request: bool = False,
     ) -> Any:
-        load_service._apply_estimate(session, kb, now=now)
+        load_service._apply_estimate(db, session, kb, now=now, request=request)
         raise RuntimeError(f"boom {SECRET}")
 
     if failure == "get_knowledge_base":
@@ -959,7 +976,7 @@ def test_weekly_regions_carry_by_day_aligned_with_days(
     auth_client: TestClient, two_session_week: list[dict[str, Any]]
 ) -> None:
     body = weekly(auth_client, MONDAY).json()
-    assert body["engine_version"] == ENGINE_VERSION == "0.5.0"
+    assert body["engine_version"] == ENGINE_VERSION == "0.8.0"
     quad = next(r for r in body["regions"] if r["region_id"] == "quadriceps")
     assert [d["date"] for d in quad["by_day"]] == [d["date"] for d in body["days"]]
     assert all(set(d) == {"date", "total"} for d in quad["by_day"])
@@ -988,7 +1005,7 @@ def test_row_stored_by_engine_0_2_2_is_stale_and_recomputes_to_the_same_numbers(
     db_session.commit()
 
     body = weekly(auth_client, MONDAY).json()
-    assert body["stale_estimates"] == 1 and body["engine_version"] == "0.5.0"
+    assert body["stale_estimates"] == 1 and body["engine_version"] == "0.8.0"
     quad = next(r for r in body["regions"] if r["region_id"] == "quadriceps")
     assert quad["by_day"][0]["total"] == pytest.approx(15.21)
     assert explain(auth_client, monday_id).json()["estimate"]["stale"] is True
@@ -997,10 +1014,12 @@ def test_row_stored_by_engine_0_2_2_is_stale_and_recomputes_to_the_same_numbers(
         "recomputed": 1,
         "skipped": 1,
         "kb_version": kb.version,
-        "engine_version": "0.5.0",
+        "engine_version": "0.8.0",
+        "ai_estimates_scheduled": 0,  # 2026-12-03, additive: estimator off
+        "ai_estimates_deferred": 0,
     }
     row = row_for(db_session, monday_id)
-    assert row.engine_version == "0.5.0"
+    assert row.engine_version == "0.8.0"
     assert (row.session_rpe_load, row.regional, row.confidence, row.source) == before
     after = weekly(auth_client, MONDAY).json()
     assert after["stale_estimates"] == 0

@@ -33,6 +33,9 @@ COUNT_UNIT_DEFAULT = "reps"
 QUANTITY_QUESTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "minutes": ("How long was it?", ("15 min", "30 min", "45 min", "60 min")),
     "reps": ("How many sets and reps?", ("3 x 8", "3 x 10", "4 x 6", "5 x 5")),
+    # KB 0.7.0: strength entries are measured in sets; the draft still needs sets and reps
+    # together (`ParsedActivity`), so the question and its options are the `reps` ones.
+    "sets": ("How many sets and reps?", ("3 x 8", "3 x 10", "4 x 6", "5 x 5")),
     "count": ("About how many?", ("20", "40", "60", "80")),
 }
 """Per knowledge-base `base_unit`: the question the exact path asks and its tappable options."""
@@ -120,7 +123,7 @@ def _entry_for_exact_text(
 def _quantity_from_option(base_unit: str, option: str) -> dict[str, Any]:
     if base_unit == "minutes":
         return {"duration_min": float(option.split()[0])}
-    if base_unit == "reps":
+    if base_unit in ("reps", "sets"):
         sets, reps = (int(part) for part in option.lower().split("x"))
         return {"sets": sets, "reps": reps}
     return {"count": int(option), "count_unit": COUNT_UNIT_DEFAULT}

@@ -23,6 +23,13 @@ export type WellnessMetric = WellnessBaseline["metric"];
 export type WellnessUpsertRequest = Schemas["WellnessIn"];
 /** A check-in with its "vs your usual" descriptors (null under three earlier logged days). */
 export type WellnessCheckin = Schemas["WellnessOut"];
+/** One value against the athlete's own 28 days before it (status, fixed label, days used). */
+export type WellnessComparison = Schemas["WellnessComparison"];
+export type ComparisonStatus = WellnessComparison["status"];
+/** The four ratings plus hours slept. */
+export type ComparisonMetric = WellnessMetric | "sleep_hours";
+/** Self-reported hours slept around one date: 7-day mean and the 28 days before. */
+export type SleepHoursSummary = Schemas["SleepHoursSummary"];
 /** How a day compares with the athlete's own 28-day mean. */
 export type VsUsual = NonNullable<WellnessCheckin["vs_usual"][string]>;
 /** `GET /wellness?start=&end=` (at most 90 days). */
@@ -37,7 +44,7 @@ export type SorenessKind = SorenessCreateRequest["kind"];
  * checker; the UI renders it verbatim and never substitutes its own wording.
  */
 export type SorenessGuidance = Schemas["Guidance"];
-/** Why the guidance is shown: pain >= 7/10, or pain on 3+ consecutive days. */
+/** A reason code (`changed_training`, `flag:<tick>`, `several_days`, `over_three_weeks`, `rated_high`, `symptom:<id>`). */
 export type GuidanceReason = SorenessGuidance["reasons"][number];
 export type SorenessEntry = Schemas["SorenessOut"];
 /**
@@ -48,6 +55,21 @@ export type SorenessEntry = Schemas["SorenessOut"];
 export type SorenessCreateResponse = Schemas["SorenessCreateResponse"];
 /** `GET /soreness?start=&end=`: the entries plus the current guidance per region. */
 export type SorenessRangeResponse = Schemas["SorenessRangeResponse"];
+
+/** One row of `guidance_by_area`: the guidance for one body area and side. */
+export type AreaGuidance = Schemas["AreaGuidance"];
+/** One reason behind the fixed sentence: a stable code plus the server's fixed text. */
+export type GuidanceReasonDetail = Schemas["GuidanceReasonOut"];
+/** `GET /soreness/areas`: the 18 body areas, sides, training answers and ticks, with labels. */
+export type BodyAreasResponse = Schemas["BodyAreasResponse"];
+export type BodyArea = Schemas["BodyAreaOut"];
+export type PainLogOption = Schemas["OptionOut"];
+export type SorenessSide = NonNullable<SorenessCreateRequest["side"]>;
+export type SorenessParticipation = NonNullable<SorenessCreateRequest["participation"]>;
+export type SorenessFlag = NonNullable<SorenessCreateRequest["flags"]>[number];
+/** `GET /safety-info`: the two static notes, rendered verbatim. */
+export type SafetyNotesResponse = Schemas["SafetyNotesResponse"];
+export type SafetyNote = Schemas["SafetyNoteOut"];
 
 // --- Weekly narrative report (`/api/v1/reports/weekly`) --------------------------------------
 

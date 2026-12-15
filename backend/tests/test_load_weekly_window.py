@@ -20,7 +20,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.db.models import Activity, Athlete, LoadEstimateRow, TrainingSession, User
 from app.knowledge.models import KnowledgeBase
 from app.load_engine import ENGINE_VERSION
-from app.load_engine.aggregate import COMPARISON_WEEKS, WEEK_DAYS, weekly_summary
+from app.load_engine.aggregate import (
+    COMPARISON_WEEKS,
+    WEEK_DAYS,
+    regional_reference,
+    weekly_summary,
+)
+from app.load_engine.muscle_view import weekly_muscle_view
+from app.load_engine.structures import structure_reference, weekly_structures
 from app.schemas.load import SessionLoadInput, WeeklySummary
 from app.schemas.parsed_session import ParsedActivity
 from app.services import load as load_service
@@ -90,7 +97,7 @@ def _seed_history(db: Session, athlete: Athlete, kb: KnowledgeBase, seed: int) -
             if roll < 0.10:
                 continue  # saved before Phase 2: no stored row
             db.refresh(session)
-            row = load_service._apply_estimate(session, kb, now=created)
+            row = load_service._apply_estimate(db, session, kb, now=created)
             if roll < 0.15:
                 row.engine_version = "0.0.1"  # stale: used as stored
     db.commit()
@@ -111,7 +118,7 @@ def unbounded_weekly(
         assert row is not None, "the bounded read stores every missing row first"
         target = week if session.session_date >= start else history
         target.append(load_service._to_input(session, row, kb))
-    return weekly_summary(
+    summary = weekly_summary(
         week,
         start,
         history=history,
@@ -119,6 +126,18 @@ def unbounded_weekly(
         kb_version=kb.version,
         engine_version=ENGINE_VERSION,
         handedness=load_service.athlete_handedness(athlete),
+    )
+    # The regional reference (LOAD_MODEL 6.15) over the full, unbounded history: the bounded
+    # read must give the same one.
+    # Engine 0.6.0: the same for the per-structure estimates and their reference.
+    return summary.model_copy(
+        update={
+            "regional_reference": regional_reference(week, history, start),
+            "structures": weekly_structures(week, kb),
+            "structure_reference": structure_reference(week, history, start, kb),
+            # Engine 0.8.0: and for the muscle view and its own reference.
+            "muscle_view": weekly_muscle_view(week, history, start, kb),
+        }
     )
 
 
@@ -166,11 +185,29 @@ def test_bounded_weekly_equals_the_unbounded_read_on_long_histories(
             assert athlete is not None
             reference = unbounded_weekly(db, athlete, start, kb)
         # Launch final L4: the service adds `previous_week` and each ref's `canonical_ids` on
-        # top of the engine's output; everything else is the engine's, unchanged.
+        # top of the engine's output; 2026-12-02: also the four disclosure fields (LOAD_MODEL
+        # 6.14, counts and a date). Everything else is the engine's, unchanged.
+        assert bounded.sessions_without_load == sum(
+            1 for r in bounded.sessions if r.session_rpe_load is None
+        )
+        assert bounded.four_week_baseline_weeks is not None
+        assert bounded.four_week_logged_weeks is not None
+        assert bounded.four_week_baseline_weeks <= bounded.four_week_logged_weeks <= 4
+        # a 4-week change exists exactly when a week stands behind it and its mean is above 0
+        assert (bounded.change_vs_4_week_average_pct is not None) == (
+            bounded.four_week_baseline_weeks > 0
+        )
         engine_part = bounded.model_copy(
             update={
                 "previous_week": None,
-                "sessions": [r.model_copy(update={"canonical_ids": []}) for r in bounded.sessions],
+                "sessions": [
+                    r.model_copy(update={"canonical_ids": [], "matched_activities": None})
+                    for r in bounded.sessions
+                ],
+                "sessions_without_load": None,
+                "four_week_baseline_weeks": None,
+                "four_week_logged_weeks": None,
+                "first_session_date": None,
             }
         )
         assert engine_part.model_dump(mode="json") == reference.model_dump(mode="json"), start

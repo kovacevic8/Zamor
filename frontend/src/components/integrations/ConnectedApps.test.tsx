@@ -71,12 +71,13 @@ describe("Connected apps", () => {
 
     expect(within(whoop).getByRole("heading", { name: "WHOOP" })).toBeInTheDocument();
     expect(within(whoop).getByTestId("provider-status")).toHaveTextContent("Not connected");
-    expect(within(whoop).getByText(PROVIDER_READS.whoop)).toBeInTheDocument();
+    // What Zamor keeps is read at the point of connecting (the consent step), not on every card.
+    expect(within(whoop).queryByText(PROVIDER_READS.whoop)).toBeNull();
     expect(within(whoop).getByRole("button", { name: "Connect WHOOP" })).toBeInTheDocument();
     expect(within(whoop).queryByRole("button", { name: /Sync now/ })).toBeNull();
 
     expect(within(garmin).getByTestId("provider-status")).toHaveTextContent("Not available yet");
-    expect(within(garmin).getByText(PROVIDER_READS.garmin)).toBeInTheDocument();
+    expect(within(garmin).queryByText(PROVIDER_READS.garmin)).toBeNull();
     expect(within(garmin).queryByRole("button")).toBeNull();
 
     expect(container.textContent).not.toMatch(BANNED_WORDING);
@@ -363,7 +364,7 @@ describe("Connected apps", () => {
     await user.click(within(whoop).getByRole("button", { name: "Delete WHOOP heart rate and sleep values" }));
     const step = screen.getByTestId("delete-values-step");
     expect(within(step).getByRole("heading", { name: "Delete WHOOP heart rate and sleep values?" })).toHaveFocus();
-    expect(step).toHaveTextContent("Your workouts and logged sessions stay.");
+    expect(step).toHaveTextContent("Workouts and sessions stay. This can't be undone.");
     expect(container.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
     await user.click(within(step).getByRole("button", { name: "Yes, delete them" }));

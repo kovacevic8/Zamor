@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { SITE_PARAM } from "@/lib/siteLink";
 
 /**
  * Two jobs (Next 16 request proxy): the Content-Security-Policy with a per-request nonce, and
@@ -15,13 +16,13 @@ import { NextResponse, type NextRequest } from "next/server";
  * validates the token on every API call, and a 401 in the app redirects to /login again.
  *
  * - /today, /body, /trends, /week, /history, /sessions/*, /tournaments/*, /you, /you/*, /guardian,
- *   /shared/*, /plans, /coach/*, /recovery, /insights, /ask without the auth cookie -> /login?next=<path>
+ *   /shared/*, /plans, /coach/*, /recovery, /insights, /ask, /home, /teams/*, /records/* without the auth cookie -> /login?next=<path>
  * - /login, /signup with the cookie -> /today
  * - / (the public landing page) with the cookie -> /today; without it the request passes through
  */
 export const AUTH_COOKIE = "athleteos_access";
 
-const PROTECTED_PREFIXES = ["/today", "/body", "/trends", "/week", "/history", "/sessions", "/tournaments", "/you", "/guardian", "/shared", "/plans", "/coach", "/recovery", "/insights", "/ask"] as const;
+const PROTECTED_PREFIXES = ["/today", "/body", "/trends", "/week", "/history", "/sessions", "/tournaments", "/you", "/guardian", "/shared", "/plans", "/coach", "/recovery", "/insights", "/ask", "/home", "/teams", "/records"] as const;
 const AUTH_PATHS = ["/login", "/signup"] as const;
 
 export function isProtectedPath(pathname: string): boolean {
@@ -92,17 +93,38 @@ function isSegmentPrefetch(request: NextRequest): boolean {
   return segment !== null && segment !== "/_tree";
 }
 
+/** The backend's development-only demo sign-in (`backend/app/api/routes/demo.py`). */
+export const DEMO_LOGIN_PATH = "/api/v1/auth/demo";
+
+/** True only when the server was started with `DEMO_LOGIN=1` (never set in production). */
+function demoLogin(): boolean {
+  return process.env.DEMO_LOGIN === "1";
+}
+
 function authRedirect(request: NextRequest): URL | null {
   const { pathname, search } = request.nextUrl;
   const hasCookie = request.cookies.has(AUTH_COOKIE);
 
   if (isProtectedPath(pathname) && !hasCookie) {
     const url = request.nextUrl.clone();
-    url.pathname = "/login";
+    // Development preview (`DEMO_LOGIN=1` with the backend's `DEMO_LOGIN_ENABLED`): no log in
+    // screen; the backend signs the visitor in as the shared demo athlete and sends them back.
+    url.pathname = demoLogin() ? DEMO_LOGIN_PATH : "/login";
     url.search = "";
     url.searchParams.set("next", `${pathname}${search}`);
     return url;
   }
+
+  // In the preview there is nothing to log in to: the auth screens lead straight into the app.
+  if (demoLogin() && !hasCookie && (pathname === "/login" || pathname === "/signup")) {
+    const url = request.nextUrl.clone();
+    url.pathname = DEMO_LOGIN_PATH;
+    url.search = "";
+    return url;
+  }
+
+  // The app's logo opens the public website on purpose (`/?site=1`), also while signed in.
+  if (pathname === "/" && request.nextUrl.searchParams.get(SITE_PARAM) === "1") return null;
 
   if (isSignedInRedirectPath(pathname) && hasCookie) {
     const url = request.nextUrl.clone();
@@ -146,6 +168,6 @@ export function proxy(request: NextRequest): NextResponse {
  */
 export const config = {
   matcher: [
-    "/((?!api(?:/|$)|_next/static/|_next/image|icons/|img/|(?:icon\\.svg|apple-icon\\.png|manifest\\.webmanifest|favicon\\.ico)$).*)",
+    "/((?!api(?:/|$)|_next/static/|_next/image|icons/|img/|models/|(?:icon\\.svg|apple-icon\\.png|manifest\\.webmanifest|favicon\\.ico)$).*)",
   ],
 };

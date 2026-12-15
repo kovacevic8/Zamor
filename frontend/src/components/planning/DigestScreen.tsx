@@ -2,16 +2,15 @@
 
 import Link from "next/link";
 import { WeekSelector } from "@/components/load/WeekSelector";
-import { ConfidenceOrUnknown } from "@/components/load/LoadStat";
 import { Button, Card, EmptyState, ErrorMessage, PageTitle, SourceBadge, Spinner } from "@/components/ui";
 import type { CoachDigestItem } from "@/lib/api/types";
-import { ESTIMATED_LABEL } from "@/lib/load/format";
+import { LoadInfo } from "@/components/load/LoadInfo";
+import { METHODS } from "@/lib/load/method";
 import { useWeekStart } from "@/lib/load/useWeekStart";
 import {
   BACK_TO_COACH,
   DIGEST_EMPTY_DESCRIPTION,
   DIGEST_EMPTY_TITLE,
-  DIGEST_INTRO,
   DIGEST_NOT_WARNINGS,
   DIGEST_ORDER_NOTE,
   DIGEST_TITLE,
@@ -29,12 +28,12 @@ function DigestEntryCard({ item }: { item: CoachDigestItem }) {
           {item.display_name}
         </h2>
         <span className="text-xs font-semibold text-muted">
-          {entry.label || ESTIMATED_LABEL} · {entry.unit}
+          {entry.unit}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <ConfidenceOrUnknown value={entry.confidence} />
+      <div className="flex flex-wrap items-center gap-1.5" data-load-info-scope="">
         {entry.source ? <SourceBadge source={entry.source} /> : null}
+        <LoadInfo name={item.display_name} method={METHODS.digest} confidence="logged" source={entry.source ?? null} />
       </div>
       <ul className="flex list-disc flex-col gap-1 pl-5 text-sm" aria-label={`Observations for ${item.display_name}`}>
         {entry.observations.map((observation, index) => (
@@ -54,7 +53,7 @@ function DigestEntryCard({ item }: { item: CoachDigestItem }) {
  * Weekly overview (`/coach/digest?start=`, docs/LOAD_MODEL.md section 10.3): for each athlete who
  * shares Load with the caller and turned the overview option on (adults and minors alike; for a
  * minor a guardian approved it), the
- * engine's fixed-template observations, "Estimated" with confidence and source. Listed in the
+ * engine's fixed-template observations with confidence, source and an info control (AC7b.13). Listed in the
  * API's fixed order, never ranked; descriptions to review, never warnings.
  */
 export function DigestScreen() {
@@ -68,7 +67,6 @@ export function DigestScreen() {
         {BACK_TO_COACH}
       </Link>
       <PageTitle>{DIGEST_TITLE}</PageTitle>
-      <p className="text-sm text-muted">{DIGEST_INTRO}</p>
       <p className="rounded-card bg-surface-muted px-3 py-2 text-sm font-semibold" data-testid="digest-not-warnings">
         {DIGEST_NOT_WARNINGS}
       </p>

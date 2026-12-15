@@ -13,6 +13,13 @@
   `recomputeLoad(force?)`, `listKbActivities()`, and the Phase 3 calls `listVocabulary`,
   `createVocabulary`, `deleteVocabulary`, `putWellness(date, body)`, `getWellness(start, end)`,
   `deleteWellness(date)`, `createSoreness`, `getSoreness(start, end)`, `deleteSoreness(id)`,
+  `getSorenessAreas()` (`GET /soreness/areas`: the pain log's areas, sides and option labels),
+  `getSafetyInfo()` (`GET /safety-info`: the static notes, rendered verbatim),
+  the own-record calls of 2026-12-04 `listIllnessNotes(start, end)`, `getIllnessOptions`,
+  `createIllnessNote`, `updateIllnessNote`, `deleteIllnessNote`, `listHealthProblems`,
+  `createHealthProblem`, `getHealthProblem`, `updateHealthProblem`, `deleteHealthProblem`,
+  `listMeasurementKinds`, `listMeasurements(kind?)`, `createMeasurement`, `updateMeasurement`,
+  `deleteMeasurement`,
   `getWeeklyReport(start)`, `regenerateWeeklyReport(start)` (429 `regenerate_limit`). Their
   types are aliases in `src/lib/phase3/types.ts`. Phase 4: `createMatch(sessionId, body)`,
   `patchMatch`, `deleteMatch`, `listTournaments(limit, offset)`, `createTournament`,

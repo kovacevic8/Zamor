@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zamor landing page</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="zamor-site.css">
+</head>
+<body>
+<style>body{margin:0;background:#0A0A0B}body{background:#FAFAFA}z-if{display:contents}z-if[hidden]{display:none}</style>
+<div class="z" id="top">
+<div class="zi">
+
+<div data-cls="topCls">
+  <a class="ann" href="#join">Join the early-access list <span aria-hidden="true">→</span></a>
+  <header class="hd">
+    <a class="wm" href="#top" aria-label="Zamor, back to top"><svg class="zt" viewBox="0 0 20 26" aria-hidden="true"><path d="M4 3h11L7.5 12c-2.4 2.9-1.6 5.6 2 6.2 3 .5 5 1.2 4.6 3.6-.2 1.3-1.3 2-2.9 2.1"/></svg>Zamor</a>
+    <nav class="nav" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#simple">Simple &amp; detailed</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#login">Log in</a>
+    </nav>
+    <a class="pill" href="#join">Get early access</a>
+    <button class="mb" type="button" aria-label="Menu" data-aria="menuOpen" data-on-click="toggleMenu">
+      <z-if data-if="menuClosed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></z-if>
+      <z-if data-if="menuOpen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></z-if>
+    </button>
+  </header>
+  <z-if data-if="menuOpen" hidden>
+    <div class="menu">
+      <nav aria-label="Menu">
+        <a href="#how" data-on-click="closeMenu">How it works</a>
+        <a href="#features" data-on-click="closeMenu">Features</a>
+        <a href="#simple" data-on-click="closeMenu">Simple &amp; detailed</a>
+        <a href="#privacy" data-on-click="closeMenu">Privacy</a>
+        <a href="#login" data-on-click="closeMenu">Log in</a>
+      </nav>
+      <a class="pill" href="#join" data-on-click="closeMenu">Get early access</a>
+    </div>
+  </z-if>
+</div>
+
+<main>
+
+<!-- 1 Hero -->
+<section class="hero">
+  <p class="s14 mut lbl rv">Early access · every sport, tennis first</p>
+  <h1 class="h40 rv"><span>Know what training does to your body.</span> <span class="t2">Describe the session; it does the rest.</span></h1>
+</section>
+
+<!-- 2 Hero media -->
+<section class="sec flush" style="padding-bottom: 0">
+  <figure class="rv">
+    <div class="pic media">
+      <img class="kb" src="01-hero.jpg" alt="Rolling green and gold grassland hills in low evening sun">
+      <div class="sweep"></div>
+      <div class="ctr"><div class="ph fl"><img src="app-screen-simple.jpg" alt="Zamor app, Today screen with example data: a weekly total and a 3D body coloured by region"></div></div>
+      <div class="tr"><span class="tag">Example data</span></div>
+    </div>
+    <figcaption class="s14 mut" style="margin-top: 14px">Tennis, running, soccer, basketball, swimming, baseball, golf, volleyball and more.</figcaption>
+  </figure>
+</section>
+
+<!-- 3 Sports wall -->
+<section class="sec">
+  <p class="mut rv" style="max-width: 460px; margin: 0 auto; text-align: center">Log any sport you train. Tennis goes deeper, with matches, tournaments and equipment.</p>
+  <ul class="wall rv">
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.5 5.8c3.2 3.4 3.2 9 0 12.4M18.5 5.8c-3.2 3.4-3.2 9 0 12.4"/></svg>Tennis</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l5-14M11 19l5-14M17 19l3-8"/></svg>Running</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5"/></svg>Strength</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/></svg>Soccer</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3 3.2 3 9.6 0 12.8M18.4 5.6c-3 3.2-3 9.6 0 12.8"/></svg>Basketball</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/></svg>Swimming</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M7 4.6c2 4.6 2 10.2 0 14.8M17 4.6c-2 4.6-2 10.2 0 14.8"/></svg>Baseball</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>Softball</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21V3l9 4-9 4M5 21h8"/></svg>Golf</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3c0 5 3 8 8.5 9M12 12c-4 1-6.5 3.5-7 6.6M12 12c1.5 4 0 7-3 8.5"/></svg>Volleyball</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M10 3h4M12 3v3"/></svg>Conditioning</li>
+    <li class="mk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 0 1 16 0"/><circle cx="12" cy="6" r="2"/></svg>Mobility</li>
+  </ul>
+</section>
+
+<!-- 4 Big list -->
+<section class="sec flush">
+  <nav class="big rv" aria-label="What Zamor does">
+    <a href="#features">Plain-language logging</a>
+    <a href="#features">Body-region load</a>
+    <a href="#features">Weekly trends</a>
+    <a href="#features">Check-ins and soreness</a>
+    <a href="#features">Tennis in depth</a>
+    <a href="#features">Ask Zamor</a>
+    <a href="#features">Coaches, physios and guardians</a>
+  </nav>
+</section>
+
+<!-- 5 Statement -->
+<section class="sec blk">
+  <div class="stm">
+    <div class="faces rv" aria-hidden="true">
+      <img src="20-round-1.jpg" alt=""><img src="20-round-2.jpg" alt=""><img src="20-round-3.jpg" alt=""><img src="20-round-4.jpg" alt="">
+    </div>
+    <p class="lite wr"><span class="w">Zamor</span> <span class="w">is</span> <span class="w">a</span> <span class="w">training</span> <span class="w">log</span> <span class="w">for</span> <span class="w">athletes.</span> <span class="w">You</span> <span class="w">describe</span> <span class="w">a</span> <span class="w">session</span> <span class="w">in</span> <span class="w">your</span> <span class="w">own</span> <span class="w">words,</span> <span class="w">typed</span> <span class="w">or</span> <span class="w">spoken;</span> <span class="w g">it</span> <span class="w g">records</span> <span class="w g">the</span> <span class="w g">session</span> <span class="w g">and</span> <span class="w g">estimates</span> <span class="w g">its</span> <span class="w g">load,</span> <span class="w g">for</span> <span class="w g">the</span> <span class="w g">whole</span> <span class="w g">body</span> <span class="w g">and</span> <span class="w g">for</span> <span class="w g">each</span> <span class="w g">of</span> <span class="w g">21</span> <span class="w g">body</span> <span class="w g">regions.</span></p>
+    <div class="rv"><a class="pill lt" href="#how">How it works</a></div>
+  </div>
+</section>
+
+<!-- 6 How it works -->
+<section class="sec blk flush" id="how">
+  <div class="rule g12">
+    <h2 class="h24 c5 stick rv">One sentence in, <span class="t2">a structured session out.</span></h2>
+    <div class="c7 rows">
+      <div class="row rv">
+        <div class="pic"><img src="03-how-describe.jpg" alt=""><span class="chip">Placeholder · photo 03</span></div>
+        <div class="tx"><span class="step">01</span><h3 class="t18">Describe</h3><p class="mut">Type or dictate the session the way you'd tell a teammate.</p></div>
+      </div>
+      <div class="row rv">
+        <div class="pic"><img src="04-how-review.jpg" alt="A phone lying on a wooden bench beside a racket grip and a water bottle"></div>
+        <div class="tx"><span class="step">02</span><h3 class="t18">Review</h3><p class="mut">Zamor shows what it understood and what it assumed. Correct any field before you save.</p></div>
+      </div>
+      <div class="row rv">
+        <div class="pic"><img class="pan" src="05-ribbons.jpg" alt="Ribbons of purple and peach light folding in the dark"></div>
+        <div class="tx"><span class="step">03</span><h3 class="t18">Estimate</h3><p class="mut">Session load is minutes × effort (session RPE). It is spread across 21 body regions, and every number shows how it was calculated.</p></div>
+      </div>
+      <div class="row rv">
+        <div class="pic"><img src="06-how-compare.jpg" alt=""><span class="chip">Placeholder · photo 06</span></div>
+        <div class="tx"><span class="step">04</span><h3 class="t18">Compare</h3><p class="mut">Weekly trends compare each region with last week and with your 4-week average.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 The formula -->
+<section class="sec blk flush">
+  <div class="rule g12" style="align-items: end">
+    <div class="c4 col rv">
+      <h2 class="h24">Session load is minutes × effort.</h2>
+      <p class="mut">Effort is session RPE, the 1 to 10 number you give the session. The load is spread across 21 body regions, and every number shows how it was calculated.</p>
+      <div class="fig"><b>Est. 630 AU</b><span class="s14 mut">Example · tennis practice, 90 min × RPE 7</span></div>
+      <a class="pill lt" href="#does">What it does</a>
+    </div>
+    <div class="c8 pic court rv">
+      <img src="02-court.jpg" alt="An empty red clay tennis court seen from straight above, set at an angle, with the long shadow of the net">
+      <div class="tr"><span class="tag">Example</span><span class="tag">90 min × RPE 7</span></div>
+      <div class="card">
+        <div class="hdr"><span>Tennis practice</span><span class="tag">Example</span></div>
+        <div class="r"><span>Duration</span><span>90 min</span></div>
+        <div class="r"><span>Effort</span><span>RPE 7</span></div>
+        <div class="r"><span>Load</span><span class="w5">Est. 630 AU</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 8 Tracked -->
+<section class="sec blk flush">
+  <div class="rule g12">
+    <h2 class="h24 c4 rv">Tracked</h2>
+    <div class="c8 dash rv">
+      <div><b>21</b><span class="s14 mut">body regions, front &amp; back</span></div>
+      <div><b>9</b><span class="s14 mut">types of load per region</span></div>
+      <div><b>7</b><span class="s14 mut">days, each compared with last week</span></div>
+      <div><b>4</b><span class="s14 mut">week average for every region</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 9 What it actually does -->
+<section class="sec" id="does">
+  <h2 class="h32 rv" style="max-width: 640px">What it actually does. <span class="t2">Here's what Zamor does with what you tell it.</span></h2>
+  <div class="work">
+    <article class="rv">
+      <div class="pic wide">
+        <img src="12-backdrop-good-fit.jpg" alt="">
+        <div class="ctr"><div class="ph"><img src="app-screen-simple.jpg" alt="Zamor app: the body map on the Today screen, coloured from low to high"></div></div>
+      </div>
+      <div class="cap">
+        <div class="l"><h3 class="s14 w5">Body map</h3><p class="mut">Tap a region to see its estimate.</p><div class="tags"><span class="tag">Example week</span><span class="tag">Front &amp; back</span></div></div>
+        <div class="fg"><b>21</b><span class="s14 mut">body regions</span></div>
+      </div>
+    </article>
+    <div class="four">
+      <article class="rv">
+        <div class="pic tall"><img src="07-backdrop-body.jpg" alt=""><div class="ctr ph"><img src="app-screen-body.jpg" alt="Zamor app, Body screen: a 3D figure with load by region and a low-to-high scale"></div></div>
+        <div class="cap">
+          <div class="l"><h3 class="s14 w5">3D body</h3><p class="mut">The load, on your body.</p><div class="tags"><span class="tag">Body</span><span class="tag">Low to high scale</span></div></div>
+          <div class="fg"><b>21</b><span class="s14 mut">body regions on the figure</span></div>
+        </div>
+      </article>
+      <article class="rv">
+        <div class="pic tall"><img src="08-backdrop-decode.jpg" alt=""><div class="ctr ph"><img src="app-screen-review.jpg" alt="Zamor app, Decode session screen: a typed sentence turned into editable fields"></div></div>
+        <div class="cap">
+          <div class="l"><h3 class="s14 w5">AI decode</h3><p class="mut">Just describe your session.</p><div class="tags"><span class="tag">Typed</span><span class="tag">Editable</span></div></div>
+          <div class="fg"><b>0</b><span class="s14 mut">menus to fill in</span></div>
+        </div>
+      </article>
+      <article class="rv">
+        <div class="pic tall"><img src="09-backdrop-voice.jpg" alt=""><div class="ctr ph"><img src="app-screen-ask.jpg" alt="Zamor app: the voice wave, a typed question and a microphone button"></div></div>
+        <div class="cap">
+          <div class="l"><h3 class="s14 w5">Voice or text</h3><p class="mut">Say it, or type it.</p><div class="tags"><span class="tag">Spoken</span><span class="tag">Edit as text</span></div></div>
+          <div class="fg"><b>2</b><span class="s14 mut">ways to log: typed or spoken</span></div>
+        </div>
+      </article>
+      <article class="rv">
+        <div class="pic tall"><img src="10-backdrop-heatmap.jpg" alt=""><div class="ctr ph empty">Screenshot needed:<br>app-screen-trends.jpg</div></div>
+        <div class="cap">
+          <div class="l"><h3 class="s14 w5">Weekly heatmap</h3><p class="mut">See where the week landed.</p><div class="tags"><span class="tag">Trends</span><span class="tag">By day</span></div></div>
+          <div class="fg"><b>7 × 21</b><span class="s14 mut">days by body regions</span></div>
+        </div>
+      </article>
+    </div>
+    <div class="cta rv"><a class="pill" href="#join">Get early access</a></div>
+  </div>
+</section>
+
+<!-- 10 Quote -->
+<section class="sec flush">
+  <figure class="quote">
+    <blockquote class="q32 wr" style="margin: 0"><span class="w">“No</span> <span class="w">menus</span> <span class="w">to</span> <span class="w">fill</span> <span class="w">in,</span> <span class="w g">no</span> <span class="w g">guessing</span> <span class="w g">which</span> <span class="w g">muscles</span> <span class="w g">a</span> <span class="w g">drill</span> <span class="w g">hits.”</span></blockquote>
+    <figcaption class="sig rv">
+      <span class="mkc"><svg class="zt" viewBox="0 0 20 26" aria-hidden="true"><path d="M4 3h11L7.5 12c-2.4 2.9-1.6 5.6 2 6.2 3 .5 5 1.2 4.6 3.6-.2 1.3-1.3 2-2.9 2.1"/></svg></span>
+      <span class="s14 w5">Zamor</span>
+      <span class="s14 mut">How Zamor logs a session</span>
+    </figcaption>
+  </figure>
+</section>
+
+<!-- 11 Statement, left aligned -->
+<section class="sec blk" id="simple">
+  <p class="h32 left820 wr"><span class="w">One</span> <span class="w">body</span> <span class="w">map</span> <span class="w">for</span> <span class="w">most</span> <span class="w">days.</span> <span class="w g">Every</span> <span class="w g">region,</span> <span class="w g">every</span> <span class="w g">day,</span> <span class="w g">when</span> <span class="w g">you</span> <span class="w g">want</span> <span class="w g">to</span> <span class="w g">dig</span> <span class="w g">in.</span></p>
+</section>
+
+<!-- 12 Simple or detailed -->
+<section class="sec blk flush">
+  <div class="g12" style="align-items: end">
+    <div class="c4 col rv">
+      <h2 class="h24">Simple or detailed.</h2>
+      <div class="tabs">
+        <button data-cls="t0" type="button" data-aria="isSimple" data-on-click="pickSimple"><span class="tt">Simple</span><span class="td"><span>For most days: one body map and what's carrying the most load.</span></span></button>
+        <button data-cls="t1" type="button" data-aria="isDetailed" data-on-click="pickDetailed"><span class="tt">Detailed</span><span class="td"><span>For when you want to dig in: every region, every day, compared with last week.</span></span></button>
+      </div>
+    </div>
+    <div class="c8 pic stage rv">
+      <img src="11-backdrop-simple-detailed.jpg" alt="">
+      <div class="tr"><span class="tag">Example data</span></div>
+      <div data-cls="p0"><div class="ph"><img src="app-screen-simple.jpg" alt="Zamor app, Simple view: weekly total and one body map"></div></div>
+      <div data-cls="p1"><div class="ph"><img src="app-screen-detailed.jpg" alt="Zamor app, Detailed view: weekly total compared with last week and the 4-week average"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 13 Private by default -->
+<section class="sec blk flush" id="privacy">
+  <div class="rule g12">
+    <div class="c4 col rv">
+      <h2 class="h24">Private by default.</h2>
+      <p class="s14 mut" style="max-width: 360px">Your training, check-ins and soreness log are visible only to you unless you invite someone and choose what they see.</p>
+    </div>
+    <div class="c8 cells rv">
+      <div class="cell"><b>01</b><div class="ct"><h3 class="w5">It shows its guesses</h3><p class="s14 mut">If Zamor isn't sure what a drill was, it says so. You can fix anything in a tap.</p></div></div>
+      <div class="cell"><b>02</b><div class="ct"><h3 class="w5">Your data is yours</h3><p class="s14 mut">Private by default. You decide who sees what. We never sell data.</p></div></div>
+      <div class="cell"><b>03</b><div class="ct"><h3 class="w5">Share by category</h3><p class="s14 mut">Invite a coach, physio or guardian and pick what each one sees, such as training, load or check-ins. You can stop sharing at any time. If you're under 18, a parent or guardian approves each coach or physio.</p></div></div>
+      <div class="cell"><b>04</b><div class="ct"><h3 class="w5">Export or delete</h3><p class="s14 mut">Download everything you've logged as JSON or CSV files, get a PDF summary, or delete your account.</p></div></div>
+      <div class="cell full"><b>05</b><div class="ct"><h3 class="w5">It's not a doctor</h3><p class="s14 mut">Load estimates help you plan training. They are not medical advice. If something hurts, talk to a physio or doctor.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 14 A good fit -->
+<section class="sec blk flush">
+  <div class="rule g12" style="align-items: end">
+    <div class="c4 col rv">
+      <h2 class="h24">A good fit</h2>
+      <p class="s14 mut">Zamor is for athletes who train often and want one record of it: what you did, how hard it felt, and an estimate of which body regions did the work. Log any sport you train; tennis goes deeper, with matches, tournaments and equipment. If you train with a coach, a physio or a guardian, invite them and choose which categories each one sees.</p>
+      <a class="pill lt" href="#join">Get early access</a>
+    </div>
+    <div class="c8 pic fit rv">
+      <img src="12-backdrop-good-fit.jpg" alt="">
+      <div class="tile fl" style="left: 6%; top: 10%; rotate: -8deg"><img src="app-screen-body.jpg" alt=""></div>
+      <div class="tile fl" style="left: 23%; top: 52%; rotate: 6deg; animation-delay: -2s"><img src="app-screen-review.jpg" alt=""></div>
+      <div class="tile fl" style="left: 44%; top: -12%; rotate: 4deg; animation-delay: -4s"><img src="app-screen-history.jpg" alt=""></div>
+      <div class="tile fl" style="right: 22%; top: 60%; rotate: -5deg; animation-delay: -1s"><img src="app-screen-detailed.jpg" alt=""></div>
+      <div class="tile fl" style="right: 6%; top: 14%; rotate: 7deg; animation-delay: -3s"><img src="app-screen-ask.jpg" alt=""></div>
+      <p class="line">For every sport</p>
+    </div>
+  </div>
+</section>
+
+<!-- 15 Statement signed by Zamor -->
+<section class="sec blk flush">
+  <div class="rule" style="padding-top: 120px">
+    <figure class="quote">
+      <span class="lg rv"><svg class="zt" viewBox="0 0 20 26" aria-hidden="true"><path d="M4 3h11L7.5 12c-2.4 2.9-1.6 5.6 2 6.2 3 .5 5 1.2 4.6 3.6-.2 1.3-1.3 2-2.9 2.1"/></svg>Zamor</span>
+      <blockquote class="q32 wr" style="margin: 0"><span class="w">“Load</span> <span class="w">estimates</span> <span class="w">help</span> <span class="w">you</span> <span class="w">plan</span> <span class="w">training.</span> <span class="w g">They</span> <span class="w g">are</span> <span class="w g">not</span> <span class="w g">medical</span> <span class="w g">advice.</span> <span class="w g">If</span> <span class="w g">something</span> <span class="w g">hurts,</span> <span class="w g">talk</span> <span class="w g">to</span> <span class="w g">a</span> <span class="w g">physio</span> <span class="w g">or</span> <span class="w g">doctor.”</span></blockquote>
+      <figcaption class="sig rv">
+        <span class="mkc"><svg class="zt" viewBox="0 0 20 26" aria-hidden="true"><path d="M4 3h11L7.5 12c-2.4 2.9-1.6 5.6 2 6.2 3 .5 5 1.2 4.6 3.6-.2 1.3-1.3 2-2.9 2.1"/></svg></span>
+        <span class="s14 w5">Zamor</span>
+        <span class="s14 mut">What the numbers are for</span>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 16 Everything you log -->
+<section class="sec" id="features">
+  <h2 class="h24 rv">Everything you log, in one record.</h2>
+  <div class="cards">
+    <article class="cd rv"><div class="pic"><img src="13-card-logging.jpg" alt=""><span class="chip">Placeholder · photo 13</span></div><h3 class="w5">Plain-language logging</h3><p class="s14 mut">Type or dictate a session. Review what Zamor understood and correct any field before saving.</p></article>
+    <article class="cd rv"><div class="pic"><img src="14-card-load.jpg" alt=""><span class="chip">Placeholder · photo 14</span></div><h3 class="w5">Body-region load</h3><p class="s14 mut">An estimated load for each of 21 body regions, with its confidence and a "How was this calculated?" breakdown.</p></article>
+    <article class="cd rv"><div class="pic"><img src="15-card-trends.jpg" alt=""><span class="chip">Placeholder · photo 15</span></div><h3 class="w5">Weekly trends</h3><p class="s14 mut">This week compared with last week and with your 4-week average, region by region.</p></article>
+    <article class="cd rv"><div class="pic"><img src="16-card-checkins.jpg" alt=""><span class="chip">Placeholder · photo 16</span></div><h3 class="w5">Check-ins and soreness</h3><p class="s14 mut">A short daily wellness check-in and a soreness log. Both stay private unless you choose to share them.</p></article>
+    <article class="cd rv"><div class="pic"><img src="17-card-tennis.jpg" alt="A tennis racket, three balls and a pair of shoes on red clay, seen from above"></div><h3 class="w5">Tennis in depth</h3><p class="s14 mut">Log matches and tournaments, and keep track of your rackets, strings and shoes.</p></article>
+    <article class="cd rv"><div class="pic"><img src="18-card-ask.jpg" alt=""><span class="chip">Placeholder · photo 18</span></div><h3 class="w5">Ask Zamor</h3><p class="s14 mut">Ask about what you've logged. Answers cite the sessions they used. It stays off until you turn it on.</p></article>
+    <article class="cd rv"><div class="pic"><img src="19-card-sharing.jpg" alt=""><span class="chip">Placeholder · photo 19</span></div><h3 class="w5">Coaches, physios and guardians</h3><p class="s14 mut">Invite the people you train with and choose which categories each one sees. You can stop sharing at any time. If you're under 18, a parent or guardian approves each coach or physio.</p></article>
+  </div>
+</section>
+
+<!-- 17 Questions -->
+<section class="sec flush" id="questions">
+  <div class="rule g12">
+    <h2 class="h24 c4 rv">Have questions?</h2>
+    <div class="c8 faq rv">
+      <details open><summary>What is Zamor?<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></summary><p class="ans">Zamor is a training log for athletes. You describe a session in your own words, typed or spoken; it records the session and estimates its load, for the whole body and for each of 21 body regions.</p></details>
+      <details><summary>How is the load estimated?<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></summary><p class="ans">Session load is minutes × effort (session RPE). It is spread across 21 body regions, and every number shows how it was calculated, with its confidence and its source.</p></details>
+      <details><summary>Which sports can I log?<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></summary><p class="ans">Any sport you train. Tennis goes deeper, with matches, tournaments and equipment.</p></details>
+      <details><summary>Who can see what I log?<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></summary><p class="ans">Only you, unless you invite someone and choose what they see. You can stop sharing at any time. If you're under 18, a parent or guardian approves each coach or physio.</p></details>
+      <details data-cls="fifthCls"><summary>Is this medical advice?<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></summary><p class="ans">No. Load estimates help you plan training. They are not medical advice. If something hurts, talk to a physio or doctor.</p></details>
+      <z-if data-if="showMore" hidden>
+        <details class="last"><summary>Can I take my data with me?<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></summary><p class="ans">Yes. Download everything you've logged as JSON or CSV files, get a PDF summary, or delete your account.</p></details>
+      </z-if>
+      <z-if data-if="hideMore">
+        <div class="more"><button class="pill" type="button" data-on-click="loadMore">Load more</button></div>
+      </z-if>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- 18 Closing call -->
+<section class="sec blk" id="join">
+  <h2 class="h32 left820 rv">Want to try it early? <span class="t2">Built for every sport, tennis first. Leave your email and we'll tell you when the beta opens. No spam.</span></h2>
+  <z-if data-if="isForm">
+    <form class="join" data-on-submit="join">
+      <label class="lb" for="zemail">Email</label>
+      <div data-cls="fldCls">
+        <input id="zemail" name="email" type="text" inputMode="email" autoComplete="email" placeholder="you@example.com" data-on-change="onEmail">
+        <button class="pill wh" type="submit">Join</button>
+      </div>
+      <z-if data-if="errEmail" hidden><p class="msg" role="alert">Enter a valid email address.</p></z-if>
+      <label class="chk"><input type="checkbox" name="age" data-on-change="onAge"> I'm 13 or older</label>
+      <z-if data-if="errAge" hidden><p class="msg" role="alert">Tick the box to confirm you're 13 or older.</p></z-if>
+    </form>
+  </z-if>
+  <z-if data-if="isDone" hidden>
+    <div class="done" role="status">
+      <span class="mkc"><svg class="zt" viewBox="0 0 20 26" aria-hidden="true"><path d="M4 3h11L7.5 12c-2.4 2.9-1.6 5.6 2 6.2 3 .5 5 1.2 4.6 3.6-.2 1.3-1.3 2-2.9 2.1"/></svg></span>
+      <p>You're on the list. <span class="t2">We'll tell you when the beta opens.</span></p>
+    </div>
+  </z-if>
+  <ul class="fine">
+    <li>Works on iPhone and Android in the browser</li>
+    <li>Beta date to be announced</li>
+    <li>We store your email, your age confirmation, when you signed up and which link you came from, nothing else. We'll delete it once the beta opens.</li>
+  </ul>
+</section>
+
+<!-- 19 Footer -->
+<footer class="sec blk flush foot">
+  <div class="rule">
+    <div class="ft">
+      <div class="wmx"><svg class="zt" viewBox="0 0 20 26" aria-hidden="true"><path d="M4 3h11L7.5 12c-2.4 2.9-1.6 5.6 2 6.2 3 .5 5 1.2 4.6 3.6-.2 1.3-1.3 2-2.9 2.1"/></svg>Zamor</div>
+      <div class="cl"><h3>Product</h3><a href="#how">How it works</a><a href="#features">Features</a><a href="#privacy">Privacy</a></div>
+      <div class="cl"><h3>Legal</h3><a href="#privacy-notice">Privacy notice</a><a href="#terms">Terms of use</a></div>
+      <div class="cl wd"><h3>About</h3><p style="padding-top: 10px">Estimated training load for athletes. Not medical advice.</p></div>
+    </div>
+    <div class="base"><span>© 2026 Zamor.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></div>
+  </div>
+</footer>
+
+<a class="fab" href="#join">Get early access</a>
+
+</div>
+</div>
+<script>
+// Plain-JS behaviour for the landing page. Port this to React state in the Next.js build.
+(function () {
+  var root = document.querySelector('.z');
+  var state = { dark: false, tab: 0, menu: false, more: false, status: 'idle', err: '' };
+  var email = '', age = false;
+  function set(patch) { Object.assign(state, patch); render(); }
+  function vals() {
+    var s = state;
+    return {
+      topCls: (s.dark && !s.menu) ? 'top dk' : 'top',
+      menuOpen: s.menu, menuClosed: !s.menu,
+      isSimple: s.tab === 0, isDetailed: s.tab === 1,
+      t0: s.tab === 0 ? 'tab on' : 'tab', t1: s.tab === 1 ? 'tab on' : 'tab',
+      p0: s.tab === 0 ? 'tp on' : 'tp', p1: s.tab === 1 ? 'tp on' : 'tp',
+      showMore: s.more, hideMore: !s.more, fifthCls: s.more ? '' : 'last',
+      isForm: s.status !== 'done', isDone: s.status === 'done',
+      errEmail: s.status === 'error' && s.err === 'email',
+      errAge: s.status === 'error' && s.err === 'age',
+      fldCls: (s.status === 'error' && s.err === 'email') ? 'fld err' : 'fld'
+    };
+  }
+  var handlers = {
+    toggleMenu: function () { set({ menu: !state.menu }); },
+    closeMenu: function () { set({ menu: false }); },
+    pickSimple: function () { set({ tab: 0 }); },
+    pickDetailed: function () { set({ tab: 1 }); },
+    loadMore: function () { set({ more: true }); },
+    onEmail: function (e) { email = e.target.value; if (state.status === 'error') set({ status: 'idle', err: '' }); },
+    onAge: function (e) { age = e.target.checked; if (state.status === 'error') set({ status: 'idle', err: '' }); },
+    join: function (e) {
+      e.preventDefault();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return set({ status: 'error', err: 'email' });
+      if (!age) return set({ status: 'error', err: 'age' });
+      set({ status: 'done', err: '' }); // TODO: post to the early-access endpoint
+    }
+  };
+  function render() {
+    var v = vals();
+    root.querySelectorAll('[data-if]').forEach(function (el) { el.hidden = !v[el.dataset.if]; });
+    root.querySelectorAll('[data-cls]').forEach(function (el) { el.className = v[el.dataset.cls]; });
+    root.querySelectorAll('[data-aria]').forEach(function (el) { el.setAttribute('aria-expanded', String(v[el.dataset.aria])); });
+  }
+  ['click', 'submit', 'change'].forEach(function (type) {
+    root.querySelectorAll('[data-on-' + type + ']').forEach(function (el) {
+      el.addEventListener(type === 'change' ? 'input' : type, handlers[el.getAttribute('data-on-' + type)]);
+    });
+  });
+  render();
+  if (!('IntersectionObserver' in window)) return;
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduce) {
+    root.setAttribute('data-anim', '');
+    var io = new IntersectionObserver(function (entries) {
+      var k = 0;
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        if (e.target.classList.contains('rv')) e.target.style.transitionDelay = (k++ * 70) + 'ms';
+        e.target.setAttribute('data-in', '');
+        io.unobserve(e.target);
+      });
+    }, { threshold: 0.05, rootMargin: '0px 0px -5% 0px' });
+    root.querySelectorAll('.rv, .wr').forEach(function (el) { io.observe(el); });
+  }
+  var dark = new Set();
+  var hio = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) { if (e.isIntersecting) dark.add(e.target); else dark.delete(e.target); });
+    if ((dark.size > 0) !== state.dark) set({ dark: dark.size > 0 });
+  }, { rootMargin: '-70px 0px -' + Math.max(0, window.innerHeight - 90) + 'px 0px' });
+  root.querySelectorAll('.blk').forEach(function (el) { hio.observe(el); });
+})();
+</script>
+</body>
+</html>

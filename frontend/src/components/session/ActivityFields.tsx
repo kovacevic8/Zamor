@@ -6,6 +6,8 @@ import { Button, Chip, Input, Select } from "@/components/ui";
 import { ACTIVITY_KIND_OPTIONS, INTENSITY_OPTIONS, SIDE_OPTIONS, humanize } from "@/lib/labels";
 import type { ActivityForm, ActivityFormErrors, ActivityFormField } from "@/lib/session/activityForm";
 import { LIMITS } from "@/lib/session/activityForm";
+import { DISTANCE_LABEL, DISTANCE_MAX_KM } from "@/lib/session/context";
+import { EFFORT_ANCHOR_LEGEND } from "@/lib/session/effort";
 
 const MORE_FIELDS = ["sets", "reps", "load_kg", "count", "count_unit", "side"] as const;
 
@@ -17,6 +19,11 @@ type ActivityFieldsProps = {
   form: ActivityForm;
   errors: ActivityFormErrors;
   onChange: (patch: Partial<ActivityForm>) => void;
+  /**
+   * Whether a distance can be entered (default yes). Off where the save path cannot carry it
+   * (a plan, accepting a planned session), so nothing typed is dropped silently.
+   */
+  distance?: boolean;
 };
 
 /** The element id of a field inside `ActivityFields`, for focusing it from outside. */
@@ -36,7 +43,7 @@ export const MORE_FIELD_SET: ReadonlySet<ActivityFormField> = new Set(MORE_FIELD
 export const COUNT_UNIT_HINT_SERVES = "e.g. serves";
 export const COUNT_UNIT_HINT_GENERIC = "e.g. throws, jumps, shots";
 
-export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFieldsProps) {
+export function ActivityFields({ idPrefix, form, errors, onChange, distance = true }: ActivityFieldsProps) {
   const intensityLabelId = useId();
   const countUnitHint = useAthleteCapabilities().serve_counts ? COUNT_UNIT_HINT_SERVES : COUNT_UNIT_HINT_GENERIC;
   const moreHasValue = MORE_FIELDS.some((field) => form[field] !== "") || form.kind === "strength";
@@ -76,11 +83,7 @@ export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFie
             Not this? Remove match
           </Button>
         </div>
-      ) : (
-        <p className="text-sm text-muted">
-          Not recognized as a known activity. Your words are kept as written.
-        </p>
-      )}
+      ) : null}
 
       <Select
         id={id("kind")}
@@ -110,6 +113,7 @@ export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFie
           id={id("rpe")}
           name="rpe"
           label="RPE (0-10)"
+          hint={EFFORT_ANCHOR_LEGEND}
           type="number"
           inputMode="decimal"
           min={LIMITS.rpe.min}
@@ -121,6 +125,24 @@ export function ActivityFields({ idPrefix, form, errors, onChange }: ActivityFie
           error={errors.rpe}
         />
       </div>
+
+      {/* A distance is offered on everything but strength work; one already entered always shows. */}
+      {distance && (form.kind !== "strength" || form.distance_km !== "" || errors.distance_km) ? (
+        <Input
+          id={id("distance_km")}
+          name="distance_km"
+          label={DISTANCE_LABEL}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          max={DISTANCE_MAX_KM}
+          step="any"
+          optional
+          value={form.distance_km}
+          onChange={(event) => onChange({ distance_km: event.target.value })}
+          error={errors.distance_km}
+        />
+      ) : null}
 
       <div>
         <span id={intensityLabelId} className="block text-sm font-medium">

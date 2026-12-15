@@ -45,13 +45,19 @@ describe("DataScreen", () => {
     const list = screen.getByRole("list", { name: "Choose a format" });
     const buttons = within(list).getAllByRole("button");
     expect(buttons.map((b) => b.textContent)).toEqual([
-      "Download JSONEverything, for other apps↓",
-      "Download CSVSpreadsheets↓",
-      "Download PDFA readable summary↓",
+      "Download JSONComplete record, one file↓",
+      "Download CSVComplete record, spreadsheets in a .zip↓",
+      "Download PDFSummary of the last 12 weeks, not the complete record↓",
     ]);
     expect(screen.getByText(EXPORT_PRIVACY_LINE)).toBeInTheDocument();
-    const includes = screen.getByRole("list", { name: "What's in your export" });
-    expect(within(includes).getAllByRole("listitem").map((item) => item.textContent)).toEqual([...EXPORT_INCLUDES]);
+    // The full list is behind a disclosure, closed until asked for (trim of 2026-12-03).
+    const disclosure = screen.getByTestId("export-includes-disclosure");
+    expect(disclosure).not.toHaveAttribute("open");
+    expect(within(disclosure).getByText("What's included")).toBeInTheDocument();
+    const includes = within(disclosure).getByTestId("export-includes");
+    expect(within(includes).getAllByRole("listitem", { hidden: true }).map((item) => item.textContent)).toEqual([...EXPORT_INCLUDES]);
+    expect(screen.queryByText(/Download a copy of everything Zamor holds/)).toBeNull();
+    expect(screen.queryByText(/CSV comes as a \.zip file/)).toBeNull();
     expect(screen.getByRole("link", { name: /Delete my account/ })).toHaveAttribute("href", "/you/data/delete");
     expect(screen.getByText(/straight away\. It can't be undone\. Backup copies are removed within 14 days\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Back to You/ })).toHaveAttribute("href", "/you");

@@ -17,7 +17,7 @@ import {
  * (through the API, with the weekly overview option on); the coach proposes a group session
  * titled from the fixed list and built with the Decode review; the
  * athlete accepts it after adjusting the duration; the session detail shows planned vs logged
- * (Estimated, AU, confidence); the coach sees "Accepted" and the same comparison; the coach's
+ * (AU, confidence, info control); the coach sees "Accepted" and the same comparison; the coach's
  * weekly overview renders with its "not warnings" line.
  */
 test("coach proposes a group session; the athlete accepts with an adjustment; both see planned vs logged", async ({ page, browser }) => {
@@ -104,14 +104,17 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   const pva = page.getByTestId("pva-card");
   await expect(pva.getByRole("heading", { name: "Planned vs logged" })).toBeVisible();
   const stats = pva.getByTestId("load-stat");
-  await expect(stats.nth(0)).toContainText("Estimated planned session load");
+  await expect(stats.nth(0)).toContainText("Planned session load");
   await expect(stats.nth(0)).toContainText("360 AU");
-  await expect(stats.nth(1)).toContainText("Estimated logged session load");
+  await expect(stats.nth(1)).toContainText("Logged session load");
   await expect(stats.nth(1)).toContainText("420 AU");
-  await expect(stats.nth(0)).toContainText(/confidence/i);
-  await expect(stats.nth(1)).toContainText(/confidence/i);
-  await expect(pva.getByTestId("pva-change")).toHaveText("Estimated about 15% more than planned");
-  await expect(pva.getByRole("list", { name: "Top regions, planned and logged" }).getByRole("listitem").first()).toContainText("Estimated");
+  // 2026-12-02: no Low / Medium / High confidence word on screens; facts instead (docs/DESIGN.md 16.10).
+  await expect(stats.nth(0)).not.toContainText(/confidence/i);
+  await expect(stats.nth(1)).not.toContainText(/confidence/i);
+  await expect(pva.getByTestId("pva-change")).toHaveText("About 15% more than planned");
+  await expect(pva.getByRole("list", { name: "Top regions, planned and logged" }).getByRole("listitem").first()).toContainText(/planned|plan|logged/i);
+  // Phase 7b (AC7b.13): no "Estimated" on the numbers; the regions have their info control.
+  await expect(pva.getByRole("list", { name: "Top regions, planned and logged" })).not.toContainText(/estimated/i);
   await checkLoadScreen(page);
   await expectNoSeriousAxeViolations(page);
 
@@ -121,7 +124,7 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   await expect(answered.getByTestId("recipient")).toContainText("Accepted");
   await answered.getByRole("button", { name: "Planned vs logged: Ana" }).click();
   const coachView = answered.getByTestId("planned-vs-actual");
-  await expect(coachView.getByTestId("pva-change")).toHaveText("Estimated about 15% more than planned");
+  await expect(coachView.getByTestId("pva-change")).toHaveText("About 15% more than planned");
   await expect(coachView).toContainText("AU");
   await checkLoadScreen(coach);
   await expectNoSeriousAxeViolations(coach);
@@ -133,7 +136,7 @@ test("coach proposes a group session; the athlete accepts with an adjustment; bo
   await expect(coach.getByTestId("digest-not-warnings")).toHaveText("These are descriptions to review, not warnings.");
   const entry = coach.getByTestId("digest-entry").filter({ hasText: "Ana" });
   await expect(entry).toContainText("of 7 days logged this week");
-  await expect(entry).toContainText(/confidence/i);
+  await expect(entry).not.toContainText(/(low|medium|high) confidence/i);
   await checkLoadScreen(coach);
   await expectNoSeriousAxeViolations(coach);
 

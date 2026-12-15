@@ -35,12 +35,19 @@ WEEK_DATES = [MONDAY + D(days=i) for i in range(7)]
 FOOTWORK = make_activity(name_raw="footwork", canonical_id="tennis_footwork_drill")
 
 
-def test_engine_version_is_0_5_0_and_older_rows_are_stale() -> None:
+def test_engine_version_is_0_7_0_and_older_rows_are_stale() -> None:
     """Each output-shape or formula change bumps the engine (by_day in 0.2.3, the per-region
     deltas in 0.2.4, surface/side split/serves in 0.3.0, surface_adjusted in 0.3.1, baseline
-    rule and new fields in 0.3.2, Phase 6 outputs in 0.4.0, WHOOP/Garmin additions in 0.5.0);
+    rule and new fields in 0.3.2, Phase 6 outputs in 0.4.0, WHOOP/Garmin additions in 0.5.0,
+    upper_arm and hand in the side split in 0.5.1, per-structure estimates in 0.6.0, the
+    AI-estimate fields in 0.7.0, strength in sets, skipped not-logged days and the muscle
+    view, session types, strength dose and sites in 0.8.0);
     rows stored by any earlier engine are stale."""
-    assert ENGINE_VERSION == "0.5.0"
+    assert ENGINE_VERSION == "0.8.0"
+    assert is_stale("0.1.0", "0.7.0", "0.1.0", ENGINE_VERSION) is True
+    assert is_stale("0.1.0", "0.6.0", "0.1.0", ENGINE_VERSION) is True
+    assert is_stale("0.1.0", "0.5.1", "0.1.0", ENGINE_VERSION) is True
+    assert is_stale("0.1.0", "0.5.0", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.4.0", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.3.2", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.3.1", "0.1.0", ENGINE_VERSION) is True
@@ -58,7 +65,7 @@ def test_by_day_is_aligned_with_days_and_sums_to_the_region_total(kb: KnowledgeB
     ]
     s = _summary(kb, week)
     _assert_invariants(s)
-    assert s.engine_version == "0.5.0"
+    assert s.engine_version == "0.8.0"
 
     quad = _region(s, "quadriceps")
     assert [d.date for d in quad.by_day] == WEEK_DATES == [d.date for d in s.days]

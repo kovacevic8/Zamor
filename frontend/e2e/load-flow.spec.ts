@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { agreeAndCreateAccount, checkLoadScreen, expectNoAlarmWording, mondayOf, uniqueEmail } from "./helpers";
+import { agreeAndCreateAccount, checkLoadScreen, expectNoAlarmWording, mondayOf, uniqueEmail, preferDetailedView } from "./helpers";
 
 const EXPLAIN = "How was this calculated?";
 
@@ -18,6 +18,7 @@ async function seriousViolations(page: Page) {
  */
 test("session load, weekly total, body map and the unmapped-drill picker", async ({ page }) => {
   // Sign up (adult) through the form and log a session.
+  await preferDetailedView(page);
   await page.goto("/signup");
   await page.getByLabel("Name").fill("Ana");
   await page.getByLabel("Email").fill(uniqueEmail("load"));
@@ -44,10 +45,12 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   const versionsLine = `Knowledge base version ${kb_version} · Engine version ${engine_version}`;
 
   // Detail: the estimated session load, 45 min x RPE 6 = 270 AU, with confidence and source.
-  const loadCard = page.getByRole("region", { name: "Estimated load" });
-  await expect(loadCard.getByText("Estimated session load")).toBeVisible();
+  const loadCard = page.getByRole("region", { name: "Load", exact: true });
+  await expect(loadCard.getByText("Session load", { exact: true })).toBeVisible();
   await expect(loadCard.getByTestId("load-stat-value")).toHaveText("270 AU");
-  await expect(loadCard.getByTestId("load-stat")).toContainText(/confidence/i);
+  // 2026-12-02: no Low / Medium / High confidence word on screens; facts instead (docs/DESIGN.md 16.10).
+  await expect(loadCard.getByTestId("load-stat-basis")).toHaveText("From the duration and effort rating logged");
+  await expect(loadCard.getByTestId("load-stat")).not.toContainText(/confidence/i);
   await expect(loadCard.getByText("Reported by you")).toBeVisible();
   await checkLoadScreen(page);
 
@@ -57,10 +60,10 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   await expect(sheet).toBeVisible();
   // Once as the activity row, once under "Not included".
   await expect(sheet.getByText("45 min rallying, felt good")).toHaveCount(2);
-  await expect(sheet.getByText(/Session load = duration \(minutes\) x session RPE/)).toBeVisible();
+  await expect(sheet.getByTestId("explain-rule")).toHaveText("Session load = minutes × session RPE (0–10).");
   await expect(sheet.getByTestId("explain-formula")).toContainText("session_rpe");
   await expect(sheet.getByTestId("explain-versions")).toHaveText(versionsLine);
-  await expect(sheet.getByText("Session load uses the session's duration and RPE as you logged them.")).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "How Zamor works" })).toHaveAttribute("href", "/science#session-load");
   await expect(sheet.getByText("Not matched: We couldn't match this to an activity we know.")).toBeVisible();
   await expectNoAlarmWording(page);
   await sheet.getByRole("button", { name: "Done" }).click();
@@ -80,7 +83,7 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   await expect(corrections.locator("[data-field='session_rpe']")).toHaveText("Session RPE");
   await checkLoadScreen(page);
 
-  // Trends: the weekly total is 315 AU "Estimated"; Detailed shows the day (315) and the averages;
+  // Trends: the weekly total is 315 AU (no "Estimated" since Phase 7b); Detailed shows the day (315) and the averages;
   // the explanation lists the session. The old /week link redirects here with its ?start=.
   const detail = await page.request.get(`/api/v1/sessions/${sessionId}`);
   expect(detail.ok()).toBe(true);
@@ -89,41 +92,47 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   await page.goto(`/week?start=${weekStart}`);
   await expect(page).toHaveURL(`/trends?start=${weekStart}`);
   await expect(page.getByRole("heading", { level: 1, name: "Trends" })).toBeVisible();
-  await expect(page.getByText("Estimated weekly total")).toBeVisible();
+  await expect(page.getByText("Weekly total", { exact: true })).toBeVisible();
   const weeklyTotal = page.getByTestId("load-stat").first();
   await expect(weeklyTotal.getByTestId("load-stat-value")).toHaveText("315 AU");
-  // The week's numbers carry a confidence and the least certain source among its sessions.
-  await expect(weeklyTotal).toContainText(/confidence/i);
+  // The weekly total shows the least certain source among its sessions and, this being the
+  // current week, reads "so far" with no percentage against a full week. It shows no confidence
+  // badge: the week's confidence describes the body-region estimates (2026-12-02, audit A6, B2).
+  await expect(weeklyTotal).not.toContainText(/confidence/i);
+  await expect(weeklyTotal).toContainText("so far");
+  await expect(page.getByTestId("overall-change")).toHaveCount(0);
+  // "so far" says it: no sentence about the week being in progress (2026-12-03).
+  await expect(page.getByTestId("overall-in-progress")).toHaveCount(0);
   await expect(weeklyTotal.getByText("Reported by you")).toBeVisible();
-  await expect(page.getByText("1 of 7 days logged")).toBeVisible();
+  await expect(page.getByTestId("overall-basis")).toContainText(/^1 session( ·|$)/);
   await checkLoadScreen(page);
   expect(await seriousViolations(page)).toEqual([]);
 
   // The heatmap (engine 0.2.3 `by_day`): 16 region rows, Mon-Sun, every cell named with its AU value;
   // the region estimates are still 0 before the drill is matched, so every cell reads 0.
-  const heatmap = page.getByRole("region", { name: "Estimated exposure by region" });
-  const weekGrid = heatmap.getByRole("table", { name: "Estimated exposure by region and day this week, in AU" });
-  await expect(weekGrid.getByRole("rowheader")).toHaveCount(16);
-  await expect(weekGrid.getByRole("cell")).toHaveCount(16 * 7);
-  await expect(weekGrid.getByRole("cell", { name: /^Quadriceps, \w+day, estimated 0 AU$/ })).toHaveCount(7);
-  await expect(heatmap.getByText("Levels are relative to the largest cell in the grid.", { exact: false })).toBeVisible();
+  const heatmap = page.getByRole("region", { name: "Muscle groups, estimated", exact: true });
+  const weekGrid = heatmap.getByRole("table", { name: "Estimated muscle-group involvement by day this week, as a level against your highest group day" });
+  await expect(weekGrid.getByRole("rowheader")).toHaveCount(21);
+  await expect(weekGrid.getByRole("cell")).toHaveCount(21 * 7);
+  await expect(weekGrid.getByRole("cell", { name: /^Quadriceps, \w+day, none$/ })).toHaveCount(7);
+  await expect(heatmap.getByTestId("heatmap-unit")).toHaveCount(0);
   // 4 weeks: the four weeks ending with the shown one, each column named "week of <Monday>".
   await page.getByRole("tablist", { name: "Period" }).getByRole("tab", { name: "4 weeks" }).click();
-  const fourWeeks = heatmap.getByRole("table", { name: "Estimated exposure by region over the four weeks ending with this one, in AU" });
+  const fourWeeks = heatmap.getByRole("table", { name: "Estimated muscle-group involvement over the four weeks ending with this one, as a level against your highest group week" });
   await expect(fourWeeks.getByRole("columnheader")).toHaveCount(5);
-  await expect(fourWeeks.getByRole("cell", { name: /^Quadriceps, week of \w{3} \d+ \w+, estimated 0 AU$/ })).toHaveCount(4);
+  await expect(fourWeeks.getByRole("cell", { name: /^Quadriceps, week of \w{3} \d+ \w+, none$/ })).toHaveCount(4);
   await expect(heatmap.getByText(/couldn't be fetched/)).toHaveCount(0);
   await checkLoadScreen(page);
   expect(await seriousViolations(page)).toEqual([]);
   await page.getByRole("tablist", { name: "Period" }).getByRole("tab", { name: "Week", exact: true }).click();
 
   await page.getByRole("tab", { name: "Detailed" }).click();
-  await expect(page.getByTestId("day-value").filter({ hasText: /^315$/ })).toHaveCount(1);
-  await expect(page.getByText("Estimated rolling daily average (7 days)")).toBeVisible();
-  await expect(page.getByText("Estimated rolling daily average (28 days)")).toBeVisible();
+  await expect(page.getByTestId("day-value").filter({ hasText: /^315\s*AU$/ })).toHaveCount(1);
+  await expect(page.getByText("Rolling daily average (7 days)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Rolling daily average (28 days)", { exact: true })).toBeVisible();
   const sessionsList = page.getByRole("list", { name: "Sessions this week" });
   await expect(sessionsList.getByRole("link")).toHaveCount(1);
-  await expect(sessionsList).toContainText("315 AU estimated");
+  await expect(sessionsList).toContainText("315 AU");
   await checkLoadScreen(page);
   expect(await seriousViolations(page)).toEqual([]);
 
@@ -133,12 +142,14 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   const sheetSessions = weekSheet.getByRole("list", { name: "Sessions this week" });
   await expect(sheetSessions.getByRole("link")).toHaveCount(1);
   await expect(sheetSessions.getByRole("link")).toHaveAttribute("href", `/sessions/${sessionId}`);
-  await expect(sheetSessions).toContainText("315 AU estimated");
+  await expect(sheetSessions).toContainText("315 AU");
   await expect(sheetSessions).toContainText("Reported by you");
   await expect(sheetSessions).toContainText("1 not matched");
-  await expect(
-    weekSheet.getByText("The confidence shown is for the knowledge-base matching of this week's activities. Session loads use the durations and RPEs you logged."),
-  ).toBeVisible();
+  // 2026-12-03: one rule line and facts; the method in full is one link away.
+  await expect(weekSheet.getByTestId("explain-rule")).toHaveText("Weekly total = every session load in the week, added up.");
+  await expect(weekSheet.getByTestId("explain-facts")).toContainText("1 activity not matched");
+  await expect(weekSheet.getByText(/The confidence shown is for/)).toHaveCount(0);
+  await expect(weekSheet.getByRole("link", { name: "How Zamor works" })).toHaveAttribute("href", "/science#session-load");
   await expectNoAlarmWording(page);
   await weekSheet.getByRole("button", { name: "Done" }).click();
 
@@ -166,41 +177,39 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   // The item disappears, the estimates refresh and the map shows numbers.
   // The notice uses the knowledge-base name the athlete picked, not the id.
   await expect(page.getByRole("status")).toContainText('Matched "45 min rallying, felt good" to Groundstroke rallying.');
-  await expect(unmapped.getByText("Every activity this week was matched to the knowledge base.")).toBeVisible();
-  await expect(page.getByTestId("region-label-quadriceps")).toHaveText(/^[1-9]\d*$/);
-  const quads = page.getByRole("button", { name: /^Quadriceps: \d+ AU estimated, .*confidence$/ });
-  await expect(quads).toHaveAttribute("aria-label", /AU estimated/);
-  // The stat cards name the region with its estimate and link to its detail.
-  const mostLoaded = page.locator("[data-stat-card='mostLoaded']");
-  await expect(mostLoaded).toContainText(/Estimated \d+ AU/);
-  await expect(mostLoaded).toHaveAttribute("href", /\/body\?start=.*&region=/);
+  // Nothing left to act on: the "Not included yet" section is gone (2026-12-03).
+  await expect(unmapped).toHaveCount(0);
+  // 2026-12-02: the region's share of the athlete's reference (a number on the drawn figure,
+  // words in the list), and its level in the accessible name; never an AU figure.
+  await expect(page.getByTestId("region-label-quadriceps")).toHaveText(/^([1-9]\d*|about \d+%)$/);
+  const quads = page.getByRole("button", { name: /^Quadriceps: (low|moderate|high|very high), about \d+%$/ });
+  await expect(quads).not.toHaveAttribute("aria-label", /estimated/i);
+  // Body's Simple view names the top regions once, in "Carrying the most"; the stat cards that
+  // repeated it are gone (2026-12-02, docs/research/app-data-audit.md noise 2).
+  await page.getByRole("tab", { name: "Simple" }).click();
+  await expect(page.locator("[data-carrying='quadriceps']:visible").first()).toBeVisible();
+  await expect(page.locator("[data-stat-card]")).toHaveCount(0);
+  await expect(page.getByText(/Engine version/)).toHaveCount(0);
   await checkLoadScreen(page);
   expect(await seriousViolations(page)).toEqual([]);
 
-  // Tap the region: the detail (/body?region=quadriceps) has the level pill, the total and
-  // "What built it" with the contributor and its percentage.
+  // Tap the region: the detail (/body?region=quadriceps) has the level pill, the share and
+  // "What built it" with the contributor. On Body it carries no percentage and no bar: the body
+  // shows the muscular estimate, and the API's contributor shares are of the all-types total.
   await quads.click();
   await expect(page).toHaveURL(`/body?start=${weekStart}&region=quadriceps`);
   const breakdown = page.getByRole("region", { name: "Quadriceps" });
   await expect(breakdown.getByRole("heading", { level: 1, name: "Quadriceps" })).toBeVisible();
-  await expect(breakdown.getByText("relative to your other regions this week")).toBeVisible();
-  await expect(breakdown.getByText("Estimated region total")).toBeVisible();
+  await expect(breakdown.getByText("relative to your other regions this week")).toHaveCount(0);
+  await expect(breakdown.getByRole("link", { name: "How Zamor works" })).toHaveAttribute("href", "/science#body-regions");
+  await expect(breakdown.getByText("Region this week", { exact: true })).toBeVisible();
   await expect(breakdown.getByText("Groundstroke rallying")).toBeVisible();
-  await expect(breakdown.getByText(/\d+ AU · 100%/).first()).toBeVisible();
-  // The "Last 28 days" card: 28 bars, each named with its date and AU value, the mean printed.
-  const history = breakdown.getByRole("region", { name: "Last 28 days" });
-  await expect(history.getByText("daily estimate (AU)")).toBeVisible();
-  const bars = history.getByTestId("history-bar");
-  await expect(bars).toHaveCount(28);
-  for (const bar of await bars.all()) {
-    expect(await bar.getAttribute("aria-label")).toMatch(/^\w{3} \d+ \w+, estimated \d+ AU$/);
-  }
-  await expect(history.locator("[data-testid='history-bar'][data-current='true']")).toHaveCount(7);
-  await expect(history.getByTestId("history-mean")).toContainText(/Average of the 28 days shown: Estimated \d+ AU/);
-  await expect(history.getByTestId("history-mean")).toContainText(/confidence/i);
-  await expect(history.getByText(/couldn't be fetched/)).toHaveCount(0);
-  // The session's day carries the region's estimate; the other 27 days read 0.
-  await expect(history.locator("[data-testid='history-bar'][aria-label$=', estimated 0 AU']")).toHaveCount(27);
+  await expect(breakdown.getByTestId("load-stat-value")).toHaveText(/^(About \d+%|Under 5%)$/);
+  await expect(breakdown.getByRole("list", { name: "Contributing activities" })).not.toContainText("%");
+  await expect(breakdown.getByTestId("contributor-bar")).toHaveCount(0);
+  // No "Last 28 days" region chart and no "Type of load" (medical-biomechanics review 4.2, 2026-12-04).
+  await expect(breakdown.getByRole("region", { name: "Last 28 days" })).toHaveCount(0);
+  await expect(breakdown.getByRole("heading", { name: "Type of load" })).toHaveCount(0);
   await checkLoadScreen(page);
   expect(await seriousViolations(page)).toEqual([]);
 
@@ -218,19 +227,20 @@ test("session load, weekly total, body map and the unmapped-drill picker", async
   await expect(page).toHaveURL(`/body?start=${weekStart}`);
   await expect(page.getByRole("heading", { level: 1, name: "Body load" })).toBeVisible();
 
-  // Today shows the same week with the stat cards and the composer below.
+  // Today shows the same week with "Carrying the most" and the composer below.
   await page.goto("/today");
   await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
-  await expect(page.getByText("Estimated weekly total")).toBeVisible();
-  await expect(page.locator("[data-stat-card='mostLoaded']")).toContainText("Quadriceps");
+  await expect(page.getByText("Weekly total", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-carrying='quadriceps']:visible").first()).toBeVisible();
+  await expect(page.locator("[data-stat-card]")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 2, name: "What did you do today?" })).toBeVisible();
   await checkLoadScreen(page);
   expect(await seriousViolations(page)).toEqual([]);
 
   // The detail now lists the session's own region estimates and the activity-level correction.
   await page.goto(`/sessions/${sessionId}`);
-  const regions = page.getByRole("list", { name: "Regions this session" });
-  await expect(regions.getByRole("listitem").first()).toContainText(/\d+ AU estimated/);
+  const regions = page.getByRole("list", { name: "Muscle groups this session" });
+  await expect(regions.getByRole("listitem").first()).toContainText(/about \d+%/);
   await expect(page.getByRole("list", { name: "Corrections" })).toContainText("Activity 1 Matched activity empty -> tennis_groundstroke_rally");
   await checkLoadScreen(page);
 });

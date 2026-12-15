@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { INSIGHTS_LINK, INSIGHTS_TITLE } from "@/lib/insights/copy";
-import { RECOVERY_LINK, RECOVERY_TITLE } from "@/lib/recovery/copy";
+import { INSIGHTS_TITLE } from "@/lib/insights/copy";
+import { RECOVERY_TITLE } from "@/lib/recovery/copy";
 
 export const MORE_HEADING = "More from your data";
 
@@ -14,17 +14,11 @@ export function MoreFromYourData() {
         {MORE_HEADING}
       </h2>
       <Link href="/recovery" className={ROW}>
-        <span className="flex flex-col">
-          <span className="font-semibold">{RECOVERY_TITLE}</span>
-          <span className="text-muted">{RECOVERY_LINK}</span>
-        </span>
+        <span className="font-semibold">{RECOVERY_TITLE}</span>
         <span aria-hidden="true">›</span>
       </Link>
       <Link href="/insights" className={ROW}>
-        <span className="flex flex-col">
-          <span className="font-semibold">{INSIGHTS_TITLE}</span>
-          <span className="text-muted">{INSIGHTS_LINK}</span>
-        </span>
+        <span className="font-semibold">{INSIGHTS_TITLE}</span>
         <span aria-hidden="true">›</span>
       </Link>
     </section>

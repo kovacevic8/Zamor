@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { agreeAndCreateAccount, checkScreen, signUpViaApi, uniqueEmail } from "./helpers";
+import { agreeAndCreateAccount, checkScreen, logOutFromHeader, signUpViaApi, uniqueEmail } from "./helpers";
 
 test("visiting the app unauthenticated redirects to /login with next=", async ({ page }) => {
   await page.goto("/today");
@@ -41,7 +41,7 @@ test("log in goes to the requested page; log out returns to /login and re-gates 
   await expect(page).toHaveURL(/\/history$/);
   await expect(page.getByTestId("athlete-name")).toHaveText("Ana K");
 
-  await page.getByRole("button", { name: "Log out" }).click();
+  await logOutFromHeader(page);
   await expect(page).toHaveURL(/\/login$/);
 
   await page.goto("/history");

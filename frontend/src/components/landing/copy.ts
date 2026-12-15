@@ -3,234 +3,243 @@
  * review reads one file (docs/SAFETY_AND_LANGUAGE.md). The layout follows the VITAL marketing
  * reference (`design/vital/reference/website/landing.html`, docs/DESIGN.md section 8) with the
  * Zamor overrides: only what Zamor does today, every example number labelled "Example" and
- * every load number "Estimated"/"est." with AU, no named people. The form's own strings live in
- * `@/lib/waitlist` (`WAITLIST_COPY`); the phone visuals' screen labels are in `VISUAL_COPY` below.
+ * every load number "Estimated"/"est." with AU, no named people. Since 2026-12-03 (owner: "too
+ * much information written and added in small text") every block carries a short headline and at
+ * most one short line; the method, the evidence and the limits live on the Science page
+ * (`/science`, `@/components/science`), which the page links to. Nothing here may claim what the
+ * content review removed as untrue. No device, provider or file source is named (owner decision
+ * 2026-10-28). The form's own strings live in `@/lib/waitlist` (`WAITLIST_COPY`).
  */
+import { SCIENCE_LINK_LABEL, SCIENCE_PATH } from "@/components/science/copy";
 import { APP_NAME } from "@/lib/brand";
 
 export const LANDING_COPY = {
+  /** The black bar above the header: one link to the early-access form. */
+  announce: "Join the early-access list",
   nav: {
     label: "Landing",
-    howItWorks: "How it works",
     features: "Features",
-    simpleDetailed: "Simple & detailed",
     privacy: "Privacy",
+    /** The link to the Science page (`/science`), where the method, the evidence and the limits live. */
+    science: SCIENCE_LINK_LABEL,
     login: "Log in",
+    menu: "Menu",
+    /** The wordmark is a link to the top of the page. */
+    home: `${APP_NAME}, back to top`,
     cta: "Get early access",
   },
   hero: {
     eyebrow: "Early access · every sport, tennis first",
-    /** The H1: the last word is set in the heavier weight (one emphasised word). */
-    titleStart: "Know what training does to your",
-    titleAccent: "body.",
-    body: `Tell ${APP_NAME} about your session the way you'd tell a teammate. It works out which body regions did the work and keeps a running estimate, so you can see when one area is carrying more than usual.`,
-    /** Phase 7: the sports line under the paragraph; tennis first, then the others. */
-    sports: "Tennis, running, soccer, basketball, swimming, baseball, golf, volleyball and more.",
-    cta: "Get early access",
-    secondary: "How it works",
+    /** The H1: what Zamor is and who it is for. The auth pages' photo panel sets the last word heavier. */
+    titleStart: "One record of your training, for you and the people you",
+    titleAccent: "choose.",
+    /** The grey second line of the H1: the input, then what Zamor does with it. */
+    titleMuted: `Describe a session in a sentence. ${APP_NAME} saves it and estimates its load.`,
+    /** The picture behind the phone in the hero. */
+    mediaAlt: "Rolling green and gold grassland hills in low evening sun",
+    /** Labels a screenshot whose numbers are example data. */
+    exampleData: "Example data",
+    shotAlt: `The Today screen of the ${APP_NAME} app in the Simple view: the week's estimated total in AU above a 3D figure coloured by body region, beside the four regions carrying the most.`,
+    /** The caption under the hero picture. */
+    sports: "No watch or sensor needed.",
   },
-  /** The animated example card in the hero ("Autolog" in the reference). */
-  demo: {
-    label: "Example",
-    mode: "Typed or spoken",
-    transcript: ["Tennis", " for ", "80 minutes", ", pretty intense, ", "RPE 8", "."],
-    fieldsLabel: "Understood",
-    fields: [
-      { name: "Sport", value: "Tennis" },
-      { name: "Duration", value: "80 min" },
-      { name: "Effort", value: "RPE 8" },
-    ],
-    formula: "80 min × RPE 8",
-    loadLabel: "Estimated session load",
-    load: "640",
-    unit: "AU",
-  },
-  /** The ticker of parsed example entries under the hero. Rendered upper case by CSS. */
-  ticker: {
-    label: "Example entries",
-    pause: "Pause the example entries",
-    play: "Play the example entries",
-    items: [
-      "Tennis · 80 min · RPE 8 → est. 640 AU",
-      "Running · 45 min · RPE 6 → est. 270 AU",
-      "Soccer · 90 min · RPE 7 → est. 630 AU",
-      "Strength · 50 min · RPE 7 → est. 350 AU",
-      "Swimming · 60 min · RPE 5 → est. 300 AU",
-      "Basketball · 75 min · RPE 7 → est. 525 AU",
-      "Volleyball · 90 min · RPE 6 → est. 540 AU",
-      "Baseball · 120 min · RPE 4 → est. 480 AU",
-    ],
-  },
-  /** The sports names (Phase 7: every sport, tennis first), shown in the "Every sport" band. */
-  strip: ["Tennis", "Running", "Strength", "Soccer", "Basketball", "Swimming", "Baseball", "Softball", "Golf", "Volleyball"],
+  /** The sports and training types that have activities in the knowledge base, tennis first. */
+  strip: ["Tennis", "Running", "Strength", "Soccer", "Basketball", "Swimming", "Baseball", "Softball", "Golf", "Volleyball", "Conditioning", "Mobility"],
+  /** The centred statement that opens the first black band: what Zamor is, in two short sentences. */
   idea: {
-    label: "01 / The idea",
-    lead: `${APP_NAME} is a training log for athletes. You describe a session in your own words, typed or spoken;`,
-    leadMuted: "it records the session and estimates its load, for the whole body and for each of 16 body regions.",
+    lead: "A training record for athletes and the people who support them.",
+    leadMuted: `You describe each session. ${APP_NAME} structures it and estimates its load.`,
+    cta: SCIENCE_LINK_LABEL,
+    /** Text alternatives of the four step pictures. */
+    alts: {
+      describe: "A sound wave in purple and peach light above three lines of text taking shape",
+      review: "A phone lying on a wooden bench beside a racket grip and a water bottle",
+      estimate: "A dial of purple and peach light with a soft glow around the point it has reached",
+      compare: "Five bars of light, four purple and one brighter, crossed by a dashed line",
+    },
   },
   how: {
-    label: "02 / How it works",
     titleStart: "One sentence in, a structured",
     titleAccent: "session",
     titleEnd: "out.",
+    /** One short line per step; the method is on the Science page. */
     steps: [
-      { number: "01", title: "Describe", body: "Type or dictate the session the way you'd tell a teammate." },
-      {
-        number: "02",
-        title: "Review",
-        body: `${APP_NAME} shows what it understood and what it assumed. Correct any field before you save.`,
-      },
-      {
-        number: "03",
-        title: "Estimate",
-        body: "Session load is minutes × effort (session RPE). It is spread across 16 body regions, and every number shows how it was calculated.",
-      },
-      {
-        number: "04",
-        title: "Compare",
-        body: "Weekly trends compare each region with last week and with your 4-week average.",
-      },
+      { number: "01", title: "Describe", body: "Type or say what you did and how hard it felt." },
+      { number: "02", title: "Review", body: `Check what ${APP_NAME} understood. Nothing is saved until you confirm.` },
+      { number: "03", title: "Estimate", body: "Session load is minutes × effort, in arbitrary units (AU)." },
+      { number: "04", title: "Compare", body: "Each week against your own earlier weeks. Never against another athlete." },
     ],
+    /** The band beside the court picture: the formula, one example, and the link to the method. */
+    formula: {
+      title: "Session load is minutes × effort.",
+      body: "A published method. Body-region levels are a separate estimate.",
+      value: "Est. 630 AU",
+      caption: "Example · tennis practice, 90 min × RPE 7",
+      cta: SCIENCE_LINK_LABEL,
+      alt: "An empty red clay tennis court seen from straight above, set at an angle, with the long shadow of the net",
+      tags: ["Example", "90 min × RPE 7"],
+      cardTitle: "Tennis practice",
+      cardTag: "Example",
+    },
     card: {
-      label: "Example · Tennis practice",
       duration: { name: "Duration", value: "90 min" },
       effort: { name: "Effort", value: "RPE 7" },
       load: { name: "Load", value: "Est. 630 AU" },
     },
   },
   features: {
-    label: "03 / What it does",
     title: "What it actually does.",
-    body: `No menus to fill in, no guessing which muscles a drill hits. Here's what ${APP_NAME} does with what you tell it.`,
-    bodyMap: { eyebrow: "Body map", title: "Tap a region to see its estimate." },
-    decode: {
-      eyebrow: "AI decode",
-      title: "Just describe your session.",
-      body: `‘Two hours of tennis, ~80 serves, then deadlifts.’ That's enough. ${APP_NAME} splits it into movements and body parts, and tells you what it assumed so you can correct it.`,
-    },
+    /** The four figures in the dashed row: what the estimates cover today (counts from the knowledge base). */
     tracked: {
-      eyebrow: "Tracked",
-      regions: "16",
-      regionsLabel: "body regions, front & back",
-      types: "9",
-      typesLabel: "types of load per region",
+      title: "What it covers today",
+      regions: "21",
+      regionsLabel: "body regions",
+      structures: "114",
+      structuresLabel: "muscles and tendons, each an estimate",
+      activities: "80",
+      activitiesLabel: "activities",
+      weeks: "4",
+      weeksLabel: "earlier weeks of your own to compare with",
     },
-    heatmap: { eyebrow: "Weekly heatmap", title: "See where the week landed." },
-    regions: { eyebrow: "Every region", title: "Every region, side by side." },
-    drillIn: { eyebrow: "Drill in", title: "Tap a region to see why it's high." },
+    /** The grey line beside the section title. */
+    lede: "Five screens, with example data.",
+    cta: "Get early access",
+    /** The name and the one line under each picture. */
+    bodyMap: { eyebrow: "Today", title: "The week's total and the regions carrying the most." },
+    body3d: { eyebrow: "Body", title: "Each region as a level, against your own weeks." },
+    decode: { eyebrow: "Review", title: `What ${APP_NAME} understood, before you save.` },
+    voice: { eyebrow: "Voice or text", title: `Speak or type. ${APP_NAME} gets only the text.` },
+    heatmap: { eyebrow: "Trends", title: "Body regions by day, for one week or four." },
+    /** Text alternatives of the screenshots in the phones. */
+    alts: {
+      bodyMap: `${APP_NAME} app, Today screen: the week's estimated total in AU, a 3D figure coloured from low to high, and the four regions carrying the most`,
+      body3d: `${APP_NAME} app, Body screen: a 3D figure coloured by body region on a low to high scale, the thighs highest, with the count of 21 regions`,
+      decode: `${APP_NAME} app, Decode session screen: a typed sentence about tennis on clay and a run, understood as tennis, 140 minutes, session RPE 7, clay, every field editable`,
+      voice: `${APP_NAME} app, listening screen: the spoken sentence in large type above a moving wave`,
+      heatmap: `${APP_NAME} app, Trends screen: a grid of body regions by day of the week, each cell shaded from low to high`,
+    },
   },
   product: {
-    label: "04 / In the app",
     titleStart: "Everything you log, in one",
     titleAccent: "record.",
-    previous: "Show previous features",
-    next: "Show next features",
-    railLabel: `${APP_NAME} features`,
+    /** Text alternatives of the screenshots in the cards, in the order of the cards. */
+    alts: [
+      `${APP_NAME} app, Decode session screen: a typed sentence about tennis and a run, understood as tennis with its date, duration, effort and surface, every field editable`,
+      `${APP_NAME} app, Body screen: a 3D figure coloured by body region on a low to high scale, with the count of 21 regions`,
+      `${APP_NAME} app, Trends screen: the week's estimated total in AU above a grid of body regions by day, each cell coloured from low to high`,
+      `${APP_NAME} app, check-in on the Today screen: sleep quality, fatigue, stress and soreness, each rated from 1 to 7, and an optional note`,
+      `${APP_NAME} app, a tennis session: its estimated load in AU and the body regions it loaded most, each as a share of your highest region`,
+      `${APP_NAME} app, Ask ${APP_NAME} screen: a typed question about how this week compared with last week, and the switch that turns the feature on`,
+      `${APP_NAME} app, Sharing screen: who you share with (nobody yet), a link to share with someone, and who viewed what`,
+    ],
+    /** One short line per card. */
     cards: [
-      {
-        title: "Plain-language logging",
-        body: `Type or dictate a session. Review what ${APP_NAME} understood and correct any field before saving.`,
-      },
-      {
-        title: "Body-region load",
-        body: "An estimated load for each of 16 body regions, with its confidence and a “How was this calculated?” breakdown.",
-      },
-      {
-        title: "Weekly trends",
-        body: "This week compared with last week and with your 4-week average, region by region.",
-      },
-      {
-        title: "Check-ins and soreness",
-        body: "A short daily wellness check-in and a soreness log. Both stay private unless you choose to share them.",
-      },
-      {
-        title: "Tennis in depth",
-        body: "Log matches and tournaments, and keep track of your rackets, strings and shoes.",
-      },
-      {
-        title: `Ask ${APP_NAME}`,
-        body: "Ask about what you've logged. Answers cite the sessions they used. It stays off until you turn it on.",
-      },
-      {
-        title: "Coaches, physios and guardians",
-        body: "Invite the people you train with and choose which categories each one sees. You can stop sharing at any time. If you're under 18, a parent or guardian approves each coach or physio.",
-      },
+      { title: "Plain-language logging", body: "Type or dictate a session. Correct anything before saving." },
+      { title: "Body-region load", body: "A level for each of 21 body regions, against your own weeks." },
+      { title: "Weekly trends", body: "Each finished week against your last week and your four-week average." },
+      { title: "Check-ins and soreness", body: "Four daily ratings and a soreness log. Private unless you share them." },
+      { title: "Tennis in depth", body: "Matches, tournaments, surfaces, serve counts and equipment." },
+      { title: `Ask ${APP_NAME}`, body: "Ask about what you've logged. Off until you turn it on." },
+      { title: "Coaches, physios and guardians", body: "Invite people and choose what each one sees." },
     ],
   },
+  /** The sports wall: what can be logged, and what the region estimates cover today. */
   sports: {
-    label: "05 / Every sport",
-    titleStart: "Built for every",
-    titleAccent: "sport.",
-    body: "Log any sport you train. Tennis goes deeper, with matches, tournaments and equipment.",
+    body: "Log any sport. Body-region estimates cover these today.",
     listLabel: "Sports",
   },
   simpleDetailed: {
-    label: "06 / Two views",
     title: "Simple or detailed.",
-    simple: { title: "Simple", body: "For most days: one body map and what's carrying the most load." },
-    detailed: {
-      title: "Detailed",
-      body: "For when you want to dig in: every region, every day, compared with last week.",
+    alts: {
+      simple: `${APP_NAME} app, Today in the Simple view: the week's estimated total in AU, a 3D figure coloured by body region, and the four regions carrying the most`,
+      detailed: `${APP_NAME} app, Today in the Detailed view: the week's estimated total with last week's total, day-by-day bars with the days logged, and the comparison with the 4-week average`,
     },
+    simple: { title: "Simple", body: "The week at a glance." },
+    detailed: { title: "Detailed", body: "Every comparison, and a 3D body of 114 muscles and tendons, each an estimate." },
+    /** The quiet link under the two rows: what the muscle and tendon estimates rest on. */
+    more: SCIENCE_LINK_LABEL,
   },
   trust: {
-    label: "07 / Privacy",
     heading: "Private by default.",
-    body: "Your training, check-ins and soreness log are visible only to you unless you invite someone and choose what they see.",
+    body: "Nothing is visible to anyone until you share it. Sharing is always your choice.",
     cards: [
-      {
-        number: "01",
-        tag: "Shows its guesses",
-        title: "It shows its guesses",
-        body: `If ${APP_NAME} isn't sure what a drill was, it says so. You can fix anything in a tap.`,
-      },
-      {
-        number: "02",
-        tag: "Private",
-        title: "Your data is yours",
-        body: "Private by default. You decide who sees what. We never sell data.",
-      },
-      {
-        number: "03",
-        tag: "Your call",
-        title: "Share by category",
-        body: "Invite a coach, physio or guardian and pick what each one sees, such as training, load or check-ins. You can stop sharing at any time. If you're under 18, a parent or guardian approves each coach or physio.",
-      },
-      {
-        number: "04",
-        tag: "Portable",
-        title: "Export or delete",
-        body: "Download everything you've logged as JSON or CSV files, get a PDF summary, or delete your account.",
-      },
-      {
-        number: "05",
-        tag: "Not medical",
-        title: "It's not a doctor",
-        body: "Load estimates help you plan training. They are not medical advice. If something hurts, talk to a physio or doctor.",
-      },
+      { number: "01", title: "Who sees what", body: "Only you, until you invite someone. We never sell data." },
+      { number: "02", title: "Share by category", body: "You choose what each person sees. You can stop sharing at any time." },
+      { number: "03", title: "For parents and guardians", body: "For athletes aged 13 and over. If you're under 18, a parent or guardian approves each coach or physio." },
+      { number: "04", title: "A record of every view", body: "You can read who viewed what." },
+      { number: "05", title: "Export or delete", body: "Download everything you've logged, or delete your account." },
+      { number: "06", title: "It's not a doctor", body: "Not a medical device. If something hurts, talk to a physio or doctor." },
     ],
   },
+  /** Who it is for: one line on the left, scattered app screens on the right. */
+  goodFit: {
+    title: "Who it is for",
+    body: "Athletes, coaches, physios, parents and guardians. Each with their own account.",
+    tag: "Athletes, coaches, parents",
+    cta: "Get early access",
+  },
+  /** The centred line on black where the reference quotes a client: what Zamor does not do. The detail is `/science#limits`. */
+  quote: {
+    lead: `${APP_NAME} describes the training you logged.`,
+    muted: "It is not a measurement, a forecast, a training plan or medical advice.",
+    source: APP_NAME,
+    role: `What ${APP_NAME} does not do`,
+  },
+  /** The few questions a visitor really asks, each in one or two sentences. Method questions are a link to `/science`. */
+  faq: {
+    title: "Have questions?",
+    items: [
+      {
+        question: "Which sports can I log?",
+        answer: "Any sport. Body-region estimates cover 80 activities today, with tennis in the most depth.",
+      },
+      {
+        question: "Do I need a watch or a sensor?",
+        answer: "No. Every number starts from what you type or say.",
+      },
+      {
+        question: "How are the numbers worked out?",
+        answer: "Session load is minutes × your effort rating out of 10. Everything else is explained on one page.",
+        link: { label: SCIENCE_LINK_LABEL, href: SCIENCE_PATH },
+      },
+      {
+        question: "Who can see what I log?",
+        answer: "Only you, unless you invite someone and choose what they see. You can stop sharing at any time.",
+      },
+      {
+        question: "Is this medical advice?",
+        answer: `No, ${APP_NAME} is a training record, not a medical device. If something hurts, talk to a physio or doctor.`,
+      },
+      {
+        question: "What happens after I ask for early access?",
+        answer: "We email you when the beta opens, and you create your own account. We delete your entry after 180 days.",
+      },
+    ] as readonly { question: string; answer: string; link?: { label: string; href: string } }[],
+  },
   earlyAccess: {
-    label: "08 / Early access",
     title: "Want to try it early?",
-    body: "Built for every sport, tennis first. Leave your email and we'll tell you when the beta opens. No spam.",
+    body: "Leave your email and we'll tell you when the beta opens.",
     emailLabel: "Email",
+    emailPlaceholder: "you@example.com",
     ageLabel: "I'm 13 or older",
     submit: "Join",
+    /** What a person must know before leaving an email: who it is for, and what is stored for how long. */
     smallPrint: [
-      "Works on iPhone and Android in the browser",
-      "Beta date to be announced",
-      "We store your email, your age confirmation, when you signed up and which link you came from, nothing else. We'll delete it once the beta opens.",
+      "For athletes aged 13 and over. Coach, staff and parent accounts are for adults.",
+      "We store your email, your age confirmation, when you signed up and which link you came from, nothing else. We delete it after 180 days.",
     ],
     /** Appended to the small print when `PRIVACY_CONTACT_EMAIL` is set: "To be removed sooner, email <address>." */
     removalNote: "To be removed sooner, email",
   },
   footer: {
     label: "Footer",
-    tagline: "Estimated training load for athletes. Not medical advice.",
+    columns: { product: "Product", legal: "Legal", about: "About" },
+    backToTop: "Back to top",
+    tagline: "Estimated training load, in one record for athletes and the people they choose to share it with. Not medical advice.",
     copyright: `© 2026 ${APP_NAME}.`,
     privacyPolicy: "Privacy notice",
     terms: "Terms of use",
+    science: SCIENCE_LINK_LABEL,
     /** Shown only when `NEXT_PUBLIC_INSTAGRAM_HANDLE` is set: "Instagram @<handle>". */
     instagram: "Instagram",
   },
@@ -243,25 +252,11 @@ export const LANDING_COPY = {
  */
 export { PRIVACY_CONTACT_EMAIL } from "@/lib/publicConfig";
 
-/** Screen labels inside the phone visuals, from the design's app sections. */
-export const VISUAL_COPY = {
-  today: { title: "Your body this week", overallLoad: "Overall load", weeklyTotal: "Weekly total" },
-  decode: { title: "Decode session", breadcrumb: "Activity → Movements → Body parts → Load", notRecognised: "Not recognised yet" },
-  heatmap: { title: "Trends", segment: "Week", legend: "Levels are relative to the largest cell in the grid." },
-  regionList: { title: "Body load", listTitle: "All 16 regions" },
-  regionDetail: { eyebrow: "Detailed", typeOfLoad: "Type of load", whatBuiltIt: "What built it" },
-  /** Names the frames for assistive tech: "Example week: body map". */
-  frames: {
-    bodyMap: "body map",
-    decode: "decode session",
-    heatmap: "weekly heatmap",
-    regionList: "region list",
-    regionDetail: "region detail",
-  },
-} as const;
-
 /** Section anchors shared by the nav, the hero buttons and the footer. */
 export const LANDING_ANCHORS = {
+  top: "top",
+  does: "does",
+  questions: "questions",
   howItWorks: "how-it-works",
   features: "features",
   product: "product",

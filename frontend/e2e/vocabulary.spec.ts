@@ -57,7 +57,8 @@ test("remember a phrase, match it again without AI, answer its question, then re
   await expect(picker).toHaveCount(0);
   const remember = card.getByRole("checkbox", { name: `Remember “${DRILL}” as ${ACTIVITY}` });
   await expect(remember).toBeChecked();
-  await expect(card.getByText("Next time you write it, it's matched straight away.")).toBeVisible();
+  // The label says what it does; no helper sentence under it (trim of 2026-12-03).
+  await expect(card.getByText("Next time you write it, it's matched straight away.")).toHaveCount(0);
   await checkLoadScreen(page);
 
   const vocabularySaved = page.waitForResponse((r) => r.url().endsWith("/api/v1/vocabulary") && r.request().method() === "POST");

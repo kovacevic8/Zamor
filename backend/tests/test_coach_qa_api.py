@@ -23,6 +23,7 @@ from app.parser.coach_qa import (
     NOT_IN_DATA_TEXT,
     CoachQAOutcome,
 )
+from app.parser.coach_qa.prompt import render_facts
 from app.safety.language import find_violations
 from app.schemas.coach_qa import AnswerParagraph, CoachAnswer
 from app.services import coach_facts
@@ -467,7 +468,8 @@ def test_fact_pack_contents_follow_the_contract(
     match = by_id["m1"]
     assert match.values == {"result": "won", "score": "6-4 6-3"}
     sleep = by_id["r.sleep_duration"]
-    assert sleep.values["latest_min"] == 453  # rounded half up as displayed
+    # to the nearest 15 minutes as displayed: 452.5 / 15 = 30.17 -> 30 x 15 = 450
+    assert sleep.values["latest_min"] == 450
     assert sleep.source.value == "wearable"
     soreness = by_id["w2026-41.soreness"]
     assert soreness.values["most_logged_region"] == kb.body_regions["knee"].name
@@ -475,6 +477,33 @@ def test_fact_pack_contents_follow_the_contract(
     dumped = pack.model_dump_json()
     for sentinel in SENTINELS:
         assert sentinel not in dumped
+
+
+def test_week_load_fact_has_no_monotony_or_strain(
+    world: World, session_factory: sessionmaker[Session], kb: Any
+) -> None:
+    """Owner decision 2026-12-04 (docs/research/medical-biomechanics-review.md 2.1, 7): the
+    engine still computes monotony and strain, but they are not in the Ask Zamor fact pack."""
+    ana = berlin(world)
+    create_session(ana, dt.date(2026, 10, 5), duration=60, rpe=6)
+    create_session(ana, dt.date(2026, 10, 7), duration=90, rpe=8)
+    with session_factory() as db:
+        from app.db.models import Athlete
+        from app.services import load as load_service
+
+        athlete = db.get(Athlete, ana.athlete_id)
+        assert athlete is not None
+        summary = load_service.weekly(db, athlete, dt.date(2026, 10, 5), kb)
+        assert summary.monotony is not None and summary.strain is not None  # not vacuous
+        pack = coach_facts.build_pack(db, athlete, kb, NOW)
+    week = pack.by_id()[WEEK_LOAD]
+    assert set(week.values) == {"total_load_au", "sessions", "days_logged"} | (
+        set(week.values) & {"change_vs_previous_week_pct", "change_vs_4_week_average_pct"}
+    )
+    for fact in pack.facts:
+        assert not {"monotony", "strain"} & set(fact.values)
+    rendered = render_facts(pack).lower()
+    assert "monotony" not in rendered and "strain" not in rendered
 
 
 def test_display_rounding_is_half_up() -> None:

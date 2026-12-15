@@ -125,10 +125,6 @@ WRITERS: dict[str, frozenset[str]] = {
 
 SUMMARY_RECIPIENT_ROLES = READERS["restriction_summary"]
 
-LIST_ROLES = frozenset({"coach", "s_and_c", *HEALTH, "nutritionist"})
-"""Grant roles that are a reader role for some record type: with an effective grant, their
-list of an athlete's records is `200` even when empty (P7-D38); every other caller who wrote
-nothing gets `404`."""
 
 AUTHOR_ROLE = {
     "practice_note": "coach",
@@ -238,7 +234,7 @@ def audit_for(world: World, actor: Person, action: str = "record_read") -> list[
             db.scalars(
                 select(AuditEvent)
                 .where(AuditEvent.actor_user_id == actor.user_id, AuditEvent.action == action)
-                .order_by(AuditEvent.created_at, AuditEvent.id)
+                .order_by(AuditEvent.created_at, AuditEvent.seq)
             ).all()
         )
 

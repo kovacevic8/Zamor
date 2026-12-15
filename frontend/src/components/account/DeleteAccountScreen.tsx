@@ -11,7 +11,6 @@ import { deleteAccount } from "@/lib/api/endpoints";
 import {
   ACCOUNT_DELETED_PATH,
   BACK_TO_DATA,
-  CONFIRM_HINT,
   CONFIRM_LABEL,
   CONFIRM_WORD,
   CONTINUE_LABEL,
@@ -23,13 +22,11 @@ import {
   DELETE_WHAT_STAYS,
   DELETING_STATUS,
   EXPORT_FIRST_LINK,
-  EXPORT_FIRST_TEXT,
   FINAL_BACK_LABEL,
   FINAL_CONFIRM_LABEL,
   FINAL_HEADING,
   FINAL_TEXT,
   MINOR_LINE,
-  PASSWORD_HINT,
   PASSWORD_INCORRECT,
   PASSWORD_LABEL,
   PASSWORD_REQUIRED,
@@ -169,15 +166,12 @@ export function DeleteAccountScreen() {
         </p>
       ) : null}
 
-      <div className="flex flex-col gap-2 rounded-card bg-surface p-4 shadow-card">
-        <p className="text-sm">{EXPORT_FIRST_TEXT}</p>
-        <Link
-          href="/you/data#export"
-          className="inline-flex min-h-11 items-center justify-center rounded-button border border-border bg-surface px-4 py-2 text-base font-semibold hover:bg-surface-muted"
-        >
-          {EXPORT_FIRST_LINK}
-        </Link>
-      </div>
+      <Link
+        href="/you/data#export"
+        className="inline-flex min-h-11 items-center self-start text-base font-semibold underline underline-offset-4"
+      >
+        {EXPORT_FIRST_LINK}
+      </Link>
 
       {formError ? <ErrorMessage>{formError}</ErrorMessage> : null}
 
@@ -189,7 +183,6 @@ export function DeleteAccountScreen() {
             type="password"
             autoComplete="current-password"
             label={PASSWORD_LABEL}
-            hint={PASSWORD_HINT}
             value={password}
             error={passwordError ?? undefined}
             onChange={(event) => {
@@ -205,7 +198,6 @@ export function DeleteAccountScreen() {
             autoCorrect="off"
             spellCheck={false}
             label={CONFIRM_LABEL}
-            hint={CONFIRM_HINT}
             value={confirmText}
             onChange={(event) => setConfirmText(event.target.value)}
           />

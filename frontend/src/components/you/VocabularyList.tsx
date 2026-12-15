@@ -8,7 +8,7 @@ type VocabularyListProps = {
 };
 
 export const SAVED_PHRASES_HEADING = "Saved phrases";
-export const NO_PHRASES_MESSAGE = "When you correct how a drill is matched, you can save the phrase here.";
+export const NO_PHRASES_MESSAGE = "No saved phrases yet.";
 export const SAVED_PHRASES_LABEL = "Saved phrases";
 
 /** The accessible name of a row's delete button. */

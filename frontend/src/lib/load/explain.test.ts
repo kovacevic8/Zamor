@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { ActivityFactors } from "@/lib/api/types";
 import { SESSION_LOAD_EXPLANATION_FIXTURE, STALE_WEEKLY_LOAD_FIXTURE, WEEKLY_LOAD_FIXTURE } from "@/test/loadFixtures";
 import {
-  WEEK_CONFIDENCE_ASSUMPTION,
+  WEEK_CONFIDENCE_LABEL,
+  WEEK_STAT_SUBJECTS,
   describeFactors,
   explainRegion,
   explainSession,
   explainSessions,
   explainWeekStat,
   regionTotals,
-  weekAssumptions,
+  weekFacts,
 } from "./explain";
 
 describe("explainSession", () => {
@@ -18,7 +19,11 @@ describe("explainSession", () => {
     expect(content.kbVersion).toBe("0.1.0");
     expect(content.engineVersion).toBe("0.2.4");
     expect(content.confidence).toBe(0.66);
-    expect(content.formula.join(" ")).toContain("duration (minutes) x session RPE");
+    // One short rule line; the method in full is on the Science page.
+    expect(content.rule).toBe("Session load = minutes × session RPE (0–10).");
+    expect(content.scienceAnchor).toBe("session-load");
+    // A session with a load and a current estimate has nothing to add.
+    expect(content.facts).toEqual([]);
     expect(content.activities).toHaveLength(3);
 
     const [sideToSide, points, footwork] = content.activities;
@@ -32,8 +37,8 @@ describe("explainSession", () => {
       "Match to the knowledge base: moderate (x0.75)",
       "Confidence: 64% (medium confidence)",
     ]);
-    expect(sideToSide?.regionLines[0]).toBe("Quadriceps: 61 AU");
-    expect(sideToSide?.regionLines).toContain("Whole body (systemic): 54 AU");
+    expect(sideToSide?.regionLines[0]).toBe("Quadriceps: 61 region units");
+    expect(sideToSide?.regionLines).toContain("Whole body (systemic): 54 region units");
     expect(points?.assumptions).toContain("Used the session RPE (7) as the intensity.");
     expect(footwork?.unmappedReason).toBe("no confident knowledge-base match");
     expect(footwork?.unmappedReasonCode).toBe("no_match");
@@ -70,8 +75,7 @@ describe("explainSession", () => {
       ...SESSION_LOAD_EXPLANATION_FIXTURE,
       estimate: { ...SESSION_LOAD_EXPLANATION_FIXTURE.estimate, stale: true, session_rpe_load: null },
     });
-    expect(content.assumptions).toContain("No session load: the session is missing a duration or a session RPE.");
-    expect(content.assumptions.some((line) => line.includes("older rule set"))).toBe(true);
+    expect(content.facts).toEqual(["No session load: duration or effort rating missing", "Worked out with an older rule set"]);
   });
 });
 
@@ -140,28 +144,41 @@ describe("describeFactors", () => {
         confidence: 0.81,
       })[0],
     ).toBe("Amount: 25 reps (sets x reps)");
+    // Engine 0.8.0: strength entries are counted in sets.
+    expect(
+      describeFactors({
+        activity_index: 1,
+        canonical_id: "back_squat",
+        base_unit: "sets",
+        base_units: 4,
+        intensity: "high",
+        intensity_defaulted: false,
+        intensity_multiplier: 1.3,
+        unit_scale: 1,
+        mapping_confidence: "high",
+        mapping_factor: 0.9,
+        scaled_units: 5.2,
+        confidence: 0.81,
+      })[0],
+    ).toBe("Amount: 4 sets");
   });
 });
 
 describe("explainWeekStat", () => {
-  it("names the stat, gives the rule and the week's assumptions", () => {
+  it("names the stat, gives the rule in one line and the week's facts", () => {
     const total = explainWeekStat(WEEKLY_LOAD_FIXTURE, "total");
     expect(total.subject).toBe("Weekly total");
-    expect(total.formula[0]).toContain("Session load = duration (minutes) x session RPE");
-    expect(total.assumptions[0]).toBe("3 of 7 days logged. Days with nothing logged count as 0.");
-    expect(total.assumptions.some((line) => line.startsWith("By sport: Tennis: 990 AU (73%)"))).toBe(true);
-    expect(total.assumptions).toContain(
-      "1 activity could not be matched and is not included in the region estimates.",
-    );
+    expect(total.rule).toBe("Weekly total = every session load in the week, added up.");
+    expect(total.scienceAnchor).toBe("session-load");
+    expect(total.facts[0]).toBe("3 of 7 days logged");
+    expect(total.facts.some((line) => line.startsWith("By sport: Tennis: 990 AU (73%)"))).toBe(true);
+    expect(total.facts).toContain("1 activity not matched");
+    // Facts are short lines of counts: no sentence about the method (that is on the Science page).
+    for (const line of total.facts) expect(line).not.toMatch(/count as 0|expert estimates|\.$/);
     expect(total.kbVersion).toBe("0.1.0");
     expect(total.engineVersion).toBe("0.2.4");
     expect(total.formulaRaw).toBeNull();
     expect(total.unmapped[0]?.reasonCode).toBe("no_match");
-    // What the week's confidence covers, and what it does not.
-    expect(total.assumptions).toContain(WEEK_CONFIDENCE_ASSUMPTION);
-    expect(WEEK_CONFIDENCE_ASSUMPTION).toBe(
-      "The confidence shown is for the knowledge-base matching of this week's activities. Session loads use the durations and RPEs you logged.",
-    );
 
     // The sessions behind the number, in date order, with a link and a source each.
     expect(total.sessions).toEqual(explainSessions(WEEKLY_LOAD_FIXTURE.sessions));
@@ -173,29 +190,25 @@ describe("explainWeekStat", () => {
     expect(total.sessions[1]?.href).toBe("/sessions/0f7c1a2e-6b1d-4a7e-9a7b-2c3d4e5f6a02");
     expect(
       explainSessions([{ ...WEEKLY_LOAD_FIXTURE.sessions[0]!, source: "ai_estimated" }])[0]?.source,
-    ).toBe("Estimated by AI");
+    ).toBe("Filled in by AI");
 
-    const monotony = explainWeekStat(WEEKLY_LOAD_FIXTURE, "monotony");
-    expect(monotony.formula.join(" ")).toContain("standard deviation");
-    expect(monotony.assumptions.some((line) => line.includes("left blank"))).toBe(true);
+    // Monotony and strain are no longer explained on screens (2026-12-02); the weekly sheet
+    // says what its confidence describes.
+    expect(Object.keys(WEEK_STAT_SUBJECTS)).toEqual(["total", "ewma_7", "ewma_28"]);
+    expect(total.confidenceLabel).toBe(WEEK_CONFIDENCE_LABEL);
 
     const ewma7 = explainWeekStat(WEEKLY_LOAD_FIXTURE, "ewma_7");
     expect(ewma7.subject).toBe("Rolling daily average (7 days)");
-    expect(ewma7.summary).toBe(
-      "Your estimated average daily total over roughly the last 7 days, measured at the end of this week.",
-    );
+    expect(ewma7.summary).toBe("Your average daily load over about the last 7 days.");
+    expect(ewma7.scienceAnchor).toBe("trends");
     const ewma = explainWeekStat(WEEKLY_LOAD_FIXTURE, "ewma_28");
     expect(ewma.subject).toBe("Rolling daily average (28 days)");
-    expect(ewma.summary).toBe(
-      "Your estimated average daily total over roughly the last 28 days, measured at the end of this week.",
-    );
-    expect(ewma.formula.join(" ")).toContain("about 28 days");
+    expect(ewma.summary).toBe("Your average daily load over about the last 28 days.");
+    expect(ewma.rule).toBe("A running daily average; recent days count more.");
   });
 
   it("mentions stale estimates when there are any", () => {
-    expect(weekAssumptions(STALE_WEEKLY_LOAD_FIXTURE)).toContain(
-      "2 sessions were estimated with an older rule set.",
-    );
+    expect(weekFacts(STALE_WEEKLY_LOAD_FIXTURE)).toContain("2 sessions on an older rule set");
   });
 });
 
@@ -209,8 +222,11 @@ describe("explainRegion", () => {
       "Back squat",
       "Point play / practice sets",
     ]);
-    expect(content.activities[0]?.factorLines[0]).toBe("Contributed 190 AU (46% of this region)");
-    expect(content.assumptions[0]).toBe("By load type: Muscular: 236 AU; Deceleration: 146 AU; Neuromuscular: 30 AU.");
+    expect(content.activities[0]?.factorLines[0]).toBe("Contributed 190 region units (46% of this region)");
+    // No load-type split since the medical-biomechanics review (4.2, 2026-12-04): the week's facts only.
+    expect(content.facts).toEqual(weekFacts(WEEKLY_LOAD_FIXTURE));
+    expect(content.facts.join(" ")).not.toMatch(/load type|Muscular|Deceleration/);
+    expect(content.scienceAnchor).toBe("body-regions");
     expect(content.confidence).toBe(0.62);
   });
 });

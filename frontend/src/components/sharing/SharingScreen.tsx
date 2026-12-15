@@ -16,7 +16,6 @@ import {
   PAST_GRANTS_HEADING,
   SHARED_WITH_ME_LINK,
   SHARE_WITH_SOMEONE_LABEL,
-  SHARING_INTRO,
   SHARING_TITLE,
   sharedWithLabel,
   waitingToAcceptLabel,
@@ -73,7 +72,6 @@ export function SharingScreen() {
             {waitingToAcceptLabel(waiting)}
           </p>
         ) : null}
-        <p className="text-sm text-muted">{SHARING_INTRO}</p>
         <p className="text-sm">{NO_PRESSURE_LINE}</p>
       </div>
 

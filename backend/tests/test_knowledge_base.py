@@ -121,18 +121,19 @@ def test_dominant_side_share_explicit_null_is_allowed(tmp_path: Path) -> None:
 
 
 def test_dominant_side_share_requires_an_upper_limb_region(tmp_path: Path) -> None:
-    # tennis_footwork_drill loads no shoulder, elbow or forearm_wrist: a share is meaningless.
+    # tennis_footwork_drill loads no upper-limb region (shoulder, upper_arm, elbow, forearm_wrist,
+    # hand; upper_arm and hand joined the set with KB 0.5.0): a share is meaningless.
     kb_dir = _copy_kb(tmp_path)
     _set_tennis_field(kb_dir, "tennis_footwork_drill", "dominant_side_share", 0.7)
     with pytest.raises(
         KnowledgeBaseError,
         match="tennis_footwork_drill: dominant_side_share is set but the entry loads none of "
-        "elbow, forearm_wrist, shoulder",
+        "elbow, forearm_wrist, hand, shoulder, upper_arm",
     ):
         load_knowledge_base(kb_dir)
 
 
-@pytest.mark.parametrize("region", ["shoulder", "elbow", "forearm_wrist"])
+@pytest.mark.parametrize("region", ["shoulder", "upper_arm", "elbow", "forearm_wrist", "hand"])
 def test_dominant_side_share_accepts_any_single_upper_limb_region(
     tmp_path: Path, region: str
 ) -> None:
@@ -149,7 +150,8 @@ def test_dominant_side_share_accepts_any_single_upper_limb_region(
 
 
 def test_upper_limb_regions_exist_in_kb(kb: KnowledgeBase) -> None:
-    assert {"shoulder", "elbow", "forearm_wrist"} == UPPER_LIMB_REGIONS
+    # KB 0.5.0 / engine 0.5.1: upper_arm and hand are parts of the same arm and join the split.
+    assert {"shoulder", "upper_arm", "elbow", "forearm_wrist", "hand"} == UPPER_LIMB_REGIONS
     assert kb.body_regions.keys() >= UPPER_LIMB_REGIONS
 
 

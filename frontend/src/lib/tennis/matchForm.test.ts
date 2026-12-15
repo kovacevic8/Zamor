@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { MatchOut } from "@/lib/api/types";
-import { RESULT_REQUIRED_ERROR, SCORE_ERROR, WALKOVER_ERROR } from "./copy";
+import { GAMES_PLAYED_ERROR, RESULT_REQUIRED_ERROR, SCORE_ERROR, WALKOVER_ERROR } from "./copy";
 import {
+  buildMatchDetails,
   emptyMatchForm,
+  formToMatchCreate,
+  formToMatchDetail,
   formToMatchIn,
   isValidScore,
   matchDiff,
@@ -154,5 +157,91 @@ describe("formToMatchIn / matchDiff / summarizeMatch", () => {
     );
     expect(sessionSurfaceOptionLabel("clay")).toBe("Same as the session (Clay)");
     expect(sessionSurfaceOptionLabel(null)).toBe("Same as the session");
+  });
+});
+
+describe("match detail entered by hand (2026-12-04, migration 0030)", () => {
+  const base = { ...emptyMatchForm(), score: "6-4 6-3", result: "won" as const };
+  const stored: MatchOut = {
+    id: "m-1",
+    session_id: "s-1",
+    session_date: "2026-10-07",
+    position: 0,
+    score: "6-4 6-3",
+    result: "won",
+    retired_by: null,
+    opponent_level: null,
+    surface: null,
+    self_rating: null,
+    tournament_id: null,
+    format: "best_of_3",
+    games_played: 19,
+    doubles: false,
+    created_at: "2026-10-07T18:00:00Z",
+    updated_at: "2026-10-07T18:00:00Z",
+  };
+
+  it("starts not said, and reads a stored match into the form", () => {
+    expect(emptyMatchForm()).toMatchObject({ format: "", games_played: "", doubles: null });
+    expect(matchToForm(stored)).toMatchObject({ format: "best_of_3", games_played: "19", doubles: false });
+    // A parser-proposed match (`MatchIn`) carries none of the three.
+    expect(matchToForm({ score: "6-4", result: "won" })).toMatchObject({ format: "", games_played: "", doubles: null });
+  });
+
+  it("accepts whole games from 0 to 200 and rejects anything else", () => {
+    for (const games of ["", "0", "19", "200", " 23 "]) expect(validateMatchForm({ ...base, games_played: games }).games_played).toBeUndefined();
+    for (const games of ["201", "-1", "12.5", "many", "1e2"]) expect(validateMatchForm({ ...base, games_played: games }).games_played).toBe(GAMES_PLAYED_ERROR);
+  });
+
+  it("never puts the detail in a MatchIn (extras.matches rejects the three keys)", () => {
+    const body = formToMatchIn({ ...base, format: "pro_set", games_played: "14", doubles: true });
+    expect(body).not.toHaveProperty("format");
+    expect(body).not.toHaveProperty("games_played");
+    expect(body).not.toHaveProperty("doubles");
+  });
+
+  it("adds what was entered to the create body, and leaves out what was not said", () => {
+    expect(formToMatchDetail({ format: "", games_played: "", doubles: null })).toEqual({ format: null, games_played: null, doubles: null });
+    expect(formToMatchCreate({ ...base, format: "pro_set", games_played: "14", doubles: true })).toEqual({
+      ...formToMatchIn(base),
+      format: "pro_set",
+      games_played: 14,
+      doubles: true,
+    });
+    expect(formToMatchCreate({ ...base, games_played: "0", doubles: false })).toEqual({ ...formToMatchIn(base), games_played: 0, doubles: false });
+    expect(formToMatchCreate(base)).toEqual(formToMatchIn(base));
+  });
+
+  it("builds match_details by position, or null when no match has any", () => {
+    expect(buildMatchDetails([base, { ...base, format: "best_of_5" }, { ...base, doubles: false, games_played: "30" }])).toEqual([
+      { position: 1, format: "best_of_5", games_played: null, doubles: null },
+      { position: 2, format: null, games_played: 30, doubles: false },
+    ]);
+    expect(buildMatchDetails([base, base])).toBeNull();
+    expect(buildMatchDetails([])).toBeNull();
+  });
+
+  it("patches only the detail that changed, with an explicit null when cleared", () => {
+    const form = matchToForm(stored);
+    expect(matchDiff(stored, form)).toEqual({});
+    expect(matchDiff(stored, { ...form, format: "tiebreak_sets" })).toEqual({ format: "tiebreak_sets" });
+    expect(matchDiff(stored, { ...form, games_played: "" })).toEqual({ games_played: null });
+    expect(matchDiff(stored, { ...form, doubles: true })).toEqual({ doubles: true });
+    expect(matchDiff(stored, { ...form, format: "", doubles: null })).toEqual({ format: null, doubles: null });
+    // A match stored before migration 0030 (no keys) and an untouched form: nothing to send.
+    const older: MatchOut = { ...stored };
+    delete older.format;
+    delete older.games_played;
+    delete older.doubles;
+    expect(matchDiff(older, matchToForm(older))).toEqual({});
+  });
+
+  it("shows the detail in the one-line summary, after the score", () => {
+    expect(summarizeMatch(stored)).toBe("Won · 6-4 6-3 · Best of 3 · Singles · 19 games");
+    expect(summarizeMatch({ ...stored, format: "pro_set", doubles: true, games_played: 1, opponent_level: "4.5", surface: "clay" })).toBe(
+      "Won · 6-4 6-3 · Pro set · Doubles · 1 game · vs 4.5 · Clay",
+    );
+    expect(summarizeMatch({ ...stored, format: null, doubles: null, games_played: 0 })).toBe("Won · 6-4 6-3 · 0 games");
+    expect(summarizeMatch({ ...stored, format: "other", doubles: null, games_played: null })).toBe("Won · 6-4 6-3 · Other");
   });
 });

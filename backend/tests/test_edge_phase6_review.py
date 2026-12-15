@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.requests import Request
 
 from app.db.models import CoachQAAudit, ImportBatch, WearableWorkout
-from app.load_engine.associations import STRENGTH_WORDS, Association
+from app.load_engine.associations import Association, Direction, Strength
 from app.schemas.imports import BatchWorkoutIn, WorkoutOut
 from app.services import coach_facts, imports
 from app.services import coach_qa as coach_qa_service
@@ -295,6 +295,45 @@ def test_health_redirect_audit_row_keeps_its_kind(
 # --- fact pack wording ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("strength", "direction", "pattern"),
+    [
+        ("clear", "higher", "a tendency"),
+        ("moderate", "lower", "a tendency"),
+        ("weak", "higher", "a tendency"),
+        ("no_clear_pattern", None, "no clear pattern"),
+    ],
+)
+def test_fact_pack_pattern_has_no_strength_adjective(
+    strength: Strength, direction: Direction | None, pattern: str
+) -> None:
+    # 2026-12-04: the screen says only "tended to"; the fact pack must not add a strength word
+    # ("a stronger tendency", "a weak tendency") the screen does not show.
+    result = Association(
+        analysis_id="weekly_load_vs_weekly_fatigue",
+        period="week",
+        x_description="x",
+        y_description="y",
+        n=12,
+        min_n=12,
+        status="shown",
+        rho=0.7 if direction == "higher" else -0.7 if direction == "lower" else 0.2,
+        strength=strength,
+        direction=direction,
+        first=None,
+        last=None,
+        sentence="s",
+        source="reported",
+        confidence=0.6,
+    )
+    fact = coach_facts._analysis_fact(result)
+    assert fact is not None
+    assert fact.values["pattern"] == pattern
+    assert fact.values.get("direction") == direction
+    for word in ("stronger", "weak", "moderate", "clear tendency"):
+        assert word not in str(fact.values["pattern"])
+
+
 def test_fact_pack_uses_the_engines_strength_wording() -> None:
     result = Association(
         analysis_id="weekly_load_vs_weekly_fatigue",
@@ -315,5 +354,5 @@ def test_fact_pack_uses_the_engines_strength_wording() -> None:
     )
     fact = coach_facts._analysis_fact(result)
     assert fact is not None
-    assert fact.values["pattern"] == STRENGTH_WORDS["clear"]
+    assert fact.values["pattern"] == "a tendency"
     assert fact.values["pattern"] != "a clear tendency"

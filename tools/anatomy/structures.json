@@ -1,0 +1,805 @@
+[
+ {
+  "id": "achilles_tendon",
+  "name": "Achilles tendon",
+  "kind": "tendon",
+  "region": "achilles",
+  "volume_cm3": 21.8
+ },
+ {
+  "id": "fibularis_longus",
+  "name": "Fibularis longus (peroneal)",
+  "kind": "muscle",
+  "region": "ankle_foot",
+  "volume_cm3": 62.4
+ },
+ {
+  "id": "fibularis_brevis",
+  "name": "Fibularis brevis (peroneal)",
+  "kind": "muscle",
+  "region": "ankle_foot",
+  "volume_cm3": 12.7
+ },
+ {
+  "id": "tibialis_posterior",
+  "name": "Tibialis posterior",
+  "kind": "muscle",
+  "region": "ankle_foot",
+  "volume_cm3": 50.4
+ },
+ {
+  "id": "flexor_digitorum_longus",
+  "name": "Flexor digitorum longus",
+  "kind": "muscle",
+  "region": "ankle_foot",
+  "volume_cm3": 44.1
+ },
+ {
+  "id": "flexor_hallucis_longus",
+  "name": "Flexor hallucis longus",
+  "kind": "muscle",
+  "region": "ankle_foot",
+  "volume_cm3": 54.7
+ },
+ {
+  "id": "gastrocnemius_medial",
+  "name": "Gastrocnemius, inner head",
+  "kind": "muscle",
+  "region": "calves",
+  "volume_cm3": 308.8
+ },
+ {
+  "id": "gastrocnemius_lateral",
+  "name": "Gastrocnemius, outer head",
+  "kind": "muscle",
+  "region": "calves",
+  "volume_cm3": 215.8
+ },
+ {
+  "id": "soleus",
+  "name": "Soleus",
+  "kind": "muscle",
+  "region": "calves",
+  "volume_cm3": 320.5
+ },
+ {
+  "id": "plantaris",
+  "name": "Plantaris",
+  "kind": "muscle",
+  "region": "calves",
+  "volume_cm3": 32.8
+ },
+ {
+  "id": "pectoralis_major_clavicular",
+  "name": "Pectoralis major, upper part",
+  "kind": "muscle",
+  "region": "chest",
+  "volume_cm3": 47.2
+ },
+ {
+  "id": "pectoralis_major_sternocostal",
+  "name": "Pectoralis major, middle part",
+  "kind": "muscle",
+  "region": "chest",
+  "volume_cm3": 397.1
+ },
+ {
+  "id": "pectoralis_major_abdominal",
+  "name": "Pectoralis major, lower part",
+  "kind": "muscle",
+  "region": "chest",
+  "volume_cm3": 25.1
+ },
+ {
+  "id": "pectoralis_minor",
+  "name": "Pectoralis minor",
+  "kind": "muscle",
+  "region": "chest",
+  "volume_cm3": 37.2
+ },
+ {
+  "id": "serratus_anterior",
+  "name": "Serratus anterior",
+  "kind": "muscle",
+  "region": "chest",
+  "volume_cm3": 142.2
+ },
+ {
+  "id": "subclavius",
+  "name": "Subclavius",
+  "kind": "muscle",
+  "region": "chest",
+  "volume_cm3": 3.1
+ },
+ {
+  "id": "brachioradialis",
+  "name": "Brachioradialis",
+  "kind": "muscle",
+  "region": "elbow",
+  "volume_cm3": 79.1
+ },
+ {
+  "id": "pronator_teres",
+  "name": "Pronator teres",
+  "kind": "muscle",
+  "region": "elbow",
+  "volume_cm3": 17.1
+ },
+ {
+  "id": "supinator",
+  "name": "Supinator",
+  "kind": "muscle",
+  "region": "elbow",
+  "volume_cm3": 11.3
+ },
+ {
+  "id": "anconeus",
+  "name": "Anconeus",
+  "kind": "muscle",
+  "region": "elbow",
+  "volume_cm3": 7.5
+ },
+ {
+  "id": "plantar_fascia",
+  "name": "Plantar fascia",
+  "kind": "fascia",
+  "region": "foot",
+  "volume_cm3": 11.5,
+  "drawn": true
+ },
+ {
+  "id": "abductor_hallucis",
+  "name": "Abductor hallucis",
+  "kind": "muscle",
+  "region": "foot",
+  "volume_cm3": 8.8
+ },
+ {
+  "id": "flexor_digitorum_brevis",
+  "name": "Flexor digitorum brevis",
+  "kind": "muscle",
+  "region": "foot",
+  "volume_cm3": 14.6
+ },
+ {
+  "id": "abductor_digiti_minimi_foot",
+  "name": "Abductor digiti minimi (foot)",
+  "kind": "muscle",
+  "region": "foot",
+  "volume_cm3": 4.3
+ },
+ {
+  "id": "quadratus_plantae",
+  "name": "Quadratus plantae",
+  "kind": "muscle",
+  "region": "foot",
+  "volume_cm3": 4.3
+ },
+ {
+  "id": "adductor_hallucis",
+  "name": "Adductor hallucis",
+  "kind": "muscle",
+  "region": "foot",
+  "volume_cm3": 5.5
+ },
+ {
+  "id": "extensor_hallucis_brevis",
+  "name": "Extensor hallucis brevis",
+  "kind": "muscle",
+  "region": "foot",
+  "volume_cm3": 3.8
+ },
+ {
+  "id": "foot_deep_muscles",
+  "name": "Deep foot muscles (lumbricals and interossei)",
+  "kind": "muscle",
+  "region": "foot",
+  "volume_cm3": 5.9
+ },
+ {
+  "id": "long_plantar_ligament",
+  "name": "Long plantar ligament",
+  "kind": "ligament",
+  "region": "foot",
+  "volume_cm3": 3.8
+ },
+ {
+  "id": "flexor_carpi_radialis",
+  "name": "Flexor carpi radialis",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 22.0
+ },
+ {
+  "id": "flexor_carpi_ulnaris",
+  "name": "Flexor carpi ulnaris",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 46.4
+ },
+ {
+  "id": "palmaris_longus",
+  "name": "Palmaris longus",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 15.7
+ },
+ {
+  "id": "flexor_digitorum_superficialis",
+  "name": "Flexor digitorum superficialis",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 64.4
+ },
+ {
+  "id": "flexor_digitorum_profundus",
+  "name": "Flexor digitorum profundus",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 54.0
+ },
+ {
+  "id": "flexor_pollicis_longus",
+  "name": "Flexor pollicis longus",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 5.5
+ },
+ {
+  "id": "pronator_quadratus",
+  "name": "Pronator quadratus",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 6.6
+ },
+ {
+  "id": "extensor_carpi_radialis_longus",
+  "name": "Extensor carpi radialis longus",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 25.3
+ },
+ {
+  "id": "extensor_carpi_radialis_brevis",
+  "name": "Extensor carpi radialis brevis",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 19.8
+ },
+ {
+  "id": "extensor_carpi_ulnaris",
+  "name": "Extensor carpi ulnaris",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 16.6
+ },
+ {
+  "id": "extensor_digitorum",
+  "name": "Extensor digitorum",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 29.1
+ },
+ {
+  "id": "extensor_digiti_minimi",
+  "name": "Extensor digiti minimi",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 6.7
+ },
+ {
+  "id": "extensor_indicis",
+  "name": "Extensor indicis",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 3.0
+ },
+ {
+  "id": "abductor_pollicis_longus",
+  "name": "Abductor pollicis longus",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 15.9
+ },
+ {
+  "id": "extensor_pollicis_brevis",
+  "name": "Extensor pollicis brevis",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 3.7
+ },
+ {
+  "id": "extensor_pollicis_longus",
+  "name": "Extensor pollicis longus",
+  "kind": "muscle",
+  "region": "forearm_wrist",
+  "volume_cm3": 5.0
+ },
+ {
+  "id": "biceps_femoris_long_head",
+  "name": "Biceps femoris, long head",
+  "kind": "muscle",
+  "region": "hamstrings",
+  "volume_cm3": 475.5
+ },
+ {
+  "id": "biceps_femoris_short_head",
+  "name": "Biceps femoris, short head",
+  "kind": "muscle",
+  "region": "hamstrings",
+  "volume_cm3": 68.6
+ },
+ {
+  "id": "semitendinosus",
+  "name": "Semitendinosus",
+  "kind": "muscle",
+  "region": "hamstrings",
+  "volume_cm3": 132.8
+ },
+ {
+  "id": "semimembranosus",
+  "name": "Semimembranosus",
+  "kind": "muscle",
+  "region": "hamstrings",
+  "volume_cm3": 321.3
+ },
+ {
+  "id": "thenar_muscles",
+  "name": "Thumb muscles (thenar)",
+  "kind": "muscle",
+  "region": "hand",
+  "volume_cm3": 4.7
+ },
+ {
+  "id": "adductor_pollicis",
+  "name": "Adductor pollicis",
+  "kind": "muscle",
+  "region": "hand",
+  "volume_cm3": 4.2
+ },
+ {
+  "id": "hypothenar_muscles",
+  "name": "Little-finger muscles (hypothenar)",
+  "kind": "muscle",
+  "region": "hand",
+  "volume_cm3": 3.4
+ },
+ {
+  "id": "hand_interossei",
+  "name": "Interossei of the hand",
+  "kind": "muscle",
+  "region": "hand",
+  "volume_cm3": 4.9
+ },
+ {
+  "id": "adductor_longus",
+  "name": "Adductor longus",
+  "kind": "muscle",
+  "region": "hip_adductors",
+  "volume_cm3": 142.6
+ },
+ {
+  "id": "adductor_brevis",
+  "name": "Adductor brevis",
+  "kind": "muscle",
+  "region": "hip_adductors",
+  "volume_cm3": 49.6
+ },
+ {
+  "id": "adductor_magnus",
+  "name": "Adductor magnus",
+  "kind": "muscle",
+  "region": "hip_adductors",
+  "volume_cm3": 499.8
+ },
+ {
+  "id": "gracilis",
+  "name": "Gracilis",
+  "kind": "muscle",
+  "region": "hip_adductors",
+  "volume_cm3": 110.1
+ },
+ {
+  "id": "pectineus",
+  "name": "Pectineus",
+  "kind": "muscle",
+  "region": "hip_adductors",
+  "volume_cm3": 55.3
+ },
+ {
+  "id": "psoas_major",
+  "name": "Psoas major",
+  "kind": "muscle",
+  "region": "hip_flexors",
+  "volume_cm3": 173.7
+ },
+ {
+  "id": "iliacus",
+  "name": "Iliacus",
+  "kind": "muscle",
+  "region": "hip_flexors",
+  "volume_cm3": 122.6
+ },
+ {
+  "id": "sartorius",
+  "name": "Sartorius",
+  "kind": "muscle",
+  "region": "hip_flexors",
+  "volume_cm3": 70.2
+ },
+ {
+  "id": "gluteus_maximus",
+  "name": "Gluteus maximus",
+  "kind": "muscle",
+  "region": "hip_glutes",
+  "volume_cm3": 363.9
+ },
+ {
+  "id": "gluteus_medius",
+  "name": "Gluteus medius",
+  "kind": "muscle",
+  "region": "hip_glutes",
+  "volume_cm3": 211.2
+ },
+ {
+  "id": "gluteus_minimus",
+  "name": "Gluteus minimus",
+  "kind": "muscle",
+  "region": "hip_glutes",
+  "volume_cm3": 116.7
+ },
+ {
+  "id": "tensor_fasciae_latae",
+  "name": "Tensor fasciae latae",
+  "kind": "muscle",
+  "region": "hip_glutes",
+  "volume_cm3": 49.3
+ },
+ {
+  "id": "piriformis",
+  "name": "Piriformis",
+  "kind": "muscle",
+  "region": "hip_glutes",
+  "volume_cm3": 29.2
+ },
+ {
+  "id": "deep_hip_rotators",
+  "name": "Deep hip rotators",
+  "kind": "muscle",
+  "region": "hip_glutes",
+  "volume_cm3": 56.6
+ },
+ {
+  "id": "patellar_tendon",
+  "name": "Patellar tendon",
+  "kind": "tendon",
+  "region": "knee",
+  "volume_cm3": 4.6,
+  "drawn": true
+ },
+ {
+  "id": "quadriceps_tendon",
+  "name": "Quadriceps tendon",
+  "kind": "tendon",
+  "region": "knee",
+  "volume_cm3": 9.4,
+  "drawn": true
+ },
+ {
+  "id": "iliotibial_band",
+  "name": "Iliotibial band",
+  "kind": "fascia",
+  "region": "knee",
+  "volume_cm3": 76.2
+ },
+ {
+  "id": "popliteus",
+  "name": "Popliteus",
+  "kind": "muscle",
+  "region": "knee",
+  "volume_cm3": 26.9
+ },
+ {
+  "id": "iliocostalis_lumborum",
+  "name": "Iliocostalis lumborum",
+  "kind": "muscle",
+  "region": "lumbar",
+  "volume_cm3": 52.2
+ },
+ {
+  "id": "longissimus_thoracis",
+  "name": "Longissimus thoracis",
+  "kind": "muscle",
+  "region": "lumbar",
+  "volume_cm3": 112.5
+ },
+ {
+  "id": "lumbar_rotators",
+  "name": "Deep lumbar rotators",
+  "kind": "muscle",
+  "region": "lumbar",
+  "volume_cm3": 3.6
+ },
+ {
+  "id": "sternocleidomastoid",
+  "name": "Sternocleidomastoid",
+  "kind": "muscle",
+  "region": "neck",
+  "volume_cm3": 47.1
+ },
+ {
+  "id": "scalenes",
+  "name": "Scalenes",
+  "kind": "muscle",
+  "region": "neck",
+  "volume_cm3": 10.4
+ },
+ {
+  "id": "splenius",
+  "name": "Splenius (capitis and cervicis)",
+  "kind": "muscle",
+  "region": "neck",
+  "volume_cm3": 37.6
+ },
+ {
+  "id": "semispinalis_neck",
+  "name": "Semispinalis (neck)",
+  "kind": "muscle",
+  "region": "neck",
+  "volume_cm3": 13.0
+ },
+ {
+  "id": "neck_erectors",
+  "name": "Neck erectors (longissimus and iliocostalis)",
+  "kind": "muscle",
+  "region": "neck",
+  "volume_cm3": 15.5
+ },
+ {
+  "id": "deep_neck_flexors",
+  "name": "Deep neck flexors",
+  "kind": "muscle",
+  "region": "neck",
+  "volume_cm3": 6.0
+ },
+ {
+  "id": "suboccipitals",
+  "name": "Suboccipital muscles",
+  "kind": "muscle",
+  "region": "neck",
+  "volume_cm3": 10.0
+ },
+ {
+  "id": "levator_scapulae",
+  "name": "Levator scapulae",
+  "kind": "muscle",
+  "region": "neck",
+  "volume_cm3": 13.0
+ },
+ {
+  "id": "rectus_femoris",
+  "name": "Rectus femoris",
+  "kind": "muscle",
+  "region": "quadriceps",
+  "volume_cm3": 347.6
+ },
+ {
+  "id": "vastus_lateralis",
+  "name": "Vastus lateralis",
+  "kind": "muscle",
+  "region": "quadriceps",
+  "volume_cm3": 502.9
+ },
+ {
+  "id": "vastus_medialis",
+  "name": "Vastus medialis",
+  "kind": "muscle",
+  "region": "quadriceps",
+  "volume_cm3": 279.1
+ },
+ {
+  "id": "vastus_intermedius",
+  "name": "Vastus intermedius",
+  "kind": "muscle",
+  "region": "quadriceps",
+  "volume_cm3": 252.2
+ },
+ {
+  "id": "tibialis_anterior",
+  "name": "Tibialis anterior",
+  "kind": "muscle",
+  "region": "shin",
+  "volume_cm3": 112.3
+ },
+ {
+  "id": "extensor_digitorum_longus",
+  "name": "Extensor digitorum longus",
+  "kind": "muscle",
+  "region": "shin",
+  "volume_cm3": 39.3
+ },
+ {
+  "id": "extensor_hallucis_longus",
+  "name": "Extensor hallucis longus",
+  "kind": "muscle",
+  "region": "shin",
+  "volume_cm3": 7.3
+ },
+ {
+  "id": "fibularis_tertius",
+  "name": "Fibularis tertius",
+  "kind": "muscle",
+  "region": "shin",
+  "volume_cm3": 1.7
+ },
+ {
+  "id": "deltoid_anterior",
+  "name": "Deltoid, front part",
+  "kind": "muscle",
+  "region": "shoulder",
+  "volume_cm3": 55.0
+ },
+ {
+  "id": "deltoid_middle",
+  "name": "Deltoid, middle part",
+  "kind": "muscle",
+  "region": "shoulder",
+  "volume_cm3": 93.2
+ },
+ {
+  "id": "deltoid_posterior",
+  "name": "Deltoid, rear part",
+  "kind": "muscle",
+  "region": "shoulder",
+  "volume_cm3": 170.3
+ },
+ {
+  "id": "supraspinatus",
+  "name": "Supraspinatus",
+  "kind": "muscle",
+  "region": "shoulder",
+  "volume_cm3": 33.6
+ },
+ {
+  "id": "infraspinatus",
+  "name": "Infraspinatus",
+  "kind": "muscle",
+  "region": "shoulder",
+  "volume_cm3": 106.3
+ },
+ {
+  "id": "teres_minor",
+  "name": "Teres minor",
+  "kind": "muscle",
+  "region": "shoulder",
+  "volume_cm3": 32.8
+ },
+ {
+  "id": "subscapularis",
+  "name": "Subscapularis",
+  "kind": "muscle",
+  "region": "shoulder",
+  "volume_cm3": 46.5
+ },
+ {
+  "id": "teres_major",
+  "name": "Teres major",
+  "kind": "muscle",
+  "region": "shoulder",
+  "volume_cm3": 37.4
+ },
+ {
+  "id": "rectus_abdominis",
+  "name": "Rectus abdominis",
+  "kind": "muscle",
+  "region": "trunk_obliques",
+  "volume_cm3": 124.6,
+  "drawn": true
+ },
+ {
+  "id": "external_oblique",
+  "name": "External oblique",
+  "kind": "muscle",
+  "region": "trunk_obliques",
+  "volume_cm3": 263.6
+ },
+ {
+  "id": "biceps_long_head",
+  "name": "Biceps, long head",
+  "kind": "muscle",
+  "region": "upper_arm",
+  "volume_cm3": 95.5
+ },
+ {
+  "id": "biceps_short_head",
+  "name": "Biceps, short head",
+  "kind": "muscle",
+  "region": "upper_arm",
+  "volume_cm3": 74.0
+ },
+ {
+  "id": "brachialis",
+  "name": "Brachialis",
+  "kind": "muscle",
+  "region": "upper_arm",
+  "volume_cm3": 76.7
+ },
+ {
+  "id": "coracobrachialis",
+  "name": "Coracobrachialis",
+  "kind": "muscle",
+  "region": "upper_arm",
+  "volume_cm3": 21.1
+ },
+ {
+  "id": "triceps_long_head",
+  "name": "Triceps, long head",
+  "kind": "muscle",
+  "region": "upper_arm",
+  "volume_cm3": 133.2
+ },
+ {
+  "id": "triceps_lateral_head",
+  "name": "Triceps, lateral head",
+  "kind": "muscle",
+  "region": "upper_arm",
+  "volume_cm3": 129.9
+ },
+ {
+  "id": "triceps_medial_head",
+  "name": "Triceps, medial head",
+  "kind": "muscle",
+  "region": "upper_arm",
+  "volume_cm3": 64.1
+ },
+ {
+  "id": "trapezius_upper",
+  "name": "Trapezius, upper part",
+  "kind": "muscle",
+  "region": "upper_back",
+  "volume_cm3": 78.0
+ },
+ {
+  "id": "trapezius_middle",
+  "name": "Trapezius, middle part",
+  "kind": "muscle",
+  "region": "upper_back",
+  "volume_cm3": 44.0
+ },
+ {
+  "id": "trapezius_lower",
+  "name": "Trapezius, lower part",
+  "kind": "muscle",
+  "region": "upper_back",
+  "volume_cm3": 139.7
+ },
+ {
+  "id": "rhomboid_major",
+  "name": "Rhomboid major",
+  "kind": "muscle",
+  "region": "upper_back",
+  "volume_cm3": 20.4
+ },
+ {
+  "id": "rhomboid_minor",
+  "name": "Rhomboid minor",
+  "kind": "muscle",
+  "region": "upper_back",
+  "volume_cm3": 5.3
+ },
+ {
+  "id": "latissimus_dorsi",
+  "name": "Latissimus dorsi",
+  "kind": "muscle",
+  "region": "upper_back",
+  "volume_cm3": 155.3,
+  "drawn": true
+ },
+ {
+  "id": "thoracic_erectors",
+  "name": "Mid-back erectors",
+  "kind": "muscle",
+  "region": "upper_back",
+  "volume_cm3": 48.0
+ }
+]

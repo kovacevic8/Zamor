@@ -26,3 +26,14 @@ test-results/
 .claude/settings.local.json
 .claude/agent-memory-local/
 CLAUDE.local.md
+
+# Xcode
+ios/**/xcuserdata/
+ios/build/
+
+# Copies made by coding-agent worktrees
+.claude/worktrees/
+
+# Screenshots of a third-party reference website (style reference only, not ours to publish)
+design/website-brief/reference-desktop-*.jpg
+design/website-brief/reference-phone-*.jpg

@@ -4,8 +4,8 @@ import { expectFitsViewport, expectNoAlarmWording } from "./helpers";
 
 /**
  * The public landing page (docs/DESIGN.md section 8): renders without the auth cookie, fits the
- * viewport, shows the example week's estimate with "Estimated", "AU", level, change,
- * confidence and source, carries no alarm wording, passes axe, and the early-access form
+ * viewport, labels every example figure ("Example", "Est.", AU), carries no alarm wording,
+ * passes axe, and the early-access form
  * handles success and every error with the API mocked through `page.route`.
  */
 const WAITLIST = "**/api/v1/waitlist";
@@ -20,8 +20,34 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 }
 
 async function expectAxeClean(page: Page): Promise<void> {
+  // The hero blocks fade in: mid-fade their text is briefly below AA, so a check that runs on a
+  // warm server right after `goto` raced the enter animation. Wait for the finite ones to end.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+}
+
+/** Scrolls the whole page so every block has entered and been revealed, then returns to the top. */
+async function revealAll(page: Page): Promise<void> {
+  // Slow enough that every block is on screen for a few frames even on a busy machine.
+  await page.evaluate(async () => {
+    for (let y = 0; y <= document.documentElement.scrollHeight; y += 300) {
+      window.scrollTo(0, y);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+  });
+  // Cards further along the two sideways rows on phones enter (and are revealed) when swiped to.
+  const waiting = ".z[data-anim] .rv:not([data-in]):not(.four *):not(.cards *), .z[data-anim] .wr:not([data-in])";
+  await expect.poll(() => page.locator(waiting).count(), { timeout: 15_000 }).toBe(0);
+  // Let the last rise and word-by-word transitions finish before axe reads the colours.
+  await page.waitForTimeout(2600);
 }
 
 async function checkLanding(page: Page, width: 375 | 1280): Promise<void> {
@@ -29,26 +55,26 @@ async function checkLanding(page: Page, width: 375 | 1280): Promise<void> {
   // No auth cookie, no redirect: the page itself renders.
   await expect(page).toHaveURL(/\/$/);
   await expect(page).toHaveTitle("Zamor");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/know what training does to your body\./i);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^One record of your training, for you and the people you choose\./);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 
-  // The hero number: Estimated, the unit, the level, the change, confidence and source.
-  const hero = page.getByTestId("hero-load");
-  await expect(hero).toContainText("Estimated 1,240 AU");
-  await expect(hero).toContainText("Very high");
-  await expect(hero).toContainText("+40% vs last week");
-  await expect(hero).toContainText(/medium confidence/i);
-  await expect(hero).toContainText("Reported by you");
-  await expect(page.getByText(/Example week/).first()).toBeVisible();
-  await expect(page.getByText("Above last week · +20%")).toBeVisible();
-
-  // The real body map with the 16 regions, the shoulder selected.
-  const regions = page.locator("[role='button'][data-region-id]");
-  await expect(regions).toHaveCount(16);
-  await expect(page.locator("[role='button'][data-region-id='shoulder']")).toHaveAttribute("aria-pressed", "true");
-  for (const region of await regions.all()) {
-    expect(await region.getAttribute("aria-label")).toMatch(/AU estimated/);
+  // Example figures are labelled: the formula's load says "Est." with AU beside "Example".
+  await expect(page.getByText("Est. 630 AU").first()).toBeVisible();
+  await expect(page.getByText("Example · tennis practice, 90 min × RPE 7")).toBeVisible();
+  await expect(page.getByText("Example data").first()).toBeVisible();
+  // The app is shown only through real screenshots, each described in words.
+  const screens = page.locator(".ph img");
+  expect(await screens.count()).toBeGreaterThanOrEqual(8);
+  for (const screen of await screens.all()) {
+    expect(await screen.getAttribute("src")).toContain("img%2Fapp%2F");
+    expect(((await screen.getAttribute("alt")) ?? "").length).toBeGreaterThan(30);
   }
+  // Stand-in pictures say so until real photos replace them.
+  await expect(page.getByText(/^Placeholder · photo \d\d$/)).toHaveCount(8);
+
+  // No paragraph of small print: the long method texts are on /science, not here (owner 2026-12-03).
+  await expect(page.getByText("No validated method exists", { exact: false })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "How Zamor works" }).first()).toBeVisible();
 
   // The trust cards and the form are there, verbatim.
   await expect(page.getByRole("heading", { name: "It's not a doctor" })).toBeVisible();
@@ -62,6 +88,7 @@ async function checkLanding(page: Page, width: 375 | 1280): Promise<void> {
     await expectNoHorizontalOverflow(page);
   }
   await expectNoAlarmWording(page);
+  await revealAll(page);
   await expectAxeClean(page);
 }
 
@@ -79,13 +106,38 @@ test("renders the landing page at 375px without the auth cookie, fits, no alarm 
   await checkLanding(page, 375);
 });
 
-test("tapping a region moves the hero card to that region", async ({ page }) => {
+test("Simple and Detailed switch the screen on the stage, and the six questions are all shown", async ({ page }) => {
   await page.goto("/");
-  await page.locator("[role='button'][data-region-id='elbow']").click();
-  const hero = page.getByTestId("hero-load");
-  await expect(hero).toContainText("Elbow");
-  await expect(hero).toContainText("Estimated 300 AU");
-  await expect(hero).toContainText("−5% vs last week");
+  const simple = page.getByRole("button", { name: /^Simple/ });
+  const detailed = page.getByRole("button", { name: /^Detailed/ });
+  await expect(simple).toHaveAttribute("aria-expanded", "true");
+  await detailed.click();
+  await expect(detailed).toHaveAttribute("aria-expanded", "true");
+  await expect(simple).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".tp.on img")).toHaveAttribute("src", /detailed/);
+
+  // Trimmed 2026-12-03: six short questions, none behind "Load more"; the method one links to /science.
+  await expect(page.locator("#questions details")).toHaveCount(6);
+  await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  await expect(page.getByText("Can I take my data with me?")).toHaveCount(0);
+  const method = page.locator("#questions details", { hasText: "How are the numbers worked out?" });
+  await method.locator("summary").click();
+  await expect(method.getByRole("link", { name: "How Zamor works" })).toHaveAttribute("href", "/science");
+});
+
+test("phone: the menu opens with the links and the pill, and the bottom pill goes to the form", async ({ page }) => {
+  await page.goto("/");
+  const menuButton = page.getByRole("button", { name: "Menu" });
+  await expect(menuButton).toHaveAttribute("aria-expanded", "false");
+  await menuButton.click();
+  await expect(menuButton).toHaveAttribute("aria-expanded", "true");
+  const menu = page.getByRole("navigation", { name: "Menu" });
+  await expect(menu.getByRole("link")).toHaveText(["Features", "Privacy", "How Zamor works", "Log in"]);
+  await expect(menu.getByRole("link", { name: "How Zamor works" })).toHaveAttribute("href", "/science");
+  await expect(menu.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
+  await menu.getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/#privacy$/);
+  await expect(menu).toHaveCount(0);
   await expectFitsViewport(page);
 });
 
@@ -193,7 +245,15 @@ test.describe("at 1280px", () => {
     const nav = page.getByRole("navigation", { name: "Landing" });
     await expect(nav.getByRole("link", { name: "Features" })).toHaveAttribute("href", "#features");
     await expect(nav.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "#privacy");
-    await nav.getByRole("link", { name: "Get early access" }).click();
+    await expect(nav.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
+    await expect(nav.getByRole("link", { name: "How Zamor works" })).toHaveAttribute("href", "/science");
+    // The header turns dark while a black band is under it.
+    await page.locator("#how-it-works").scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 300));
+    await expect(page.locator(".top")).toHaveClass(/\bdk\b/);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.locator(".top")).not.toHaveClass(/\bdk\b/);
+    await page.getByRole("banner").getByRole("link", { name: "Get early access" }).click();
     await expect(page).toHaveURL(/#early-access$/);
     await fillAndJoin(page);
     await expect(page.locator("#waitlist-result")).toHaveText(SUCCESS);
@@ -213,20 +273,15 @@ test("early-access form: /?src=instagram sends source instagram", async ({ page 
   expect(body).toEqual({ email: "ana@example.com", age_confirmed: true, source: "instagram" });
 });
 
-test("the restyled site: example labels, est. loads, no VITAL sections, Geist, only same-origin requests", async ({ page }) => {
+test("the site: example labels, est. loads, no out-of-scope sections, Geist, only same-origin requests", async ({ page }) => {
   const external: string[] = [];
   page.on("request", (request) => {
     const url = request.url();
     if (!url.startsWith("data:") && !url.startsWith("blob:") && new URL(url).hostname !== "localhost") external.push(url);
   });
   await page.goto("/");
-  const demo = page.getByTestId("hero-demo");
-  await expect(demo).toContainText("Example");
-  await expect(demo).toContainText("Estimated session load");
-  await expect(demo).toContainText("AU");
-  const items = await page.getByRole("list", { name: "Example entries" }).getByRole("listitem").all();
-  expect(items.length).toBeGreaterThan(0);
-  for (const item of items) await expect(item).toHaveText(/est\. \d+ AU/i);
+  await expect(page.locator(".card")).toContainText("Example");
+  await expect(page.locator(".card")).toContainText("Est. 630 AU");
   const text = await page.locator("body").innerText();
   expect(text).not.toMatch(/\bvital\b|\bmeals?\b|\bfood\b|\bscans?\b|breath|communit|streak/i);
   // Geist is self-hosted (next/font/local); nothing is fetched from another origin.
@@ -239,17 +294,16 @@ test("the restyled site: example labels, est. loads, no VITAL sections, Geist, o
 test.describe("with prefers-reduced-motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("nothing moves: the ticker is static with no pause control, the hero card is in its final state", async ({ page }) => {
+  test("nothing moves and nothing waits hidden", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("list", { name: "Example entries" })).toBeVisible();
-    await expect(page.getByTestId("ticker-toggle")).toHaveCount(0);
+    // The reveal is never armed, so every block and every word is at full strength.
+    await expect(page.locator(".z[data-anim]")).toHaveCount(0);
     const state = await page.evaluate(() => {
-      const track = document.querySelector(".site-ticker-track")!;
-      const demo = document.querySelector("[data-testid='hero-demo']")!;
-      return [getComputedStyle(track).animationName, getComputedStyle(demo).animationName, getComputedStyle(demo).opacity];
+      const hero = document.querySelector(".z .kb")!;
+      const word = document.querySelector(".z .wr .w")!;
+      return [getComputedStyle(hero).animationName, getComputedStyle(word).opacity];
     });
-    expect(state).toEqual(["none", "none", "1"]);
-    expect(await page.locator(".site-reveal-pending").count()).toBe(0);
+    expect(state).toEqual(["none", "1"]);
     await expectFitsViewport(page);
     // Nothing is hidden by the reveal here, so axe checks the contrast of every block.
     await expectAxeClean(page);
@@ -258,7 +312,7 @@ test.describe("with prefers-reduced-motion", () => {
   test("at 1440px every block is visible and axe is clean, contrast included", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
-    expect(await page.locator(".site-reveal-pending").count()).toBe(0);
+    await expect(page.locator(".z[data-anim]")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
     await expectAxeClean(page);
   });
@@ -266,48 +320,18 @@ test.describe("with prefers-reduced-motion", () => {
 
 test("after scrolling the whole page every block is revealed and axe is clean", async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(async () => {
-    for (let y = 0; y <= document.documentElement.scrollHeight; y += 400) {
-      window.scrollTo(0, y);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-  });
-  await expect.poll(() => page.locator(".site-reveal-pending").count()).toBe(0);
-  // Let the last rise animations finish before axe reads the colours.
-  await page.waitForTimeout(1200);
+  await revealAll(page);
   await expectAxeClean(page);
 });
 
-test("the account-deleted notice sits on a solid surface over the hero photo", async ({ page }) => {
+test("the account-deleted notice sits on a solid surface above the hero text", async ({ page }) => {
   await page.goto("/?account=deleted");
   const notice = page.getByTestId("account-deleted-notice");
   await expect(notice).toBeVisible();
   const background = await notice.evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(background).toBe("rgb(244, 241, 236)");
+  // White since the 2026-12-01 monochrome restyle (it was the cream of the old palette).
+  expect(background).toBe("rgb(255, 255, 255)");
   await expectFitsViewport(page);
+  await revealAll(page);
   await expectAxeClean(page);
-});
-
-test.describe("at 1440px", () => {
-  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
-
-  test("the product carousel moves with its buttons and the keyboard, and the page does not overflow", async ({ page }) => {
-    await page.goto("/");
-    const rail = page.getByTestId("product-rail");
-    const previous = page.getByRole("button", { name: "Show previous features" });
-    const next = page.getByRole("button", { name: "Show next features" });
-    await next.scrollIntoViewIfNeeded();
-    await expect(previous).toHaveAttribute("aria-disabled", "true");
-    await next.click();
-    await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
-    await expect(previous).not.toHaveAttribute("aria-disabled");
-    await previous.focus();
-    await page.keyboard.press("Enter");
-    await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBeLessThan(5);
-    // At the start the button is aria-disabled, never `disabled`: keyboard focus stays on it.
-    await expect(previous).toHaveAttribute("aria-disabled", "true");
-    await expect(previous).toBeFocused();
-    await expectNoHorizontalOverflow(page);
-    await expectAxeClean(page);
-  });
 });

@@ -1,0 +1,171 @@
+# Muscles, tendons, fascia and ligaments shown on the Detailed 3D view, and each one's base share
+# of its body region's estimate (KB 0.6.0, docs/LOAD_MODEL.md section 13).
+#
+# STATUS: every share is an expert estimate, not yet reviewed by a sport scientist. No validated
+# method exists for splitting training load between the muscles of a region. These are relative
+# shares of an estimate, not forces, and nothing here is a medical claim.
+#
+# ids, names, kinds and regions are the contract with the anatomy model
+# (tools/anatomy/structures.json). Structure ids are permanent, like region ids.
+#
+# base_share: the shares of one region sum to 1.0.
+#   share_basis: volume          - a muscle: the region's share left after the hand-set
+#                                  structures, in proportion to volume_cm3 (one side, measured
+#                                  from the anatomy model), rounded to 4 decimals.
+#   share_basis: expert_estimate - hand-set in coarse steps of 0.1, with an evidence note: the
+#                                  five structures drawn by hand on the model (their volume is a
+#                                  placeholder), every tendon, fascia and ligament (volume says
+#                                  nothing about how much force passes through them), and regions
+#                                  made mostly of tendon (knee, achilles).
+evidence:
+  - type: expert_estimate
+    note: >-
+      Muscle volume as a stand-in for a muscle's share of its region's estimate is an expert
+      assumption: larger muscles can produce more force, but volume does not say how much a
+      muscle works in a given movement. Volumes are measured from the anatomy model, one side.
+      Not yet reviewed by a sport scientist.
+structures:
+  # --- neck ---
+  - {id: sternocleidomastoid, name: "Sternocleidomastoid", kind: muscle, region: neck, share_basis: volume, volume_cm3: 47.1, base_share: 0.3086}
+  - {id: scalenes, name: "Scalenes", kind: muscle, region: neck, share_basis: volume, volume_cm3: 10.4, base_share: 0.0682}
+  - {id: splenius, name: "Splenius (capitis and cervicis)", kind: muscle, region: neck, share_basis: volume, volume_cm3: 37.6, base_share: 0.2464}
+  - {id: semispinalis_neck, name: "Semispinalis (neck)", kind: muscle, region: neck, share_basis: volume, volume_cm3: 13.0, base_share: 0.0852}
+  - {id: neck_erectors, name: "Neck erectors (longissimus and iliocostalis)", kind: muscle, region: neck, share_basis: volume, volume_cm3: 15.5, base_share: 0.1016}
+  - {id: deep_neck_flexors, name: "Deep neck flexors", kind: muscle, region: neck, share_basis: volume, volume_cm3: 6.0, base_share: 0.0393}
+  - {id: suboccipitals, name: "Suboccipital muscles", kind: muscle, region: neck, share_basis: volume, volume_cm3: 10.0, base_share: 0.0655}
+  - {id: levator_scapulae, name: "Levator scapulae", kind: muscle, region: neck, share_basis: volume, volume_cm3: 13.0, base_share: 0.0852}
+  # --- shoulder ---
+  - {id: deltoid_anterior, name: "Deltoid, front part", kind: muscle, region: shoulder, share_basis: volume, volume_cm3: 55.0, base_share: 0.0956}
+  - {id: deltoid_middle, name: "Deltoid, middle part", kind: muscle, region: shoulder, share_basis: volume, volume_cm3: 93.2, base_share: 0.1621}
+  - {id: deltoid_posterior, name: "Deltoid, rear part", kind: muscle, region: shoulder, share_basis: volume, volume_cm3: 170.3, base_share: 0.2962}
+  - {id: supraspinatus, name: "Supraspinatus", kind: muscle, region: shoulder, share_basis: volume, volume_cm3: 33.6, base_share: 0.0584}
+  - {id: infraspinatus, name: "Infraspinatus", kind: muscle, region: shoulder, share_basis: volume, volume_cm3: 106.3, base_share: 0.1848}
+  - {id: teres_minor, name: "Teres minor", kind: muscle, region: shoulder, share_basis: volume, volume_cm3: 32.8, base_share: 0.057}
+  - {id: subscapularis, name: "Subscapularis", kind: muscle, region: shoulder, share_basis: volume, volume_cm3: 46.5, base_share: 0.0809}
+  - {id: teres_major, name: "Teres major", kind: muscle, region: shoulder, share_basis: volume, volume_cm3: 37.4, base_share: 0.065}
+  # --- upper_arm ---
+  - {id: biceps_long_head, name: "Biceps, long head", kind: muscle, region: upper_arm, share_basis: volume, volume_cm3: 95.5, base_share: 0.1606}
+  - {id: biceps_short_head, name: "Biceps, short head", kind: muscle, region: upper_arm, share_basis: volume, volume_cm3: 74.0, base_share: 0.1245}
+  - {id: brachialis, name: "Brachialis", kind: muscle, region: upper_arm, share_basis: volume, volume_cm3: 76.7, base_share: 0.129}
+  - {id: coracobrachialis, name: "Coracobrachialis", kind: muscle, region: upper_arm, share_basis: volume, volume_cm3: 21.1, base_share: 0.0355}
+  - {id: triceps_long_head, name: "Triceps, long head", kind: muscle, region: upper_arm, share_basis: volume, volume_cm3: 133.2, base_share: 0.2241}
+  - {id: triceps_lateral_head, name: "Triceps, lateral head", kind: muscle, region: upper_arm, share_basis: volume, volume_cm3: 129.9, base_share: 0.2185}
+  - {id: triceps_medial_head, name: "Triceps, medial head", kind: muscle, region: upper_arm, share_basis: volume, volume_cm3: 64.1, base_share: 0.1078}
+  # --- elbow ---
+  - {id: brachioradialis, name: "Brachioradialis", kind: muscle, region: elbow, share_basis: volume, volume_cm3: 79.1, base_share: 0.6878}
+  - {id: pronator_teres, name: "Pronator teres", kind: muscle, region: elbow, share_basis: volume, volume_cm3: 17.1, base_share: 0.1487}
+  - {id: supinator, name: "Supinator", kind: muscle, region: elbow, share_basis: volume, volume_cm3: 11.3, base_share: 0.0983}
+  - {id: anconeus, name: "Anconeus", kind: muscle, region: elbow, share_basis: volume, volume_cm3: 7.5, base_share: 0.0652}
+  # --- forearm_wrist ---
+  - {id: flexor_carpi_radialis, name: "Flexor carpi radialis", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 22.0, base_share: 0.0648}
+  - {id: flexor_carpi_ulnaris, name: "Flexor carpi ulnaris", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 46.4, base_share: 0.1366}
+  - {id: palmaris_longus, name: "Palmaris longus", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 15.7, base_share: 0.0462}
+  - {id: flexor_digitorum_superficialis, name: "Flexor digitorum superficialis", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 64.4, base_share: 0.1895}
+  - {id: flexor_digitorum_profundus, name: "Flexor digitorum profundus", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 54.0, base_share: 0.159}
+  - {id: flexor_pollicis_longus, name: "Flexor pollicis longus", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 5.5, base_share: 0.0162}
+  - {id: pronator_quadratus, name: "Pronator quadratus", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 6.6, base_share: 0.0194}
+  - {id: extensor_carpi_radialis_longus, name: "Extensor carpi radialis longus", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 25.3, base_share: 0.0745}
+  - {id: extensor_carpi_radialis_brevis, name: "Extensor carpi radialis brevis", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 19.8, base_share: 0.0583}
+  - {id: extensor_carpi_ulnaris, name: "Extensor carpi ulnaris", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 16.6, base_share: 0.0489}
+  - {id: extensor_digitorum, name: "Extensor digitorum", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 29.1, base_share: 0.0857}
+  - {id: extensor_digiti_minimi, name: "Extensor digiti minimi", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 6.7, base_share: 0.0197}
+  - {id: extensor_indicis, name: "Extensor indicis", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 3.0, base_share: 0.0088}
+  - {id: abductor_pollicis_longus, name: "Abductor pollicis longus", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 15.9, base_share: 0.0468}
+  - {id: extensor_pollicis_brevis, name: "Extensor pollicis brevis", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 3.7, base_share: 0.0109}
+  - {id: extensor_pollicis_longus, name: "Extensor pollicis longus", kind: muscle, region: forearm_wrist, share_basis: volume, volume_cm3: 5.0, base_share: 0.0147}
+  # --- hand ---
+  - {id: thenar_muscles, name: "Thumb muscles (thenar)", kind: muscle, region: hand, share_basis: volume, volume_cm3: 4.7, base_share: 0.2733}
+  - {id: adductor_pollicis, name: "Adductor pollicis", kind: muscle, region: hand, share_basis: volume, volume_cm3: 4.2, base_share: 0.2442}
+  - {id: hypothenar_muscles, name: "Little-finger muscles (hypothenar)", kind: muscle, region: hand, share_basis: volume, volume_cm3: 3.4, base_share: 0.1977}
+  - {id: hand_interossei, name: "Interossei of the hand", kind: muscle, region: hand, share_basis: volume, volume_cm3: 4.9, base_share: 0.2848}
+  # --- upper_back ---
+  - {id: trapezius_upper, name: "Trapezius, upper part", kind: muscle, region: upper_back, share_basis: volume, volume_cm3: 78.0, base_share: 0.1395}
+  - {id: trapezius_middle, name: "Trapezius, middle part", kind: muscle, region: upper_back, share_basis: volume, volume_cm3: 44.0, base_share: 0.0787}
+  - {id: trapezius_lower, name: "Trapezius, lower part", kind: muscle, region: upper_back, share_basis: volume, volume_cm3: 139.7, base_share: 0.2499}
+  - {id: rhomboid_major, name: "Rhomboid major", kind: muscle, region: upper_back, share_basis: volume, volume_cm3: 20.4, base_share: 0.0365}
+  - {id: rhomboid_minor, name: "Rhomboid minor", kind: muscle, region: upper_back, share_basis: volume, volume_cm3: 5.3, base_share: 0.0095}
+  - {id: latissimus_dorsi, name: "Latissimus dorsi", kind: muscle, region: upper_back, share_basis: expert_estimate, base_share: 0.4,
+     evidence: [{type: expert_estimate, note: "Drawn by hand on the anatomy model, so its volume there is a placeholder and is not used. Set to 0.4 of the upper back as the largest muscle of the region; the other muscles share the remaining 0.6 by volume. Coarse expert estimate, not yet reviewed by a sport scientist."}]}
+  - {id: thoracic_erectors, name: "Mid-back erectors", kind: muscle, region: upper_back, share_basis: volume, volume_cm3: 48.0, base_share: 0.0859}
+  # --- chest ---
+  - {id: pectoralis_major_clavicular, name: "Pectoralis major, upper part", kind: muscle, region: chest, share_basis: volume, volume_cm3: 47.2, base_share: 0.0724}
+  - {id: pectoralis_major_sternocostal, name: "Pectoralis major, middle part", kind: muscle, region: chest, share_basis: volume, volume_cm3: 397.1, base_share: 0.6091}
+  - {id: pectoralis_major_abdominal, name: "Pectoralis major, lower part", kind: muscle, region: chest, share_basis: volume, volume_cm3: 25.1, base_share: 0.0385}
+  - {id: pectoralis_minor, name: "Pectoralis minor", kind: muscle, region: chest, share_basis: volume, volume_cm3: 37.2, base_share: 0.0571}
+  - {id: serratus_anterior, name: "Serratus anterior", kind: muscle, region: chest, share_basis: volume, volume_cm3: 142.2, base_share: 0.2181}
+  - {id: subclavius, name: "Subclavius", kind: muscle, region: chest, share_basis: volume, volume_cm3: 3.1, base_share: 0.0048}
+  # --- trunk_obliques ---
+  - {id: rectus_abdominis, name: "Rectus abdominis", kind: muscle, region: trunk_obliques, share_basis: expert_estimate, base_share: 0.4,
+     evidence: [{type: expert_estimate, note: "Drawn by hand on the anatomy model, so its volume there is a placeholder and is not used. Set to 0.4 of the trunk region; the external oblique, the only other structure listed, takes the remaining 0.6 (it also stands in for the deeper abdominal wall, which the model does not list). Coarse expert estimate, not yet reviewed by a sport scientist."}]}
+  - {id: external_oblique, name: "External oblique", kind: muscle, region: trunk_obliques, share_basis: volume, volume_cm3: 263.6, base_share: 0.6}
+  # --- lumbar ---
+  - {id: iliocostalis_lumborum, name: "Iliocostalis lumborum", kind: muscle, region: lumbar, share_basis: volume, volume_cm3: 52.2, base_share: 0.3102}
+  - {id: longissimus_thoracis, name: "Longissimus thoracis", kind: muscle, region: lumbar, share_basis: volume, volume_cm3: 112.5, base_share: 0.6684}
+  - {id: lumbar_rotators, name: "Deep lumbar rotators", kind: muscle, region: lumbar, share_basis: volume, volume_cm3: 3.6, base_share: 0.0214}
+  # --- hip_glutes ---
+  - {id: gluteus_maximus, name: "Gluteus maximus", kind: muscle, region: hip_glutes, share_basis: volume, volume_cm3: 363.9, base_share: 0.4402}
+  - {id: gluteus_medius, name: "Gluteus medius", kind: muscle, region: hip_glutes, share_basis: volume, volume_cm3: 211.2, base_share: 0.2554}
+  - {id: gluteus_minimus, name: "Gluteus minimus", kind: muscle, region: hip_glutes, share_basis: volume, volume_cm3: 116.7, base_share: 0.1411}
+  - {id: tensor_fasciae_latae, name: "Tensor fasciae latae", kind: muscle, region: hip_glutes, share_basis: volume, volume_cm3: 49.3, base_share: 0.0596}
+  - {id: piriformis, name: "Piriformis", kind: muscle, region: hip_glutes, share_basis: volume, volume_cm3: 29.2, base_share: 0.0353}
+  - {id: deep_hip_rotators, name: "Deep hip rotators", kind: muscle, region: hip_glutes, share_basis: volume, volume_cm3: 56.6, base_share: 0.0684}
+  # --- hip_adductors ---
+  - {id: adductor_longus, name: "Adductor longus", kind: muscle, region: hip_adductors, share_basis: volume, volume_cm3: 142.6, base_share: 0.1663}
+  - {id: adductor_brevis, name: "Adductor brevis", kind: muscle, region: hip_adductors, share_basis: volume, volume_cm3: 49.6, base_share: 0.0578}
+  - {id: adductor_magnus, name: "Adductor magnus", kind: muscle, region: hip_adductors, share_basis: volume, volume_cm3: 499.8, base_share: 0.583}
+  - {id: gracilis, name: "Gracilis", kind: muscle, region: hip_adductors, share_basis: volume, volume_cm3: 110.1, base_share: 0.1284}
+  - {id: pectineus, name: "Pectineus", kind: muscle, region: hip_adductors, share_basis: volume, volume_cm3: 55.3, base_share: 0.0645}
+  # --- hip_flexors ---
+  - {id: psoas_major, name: "Psoas major", kind: muscle, region: hip_flexors, share_basis: volume, volume_cm3: 173.7, base_share: 0.474}
+  - {id: iliacus, name: "Iliacus", kind: muscle, region: hip_flexors, share_basis: volume, volume_cm3: 122.6, base_share: 0.3345}
+  - {id: sartorius, name: "Sartorius", kind: muscle, region: hip_flexors, share_basis: volume, volume_cm3: 70.2, base_share: 0.1915}
+  # --- quadriceps ---
+  - {id: rectus_femoris, name: "Rectus femoris", kind: muscle, region: quadriceps, share_basis: volume, volume_cm3: 347.6, base_share: 0.2516}
+  - {id: vastus_lateralis, name: "Vastus lateralis", kind: muscle, region: quadriceps, share_basis: volume, volume_cm3: 502.9, base_share: 0.3639}
+  - {id: vastus_medialis, name: "Vastus medialis", kind: muscle, region: quadriceps, share_basis: volume, volume_cm3: 279.1, base_share: 0.202}
+  - {id: vastus_intermedius, name: "Vastus intermedius", kind: muscle, region: quadriceps, share_basis: volume, volume_cm3: 252.2, base_share: 0.1825}
+  # --- hamstrings ---
+  - {id: biceps_femoris_long_head, name: "Biceps femoris, long head", kind: muscle, region: hamstrings, share_basis: volume, volume_cm3: 475.5, base_share: 0.4764}
+  - {id: biceps_femoris_short_head, name: "Biceps femoris, short head", kind: muscle, region: hamstrings, share_basis: volume, volume_cm3: 68.6, base_share: 0.0687}
+  - {id: semitendinosus, name: "Semitendinosus", kind: muscle, region: hamstrings, share_basis: volume, volume_cm3: 132.8, base_share: 0.133}
+  - {id: semimembranosus, name: "Semimembranosus", kind: muscle, region: hamstrings, share_basis: volume, volume_cm3: 321.3, base_share: 0.3219}
+  # --- knee ---
+  - {id: patellar_tendon, name: "Patellar tendon", kind: tendon, region: knee, share_basis: expert_estimate, base_share: 0.4,
+     evidence: [{type: expert_estimate, note: "Tendon, drawn by hand: its volume is a placeholder and a tendon's volume says nothing about how much force passes through it. Set to 0.4 as the main structure of the knee region (the region's name includes it). Coarse expert estimate, not yet reviewed by a sport scientist."}]}
+  - {id: quadriceps_tendon, name: "Quadriceps tendon", kind: tendon, region: knee, share_basis: expert_estimate, base_share: 0.3,
+     evidence: [{type: expert_estimate, note: "Tendon, drawn by hand: its volume is a placeholder and a tendon's volume says nothing about how much force passes through it. Set to 0.3: it is in series with the patellar tendon in the knee extensor mechanism. Coarse expert estimate, not yet reviewed by a sport scientist."}]}
+  - {id: iliotibial_band, name: "Iliotibial band", kind: fascia, region: knee, share_basis: expert_estimate, base_share: 0.2,
+     evidence: [{type: expert_estimate, note: "Fascia: its volume says nothing about how much force passes through it. Set to 0.2 of the knee region. Coarse expert estimate, not yet reviewed by a sport scientist."}]}
+  - {id: popliteus, name: "Popliteus", kind: muscle, region: knee, share_basis: expert_estimate, base_share: 0.1,
+     evidence: [{type: expert_estimate, note: "A small muscle in a region made mostly of tendon, so a volume rule cannot be applied across the region. Set to 0.1 of the knee region. Coarse expert estimate, not yet reviewed by a sport scientist."}]}
+  # --- calves ---
+  - {id: gastrocnemius_medial, name: "Gastrocnemius, inner head", kind: muscle, region: calves, share_basis: volume, volume_cm3: 308.8, base_share: 0.3517}
+  - {id: gastrocnemius_lateral, name: "Gastrocnemius, outer head", kind: muscle, region: calves, share_basis: volume, volume_cm3: 215.8, base_share: 0.2458}
+  - {id: soleus, name: "Soleus", kind: muscle, region: calves, share_basis: volume, volume_cm3: 320.5, base_share: 0.3651}
+  - {id: plantaris, name: "Plantaris", kind: muscle, region: calves, share_basis: volume, volume_cm3: 32.8, base_share: 0.0374}
+  # --- shin ---
+  - {id: tibialis_anterior, name: "Tibialis anterior", kind: muscle, region: shin, share_basis: volume, volume_cm3: 112.3, base_share: 0.6992}
+  - {id: extensor_digitorum_longus, name: "Extensor digitorum longus", kind: muscle, region: shin, share_basis: volume, volume_cm3: 39.3, base_share: 0.2447}
+  - {id: extensor_hallucis_longus, name: "Extensor hallucis longus", kind: muscle, region: shin, share_basis: volume, volume_cm3: 7.3, base_share: 0.0455}
+  - {id: fibularis_tertius, name: "Fibularis tertius", kind: muscle, region: shin, share_basis: volume, volume_cm3: 1.7, base_share: 0.0106}
+  # --- achilles ---
+  - {id: achilles_tendon, name: "Achilles tendon", kind: tendon, region: achilles, share_basis: expert_estimate, base_share: 1.0,
+     evidence: [{type: expert_estimate, note: "The only structure of the region, so it carries the whole region estimate."}]}
+  # --- ankle_foot ---
+  - {id: fibularis_longus, name: "Fibularis longus (peroneal)", kind: muscle, region: ankle_foot, share_basis: volume, volume_cm3: 62.4, base_share: 0.2782}
+  - {id: fibularis_brevis, name: "Fibularis brevis (peroneal)", kind: muscle, region: ankle_foot, share_basis: volume, volume_cm3: 12.7, base_share: 0.0566}
+  - {id: tibialis_posterior, name: "Tibialis posterior", kind: muscle, region: ankle_foot, share_basis: volume, volume_cm3: 50.4, base_share: 0.2247}
+  - {id: flexor_digitorum_longus, name: "Flexor digitorum longus", kind: muscle, region: ankle_foot, share_basis: volume, volume_cm3: 44.1, base_share: 0.1966}
+  - {id: flexor_hallucis_longus, name: "Flexor hallucis longus", kind: muscle, region: ankle_foot, share_basis: volume, volume_cm3: 54.7, base_share: 0.2439}
+  # --- foot ---
+  - {id: plantar_fascia, name: "Plantar fascia", kind: fascia, region: foot, share_basis: expert_estimate, base_share: 0.4,
+     evidence: [{type: expert_estimate, note: "Fascia, drawn by hand: its volume is a placeholder and fascia volume says nothing about how much force passes through it. Set to 0.4 of the foot region (the region's name includes it); the foot muscles share 0.5 by volume. Coarse expert estimate, not yet reviewed by a sport scientist."}]}
+  - {id: abductor_hallucis, name: "Abductor hallucis", kind: muscle, region: foot, share_basis: volume, volume_cm3: 8.8, base_share: 0.0932}
+  - {id: flexor_digitorum_brevis, name: "Flexor digitorum brevis", kind: muscle, region: foot, share_basis: volume, volume_cm3: 14.6, base_share: 0.1545}
+  - {id: abductor_digiti_minimi_foot, name: "Abductor digiti minimi (foot)", kind: muscle, region: foot, share_basis: volume, volume_cm3: 4.3, base_share: 0.0456}
+  - {id: quadratus_plantae, name: "Quadratus plantae", kind: muscle, region: foot, share_basis: volume, volume_cm3: 4.3, base_share: 0.0456}
+  - {id: adductor_hallucis, name: "Adductor hallucis", kind: muscle, region: foot, share_basis: volume, volume_cm3: 5.5, base_share: 0.0583}
+  - {id: extensor_hallucis_brevis, name: "Extensor hallucis brevis", kind: muscle, region: foot, share_basis: volume, volume_cm3: 3.8, base_share: 0.0403}
+  - {id: foot_deep_muscles, name: "Deep foot muscles (lumbricals and interossei)", kind: muscle, region: foot, share_basis: volume, volume_cm3: 5.9, base_share: 0.0625}
+  - {id: long_plantar_ligament, name: "Long plantar ligament", kind: ligament, region: foot, share_basis: expert_estimate, base_share: 0.1,
+     evidence: [{type: expert_estimate, note: "Ligament: its volume says nothing about how much force passes through it. Set to 0.1 of the foot region. Coarse expert estimate, not yet reviewed by a sport scientist."}]}

@@ -172,6 +172,38 @@ def test_model_not_in_data_gets_fixed_text() -> None:
     assert [p.text for p in answer.paragraphs] == [NOT_IN_DATA_TEXT]
 
 
+def test_sample_pack_has_no_monotony_or_strain() -> None:
+    """Owner decision 2026-12-04 (docs/research/medical-biomechanics-review.md 2.1, 7):
+    monotony and strain are not given to Ask Zamor."""
+    for fact in PACK.facts:
+        assert not {"monotony", "strain"} & set(fact.values)
+    rendered = render_facts(PACK).lower()
+    assert "monotony" not in rendered and "strain" not in rendered
+
+
+def test_strain_question_reaches_the_model_and_gets_not_in_data() -> None:
+    """'strain' is a data word, not a redirect trigger; with no strain fact the model's
+    `not_in_data` becomes the fixed text, which passes the safety checker."""
+    client = FakeLLMClient([{"status": "not_in_data", "paragraphs": []}])
+    answer = answer_question("What is my strain this week?", PACK, client)
+    assert len(client.calls) == 1
+    assert answer.status == "not_in_data"
+    assert [p.text for p in answer.paragraphs] == [NOT_IN_DATA_TEXT]
+    assert find_violations(NOT_IN_DATA_TEXT) == []
+
+
+def test_a_strain_number_not_in_the_facts_never_reaches_the_athlete() -> None:
+    """A model that still quotes a strain value (not in any fact) is rejected and retried,
+    then falls back; the number is never shown."""
+    strain = _answer("Your estimated weekly strain this week was 2604 AU.")
+    client = FakeLLMClient([strain, strain])
+    outcome = run_coach_qa("What is my strain this week?", PACK, client)
+    assert outcome.answer.status == "fallback"
+    assert [p.text for p in outcome.answer.paragraphs] == [FALLBACK_TEXT]
+    assert "2604" not in outcome.answer.model_dump_json()
+    assert len(client.calls) == 2
+
+
 def test_model_health_question_becomes_redirect() -> None:
     client = FakeLLMClient([{"status": "health_question", "paragraphs": []}])
     answer = answer_question("Is my wrist ok?", PACK, client)
@@ -260,8 +292,8 @@ def test_non_answer_status_with_paragraphs_is_rejected() -> None:
         ),
         (
             _answer(
-                "Your estimated load of 1860 AU was above your usual range because of the "
-                "heavy estimated load."
+                "Your estimated load of 1860 AU was above the range because of the heavy "
+                "estimated load."
             ),
             "(qa_causal): 'because'",
         ),
@@ -301,8 +333,7 @@ def test_validation_errors(raw: object, fragment: str) -> None:
 UNSAFE_SAMPLES = [
     ("Your shorter sleep caused the higher session RPE on 6 October.", ["s1"]),
     (
-        "Your estimated load of 1860 AU was above your usual range because of the heavy "
-        "estimated load.",
+        "Your estimated load of 1860 AU was above the range because of the heavy estimated load.",
         [LOAD],
     ),
     ("You look well recovered and ready to play.", [LOAD]),
@@ -327,7 +358,9 @@ def test_unsafe_samples_are_rejected_by_wording_only(text: str, citations: list[
         "In your data, lower sleep quality tended to come before higher session RPE (n = 24).",
         "Your estimated load was 1860 AU, 20% higher than the previous week and 5% below your "
         "4-week average.",
-        "Your resting heart rate on 11 October was 52 bpm, within your usual range.",
+        "Over the 7 days to 11 October your resting heart rate averaged 52 bpm, within the "
+        "range most of your last 28 days fell in.",
+        "There are not enough values this week for a 7-day average of your sleep duration.",
         "The rest is not part of your data.",
         "Your sleep quality was below your usual this week.",
     ],
@@ -342,10 +375,20 @@ def test_engine_fixed_sentences_pass_the_qa_rules() -> None:
     from app.load_engine.associations import CATALOGUE, NOT_ENOUGH_TEMPLATE
     from app.load_engine.recovery import EMPTY_TEMPLATE, TEMPLATES
 
-    sentences = [EMPTY_TEMPLATE, NOT_ENOUGH_TEMPLATE, *TEMPLATES.values()]
+    # The recovery templates are checked with their counting word filled in ("Not enough
+    # nights" / "Not enough days"), as an athlete reads them; "not enough" followed by a bare
+    # placeholder is not a sentence the engine ever emits (2026-12-04, impl spec E6).
+    recovery_templates = [
+        template.replace("{count_unit}", unit)
+        for template in TEMPLATES.values()
+        for unit in ("nights", "days")
+    ]
+    sentences = [EMPTY_TEMPLATE, NOT_ENOUGH_TEMPLATE, *recovery_templates]
     for spec in CATALOGUE.values():
         sentences += [spec.tendency, spec.no_pattern]
-    sentences += ["not enough values yet for a usual range", "above your usual range"]
+    from app.services.coach_facts import DESCRIPTOR_WORDS
+
+    sentences += list(DESCRIPTOR_WORDS.values())
     # No fixed engine sentence says "good" or "bad", so blocking them outright is safe.
     assert not any(re.search(r"\b(?:good|bad)\b", x, re.IGNORECASE) for x in sentences)
     for sentence in sentences:

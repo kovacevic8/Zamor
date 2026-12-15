@@ -2,9 +2,13 @@
 
 import { Button, ChoiceGroup, Input, RatingGroup, Select } from "@/components/ui";
 import type { MatchResult, RetiredBy, Surface } from "@/lib/api/types";
-import { MATCH_RESULT_OPTIONS, RETIRED_BY_OPTIONS, SURFACE_OPTIONS } from "@/lib/labels";
+import { MATCH_FORMAT_OPTIONS, MATCH_RESULT_OPTIONS, RETIRED_BY_OPTIONS, SURFACE_OPTIONS } from "@/lib/labels";
 import {
   CLEAR_RETIRED_BY_LABEL,
+  DOUBLES_LABEL,
+  GAMES_PLAYED_HINT,
+  GAMES_PLAYED_LABEL,
+  MATCH_FORMAT_LABEL,
   MATCH_SURFACE_LABEL,
   OPPONENT_LEVEL_HINT,
   OPPONENT_LEVEL_LABEL,
@@ -14,8 +18,12 @@ import {
   SCORE_LABEL,
   SELF_RATING_HINT,
   SELF_RATING_LABEL,
+  NOT_SAID_LABEL,
+  SINGLES_LABEL,
+  SINGLES_OR_DOUBLES_LABEL,
 } from "@/lib/tennis/copy";
 import {
+  GAMES_PLAYED_MAX,
   OPPONENT_LEVEL_MAX_LENGTH,
   SCORE_MAX_LENGTH,
   retiredByApplies,
@@ -34,11 +42,21 @@ type MatchFieldsProps = {
   disabled?: boolean;
 };
 
+const FORMAT_SELECT_OPTIONS = [{ value: "", label: NOT_SAID_LABEL }, ...MATCH_FORMAT_OPTIONS];
+
+type SinglesOrDoubles = "singles" | "doubles" | "unset";
+const SINGLES_OR_DOUBLES_OPTIONS: ReadonlyArray<{ value: SinglesOrDoubles; label: string }> = [
+  { value: "singles", label: SINGLES_LABEL },
+  { value: "doubles", label: DOUBLES_LABEL },
+  { value: "unset", label: NOT_SAID_LABEL },
+];
+
 /**
  * One match: score (optional, with the API's format hint), result chips, "who retired" chips
  * (only for a retirement: result Retired or a score ending in "ret"), opponent level, the
- * athlete's own 1-10 rating and the surface (default: the session's). Every field is labelled;
- * errors are tied to their field.
+ * athlete's own 1-10 rating and the surface (default: the session's), then the detail entered
+ * by hand: format, games played (a whole number) and singles or doubles. Every field is
+ * labelled; errors are tied to their field.
  */
 export function MatchFields({ idPrefix, form, errors, onChange, sessionSurface, disabled = false }: MatchFieldsProps) {
   const id = (field: string) => `${idPrefix}-${field}`;
@@ -142,6 +160,40 @@ export function MatchFields({ idPrefix, form, errors, onChange, sessionSurface, 
         value={form.surface}
         disabled={disabled}
         onChange={(event) => onChange({ surface: event.target.value as MatchForm["surface"] })}
+      />
+      <Select
+        id={id("format")}
+        name="match_format"
+        label={MATCH_FORMAT_LABEL}
+        optional
+        options={FORMAT_SELECT_OPTIONS}
+        value={form.format}
+        disabled={disabled}
+        onChange={(event) => onChange({ format: event.target.value as MatchForm["format"] })}
+      />
+      <Input
+        id={id("games_played")}
+        name="games_played"
+        label={GAMES_PLAYED_LABEL}
+        hint={GAMES_PLAYED_HINT}
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={GAMES_PLAYED_MAX}
+        step={1}
+        optional
+        value={form.games_played}
+        disabled={disabled}
+        onChange={(event) => onChange({ games_played: event.target.value })}
+        error={errors.games_played}
+      />
+      <ChoiceGroup<SinglesOrDoubles>
+        idPrefix={id("doubles")}
+        label={`${SINGLES_OR_DOUBLES_LABEL} (optional)`}
+        options={SINGLES_OR_DOUBLES_OPTIONS}
+        value={form.doubles === null ? "unset" : form.doubles ? "doubles" : "singles"}
+        disabled={disabled}
+        onChange={(next) => onChange({ doubles: next === "unset" ? null : next === "doubles" })}
       />
     </div>
   );

@@ -1,42 +1,53 @@
 "use client";
 
+import { LoadInfo } from "./LoadInfo";
+import { EXPOSURE_HEADING, METHODS } from "@/lib/load/method";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { todayIso } from "@/components/auth/validation";
-import { GuidanceList, regionNamesOf, shownGuidanceRegions } from "@/components/soreness/GuidanceList";
+import { GuidanceList } from "@/components/soreness/GuidanceList";
 import { SorenessList } from "@/components/soreness/SorenessList";
 import { SorenessLogControl } from "@/components/soreness/SorenessLogControl";
 import { SorenessSheet } from "@/components/soreness/SorenessSheet";
-import { Button, ErrorMessage, PageTitle, Spinner, ViewToggle } from "@/components/ui";
+import { Button, ErrorMessage, ScreenHead, Spinner } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { patchActivity } from "@/lib/api/endpoints";
 import { explainRegion } from "@/lib/load/explain";
-import { useRecompute, useRegionHistory, useWeeklyLoad } from "@/lib/load/hooks";
-import { emptyRegion, hasPreviousWeek, pickHighlights, rankRegions } from "@/lib/load/regionValues";
-import { BODY_REGION_NAMES, WHOLE_BODY_ID, isBodyRegionId, regionName } from "@/lib/load/regions";
+import { useRecompute, useWeeklyLoad } from "@/lib/load/hooks";
+import { emptyRegion, rankRegions } from "@/lib/load/regionValues";
+import { describeRegionBasis, weekActivityCounts, weekAiEstimated } from "@/lib/load/basis";
+import { MUSCLES_HEADING, MUSCLE_ESTIMATE_CAPTION, NO_MUSCLE_VIEW_MESSAGE, muscleWeek } from "@/lib/load/muscleView";
+import { WHOLE_BODY_ID, isBodyRegionId } from "@/lib/load/regions";
+import { weekSites } from "@/lib/load/sites";
+import { isMinorOn } from "@/lib/sharing/age";
+import { describeSides } from "@/lib/tennis/sides";
+import { useAthleteCapabilities, useOptionalAthlete } from "@/components/layout/AthleteProvider";
 import { useViewMode } from "@/lib/load/useViewMode";
 import { useWeekStart } from "@/lib/load/useWeekStart";
 import { regionHref, weekAsideLabel } from "@/lib/load/weekLabel";
 import type { KBActivityOut, RegionSummary, UnmappedActivityRef } from "@/lib/api/types";
 import {
   lastDaysRange,
+  useBodyAreas,
   useDeleteSoreness,
   useLogSoreness,
   useRememberPhrase,
+  useSafetyNotes,
   useSoreness,
   type RememberOutcome,
 } from "@/lib/phase3/hooks";
 import type { SorenessCreateRequest, SorenessCreateResponse, SorenessEntry } from "@/lib/phase3/types";
 import { useHydrated } from "@/lib/useHydrated";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
+import { CarryingMostList } from "@/components/today/CarryingMost";
+import { AnatomyBody } from "./AnatomyBody";
 import { BodyMap } from "./BodyMap";
 import { ExplainPanel } from "./ExplainPanel";
-import { LoadTypeFilter } from "./LoadTypeFilter";
 import { RegionDetail } from "./RegionDetail";
 import { RegionList } from "./RegionList";
-import { RegionStatCards } from "./RegionStatCards";
-import { StaleNotice } from "./StaleNotice";
-import { UnmappedList } from "./UnmappedList";
+import { SitesList } from "./SitesList";
+import { RecomputeNote } from "./StaleNotice";
+import { UNMAPPED_HEADING_ID, UnmappedList } from "./UnmappedList";
 import { WeekSelector } from "./WeekSelector";
 
 export { emptyRegion };
@@ -48,20 +59,19 @@ export const PICK_SAVE_ERROR = "Couldn't save that match. Please try again.";
  * null when "Remember this" was off). A reserved phrase shows the API's own message.
  */
 export function describePickNotice(nameRaw: string, activityName: string, remembered: RememberOutcome | null): string {
-  const base = `Matched "${nameRaw}" to ${activityName}. The estimates for that session are being refreshed.`;
+  const base = `Matched "${nameRaw}" to ${activityName}.`;
   if (remembered === null) return base;
-  if (remembered.ok) return `${base} Saved to your phrases, so next time it's matched straight away.`;
+  if (remembered.ok) return `${base} Saved to your phrases.`;
   return `${base} ${remembered.message ?? "The phrase couldn't be saved for next time."}`;
 }
 export const BODY_TITLE = "Body load";
-export const ALL_REGIONS_HEADING = "All 16 regions";
+/** A week with no session: one short line; the way to log is the "+" in the navigation. */
+export const EMPTY_WEEK_MESSAGE = "No sessions logged this week.";
+export const ALL_REGIONS_HEADING = "All 21 regions";
 export const SORENESS_HEADING = "Soreness and pain";
 export const SORENESS_RECENT_LABEL = "Soreness and pain, last 14 days";
-/**
- * The marker's accessible text on regions with active guidance (text, not colour only). Neutral
- * on purpose: it points to the note in "Soreness and pain" below, with no alarm framing.
- */
-export const GUIDANCE_MARKER = "see note below";
+/** Detailed for an athlete under 18: why the drawn figure stands where the 3D muscles would be. */
+export const MINOR_FIGURE_NOTE = "The 3D muscle view is for athletes aged 18 and over.";
 
 const PANEL_ID = "body-panel";
 
@@ -72,9 +82,19 @@ function regionParamOf(value: string | null): string | null {
 }
 
 /**
- * /body (docs/DESIGN.md section 5): load-type filter chips, the body map coloured by level,
- * the three stat cards (Simple) or "All 16 regions" (Detailed), the unmatched activities (AC2.6)
- * and the stale notice. `/body?region=<id>` opens the region detail in place.
+ * /body (docs/DESIGN.md sections 5 and 16.20). Two layers, never mixed.
+ *
+ * 1. Muscles: the body paints only the muscle view (`WeeklySummary.muscle_view`, the muscular
+ *    estimate), in the one-hue load scale, captioned as an estimate. Simple: the 21-region figure
+ *    with "Carrying the most". Detailed: the anatomy model shaded by muscle group
+ *    (`AnatomyBody`), where `?region=<id>` zooms in on a group and opens its detail under the
+ *    body. An athlete under 18 is not offered the 3D muscle model: Detailed keeps the region
+ *    figure.
+ * 2. Joints, tendons and bone (Detailed, own view): named sites with plain counts and last
+ *    week's value (`SitesList`). No colour scale and no levels.
+ *
+ * There is no load-type filter (removed 2026-12-04). Soreness and pain is its own plain list
+ * below, entered from a sheet of body areas; pain is never drawn on the muscle estimate.
  */
 export function BodyScreen() {
   const start = useWeekStart();
@@ -82,19 +102,17 @@ export function BodyScreen() {
   const searchParams = useSearchParams();
   const regionParam = regionParamOf(searchParams.get("region"));
   const redirectIfUnauthorized = useUnauthorizedRedirect();
-  const week = useWeeklyLoad(start);
-  const { data, loading, error, reload } = week;
+  const { data, loading, error, reload } = useWeeklyLoad(start);
   const [mode, setMode] = useViewMode("body");
+  // The Detailed body plays its opening reveal on each switch from Simple, not on every re-fetch.
+  const [revealShown, setRevealShown] = useState(false);
   const [selectedRegion, setSelectedRegion] = useState<string | null>(regionParam);
-  // The two older weeks are only requested while a region detail is open.
-  const history = useRegionHistory(selectedRegion && start ? start : null, { current: week });
-  const [loadType, setLoadType] = useState<string | null>(null);
   const [explaining, setExplaining] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { rememberPhrase } = useRememberPhrase();
   const [pickNotice, setPickNotice] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
-  const { recomputing, error: recomputeError, recompute } = useRecompute(reload);
+  const { recomputing, error: recomputeError, note: recomputeNote, recompute } = useRecompute(reload);
 
   // Soreness and pain (Phase 3): the last 14 days ending today, in the device timezone.
   const hydrated = useHydrated();
@@ -102,13 +120,16 @@ export function BodyScreen() {
   const sorenessState = useSoreness(today ? lastDaysRange(today) : null);
   const { logSoreness, saving: loggingSoreness, error: logError, clearError: clearLogError } = useLogSoreness();
   const { deleteSoreness, deleting: deletingSoreness, error: deleteError } = useDeleteSoreness();
-  const [logMode, setLogMode] = useState(false);
-  const [logRegion, setLogRegion] = useState<string | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
   const [lastLogged, setLastLogged] = useState<SorenessCreateResponse | null>(null);
-  const guidanceByRegion = sorenessState.data?.guidance_by_region ?? null;
-  const guidanceNames = regionNamesOf(sorenessState.data?.items ?? []);
-  const markers: Record<string, string> = {};
-  for (const regionId of shownGuidanceRegions(guidanceByRegion)) markers[regionId] = GUIDANCE_MARKER;
+  const guidanceByArea = sorenessState.data?.guidance_by_area ?? null;
+  // The pain log's fixed lists and the two static notes: the API's labels and text, verbatim.
+  const bodyAreas = useBodyAreas();
+  const safetyNotes = useSafetyNotes();
+  // Under 18: the 3D muscle model is not offered (medical-biomechanics review 4.2).
+  const athlete = useOptionalAthlete();
+  const capabilities = useAthleteCapabilities();
+  const minor = athlete ? isMinorOn(athlete, today) : false;
 
   // The URL is the source of truth for the open region (deep links, back button); the local
   // state only lets the detail open before the navigation lands.
@@ -117,13 +138,22 @@ export function BodyScreen() {
     setSelectedRegion(regionParam);
   }, [regionParam]);
 
-  const hadPrevious = data ? hasPreviousWeek(data) : false;
-  const ranked = data ? rankRegions(data.regions, { hadPrevious, start: data.start }) : [];
-  const rankedFiltered = data && loadType ? rankRegions(data.regions, { hadPrevious, loadType, start: data.start }) : ranked;
+  // Everything drawn or ranked on this screen reads the muscle view, never the all-types totals.
+  const muscles = muscleWeek(data);
+  const reference = muscles.reference;
+  const sites = weekSites(data);
+  const sidesSentence = capabilities.asymmetry && athlete ? describeSides(athlete.handedness, athlete.backhand) : null;
+  const counts = data ? weekActivityCounts(data.sessions) : null;
+  const aiEstimated = data ? weekAiEstimated(data.sessions) : 0;
+  const regionBasis = describeRegionBasis(counts?.matched, counts?.total, aiEstimated);
+  // Beside the figure: how many of the week's activities the picture rests on, when some are
+  // missing, as a link to the "Not included yet" list further down.
+  const matchedProps = { matched: counts?.matched, activities: counts?.total, aiEstimated, noteHref: `#${UNMAPPED_HEADING_ID}` };
+  const ranked = data ? rankRegions(muscles.regions, { start: data.start, reference }) : [];
 
   const regionById = (regionId: string | null): RegionSummary | null => {
     if (!data || !regionId) return null;
-    return data.regions.find((region) => region.region_id === regionId) ?? emptyRegion(regionId, data.start);
+    return muscles.regions.find((region) => region.region_id === regionId) ?? emptyRegion(regionId, data.start);
   };
   const selected = regionById(selectedRegion);
   const selectedRow = ranked.find((row) => row.id === selectedRegion) ?? null;
@@ -138,27 +168,16 @@ export function BodyScreen() {
     router.push(hrefFor(regionId));
   }
 
-  /** In log mode a tap on a region opens the soreness sheet instead of the region detail. */
-  function handleMapSelect(regionId: string) {
-    if (logMode) {
-      clearLogError();
-      setLogRegion(regionId);
-      return;
-    }
-    openRegion(regionId);
-  }
-
-  function toggleLogMode() {
-    setLogMode((current) => !current);
-    setLogRegion(null);
+  function openLog() {
+    clearLogError();
+    setLogOpen(true);
   }
 
   async function handleLogSoreness(body: SorenessCreateRequest) {
     const entry = await logSoreness(body);
     if (!entry) return;
     setLastLogged(entry);
-    setLogRegion(null);
-    setLogMode(false);
+    setLogOpen(false);
     sorenessState.reload();
   }
 
@@ -202,12 +221,18 @@ export function BodyScreen() {
   const explainPanel = data ? (
     <ExplainPanel
       open={explained !== null}
-      content={explained ? explainRegion(data, explained) : null}
+      content={explained ? explainRegion(data, explained, { allTypes: true }) : null}
       onClose={() => setExplaining(null)}
     />
   ) : null;
 
-  if (data && !loading && !error && selected && selectedRow && start) {
+  const detailed = mode === "detailed";
+  // The 3D muscles: Detailed, and only for an adult athlete.
+  const anatomy = detailed && !minor;
+  // Detailed: the region detail opens under the body, which stays and zooms in on the region.
+  const regionOpen = Boolean(detailed && data && selected && selectedRow && start);
+
+  if (data && !loading && !error && selected && selectedRow && start && !detailed) {
     return (
       <div className="flex flex-col gap-4">
         <RegionDetail
@@ -215,25 +240,45 @@ export function BodyScreen() {
           row={selectedRow}
           source={data.source}
           weekStart={start}
-          history={history}
           sessions={data.sessions}
           onBack={closeRegion}
           onExplain={() => setExplaining(selected.region_id)}
+          basis={regionBasis}
+          contributorShares={false}
         />
-        <GuidanceList guidanceByRegion={guidanceByRegion} names={guidanceNames} regionId={selected.region_id} />
-        <p className="text-xs text-muted">
-          Knowledge base version {data.kb_version} · Engine version {data.engine_version}
-        </p>
         {explainPanel}
       </div>
     );
   }
 
+  // The week: under the body on phones, in the left column from `lg` in Simple; under the head
+  // while there is no week to show. The view toggle is not here: it is in the head, the first
+  // control of the page (docs/DESIGN.md 16.18).
+  const controls = start ? (
+    <div className="app-body-controls flex flex-col gap-3">
+      <WeekSelector start={start} basePath="/body" />
+    </div>
+  ) : null;
+  const ready = Boolean(data && !loading && !error);
+
   return (
-    <div className="flex flex-col gap-4">
-      <PageTitle aside={start ? weekAsideLabel(start) : undefined}>{BODY_TITLE}</PageTitle>
-      {start ? <WeekSelector start={start} basePath="/body" /> : null}
-      <ViewToggle mode={mode} onChange={setMode} panelId={PANEL_ID} />
+    <div className="app-wide app-body" data-view={mode}>
+      {/* With a region open in Detailed, the region's own heading is the page's title. */}
+      {regionOpen ? null : (
+        <ScreenHead
+          className="app-body-title"
+          aside={start ? weekAsideLabel(start) : undefined}
+          mode={mode}
+          onModeChange={(next) => {
+            if (next === "simple") setRevealShown(false);
+            setMode(next);
+          }}
+          panelId={PANEL_ID}
+        >
+          Body <span className="dim">load</span>
+        </ScreenHead>
+      )}
+      {ready ? null : controls}
 
       {loading || start === null ? (
         <div className="flex justify-center py-10">
@@ -251,60 +296,144 @@ export function BodyScreen() {
       ) : null}
 
       {data && !loading && !error ? (
-        <div id={PANEL_ID} role="tabpanel" aria-label={mode === "simple" ? "Simple view" : "Detailed view"} className="flex flex-col gap-4">
-          <StaleNotice
-            count={data.stale_estimates}
-            onRecompute={recompute}
-            recomputing={recomputing}
-            error={recomputeError}
-          />
+        <div id={PANEL_ID} role="tabpanel" aria-label={mode === "simple" ? "Simple view" : "Detailed view"} className="app-body-panel">
+          {/* The "older rule set" notice is on Today only (owner 2026-12-04: one place); Recompute here is offered by the "Not included yet" list when it applies. */}
+          <RecomputeNote note={recomputeNote} />
 
-          <LoadTypeFilter value={loadType} onChange={setLoadType} />
-
-          <section aria-labelledby="body-map-heading" className="flex flex-col gap-2">
-            <h2 id="body-map-heading" className="text-lg font-bold">
-              Estimated exposure by region
-            </h2>
-            <BodyMap
-              regions={data.regions}
-              selectedRegion={selectedRegion}
-              onSelect={handleMapSelect}
-              onExplainWholeBody={() => setExplaining(WHOLE_BODY_ID)}
-              loadType={loadType}
-              markers={markers}
-            />
+          <section aria-labelledby="body-map-heading" className="app-body-map" data-load-info-scope="">
+            {/* The eyebrow above the title (handoff app-body), with the map's info control. */}
+            <div className="app-body-eyebrow flex flex-wrap items-center justify-between">
+              <h2 id="body-map-heading" className="font-mono text-[11px] leading-[14px] font-normal tracking-[.08em] text-muted uppercase">
+                {EXPOSURE_HEADING}
+              </h2>
+              <LoadInfo name={EXPOSURE_HEADING} method={METHODS.region} confidence="per-value" source={muscles.source ?? data.source ?? null} anchor={detailed ? "muscles-tendons" : "body-regions"} className="-my-3.5 -mr-3" />
+            </div>
+            {anatomy ? (
+              <>
+                {/* Detailed: the anatomy body; the drawn figure stands in where 3D cannot run. */}
+                <AnatomyBody
+                  groups={ranked}
+                  source={muscles.source}
+                  region={selectedRegion}
+                  onRegionChange={(regionId) => (regionId ? openRegion(regionId) : closeRegion())}
+                  basis={regionBasis}
+                  intro={!revealShown}
+                  onShown={() => setRevealShown(true)}
+                  fallback={
+                    <BodyMap
+                      regions={muscles.regions}
+                      selectedRegion={selectedRegion}
+                      onSelect={openRegion}
+                      reference={reference}
+                      figure="flat"
+                      sections="figure"
+                    />
+                  }
+                />
+                {regionOpen ? null : (
+                  <div className="app-anatomy-below">
+                    <BodyMap
+                      regions={muscles.regions}
+                      selectedRegion={selectedRegion}
+                      onSelect={openRegion}
+                      reference={reference}
+                      // The regions are already controls here (the zoom chips, the list below).
+                      figure="flat"
+                      sections="details"
+                      carrying={<CarryingMostList ranked={ranked} id="body-carrying-label" {...matchedProps} />}
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <BodyMap
+                regions={muscles.regions}
+                selectedRegion={selectedRegion}
+                onSelect={openRegion}
+                reference={reference}
+                compact
+                carrying={<CarryingMostList ranked={ranked} id="body-carrying-label" {...matchedProps} />}
+              />
+            )}
+            {/* What the picture is, said once under it, in both views. */}
+            <p className="app-body-caption text-[13px] leading-[18px] text-muted" data-testid="muscle-caption">
+              {muscles.available ? MUSCLE_ESTIMATE_CAPTION : NO_MUSCLE_VIEW_MESSAGE}
+            </p>
+            {detailed && minor ? (
+              <p className="text-[13px] leading-[18px] text-muted" data-testid="minor-figure-note">
+                {MINOR_FIGURE_NOTE}
+              </p>
+            ) : null}
+            {detailed && sidesSentence && !regionOpen ? (
+              <p className="text-sm" data-testid="sides-sentence">
+                {sidesSentence}
+              </p>
+            ) : null}
           </section>
 
-          <SorenessLogControl logMode={logMode} onToggleLogMode={toggleLogMode} lastLogged={lastLogged} disabled={today === null} />
-          {logRegion && today ? (
+          {/* Below the handoff's content: the week, the view and everything else about the regions. */}
+          <div className="app-body-side flex flex-col gap-3.5 lg:w-full lg:gap-5">
+          {regionOpen && selected && selectedRow && start ? (
+            <>
+              <RegionDetail
+                region={selected}
+                row={selectedRow}
+                source={data.source}
+                weekStart={start}
+                sessions={data.sessions}
+                onBack={closeRegion}
+                onExplain={() => setExplaining(selected.region_id)}
+                basis={regionBasis}
+                contributorShares={false}
+              />
+            </>
+          ) : (
+          <>
+          {/* From `lg` in Simple these sit in the left column under the title (`.app-body-aside`), not under the figure. */}
+          <div className="app-body-aside flex flex-col gap-3.5 lg:gap-5">
+            {controls}
+            <SorenessLogControl onOpen={openLog} lastLogged={lastLogged} disabled={today === null} />
+          </div>
+          {logOpen && today ? (
             <SorenessSheet
-              key={logRegion}
-              regionId={logRegion}
-              regionName={regionName(logRegion, isBodyRegionId(logRegion) ? BODY_REGION_NAMES[logRegion] : null)}
+              options={bodyAreas.data}
+              optionsError={bodyAreas.error}
+              onRetryOptions={bodyAreas.reload}
+              safetyNotes={safetyNotes.data?.items ?? []}
               defaultDate={today}
               maxDate={today}
               saving={loggingSoreness}
               error={logError}
-              onClose={() => setLogRegion(null)}
+              onClose={() => setLogOpen(false)}
               onSubmit={(body) => void handleLogSoreness(body)}
             />
           ) : null}
 
+          {/*
+            Simple names the top regions once: "Carrying the most" sits beside the body from `lg`
+            (in the map above) and here on phones, where the map has no room for it. It replaces
+            the three stat cards (2026-12-02; "Least loaded" was usually a trivial value).
+          */}
           {mode === "simple" ? (
-            <RegionStatCards highlights={pickHighlights(rankedFiltered)} hrefFor={hrefFor} />
+            <CarryingMostList ranked={ranked} id="body-carrying-phone-label" className="lg:hidden" {...matchedProps} />
           ) : (
-            <section aria-labelledby="region-list-heading" className="flex flex-col gap-2">
-              <h2 id="region-list-heading" className="text-lg font-bold">
-                {ALL_REGIONS_HEADING}
-              </h2>
-              <RegionList
-                hadPrevious={hadPrevious}
-                regions={data.regions}
-                loadType={loadType}
-                selectedRegion={selectedRegion}
-                onSelect={openRegion}
-              />
-            </section>
+            <>
+              <section aria-labelledby="region-list-heading" className="flex flex-col gap-2">
+                <h2 id="region-list-heading" className="text-lg font-bold">
+                  {MUSCLES_HEADING} <span className="font-normal text-muted">· {ALL_REGIONS_HEADING}</span>
+                </h2>
+                <RegionList
+                  regions={muscles.regions}
+                  selectedRegion={selectedRegion}
+                  onSelect={openRegion}
+                  source={muscles.source ?? data.source ?? null}
+                  basis={regionBasis}
+                  reference={reference}
+                />
+              </section>
+              {/* The second layer: counts, never a shade. Own view only; hidden when the API sends none. */}
+              <SitesList sites={sites} />
+            </>
           )}
 
           {pickNotice ? (
@@ -313,7 +442,14 @@ export function BodyScreen() {
             </p>
           ) : null}
           {pickError ? <ErrorMessage>{pickError}</ErrorMessage> : null}
-          <UnmappedList items={data.unmapped} onPick={(item, choice, remember) => void handlePick(item, choice, remember)} busy={saving} />
+          {data.sessions.length === 0 && data.unmapped.length === 0 ? (
+            // An empty week has no activities to match or miss: say what the screen is waiting for instead.
+            <p className="text-sm text-muted" data-testid="body-empty-week">
+              {EMPTY_WEEK_MESSAGE}
+            </p>
+          ) : (
+            <UnmappedList items={data.unmapped} onPick={(item, choice, remember) => void handlePick(item, choice, remember)} busy={saving} onRecompute={recompute} recomputing={recomputing} recomputeError={recomputeError} />
+          )}
 
           <section aria-labelledby="soreness-heading" className="flex flex-col gap-2">
             <h2 id="soreness-heading" className="text-base font-semibold">
@@ -335,20 +471,20 @@ export function BodyScreen() {
               </div>
             ) : null}
             {deleteError ? <ErrorMessage>{deleteError}</ErrorMessage> : null}
-            <GuidanceList guidanceByRegion={guidanceByRegion} names={guidanceNames} />
+            <GuidanceList guidanceByArea={guidanceByArea} />
             {sorenessState.data ? (
               <SorenessList
                 items={sorenessState.data.items}
+                options={bodyAreas.data}
                 label={SORENESS_RECENT_LABEL}
                 deleting={deletingSoreness}
                 onDelete={(entry) => void handleDeleteSoreness(entry)}
               />
             ) : null}
           </section>
-
-          <p className="text-xs text-muted">
-            Knowledge base version {data.kb_version} · Engine version {data.engine_version}
-          </p>
+          </>
+          )}
+          </div>
 
           {explainPanel}
         </div>

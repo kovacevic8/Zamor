@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { LANDING_COPY } from "@/components/landing/copy";
 import { cn } from "@/lib/cn";
+import { AppAmbient } from "@/components/layout/AppAmbient";
 import { Wordmark } from "./Wordmark";
 
 /** The wordmark as a link back to the landing page (44px tall target). */
@@ -22,7 +23,7 @@ function HomeLink() {
 function PhotoPanel() {
   const { hero } = LANDING_COPY;
   return (
-    <div className="site-dark relative isolate hidden overflow-hidden bg-[#1A1410] lg:block">
+    <div className="site-dark relative isolate hidden overflow-hidden bg-[#080808] lg:block">
       <div className="sticky top-0 h-dvh">
         <div className="absolute inset-0 -z-20 overflow-hidden">
           <Image
@@ -35,7 +36,7 @@ function PhotoPanel() {
         </div>
         <div
           aria-hidden="true"
-          className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(10,17,14,0.35)_0%,rgba(10,17,14,0.45)_45%,rgba(10,17,14,0.88)_100%)]"
+          className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(8,8,8,0.35)_0%,rgba(8,8,8,0.45)_45%,rgba(8,8,8,0.88)_100%)]"
         />
         <div className="flex h-full flex-col justify-end gap-5 p-14 text-white">
           <p className="site-label text-white/85">{hero.eyebrow}</p>
@@ -57,10 +58,13 @@ function PhotoPanel() {
 export function PublicShell({
   variant,
   fontClassName,
+  theme = "site",
   children,
 }: {
   variant: "auth" | "legal";
   fontClassName?: string;
+  /** `"app"`: the auth screens in the app's dark look (inside the iPhone app). Default the website's. */
+  theme?: "site" | "app";
   children: ReactNode;
 }) {
   if (variant === "legal") {
@@ -83,10 +87,14 @@ export function PublicShell({
 
   return (
     <div
-      data-theme="site"
-      className={cn("grid min-h-dvh bg-background text-foreground lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]", fontClassName)}
+      data-theme={theme}
+      className={cn(
+        "grid min-h-dvh text-foreground",
+        theme === "app" ? "app-shell" : "bg-background lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
+        fontClassName,
+      )}
     >
-      <PhotoPanel />
+      {theme === "app" ? <AppAmbient /> : <PhotoPanel />}
       <div className="flex min-h-dvh flex-col pt-[var(--safe-top)] pb-[var(--safe-bottom)]">
         <header className="mx-auto flex h-20 w-full max-w-lg items-center px-4 sm:px-6">
           <HomeLink />

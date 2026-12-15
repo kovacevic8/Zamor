@@ -1,30 +1,63 @@
 "use client";
 
-import { useId, type KeyboardEvent } from "react";
+import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { webglAvailable, type AvatarView } from "@/lib/body3d/avatar3d";
+import { useHydrated } from "@/lib/useHydrated";
+import { Body3D, BodyViewTabs, MESH_REGION_FOR, softwareRenderer } from "./Body3D";
 import { cn } from "@/lib/cn";
-import { describeEstimate, formatAuNumber } from "@/lib/load/format";
-import { LOAD_LEVEL_FILL, LOAD_LEVEL_LABELS } from "@/lib/load/levels";
-import { rankRegions, regionValueOf, wholeBodyOf } from "@/lib/load/regionValues";
-import { BODY_REGION_NAMES, WHOLE_BODY_ID, loadTypeLabel, type BodyRegionId } from "@/lib/load/regions";
-import type { RegionSummary } from "@/lib/api/types";
+import { describeRegionEstimate } from "@/lib/load/format";
+import { formatShare, formatShareNumber, levelLegend, scaleOf } from "@/lib/load/reference";
+import { LOAD_LEVEL_CLASSES, LOAD_LEVEL_FILL, LOAD_LEVEL_LABELS } from "@/lib/load/levels";
+import { rankRegions } from "@/lib/load/regionValues";
+import { BODY_REGION_NAMES, loadTypeLabel, type BodyRegionId } from "@/lib/load/regions";
+import type { RegionSummary, RegionalReference } from "@/lib/api/types";
 import { LevelLegend } from "./LevelPill";
-import { LoadStat } from "./LoadStat";
 
 type BodyMapProps = {
   regions: RegionSummary[];
   selectedRegion: string | null;
   onSelect: (regionId: string) => void;
-  /** "How was this calculated?" for the whole-body stat. */
-  onExplainWholeBody?: () => void;
   /** Show one load type instead of the totals (docs/DESIGN.md section 5). */
   loadType?: string | null;
-  /** The whole-body stat under the map; on by default. */
-  showWholeBody?: boolean;
+  /** The stats block with the figure ("Carrying the most", the "All regions" tile); on by default. */
+  showStats?: boolean;
   /**
    * Regions to mark with a small neutral "i" (Phase 3: active soreness/pain guidance). The value
    * is the marker's accessible text ("see note below"); it is also appended to the region's name.
    */
   markers?: Readonly<Record<string, string>>;
+  /**
+   * `WeeklySummary.regional_reference`: what levels, colours and percentages are compared with
+   * (the athlete's highest region in recent weeks). Omitted: the week's own largest region.
+   */
+  reference?: RegionalReference | null;
+  /**
+   * `"3d"` (default): the glowing 3D silhouette of the VITAL app with the regions as a list of
+   * controls beside it, wherever WebGL is available; otherwise, and with `"flat"`, the drawn
+   * front and back figures.
+   */
+  figure?: "3d" | "flat";
+  /**
+   * Simple view: the figure alone. With the 3D body the region controls fold behind one
+   * "All regions" disclosure; the level swatches are left to Detailed. The drawn figures keep
+   * their own controls (every shape is one), so nothing becomes unreachable.
+   */
+  compact?: boolean;
+  /**
+   * `"stage"` (default): the body card of design/zamor-handoff app-body (view buttons, figure,
+   * scale). `"tile"`: the body card of app-today, the figure on the left and `aside` beside it.
+   */
+  layout?: "stage" | "tile";
+  /** Tile layout: what sits beside the figure ("Carrying the most"). */
+  aside?: ReactNode;
+  /** Stage layout: "Carrying the most" for the stats beside the figure from `lg` (handoff web-body). */
+  carrying?: ReactNode;
+  /**
+   * `"figure"`: the figure alone (with `aside`, and in Detailed the view tabs). `"details"`: what
+   * goes with it (the region controls, the legend, the stats block), for a screen that puts
+   * the two in different places (Today). `"all"` (default): both, in that order.
+   */
+  sections?: "all" | "figure" | "details";
 };
 
 type Point = readonly [number, number];
@@ -100,13 +133,14 @@ const OUTLINE: readonly Point[] = [
 ];
 
 /**
- * The figure from docs/DESIGN.md (front and back): 16 regions drawn as anatomical areas on the
+ * The figure from docs/DESIGN.md (front and back): the regions (21 since KB 0.5.0) drawn as anatomical areas on the
  * outline above. Symmetric regions are one region id drawn twice. Labels are placed so that no
  * later-drawn shape covers them (the DOM order is the keyboard order, so it stays fixed), and
  * neighbouring labels sit at different heights. The label sits on the viewer's right-hand shape, and so does the centre of the control's bounding box (see the mirrored copy
  * below), so a tap on the centre of any region always hits the shape.
  */
 const REGION_SHAPES: Record<Exclude<BodyRegionId, "whole_body">, RegionShape> = {
+  // Shoulder first: the DOM order is the keyboard order, and the screens open on it.
   shoulder: {
     view: "front",
     mirrored: true,
@@ -217,10 +251,61 @@ const REGION_SHAPES: Record<Exclude<BodyRegionId, "whole_body">, RegionShape> = 
   achilles: {
     view: "back",
     mirrored: true,
-    shapes: [{ kind: "outline", points: [[14, 314], [22, 314], [23, 336], [14, 336]] }],
-    label: { dx: 18, y: 325 },
+    shapes: [{ kind: "outline", points: [[14, 314], [22, 314], [23, 334], [14, 334]] }],
+    label: { dx: 18, y: 324 },
+  },
+  // KB 0.5.0: the five regions that complete the body (everything but the head).
+  upper_arm: {
+    view: "front",
+    mirrored: true,
+    shapes: [{ kind: "outline", points: [[40, 93], [49, 90], [52, 104], [56, 122], [47, 126], [43, 110]] }],
+    label: { dx: 48, y: 108 },
+  },
+  hand: {
+    view: "front",
+    mirrored: true,
+    shapes: [{ kind: "outline", points: [[62, 191], [70, 187], [76, 200], [72, 208], [66, 204]] }],
+    label: { dx: 69, y: 198 },
+  },
+  shin: {
+    view: "front",
+    mirrored: true,
+    shapes: [{ kind: "outline", points: [[11, 274], [27, 273], [29, 292], [25, 316], [13, 316], [9, 294]] }],
+    label: { dx: 19, y: 295 },
+  },
+  neck: {
+    view: "back",
+    mirrored: false,
+    shapes: [{ kind: "outline", points: [[-8, 39], [8, 39], [10, 50], [-10, 50]] }],
+    label: { dx: 0, y: 44 },
+  },
+  foot: {
+    view: "back",
+    mirrored: true,
+    shapes: [{ kind: "outline", points: [[11, 337], [25, 337], [31, 343], [30, 348], [11, 348]] }],
+    label: { dx: 19, y: 343 },
   },
 };
+
+export const ALL_REGIONS_SUMMARY = "All regions";
+
+const TOO_SLOW_KEY = "zamor-body3d-too-slow";
+
+/** A device that drew the 3D body too slowly keeps the drawn figures for the rest of the visit. */
+function readTooSlow(): boolean {
+  try {
+    return typeof window !== "undefined" && window.sessionStorage.getItem(TOO_SLOW_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function rememberTooSlow(): void {
+  try {
+    window.sessionStorage.setItem(TOO_SLOW_KEY, "1");
+  } catch {
+    // Private mode: the check simply runs again on the next screen.
+  }
+}
 
 export const MAP_REGION_IDS = Object.keys(REGION_SHAPES) as Array<Exclude<BodyRegionId, "whole_body">>;
 
@@ -270,39 +355,132 @@ function RegionPath({
  * Inline SVG body map. Every region is a focusable button-like element with the value and its
  * level in its accessible name and a visible number on the shape; the fill is the region's
  * level relative to the other regions (docs/DESIGN.md section 1.4), a secondary cue only
- * (AC2.5). "Whole body (systemic)" is a stat below the map, never a shape.
+ * (AC2.5). "Whole body (systemic)" is never a shape, and no longer a stat either (review 2.2).
  */
 export function BodyMap({
   regions,
   selectedRegion,
   onSelect,
-  onExplainWholeBody,
   loadType = null,
-  showWholeBody = true,
+  showStats = true,
   markers = {},
+  reference = null,
+  figure = "3d",
+  compact = false,
+  layout = "stage",
+  aside,
+  carrying,
+  sections = "all",
 }: BodyMapProps) {
   const headingId = useId();
-  const ranked = new Map(rankRegions(regions, { loadType }).map((row) => [row.id, row]));
+  const regionsId = useId();
+  const [regionsOpen, setRegionsOpen] = useState(false);
+  const [view, setView] = useState<AvatarView>("front");
+  const tile = layout === "tile";
+  const hydrated = useHydrated();
+  // Decided once in the browser; the server and browsers without WebGL get the drawn figures.
+  const [tooSlow, setTooSlow] = useState(() => readTooSlow());
+  const use3d = useMemo(() => hydrated && figure === "3d" && !tooSlow && webglAvailable() && !softwareRenderer(), [hydrated, figure, tooSlow]);
+  // Simple with the stats block (Body): its "All regions" tile opens the region list.
+  const tileOpensRegions = use3d && compact && showStats;
+  const ranked = new Map(rankRegions(regions, { loadType, reference }).map((row) => [row.id, row]));
+  const scale = scaleOf(regions, reference, loadType);
   const present = new Set(regions.map((region) => region.region_id));
-  const wholeBody = wholeBodyOf(regions);
   const filterLabel = loadType ? loadTypeLabel(loadType) : null;
 
-  function handleKeyDown(event: KeyboardEvent<SVGGElement>, regionId: string) {
+  function handleKeyDown(event: KeyboardEvent<SVGGElement | HTMLDivElement>, regionId: string) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onSelect(regionId);
     }
   }
 
-  return (
-    <div className="flex flex-col gap-3">
-      <p id={headingId} className="sr-only">
-        Body map. Each region shows its estimated exposure this week in AU
-        {filterLabel ? `, ${filterLabel.toLowerCase()} only` : ""}.
-      </p>
+  // The regions as controls: the same numbers as on the body, for keyboard, touch and screen readers.
+  const regionControls = (
+    <>
+          <details
+            id={regionsId}
+            className="app-disclosure scroll-mt-4"
+            open={tileOpensRegions ? regionsOpen : !compact || undefined}
+            data-testid="all-regions"
+          >
+          {/* With the "All regions" tile as the control, the summary steps back (the tile carries aria-expanded). */}
+          <summary className={tileOpensRegions ? "hidden" : compact ? undefined : "sr-only"}>{ALL_REGIONS_SUMMARY}</summary>
+          <ul className="grid grid-cols-2 gap-x-5 sm:grid-cols-3 lg:grid-cols-4" aria-labelledby={headingId}>
+            {MAP_REGION_IDS.map((id) => {
+              const row = ranked.get(id);
+              const total = row?.value ?? 0;
+              const level = row?.level ?? "rest";
+              const name = row?.name ?? BODY_REGION_NAMES[id];
+              const selected = selectedRegion === id;
+              const levelWord = total > 0 ? LOAD_LEVEL_LABELS[level].toLowerCase() : null;
+              const marker = markers[id] ?? null;
+              const accessibleName = describeRegionEstimate(name, present.has(id) ? formatShare(row?.share ?? 0) : null, levelWord);
+              return (
+                <li key={id} className="body-region-group min-w-0" data-selected={selected} data-level={level}>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label={marker ? `${accessibleName}, ${marker}` : accessibleName}
+                    aria-pressed={selected}
+                    data-region-id={id}
+                    className={cn(
+                      "app-region-row flex min-h-11 cursor-pointer items-center justify-between gap-2 border-b border-border/60 text-sm",
+                      selected ? "text-foreground" : "text-muted hover:text-foreground",
+                    )}
+                    onClick={() => onSelect(id)}
+                    onKeyDown={(event) => handleKeyDown(event, id)}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", LOAD_LEVEL_CLASSES[level])} />
+                      <span className="truncate">{name}</span>
+                      {marker ? (
+                        <span aria-hidden="true" data-testid={`region-marker-${id}`} className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary-strong text-[10px] font-bold text-primary-foreground">
+                          i
+                        </span>
+                      ) : null}
+                    </span>
+                    {/* Simple: the level word alone. Detailed: the share of the reference, to the nearest 5%. */}
+                    <span className="font-mono text-[13px] whitespace-nowrap text-foreground tabular-nums" data-testid={`region-label-${id}`}>
+                      {compact ? LOAD_LEVEL_LABELS[level] : formatShare(row?.share ?? 0)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          </details>
+    </>
+  );
+
+  const figure3d = (
+    <Body3D
+      bare={tile}
+      view={tile ? view : undefined}
+      regions={MAP_REGION_IDS.filter((id) => id in MESH_REGION_FOR).map((id) => {
+        const row = ranked.get(id);
+        const share = row?.share ?? 0;
+        const levelWord = LOAD_LEVEL_LABELS[row?.level ?? "rest"];
+        return {
+          id,
+          relative: share,
+          // The tooltip: the level word, and in Detailed the share too. Never an AU figure.
+          label: `${row?.name ?? BODY_REGION_NAMES[id]} \u00b7 ${compact ? levelWord : `${levelWord}, ${formatShare(share)}`}`,
+        };
+      })}
+      selectedRegion={selectedRegion}
+      onSelect={onSelect}
+      onTooSlow={() => {
+        rememberTooSlow();
+        setTooSlow(true);
+      }}
+    />
+  );
+
+  const flatFigure = (
       <svg
         viewBox={`0 0 ${String(FIGURE_WIDTH * 2)} ${String(VIEW_HEIGHT)}`}
-        className="h-auto w-full"
+        className="h-auto w-full lg:mx-auto lg:max-w-[540px]"
         role="group"
         aria-labelledby={headingId}
       >
@@ -326,13 +504,12 @@ export function BodyMap({
                 const row = ranked.get(id);
                 const total = row?.value ?? 0;
                 const level = row?.level ?? "rest";
-                const confidence = row?.region.confidence ?? null;
                 const name = row?.name ?? BODY_REGION_NAMES[id];
                 const selected = selectedRegion === id;
                 const style = { fill: LOAD_LEVEL_FILL[level] };
                 const levelWord = total > 0 ? LOAD_LEVEL_LABELS[level].toLowerCase() : null;
                 const marker = markers[id] ?? null;
-                const accessibleName = describeEstimate(name, present.has(id) ? total : null, confidence, levelWord);
+                const accessibleName = describeRegionEstimate(name, present.has(id) ? formatShare(row?.share ?? 0) : null, levelWord);
                 const shapesFor = (side: 1 | -1) =>
                   geometry.shapes.map((shape, index) => (
                     <RegionPath
@@ -376,7 +553,8 @@ export function BodyMap({
                         className={cn("body-region-label")}
                         data-testid={`region-label-${id}`}
                       >
-                        {formatAuNumber(total)}
+                        {/* A shape has no room for a word: the share with its "%", so colour is never the only cue. */}
+                        {formatShareNumber(row?.share ?? 0)}
                       </text>
                       {marker ? (
                         // Children of a button are presentational: the marker is already in the
@@ -402,22 +580,87 @@ export function BodyMap({
           );
         })}
       </svg>
+  );
 
-      <LevelLegend />
-      <p className="text-xs text-muted">
-        Every region shows its number in AU; 0 means no matched activity involved it
-        {filterLabel ? ` (${filterLabel.toLowerCase()} only)` : ""}. Tap a region for the breakdown.
-      </p>
+  const showFigure = sections !== "details";
+  const showDetails = sections !== "figure";
 
-      {showWholeBody ? (
-        <LoadStat
-          label={filterLabel ? `${BODY_REGION_NAMES.whole_body}, ${filterLabel.toLowerCase()}` : BODY_REGION_NAMES.whole_body}
-          value={regionValueOf(wholeBody, loadType)}
-          confidence={wholeBody.confidence}
-          hint="Metabolic and overall neuromuscular demand; not tied to one region."
-          onExplain={onExplainWholeBody}
-          data-region-id={WHOLE_BODY_ID}
-        />
+  return (
+    <div className={cn("app-bodymap flex flex-col gap-3", sections === "details" && "empty:hidden")}>
+      {showFigure ? (
+        <p id={headingId} className="sr-only">
+          Body map. Each region shows its level this week, {levelLegend(scale.weeks)}
+          {filterLabel ? `, ${filterLabel.toLowerCase()} only` : ""}.
+        </p>
+      ) : null}
+      {showFigure && tile ? (
+        /* Today (handoff app-today / web-today): the figure with `aside` ("Carrying the most") beside it, no box. */
+        use3d ? (
+          <>
+            <div className="app-figure" data-testid="body-card">
+              <div className="app-figure-stage">{figure3d}</div>
+              <div className="app-figure-aside">{aside}</div>
+            </div>
+            {compact ? null : <BodyViewTabs view={view} onChange={setView} />}
+          </>
+        ) : hydrated ? (
+          <div className="app-figure" data-flat="" data-testid="body-card">
+            {flatFigure}
+            <div className="app-figure-aside">{aside}</div>
+          </div>
+        ) : (
+          <div className="app-figure" aria-hidden="true" />
+        )
+      ) : null}
+      {showFigure && !tile ? (
+        use3d ? figure3d : hydrated ? (
+          <div className="app-body-stage" data-flat="" data-testid="body-card">
+            {flatFigure}
+          </div>
+        ) : (
+          <div className="app-body-stage" aria-hidden="true" />
+        )
+      ) : null}
+      {showDetails && use3d && !tileOpensRegions ? regionControls : null}
+
+      {showDetails ? (
+      <>
+      <LevelLegend className={compact ? "app-detail-only" : undefined} />
+
+      {/*
+        No "Whole body (systemic)" figure (medical-biomechanics review 2.2, 2026-12-04): the weekly
+        total is the whole-body measure, and a second, differently scaled one was redundant.
+      */}
+      {showStats && (carrying || tileOpensRegions) ? (
+        <>
+        <hr aria-hidden="true" className={cn("app-sep lg:hidden", !tileOpensRegions && "hidden")} />
+        {/* Beside the figure from `lg`: "Carrying the most", then the way to every region. */}
+        <div className="app-body-stats">
+          {carrying ? <div className="app-body-carrying flex-col">{carrying}</div> : null}
+          {/* The way to every region's number ("All regions 21"): opens the list below. */}
+          {tileOpensRegions ? (
+            <button
+              type="button"
+              aria-expanded={regionsOpen}
+              aria-controls={regionsId}
+              onClick={() => setRegionsOpen((value) => !value)}
+              className="flex min-h-11 items-center justify-between gap-3 self-start rounded-md text-left lg:self-stretch"
+              data-testid="all-regions-tile"
+            >
+              <span className="flex flex-col gap-1.5">
+                <span className="font-mono text-[11px] leading-[14px] tracking-[.08em] text-muted uppercase">{ALL_REGIONS_SUMMARY}</span>
+                <span className="app-num2">{MAP_REGION_IDS.length}</span>
+              </span>
+              <svg className={cn("app-chevron transition-transform", regionsOpen && "rotate-90")} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M6 3l5 5-5 5" />
+              </svg>
+            </button>
+          ) : null}
+        </div>
+        </>
+      ) : null}
+      {tileOpensRegions ? regionControls : null}
+      </>
       ) : null}
     </div>
   );

@@ -9,14 +9,17 @@ import { waitText } from "@/lib/account/copy";
 
 export const ASK_TITLE = "Ask Zamor";
 export const ASK_LINK = "Ask Zamor about your training";
-export const ASK_LINK_HINT = "Questions about what you've logged";
 
 // --- Opt-in ------------------------------------------------------------------------------------
 
 export const OPT_IN_HEADING = "Turn on Ask Zamor";
-/** Verbatim (Phase 6 plan, default 4: the disclosure; wording from the Phase 6 safety review). */
+/**
+ * The disclosure read before turning Ask Zamor on (Phase 6 plan, default 4; facts from the
+ * Phase 6 safety review, tightened in the trim of 2026-12-03: every item that is sent, and what
+ * never is, still named).
+ */
 export const OPT_IN_TEXT =
-  "To answer, Zamor sends your question and summaries of your data to our AI provider: training numbers, dates and activity names, check-in and soreness ratings, and heart rate and sleep values if you imported them. It never sends your notes or your name. Zamor doesn't store your questions or answers. You can turn this off any time.";
+  "Zamor sends your question and summaries of your data to our AI provider: training numbers, dates, activity names, check-in and soreness ratings, and imported heart rate and sleep. Never your notes or your name. Questions and answers are not stored. Turn it off any time.";
 export const OPT_IN_MINOR_LINE = "If you're under 18, check with a parent or guardian before turning this on.";
 export const TOGGLE_LABEL = "Ask Zamor";
 export const TOGGLE_ON = "On";
@@ -29,7 +32,7 @@ export const SETTINGS_HEADING = "Setting";
 
 export const QUESTION_MAX = 300;
 export const QUESTION_LABEL = "Your question";
-export const QUESTION_HINT = "Ask about your logged sessions, load, check-ins or matches.";
+export const QUESTION_HINT = "About your own log. No training or medical advice.";
 export const QUESTION_PLACEHOLDER = "How did this week compare with last week?";
 export const ASK_BUTTON = "Ask";
 export const ASKING_STATUS = "Zamor is looking at your logged data…";
@@ -39,16 +42,18 @@ export function counterText(length: number): string {
   return `${String(length)}/${String(QUESTION_MAX)}`;
 }
 
-export function remainingText(remaining: number): string {
+/** "19 of 20 left today" when the API's daily limit is known; "19 left today" otherwise. */
+export function remainingText(remaining: number, dailyLimit?: number | null): string {
   if (remaining <= 0) return "No questions left today. You can ask again tomorrow.";
-  return remaining === 1 ? "1 question left today" : `${String(remaining)} questions left today`;
+  const of = dailyLimit === null || dailyLimit === undefined || dailyLimit < remaining ? "" : `of ${String(dailyLimit)} `;
+  return `${String(remaining)} ${of}left today`;
 }
 
 // --- Answer ------------------------------------------------------------------------------------
 
 export const YOU_ASKED = "You asked";
 export const ANSWER_HEADING = "Zamor's answer";
-export const AI_NOTE = "Written by AI from your logged data. Tap a source to check it.";
+export const AI_NOTE = "Written by AI from your log.";
 export const SOURCES_LABEL = "Sources";
 
 /** The chip text for a cited fact: its label, then the date or week. */
@@ -60,7 +65,7 @@ export function citationText(citation: CitationOut, formatDay: (iso: string) => 
 
 // --- Errors ------------------------------------------------------------------------------------
 
-export const NOT_ENABLED_ERROR = "Ask Zamor is off. Turn it on above to ask questions about your logged training.";
+export const NOT_ENABLED_ERROR = "Ask Zamor is off. Turn it on to ask.";
 export function limitError(dailyLimit: number | null, retryAfter: number | undefined): string {
   const count = dailyLimit === null ? "Zamor" : `Zamor ${String(dailyLimit)} questions`;
   const when = retryAfter === undefined ? "Please try again tomorrow." : `You can ask again in ${waitText(retryAfter)}.`;

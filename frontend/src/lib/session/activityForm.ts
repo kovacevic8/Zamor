@@ -19,6 +19,8 @@ import type {
   Surface,
 } from "@/lib/api/types";
 import { formatCount } from "@/lib/format";
+import { DISTANCE_ERRORS, DISTANCE_MAX_KM, START_TIME_ERROR, isValidStartTime, kmToMetres, metresToKmInput, startTimeToInput } from "./context";
+import { EFFORT_RANGE_MESSAGE } from "./effort";
 
 export type ActivityForm = {
   name_raw: string;
@@ -33,6 +35,12 @@ export type ActivityForm = {
   intensity: Intensity | "";
   rpe: string;
   side: Side | "";
+  /**
+   * Kilometres typed by hand (`reported_distance_m` in metres on the API). Not a
+   * `ParsedActivity` field: it travels beside the activity (`activity_distances` on save, the
+   * activity patch afterwards), never inside it.
+   */
+  distance_km: string;
   confidence: number;
   source: Source;
   assumptions: string[];
@@ -48,6 +56,8 @@ export type SessionForm = {
   session_rpe: string;
   surface: Surface | "";
   notes: string;
+  /** Local time of day, `HH:MM`; "" when not entered. Entered by hand, never by the parser. */
+  start_time: string;
 };
 
 export type SessionFormField = keyof SessionForm;
@@ -100,7 +110,7 @@ export function parseNumberInput(raw: string): ParsedNumber {
   return { kind: "number", value };
 }
 
-export function activityToForm(activity: ParsedActivity): ActivityForm {
+export function activityToForm(activity: ParsedActivity & { reported_distance_m?: number | null }): ActivityForm {
   return {
     name_raw: activity.name_raw,
     canonical_id: activity.canonical_id ?? null,
@@ -114,6 +124,7 @@ export function activityToForm(activity: ParsedActivity): ActivityForm {
     intensity: activity.intensity ?? "",
     rpe: numberToInput(activity.rpe),
     side: activity.side ?? "",
+    distance_km: metresToKmInput(activity.reported_distance_m),
     confidence: activity.confidence,
     source: activity.source,
     assumptions: activity.assumptions ?? [],
@@ -144,7 +155,7 @@ const DURATION_MESSAGES = {
 };
 const RPE_MESSAGES = {
   invalid: "Enter RPE as a number.",
-  range: "RPE goes from 0 (rest) to 10 (all out).",
+  range: EFFORT_RANGE_MESSAGE,
 };
 
 export function validateActivityForm(form: ActivityForm): ActivityFormErrors {
@@ -183,6 +194,8 @@ export function validateActivityForm(form: ActivityForm): ActivityFormErrors {
   if (count.error) errors.count = count.error;
   const rpe = checkNumber(form.rpe, LIMITS.rpe, RPE_MESSAGES);
   if (rpe.error) errors.rpe = rpe.error;
+  const distance = checkNumber(form.distance_km, { min: 0, exclusiveMin: true, max: DISTANCE_MAX_KM }, DISTANCE_ERRORS);
+  if (distance.error) errors.distance_km = distance.error;
 
   const unit = form.count_unit.trim();
   if (unit.length > LIMITS.count_unit) errors.count_unit = `Keep the unit under ${String(LIMITS.count_unit)} characters.`;
@@ -211,7 +224,28 @@ function toNumberOrNull(raw: string): number | null {
   return parsed.kind === "number" ? parsed.value : null;
 }
 
-/** Converts a validated form back to the API shape. Empty inputs become null. */
+/** The distance of a validated form in whole metres; null when the field is empty. */
+export function formDistanceM(form: Pick<ActivityForm, "distance_km">): number | null {
+  const km = toNumberOrNull(form.distance_km);
+  return km === null ? null : kmToMetres(km);
+}
+
+/**
+ * `SessionCreateRequest.activity_distances` for the forms being saved: one entry per activity
+ * with a distance, by position; null when none has one, so the request is unchanged.
+ */
+export function buildActivityDistances(forms: readonly Pick<ActivityForm, "distance_km">[]): { position: number; reported_distance_m: number }[] | null {
+  const distances = forms.flatMap((form, position) => {
+    const metres = formDistanceM(form);
+    return metres === null ? [] : [{ position, reported_distance_m: metres }];
+  });
+  return distances.length > 0 ? distances : null;
+}
+
+/**
+ * Converts a validated form back to the API shape. Empty inputs become null. The distance is
+ * left out on purpose: `ParsedActivity` has no such field (see `formDistanceM`).
+ */
 export function formToActivity(form: ActivityForm): ParsedActivity {
   const unit = form.count_unit.trim();
   return {
@@ -233,7 +267,9 @@ export function formToActivity(form: ActivityForm): ParsedActivity {
   };
 }
 
-export function sessionToForm(session: Pick<ParsedSession, "sport" | "session_date" | "duration_min" | "session_rpe" | "surface" | "notes">): SessionForm {
+export function sessionToForm(
+  session: Pick<ParsedSession, "sport" | "session_date" | "duration_min" | "session_rpe" | "surface" | "notes"> & { start_time?: string | null },
+): SessionForm {
   return {
     sport: session.sport,
     session_date: session.session_date ?? "",
@@ -241,7 +277,14 @@ export function sessionToForm(session: Pick<ParsedSession, "sport" | "session_da
     session_rpe: numberToInput(session.session_rpe),
     surface: session.surface ?? "",
     notes: session.notes ?? "",
+    start_time: startTimeToInput(session.start_time),
   };
+}
+
+/** The form's start time as the API takes it (`HH:MM`), or null when empty. */
+export function formStartTime(form: Pick<SessionForm, "start_time">): string | null {
+  const value = startTimeToInput(form.start_time);
+  return value === "" ? null : value;
 }
 
 export function validateSessionForm(form: SessionForm): SessionFormErrors {
@@ -258,6 +301,7 @@ export function validateSessionForm(form: SessionForm): SessionFormErrors {
   const rpe = checkNumber(form.session_rpe, LIMITS.rpe, RPE_MESSAGES);
   if (rpe.error) errors.session_rpe = rpe.error;
   if (form.notes.length > LIMITS.notes) errors.notes = `Keep notes under ${String(LIMITS.notes)} characters.`;
+  if (!isValidStartTime(form.start_time)) errors.start_time = START_TIME_ERROR;
   return errors;
 }
 
@@ -288,11 +332,14 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 /**
  * The `ActivityPatch` that turns `before` into `after`: only editable fields that changed, with
- * an explicit null when a value was cleared. Empty object when nothing changed.
+ * an explicit null when a value was cleared. Empty object when nothing changed. `distanceM`
+ * (the form's distance in metres, null when cleared) is compared with the stored
+ * `reported_distance_m` when given; left out, the distance is not touched.
  */
 export function activityDiff(
   before: ParsedActivity | ActivityOut,
   after: ParsedActivity,
+  distanceM?: number | null,
 ): ActivityPatch {
   const patch: ActivityPatch = {};
   for (const field of EDITABLE_ACTIVITY_FIELDS) {
@@ -301,6 +348,10 @@ export function activityDiff(
       // `kind` is required on ParsedActivity, so the null branch only applies to optional fields.
       (patch as Record<EditableActivityField, unknown>)[field] = value === undefined ? null : value;
     }
+  }
+  if (distanceM !== undefined) {
+    const stored = "reported_distance_m" in before ? (before.reported_distance_m ?? null) : null;
+    if (stored !== distanceM) patch.reported_distance_m = distanceM;
   }
   return patch;
 }
@@ -315,6 +366,7 @@ export const PATCHABLE_SESSION_FIELDS = [
   "duration_min",
   "surface",
   "notes",
+  "start_time",
 ] as const satisfies readonly (keyof SessionPatch)[];
 
 /**
@@ -323,7 +375,7 @@ export const PATCHABLE_SESSION_FIELDS = [
  * nothing changed. Notes are compared trimmed, so whitespace-only edits send nothing.
  */
 export function sessionDiff(
-  before: Pick<SessionDetail, "session_rpe" | "duration_min" | "surface" | "notes">,
+  before: Pick<SessionDetail, "session_rpe" | "duration_min" | "surface" | "notes"> & { start_time?: string | null },
   form: SessionForm,
 ): SessionPatch {
   const notes = form.notes.trim();
@@ -332,10 +384,13 @@ export function sessionDiff(
     duration_min: toNumberOrNull(form.duration_min),
     surface: form.surface === "" ? null : form.surface,
     notes: notes.length === 0 ? null : notes,
+    start_time: formStartTime(form),
   };
+  // The API returns `HH:MM:SS`; the form holds `HH:MM`. Compared to the minute, as stored.
+  const stored = { ...before, start_time: startTimeToInput(before.start_time) || null };
   const patch: SessionPatch = {};
   for (const field of PATCHABLE_SESSION_FIELDS) {
-    if (!sameValue(before[field], after[field])) {
+    if (!sameValue(stored[field], after[field])) {
       (patch as Record<(typeof PATCHABLE_SESSION_FIELDS)[number], unknown>)[field] = after[field];
     }
   }
@@ -364,6 +419,8 @@ export function summarizeActivityForm(form: ActivityForm, intensityLabel?: strin
   }
   const load = parseNumberInput(form.load_kg);
   if (load.kind === "number") parts.push(`${String(load.value)} kg`);
+  const distance = parseNumberInput(form.distance_km);
+  if (distance.kind === "number") parts.push(`${String(distance.value)} km`);
   const count = parseNumberInput(form.count);
   if (count.kind === "number") {
     const unit = form.count_unit.trim();

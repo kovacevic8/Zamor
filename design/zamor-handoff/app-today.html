@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zamor app, Today (simple)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="zamor-app.css">
+</head>
+<body>
+<style>body{margin:0;background:#0A0A0B}.ap{margin:0 auto}</style>
+<div class="ap">
+<div class="glow"></div>
+<header class="abar">
+  <a class="awm" href="app-today.html"><svg viewBox="0 0 20 26" aria-hidden="true"><path d="M4 3h11L7.5 12c-2.4 2.9-1.6 5.6 2 6.2 3 .5 5 1.2 4.6 3.6-.2 1.3-1.3 2-2.9 2.1"/></svg>Zamor</a>
+  <div class="acts"><a class="ib" href="app-ask.html" aria-label="Ask Zamor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l1.8 4.7 4.7 1.8-4.7 1.8L12 17l-1.8-4.7-4.7-1.8 4.7-1.8z"/><path d="M19 16v4M17 18h4"/></svg></a><span class="ib" role="img" aria-label="Maya, profile">M</span></div>
+</header>
+<main class="abody">
+<div class="stack"><p class="mono">Tuesday 1 Dec</p><h1 class="ttl">Your body <span class="dim">this week</span></h1></div>
+<div class="seg"><span class="on">Simple</span><a href="app-detailed.html">Detailed</a></div>
+<div class="cd"><div class="row" style="align-items: flex-start"><div class="stack"><p class="mono">Weekly total · est.</p><p class="num">1,360<small>AU</small></p></div><span class="pc pe">−20% vs last week</span></div></div>
+<a class="cd" href="app-body.html" style="display: grid; grid-template-columns: 164px minmax(0, 1fr); gap: 14px; height: 400px; padding: 16px">
+  <div style="position: relative; height: 366px"><div class="halo"></div><img class="fig" src="app-figure.png" alt="3D body coloured by load: thighs highest, shoulders and core in the middle, lower legs lowest" style="position: relative"></div>
+  <div style="display: flex; flex-direction: column; justify-content: space-between; padding: 4px 0">
+    <div class="stack" style="gap: 14px">
+      <p class="mono">Carrying the most</p>
+      <div class="row"><span class="row" style="justify-content: flex-start; gap: 8px"><span class="dot" style="background: #E5533D"></span>Thighs</span><span class="sm mut">High</span></div><div class="row"><span class="row" style="justify-content: flex-start; gap: 8px"><span class="dot" style="background: #F0B03C"></span>Shoulders</span><span class="sm mut">Mid</span></div><div class="row"><span class="row" style="justify-content: flex-start; gap: 8px"><span class="dot" style="background: #C9CF4A"></span>Core</span><span class="sm mut">Mid</span></div><div class="row"><span class="row" style="justify-content: flex-start; gap: 8px"><span class="dot" style="background: #2FA36B"></span>Lower legs</span><span class="sm mut">Low</span></div>
+    </div>
+    <div class="stack" style="gap: 8px">
+      <div class="scale"></div>
+      <div class="row mono"><span>Low</span><span>High</span></div>
+      <p class="sm mint" style="margin-top: 6px">Open body ›</p>
+    </div>
+  </div>
+</a>
+</main>
+<div class="fade"></div>
+<nav class="tabbar" aria-label="Tabs">
+  <a class="tb on" href="app-today.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Today</a>
+  <a class="tb" href="app-body.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M6 9.5h12M12 9.5V15M9 21l3-6 3 6"/></svg>Body</a>
+  <a class="plus" href="app-log.html" aria-label="Log a session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+  <span class="tb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8M15 7h5v5"/></svg>Trends</span>
+  <a class="tb" href="app-history.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>History</a>
+</nav>
+</div>
+
+</body>
+</html>

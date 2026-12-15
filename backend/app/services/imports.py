@@ -1112,6 +1112,7 @@ def add_as_session(
         sport=sport.value,
         duration_min=inputs.duration_min,
         session_rpe=inputs.session_rpe,
+        rpe_rated_at=now if inputs.session_rpe is not None else None,
         original_text="",
         overall_confidence=inputs.confidence,
         source=inputs.source.value,

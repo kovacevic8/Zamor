@@ -5,8 +5,14 @@ type SparklineProps = {
   points: ReadonlyArray<{ date: string; value: number }>;
   /** Last day of the 28-day window (the API's `today`). */
   end: string;
-  /** The usual range (25th to 75th percentile), drawn as a neutral band when known. */
-  band?: { low: number; high: number } | null;
+  /**
+   * The range most of the last 28 days fell in (the API's 10th to 90th percentile), drawn as a
+   * neutral band when known. `lastDay` (the API's `baseline_end`) is the last day the range was
+   * computed from: the band stops there, so the 7 days being averaged sit to its right.
+   */
+  band?: { low: number; high: number; lastDay?: string | null } | null;
+  /** Days with an illness note (ISO dates): a neutral dashed line on each. The caller prints the same days as text. */
+  marks?: readonly string[];
   days?: number;
 };
 
@@ -22,10 +28,12 @@ function dayIndex(start: string, date: string): number {
 
 /**
  * A small line of the last 28 days, purely visual (`aria-hidden`): the caller always prints the
- * values as text. Neutral colours only (no good/bad colouring); the usual range is a muted band.
- * Days without a value leave a gap in the line.
+ * values as text. Neutral colours only (no good/bad colouring); the range most of the last 28 days fell in is a muted band
+ * over the days it was computed from.
+ * Days without a value leave a gap in the line. A marked day (an illness note) is a dashed vertical
+ * line in the same neutral colour, never a colour of its own.
  */
-export function Sparkline({ points, end, band = null, days = 28 }: SparklineProps) {
+export function Sparkline({ points, end, band = null, marks = [], days = 28 }: SparklineProps) {
   const start = addDays(end, -(days - 1));
   const inWindow = points.filter((point) => {
     const index = dayIndex(start, point.date);
@@ -53,6 +61,9 @@ export function Sparkline({ points, end, band = null, days = 28 }: SparklineProp
     previous = index;
   }
   if (current.length > 0) runs.push(current.join(" "));
+  // The band covers the days of the range's own window that are on the line (none: full width).
+  const bandLast = band?.lastDay ? Math.min(days - 1, Math.max(0, dayIndex(start, band.lastDay))) : days - 1;
+  const markIndexes = [...new Set(marks.map((date) => dayIndex(start, date)))].filter((index) => index >= 0 && index < days);
 
   return (
     <svg
@@ -66,13 +77,28 @@ export function Sparkline({ points, end, band = null, days = 28 }: SparklineProp
       {band ? (
         <rect
           x={PAD}
-          width={WIDTH - 2 * PAD}
+          width={Math.max(1, x(bandLast) - PAD)}
           y={y(band.high)}
           height={Math.max(1, y(band.low) - y(band.high))}
           className="fill-surface-muted"
           data-testid="sparkline-band"
         />
       ) : null}
+      {markIndexes.map((index) => (
+        <line
+          key={index}
+          x1={x(index)}
+          x2={x(index)}
+          y1={0}
+          y2={HEIGHT}
+          stroke="currentColor"
+          strokeWidth={1}
+          strokeDasharray="2 3"
+          strokeOpacity={0.7}
+          vectorEffect="non-scaling-stroke"
+          data-testid="sparkline-mark"
+        />
+      ))}
       {runs.map((d) => (
         <path key={d} d={d} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
       ))}

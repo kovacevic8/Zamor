@@ -17,34 +17,30 @@ export const CONNECTIONS_LINK = "Connect WHOOP or Garmin, or import from Apple H
 
 export const CONNECT_TITLE = "Connect data";
 export const BACK_TO_YOU = "Back to You";
-export const CONNECT_INTRO =
-  "Bring in workouts, heart rate and sleep from your phone or watch. Imported workouts don't count until you confirm them.";
 
 export const APPLE_HEADING = "Apple Health";
 export const HOW_TO_HEADING = "How to get the file";
 /** docs/API.md "Imports": the zip from Health > profile > Export All Health Data, or its export.xml. */
 export const HOW_TO_STEPS: readonly string[] = [
-  "On your iPhone, open the Health app.",
-  "Tap your profile picture, then Export All Health Data.",
-  "Share the zip file to this device (for example with AirDrop or Files).",
-  "Choose it below. You can pick the zip, or the export.xml inside it.",
+  "In the Health app, tap your profile picture.",
+  "Tap Export All Health Data.",
+  "Choose the zip file here.",
 ];
 
 /** The two privacy lines, verbatim (Phase 6 plan, default 1). */
 export const PRIVACY_LINES: readonly string[] = [
-  "We keep workouts, resting heart rate, heart rate variability and sleep time from the last 180 days.",
-  "The file itself is deleted right after reading.",
+  "Kept: workouts, resting heart rate, heart rate variability and sleep, last 180 days.",
+  "The file is deleted after reading.",
 ];
 
 export const FILE_LABEL = "Apple Health export (.zip or .xml)";
-export const FILE_HINT = "Large exports can take a minute to upload.";
 export const NO_FILE_CHOSEN = "Choose a file first.";
 export const IMPORT_BUTTON = "Import";
 export const READING_STATUS = "Reading your file…";
 export const CANCEL_UPLOAD = "Cancel";
 export const UPLOAD_CANCELLED = "Upload cancelled. Nothing was imported.";
 /** Shown while the background import runs (launch final L4): the job id lives only in this page. */
-export const READING_LEAVE_NOTE = "You can leave this page; new workouts will appear in Review workouts.";
+export const READING_LEAVE_NOTE = "You can leave this page.";
 /** After about 15 minutes of polling without an answer. */
 export const STILL_WORKING = "Still working — check back later.";
 /** Polling stopped on an unexpected answer; the import itself may still finish. */
@@ -109,11 +105,11 @@ export function reviewWorkoutsLink(count: number): string {
 export const REVIEW_WORKOUTS_LINK = "Review imported workouts";
 
 export const HEALTH_CONNECT_HEADING = "Google Health Connect";
-export const HEALTH_CONNECT_NOTE = "Google Health Connect needs our phone app, which isn't available yet.";
+export const HEALTH_CONNECT_NOTE = "Not available yet.";
 
 export const REMOVE_HEADING = "Remove imported values";
 export const REMOVE_TEXT =
-  "Deletes the resting heart rate, heart rate variability and sleep values imported from Apple Health. Your logged sessions stay. To remove an imported workout, open Review workouts.";
+  "Deletes heart rate and sleep values imported from Apple Health. Your sessions stay.";
 export const REMOVE_BUTTON = "Delete Apple Health heart rate and sleep values";
 export const REMOVE_CONFIRM_HEADING = "Delete these values?";
 export const REMOVE_CONFIRM_TEXT = "They can't be brought back, but you can import the file again.";
@@ -128,8 +124,6 @@ export const REVIEW_TITLE = "Review workouts";
 export const BACK_TO_CONNECT = "Back to Connect data";
 /** Verbatim (AC6.2): nothing counts until the athlete confirms. */
 export const NOT_COUNTED_LINE = "Imported workouts don't count until you confirm them.";
-export const REVIEW_INTRO =
-  "Link a workout to a session you already logged, add it as a new session, or ignore it.";
 
 export const STATUS_TABS_LABEL = "Workouts";
 export const STATUS_TAB_LABELS = {
@@ -145,7 +139,7 @@ export const EMPTY_TITLES = {
   added: "No workouts added as sessions",
   ignored: "No ignored workouts",
 } as const;
-export const EMPTY_UNREVIEWED_DESCRIPTION = "Connect an app or import a file from Apple Health to see your workouts here.";
+export const EMPTY_UNREVIEWED_DESCRIPTION = "Connect an app or import from Apple Health.";
 export const IMPORT_LINK = "Connect data";
 
 export const FROM_APPLE_HEALTH = "From Apple Health";
@@ -167,14 +161,14 @@ export const DELETE_ACTION = "Delete";
 export const CANCEL_ACTION = "Cancel";
 
 export const LINK_HEADING = "Link this workout";
-export const LINK_EXPLAIN = "Linking marks them as the same session, so nothing is counted twice. Your session's load stays as it is.";
+export const LINK_EXPLAIN = "Marks them as one session. Nothing is counted twice.";
 export function watchDurationLabel(watchMin: string, yoursMin: string): string {
   return `Use the watch's duration (${watchMin}) instead of yours (${yoursMin})`;
 }
 export function watchDurationNoSessionLabel(watchMin: string): string {
   return `Use the watch's duration (${watchMin}) for the session (it has none yet)`;
 }
-export const WATCH_DURATION_HINT = "This changes the session's duration, so its estimated load is worked out again.";
+export const WATCH_DURATION_HINT = "The session's load is worked out again.";
 export const CONFIRM_LINK = "Confirm link";
 
 // Manual link: pick a logged session from the workout's day or the day either side.
@@ -182,7 +176,7 @@ export const PICK_OTHER_ACTION = "Link to a different session";
 export const PICK_ACTION = "Link to a logged session";
 export const PICK_HEADING = "Choose a session to link";
 export function pickIntro(dayText: string): string {
-  return `Your logged sessions from the day before to the day after ${dayText}. Sessions already linked to a workout aren't shown.`;
+  return `Unlinked sessions within a day of ${dayText}.`;
 }
 export function pickEmpty(dayText: string): string {
   return `No other logged sessions around ${dayText}. You can add the workout as a session instead.`;
@@ -197,10 +191,9 @@ export function candidateDetails(sportText: string, durationText: string | null,
 
 export const ADD_HEADING = "Add as a new session";
 export function addExplain(durationText: string): string {
-  return `${NOT_COUNTED_LINE} Adding it logs a session with the watch's duration (${durationText}) and the effort you pick.`;
+  return `Logs a session with the watch's duration (${durationText}) and the effort you pick.`;
 }
 export const RPE_LABEL = "Session RPE (0-10)";
-export const RPE_HINT = "0 = rest · 10 = maximal";
 export const RPE_REQUIRED = "Pick how hard it was, from 0 to 10.";
 export const CONFIRM_ADD = "Add session";
 
@@ -217,7 +210,6 @@ export function sourceDeletedNote(sourceName: string): string {
   return `${sourceName} no longer has this workout. Your session is unchanged.`;
 }
 export const ADDED_CANNOT_UNDO = "To undo, delete the session itself.";
-export const IGNORED_NOTE = "Ignored. It doesn't count toward anything.";
 
 export const DONE_LINKED = "Linked. Nothing is counted twice.";
 export const DONE_ADDED = "Added. It counts toward your estimated load now.";
@@ -249,7 +241,6 @@ export function distanceLine(metres: number | null): string | null {
 export function workoutsToReviewLabel(count: number): string {
   return count === 1 ? "1 workout to review" : `${String(count)} workouts to review`;
 }
-export const WORKOUTS_TO_REVIEW_HINT = "From your apps and imports. They don't count until you confirm them.";
 
 // --- Connected apps (integrations, docs/INTEGRATIONS.md, docs/API.md "Connections") -----------
 // Plain provider names, no logos. What Zamor keeps is listed exactly (plan default 1); readiness
@@ -266,7 +257,6 @@ export function providerName(value: string | null | undefined): string {
 }
 
 export const CONNECTED_APPS_HEADING = "Connected apps";
-export const CONNECTED_APPS_INTRO = "Connect an account once and new workouts, heart rate and sleep come in on their own.";
 
 /**
  * What Zamor keeps from each provider, verbatim. The providers also send their own readiness-style
@@ -274,9 +264,9 @@ export const CONNECTED_APPS_INTRO = "Connect an account once and new workouts, h
  */
 export const PROVIDER_READS: Record<Provider, string> = {
   whoop:
-    "Zamor keeps your workouts, resting heart rate, heart rate variability and sleep time. WHOOP also sends its Recovery and Strain scores; Zamor doesn't keep or show them.",
+    "Zamor keeps workouts, resting heart rate, heart rate variability and sleep. WHOOP's Recovery and Strain scores are not kept or shown.",
   garmin:
-    "Zamor keeps your workouts, resting heart rate, heart rate variability and sleep time. Garmin also sends Body Battery, stress and readiness; Zamor doesn't keep or show them.",
+    "Zamor keeps workouts, resting heart rate, heart rate variability and sleep. Garmin's Body Battery, stress and readiness are not kept or shown.",
 };
 
 export const STATUS_LABELS: Record<ConnectionStatus, string> = {
@@ -286,7 +276,6 @@ export const STATUS_LABELS: Record<ConnectionStatus, string> = {
   revoked: "Access ended",
 };
 export const NOT_AVAILABLE = "Not available yet";
-export const NOT_AVAILABLE_TEXT = "This connection isn't available yet. You can still import from Apple Health below.";
 
 export function connectedOn(dateText: string): string {
   return `Connected on ${dateText}`;
@@ -445,7 +434,7 @@ export function deleteValuesHeading(name: string): string {
   return `Delete ${name} heart rate and sleep values?`;
 }
 export function deleteValuesText(name: string): string {
-  return `Deletes the resting heart rate, heart rate variability and sleep values from ${name}. Your workouts and logged sessions stay. They can't be brought back.`;
+  return `Deletes heart rate and sleep values from ${name}. Workouts and sessions stay. This can't be undone.`;
 }
 export const DELETE_VALUES_CONFIRM = "Yes, delete them";
 export function deleteValuesDone(name: string): string {

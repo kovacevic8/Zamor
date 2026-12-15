@@ -331,8 +331,9 @@ def team_invitation_email(to: str, link: str) -> OutgoingEmail:
     paragraphs = [
         f"You've been invited to join a team on {PRODUCT_NAME}. Open the app to see the "
         "invitation and to accept or decline:",
-        "Joining a team shares none of your information with anyone. If you don't recognise "
-        "the invitation, you can decline.",
+        "Joining a team shows your name and role to the team. None of your training, "
+        "wellness or health information is shared unless you choose to share it. If you "
+        "don't recognise the invitation, you can decline.",
         _footer(),
     ]
     return OutgoingEmail(

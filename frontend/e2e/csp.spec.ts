@@ -77,8 +77,11 @@ test("main flows run under the nonce CSP with no violations and no failed router
   // Landing (signed out), then signup through the form.
   const first = await expectPolicy(page, "/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  // Interact with the body map so its client code and styles run.
-  await page.locator("[role='button'][data-region-id='knee']").first().click();
+  // Interact with a client control so the landing's client code and styles run. (The handoff
+  // landing has no body map any more; the Simple / Detailed stage is its interactive block.)
+  const detailed = page.getByRole("button", { name: /^Detailed/ });
+  await detailed.click();
+  await expect(detailed).toHaveAttribute("aria-expanded", "true");
 
   const second = await expectPolicy(page, "/signup");
   expect(second, "a fresh nonce per request").not.toBe(first);
@@ -97,7 +100,7 @@ test("main flows run under the nonce CSP with no violations and no failed router
   await page.getByRole("listitem").filter({ hasText: "Activity 1" }).getByLabel("RPE (0-10)").fill("6");
   await page.getByRole("button", { name: "Add to my body load" }).click();
   await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("Estimated session load")).toBeVisible();
+  await expect(page.getByText("Session load", { exact: true })).toBeVisible();
 
   // Client-side navigation through the primary tabs.
   const nav = page.getByRole("navigation", { name: "Primary" });

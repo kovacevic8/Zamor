@@ -45,10 +45,13 @@ def test_kb_activities_lists_every_activity_sorted_by_name(
         assert item["sport"] == definition.sport.value
         assert item["kind"] == definition.kind.value
         assert item["base_unit"] == definition.base_unit
-        assert item["base_unit"] in {"minutes", "reps", "count"}
+        assert item["base_unit"] in {"minutes", "reps", "sets", "count"}  # sets: KB 0.7.0
     # The conftest drill is in the list under its KB display name, with its movement patterns
     # in KB order and its regions by max weight desc then id (KB 0.1.0 weights:
     # quadriceps max(0.8, 1.0) = 1.0, whole_body max(1.0, 0.6) = 1.0, knee max(0.6, 0.8) = 0.8 ...).
+    # KB 0.5.0 adds foot {impact 0.4} -> 0.4, hand {muscular 0.2, repetition 0.4} -> 0.4,
+    # shin {muscular 0.4} -> 0.4 and upper_arm {repetition 0.2} -> 0.2, and shows ankle_foot as
+    # "Ankle" (its weights in this entry, joint 0.6 and deceleration 0.6, are unchanged).
     (side_to_side,) = [i for i in items if i["id"] == "tennis_side_to_side_drill"]
     assert side_to_side == {
         "id": "tennis_side_to_side_drill",
@@ -72,12 +75,16 @@ def test_kb_activities_lists_every_activity_sorted_by_name(
             {"region_id": "hip_glutes", "name": "Glutes and hip abductors", "weight": 0.8},
             {"region_id": "knee", "name": "Knee (incl. patellar tendon)", "weight": 0.8},
             {"region_id": "achilles", "name": "Achilles tendon", "weight": 0.6},
-            {"region_id": "ankle_foot", "name": "Ankle and foot", "weight": 0.6},
+            {"region_id": "ankle_foot", "name": "Ankle", "weight": 0.6},
             {"region_id": "calves", "name": "Calves", "weight": 0.6},
             {"region_id": "trunk_obliques", "name": "Trunk and obliques", "weight": 0.6},
+            {"region_id": "foot", "name": "Foot (incl. plantar fascia)", "weight": 0.4},
             {"region_id": "forearm_wrist", "name": "Forearm and wrist", "weight": 0.4},
             {"region_id": "hamstrings", "name": "Hamstrings", "weight": 0.4},
+            {"region_id": "hand", "name": "Hand and fingers", "weight": 0.4},
+            {"region_id": "shin", "name": "Shin (tibialis anterior and tibia)", "weight": 0.4},
             {"region_id": "shoulder", "name": "Shoulder", "weight": 0.4},
+            {"region_id": "upper_arm", "name": "Upper arm (biceps and triceps)", "weight": 0.2},
         ],
     }
 

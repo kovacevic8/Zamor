@@ -1,0 +1,188 @@
+# Sites: joints, tendons and bone, described by plain counts of what was logged (KB 0.7.0).
+#
+# EXPERT-SET. Which activities, movement patterns and sports feed which fact is an expert choice
+# (medical and biomechanics review 2026-12-04, sections 3.1 and 4.2), not a measurement and not
+# yet reviewed by a sport scientist. A site is NOT a load region: no estimate, level, share or
+# colour is computed for it. Every fact is a count of what the athlete logged (`basis: logged`),
+# a count the athlete stated (`basis: stated`) or one openly labelled estimate built from a
+# stated count (`basis: estimated`). Nothing here is compared with a limit.
+#
+# How the engine reads this file: docs/LOAD_MODEL.md section 15 (`load_engine/sites.py`).
+#
+# measure (controlled list, validated by the loader):
+#   serves_counted       serves the athlete stated (LOAD_MODEL.md section 9.1). No `feeds`.
+#   serves_estimated     sets x 40 for matches without a stated serve count (section 9.4). No `feeds`.
+#   sets_played          sets in the match scores the athlete entered (section 9.4). No `feeds`.
+#   minutes              sum of `duration_min` over the activities selected by `feeds`.
+#   minutes_by_surface   the same, one fact per session surface (key and label get the surface).
+#   distance             sum of `reported_distance_m` over the activities selected by `feeds`.
+#   hard_sets            sum of `sets` over the selected activities that were hard (effort 7 or
+#                        more, or intensity high / very high; section 16.2).
+#   profile_text         a profile field as text (`profile_field`). Shown only beside a count.
+#
+# feeds: a list of selectors; an activity is selected when it matches ANY selector, and it is
+# counted once. Inside one selector every key given must match (ids, patterns, kinds, sports:
+# any one of the listed values). `sports` is the knowledge-base entry's sport, or the session's
+# sport for an activity the knowledge base does not know. `movement_patterns` only match
+# activities the knowledge base knows.
+evidence:
+  - type: expert_estimate
+    note: >-
+      Expert-set (medical and biomechanics review 2026-12-04). The muscle estimate cannot say
+      anything about tendon, joint or bone, so these sites show counts of the activities
+      commonly discussed for each site in the tennis literature (serves for the shoulder, elbow
+      and lower back; court time and backhand type for the wrist; running distance and jump
+      work for the knee, shin, foot and Achilles). The choice of which activity feeds which
+      fact is not validated and no count is a threshold. Pending a sport scientist's review.
+
+sites:
+  - id: shoulder_elbow
+    name: Shoulder and elbow (racket arm)
+    facts:
+      - key: serves_counted
+        label: Serves counted
+        measure: serves_counted
+        unit: serves
+        basis: stated
+      - key: match_serves_estimated
+        label: Match serves estimated from sets
+        measure: serves_estimated
+        unit: serves
+        basis: estimated
+      - key: serve_overhead_minutes
+        label: Minutes of serve and overhead practice
+        measure: minutes
+        unit: min
+        basis: logged
+        feeds:
+          - activity_ids: [tennis_serve_practice, tennis_overhead_drill]
+
+  - id: wrist
+    name: Wrist
+    facts:
+      - key: court_minutes
+        label: Court minutes
+        measure: minutes
+        unit: min
+        basis: logged
+        feeds:
+          - sports: [tennis]
+            kinds: [sport_drill, match]
+      - key: backhand
+        label: Backhand
+        measure: profile_text
+        profile_field: backhand
+        basis: stated
+      - key: playing_hand
+        label: Playing hand
+        measure: profile_text
+        profile_field: handedness
+        basis: stated
+
+  - id: lower_back
+    name: Lower back
+    facts:
+      - key: serves_counted
+        label: Serves counted
+        measure: serves_counted
+        unit: serves
+        basis: stated
+      - key: match_serves_estimated
+        label: Match serves estimated from sets
+        measure: serves_estimated
+        unit: serves
+        basis: estimated
+      - key: sets_played
+        label: Sets played
+        measure: sets_played
+        unit: sets
+        basis: stated
+      - key: hard_back_strength_sets
+        label: Hard strength sets of squat, deadlift and hinge lifts
+        measure: hard_sets
+        unit: sets
+        basis: logged
+        feeds:
+          - kinds: [strength]
+            movement_patterns: [squat, hinge]
+
+  - id: hip_groin
+    name: Hip and groin
+    facts:
+      - key: match_and_movement_minutes
+        label: Minutes of matches and movement drills
+        measure: minutes
+        unit: min
+        basis: logged
+        feeds:
+          - kinds: [match]
+          - activity_ids:
+              [tennis_side_to_side_drill, tennis_footwork_drill, tennis_point_play]
+
+  - id: knee
+    name: Knee (front)
+    facts:
+      - key: jump_landing_minutes
+        label: Minutes of jump and landing work
+        measure: minutes
+        unit: min
+        basis: logged
+        feeds:
+          - movement_patterns: [jump, landing]
+      - key: running_distance
+        label: Running distance
+        measure: distance
+        unit: m
+        basis: logged
+        feeds:
+          - movement_patterns: [jog, sprint]
+          - sports: [running]
+      - key: hard_lower_body_strength_sets
+        label: Hard lower-body strength sets
+        measure: hard_sets
+        unit: sets
+        basis: logged
+        feeds:
+          - kinds: [strength]
+            movement_patterns:
+              [squat, hinge, lunge_split, eccentric_knee_flexion, hip_adduction]
+
+  - id: shin_foot
+    name: Shin and foot
+    facts:
+      - key: running_distance
+        label: Running distance
+        measure: distance
+        unit: m
+        basis: logged
+        feeds:
+          - movement_patterns: [jog, sprint]
+          - sports: [running]
+      - key: court_minutes
+        label: Court minutes
+        measure: minutes_by_surface
+        unit: min
+        basis: logged
+        feeds:
+          - sports: [tennis]
+            kinds: [sport_drill, match]
+
+  - id: achilles_calf
+    name: Achilles and calf
+    facts:
+      - key: running_distance
+        label: Running distance
+        measure: distance
+        unit: m
+        basis: logged
+        feeds:
+          - movement_patterns: [jog, sprint]
+          - sports: [running]
+      - key: footwork_sprint_jump_minutes
+        label: Minutes of footwork, sprint and jump work
+        measure: minutes
+        unit: min
+        basis: logged
+        feeds:
+          - movement_patterns: [sprint, jump, landing, skipping_hops]
+          - activity_ids: [tennis_footwork_drill]

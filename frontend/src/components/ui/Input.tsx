@@ -18,7 +18,7 @@ export function Input({ id, label, hint, error, optional, className, ...rest }: 
   const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="ui-field flex flex-col gap-1">
       <Label htmlFor={id} optional={optional}>
         {label}
       </Label>

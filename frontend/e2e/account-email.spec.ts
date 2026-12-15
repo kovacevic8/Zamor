@@ -19,7 +19,7 @@ import {
  */
 test.skip(!!process.env.E2E_BASE_URL, "needs the local e2e backend's database for the emailed tokens");
 
-const BANNER = "Confirm your email so your account is fully set up.";
+const BANNER = "Confirm your email to share or connect apps.";
 
 test("signup through the form, the banner, then the emailed link confirms the email", async ({ page }) => {
   const email = uniqueEmail("verify");
@@ -193,7 +193,7 @@ test("unconfirmed accounts get the confirm-email notice on sharing and connectin
   await form.getByRole("button", { name: "Send invitation" }).click();
   const gate = form.getByTestId("email-gate");
   await expect(gate).toContainText("Confirm your email first");
-  await expect(gate).toContainText("To share or accept sharing, link or approve as a guardian, send proposals or connect apps, confirm your email address.");
+  await expect(gate).toContainText("Open the link we emailed you, or ask for a new one.");
   await expect(page.getByText("Please confirm your email address first", { exact: false })).toHaveCount(0);
   await expectNoSeriousAxeViolations(page);
   await gate.getByRole("button", { name: "Resend email" }).click();

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     default: APP_NAME,
     template: `%s · ${APP_NAME}`,
   },
-  description: `Describe your training in your own words. ${APP_NAME} keeps track.`,
+  description: "A training record for athletes and the people they choose to share it with.",
   applicationName: APP_NAME,
   appleWebApp: {
     capable: true,

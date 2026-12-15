@@ -684,12 +684,31 @@ def invite(
     18, deactivated or a verified adult. Only a verified adult account without an open
     membership of the team gets the invitation attached at once (and one email after the
     response, at most one per team and address per 7 days). `409 membership_exists` only when
-    the email's hash matches a non-ended membership or waiting invitation of the team."""
+    the email's hash matches a non-ended membership or waiting invitation of the team (worded
+    for the inviter, `errors.membership_invitation_exists`). The timing floor applies to every
+    answer after the rate limit, refusals included (`finally`)."""
     retry_after = limiter.consume(db, f"user:{actor.user.id}")
     if retry_after is not None:
         logger.info("membership invite rate limited user_id=%s", actor.user.id)
         raise errors.membership_invite_rate_limited(retry_after)
     started = clock()
+    try:
+        return _invite(db, actor, team_id, payload, settings, now)
+    finally:
+        remaining = settings.grant_create_min_response_seconds - (clock() - started)
+        if remaining > 0:
+            sleep(remaining)
+
+
+def _invite(
+    db: Session,
+    actor: Actor,
+    team_id: uuid.UUID,
+    payload: MembershipInvitationCreate,
+    settings: Settings,
+    now: datetime,
+) -> tuple[MembershipInvitationSent, list[OutgoingEmail]]:
+    """`invite` after the rate limit, without the timing floor."""
     access = _visible_team(db, actor, team_id)
     acting = access.active_role
     allowed = INVITABLE_BY.get(acting) if acting is not None else None
@@ -714,7 +733,7 @@ def invite(
     )
     if taken:
         db.rollback()
-        raise errors.membership_exists()
+        raise errors.membership_invitation_exists()
     attach_to: User | None = None
     if eligible and invitee is not None:
         already = db.scalar(
@@ -754,7 +773,7 @@ def invite(
         db.flush()
     except IntegrityError:
         db.rollback()
-        raise errors.membership_exists() from None
+        raise errors.membership_invitation_exists() from None
     audit_membership_event(
         db, actor_user_id=actor.user.id, action="invite", object_id=membership.id,
         team_id=team_id, now=now,
@@ -773,11 +792,7 @@ def invite(
         team_id,
         membership.role,
     )
-    out = _sent_out(membership, now)
-    remaining = settings.grant_create_min_response_seconds - (clock() - started)
-    if remaining > 0:
-        sleep(remaining)
-    return out, messages
+    return _sent_out(membership, now), messages
 
 
 def list_team_invitations(

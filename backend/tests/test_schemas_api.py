@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from pydantic.fields import FieldInfo
 
 from app.core.sport_capabilities import capabilities_for
+from app.db.models import ACTIVITY_MANUAL_FIELDS
 from app.schemas.auth import (
     AthleteOut,
     AuthResponse,
@@ -284,13 +285,24 @@ def test_activity_out_mirrors_parsed_activity() -> None:
     out = ActivityOut.model_validate({**make_activity(), "id": str(uuid4()), "position": 0})
     assert out.name_raw == "side to side hitting"
     assert out.position == 0
-    assert set(ActivityOut.model_fields) == set(ParsedActivity.model_fields) | {"id", "position"}
+    # 2026-12-04: plus the hand-entered `reported_distance_m`, which is deliberately not a
+    # `ParsedActivity` field (the parser never reads a distance from the text).
+    assert set(ActivityOut.model_fields) == set(ParsedActivity.model_fields) | {
+        "id",
+        "position",
+        "reported_distance_m",
+    }
+    assert set(ACTIVITY_MANUAL_FIELDS) == {"reported_distance_m"}
+    assert out.reported_distance_m is None
     with pytest.raises(ValidationError):  # ParsedActivity cross-field rules still apply
         ActivityOut.model_validate({**make_activity(sets=3), "id": str(uuid4()), "position": 0})
 
 
 def test_activity_patch_covers_every_parsed_activity_field() -> None:
-    assert set(ActivityPatch.model_fields) == set(ParsedActivity.model_fields)
+    # every `ParsedActivity` field, plus the hand-entered column (`reported_distance_m`)
+    assert set(ActivityPatch.model_fields) == set(ParsedActivity.model_fields) | set(
+        ACTIVITY_MANUAL_FIELDS
+    )
     assert all(f.default is None for f in ActivityPatch.model_fields.values())
 
 
@@ -354,6 +366,8 @@ def test_activity_patch_constraints_are_parsed_activity_constraints() -> None:
     """`ActivityPatch` reuses the `Annotated` aliases of `ParsedActivity`: every field has the
     same base type and the same constraint metadata, so the two cannot drift."""
     for name, patch_field in ActivityPatch.model_fields.items():
+        if name in ACTIVITY_MANUAL_FIELDS:  # not a `ParsedActivity` field; bounds checked below
+            continue
         parsed_field = ParsedActivity.model_fields[name]
         assert _effective_constraints(patch_field) == _effective_constraints(parsed_field), name
     # The helper really sees constraints (it is not comparing empty lists).
@@ -371,7 +385,16 @@ def test_activity_patch_json_schema_matches_parsed_activity_and_documented_bound
     parsed = ParsedActivity.model_json_schema()["properties"]
     patch = ActivityPatch.model_json_schema()["properties"]
     for name in ActivityPatch.model_fields:
+        if name in ACTIVITY_MANUAL_FIELDS:
+            continue
         assert _core_schema(patch[name]) == _core_schema(parsed[name]), name
+    # the one hand-entered field has its own documented bounds: above 0, at most 1,000 km
+    assert "reported_distance_m" not in parsed
+    assert _core_schema(patch["reported_distance_m"]) == {
+        "type": "number",
+        "exclusiveMinimum": 0.0,
+        "maximum": 1000000.0,
+    }
     assert _core_schema(parsed["sets"]) == {"type": "integer", "minimum": 1, "maximum": 50}
     assert _core_schema(parsed["reps"]) == {"type": "integer", "minimum": 1, "maximum": 200}
     assert _core_schema(parsed["load_kg"]) == {"type": "number", "minimum": 0.0, "maximum": 600.0}

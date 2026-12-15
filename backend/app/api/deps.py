@@ -269,6 +269,7 @@ def build_llm_client(settings: Settings) -> LLMClient | None:
         return None
     return AnthropicClient(
         api_key=settings.anthropic_api_key.get_secret_value(),
+        workspace_id=settings.anthropic_workspace_id,
         model=settings.parser_model,
         fallback_model=settings.parser_fallback_model,
         timeout_s=settings.parser_timeout_seconds,

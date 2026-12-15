@@ -10,7 +10,6 @@ import {
   ADD_MATCH_LABEL,
   DELETE_MATCH_LABEL,
   MATCHES_HEADING,
-  MATCHES_NOTE,
   MATCH_DELETE_ERROR,
   MATCH_SAVE_ERROR,
   NO_MATCHES_MESSAGE,
@@ -20,7 +19,7 @@ import {
 import {
   MAX_MATCHES_PER_SESSION,
   emptyMatchForm,
-  formToMatchIn,
+  formToMatchCreate,
   matchDiff,
   matchToForm,
   summarizeMatch,
@@ -50,7 +49,9 @@ function describeSaveError(error: unknown): string {
 /**
  * The session's matches (session detail): one summary line each, "Edit" (`PATCH /matches/{id}`),
  * "Delete match" with a confirmation (`DELETE /matches/{id}`) and "Add a match"
- * (`POST /sessions/{id}/matches`). A match carries no load number and changes no estimate.
+ * (`POST /sessions/{id}/matches`). The summary and the form carry the detail entered by hand
+ * (format, games played, singles or doubles). A match carries no load number and changes no
+ * estimate.
  */
 export function MatchesCard({ sessionId, matches, sessionSurface, onChanged }: MatchesCardProps) {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
@@ -77,7 +78,7 @@ export function MatchesCard({ sessionId, matches, sessionSurface, onChanged }: M
     setError(null);
     try {
       if (editing.id === "new") {
-        await createMatch(sessionId, formToMatchIn(editing.form));
+        await createMatch(sessionId, formToMatchCreate(editing.form));
       } else {
         const stored = matches.find((match) => match.id === editing.id);
         const patch = stored ? matchDiff(stored, editing.form) : {};
@@ -136,12 +137,9 @@ export function MatchesCard({ sessionId, matches, sessionSurface, onChanged }: M
 
   return (
     <Card as="section" aria-labelledby="session-matches-heading" className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h2 id="session-matches-heading" className="text-lg font-semibold">
-          {MATCHES_HEADING}
-        </h2>
-        <p className="text-sm text-muted">{MATCHES_NOTE}</p>
-      </div>
+      <h2 id="session-matches-heading" className="text-lg font-semibold">
+        {MATCHES_HEADING}
+      </h2>
       {matches.length === 0 && editing?.id !== "new" ? <p className="text-sm text-muted">{NO_MATCHES_MESSAGE}</p> : null}
       {matches.length > 0 ? (
         <ol className="flex flex-col gap-2" aria-label={MATCHES_HEADING}>

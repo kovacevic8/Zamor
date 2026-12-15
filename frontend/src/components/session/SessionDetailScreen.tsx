@@ -7,11 +7,11 @@ import { useAthleteCapabilities } from "@/components/layout/AthleteProvider";
 import {
   Button,
   Card,
-  ConfidenceBadge,
   EmptyState,
   ErrorMessage,
   SourceBadge,
   Spinner,
+  focusChoiceGroup,
 } from "@/components/ui";
 import { isApiError } from "@/lib/api/client";
 import { deleteSession, getSession, patchActivity, patchSession } from "@/lib/api/endpoints";
@@ -23,6 +23,7 @@ import { describePhrasesNotSaved, rememberPhrases, useRememberPhrase, type Phras
 import {
   activityDiff,
   activityToForm,
+  formDistanceM,
   formToActivity,
   hasErrors,
   sessionDiff,
@@ -36,18 +37,23 @@ import {
 } from "@/lib/session/activityForm";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { ActivityCard } from "./ActivityCard";
+import { ADD_EFFORT_LABEL, ActivityEffort } from "./ActivityEffort";
 import { ActivityFields } from "./ActivityFields";
 import { ActivitySummary } from "./ActivitySummary";
 import { CorrectionsList } from "./CorrectionsList";
+import { DifferentialEffort } from "./DifferentialEffort";
 import { KbChips, kbEntry } from "./KbChips";
 import { RememberPhraseToggle } from "./RememberPhraseToggle";
 import { SessionFields } from "./SessionFields";
+import { SessionBasisNote } from "./SessionBasisNote";
+import { SessionContext } from "./SessionContext";
 import { SessionLoadCard } from "./SessionLoadCard";
 import { SessionPlanComparison } from "@/components/planning/PlannedVsActualCard";
 import { MatchesCard } from "@/components/tennis/MatchesCard";
 import { WeatherCard } from "@/components/tennis/WeatherCard";
 import { weatherOf } from "@/lib/tennis/weather";
 import { formatMatchCount } from "@/lib/tennis/brief";
+import { START_TIME_LABEL, describeRatingDelay, startTimeToInput } from "@/lib/session/context";
 
 type LoadState =
   | { status: "loading" }
@@ -57,6 +63,12 @@ type LoadState =
 
 export const NO_CHANGES_MESSAGE = "Nothing changed, so nothing was saved.";
 export const FIELDS_NEED_A_LOOK_MESSAGE = "Some fields need a second look before saving.";
+
+export const EFFORT_SAVE_FAILED_MESSAGE = "Couldn't save the effort rating. Please try again.";
+
+function effortIdPrefix(position: number): string {
+  return `detail-activity-${String(position)}-effort`;
+}
 
 function savedNotice(subject: "Changes" | "Session", added: number): string {
   return added === 1
@@ -91,6 +103,10 @@ export function SessionDetailScreen({ id }: { id: string }) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const estimate = useSessionLoad(id);
   const reloadEstimate = estimate.reload;
+  // The estimate's view of each activity (AI policy): an unmatched activity that was estimated
+  // by AI is not "not recognised". Empty until the estimate has loaded, and with the policy off.
+  const estimateStateByPosition = new Map((estimate.data?.activities ?? []).map((row) => [row.position, row.estimate_state] as const));
+  const aiEstimatedCount = [...estimateStateByPosition.values()].filter((value) => value === "ai_estimated").length;
   const [editing, setEditing] = useState<Record<number, ActivityForm>>({});
   /** "Remember this" per edited activity (on unless switched off); applies when the match changed. */
   const [remember, setRemember] = useState<Record<number, boolean>>({});
@@ -109,6 +125,11 @@ export function SessionDetailScreen({ id }: { id: string }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  /** "Add effort": the position of the activity whose rating group is open, if any. */
+  const [effortFor, setEffortFor] = useState<number | null>(null);
+  useEffect(() => {
+    if (effortFor !== null) focusChoiceGroup(effortIdPrefix(effortFor));
+  }, [effortFor]);
 
   const load = useCallback(
     (): Promise<SessionDetail | null> =>
@@ -156,7 +177,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
         <h1 className="mb-4 text-2xl font-bold tracking-tight">Session</h1>
         <EmptyState
           title="We couldn't find that session"
-          description="It may have been deleted, or the link is out of date."
+          description="It may have been deleted."
           action={
             <Link
               href="/history"
@@ -183,6 +204,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
   }
 
   const { session } = state;
+  const ratingDelay = session.session_rpe == null ? null : describeRatingDelay(session);
   const editingPositions = Object.keys(editing).map(Number);
   const anyEditing = editingPositions.length > 0;
 
@@ -251,7 +273,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
       const form = editing[position];
       const stored = session.activities[position];
       if (!form || !stored) return [];
-      const patch = activityDiff(stored, formToActivity(form));
+      const patch = activityDiff(stored, formToActivity(form), formDistanceM(form));
       return Object.keys(patch).length === 0 ? [] : [{ position, patch }];
     });
 
@@ -288,6 +310,30 @@ export function SessionDetailScreen({ id }: { id: string }) {
     setEditing({});
     setRemember({});
     if (refreshed) setNotice(savedNotice("Changes", refreshed.corrections.length - before) + phrasesNotSavedSuffix(failed));
+  }
+
+  /** "Add effort": one tap on a rating saves it through the same activity PATCH as an edit. */
+  async function handleAddEffort(position: number, rpe: number) {
+    const stored = session.activities[position];
+    if (!stored) return;
+    setSaving(true);
+    setSaveError(null);
+    setNotice(null);
+    try {
+      // A stated intensity word would outrank the rating in the estimate, so the rating replaces it.
+      await patchActivity(session.id, position, stored.intensity ? { rpe, intensity: null } : { rpe });
+    } catch (error) {
+      if (redirectIfUnauthorized(error)) return;
+      setSaveError(isApiError(error) ? error.message : EFFORT_SAVE_FAILED_MESSAGE);
+      setSaving(false);
+      return;
+    }
+    const before = session.corrections.length;
+    const refreshed = await load();
+    reloadEstimate();
+    setSaving(false);
+    setEffortFor(null);
+    if (refreshed) setNotice(savedNotice("Changes", refreshed.corrections.length - before));
   }
 
   function toggleSessionEdit() {
@@ -358,6 +404,9 @@ export function SessionDetailScreen({ id }: { id: string }) {
 
       <SessionLoadCard state={estimate} />
 
+      {/* Beside effort and load: conditions, a late rating, the gap since the last session, heart rate. */}
+      <SessionContext session={session} />
+
       <SessionPlanComparison sessionId={session.id} sessionDate={session.session_date} />
 
       <Card as="section" aria-labelledby="session-summary-heading" className="flex flex-col gap-3">
@@ -376,10 +425,6 @@ export function SessionDetailScreen({ id }: { id: string }) {
         </div>
         {sessionForm ? (
           <>
-            <p className="text-sm text-muted">
-              Sport and date stay as logged. Changing the session RPE or the duration updates the
-              estimated load.
-            </p>
             <SessionFields
               idPrefix="detail-session"
               fields="patchable"
@@ -400,9 +445,18 @@ export function SessionDetailScreen({ id }: { id: string }) {
             <dd className="font-medium">{formatDate(session.session_date)}</dd>
             <dt className="text-muted">Duration</dt>
             <dd className="font-medium">{formatDuration(session.duration_min)}</dd>
+            {session.start_time ? (
+              <>
+                <dt className="text-muted">{START_TIME_LABEL}</dt>
+                <dd className="font-medium" data-testid="session-start-time">
+                  {startTimeToInput(session.start_time)}
+                </dd>
+              </>
+            ) : null}
             <dt className="text-muted">Session RPE</dt>
             <dd className="font-medium" data-testid="session-rpe">
               {session.session_rpe ?? "Not set"}
+              {ratingDelay ? <span className="font-normal text-muted"> · {ratingDelay}</span> : null}
             </dd>
             {capabilities.surface || session.surface ? (
               <>
@@ -423,8 +477,9 @@ export function SessionDetailScreen({ id }: { id: string }) {
             {sessionNotice}
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-1.5">
-          <ConfidenceBadge value={session.overall_confidence} />
+        {/* What the session rests on, in facts (2026-12-02), instead of a confidence word. */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <SessionBasisNote session={{ ...session, aiEstimated: aiEstimatedCount }} />
           <SourceBadge source={session.source} />
         </div>
         <details className="rounded-lg border border-border">
@@ -436,6 +491,9 @@ export function SessionDetailScreen({ id }: { id: string }) {
           </blockquote>
         </details>
       </Card>
+
+      {/* The athlete's own three ratings: private, in no number. */}
+      <DifferentialEffort sessionId={session.id} session={session} onChanged={load} />
 
       {/* Phase 7: match logging needs the `matches` capability; saved matches always show. */}
       {(capabilities.matches && session.sport === "tennis") || session.matches.length > 0 ? (
@@ -470,6 +528,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
                       canonicalId={form ? form.canonical_id : (activity.canonical_id ?? null)}
                       nameRaw={form ? form.name_raw : activity.name_raw}
                       kb={kb}
+                      estimateState={estimateStateByPosition.get(activity.position) ?? null}
                       onPick={(choice) => pickMatch(activity.position, choice.id)}
                     />
                     {form && form.canonical_id && matchChanged(activity.position, form) ? (
@@ -485,14 +544,31 @@ export function SessionDetailScreen({ id }: { id: string }) {
                   </div>
                 }
                 actions={
-                  <Button
-                    variant={form ? "ghost" : "secondary"}
-                    className="px-3 text-sm"
-                    aria-pressed={Boolean(form)}
-                    onClick={() => toggleEdit(activity.position)}
-                  >
-                    {form ? "Cancel edit" : "Edit"}
-                  </Button>
+                  <>
+                    {/* No rating yet: a quiet way to add one without opening the whole form. */}
+                    {!form && activity.rpe == null ? (
+                      <Button
+                        variant="ghost"
+                        className="px-3 text-sm"
+                        aria-expanded={effortFor === activity.position}
+                        onClick={() => setEffortFor((current) => (current === activity.position ? null : activity.position))}
+                        data-testid="add-effort"
+                      >
+                        {ADD_EFFORT_LABEL}
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant={form ? "ghost" : "secondary"}
+                      className="px-3 text-sm"
+                      aria-pressed={Boolean(form)}
+                      onClick={() => {
+                        setEffortFor(null);
+                        toggleEdit(activity.position);
+                      }}
+                    >
+                      {form ? "Cancel edit" : "Edit"}
+                    </Button>
+                  </>
                 }
               >
                 {form ? (
@@ -508,7 +584,18 @@ export function SessionDetailScreen({ id }: { id: string }) {
                     }
                   />
                 ) : (
-                  <ActivitySummary activity={activity} />
+                  <>
+                    <ActivitySummary activity={activity} />
+                    {effortFor === activity.position && activity.rpe == null ? (
+                      <ActivityEffort
+                        idPrefix={effortIdPrefix(activity.position)}
+                        rpe=""
+                        onChange={(value) => void handleAddEffort(activity.position, value)}
+                        disabled={saving}
+                        className="mt-3"
+                      />
+                    ) : null}
+                  </>
                 )}
               </ActivityCard>
             );
@@ -540,7 +627,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
         </h2>
         {confirmingDelete ? (
           <Card>
-            <p className="text-sm">Delete this session? This can&rsquo;t be undone.</p>
+            <p className="text-sm">Delete this session? Its activities, matches, corrections and load estimate are deleted too. This can&rsquo;t be undone.</p>
             {deleteError ? <ErrorMessage className="mt-3">{deleteError}</ErrorMessage> : null}
             <div className="mt-3 flex gap-2">
               <Button variant="secondary" onClick={() => setConfirmingDelete(false)} disabled={deleting}>

@@ -9,10 +9,17 @@ import type {
   GrantRole,
   GuardianLinkStatus,
   PlanStatus,
+  MembershipStatus,
+  PrimaryUse,
+  RecordStatus,
+  RecordType,
+  TeamRole,
   EquipmentEventKind,
   EquipmentKind,
   Handedness,
   HumidityBand,
+  Backhand,
+  MatchFormat,
   MatchResult,
   RetiredBy,
   TemperatureBand,
@@ -99,7 +106,7 @@ export const SOURCE_LABELS: Record<Source, string> = {
   reported: "Reported by you",
   wearable: "From a wearable",
   video: "From video",
-  ai_estimated: "Estimated by AI",
+  ai_estimated: "Filled in by AI",
 };
 
 /**
@@ -127,6 +134,8 @@ export const ACTIVITY_FIELD_LABELS: Record<keyof ParsedActivity, string> = {
 
 /** Label for a correction's `field` (a plain string in the API); unknown names are humanized. */
 export function activityFieldLabel(field: string): string {
+  // The one patchable activity field that is not a `ParsedActivity` field (entered by hand).
+  if (field === "reported_distance_m") return "Distance";
   return (ACTIVITY_FIELD_LABELS as Record<string, string | undefined>)[field] ?? humanize(field);
 }
 
@@ -143,6 +152,10 @@ export const SESSION_FIELD_LABELS: Record<keyof SessionPatch, string> = {
   temperature_band: "Temperature",
   humidity_band: "Humidity",
   indoor: "Indoor or outdoor",
+  start_time: "Start time",
+  effort_legs: "Legs (your own rating)",
+  effort_upper_body: "Upper body (your own rating)",
+  effort_breathing: "Breathing (your own rating)",
 };
 
 /** Label for a session-level correction's `field`; unknown names are humanized. */
@@ -159,6 +172,21 @@ export const MATCH_RESULT_LABELS: Record<MatchResult, string> = {
   retired: "Retired",
   walkover: "Walkover",
   unfinished: "Unfinished",
+};
+
+/** How a match was played (migration 0030), as the athlete entered it. */
+export const MATCH_FORMAT_LABELS: Record<MatchFormat, string> = {
+  best_of_3: "Best of 3",
+  best_of_5: "Best of 5",
+  pro_set: "Pro set",
+  tiebreak_sets: "Tiebreak sets",
+  other: "Other",
+};
+
+/** The backhand on the profile (migration 0030). */
+export const BACKHAND_LABELS: Record<Backhand, string> = {
+  one_handed: "One-handed",
+  two_handed: "Two-handed",
 };
 
 /** Who retired (Phase 5 T0): chips on the match form, shown only for a retirement. */
@@ -249,6 +277,8 @@ export const EQUIPMENT_KIND_OPTIONS = optionsFrom(EQUIPMENT_KIND_LABELS);
 export const EQUIPMENT_EVENT_KIND_OPTIONS = optionsFrom(EQUIPMENT_EVENT_KIND_LABELS);
 export const TENSION_UNIT_OPTIONS = optionsFrom(TENSION_UNIT_LABELS);
 export const HANDEDNESS_OPTIONS = optionsFrom(HANDEDNESS_LABELS);
+export const MATCH_FORMAT_OPTIONS = optionsFrom(MATCH_FORMAT_LABELS);
+export const BACKHAND_OPTIONS = optionsFrom(BACKHAND_LABELS);
 
 // --- Sharing (Phase 5) -----------------------------------------------------------------------
 
@@ -259,6 +289,10 @@ export const GRANT_ROLE_LABELS: Record<GrantRole, string> = {
   physio: "Physio",
   guardian: "Guardian",
   family: "Family member",
+  clinician: "Clinician",
+  nutritionist: "Nutritionist",
+  sport_psychologist: "Sport psychologist",
+  athletic_trainer: "Athletic trainer",
 };
 
 /**
@@ -274,6 +308,10 @@ export const DATA_CATEGORY_LABELS: Record<DataCategory, string> = {
   journal: "Journal",
   matches: "Matches",
   cycle: "Cycle",
+  clinical: "Clinical notes",
+  restriction_summary: "Restriction summaries",
+  nutrition: "Nutrition notes",
+  mental_health: "Sport psychology notes",
 };
 
 export const GUARDIAN_LINK_STATUS_LABELS: Record<GuardianLinkStatus, string> = {
@@ -292,4 +330,51 @@ export const PLAN_STATUS_LABELS: Record<PlanStatus, string> = {
   accepted: "Accepted",
   declined: "Declined",
   withdrawn: "Withdrawn",
+};
+
+// --- Teams and records (Phase 7b) ------------------------------------------------------------
+
+/** Roles in a team (`TeamRole`). Membership alone never shows anyone's data. */
+export const TEAM_ROLE_LABELS: Record<TeamRole, string> = {
+  org_admin: "Organization admin",
+  team_manager: "Team manager",
+  coach: "Coach",
+  s_and_c: "S&C coach",
+  physio: "Physio",
+  clinician: "Clinician",
+  nutritionist: "Nutritionist",
+  sport_psychologist: "Sport psychologist",
+  athletic_trainer: "Athletic trainer",
+  athlete: "Athlete",
+};
+
+export const MEMBERSHIP_STATUS_LABELS: Record<MembershipStatus, string> = {
+  invited: "Invited",
+  active: "Active",
+  suspended: "Paused",
+  ended: "Ended",
+};
+
+/** Record types in plain words (`RecordType`). */
+export const RECORD_TYPE_LABELS: Record<RecordType, string> = {
+  practice_note: "Practice note",
+  clinical_note: "Clinical note",
+  restriction_summary: "Restriction summary",
+  nutrition_note: "Nutrition note",
+  psych_note: "Sport psychology note",
+};
+
+/** Record statuses (`RecordStatus`); the screens add a word, never colour alone. */
+export const RECORD_STATUS_LABELS: Record<RecordStatus, string> = {
+  draft: "Draft",
+  approved: "Approved",
+  superseded: "Replaced by a newer version",
+  archived: "Archived",
+};
+
+/** "How will you use Zamor?" (`UserOut.primary_use`, Phase 7b). */
+export const PRIMARY_USE_LABELS: Record<PrimaryUse, string> = {
+  athlete: "As an athlete",
+  staff: "As a coach or staff member",
+  guardian: "As a parent or guardian",
 };

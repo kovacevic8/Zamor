@@ -16,8 +16,7 @@ export default async function LoginPage({
   const { reset } = await searchParams;
   return (
     <>
-      <h1 className="mb-1 text-2xl font-bold tracking-tight">Log in</h1>
-      <p className="mb-6 text-sm text-muted">Welcome back. Pick up where you left off.</p>
+      <h1 className="mb-6 text-2xl font-bold tracking-tight">Log in</h1>
       {reset === "1" ? (
         <p role="status" className="mb-6 rounded-lg border border-border bg-primary-soft px-4 py-3 text-sm" data-testid="reset-done">
           {RESET_DONE_NOTICE}

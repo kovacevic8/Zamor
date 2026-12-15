@@ -23,16 +23,19 @@ function allStrings(): string[] {
 
 describe("account copy", () => {
   it("has the required lines verbatim", () => {
-    expect(copy.EXPORT_PRIVACY_LINE).toBe("Your export includes everything you've logged. Keep the file somewhere safe.");
+    expect(copy.EXPORT_PRIVACY_LINE).toBe("Zamor keeps no copy of the file. Store it somewhere safe.");
+    // The list is behind this disclosure on the screen (trim of 2026-12-03).
+    expect(copy.EXPORT_INCLUDES_LABEL).toBe("What's included");
     expect(copy.MINOR_LINE).toBe("If you're under 18, you might want to talk to a parent or guardian first.");
     expect(copy.ACCOUNT_DELETED_MESSAGE).toBe("Your account has been deleted.");
     expect(copy.PASSWORD_INCORRECT).toBe("Password is incorrect.");
     expect(copy.CONFIRM_WORD).toBe("DELETE");
     expect(copy.ACCOUNT_DELETED_PATH).toBe("/?account=deleted");
     expect(copy.EXPORT_OPTIONS.map((o) => [o.format, o.title, o.description])).toEqual([
-      ["json", "JSON", "Everything, for other apps"],
-      ["csv", "CSV", "Spreadsheets"],
-      ["pdf", "PDF", "A readable summary"],
+      ["json", "JSON", "Complete record, one file"],
+      ["csv", "CSV", "Complete record, spreadsheets in a .zip"],
+      // Still says the PDF is a summary, not the complete record (16.15).
+      ["pdf", "PDF", "Summary of the last 12 weeks, not the complete record"],
     ]);
   });
 
@@ -52,14 +55,38 @@ describe("account copy", () => {
     expect(copy.FINAL_TEXT).toMatch(/You can't get it back\. Backup copies are removed within 14 days\.$/);
   });
 
-  it("export and deletion lists name the Apple Health data and the Ask Zamor setting", () => {
-    const appleHealth = "Data you imported from Apple Health: workouts, heart rate, heart rate variability and sleep.";
+  it("export and deletion lists name the Apple Health, WHOOP and Garmin data and the Ask Zamor setting", () => {
+    const appleHealth =
+      "Imported from Apple Health, WHOOP or Garmin: workouts, resting heart rate, heart rate variability and sleep.";
     expect(copy.IMPORTED_DATA_LINE).toBe(appleHealth);
     expect(copy.EXPORT_INCLUDES).toContain(appleHealth);
     expect(copy.DELETE_WHAT_GOES).toContain(appleHealth);
     expect(copy.EXPORT_INCLUDES.join(" ")).toMatch(/Ask Zamor setting/);
     expect(copy.EXPORT_INCLUDES.join(" ")).toMatch(/Never your questions or answers/);
     expect(copy.DELETE_WHAT_GOES.join(" ")).toMatch(/Ask Zamor setting/);
+  });
+
+  it("the export list names what is stored beyond the log, and what is left out", () => {
+    const text = copy.EXPORT_INCLUDES.join(" ");
+    expect(text).toMatch(/your words, notes, corrections and its stored load estimate/);
+    expect(text).toMatch(/Sharing in both directions: who, which categories and until when/);
+    expect(text).toMatch(/Who viewed what/);
+    expect(text).toMatch(/Team memberships, and records about you or written by you/);
+    expect(text).toMatch(/Not included: your password\. Other people appear by display name only/);
+    expect(copy.EXPORT_INCLUDES).toHaveLength(7);
+  });
+
+  it("the deletion list names connections, records and teams, and what stays without the name", () => {
+    const text = copy.DELETE_WHAT_GOES.join(" ");
+    expect(text).toMatch(/WHOOP and Garmin connections\. Zamor asks each to end its access\./);
+    expect(text).toMatch(/Records about you, every version, whoever wrote them/);
+    expect(text).toMatch(/Team memberships\./);
+    expect(copy.DELETE_WHAT_GOES).toHaveLength(9);
+    expect(copy.DELETE_WHAT_STAYS).toMatch(/^Stays, without your name: plans already accepted or declined/);
+    expect(copy.DELETE_WHAT_STAYS).toMatch(/organizations and teams you created/);
+    expect(copy.DELETE_WHAT_STAYS).toMatch(/waits for a new approval/);
+    // Tight: no line of either list is a paragraph.
+    for (const line of [...copy.DELETE_WHAT_GOES, ...copy.EXPORT_INCLUDES]) expect(line.split(/\s+/).length).toBeLessThanOrEqual(22);
   });
 
   it("describes waits in plain words", () => {

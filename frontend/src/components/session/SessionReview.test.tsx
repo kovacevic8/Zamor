@@ -11,6 +11,7 @@ vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
 import { PICKER_TITLE } from "@/components/load/ActivityPicker";
 import { NOT_RECOGNISED_YET } from "./KbChips";
+import { NOT_COUNTED_NOTE } from "./SessionFields";
 import { ADD_TO_BODY_LOAD, DECODE_TITLE, EDIT_DETAILS_LABEL, REVIEW_FIX_MESSAGE, SessionReview, startsExpanded } from "./SessionReview";
 
 /** What the stub parser returns for "45 min rallying, felt good" (backend/app/parser/client.py). */
@@ -70,7 +71,7 @@ function renderReview(overrides: Partial<React.ComponentProps<typeof SessionRevi
 describe("SessionReview", () => {
   beforeEach(() => resetNavigation());
 
-  it("is titled Decode session, quotes the athlete's text and renders the activity with its confidence, source, assumptions and the clarification chips", async () => {
+  it("is titled Decode session, quotes the athlete's text and renders the activity with its source, what was assumed and the clarification chips", async () => {
     const { container } = render(
       <SessionReview
         draft={stubDraft}
@@ -84,17 +85,23 @@ describe("SessionReview", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: DECODE_TITLE })).toBeInTheDocument();
     expect(screen.getByTestId("decode-bubble")).toHaveTextContent("45 min rallying, felt good");
-    expect(screen.getByText("Activity → Movements → Body parts → Load")).toHaveAttribute("aria-hidden", "true");
+    // Trim of 2026-12-03: no pipeline legend, a short lead, one short promise by the save action.
+    expect(screen.queryByText("Activity → Movements → Body parts → Load")).toBeNull();
+    expect(screen.getByText("What Zamor understood")).toBeInTheDocument();
+    expect(screen.getByText("Nothing is saved until you confirm")).toBeInTheDocument();
+    expect(screen.queryByText(/Everything is editable/)).toBeNull();
 
     const card = screen.getByRole("listitem", { name: "Activity 1" });
     expect(within(card).getByRole("heading", { level: 3, name: "45 min rallying, felt good" })).toBeInTheDocument();
     expect(within(card).getByTestId("activity-summary")).toHaveTextContent("45 min");
     expect(within(card).getByLabelText("Activity name")).toHaveValue("45 min rallying, felt good");
-    expect(within(card).getByText("Low confidence")).toBeInTheDocument();
+    // 2026-12-02: facts in place of the confidence badge (docs/DESIGN.md 16.10).
+    expect(within(card).queryByText(/confidence/i)).not.toBeInTheDocument();
+    expect(within(card).getByTestId("activity-assumed")).toHaveTextContent("1 assumed");
     expect(within(card).getByText("Reported by you")).toBeInTheDocument();
-    expect(within(card).getByText("Assumptions the parser made")).toBeInTheDocument();
+    expect(within(card).getByText("Assumed, not stated")).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: /Stub parser used.*Tap to change\./ })).toBeInTheDocument();
-    expect(within(card).getByText(/Not recognized/)).toBeInTheDocument();
+    expect(within(card).queryByText(/Your words are kept as written/)).toBeNull();
     expect(within(card).getByLabelText(/^Duration \(min\)/)).toHaveValue(45);
     // Flagged by the parser (low confidence, assumption, no match): the fields start open.
     expect(within(card).getByTestId("activity-details")).toHaveAttribute("open");
@@ -109,10 +116,14 @@ describe("SessionReview", () => {
     for (const option of ["Hitting", "Fitness", "Mixed"]) {
       expect(within(answers).getByRole("button", { name: option })).toHaveAttribute("aria-pressed", "false");
     }
-    // The session as a whole shows confidence and source, like the detail screen does.
-    const overall = screen.getByText("Overall parse:").parentElement!;
-    expect(within(overall).getByText("Low confidence")).toBeInTheDocument();
-    expect(within(overall).getByText("Reported by you")).toBeInTheDocument();
+    // The session as a whole says what was stated, what is missing, what was assumed and what
+    // is not recognised, with its source, like the detail screen does.
+    const overall = screen.getByTestId("session-basis");
+    expect(overall).toHaveTextContent(
+      "Stated: duration. Not given: effort rating. Assumed: 1 detail, listed with the activity. Not recognised: 1 of 1 activity.",
+    );
+    expect(within(overall.parentElement!).getByText("Reported by you")).toBeInTheDocument();
+    expect(screen.queryByText(/Overall parse/)).not.toBeInTheDocument();
     // One activity: no "Remove activity" so the draft always keeps at least one.
     expect(screen.queryByRole("button", { name: "Remove activity" })).not.toBeInTheDocument();
   });
@@ -204,7 +215,7 @@ describe("SessionReview", () => {
     const parts = within(card).getByRole("list", { name: "Serve practice: body parts" });
     expect(within(parts).getAllByRole("listitem")[0]).toHaveTextContent("Shoulder (primary)");
     expect(within(parts).queryByText(/Whole body/)).not.toBeInTheDocument();
-    expect(within(card).getByText(/Body parts come from the knowledge-base entry/)).toBeInTheDocument();
+    expect(within(card).queryByText(/Body parts come from the knowledge-base entry/)).toBeNull();
   });
 
   it("lets the athlete match an unrecognised activity through the picker, which sets its canonical id", async () => {
@@ -280,6 +291,25 @@ describe("SessionReview", () => {
     });
   });
 
+  it("says a session without an effort rating or a duration will be saved but not counted in load, without blocking the save (audit B1)", async () => {
+    const user = userEvent.setup();
+    // The stub draft has a duration and no session RPE.
+    const { onSave } = renderReview();
+    expect(screen.getByTestId("not-counted-hint")).toHaveTextContent(NOT_COUNTED_NOTE);
+
+    // Filling in the effort rating removes the note; clearing the duration brings it back.
+    await user.type(screen.getByLabelText(/^Session RPE \(0-10\)/), "6");
+    expect(screen.queryByTestId("not-counted-hint")).not.toBeInTheDocument();
+    await user.clear(screen.getByLabelText(/^Total duration/));
+    expect(screen.getByTestId("not-counted-hint")).toHaveTextContent(NOT_COUNTED_NOTE);
+
+    // Saving is never blocked by it.
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0]![0].session.duration_min).toBeNull();
+    expect(onSave.mock.calls[0]![0].session.session_rpe).toBe(6);
+  });
+
   it("blocks saving with a field error when sets are given without reps", async () => {
     const user = userEvent.setup();
     const { onSave } = renderReview();
@@ -307,7 +337,7 @@ describe("SessionReview", () => {
 
     expect(screen.getByRole("button", { name: "Hitting" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Fitness" })).toBeDisabled();
-    expect(screen.getByText("Re-parsing with your answer…")).toBeInTheDocument();
+    expect(screen.getByText("Reading your text again with your answer…")).toBeInTheDocument();
   });
 
   it("hides the clarification on Skip but keeps the draft saveable", async () => {
@@ -345,7 +375,7 @@ describe("SessionReview", () => {
 
     expect(screen.getByText("Tennis side to side drill")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Not this? Remove match" }));
-    expect(screen.getByText(/Not recognized/)).toBeInTheDocument();
+    expect(screen.getByText("Not recognised yet")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
     expect(onSave.mock.calls[0]![0].session.activities[0]?.canonical_id).toBeNull();

@@ -47,7 +47,7 @@ describe("GuardianScreen", () => {
     expect(nora).toHaveTextContent("Linked");
     expect(theo).toHaveTextContent("Waiting for Theo to accept.");
     expect(within(theo!).queryByTestId("guardian-grant")).toBeNull();
-    expect(screen.getByText(/Linking shows you nothing by itself/)).toBeInTheDocument();
+    expect(screen.getByText("Link with a young athlete's code. Linking alone shows you nothing.")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();
   });
@@ -102,9 +102,7 @@ describe("GuardianScreen", () => {
     const nora = (await screen.findAllByTestId("linked-minor"))[0]!;
     const pending = within(within(nora).getByRole("region", { name: "Waiting for your approval, Nora" })).getByTestId("guardian-grant");
     expect(within(pending).getByTestId("training-proposals-note")).toHaveTextContent(TRAINING_PROPOSALS_NOTE);
-    expect(TRAINING_PROPOSALS_NOTE).toBe(
-      "Approving Training also lets them propose planned sessions. You can see every proposal under this athlete's plans.",
-    );
+    expect(TRAINING_PROPOSALS_NOTE).toBe("Approving Training also lets them propose planned sessions.");
     // The active physio grant (soreness) carries no such line.
     const active = within(nora).getByRole("region", { name: "Active sharing, Nora" });
     expect(within(active).queryByTestId("training-proposals-note")).toBeNull();

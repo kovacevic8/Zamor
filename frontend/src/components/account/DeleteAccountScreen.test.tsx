@@ -52,13 +52,17 @@ describe("DeleteAccountScreen", () => {
     const { container } = await renderDelete();
     expect(screen.getByRole("heading", { level: 1, name: "Delete your account" })).toBeInTheDocument();
     const goes = within(screen.getByTestId("delete-what-goes")).getAllByRole("listitem");
-    expect(goes).toHaveLength(6);
+    expect(goes).toHaveLength(9);
     expect(goes[0]).toHaveTextContent(/^Everything you've logged/);
-    expect(goes[1]).toHaveTextContent("Data you imported from Apple Health: workouts, heart rate, heart rate variability and sleep.");
+    expect(goes[1]).toHaveTextContent("Imported from Apple Health, WHOOP or Garmin: workouts, resting heart rate, heart rate variability and sleep.");
     expect(goes[2]).toHaveTextContent(/Ask Zamor setting/);
     expect(screen.getByText(/straight away and can't be undone/)).toBeInTheDocument();
     expect(screen.getByTestId("delete-backups-line")).toHaveTextContent("Backup copies are removed within 14 days.");
     expect(screen.getByRole("link", { name: "Download your data first" })).toHaveAttribute("href", "/you/data#export");
+    // What stays is still on the screen before the destructive action; the helper sentences are gone.
+    expect(screen.getByText(/^Stays, without your name:/)).toBeInTheDocument();
+    expect(screen.queryByText(/Want a copy first\?/)).toBeNull();
+    expect(screen.queryByText(/We ask so we know it's really you/)).toBeNull();
     expect(screen.queryByText(MINOR_LINE)).toBeNull();
     expect(container.textContent).not.toMatch(BANNED_WORDING);
     expect(await runAxe(container)).toHaveNoViolations();

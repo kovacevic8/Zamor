@@ -1,21 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { ConfidenceOrUnknown, LoadStat } from "@/components/load/LoadStat";
+import { LoadStat } from "@/components/load/LoadStat";
 import { Button, Card, ErrorMessage, Spinner } from "@/components/ui";
 import type { PlannedVsActual } from "@/lib/api/types";
-import { ESTIMATED_LABEL, formatAu } from "@/lib/load/format";
+import { METHODS } from "@/lib/load/method";
+import { LoadInfo } from "@/components/load/LoadInfo";
 import { regionName } from "@/lib/load/regions";
 import {
   PVA_HEADING,
   PVA_INTRO,
   PVA_LOGGED_LABEL,
-  PVA_LOGGED_WORD,
   PVA_NO_REGIONS,
   PVA_NO_SESSION_LOAD,
   PVA_NOT_AVAILABLE,
   PVA_PLANNED_LABEL,
-  PVA_PLANNED_WORD,
   PVA_REGIONS_HEADING,
   PVA_SHOW_FEWER,
   PVA_SHOW_MORE,
@@ -30,7 +29,7 @@ export const PVA_REGIONS_PREVIEW = 3;
 
 /**
  * The comparison itself (docs/LOAD_MODEL.md section 10.2): planned and logged session load, each
- * "Estimated" in AU with its own confidence and source, the change in words, then the top
+ * in AU with its own confidence, source and info control (AC7b.13), the change in words, then the top
  * regions with both numbers and both confidences. Describes, never judges.
  */
 export function PlannedVsActualView({ comparison, idPrefix }: { comparison: PlannedVsActual; idPrefix: string }) {
@@ -51,16 +50,18 @@ export function PlannedVsActualView({ comparison, idPrefix }: { comparison: Plan
           bare
           className="rounded-card border border-border p-3"
           label={PVA_PLANNED_LABEL}
+          method={METHODS.planned}
           value={comparison.planned_session_rpe_load}
-          confidence={comparison.planned_session_rpe_confidence}
+          confidence="logged"
           source={comparison.planned_source}
         />
         <LoadStat
           bare
           className="rounded-card border border-border p-3"
           label={PVA_LOGGED_LABEL}
+          method={METHODS.planned}
           value={comparison.actual_session_rpe_load}
-          confidence={comparison.actual_session_rpe_confidence}
+          confidence="logged"
           source={comparison.actual_source}
         />
       </div>
@@ -68,34 +69,23 @@ export function PlannedVsActualView({ comparison, idPrefix }: { comparison: Plan
         {change ?? PVA_NO_SESSION_LOAD}
       </p>
 
-      <section aria-labelledby={headingId} className="flex flex-col gap-2">
-        <h3 id={headingId} className="text-sm font-semibold">
-          {PVA_REGIONS_HEADING}
-        </h3>
+      <section aria-labelledby={headingId} className="flex flex-col gap-2" data-load-info-scope="">
+        <div className="flex flex-wrap items-center justify-between">
+          <h3 id={headingId} className="text-sm font-semibold">
+            {PVA_REGIONS_HEADING}
+          </h3>
+          <LoadInfo name={PVA_REGIONS_HEADING} method={METHODS.planned} confidence="per-value" source={comparison.actual_source ?? null} />
+        </div>
         {comparison.regions.length === 0 ? <p className="text-sm text-muted">{PVA_NO_REGIONS}</p> : null}
         {regions.length > 0 ? (
           <ol className="flex flex-col gap-1.5" aria-label={PVA_REGIONS_HEADING}>
             {regions.map((region) => (
               <li key={region.region_id} className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2 text-sm" data-region-id={region.region_id}>
                 <span className="font-medium">{region.name || regionName(region.region_id)}</span>
-                <span className="grid grid-cols-2 gap-2">
-                  <span className="flex flex-col gap-0.5">
-                    <span className="text-xs text-muted">{PVA_PLANNED_WORD}</span>
-                    <span className="font-semibold tabular-nums">
-                      <span className="text-xs font-medium text-muted">{ESTIMATED_LABEL} </span>
-                      {formatAu(region.planned)}
-                    </span>
-                    {region.planned > 0 ? <ConfidenceOrUnknown value={region.planned_confidence} /> : null}
-                  </span>
-                  <span className="flex flex-col gap-0.5">
-                    <span className="text-xs text-muted">{PVA_LOGGED_WORD}</span>
-                    <span className="font-semibold tabular-nums">
-                      <span className="text-xs font-medium text-muted">{ESTIMATED_LABEL} </span>
-                      {formatAu(region.actual)}
-                    </span>
-                    {region.actual > 0 ? <ConfidenceOrUnknown value={region.actual_confidence} /> : null}
-                  </span>
-                </span>
+                {/*
+                  2026-12-02: no AU figures for regions (an expert-set estimate on its own scale,
+                  docs/DESIGN.md 16.9). The line says how the logged session compares with the plan.
+                */}
                 <span className="text-muted">{describeRegionChange(region)}</span>
               </li>
             ))}
@@ -108,7 +98,7 @@ export function PlannedVsActualView({ comparison, idPrefix }: { comparison: Plan
         ) : null}
       </section>
       <p className="text-xs text-muted">
-        {comparison.label} · {comparison.unit} · Knowledge base version {comparison.kb_version} · Engine version {comparison.engine_version}
+        {comparison.unit} · Knowledge base version {comparison.kb_version} · Engine version {comparison.engine_version}
       </p>
     </div>
   );

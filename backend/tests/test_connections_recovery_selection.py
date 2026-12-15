@@ -10,6 +10,7 @@ listed as `other_sources`. WHOOP / Garmin HRV is `hrv_rmssd`, never mixed with A
 import datetime as dt
 from typing import Any
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -85,7 +86,15 @@ def test_whoop_rmssd_reaches_recovery_and_the_ask_zamor_pack(
     assert rmssd["source_app"] == "whoop"
     assert rmssd["selection_reason"] == "only_source" and rmssd["other_sources"] == []
     assert rmssd["summary"]["latest_value"] == 60  # day 15 -> values[14 % 7]
-    assert rmssd["summary"]["sentence"].startswith("Your heart rate variability (RMSSD) on")
+    # 15 days ending today: 7 in the 7-day window, 8 before it (2026-12-04, impl spec E6:
+    # the headline is the 7-day mean). Last 7 values: 63 80 60 62 64 66 61, then 60 -> the
+    # window holds values[8..14] = 62 64 66 61 63 80 60 = 456 / 7.
+    assert rmssd["summary"]["week_n"] == 7 and rmssd["summary"]["n"] == 8
+    assert rmssd["summary"]["week_mean"] == pytest.approx(456 / 7)
+    assert rmssd["summary"]["precision"] == "standard"
+    assert rmssd["summary"]["sentence"].startswith(
+        "Over the 7 days to 11 Oct 2026 your heart rate variability (RMSSD) averaged 65 ms"
+    )
     assert {p["source_app"] for p in rmssd["series"]} == {"whoop"}
     sdnn = _metric(body, "hrv_sdnn")
     assert sdnn["source_app"] is None and sdnn["series"] == [] and sdnn["other_sources"] == []
@@ -94,7 +103,11 @@ def test_whoop_rmssd_reaches_recovery_and_the_ask_zamor_pack(
     pack = _pack(session_factory, ana, kb)  # used to raise KeyError('hrv_rmssd')
     fact = pack.by_id()["r.hrv_rmssd"]
     assert fact.kind == "recovery" and fact.date == TODAY
-    assert fact.values["latest_ms"] == 60 and fact.values["values_in_28_days"] == 14
+    # 8 values in the 28 days before the 7-day window (was 14 in the 28 days before today)
+    assert fact.values["latest_ms"] == 60 and fact.values["values_in_28_days"] == 8
+    assert fact.values["mean_7d_ms"] == 65 and fact.values["values_in_7_days"] == 7  # 65.14
+    assert "precision" not in fact.values
+    assert fact.label.endswith("7-day average vs the range most of your last 28 days fell in")
     assert "RMSSD" in fact.label and fact.source.value == "wearable"
     assert "r.hrv_sdnn" not in pack.by_id()
 
@@ -114,6 +127,9 @@ def test_sdnn_and_rmssd_are_separate_metrics_never_mixed(
     by_id = _pack(session_factory, ana, kb).by_id()
     assert by_id["r.hrv_sdnn"].values["latest_ms"] == 40
     assert by_id["r.hrv_rmssd"].values["latest_ms"] == 90
+    # only SDNN carries the lower-precision words (impl spec E6)
+    assert by_id["r.hrv_sdnn"].values["precision"] == "less precise; trend only"
+    assert "precision" not in by_id["r.hrv_rmssd"].values
 
 
 def test_the_source_with_most_days_is_used_and_others_are_listed(
@@ -160,13 +176,14 @@ def test_analyses_use_the_selected_sleep_series_only(
 ) -> None:
     """Same load and the same WHOOP sleep for two athletes; one also has a constant Apple sleep
     series on the same nights (a tie: WHOOP wins). Their analyses are identical; a mixed or
-    Apple series would differ (a constant series is never shown)."""
+    Apple series would differ (a constant series is never shown). 32 days: the daily analyses
+    need at least 30 pairs (docs/LOAD_MODEL.md section 11.3)."""
     results = []
     for name, with_apple in (("Ana", False), ("Bo", True)):
         person = berlin(world, name)
-        first = TODAY - dt.timedelta(days=24)
+        first = TODAY - dt.timedelta(days=32)
         whoop: dict[dt.date, float] = {}
-        for i in range(24):
+        for i in range(32):
             day = first + dt.timedelta(days=i)
             create_session(person, day, duration=60, rpe=3 + (i % 5))
             whoop[day + dt.timedelta(days=1)] = 480 - 15 * (i % 5) + (i % 3)
@@ -177,7 +194,7 @@ def test_analyses_use_the_selected_sleep_series_only(
         body = person.client.get(ASSOCIATIONS).json()
         item = next(i for i in body["items"] if i["analysis_id"] == "daily_load_vs_next_day_sleep")
         results.append(item)
-    assert results[0]["status"] == "shown" and results[0]["n"] == 24
+    assert results[0]["status"] == "shown" and results[0]["n"] == 32
     assert results[1] == results[0]
 
 

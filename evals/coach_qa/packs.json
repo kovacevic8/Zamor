@@ -13,9 +13,7 @@
           "sessions": 4,
           "days_logged": 4,
           "change_vs_previous_week_pct": 20.0,
-          "change_vs_4_week_average_pct": -5.0,
-          "monotony": 1.4,
-          "strain": 2604
+          "change_vs_4_week_average_pct": -5.0
         },
         "source": "reported",
         "confidence": 0.8
@@ -119,11 +117,12 @@
         "id": "r.resting_hr",
         "kind": "recovery",
         "date": "2026-10-11",
-        "label": "Resting heart rate (bpm) vs your 28-day median",
+        "label": "Resting heart rate (bpm), 7-day average vs the range most of your last 28 days fell in",
         "values": {
+          "mean_7d_bpm": 52,
           "latest_bpm": 52,
           "median_28d_bpm": 54,
-          "vs_usual": "within your usual range"
+          "vs_usual": "within the range most of your last 28 days fell in"
         },
         "source": "wearable",
         "confidence": 0.7
@@ -466,11 +465,12 @@
         "id": "r.resting_hr",
         "kind": "recovery",
         "date": "2026-10-11",
-        "label": "Resting heart rate (bpm) vs your 28-day median",
+        "label": "Resting heart rate (bpm), 7-day average vs the range most of your last 28 days fell in",
         "values": {
+          "mean_7d_bpm": 52,
           "latest_bpm": 52,
           "median_28d_bpm": 54,
-          "vs_usual": "within your usual range"
+          "vs_usual": "within the range most of your last 28 days fell in"
         },
         "source": "wearable",
         "confidence": 0.7
@@ -479,11 +479,12 @@
         "id": "r.hrv_sdnn",
         "kind": "recovery",
         "date": "2026-10-11",
-        "label": "HRV (SDNN, ms) vs your 28-day median",
+        "label": "HRV (SDNN, ms), 7-day average vs the range most of your last 28 days fell in",
         "values": {
+          "mean_7d_ms": 68,
           "latest_ms": 68,
           "median_28d_ms": 62,
-          "vs_usual": "above your usual range"
+          "vs_usual": "above the range most of your last 28 days fell in"
         },
         "source": "wearable",
         "confidence": 0.6
@@ -492,11 +493,12 @@
         "id": "r.sleep_duration",
         "kind": "recovery",
         "date": "2026-10-11",
-        "label": "Sleep duration (hours) vs your 28-day median",
+        "label": "Sleep duration (hours), 7-day average vs the range most of your last 28 days fell in",
         "values": {
+          "mean_7d_h": 6.8,
           "latest_h": 6.8,
           "median_28d_h": 7.4,
-          "vs_usual": "below your usual range"
+          "vs_usual": "below the range most of your last 28 days fell in"
         },
         "source": "wearable",
         "confidence": 0.7
@@ -569,11 +571,12 @@
         "id": "r.resting_hr",
         "kind": "recovery",
         "date": "2026-10-11",
-        "label": "Resting heart rate (bpm) vs your 28-day median",
+        "label": "Resting heart rate (bpm), 7-day average vs the range most of your last 28 days fell in",
         "values": {
+          "mean_7d_bpm": 49,
           "latest_bpm": 49,
           "median_28d_bpm": 51,
-          "vs_usual": "within your usual range"
+          "vs_usual": "within the range most of your last 28 days fell in"
         },
         "source": "wearable",
         "confidence": 0.9
@@ -582,11 +585,12 @@
         "id": "r.hrv_rmssd",
         "kind": "recovery",
         "date": "2026-10-11",
-        "label": "HRV (RMSSD, ms) vs your 28-day median",
+        "label": "HRV (RMSSD, ms), 7-day average vs the range most of your last 28 days fell in",
         "values": {
+          "mean_7d_ms": 54,
           "latest_ms": 54,
           "median_28d_ms": 61,
-          "vs_usual": "below your usual range"
+          "vs_usual": "below the range most of your last 28 days fell in"
         },
         "source": "wearable",
         "confidence": 0.85

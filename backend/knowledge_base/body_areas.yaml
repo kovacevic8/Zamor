@@ -1,0 +1,51 @@
+# Pain-log body areas (KB 0.7.0). The 18 body areas of the IOC 2020 consensus statement on
+# recording injury and illness in sport (docs/research/medical-biomechanics-review.md,
+# reference T14). Athletes report a body area, never a tissue or a cause. These are NOT load
+# regions: no estimate is ever computed for an area, and nothing here feeds the load engine.
+# Area ids are permanent, like region ids: stored soreness, pain and health-problem rows
+# reference them. Never rename an id; change the display name instead.
+body_areas:
+  - {id: head, name: Head}
+  - {id: neck, name: Neck}
+  - {id: shoulder, name: Shoulder}
+  - {id: upper_arm, name: Upper arm}
+  - {id: elbow, name: Elbow}
+  - {id: forearm, name: Forearm}
+  - {id: wrist, name: Wrist}
+  - {id: hand, name: Hand and fingers}
+  - {id: chest, name: Chest}
+  - {id: thoracic_spine, name: Upper and middle back}
+  - {id: lumbosacral, name: Lower back}
+  - {id: abdomen, name: Abdomen}
+  - {id: hip_groin, name: Hip and groin}
+  - {id: thigh, name: Thigh}
+  - {id: knee, name: Knee}
+  - {id: lower_leg, name: Lower leg}
+  - {id: ankle, name: Ankle}
+  - {id: foot, name: Foot and toes}
+
+# Every load region of body_regions.yaml except whole_body maps to exactly one area, so entries
+# logged against a region (before the areas existed, or from the body map) show under an area.
+# The mapping is by where on the body the region sits, nothing more. whole_body has no area.
+region_to_area:
+  neck: neck
+  shoulder: shoulder
+  upper_arm: upper_arm
+  elbow: elbow
+  forearm_wrist: forearm
+  hand: hand
+  upper_back: thoracic_spine
+  chest: chest
+  trunk_obliques: abdomen
+  lumbar: lumbosacral
+  hip_glutes: hip_groin
+  hip_adductors: hip_groin
+  hip_flexors: hip_groin
+  quadriceps: thigh
+  hamstrings: thigh
+  knee: knee
+  calves: lower_leg
+  shin: lower_leg
+  achilles: lower_leg
+  ankle_foot: ankle
+  foot: foot

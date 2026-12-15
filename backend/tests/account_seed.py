@@ -19,6 +19,7 @@ from app.core.security import hash_password
 from app.db.models import (
     AccessLogEntry,
     Activity,
+    AiActivityProfileRow,
     Athlete,
     AuditEvent,
     AuthToken,
@@ -30,10 +31,13 @@ from app.db.models import (
     GroupPlan,
     GuardianInvite,
     GuardianLink,
+    HealthProblem,
+    IllnessNote,
     ImportBatch,
     ImportJob,
     LoadEstimateRow,
     Match,
+    Measurement,
     Membership,
     OAuthState,
     Organization,
@@ -42,6 +46,7 @@ from app.db.models import (
     ProviderConnection,
     Record,
     RecoveryMetricRow,
+    RestDay,
     RestrictionSummaryRecipient,
     Season,
     SorenessEntry,
@@ -255,6 +260,31 @@ def seed_athlete_data(db: Session, world: World, person: Person, *, about_target
     soreness = SorenessEntry(
         athlete_id=aid, date=SESSION_DAY, region_id="knee", severity=3, kind="soreness"
     )
+    # Migration 0028 (health log): owner-only rows, exported and deleted with the account.
+    illness = IllnessNote(
+        athlete_id=aid,
+        date=SESSION_DAY,
+        symptoms=["sore_throat", "cough"],
+        trained="reduced",
+        note="=private illness note" if about_target else None,
+    )
+    health_problem = HealthProblem(
+        athlete_id=aid,
+        onset_date=SESSION_DAY,
+        area="shoulder",
+        side="right",
+        sudden_onset=False,
+        days_missed=3,
+    )
+    measurement = Measurement(
+        athlete_id=aid,
+        date=SESSION_DAY,
+        measured_by="+Club physio" if about_target else None,
+        kind="grip_strength_kg",
+        left_value=41.5,
+        right_value=46.0,
+        unit="kg",
+    )
     report = WeeklyReport(
         athlete_id=aid,
         week_start=SESSION_DAY,
@@ -270,7 +300,28 @@ def seed_athlete_data(db: Session, world: World, person: Person, *, about_target
         start_date=SESSION_DAY,
         end_date=SESSION_DAY + timedelta(days=2),
     )
-    db.add_all([correction, estimate, vocab, wellness, soreness, report, tournament])
+    rest_day = RestDay(athlete_id=aid, date=SESSION_DAY + timedelta(days=1))
+    ai_profile = AiActivityProfileRow(
+        athlete_id=aid,
+        profile_key=uuid.uuid4().hex * 2,
+        status="cannot_estimate",
+        request={"name": "sled pushes"},
+        samples=[],
+        checks=[],
+        usage={},
+        model="test-estimator",
+        effort="medium",
+        rulebook_version="0.1.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        kb_version="0.6.0",
+        calls=3,
+        requested_at=NOW,
+    )
+    db.add_all(
+        [correction, estimate, ai_profile, vocab, wellness, soreness, rest_day, report, tournament]
+    )
+    db.add_all([illness, health_problem, measurement])
     db.flush()
     match = Match(
         athlete_id=aid,
@@ -382,9 +433,10 @@ def seed_athlete_data(db: Session, world: World, person: Person, *, about_target
     )
     db.add_all([workout, recovery, audit, connection, oauth_state, link_token, import_job])
     db.flush()
-    for row in (run, session, activity, correction, estimate, vocab, wellness, soreness, report,
-                tournament, match, equipment, event, own_plan, batch, workout, recovery,
-                audit, connection, oauth_state, link_token, import_job):  # fmt: skip
+    for row in (run, session, activity, correction, estimate, ai_profile, vocab, wellness,
+                soreness, rest_day, report, tournament, match, equipment, event, own_plan, batch,
+                workout, recovery, audit, connection, oauth_state, link_token,
+                import_job, illness, health_problem, measurement):  # fmt: skip
         world.mark(row, about_target=about_target)
 
 

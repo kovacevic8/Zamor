@@ -13,11 +13,18 @@ and are filtered by it in every query. Values that can be estimated carry `sourc
 | `users` | email (unique, lowercased), password_hash (argon2id), is_active, token_version (int, default 0; incremented on password change, password reset and `logout-all`; embedded in every JWT as `tv` and checked on every request); launch final (migration 0017): email_verified_at? (timestamptz; null = unverified, including every account created before 0017), terms_accepted_at?, terms_version? (String 16), privacy_version? (String 16) (set at signup; null for older accounts); Phase 7b (migration 0024): primary_use (String 16, NOT NULL, server default `'athlete'`: `athlete|staff|guardian`, chosen at signup and changeable through `PATCH /auth/profile`; `staff` / `guardian` only for people aged 18 or over; picks the home screen only and grants no access to anyone's data; every account still has its own `athletes` row and log; rows from before 0024 read `athlete`; exported in the account profile, JSON/CSV/PDF; downgrade drops the column) |
 | `athletes` | user_id (1:1), display_name, date_of_birth, is_minor, primary_sport (`Sport`; required at signup since Phase 7, rows from before migration 0020 keep `tennis`), secondary_sports (Phase 7, migration 0020: JSON array of distinct `Sport` values, never containing `primary_sport`, at most 5, athlete's order; NOT NULL, server default `[]`), handedness? (`Handedness`: `left|right`), timezone (IANA name), units (`Units`: `metric|imperial`) |
 | `sessions` | athlete_id, session_date, sport, duration_min?, session_rpe?, surface?, notes?, original_text, parse_run_id?, overall_confidence, source; Phase 4: temperature_band?, humidity_band?, indoor? (below) |
-| `activities` | session_id, position (order), name_raw, canonical_id?, kind, duration_min?, sets?, reps?, load_kg?, count?, count_unit?, intensity?, rpe?, side?, confidence, source, assumptions (JSON array) |
+| `activities` | session_id, position (order), name_raw, canonical_id?, kind, duration_min?, sets?, reps?, load_kg?, count?, count_unit?, intensity?, rpe?, side?, confidence, source, assumptions (JSON array), reported_distance_m? (Float, metres; migration 0029; entered by hand, not a `ParsedActivity` field) |
 | `parse_runs` | athlete_id, input_text?, model, prompt_version, kb_version, raw_output? (JSON), status (`success|failure`), errors? (JSON), latency_ms, attempts, scrubbed_at? |
 | `corrections` | athlete_id, session_id, activity_id?, field, before (JSON), after (JSON) |
 
-`activities` columns mirror `ParsedActivity` exactly. If `ParsedActivity` changes, this table and
+`activities.reported_distance_m` (Float, nullable, metres; migration 0029, 2026-12-04) is the one
+`activities` column that is not a `ParsedActivity` field: entered by hand (`activity_distances`
+on `POST /sessions`, `reported_distance_m` on the activity PATCH), never filled by the parser, summed
+into the running-distance site counts (docs/LOAD_MODEL.md section 15) and not part of any load
+estimate. Covered by account export (the `activities` table is exported column for column) and
+by deletion (the row goes with its session).
+
+`activities` columns otherwise mirror `ParsedActivity` exactly. If `ParsedActivity` changes, this table and
 this doc change in the same PR. `activities` is owned through `sessions.athlete_id`; every
 activity query joins through its session and filters by the owner.
 
@@ -126,6 +133,7 @@ idempotent (a second run changes nothing) and logs counts only.
 | `memberships` team invitations never accepted (`accepted_at` NULL; Phase 7b), whether or not they reached an account | 30 days (`MEMBERSHIP_INVITATION_RETENTION_DAYS`) after they ended: declined or withdrawn (`valid_to`) or past `invite_expires_at` (14 days after creation), whichever came first | rows deleted; accepted memberships (ended ones included) are roster history and stay | daily job step 13 (`app.services.retention.prune_membership_invitations`); account deletion |
 | `provider_connections` (encrypted provider tokens) | none while connected | the row and its tokens deleted on disconnect (after revoking at the provider) or with the account | `DELETE /connections/{provider}`; account deletion |
 | `pg_dump` backups (docs/DEPLOYMENT.md "Backups") | no copy older than 14 days (host files deleted at 13 whole days, off-host lifecycle 13 days) | the whole dump file deleted. A dump holds **everything in the database at dump time**, including accounts deleted since; a restore re-applies those deletions from the ledger (docs/DEPLOYMENT.md "Restore") | host cron (`find -mtime +12 -delete`, which also removes saved `zamor-ledger-*` files) and the off-host copy's own expiry |
+| `ai_activity_profiles` (the descriptor sent to the AI estimator, raw answers, checks; "AI activity profiles") | none | kept until the account is deleted, also after the session that scheduled the profile is edited or deleted | account deletion |
 | Every athlete-owned table (sessions, wellness, soreness, matches, equipment, wearable data, `coach_qa_audit`, ...) | none | kept until the athlete deletes the entry or the account | the delete endpoints; account deletion |
 | `access_log` | none (append-only) | rows go with the owner; a deleted viewer is anonymised | account deletion |
 | `audit_events` (Phase 7b) | none (append-only) | rows go with the subject athlete; a deleted actor is anonymised | account deletion |
@@ -133,7 +141,7 @@ idempotent (a second run changes nothing) and logs counts only.
 ## Phase 2
 | Table | Key fields |
 |---|---|
-| `load_estimates` | session_id (unique, 1:1 with `sessions`), athlete_id, kb_version, engine_version, session_rpe_load?, regional (JSON: `RegionalLoadResult`), confidence?, source, computed_at |
+| `load_estimates` | session_id (unique, 1:1 with `sessions`), athlete_id, kb_version, engine_version, session_rpe_load?, regional (JSON: `RegionalLoadResult`), confidence?, source, computed_at, estimator_version? (String 64), estimator_model? (String 64) (both from migration 0027) |
 
 `load_estimates` holds one row per session: the deterministic engine's estimate of that session
 (docs/LOAD_MODEL.md; API shape `LoadEstimate` in `backend/app/schemas/load.py`, documented in
@@ -152,15 +160,60 @@ pure function of the session, the knowledge base and the engine, so:
 - a row whose `kb_version` / `engine_version` differ from the current ones is **stale**: reads
   report it as such and keep using it; only `POST /load/recompute` (stale rows; all with
   `force=true`) rewrites it;
+- **KB 0.5.0 / engine 0.5.1 (region coverage, no migration):** region ids are not a database
+  enum; they live inside the `regional` JSON and in `soreness_entries.region_id` (String 80) and
+  are validated against `backend/knowledge_base/body_regions.yaml`. KB 0.5.0 adds `neck`,
+  `upper_arm`, `hand`, `shin` and `foot` and keeps every existing id (`ankle_foot` is now
+  displayed as "Ankle"), so no stored row is orphaned and no column changes. Every
+  `load_estimates` row written before is stale by the rule above: it lacks the new regions and
+  holds the pre-split `ankle_foot` values until recomputed. `soreness_entries` rows are not
+  touched: an `ankle_foot` entry logged earlier now reads "Ankle" (docs/LOAD_MODEL.md 12.1);
+- **KB 0.6.0 / engine 0.6.0 (per-structure estimates, no migration, nothing stored):** the
+  estimates per muscle, tendon, fascia and ligament (docs/LOAD_MODEL.md section 13) are derived
+  at read time from the `regional` JSON a row already holds (each exposure's `contributions`
+  name the activity and its amount) and the current knowledge base. No table, column or stored
+  JSON holds a structure value, and the account export is unchanged. Structure ids live only in
+  `backend/knowledge_base/structures.yaml`. Every `load_estimates` row written before is stale
+  by the rule above and recomputes to the same exposure values;
 - the ORM model is `LoadEstimateRow` (the class name avoids the API schema's); `athlete_id` is
   the owner filter on every query, `session_id` is unique and both FKs are `ON DELETE CASCADE`
   (deleting the session deletes its estimate; the ORM relationship
   `TrainingSession.load_estimate` cascades the same way). Indexes: `session_id` (unique),
   `athlete_id`. `regional` is JSON on SQLite / JSONB on Postgres.
+- **Policy `always` (2026-12-04, no migration):** the `regional` JSON's
+  `activity_factors[].ai_adjustment` (null by default) records the stored profile applied to
+  a table activity and the levels it moved. `estimator_version` and `estimator_model` are
+  then set too, moved or not; `source` is `ai_estimated` only when a level moved.
+- **Engine 0.8.0 / KB 0.7.0 (2026-12-04, no change to this table):** every row written
+  before is stale by the rule above. Recomputing changes the region values of sessions with
+  strength entries (now measured in sets, docs/LOAD_MODEL.md section 4) unless every set had
+  ten reps; all other rows recompute to identical exposures. A row with AI parts is also stale
+  through the estimator version (`rules-0.3.0+prompt-1.2.0+schema-1.1.0`). Nothing is
+  reinterpreted at read: a stale row is used as stored until `POST /load/recompute`. The
+  muscle view, session types, strength dose and site counts are computed at read and stored
+  nowhere. Migration `0029_activity_distance.py` (revises 0028) adds only
+  `activities.reported_distance_m` (nullable Float; downgrade drops it); on an existing SQLite database:
+  `ALTER TABLE activities ADD COLUMN reported_distance_m FLOAT;`.
+- **AI load estimator (ADR 0003, migration 0027, engine 0.7.0, KB still 0.6.0):** engine
+  0.7.0 is an output-shape change only, so every row written with 0.6.0 is stale by the rule
+  above and recomputes to identical numbers while the policy is off. `source` is
+  `ai_estimated` for a row with any AI-estimated activity. Two nullable columns.
+  `estimator_version` is the string `rules-<rulebook>+prompt-<prompt>+schema-<schema>` of the
+  estimator the row's AI parts were computed with, and `estimator_model` the model id behind
+  them (several ids joined by commas, cut to 64 characters, if a session's profiles came from
+  different models). Both are NULL for a row without AI parts, which is every row while
+  `AI_ESTIMATE_POLICY` is `off` and every row written before the migration. A row with AI parts
+  is also stale when its `estimator_version` differs from the current one, or when the policy
+  has been switched off (docs/LOAD_MODEL.md section 14.9). The `regional` JSON gains fields
+  that default when absent, so older rows load unchanged: `ai_estimates[]`,
+  `exposures[].contributions[].provenance` (`table` by default, `ai` for a contribution from
+  an AI profile, whose `canonical_id` is `ai:<profile id>`) and `unmapped[].ai_state` /
+  `ai_reason_code`. See "AI activity profiles" below;
 - migrations `0003_load_estimates.py` (reversible: the downgrade drops the table, which is
   derived data and is recomputed on the next read) and `0004_load_estimate_source.py` (adds
   NOT NULL `source`, backfilling existing rows with `reported` through a server default that is
-  dropped once applied; the downgrade drops the column).
+  dropped once applied; the downgrade drops the column); `0027_ai_activity_profiles.py` adds
+  the two estimator columns ("AI activity profiles" below).
 
 The weekly aggregates (`GET /load/weekly`) are computed on read from these rows and the week's
 history; there is no daily/weekly cache table yet (Phase 2 decision in docs/PROGRESS.md).
@@ -252,8 +305,8 @@ most about two days. Migration `0017_email_verification_legal.py` creates the ta
 | Table | Key fields |
 |---|---|
 | `vocabulary_entries` | athlete_id, phrase_normalized (String 120, the phrase after `normalize_alias`), canonical_id (String 80, a KB activity id, validated on write), confirmed_at; **unique (athlete_id, phrase_normalized)**; index athlete_id |
-| `wellness_checkins` | athlete_id, date, sleep_quality, fatigue, stress, soreness (SmallInteger, 1–7, validated by the DTO), note? (String 500, private); **unique (athlete_id, date)**; index athlete_id |
-| `soreness_entries` | athlete_id, date, region_id (String 80, a KB body region, validated on write), severity (SmallInteger 0–10), kind (String 16: `soreness|pain`), note? (String 500, private); index (athlete_id, region_id, date); several rows per region and day allowed |
+| `wellness_checkins` | athlete_id, date, sleep_quality, fatigue, stress, soreness (SmallInteger, 1–7, validated by the DTO), sleep_hours? (Float, 0–16 in steps of 0.5; migration 0028), note? (String 500, private); **unique (athlete_id, date)**; index athlete_id |
+| `soreness_entries` | athlete_id, date, region_id? (String 80, a KB body region, validated on write; nullable since migration 0028), severity (SmallInteger 0–10), kind (String 16: `soreness|pain`), note? (String 500, private); migration 0028, all nullable: area? (String 40, a body area), side? (String 8: `left|right|both|centre`), participation? (String 24: `none|full_with_symptoms|reduced|could_not_train`), flags? (JSON list); index (athlete_id, region_id, date); several rows per area and day allowed. See "Health log" below. |
 | `weekly_reports` | athlete_id, week_start (Date), inputs_hash (String 64), content (JSON: the narrative), model (String 100), prompt_version (String 32), status (String 16: `ok|fallback`); **unique (athlete_id, week_start)**; index athlete_id |
 
 All four carry `id`, `created_at`, `updated_at` and an `athlete_id` foreign key `ON DELETE
@@ -270,8 +323,10 @@ Notes:
   original wording is not stored and never logged. The unique constraint makes
   `POST /vocabulary` an upsert (`confirmed_at` is refreshed on every confirmation).
 - `wellness_checkins.soreness` is the overall 1–7 rating; per-region soreness and pain live in
-  `soreness_entries`. `kind = pain` rows are the only input to the guidance rule
-  (`app.services.soreness.evaluate_guidance`); the rule is computed on read, never stored.
+  `soreness_entries`. The guidance rules (`app.services.soreness.evaluate_guidance`; "Health
+  log" below) read the athlete's own entries per body area and side; `kind = pain` rows feed the
+  count and rating rules, ticks and the training answer count for both kinds. The guidance is
+  computed on read, never stored.
 - No `source` / `confidence` columns: every value in these tables is the athlete's own report,
   nothing is estimated (the Phase 1 `sessions`/`activities` columns and the Phase 2 estimate carry
   them). Wellness `vs_usual` descriptors and pain guidance are derived on read from the athlete's
@@ -303,7 +358,7 @@ model unnoticed. `DEFAULT_SHARED_CATEGORIES` is empty: **nothing is shared by de
 default-visible set and never implied by another category's grant; Phase 5's `grants` must name
 each of them explicitly (`is_shared(category, grants)` is the one question every future read
 path asks; from Phase 5 the gate `app.core.permissions.authorize` enforces it). Current mapping: `sessions`, `activities`, `corrections`, `parse_runs`,
-`vocabulary_entries`, `equipment`, `equipment_events`, `planned_sessions` -> `training`; `load_estimates` -> `load`;
+`vocabulary_entries`, `equipment`, `equipment_events`, `planned_sessions`, `rest_days` (2026-12-02) -> `training`; `load_estimates` -> `load`;
 `wellness_checkins`, `weekly_reports` -> `wellness`; `soreness_entries` -> `soreness`;
 `matches`, `tournaments` -> `matches` (Phase 4 decision 6; session weather context lives on
 `sessions`, so it is `training`). A derived artefact takes the
@@ -323,7 +378,8 @@ copy is a `planned_sessions` row, which is that athlete's `training` data. Phase
 wearable data and the Ask Zamor audit (`wearable_workouts`, `recovery_metrics`,
 `import_batches`, `coach_qa_audit`) have an `athlete_id` but no category at all: they are in a
 fourth registry, `OWNER_ONLY_TABLES`, shown only to the owner through their own endpoints, with
-no shared read path, so no grant can include them. Grants may name only
+no shared read path, so no grant can include them. The health log's `illness_notes`,
+`health_problems` and `measurements` (migration 0028) are in the same registry. Grants may name only
 `GRANTABLE_CATEGORIES` (`training`, `load`, `wellness`, `soreness`, `matches`, and from Phase 7b
 `clinical`, `restriction_summary` and `nutrition`), each limited to the roles in
 `ROLES_FOR_CATEGORY`; `journal`, `cycle` and (Phase 7b) `mental_health` are not grantable. Phase 7b adds two more registries (`ROW_CATEGORY_TABLES`
@@ -595,8 +651,9 @@ and 0013's `job_runs` have no reference to anyone and stay until pruned; 0014's
   (`tests/account_seed.py`; it fails for a new table until a row is seeded) and checks that
   every row about the user is in the JSON and CSV exports.
 - Rows: the athlete's own rows of every table with `athlete_id` (sessions, parse_runs,
-  corrections, load_estimates, vocabulary_entries, wellness_checkins, soreness_entries,
-  weekly_reports, tournaments, matches, equipment, equipment_events, planned_sessions, and from
+  corrections, load_estimates, ai_activity_profiles (2026-12-03), vocabulary_entries, wellness_checkins, soreness_entries,
+  illness_notes, health_problems, measurements (2026-12-04, migration 0028),
+  rest_days (2026-12-02), weekly_reports, tournaments, matches, equipment, equipment_events, planned_sessions, and from
   Phase 6 import_batches, wearable_workouts, recovery_metrics, coach_qa_audit, and from 0016
   provider_connections, oauth_states); the user's `auth_tokens` (launch final);
   `activities` through their sessions; `grants` where the athlete is the owner or the user the
@@ -638,6 +695,7 @@ One transaction, in this order, after password re-entry and the typed confirmati
    deleted (decision 2026-10-11, the protective option).
 4. The `users` row is deleted. `ON DELETE CASCADE` removes the `athletes` row and, through it,
    every athlete-data row (sessions, activities, corrections, parse runs, load estimates,
+   AI activity profiles,
    vocabulary, wellness, soreness, weekly reports, tournaments, matches, equipment and events,
    planned sessions, import batches, imported workouts, recovery metrics, the Ask Zamor audit,
    provider connections and OAuth states, the connections first revoked at their providers,
@@ -667,6 +725,230 @@ the athlete's text appears nowhere. The anonymised access-log rows are the only 
 the deleted account's activity, and they reference neither id. A `waitlist_signups` row with the
 account's email (any case) is deleted with the account (step 3a; covered by the same test);
 other waitlist rows are untouched.
+
+## AI activity profiles (migration 0027, 2026-12-03)
+
+ADR 0003, docs/LOAD_MODEL.md section 14, docs/PARSER_CONTRACT.md "Estimator contract". Nothing
+is read from or written to this table while `AI_ESTIMATE_POLICY` is `off` (the default).
+Under `unmatched` it holds activities the knowledge base does not know; under `always`
+(2026-12-04) also activities it knows. Current versions on new rows: rulebook `0.3.0`, prompt
+`1.2.0`, schema `1.1.0` (2026-12-04: the `sets` base unit).
+
+| Table | Columns |
+|---|---|
+| `ai_activity_profiles` | athlete_id (FK `athletes.id`, ON DELETE CASCADE, index), profile_key (String 64), status (String 16), failure_code? (String 32), request (JSON), profile? (JSON), samples (JSON list), checks (JSON list), usage (JSON), agreement? (JSON), confidence? (Float), model (String 64), effort (String 16), rulebook_version, prompt_version, schema_version, kb_version (String 32 each), calls (Integer), requested_at, completed_at?, created_at, updated_at; **unique (athlete_id, profile_key)** |
+
+ORM: `AiActivityProfileRow` in `backend/app/db/models.py`; service
+`backend/app/services/ai_estimates.py`. One row per athlete and described activity that the
+knowledge base does not know. It holds the combined, checked profile the engine computes from,
+and the audit trail behind it. **No number in this table is a stored estimate**: estimates are
+computed by the engine from `profile` and each session's own dose and live in
+`load_estimates`. JSON columns are JSON on SQLite and JSONB on Postgres.
+
+- **Key.** `profile_key` is the SHA-256 (hex) of the normalised activity descriptor (name in
+  lowercase words and digits, sport, kind, base unit; never minutes, counts or effort)
+  together with the
+  knowledge-base, rulebook, prompt and schema versions, the model id, the effort and the two
+  sample counts (`ESTIMATOR_SAMPLES`, `ESTIMATOR_EXTRA_SAMPLES`). The same activity described
+  the same way reuses the row and costs no model call. For an activity the knowledge base
+  knows (policy `always`, docs/LOAD_MODEL.md section 14.16) the key also holds the entry's id
+  (`table_id`) and the stated sets, reps and kilograms, so a different sets x reps or weight
+  is a new key and a new estimate; minutes, counts and effort still only rescale. A change of any of those items is a new
+  key and a new row; older rows are kept and no longer read. The key is never exposed: an
+  estimate refers to its profile by the row's random `id` (`ai:<id hex>`), because a hash of
+  the athlete's words could be guessed.
+- **`status`** (`failure_code` is set only for `failed`):
+
+  | status | Meaning |
+  |---|---|
+  | `pending` | Scheduled by a session write or Recompute; no call made yet |
+  | `running` | Claimed by a background run (a conditional update from `pending`, so two workers never run the same row) |
+  | `ready` | `profile` holds the combined profile; `confidence` and `agreement` are set |
+  | `cannot_estimate` | The model answered that the text is not a physical activity it can place. Kept; not asked again under the same key |
+  | `failed` | `failure_code` is `check_failed` (an answer was rejected by the schema or the checks, or the merged profile did not validate), `provider_failed` (provider failures were the only cause) or `daily_cap`. May be scheduled again after `ESTIMATOR_RETRY_AFTER_SECONDS`, on the same row |
+
+  A row still `pending` or `running` after `ESTIMATOR_PENDING_TIMEOUT_SECONDS` counts as lost
+  and may be scheduled again (the same row goes back to `pending`).
+- **`request`**: the `ActivityDescriptor` as sent (D11): the activity's name as written
+  (cleaned, at most 120 characters), sport, kind, base unit and amount, stated minutes, sets,
+  reps, count and count unit, kilograms, effort rating, intensity band and its source, and
+  `table_id` for an activity the knowledge base knows. It holds the dose
+  of the session that scheduled the estimate. Nothing else about the athlete.
+- **`profile`** (`AiActivityProfile`): base unit, unit-scale class and value, reference
+  activity and fit, the cells (region, load type, level 1 to 5, rule) and the structure
+  emphasis map. Validated against the loaded knowledge base on every read; a row that no longer
+  validates is treated as `check_failed`.
+- **`samples`**: one entry per provider call, in order: index, status (`ok`, `invalid`,
+  `error`), a code for invalid or failed ones, and for answered calls the raw answer
+  (`payload`), token usage, stop reason, the provider's response id and the latency. The raw
+  answer includes the model's own numbers and its short free texts (`understood_as`,
+  `cannot_estimate_reason`, each `basis`); a text that fails the safety-language checker is
+  blanked before it is stored. No API response shows these texts.
+- **`checks`**: every recorded check event (`CheckEvent`: sample index, check, code, ids,
+  expected and received numbers). Codes and ids only, never model or athlete text.
+- **`usage`**: token counts summed over the calls of the row's last run (`samples` and
+  `checks` are also those of the last run). **`agreement`**: `SampleAgreement`
+  (samples, cells, identical share, largest spread). **`confidence`**: the profile's own factor
+  (fit x sample agreement x clamp penalty); the per-cell confidence is computed per session.
+- **`model`, `effort`, the four versions**: what the row was scheduled with. **`calls`**:
+  provider calls made for the row since `requested_at` (the daily cap counts them);
+  **`requested_at`** is when it was last scheduled, **`completed_at`** when its last run
+  stored an outcome.
+- Every query is filtered by `athlete_id`. Profiles are never shared between athletes.
+- **Sharing: owner only.** The table is in `OWNER_ONLY_TABLES` (`app/core/sharing.py`): no
+  `DataCategory` maps to it, so no grant can ever include it, and no shared read path exists.
+  A grantee sees only the engine's checked values, through `load_estimates` under the `load`
+  category. No endpoint returns the table itself; the owner gets it in the account export.
+- **Export.** In `TABLE_EXPORTS` by `athlete_id` (seeded by `tests/account_seed.py` for the
+  export and deletion coverage tests) (`tables.ai_activity_profiles`, label "AI
+  activity estimates (profiles, raw answers and checks)"), under the export's usual column
+  rules, so the athlete
+  can see the descriptor that was sent and every raw answer.
+- **Deletion and retention.** Removed with the account by CASCADE from `athletes`. There is no
+  retention job and no per-row delete: a profile stays when the session that scheduled it is
+  edited or deleted, so the activity name in `request` is kept until the account is deleted.
+  Rows under an old key (after a version or model change) are kept as well.
+- **Migration `0027_ai_activity_profiles.py`** (revises 0026): creates the table with its
+  unique constraint and the `athlete_id` index, and adds the nullable
+  `load_estimates.estimator_version` and `estimator_model` (NULL for every existing row, so
+  nothing becomes stale by the migration). Downgrade drops the two columns and the table:
+  stored profiles are lost and would be estimated again; stored estimates with AI parts keep
+  their `regional` JSON until `POST /load/recompute?force=true` rebuilds them from the table
+  alone.
+
+## Health log (migration 0028, 2026-12-04)
+
+Medical and biomechanics review (`docs/research/medical-biomechanics-review.md` sections 3.6,
+3.7, 4.4, 4.5, 4.8), package H. API: docs/API.md "Wellness", "Soreness and pain", "Illness
+notes", "Health problems", "Measurements", "Safety notes".
+
+**New columns on existing tables** (all nullable; rows written before the migration are valid
+and read as before):
+
+| Table | Column | Type | Meaning |
+|---|---|---|---|
+| `soreness_entries` | `area` | String 40, null | A pain-log body area (`backend/knowledge_base/body_areas.yaml`), as the athlete chose it. NULL on a row that names only a region; the API then derives the area from `region_to_area`. |
+| `soreness_entries` | `side` | String 8, null | `left`, `right`, `both`, `centre` |
+| `soreness_entries` | `participation` | String 24, null | `none`, `full_with_symptoms`, `reduced`, `could_not_train` |
+| `soreness_entries` | `flags` | JSON list (JSONB on Postgres), null | Zero or more of `night_pain`, `hurts_to_walk`, `swelling`, `locking_giving_way`, `numbness_weakness`, `sudden_onset`, in that order; NULL when none |
+| `soreness_entries` | `region_id` | String 80, **now nullable** | NULL when the entry names only an `area` (the head, for one, has no load region). The service requires `area`, `region_id` or both. |
+| `wellness_checkins` | `sleep_hours` | Float, null | Self-reported hours slept, 0–16 in steps of 0.5 (DTO-validated) |
+
+**The body areas** are a fixed list of 18 (`head`, `neck`, `shoulder`, `upper_arm`, `elbow`,
+`forearm`, `wrist`, `hand`, `chest`, `thoracic_spine`, `lumbosacral`, `abdomen`, `hip_groin`,
+`thigh`, `knee`, `lower_leg`, `ankle`, `foot`) in the knowledge base (KB 0.7.0), with one area
+for each of the 21 load regions (`whole_body` has none). They are not load regions: no estimate
+is stored or computed for an area, and area ids never appear in `load_estimates`. Area ids are
+permanent, like region ids.
+
+**New tables.** All three carry `id`, `created_at`, `updated_at` and `athlete_id` (FK
+`athletes.id`, ON DELETE CASCADE). ORM: `IllnessNote`, `HealthProblem`, `Measurement` in
+`backend/app/db/models.py`.
+
+| Table | Columns |
+|---|---|
+| `illness_notes` | date (Date), symptoms (JSON list of `fever|sore_throat|cough|blocked_nose|chest_symptoms|breathless_at_rest|stomach|aches|fatigue|other`), trained (String 8: `yes|reduced|no`), note? (String 500, private); index (athlete_id, date); several rows per day allowed |
+| `health_problems` | onset_date (Date), area (String 40, a body area), side? (String 8), sudden_onset? (Boolean), days_missed (Integer, 0–3650), end_date? (Date), note? (String 500, private); index (athlete_id, onset_date). **No column for a cause or a condition name.** |
+| `measurements` | date (Date), measured_by? (String 80, free text), kind (String 40: `shoulder_internal_rotation_deg|shoulder_external_rotation_deg|shoulder_er_strength|shoulder_ir_strength|hip_internal_rotation_deg|grip_strength_kg|other`), left_value? (Float), right_value? (Float), unit (String 16), note? (String 500, private); index (athlete_id, date). **No threshold, band or derived column.** |
+
+- No `source` / `confidence` columns: every value is the athlete's own report (or a value they
+  copied from a professional); nothing is estimated. The guidance, the days-missed band and the
+  check-in comparison are derived on read and never stored.
+- Why not `records` rows: the Phase 7b record model is versioned, staff-authored, team-scoped
+  and adult-only; a private log every athlete (a minor too) keeps for themselves fits none of
+  that. Decision recorded in docs/PROGRESS.md.
+- **Category.** `soreness_entries` stays `soreness` and `wellness_checkins` stays `wellness`: the
+  new columns travel with the existing per-category grant (a shared viewer gets the area, side,
+  ticks, training answer, guidance reasons and `sleep_hours`, never a note). The three new
+  tables are in `OWNER_ONLY_TABLES`: no `DataCategory`, so no grant, guardian link or team role
+  can include them, for adults and minors alike, and no shared read path exists.
+- **Export.** All three new tables are in `TABLE_EXPORTS` by `athlete_id` (`tables.illness_notes`,
+  `tables.health_problems`, `tables.measurements`; CSV one file each); the new columns of
+  `soreness_entries` and `wellness_checkins` are exported with their tables automatically.
+- **Deletion.** Per row on request (`DELETE /illness-log/{id}`, `/health-problems/{id}`,
+  `/measurements/{id}`); with the account by CASCADE from `athletes`. No retention job.
+- **Migration** `0028_health_log.py` (down_revision 0027): the `soreness_entries` changes go
+  through `batch_alter_table` (plain ALTERs on Postgres, copy-and-move on SQLite, which cannot
+  drop NOT NULL in place). Downgrade drops the three tables and the new columns (their data is
+  lost) and restores NOT NULL on `region_id`, first setting `region_id = area` on rows that
+  named only an area, so no soreness row is lost. Tests: `tests/test_migrations.py` (Postgres),
+  `tests/test_migration_0028_sqlite.py` (SQLite).
+
+## Session and profile fields (migration 0030, 2026-12-04)
+
+Medical and biomechanics review (`docs/research/medical-biomechanics-review.md` section 5),
+package S. API: docs/API.md "`PATCH /auth/profile`", "`POST /sessions`", "Session timing and
+context", "`PATCH /sessions/{id}`", "Matches", "Shared reads". Ten nullable columns on three
+existing tables; NULL for every row written before the migration; nothing is backfilled.
+
+| Table | New column | Type | Rule |
+|---|---|---|---|
+| `sessions` | start_time? | Time (no timezone) | Local time of day on `session_date`, to the minute; entered by hand |
+| `sessions` | rpe_rated_at? | DateTime with timezone (UTC) | Set by the server only, when `session_rpe` is given or changed; cleared with the rating. NULL for ratings stored before 0030 |
+| `sessions` | effort_legs?, effort_upper_body?, effort_breathing? | Float | 0-10, validated by the DTO; the athlete's own record |
+| `matches` | format? | String 16 | `best_of_3|best_of_5|pro_set|tiebreak_sets|other` (`MatchFormat`) |
+| `matches` | games_played? | Integer | 0-200, validated by the DTO; entered by hand, never derived from `score` |
+| `matches` | doubles? | Boolean | true doubles, false singles, NULL not said |
+| `athletes` | backhand? | String 16 | `one_handed|two_handed` (`Backhand`) |
+| `athletes` | max_heart_rate? | SmallInteger | 100-230 beats per minute, validated by the DTO; entered by the athlete |
+
+- **Not parser fields.** `ParsedSession`, `ParsedActivity` and `MatchIn` (the parser tool
+  schema) are unchanged. The session columns are `SESSION_MANUAL_FIELDS` in
+  `backend/app/db/models.py` (plus the server-set `rpe_rated_at`); the match columns are written
+  through `MatchCreate`, `MatchPatch` and `match_details`.
+- **No load input.** None of the ten columns is read by `app.load_engine` or is part of a
+  stored estimate, so no `load_estimates` row becomes stale. `athletes.backhand` is read at
+  request time only, to word the weekly site counts.
+- **Derived at read, stored nowhere:** `hours_since_previous_session`, `rating_delay_hours`,
+  `rating_recalled`, `avg_hr_pct_of_max` (`app/services/session_context.py`).
+- **Corrections.** A `PATCH /sessions/{id}` that changes `start_time` or an `effort_*` rating
+  writes a session-level `corrections` row (`start_time` as the string `"HH:MM:SS"`); these
+  fields rank after the `SESSION_FIELD_ORDER` fields. `rpe_rated_at` never has a row of its own.
+- **Data categories.** `sessions.start_time` is `training` and the three `matches` columns are
+  `matches`: they travel with the row under the grant that already carries it. The `effort_*`
+  ratings, `rpe_rated_at`, `athletes.max_heart_rate` and `athletes.backhand` are owner-only: no
+  shared payload, digest, guardian view, report or Ask Zamor fact carries them.
+- **Export and deletion.** `sessions` and `matches` are exported column for column, so the new
+  columns are in the JSON and CSV exports with no registry change; `backhand` and
+  `max_heart_rate` are in the export's `profile`. All ten go with their row (session delete,
+  match delete, account deletion); there is no separate retention window.
+- **Migration** `0030_session_profile_fields.py` (down_revision 0029): ten `ADD COLUMN`s.
+  Downgrade drops them in batch mode (their data is lost). On an existing SQLite database:
+
+  ```sql
+  ALTER TABLE sessions ADD COLUMN start_time TIME;
+  ALTER TABLE sessions ADD COLUMN rpe_rated_at DATETIME;
+  ALTER TABLE sessions ADD COLUMN effort_legs FLOAT;
+  ALTER TABLE sessions ADD COLUMN effort_upper_body FLOAT;
+  ALTER TABLE sessions ADD COLUMN effort_breathing FLOAT;
+  ALTER TABLE matches ADD COLUMN format VARCHAR(16);
+  ALTER TABLE matches ADD COLUMN games_played INTEGER;
+  ALTER TABLE matches ADD COLUMN doubles BOOLEAN;
+  ALTER TABLE athletes ADD COLUMN backhand VARCHAR(16);
+  ALTER TABLE athletes ADD COLUMN max_heart_rate SMALLINT;
+  ```
+
+  Tests: `tests/test_migrations.py` (Postgres), `tests/test_migration_0030_sqlite.py` (SQLite).
+
+## Rest days (migration 0026, 2026-12-02)
+
+| Table | Columns |
+|---|---|
+| `rest_days` | athlete_id (FK `athletes.id`, ON DELETE CASCADE, index), date (Date), created_at, updated_at; **unique (athlete_id, date)** |
+
+ORM: `RestDay` in `backend/app/db/models.py`. One row per athlete and day the athlete marked as
+a rest day (`PUT /rest-days/{date}`, idempotent; `DELETE` removes it). The row carries no
+number and no text: it tells a known rest day from a day that was not logged
+(docs/LOAD_MODEL.md section 6.16). A row on a day that also has a session is kept and ignored
+(the session wins); it shows again if the session is deleted.
+- Category: `training` (`CATEGORY_OF_TABLE`), the same as `sessions`, so it can never be shared
+  more widely than the sessions themselves. Private by default; no shared read path returns it
+  in this version.
+- Export: in `TABLE_EXPORTS` by `athlete_id` (`tables.rest_days`, CSV `rest_days.csv`, PDF
+  "Rest days").
+- Deletion: per day on request; with the account by CASCADE from `athletes`. No retention job.
+- Migration `0026_rest_days.py` creates the table; downgrade drops it (the marks are lost and
+  those days read "not logged" again; no session, estimate or total depends on them).
 
 ## Phase 7: multi-sport (migration 0020)
 
@@ -761,13 +1043,14 @@ Migration `0021_phase7b_teams.py`:
 | `organizations` | name (String 120, contact-detail filter as for display names), created_by_user_id? (FK users SET NULL; indexed, for export and deletion); no athlete reference |
 | `teams` | organization_id (FK organizations RESTRICT), name (String 80), archived_at?; index organization_id. Teams and organizations are never hard-deleted in Phase 7b (no endpoint); RESTRICT keeps a record or grant from ever losing its team scope |
 | `seasons` | team_id (FK teams CASCADE), name (String 60), starts_on, ends_on (Date; `ends_on >= starts_on`, at most 366 days); index team_id. Labels only: nothing is filtered by season |
-| `memberships` | organization_id (FK organizations RESTRICT), team_id? (FK teams RESTRICT; NULL only for role `org_admin`), user_id? (FK users CASCADE; NULL while an invitation waits for an account), role (String 16, String 32 from 0022: `org_admin|team_manager|coach|s_and_c|physio|clinician|nutritionist|sport_psychologist|athletic_trainer|athlete`), status (String 16, stored `invited|active|suspended|ended`), ended_reason? (String 16: `declined|withdrawn|expired|left|removed`), invite_email_hash? (String 64, indexed), invite_email_hint? (String 320), invited_by_user_id? (FK users SET NULL), invite_expires_at? (created + 14 days), accepted_at?, valid_from? (= accepted_at), valid_to? (= the end time), ended_by_user_id? (FK users SET NULL); indexes (team_id, status), (user_id, status), (organization_id, role). One non-ended membership per (team, user) and per (team, invite_email_hash): partial unique indexes `ux_memberships_team_user_open` / `ux_memberships_team_invite_open` over rows whose stored status is not `ended` (on Postgres and SQLite), plus the same service check. A stored `invited` row past `invite_expires_at` reads `ended` / `expired`; the service stores that end (status `ended`, `valid_to` = the expiry) before a new invitation of the team is checked, so an expired invitation never blocks a new one. `org_admin` rows have `team_id` NULL (NULLs never collide in the unique indexes) |
+| `memberships` | organization_id (FK organizations RESTRICT), team_id? (FK teams RESTRICT; NULL only for role `org_admin`), user_id? (FK users CASCADE, SET NULL from 0025; NULL while an invitation waits for an account, and for an ended membership whose account was deleted), role (String 16, String 32 from 0022: `org_admin|team_manager|coach|s_and_c|physio|clinician|nutritionist|sport_psychologist|athletic_trainer|athlete`), status (String 16, stored `invited|active|suspended|ended`), ended_reason? (String 16: `declined|withdrawn|expired|left|removed`), invite_email_hash? (String 64, indexed), invite_email_hint? (String 320), invited_by_user_id? (FK users SET NULL), invite_expires_at? (created + 14 days), accepted_at?, valid_from? (= accepted_at), valid_to? (= the end time), ended_by_user_id? (FK users SET NULL); indexes (team_id, status), (user_id, status), (organization_id, role). One non-ended membership per (team, user) and per (team, invite_email_hash): partial unique indexes `ux_memberships_team_user_open` / `ux_memberships_team_invite_open` over rows whose stored status is not `ended` (on Postgres and SQLite), plus the same service check. A stored `invited` row past `invite_expires_at` reads `ended` / `expired`; the service stores that end (status `ended`, `valid_to` = the expiry) before a new invitation of the team is checked, so an expired invitation never blocks a new one. `org_admin` rows have `team_id` NULL (NULLs never collide in the unique indexes) |
 
 `grants` gains (0021): team_id? (FK teams RESTRICT; P7-D4) and ended_by_membership_id? (FK
 memberships SET NULL: set when a membership end revoked the grant, P7-D8; drives the transition
 report). T3 (P7-D32): a team-scoped grant's `role` must equal the grantee's membership role in
-that team: refused on create (`422 team_role_mismatch`) and accept (`409
-team_membership_required`), and `team_scope_active` treats a stored mismatch as ineffective. Index (team_id, status). A team-scoped grant is effective only while the owner and the
+that team: create answers as for any address (review fix D, no account-dependent refusal),
+accept is `409 team_membership_required`, and `team_scope_active` treats a stored mismatch as
+ineffective (it allows nothing). Index (team_id, status). A team-scoped grant is effective only while the owner and the
 grantee (in a staff role, `GRANTEE_STAFF_ROLES`) both hold a stored `active` membership of that
 team (`app.core.permissions.team_scope_active`, checked by `authorize` and
 `GET /shared/athletes`): a suspension pauses it without changing the row, a membership end
@@ -787,7 +1070,7 @@ Migration `0023_phase7b_records.py`:
 |---|---|
 | `records` | lineage_id (UUID, = the id of version 1; indexed), version (Integer >= 1; unique (lineage_id, version)), athlete_id (FK athletes CASCADE; the subject and owner, P7-D1), team_id? (FK teams RESTRICT), record_type (String 32, `RecordType`), status (String 16: `draft|approved|superseded|archived`), event_at (timestamptz), author_user_id? (FK users SET NULL), approved_by_user_id? (FK users SET NULL), approved_at?, superseded_at?, archived_at?, source (String 16, `Source`; `reported` for human-written records), confidence (Float 0-1; 1.0 for human-written records), payload (JSON/JSONB, per-type schema below); indexes (athlete_id, record_type, status), (author_user_id), (team_id) |
 | `restriction_summary_recipients` | record_id (FK records CASCADE; a `restriction_summary` version), athlete_id (FK athletes CASCADE; = the record's athlete, so the row is filtered by its owner like every athlete-data row), recipient_user_id (FK users CASCADE); unique (record_id, recipient_user_id); indexes (recipient_user_id), (athlete_id) |
-| `audit_events` | actor_user_id? (FK users SET NULL), subject_athlete_id? (FK athletes CASCADE), team_id? (FK teams SET NULL), action (String 40), outcome (String 16: `allowed|denied|done`), reason? (String 40, a code), object_type (String 24: `record|membership|grant|transition_report|export`), object_id? (UUID, no FK), endpoint? (String 120, route template); indexes (subject_athlete_id, created_at), (actor_user_id, created_at) |
+| `audit_events` | actor_user_id? (FK users SET NULL), subject_athlete_id? (FK athletes CASCADE), team_id? (FK teams SET NULL), action (String 40), outcome (String 16: `allowed|denied|done`), reason? (String 40, a code), object_type (String 24: `record|membership|grant|transition_report|export`), object_id? (UUID, no FK), endpoint? (String 120, route template), seq (BigInteger NOT NULL, from 0025: insertion order; every read orders by (created_at, seq)); indexes (subject_athlete_id, created_at), (actor_user_id, created_at) |
 
 0023 also widens `access_log.category` from String 16 to String 32 (`restriction_summary` has 19
 characters; a summary read could not be logged on Postgres before).
@@ -867,7 +1150,13 @@ pairwise disjoint (already asserted by `tests/test_phase7b_contracts.py`).
 ### FK and cascade summary
 - Athlete deleted: `records`, `restriction_summary_recipients` and `audit_events` about them go
   (CASCADE); their memberships go with their user.
-- User deleted: memberships (CASCADE) and recipient rows (CASCADE); `records.author_user_id`,
+- User deleted (from 0025, review fix M): their open memberships and waiting invitations are
+  deleted (explicit step); their **ended** memberships stay with `user_id`, `invite_email_hash`
+  and `invite_email_hint` NULL (FK SET NULL), and the grants to them that a membership end
+  revoked stay `revoked` with `grantee_user_id` / `grantee_email_hash` / `grantee_email_hint`
+  NULL (explicit step; every other grant to them still goes by CASCADE), so the athlete's
+  transition report and the `team` revoke label survive and name "a deleted account" (null).
+  Recipient rows (CASCADE); `records.author_user_id`,
   `approved_by_user_id`, `organizations.created_by_user_id`, `memberships.invited_by_user_id` /
   `ended_by_user_id`, `audit_events.actor_user_id` become NULL. Drafts the user authored about
   other athletes are deleted first (an explicit deletion step: nobody else may ever read them).
@@ -886,15 +1175,22 @@ pairwise disjoint (already asserted by `tests/test_phase7b_contracts.py`).
   that athlete; extra column `team_name`; so a psych note is only in its author's and its
   athlete's export); `restriction_summary_recipients` of every exported record (as display
   names); `audit_events` whose `subject_athlete_id` is the athlete (rows where the user was only
-  the actor are other athletes' records and are not exported, like `access_log`). User and
+  the actor are other athletes' records and are not exported, like `access_log`), and of those
+  about a record only rows whose object is a version about the athlete that was ever approved,
+  plus the athlete's own `record_delete_all_versions` rows (review fix L, P7-D1 / D34: the
+  creation, revision, reads and deletion of a staff draft never reach the athlete; rows about
+  versions that no longer exist stay stored but are not exported), in (created_at, seq) order;
+  `audit_events.seq` joins `DROPPED_COLUMNS` (a platform-wide counter). User and
   athlete id columns become `<name>_display_name` as for every table. The coverage test seeds
   every new table.
 - Export, T2 detail: in an invitation the user sent, the invited person (`user_display_name`)
   and who ended it (`ended_by_display_name`) are null until that person accepted, exactly as
   the app never names them; `organization_name` and `team_name` are added to every membership
   row.
-- Deletion (`app.services.account_deletion`): T2 needs no extra step (memberships go by
-  CASCADE, organizations / teams / seasons stay, the references above become NULL); T3 adds one
+- Deletion (`app.services.account_deletion`): review fix M adds one step (open memberships
+  and waiting invitations deleted, ended memberships and the grants their end revoked
+  anonymised, see the FK summary above; organizations / teams / seasons stay, the references
+  above become NULL); T3 adds one
   step before the user row goes, deleting the never-approved versions (drafts) the user
   authored; then the cascades above. Approved versions the user wrote about other athletes stay
   on those athletes' records with `author_user_id` / `approved_by_user_id` NULL (P7-D33).
@@ -908,7 +1204,7 @@ pairwise disjoint (already asserted by `tests/test_phase7b_contracts.py`).
 | `memberships` invitations never accepted | 30 days after they ended (declined, withdrawn or past `invite_expires_at`) | rows deleted | daily job step 13 (`app.services.retention.prune_membership_invitations`) |
 | `records`, `restriction_summary_recipients` | none | kept until the subject athlete's account is deleted, the athlete deletes the record (P7-D15), or a draft is deleted by its author | account deletion; `DELETE /records/{id}` (drafts); `DELETE /records/{id}/lineage` (the athlete) |
 | `audit_events` | none (append-only, like `access_log`) | rows go with the subject athlete; a deleted actor is anonymised | account deletion |
-| Ended memberships | none | kept as roster history until the user's account is deleted | account deletion |
+| Ended memberships | none | kept as roster history; on the user's account deletion anonymised (`user_id` and the invited-email hash and hint NULL), not deleted, as part of the athletes' transition reports | account deletion |
 
 ### Migrations
 - `0021_phase7b_teams.py`: creates `organizations`, `teams`, `seasons`, `memberships`; adds
@@ -929,3 +1225,10 @@ pairwise disjoint (already asserted by `tests/test_phase7b_contracts.py`).
   every record version, every summary recipient and the whole audit history (take a copy
   first), then deletes the `access_log` rows whose category does not fit String 16 (reads of the
   dropped restriction summaries) and narrows the column back.
+- `0025_audit_seq_membership_user_set_null.py` (review fixes K, M): adds `audit_events.seq`
+  (BigInteger NOT NULL; on Postgres the sequence `audit_events_seq`, owned by the column and its
+  server default; existing rows numbered in (created_at, id) order; the application takes each
+  value from the sequence, `app.db.models.next_audit_seq`, and on SQLite, tests only, counts
+  per process from `MAX(seq)`), and turns `memberships.user_id`'s FK from CASCADE into SET NULL.
+  Downgrade restores CASCADE (anonymised rows keep `user_id` NULL, valid under both) and drops
+  the column and the sequence (order falls back to created_at, id).

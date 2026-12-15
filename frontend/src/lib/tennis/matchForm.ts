@@ -4,19 +4,23 @@
  * the request; the server re-validates either way. A match is the athlete's own report: no load
  * number, confidence or source.
  */
-import type { MatchIn, MatchOut, MatchPatch, MatchResult, RetiredBy, Surface } from "@/lib/api/types";
-import { MATCH_RESULT_LABELS, RETIRED_BY_SUMMARY_LABELS, SURFACE_LABELS, labelFor } from "@/lib/labels";
+import type { MatchCreate, MatchDetail, MatchFormat, MatchIn, MatchOut, MatchPatch, MatchResult, RetiredBy, Surface } from "@/lib/api/types";
+import { MATCH_FORMAT_LABELS, MATCH_RESULT_LABELS, RETIRED_BY_SUMMARY_LABELS, SURFACE_LABELS, labelFor } from "@/lib/labels";
 import {
+  DOUBLES_LABEL,
+  GAMES_PLAYED_ERROR,
   NO_SCORE_SUMMARY,
   OPPONENT_LEVEL_HINT,
   RESULT_REQUIRED_ERROR,
   SCORE_ERROR,
+  SINGLES_LABEL,
   WALKOVER_ERROR,
 } from "./copy";
 
 export const MAX_MATCHES_PER_SESSION = 10;
 export const SCORE_MAX_LENGTH = 60;
 export const OPPONENT_LEVEL_MAX_LENGTH = 40;
+export const GAMES_PLAYED_MAX = 200;
 export const WALKOVER_SCORE = "w/o";
 export const RETIRED_SCORE_SUFFIX = "ret";
 
@@ -73,15 +77,48 @@ export type MatchForm = {
   self_rating: number | null;
   /** Kept as is (no tournament picker on this form; the tournament screen groups by dates). */
   tournament_id: string | null;
+  /**
+   * Match detail entered by hand (migration 0030), never proposed by the parser and not part
+   * of `MatchIn`: "" / "" / null mean "not said".
+   */
+  format: MatchFormat | "";
+  /** Whole games, kept as typed. */
+  games_played: string;
+  /** true doubles, false singles, null not said. */
+  doubles: boolean | null;
 };
 
-export type MatchFormErrors = Partial<Record<"score" | "result" | "opponent_level", string>>;
+export type MatchFormErrors = Partial<Record<"score" | "result" | "opponent_level" | "games_played", string>>;
+
+/** The three hand-entered fields of a match, as the API takes them. */
+export type MatchDetailValues = Required<Pick<MatchCreate, "format" | "games_played" | "doubles">>;
 
 export function emptyMatchForm(): MatchForm {
-  return { score: "", result: "", retired_by: null, opponent_level: "", surface: "", self_rating: null, tournament_id: null };
+  return {
+    score: "",
+    result: "",
+    retired_by: null,
+    opponent_level: "",
+    surface: "",
+    self_rating: null,
+    tournament_id: null,
+    format: "",
+    games_played: "",
+    doubles: null,
+  };
 }
 
-export function matchToForm(match: MatchIn | MatchOut): MatchForm {
+/** The games field as a whole number 0..200; null when empty; "invalid" otherwise. */
+function parseGames(raw: string): number | null | "invalid" {
+  const text = raw.trim();
+  if (text === "") return null;
+  if (!/^[0-9]{1,3}$/.test(text)) return "invalid";
+  const value = Number(text);
+  return value <= GAMES_PLAYED_MAX ? value : "invalid";
+}
+
+export function matchToForm(match: MatchIn | MatchOut | MatchCreate): MatchForm {
+  const detail = match as Partial<MatchDetailValues>;
   return {
     score: match.score ?? "",
     result: match.result,
@@ -90,6 +127,9 @@ export function matchToForm(match: MatchIn | MatchOut): MatchForm {
     surface: match.surface ?? "",
     self_rating: match.self_rating ?? null,
     tournament_id: match.tournament_id ?? null,
+    format: detail.format ?? "",
+    games_played: detail.games_played === null || detail.games_played === undefined ? "" : String(detail.games_played),
+    doubles: detail.doubles ?? null,
   };
 }
 
@@ -106,6 +146,7 @@ export function validateMatchForm(form: MatchForm): MatchFormErrors {
   if (form.opponent_level.trim().length > OPPONENT_LEVEL_MAX_LENGTH) {
     errors.opponent_level = `Up to ${String(OPPONENT_LEVEL_MAX_LENGTH)} characters. ${OPPONENT_LEVEL_HINT}`;
   }
+  if (parseGames(form.games_played) === "invalid") errors.games_played = GAMES_PLAYED_ERROR;
   return errors;
 }
 
@@ -124,6 +165,42 @@ export function formToMatchIn(form: MatchForm): MatchIn {
   };
 }
 
+/** The format, games and singles or doubles of a validated form (null: not said). */
+export function formToMatchDetail(form: Pick<MatchForm, "format" | "games_played" | "doubles">): MatchDetailValues {
+  const games = parseGames(form.games_played);
+  return {
+    format: form.format === "" ? null : form.format,
+    games_played: games === "invalid" ? null : games,
+    doubles: form.doubles,
+  };
+}
+
+/**
+ * The validated form as the body of `POST /sessions/{id}/matches`: `MatchIn` plus each detail
+ * the athlete entered (one not said is left out, which the API reads as null). Not for
+ * `SessionExtras.matches`, which stays `MatchIn` and rejects the three detail keys.
+ */
+export function formToMatchCreate(form: MatchForm): MatchCreate {
+  const detail = formToMatchDetail(form);
+  const body: MatchCreate = formToMatchIn(form);
+  if (detail.format !== null) body.format = detail.format;
+  if (detail.games_played !== null) body.games_played = detail.games_played;
+  if (detail.doubles !== null) body.doubles = detail.doubles;
+  return body;
+}
+
+/**
+ * `SessionCreateRequest.match_details` for the matches being saved with a session: one entry,
+ * by position, per match with any detail; null when none has, so the request is unchanged.
+ */
+export function buildMatchDetails(forms: readonly MatchForm[]): MatchDetail[] | null {
+  const details = forms.flatMap((form, position) => {
+    const detail = formToMatchDetail(form);
+    return detail.format === null && detail.games_played === null && detail.doubles === null ? [] : [{ position, ...detail }];
+  });
+  return details.length > 0 ? details : null;
+}
+
 /** The `MatchPatch` that turns the stored match into the form; empty when nothing changed. */
 export function matchDiff(before: MatchOut, form: MatchForm): MatchPatch {
   const after = formToMatchIn(form);
@@ -134,6 +211,10 @@ export function matchDiff(before: MatchOut, form: MatchForm): MatchPatch {
   if ((after.opponent_level ?? null) !== before.opponent_level) patch.opponent_level = after.opponent_level ?? null;
   if ((after.surface ?? null) !== before.surface) patch.surface = after.surface ?? null;
   if ((after.self_rating ?? null) !== before.self_rating) patch.self_rating = after.self_rating ?? null;
+  const detail = formToMatchDetail(form);
+  if (detail.format !== (before.format ?? null)) patch.format = detail.format;
+  if (detail.games_played !== (before.games_played ?? null)) patch.games_played = detail.games_played;
+  if (detail.doubles !== (before.doubles ?? null)) patch.doubles = detail.doubles;
   return patch;
 }
 
@@ -141,21 +222,30 @@ export function matchDiff(before: MatchOut, form: MatchForm): MatchPatch {
  * One line per match: "Won · 6-4 7-6(5) · vs 4.5 · Clay · Your rating 7/10", or
  * "Lost · no score · vs 4.5" when no score was reported, and "· opponent retired" when the
  * athlete said who retired. The surface is the match's own, else the session's
- * (`sessionSurface`), else left out.
+ * (`sessionSurface`), else left out. Match detail, when entered, follows the score:
+ * "Won · 6-4 7-6(5) · Best of 3 · Doubles · 23 games · vs 4.5".
  */
 export function summarizeMatch(
-  match: Pick<MatchIn, "score" | "result" | "retired_by" | "opponent_level" | "surface" | "self_rating">,
+  match: Pick<MatchIn, "score" | "result" | "retired_by" | "opponent_level" | "surface" | "self_rating"> & Partial<MatchDetailValues>,
   sessionSurface: Surface | null = null,
   /** How the self-rating reads: "Your rating 7/10" for the athlete, "Self-rating 7/10" in a shared view. */
   ratingText: (rating: number) => string = (rating) => `Your rating ${String(rating)}/10`,
 ): string {
   const parts = [labelFor(MATCH_RESULT_LABELS, match.result), match.score ?? NO_SCORE_SUMMARY];
   if (match.retired_by) parts.push(RETIRED_BY_SUMMARY_LABELS[match.retired_by]);
+  if (match.format) parts.push(labelFor(MATCH_FORMAT_LABELS, match.format));
+  if (match.doubles !== null && match.doubles !== undefined) parts.push(match.doubles ? DOUBLES_LABEL : SINGLES_LABEL);
+  if (match.games_played !== null && match.games_played !== undefined) parts.push(formatGames(match.games_played));
   if (match.opponent_level) parts.push(`vs ${match.opponent_level}`);
   const surface = match.surface ?? sessionSurface;
   if (surface) parts.push(labelFor(SURFACE_LABELS, surface));
   if (match.self_rating !== null && match.self_rating !== undefined) parts.push(ratingText(match.self_rating));
   return parts.join(" · ");
+}
+
+/** "1 game" / "23 games". */
+export function formatGames(games: number): string {
+  return games === 1 ? "1 game" : `${String(games)} games`;
 }
 
 /** "Same as the session (Clay)" / "Same as the session" for the match surface select. */

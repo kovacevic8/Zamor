@@ -8,7 +8,7 @@ import { navigationMock, resetNavigation } from "@/test/navigation";
 vi.mock("next/navigation", () => navigationMock);
 vi.mock("@/lib/api/endpoints", () => import("@/test/fixtureEndpoints"));
 
-import { MATCHES_HEADING, SCORE_ERROR, SCORE_HINT } from "@/lib/tennis/copy";
+import { GAMES_PLAYED_ERROR, MATCHES_HEADING, SCORE_ERROR, SCORE_HINT } from "@/lib/tennis/copy";
 import { resetFixtureState } from "@/test/fixtureEndpoints";
 import { ADD_TO_BODY_LOAD, REVIEW_FIX_MESSAGE, SessionReview } from "./SessionReview";
 
@@ -176,5 +176,55 @@ describe("SessionReview: matches and conditions (Phase 4)", () => {
 
     renderReview({ sport: "strength" });
     expect(screen.queryByRole("region", { name: MATCHES_HEADING })).not.toBeInTheDocument();
+  });
+
+  it("sends the start time, a distance and the match detail beside the session, never inside it (2026-12-04)", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderReview({ extras });
+    const startTime = screen.getByLabelText(/^Start time/);
+    expect(startTime).toHaveAttribute("type", "time");
+    await user.type(startTime, "07:15");
+    await user.type(screen.getByLabelText(/^Distance \(km\)/), "5.2");
+
+    const matches = screen.getByRole("region", { name: MATCHES_HEADING });
+    await user.click(within(matches).getByRole("button", { name: "Edit match 1" }));
+    await user.selectOptions(within(matches).getByLabelText(/^Format/), "best_of_3");
+    await user.type(within(matches).getByLabelText(/^Games played/), "23");
+    await user.click(within(within(matches).getByRole("radiogroup", { name: /Singles or doubles/ })).getByRole("radio", { name: "Doubles" }));
+    await user.click(within(matches).getByRole("button", { name: "Done" }));
+    expect(within(matches).getByTestId("match-summary")).toHaveTextContent("Won · 6-4 7-6(5) · Best of 3 · Doubles · 23 games · vs 4.5 · Clay");
+
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const request = onSave.mock.calls[0]?.[0];
+    expect(request?.start_time).toBe("07:15");
+    expect(request?.activity_distances).toEqual([{ position: 0, reported_distance_m: 5200 }]);
+    expect(request?.match_details).toEqual([{ position: 0, format: "best_of_3", games_played: 23, doubles: true }]);
+    // `session` stays a ParsedSession and `extras.matches[]` a MatchIn: the API rejects these keys there.
+    expect(request?.session).not.toHaveProperty("start_time");
+    expect(request?.session.activities[0]).not.toHaveProperty("reported_distance_m");
+    expect(request?.session.activities[0]).not.toHaveProperty("distance_km");
+    expect(request?.extras?.matches?.[0]).toEqual({ score: "6-4 7-6(5)", result: "won", retired_by: null, opponent_level: "4.5", surface: null, self_rating: null, tournament_id: null });
+  });
+
+  it("leaves the three hand-entered keys out of the request when nothing was entered", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderReview({ extras });
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    const request = onSave.mock.calls[0]?.[0];
+    expect(request).not.toHaveProperty("start_time");
+    expect(request).not.toHaveProperty("activity_distances");
+    expect(request).not.toHaveProperty("match_details");
+  });
+
+  it("blocks saving on games that are not a whole number from 0 to 200", async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderReview({ extras });
+    const matches = screen.getByRole("region", { name: MATCHES_HEADING });
+    await user.click(within(matches).getByRole("button", { name: "Edit match 1" }));
+    await user.type(within(matches).getByLabelText(/^Games played/), "250");
+    await user.click(screen.getByRole("button", { name: ADD_TO_BODY_LOAD }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText(GAMES_PLAYED_ERROR)).toBeInTheDocument();
   });
 });

@@ -10,13 +10,13 @@ type PageTitleProps = {
   className?: string;
 };
 
-/** The display heading of every screen: heavy italic, 28px (docs/DESIGN.md section 2). */
+/** The display heading of every screen (docs/DESIGN.md section 2; in the app the light VITAL display style, section 16.4). */
 export const PAGE_TITLE_CLASS = "text-[28px] leading-tight font-black italic tracking-tight";
 
 export function PageTitle({ children, aside, eyebrow, className }: PageTitleProps) {
   return (
-    <div className={cn("flex flex-col gap-0.5", className)}>
-      {eyebrow ? <p className="text-sm text-muted">{eyebrow}</p> : null}
+    <div className={cn("flex min-w-0 flex-col gap-0.5 lg:gap-2", className)}>
+      {eyebrow ? <p className="mb-1 text-sm text-muted uppercase">{eyebrow}</p> : null}
       <div className="flex items-baseline justify-between gap-3">
         <h1 className={PAGE_TITLE_CLASS}>{children}</h1>
         {aside ? <p className="shrink-0 text-sm font-medium text-muted">{aside}</p> : null}

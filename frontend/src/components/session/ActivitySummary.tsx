@@ -1,4 +1,5 @@
 import type { ParsedActivity } from "@/lib/api/types";
+import { DISTANCE_SUMMARY_LABEL, formatDistanceKm } from "@/lib/session/context";
 import { formatCount, formatDuration } from "@/lib/format";
 import {
   ACTIVITY_KIND_LABELS,
@@ -10,7 +11,10 @@ import {
 
 type Row = { label: string; value: string };
 
-export function activitySummaryRows(activity: ParsedActivity): Row[] {
+/** A parsed activity, or a stored one with the distance entered by hand (`ActivityOut`). */
+type SummarisedActivity = ParsedActivity & { reported_distance_m?: number | null };
+
+export function activitySummaryRows(activity: SummarisedActivity): Row[] {
   const rows: Row[] = [
     { label: "Matched", value: activity.canonical_id ? humanize(activity.canonical_id) : "Not recognized" },
     { label: "Type", value: labelFor(ACTIVITY_KIND_LABELS, activity.kind) },
@@ -30,6 +34,9 @@ export function activitySummaryRows(activity: ParsedActivity): Row[] {
   if (activity.load_kg !== null && activity.load_kg !== undefined) {
     rows.push({ label: "Weight lifted", value: `${String(activity.load_kg)} kg` });
   }
+  if (activity.reported_distance_m !== null && activity.reported_distance_m !== undefined) {
+    rows.push({ label: DISTANCE_SUMMARY_LABEL, value: formatDistanceKm(activity.reported_distance_m) });
+  }
   if (activity.count !== null && activity.count !== undefined) {
     rows.push({ label: "Count", value: formatCount(activity.count, activity.count_unit) });
   }
@@ -40,7 +47,7 @@ export function activitySummaryRows(activity: ParsedActivity): Row[] {
 }
 
 /** Read-only view of an activity's fields (session detail before "Edit"). */
-export function ActivitySummary({ activity }: { activity: ParsedActivity }) {
+export function ActivitySummary({ activity }: { activity: SummarisedActivity }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       {activitySummaryRows(activity).map((row) => (

@@ -36,6 +36,7 @@ export function Button({
       type={type}
       disabled={isDisabled}
       aria-busy={loading || undefined}
+      data-variant={variant}
       className={cn(
         "inline-flex min-h-11 items-center justify-center gap-2 rounded-button px-4 py-2 text-base font-semibold",
         "transition-colors disabled:cursor-not-allowed disabled:opacity-60",

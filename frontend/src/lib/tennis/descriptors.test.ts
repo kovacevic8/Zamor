@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { EquipmentOut } from "@/lib/api/types";
 import { BANNED_WORDING } from "@/test/wording";
 import { EMPTY_BRIEF, OCTOBER_BRIEF, seededEquipment } from "@/test/tennisFixtures";
-import { CLAY_SIDE_TO_SIDE_FACTORS, SESSION_LOAD_EXPLANATION_FIXTURE, SESSION_SIDE_SPLIT_FIXTURE } from "@/test/loadFixtures";
 import {
   describeAsOf,
   describeMatchesOnSurface,
@@ -20,14 +19,11 @@ import {
   NOT_IN_USE_LABEL,
   NO_START_DATE_MESSAGE,
   SERVES_NOTE,
-  SET_HANDEDNESS_MESSAGE,
-  SURFACE_ADJUSTED_NOTE,
 } from "./copy";
+import * as TENNIS_COPY from "./copy";
 import { describeDetails, describeUsage, hoursOfTennis } from "./equipment";
 import { validateEquipmentForm, emptyEquipmentForm, formToEquipmentIn, validateEventForm } from "./equipmentForm";
 import { describeServesVs4Weeks, describeServesVsLastWeek, formatServes } from "./serves";
-import { describeSideSplit, describeUnsplit, roundToFive, sessionSideSplitState, sideSplitState } from "./side";
-import { describeSideShare, describeSurfaceFactor } from "./surface";
 import { emptyTournamentForm, tournamentDiff, validateTournamentForm } from "./tournamentForm";
 import { buildExtras, weatherChips, weatherDiff, EMPTY_WEATHER } from "./weather";
 
@@ -49,83 +45,16 @@ describe("serves (a reported count, LOAD_MODEL.md section 9)", () => {
   });
 });
 
-describe("dominant-side split (LOAD_MODEL.md section 8.5)", () => {
-  it("rounds to the nearest 5 and names the side", () => {
-    expect(roundToFive(76)).toBe(75);
-    expect(roundToFive(77.5)).toBe(80);
-    expect(roundToFive(50)).toBe(50);
-    expect(roundToFive(100)).toBe(100);
-    expect(describeSideSplit({ dominant_pct: 76, dominant_side: "right" })).toBe(
-      "About 75% of this estimated tennis load was on your dominant (right) side",
-    );
-    expect(describeSideSplit({ dominant_pct: 63, dominant_side: "left" })).toBe(
-      "About 65% of this estimated tennis load was on your dominant (left) side",
-    );
-  });
-
-  it("mentions the unsplit part only when there is one", () => {
-    expect(describeUnsplit({ unsplit: 0 })).toBeNull();
-    expect(describeUnsplit({ unsplit: 40.4 })).toBe(
-      "Estimated 40 AU of this region came from activities without a side estimate and is not split.",
-    );
-  });
-
-  it("asks for the dominant hand only when it is known to be unset, and only on upper-limb regions", () => {
-    const split = { dominant_side: "right", dominant: 1, non_dominant: 1, unsplit: 0, dominant_pct: 50, confidence: 0.5, unit: "AU", label: "Estimated" } as const;
-    expect(sideSplitState("shoulder", split, "right")).toBe("split");
-    expect(sideSplitState("elbow", null, null)).toBe("set_handedness");
-    expect(sideSplitState("forearm_wrist", null, "left")).toBe("none");
-    expect(sideSplitState("shoulder", null, undefined)).toBe("none");
-    expect(sideSplitState("quadriceps", null, null)).toBe("none");
-    expect(SET_HANDEDNESS_MESSAGE).toBe("Set your dominant hand on You to see the split");
-  });
-});
-
-describe("session side split (LOAD_MODEL.md section 8.4)", () => {
-  const session = SESSION_LOAD_EXPLANATION_FIXTURE;
-
-  it("lists the upper-limb splits in shoulder, elbow, forearm order", () => {
-    const state = sessionSideSplitState(session, "right");
-    expect(state.kind).toBe("splits");
-    if (state.kind !== "splits") return;
-    expect(state.entries.map(([regionId]) => regionId)).toEqual(["shoulder", "forearm_wrist"]);
-    expect(state.entries[0]?.[1]).toBe(SESSION_SIDE_SPLIT_FIXTURE.shoulder);
-    // 62.17 / 28.57 AU -> 68.5% -> "About 70%".
-    expect(describeSideSplit(state.entries[0]![1])).toBe("About 70% of this estimated tennis load was on your dominant (right) side");
-  });
-
-  it("shows the splits the API sent even before the profile has loaded", () => {
-    expect(sessionSideSplitState(session, undefined).kind).toBe("splits");
-  });
-
-  it("asks for the dominant hand only when it is unset and the session has a stroke with a share", () => {
-    const unsplit = { ...session, side_split: {} };
-    expect(sessionSideSplitState(unsplit, null)).toEqual({ kind: "set_handedness" });
-    expect(sessionSideSplitState({ ...session, side_split: undefined }, null)).toEqual({ kind: "set_handedness" });
-    // Handedness set (or still loading) and no split: nothing to show.
-    expect(sessionSideSplitState(unsplit, "left")).toEqual({ kind: "none" });
-    expect(sessionSideSplitState(unsplit, undefined)).toEqual({ kind: "none" });
-    // No activity with a dominant-side share (strength work only): nothing either.
-    const strength = {
-      side_split: {},
-      activities: session.activities.map((activity) =>
-        activity.factors ? { ...activity, factors: { ...activity.factors, dominant_side_share: null } } : activity,
-      ),
-    };
-    expect(sessionSideSplitState(strength, null)).toEqual({ kind: "none" });
-  });
-
-  it("ignores keys outside the upper-limb regions", () => {
-    const odd = { ...session, side_split: { quadriceps: SESSION_SIDE_SPLIT_FIXTURE.shoulder! } };
-    expect(sessionSideSplitState(odd, "right")).toEqual({ kind: "none" });
+describe("removed from the screens (medical-biomechanics review 4.2, 2026-12-04)", () => {
+  it("has no copy left for the surface-adjustment note or the single dominant-side percentage", () => {
+    expect(Object.keys(TENNIS_COPY)).not.toEqual(expect.arrayContaining(["SURFACE_ADJUSTED_NOTE"]));
+    expect(Object.keys(TENNIS_COPY)).not.toEqual(expect.arrayContaining(["SIDE_SPLIT_HEADING"]));
+    expect(Object.keys(TENNIS_COPY)).not.toEqual(expect.arrayContaining(["SET_HANDEDNESS_MESSAGE"]));
+    expect(JSON.stringify(TENNIS_COPY)).not.toMatch(/of this tennis load was on your dominant|surface adjustment/i);
   });
 });
 
 describe("Phase 4 review copy", () => {
-  it("flags the surface adjustment as an unreviewed expert estimate", () => {
-    expect(SURFACE_ADJUSTED_NOTE).toBe("Includes a surface adjustment (expert estimate, not yet reviewed)");
-  });
-
   it("calls serves a count from the log, not a load estimate", () => {
     expect(SERVES_NOTE).toBe("A count from your log, not a load estimate.");
   });
@@ -133,38 +62,20 @@ describe("Phase 4 review copy", () => {
   it("flags the dominant-hand note on /you as an expert estimate without the word load", () => {
     expect(HANDEDNESS_NOTE).toContain(`(${EXPERT_ESTIMATE_NOTE})`);
     expect(HANDEDNESS_NOTE).not.toMatch(/\bload\b/i);
+    // No screen shows a side split any more, so the note promises none (review 4.2).
+    expect(HANDEDNESS_NOTE).toBe("Saved with your profile; used to read your sessions (expert estimate, not yet reviewed).");
   });
 
   it("says equipment hours are all logged tennis since the date, not time with the item", () => {
     expect(EQUIPMENT_NOTE).toMatch(/all the tennis you logged since/);
-    expect(EQUIPMENT_NOTE).toMatch(/not time with that particular item/);
+    // One short line that keeps the assumption (2026-12-04): not time with that item.
+    expect(EQUIPMENT_NOTE).toBe("Hours are all the tennis you logged since each item's date, not time with that item.");
   });
 
   it("has no banned wording", () => {
-    for (const text of [SURFACE_ADJUSTED_NOTE, SERVES_NOTE, HANDEDNESS_NOTE, EQUIPMENT_NOTE]) {
+    for (const text of [SERVES_NOTE, HANDEDNESS_NOTE, EQUIPMENT_NOTE]) {
       expect(text).not.toMatch(BANNED_WORDING);
     }
-  });
-});
-
-describe("surface factor (LOAD_MODEL.md section 7.4)", () => {
-  it("lists the changed multipliers with the expert-estimate flag", () => {
-    expect(describeSurfaceFactor(CLAY_SIDE_TO_SIDE_FACTORS)).toBe("Clay: impact x0.9, expert estimate, not yet reviewed");
-    expect(describeSurfaceFactor({ surface: "hard", surface_multipliers: { impact: 1, muscular: 1 } })).toBe(
-      "Hard: x1 for every load type, expert estimate, not yet reviewed",
-    );
-    // Carpet is 1.0 for every load type from engine 0.3.2.
-    expect(describeSurfaceFactor({ surface: "carpet", surface_multipliers: { impact: 1, deceleration: 1 } })).toBe(
-      "Carpet: x1 for every load type, expert estimate, not yet reviewed",
-    );
-    // The label is built from the stored multipliers, so an older or newer table is described as stored.
-    expect(describeSurfaceFactor({ surface: "grass", surface_multipliers: { impact: 0.9, deceleration: 1.1, muscular: 1 } })).toBe(
-      "Grass: impact x0.9, deceleration x1.1, expert estimate, not yet reviewed",
-    );
-    expect(describeSurfaceFactor({ surface: null, surface_multipliers: null })).toBeNull();
-    expect(describeSurfaceFactor({})).toBeNull();
-    expect(describeSideShare({ dominant_side_share: 0.6 })).toBe(`Dominant-side share: 60%, ${EXPERT_ESTIMATE_NOTE}`);
-    expect(describeSideShare({ dominant_side_share: null })).toBeNull();
   });
 });
 
@@ -226,8 +137,8 @@ describe("the pre-tournament brief as plain facts (AC4.3)", () => {
     expect(describeStart(0)).toBe("Starts today");
     expect(describeStart(-1)).toBe("Started yesterday");
     expect(describeStart(-3)).toBe("Started 3 days ago");
-    expect(describeWindow("Last 7 days", OCTOBER_BRIEF.last_7_days)).toBe("Last 7 days: 4 sessions, estimated 1,240 AU, 2 matches");
-    expect(describeWindow("Last 28 days", OCTOBER_BRIEF.last_28_days)).toBe("Last 28 days: 12 sessions, estimated 4,811 AU, 5 matches");
+    expect(describeWindow("Last 7 days", OCTOBER_BRIEF.last_7_days)).toBe("Last 7 days: 4 sessions, 1,240 AU, 2 matches");
+    expect(describeWindow("Last 28 days", OCTOBER_BRIEF.last_28_days)).toBe("Last 28 days: 12 sessions, 4,811 AU, 5 matches");
     expect(describeSessionsWithLoad(OCTOBER_BRIEF.last_7_days)).toBeNull();
     expect(describeSessionsWithLoad(OCTOBER_BRIEF.last_28_days)).toBe("11 of 12 sessions had a duration and a session RPE.");
     expect(describeSurfaceExposure(OCTOBER_BRIEF.surface_exposure_28d)).toEqual(["Last 28 days on hard: 420 min", "Last 28 days on clay: 180 min"]);
@@ -237,7 +148,7 @@ describe("the pre-tournament brief as plain facts (AC4.3)", () => {
     expect(describeAsOf(OCTOBER_BRIEF)).toBe("Counted up to today, Sat 10 Oct.");
     expect(describeAsOf(EMPTY_BRIEF)).toBe("Counted up to Mon 31 Aug, the day before the first day.");
     expect(describeStaleEstimates(0)).toBeNull();
-    expect(describeStaleEstimates(2)).toBe("2 sessions in these windows were estimated with an older rule set.");
+    expect(describeStaleEstimates(2)).toBe("2 sessions in these windows were worked out with an older rule set.");
   });
 
   it("contains no advice or alarm wording", () => {

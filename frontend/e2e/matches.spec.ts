@@ -27,11 +27,12 @@ test("add a match and conditions on the review, see and edit them on the detail,
 
   // Matches: no proposal from the stub; add one. The score hint is shown with the field.
   const matches = page.getByRole("region", { name: "Matches" });
-  await expect(matches.getByText("Your own record of the match. It does not change the estimated load.")).toBeVisible();
+  // No caption under the heading (trim of 2026-12-03).
+  await expect(matches.getByText("Your own record of the match.", { exact: false })).toHaveCount(0);
   await expect(matches.getByTestId("match-draft")).toHaveCount(0);
   await matches.getByRole("button", { name: "Add a match" }).click();
   const score = matches.getByLabel(/^Score/);
-  await expect(score).toHaveAccessibleDescription(/Sets separated by spaces, for example 6-4 7-6\(5\)/);
+  await expect(score).toHaveAccessibleDescription(/For example 6-4 7-6\(5\)/);
 
   // A malformed score keeps the match open with the format error tied to the field.
   await score.fill("six four");

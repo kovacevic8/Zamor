@@ -1,6 +1,6 @@
 /**
  * Planned vs logged on the session detail (AC5.8 UI): a session logged by accepting a plan shows
- * both estimates, labelled Estimated in AU with confidence and source, the change in words and
+ * both estimates in AU with confidence, source and an info control (no "Estimated" since Phase 7b), the change in words and
  * the top regions; any other session shows nothing extra.
  */
 import { render, screen, within } from "@testing-library/react";
@@ -58,25 +58,29 @@ describe("SessionDetailScreen: planned vs logged", () => {
     expect(listPlans).toHaveBeenCalledWith("2026-08-24", "2026-11-22");
     expect(getPlanComparison).toHaveBeenCalledWith(PLANNING_IDS.acceptedPlan);
     const stats = within(view).getAllByTestId("load-stat");
-    expect(stats[0]).toHaveTextContent("Estimated planned session load");
+    expect(stats[0]).toHaveTextContent("Planned session load");
     expect(stats[0]).toHaveTextContent("270 AU");
-    expect(stats[1]).toHaveTextContent("Estimated logged session load");
+    expect(stats[1]).toHaveTextContent("Logged session load");
     expect(stats[1]).toHaveTextContent("324 AU");
     for (const stat of stats) {
-      expect(stat).toHaveTextContent(/High confidence/);
+      expect(stat).not.toHaveTextContent(/confidence/i);
       expect(stat).toHaveTextContent("Reported");
     }
-    expect(within(view).getByTestId("pva-change")).toHaveTextContent("Estimated about 20% more than planned");
+    expect(within(view).getByTestId("pva-change")).toHaveTextContent("About 20% more than planned");
     const regions = within(view).getByRole("list", { name: "Top regions, planned and logged" });
     const rows = within(regions).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveTextContent("Shoulder");
-    expect(rows[0]).toHaveTextContent("PlannedEstimated 120 AU");
-    expect(rows[1]).toHaveTextContent("No estimated exposure logged");
+    // 2026-12-02: regions carry the change in words only; no AU figure for a regional value.
+    expect(rows[0]).toHaveTextContent(/more than planned|less than planned|About the same as planned/i);
+    expect(regions.textContent).not.toMatch(/\bAU\b/);
+    expect(rows[1]).toHaveTextContent("No exposure logged");
     expect(rows[2]).toHaveTextContent("Not in the plan");
     await user.click(within(view).getByRole("button", { name: "Show all regions" }));
     expect(within(regions).getAllByRole("listitem")).toHaveLength(4);
-    expect(view).toHaveTextContent("Estimated · AU");
+    // Phase 7b (AC7b.13): the unit stays; the API's "Estimated" label is no longer printed.
+    expect(view).toHaveTextContent("AU · Knowledge base version");
+    expect(view).not.toHaveTextContent(/\bestimated\b/i);
     expect(document.body.textContent).not.toMatch(BANNED_WORDING);
     expect(document.body.textContent).not.toMatch(/\bmissed\b|\bfailed\b|\bexceed/i);
     expect(await runAxe(container)).toHaveNoViolations();

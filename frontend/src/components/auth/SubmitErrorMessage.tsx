@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ErrorMessage } from "@/components/ui";
-import { LEGAL_CHANGED_ERROR } from "@/lib/auth/copy";
+import { LEGAL_CHANGED_ERROR, PRIMARY_USE_ADULTS_ONLY } from "@/lib/auth/copy";
 import { UNDER_13_MESSAGE, type SubmitError } from "./validation";
 
 // The under-13 copy lives in validation.ts so the client-side pre-check shows the same text.
@@ -40,6 +40,9 @@ export function SubmitErrorMessage({ error }: SubmitErrorMessageProps) {
       return null;
     case "legal_not_accepted":
       return <ErrorMessage>{LEGAL_CHANGED_ERROR}</ErrorMessage>;
+    // Phase 7b: a person under 18 chose a coach / staff or parent / guardian account.
+    case "adults_only":
+      return <ErrorMessage>{PRIMARY_USE_ADULTS_ONLY}</ErrorMessage>;
     case "signup_under_13":
       return <ErrorMessage title="Not quite yet">{UNDER_13_MESSAGE}</ErrorMessage>;
     case "email_taken":

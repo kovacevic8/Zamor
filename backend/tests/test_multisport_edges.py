@@ -87,9 +87,13 @@ def _yaml_ids(file_name: str) -> list[str]:
 # === KB 0.4.0: alias resolution ==============================================================
 
 
-def test_kb_version_is_0_4_0_with_the_phase7_sport_files(kb: KnowledgeBase) -> None:
-    """The bump this suite exercises; the files are the ones the CHANGELOG 0.4.0 entry lists."""
-    assert kb.version == "0.4.0"
+def test_kb_version_is_0_6_0_and_keeps_the_phase7_sport_files(kb: KnowledgeBase) -> None:
+    """The files are the ones the CHANGELOG 0.4.0 entry lists (the bump this suite exercises);
+    KB 0.5.0 (region coverage) added regions to their entries and kept every file and id;
+    KB 0.6.0 (structures) added `structures.yaml` and changed no activity file; KB 0.7.0 added
+    `body_areas.yaml` and `sites.yaml` and moved the strength entries to sets (same files and
+    ids)."""
+    assert kb.version == "0.7.0"
     files = {p.name for p in (DEFAULT_KB_DIR / "activities").glob("*.yaml")}
     assert {
         "running.yaml",
@@ -349,7 +353,10 @@ def test_basketball_athlete_with_handedness_gets_a_side_split_on_tennis_work(
         hooper, session_date=MONDAY, duration_min=30, session_rpe=5, activities=[SERVES_100]
     )
     detail = _ok(api_explain(hooper, created["id"]))
-    assert sorted(detail["side_split"]) == ["elbow", "forearm_wrist", "shoulder"]
+    # KB 0.5.0 / engine 0.5.1: the serve also loads upper_arm and hand, which join the split
+    assert sorted(detail["side_split"]) == [
+        "elbow", "forearm_wrist", "hand", "shoulder", "upper_arm"
+    ]  # fmt: skip
     assert detail["side_split"]["shoulder"]["dominant_side"] == "left"
     assert detail["side_split"]["shoulder"]["dominant_pct"] == pytest.approx(90.0)
 

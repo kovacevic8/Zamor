@@ -6,7 +6,6 @@ import { isApiError } from "@/lib/api/client";
 import { patchSession } from "@/lib/api/endpoints";
 import {
   CONDITIONS_HEADING,
-  CONDITIONS_NOTE,
   CONDITIONS_SAVE_ERROR,
   NO_CONDITIONS_MESSAGE,
 } from "@/lib/tennis/copy";
@@ -73,7 +72,6 @@ export function WeatherCard({ sessionId, weather, onChanged }: WeatherCardProps)
           {draft ? "Cancel edit" : "Edit conditions"}
         </Button>
       </div>
-      <p className="text-sm text-muted">{CONDITIONS_NOTE}</p>
       {draft ? (
         <>
           <WeatherFields idPrefix="detail-weather" value={draft} onChange={setDraft} disabled={saving} />

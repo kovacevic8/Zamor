@@ -116,8 +116,10 @@ def test_create_session_stores_activities_in_order(auth_client: TestClient) -> N
     assert set(first) == {
         "id", "position", "name_raw", "canonical_id", "kind", "duration_min", "sets", "reps",
         "load_kg", "count", "count_unit", "intensity", "rpe", "side", "confidence", "source",
-        "assumptions",
+        "assumptions", "reported_distance_m",
     }  # fmt: skip
+    # 2026-12-04: the hand-entered distance, null until the athlete types one
+    assert first["reported_distance_m"] is None and second["reported_distance_m"] is None
 
 
 @pytest.mark.parametrize(

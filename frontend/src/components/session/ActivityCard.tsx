@@ -1,14 +1,17 @@
 import type { ReactNode } from "react";
-import { Card, ConfidenceBadge, SourceBadge } from "@/components/ui";
+import { Card, SourceBadge } from "@/components/ui";
 import type { Source } from "@/lib/api/types";
 
 type ActivityCardProps = {
   /** 0-based position in the session; shown as "Activity 1". */
   index: number;
+  /** Prefix of the heading's element id, when two lists of activities can be on one page. */
+  idPrefix?: string;
   /** Visible title (the activity's name); defaults to "Activity N". */
   title?: string;
   /** The quantities on the right of the title ("120 min · RPE 8 · 80 serves"). */
   summary?: string;
+  /** The parser's own rating: kept with the data, no longer shown (2026-12-02, docs/DESIGN.md 16.10). */
   confidence: number;
   source: Source;
   assumptions: readonly string[];
@@ -21,18 +24,24 @@ type ActivityCardProps = {
   actions?: ReactNode;
 };
 
-export const ASSUMPTIONS_HEADING = "Assumptions the parser made";
+export const ASSUMPTIONS_HEADING = "Assumed, not stated";
 export const TAP_TO_CHANGE = "Tap to change.";
+
+/** "2 assumed" beside the source, in place of a confidence word. */
+export function describeAssumed(count: number): string {
+  return `${String(count)} assumed`;
+}
 
 /**
  * The chrome around one activity: "Activity N" eyebrow (the card's accessible name), the title
- * with its quantities, confidence + source badges, the parser's assumptions in a lime banner.
+ * with its quantities, the source and how many details were assumed, the parser's assumptions in
+ * a lime banner.
  */
 export function ActivityCard({
   index,
+  idPrefix,
   title,
   summary,
-  confidence,
   source,
   assumptions,
   onAssumptionTap,
@@ -40,7 +49,7 @@ export function ActivityCard({
   children,
   actions,
 }: ActivityCardProps) {
-  const headingId = `activity-${String(index)}-heading`;
+  const headingId = `${idPrefix ? `${idPrefix}-` : ""}activity-${String(index)}-heading`;
   const label = `Activity ${String(index + 1)}`;
   return (
     <Card as="li" aria-labelledby={headingId}>
@@ -56,9 +65,13 @@ export function ActivityCard({
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <ConfidenceBadge value={confidence} />
+        <div className="flex flex-wrap items-center gap-1.5">
           <SourceBadge source={source} />
+          {assumptions.length > 0 ? (
+            <span className="text-xs text-muted" data-testid="activity-assumed">
+              {describeAssumed(assumptions.length)}
+            </span>
+          ) : null}
         </div>
         {chips ? <div className="mt-1">{chips}</div> : null}
       </div>

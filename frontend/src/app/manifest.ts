@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Zamor",
     short_name: "Zamor",
-    description: "Describe your training in your own words. Zamor keeps track.",
+    description: "A training record for athletes and the people they choose to share it with.",
     start_url: "/today",
     scope: "/",
     display: "standalone",

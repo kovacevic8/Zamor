@@ -1,11 +1,16 @@
 "use client";
 
+import { LoadInfo } from "@/components/load/LoadInfo";
+import { METHODS } from "@/lib/load/method";
 import { useEffect, useState, type ReactNode } from "react";
 import { CompletenessIndicator } from "@/components/load/CompletenessIndicator";
 import { CompactLoadValue, LoadStat } from "@/components/load/LoadStat";
-import { GuidanceList, regionNamesOf } from "@/components/soreness/GuidanceList";
+import { NotCountedNote } from "@/components/load/NotCountedNote";
+import { formatShare, hasEarlierWeeks, scaleOf, shareOf } from "@/lib/load/reference";
+import { GuidanceList } from "@/components/soreness/GuidanceList";
 import { SorenessList } from "@/components/soreness/SorenessList";
-import { Button, Card, ConfidenceBadge, ErrorMessage, SourceBadge, Spinner } from "@/components/ui";
+import { Button, Card, ErrorMessage, SourceBadge, Spinner } from "@/components/ui";
+import { SessionBasisNote } from "@/components/session/SessionBasisNote";
 import { WellnessTable } from "@/components/you/WellnessTable";
 import type { ActivityOut, MatchOut, SharedSessionOut, WeeklySummary } from "@/lib/api/types";
 import { formatCount, formatDate, formatDuration } from "@/lib/format";
@@ -14,7 +19,8 @@ import type { AsyncState } from "@/lib/load/hooks";
 import { formatDeltaVsLastWeek } from "@/lib/load/format";
 import { WHOLE_BODY_ID, regionName } from "@/lib/load/regions";
 import { addDays, formatWeekRange, mondayOf } from "@/lib/load/week";
-import { lastDaysRange } from "@/lib/phase3/hooks";
+import { MUSCLE_ESTIMATE_EYEBROW, muscleWeek } from "@/lib/load/muscleView";
+import { lastDaysRange, useBodyAreas } from "@/lib/phase3/hooks";
 import {
   NEXT_WEEK_LABEL,
   PREVIOUS_WEEK_LABEL,
@@ -112,7 +118,7 @@ export function SharedSessionsView({ athleteId, onNotShared }: ViewProps) {
                   ))}
                 </ul>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <ConfidenceBadge value={session.overall_confidence} />
+                  <SessionBasisNote session={session} />
                   <SourceBadge source={session.source} />
                 </div>
               </Card>
@@ -128,43 +134,59 @@ export function SharedSessionsView({ athleteId, onNotShared }: ViewProps) {
 
 function SharedWeek({ week }: { week: WeeklySummary }) {
   const delta = formatDeltaVsLastWeek(week.change_vs_previous_week_pct);
-  const regions = week.regions
+  // The muscle view (muscular estimate only), like the athlete's own Body screen.
+  const muscles = muscleWeek(week);
+  const regions = muscles.regions
     .filter((region) => region.region_id !== WHOLE_BODY_ID && region.total > 0)
     .sort((a, b) => b.total - a.total || a.region_id.localeCompare(b.region_id));
+  // Group values as shares of the athlete's own reference, never as an AU figure.
+  const scale = scaleOf(muscles.regions, muscles.reference);
   return (
     <div className="flex flex-col gap-4">
       <LoadStat
         label="Weekly total"
+        method={METHODS.weeklyTotal}
         value={week.total_session_rpe_load}
-        confidence={week.confidence}
+        confidence="logged"
         source={week.source ?? undefined}
         size="lg"
-        hint="All session loads this week, added up."
       />
       {delta ? <p className="text-sm">{delta}</p> : null}
+      <NotCountedNote week={week} links={false} />
       <CompletenessIndicator daysLogged={week.days_logged} completeness={week.completeness} />
-      <section aria-labelledby="shared-regions-heading" className="flex flex-col gap-2">
-        <h3 id="shared-regions-heading" className="text-base font-bold">
-          Body regions
-        </h3>
+      <section aria-labelledby="shared-regions-heading" className="flex flex-col gap-2" data-load-info-scope="">
+        <div className="flex flex-wrap items-center justify-between">
+          <h3 id="shared-regions-heading" className="text-base font-bold">
+            {MUSCLE_ESTIMATE_EYEBROW}
+          </h3>
+          <LoadInfo name={MUSCLE_ESTIMATE_EYEBROW} method={METHODS.region} confidence="per-value" source={week.source ?? null} />
+        </div>
         {regions.length === 0 ? (
           <p className="text-sm text-muted">{SHARED_NO_REGIONS}</p>
         ) : (
-          <ol className="flex flex-col gap-1" aria-label="Regions by estimated exposure">
+          /* No change vs last week per region (medical-biomechanics review 4.2). Wide screens: two columns, read down the left one first. */
+          <ol
+            className="flex flex-col gap-1 lg:grid lg:grid-flow-col lg:grid-cols-2 lg:items-start lg:gap-x-6"
+            style={{ gridTemplateRows: `repeat(${String(Math.ceil(regions.length / 2))}, auto)` }}
+            aria-label="Muscle groups, largest estimate first"
+          >
             {regions.map((region) => {
-              const regionDelta = formatDeltaVsLastWeek(region.change_vs_previous_week_pct);
               return (
                 <li key={region.region_id} className="flex min-h-14 items-center justify-between gap-3 rounded-card bg-surface px-3 py-2 shadow-card" data-testid="shared-region">
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-sm font-semibold">{regionName(region.region_id, region.name)}</span>
-                    {regionDelta ? <span className="text-xs text-muted">{regionDelta}</span> : null}
                   </span>
-                  <CompactLoadValue value={region.total} confidence={region.confidence} className="shrink-0" />
+                  <CompactLoadValue value={region.total} display={formatShare(shareOf(region.total, scale.region))} confidence={region.confidence} className="shrink-0" />
                 </li>
               );
             })}
           </ol>
         )}
+        {regions.length > 0 ? (
+          <p className="font-mono text-[11px] leading-[14px] tracking-[.08em] text-muted uppercase" data-testid="shared-regions-note">
+            {hasEarlierWeeks(scale.weeks) ? "% of their highest muscle group, last 4 weeks" : "% of this week's highest muscle group"}
+          </p>
+        ) : null}
       </section>
     </div>
   );
@@ -209,19 +231,21 @@ export function SharedWellnessView({ athleteId, today, onNotShared }: ViewProps)
   const state = useSharedWellness(athleteId, today ? lastDaysRange(today) : null);
   return (
     <SharedRead state={state} onNotShared={onNotShared}>
-      {(data) => <WellnessTable items={data.items} baselines={data.baselines} caption="Check-ins, last 14 days" />}
+      {(data) => <WellnessTable items={data.items} baselines={data.baselines} sleep={data.sleep} caption="Check-ins, last 14 days" />}
     </SharedRead>
   );
 }
 
 export function SharedSorenessView({ athleteId, today, onNotShared }: ViewProps) {
   const state = useSharedSoreness(athleteId, today ? lastDaysRange(today) : null);
+  // The fixed labels of the training answer and the ticks (not the athlete's data).
+  const areas = useBodyAreas();
   return (
     <SharedRead state={state} onNotShared={onNotShared}>
       {(data) => (
         <div className="flex flex-col gap-2">
-          <GuidanceList guidanceByRegion={data.guidance_by_region} names={regionNamesOf(data.items)} leadIn={SHARED_GUIDANCE_LEAD_IN} />
-          <SorenessList items={data.items} label={SHARED_SORENESS_LABEL} />
+          <GuidanceList guidanceByArea={data.guidance_by_area} leadIn={SHARED_GUIDANCE_LEAD_IN} />
+          <SorenessList items={data.items} options={areas.data} label={SHARED_SORENESS_LABEL} />
         </div>
       )}
     </SharedRead>

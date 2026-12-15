@@ -2,6 +2,7 @@ import { forwardRef } from "react";
 import type { CoachAskResponse } from "@/lib/api/types";
 import { AI_NOTE, ANSWER_HEADING, SOURCES_LABEL, YOU_ASKED } from "@/lib/ask/copy";
 import { cn } from "@/lib/cn";
+import { WaveGlyph } from "./AssistantWave";
 import { CitationChip } from "./CitationChip";
 import { HelplineText } from "./HelplineText";
 
@@ -26,17 +27,19 @@ export const AnswerView = forwardRef<HTMLHeadingElement, AnswerViewProps>(functi
 
   return (
     <section aria-labelledby="answer-heading" className="flex flex-col gap-3" data-testid="answer" data-status={answer.status} data-redirect={answer.redirect_kind ?? undefined}>
-      <div className="flex flex-col gap-1 self-end rounded-card bg-primary px-4 py-2 text-primary-foreground">
-        <span className="text-xs font-semibold opacity-90">{YOU_ASKED}</span>
-        <p className="text-sm">{question}</p>
+      {/* The question as it was said: large, right-aligned, no bubble. */}
+      <div className="flex max-w-[88%] flex-col gap-1 self-end text-right">
+        <span className="font-mono text-[10.5px] tracking-[.12em] text-muted uppercase">{YOU_ASKED}</span>
+        <p className="text-[22px] leading-7 tracking-[-0.03em] lg:text-[28px] lg:leading-9">{question}</p>
       </div>
-      <h2 id="answer-heading" ref={ref} tabIndex={-1} className="text-lg font-bold">
+      <h2 id="answer-heading" ref={ref} tabIndex={-1} className="flex items-center gap-2.5 text-lg font-bold">
+        <WaveGlyph />
         {ANSWER_HEADING}
       </h2>
       <div
         className={cn(
           "flex flex-col gap-3 rounded-card p-4",
-          calm ? "border-2 border-primary bg-primary-soft text-base font-medium" : "bg-surface shadow-card text-sm",
+          calm ? "bg-primary-soft text-base font-medium" : "px-0 text-[16px] leading-[24px] lg:text-[18px] lg:leading-[28px]",
         )}
         data-testid={crisis ? "crisis-text" : wellbeing ? "wellbeing-text" : "answer-body"}
       >

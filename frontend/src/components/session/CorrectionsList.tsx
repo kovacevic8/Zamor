@@ -1,6 +1,7 @@
 import type { CorrectionOut } from "@/lib/api/types";
 import { formatCorrectionValue, formatDateTime } from "@/lib/format";
 import { HUMIDITY_BAND_LABELS, TEMPERATURE_BAND_LABELS, activityFieldLabel, sessionFieldLabel } from "@/lib/labels";
+import { formatDistanceKm, startTimeToInput } from "@/lib/session/context";
 import { INDOOR_OPTION_LABEL, OUTDOOR_OPTION_LABEL } from "@/lib/tennis/copy";
 
 /** A session-level value as the athlete saw it: weather bands and indoor/outdoor by their labels. */
@@ -12,6 +13,14 @@ export function formatSessionCorrectionValue(field: string, value: unknown): str
   if (field === "humidity_band" && typeof value === "string") {
     return (HUMIDITY_BAND_LABELS as Record<string, string | undefined>)[value] ?? value;
   }
+  // The API stores `HH:MM:SS`; the athlete entered hours and minutes.
+  if (field === "start_time" && typeof value === "string") return startTimeToInput(value) || value;
+  return formatCorrectionValue(value);
+}
+
+/** An activity-level value as the athlete saw it: a distance in km (stored in metres). */
+export function formatActivityCorrectionValue(field: string, value: unknown): string {
+  if (field === "reported_distance_m" && typeof value === "number") return formatDistanceKm(value);
   return formatCorrectionValue(value);
 }
 
@@ -48,7 +57,7 @@ export function CorrectionsList({ corrections }: { corrections: readonly Correct
             <span>
               {sessionLevel
                 ? `${formatSessionCorrectionValue(correction.field, correction.before)} -> ${formatSessionCorrectionValue(correction.field, correction.after)}`
-                : `${formatCorrectionValue(correction.before)} -> ${formatCorrectionValue(correction.after)}`}
+                : `${formatActivityCorrectionValue(correction.field, correction.before)} -> ${formatActivityCorrectionValue(correction.field, correction.after)}`}
             </span>
             <time dateTime={correction.created_at} className="block text-xs text-muted">
               {formatDateTime(correction.created_at)}

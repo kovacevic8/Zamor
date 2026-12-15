@@ -23,7 +23,6 @@ import {
   IMPORT_LINK,
   NOT_COUNTED_LINE,
   OPEN_SESSION,
-  REVIEW_INTRO,
   REVIEW_TITLE,
   SHOW_MORE,
   STATUS_TABS_LABEL,
@@ -120,7 +119,6 @@ export function WorkoutsReviewScreen() {
       <p className="rounded-card bg-accent-soft px-4 py-3 text-sm font-semibold" data-testid="not-counted-line">
         {NOT_COUNTED_LINE}
       </p>
-      <p className="text-sm text-muted">{REVIEW_INTRO}</p>
 
       <SegmentedControl options={TAB_OPTIONS} value={status} onChange={changeStatus} label={STATUS_TABS_LABEL} panelId={PANEL_ID} />
 

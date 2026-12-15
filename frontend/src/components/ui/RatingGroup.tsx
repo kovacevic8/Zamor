@@ -6,11 +6,23 @@ import { cn } from "@/lib/cn";
 type RatingGroupProps = {
   /** Visible row label ("Sleep quality", "Severity"). */
   label: string;
-  /** Plain anchors for the scale, read with the group ("1 = very low · 7 = very high"). */
+  /** Plain end labels for the scale, read with the group ("1 none · 7 extreme"). */
   hint?: string;
+  /**
+   * Verbal anchors by value (the effort scale, `lib/session/effort.ts`): each anchored chip is
+   * named "7 Very hard" and the anchors are printed as one line under the chips, read with the
+   * group. Values without an anchor keep the bare number.
+   */
+  anchors?: Readonly<Record<number, string>>;
   min: number;
   max: number;
   value: number | null;
+  /**
+   * The one tabbable chip while nothing is chosen (default `min`). The effort scale passes its
+   * middle (5): with 0 as the stop, Tab then Space would record a zero-load activity by accident.
+   * Nothing is selected until the athlete presses Space, Enter, an arrow or taps.
+   */
+  unselectedFocus?: number;
   onChange: (value: number) => void;
   disabled?: boolean;
   /** Prefix for the element ids, so several groups can live on one screen. */
@@ -24,11 +36,18 @@ type RatingGroupProps = {
  * and the selected one is conveyed by `aria-checked`, weight and a filled background, never by
  * colour alone.
  */
-export function RatingGroup({ label, hint, min, max, value, onChange, disabled = false, idPrefix, className }: RatingGroupProps) {
+export function RatingGroup({ label, hint, anchors, min, max, value, unselectedFocus, onChange, disabled = false, idPrefix, className }: RatingGroupProps) {
   const labelId = useId();
   const hintId = useId();
-  const values = Array.from({ length: max - min + 1 }, (_, index) => min + index);
-  const focusable = value ?? min;
+  const anchorsId = useId();
+  const options = values(min, max);
+  const anchorLine = anchors
+    ? options
+        .flatMap((option) => (anchors[option] ? [`${String(option)} ${anchors[option]}`] : []))
+        .join(" · ")
+    : "";
+  const describedBy = [hint ? hintId : null, anchorLine ? anchorsId : null].filter(Boolean).join(" ") || undefined;
+  const focusable = value ?? (unselectedFocus !== undefined && unselectedFocus >= min && unselectedFocus <= max ? unselectedFocus : min);
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, current: number) {
     let next: number | null = null;
@@ -57,12 +76,13 @@ export function RatingGroup({ label, hint, min, max, value, onChange, disabled =
       <div
         role="radiogroup"
         aria-labelledby={labelId}
-        aria-describedby={hint ? hintId : undefined}
+        aria-describedby={describedBy}
         className="flex flex-wrap gap-1"
         data-testid={`${idPrefix}-group`}
       >
-        {values.map((option) => {
+        {options.map((option) => {
           const selected = option === value;
+          const anchor = anchors?.[option];
           return (
             <button
               key={option}
@@ -70,6 +90,8 @@ export function RatingGroup({ label, hint, min, max, value, onChange, disabled =
               type="button"
               role="radio"
               aria-checked={selected}
+              aria-label={anchor ? `${String(option)} ${anchor}` : undefined}
+              title={anchor}
               tabIndex={option === focusable ? 0 : -1}
               disabled={disabled}
               onClick={() => onChange(option)}
@@ -87,8 +109,17 @@ export function RatingGroup({ label, hint, min, max, value, onChange, disabled =
           );
         })}
       </div>
+      {anchorLine ? (
+        <p id={anchorsId} className="text-xs text-muted" data-testid={`${idPrefix}-anchors`}>
+          {anchorLine}
+        </p>
+      ) : null}
     </div>
   );
+}
+
+function values(min: number, max: number): number[] {
+  return Array.from({ length: max - min + 1 }, (_, index) => min + index);
 }
 
 /**
@@ -103,6 +134,8 @@ export function focusChoiceGroup(idPrefix: string): void {
 
 type ChoiceGroupProps<T extends string> = {
   label: string;
+  /** Keeps the label as the group's accessible name only, when a heading right above already shows the same words. */
+  hideLabel?: boolean;
   /** A short line under the options, read with the group. */
   hint?: string;
   options: ReadonlyArray<{ value: T; label: string }>;
@@ -114,7 +147,7 @@ type ChoiceGroupProps<T extends string> = {
 };
 
 /** The same radio-group pattern for a few words instead of numbers ("Soreness" / "Pain"). */
-export function ChoiceGroup<T extends string>({ label, hint, options, value, onChange, disabled = false, idPrefix, className }: ChoiceGroupProps<T>) {
+export function ChoiceGroup<T extends string>({ label, hideLabel = false, hint, options, value, onChange, disabled = false, idPrefix, className }: ChoiceGroupProps<T>) {
   const labelId = useId();
   const hintId = useId();
   const focusable = value ?? options[0]?.value;
@@ -133,7 +166,7 @@ export function ChoiceGroup<T extends string>({ label, hint, options, value, onC
 
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <span id={labelId} className="text-sm font-medium">
+      <span id={labelId} className={hideLabel ? "sr-only" : "text-sm font-medium"}>
         {label}
       </span>
       <div

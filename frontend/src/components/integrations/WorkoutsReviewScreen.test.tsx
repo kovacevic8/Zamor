@@ -13,6 +13,7 @@ import { ApiError } from "@/lib/api/client";
 import type { SessionSummary } from "@/lib/api/types";
 import { DONE_ADDED, DONE_IGNORED, DONE_LINKED, NOT_COUNTED_LINE, PICK_REQUIRED, RPE_REQUIRED, SESSION_GONE } from "@/lib/integrations/copy";
 import { resetFixtureState, setFixtureSessions } from "@/test/fixtureEndpoints";
+import { EFFORT_ANCHOR_LEGEND } from "@/lib/session/effort";
 import { PHASE6_IDS } from "@/test/phase6Fixtures";
 import { WorkoutsReviewScreen } from "./WorkoutsReviewScreen";
 
@@ -135,7 +136,9 @@ describe("WorkoutsReviewScreen", () => {
     await cards();
     const strength = cardTitled(/^Strength training/);
     await user.click(within(strength).getByRole("button", { name: "Add as session" }));
-    expect(strength).toHaveTextContent(NOT_COUNTED_LINE);
+    // The rule is said once, at the top of the screen, not again in each card.
+    expect(screen.getByTestId("not-counted-line")).toHaveTextContent(NOT_COUNTED_LINE);
+    expect(strength).not.toHaveTextContent(NOT_COUNTED_LINE);
     expect(strength).toHaveTextContent("watch's duration (45 min)");
     expect(await runAxe(container)).toHaveNoViolations();
     await user.click(within(strength).getByRole("button", { name: "Add session" }));
@@ -144,6 +147,11 @@ describe("WorkoutsReviewScreen", () => {
 
     const rpe = within(strength).getByRole("radiogroup", { name: "Session RPE (0-10)" });
     expect(within(rpe).getAllByRole("radio")).toHaveLength(11);
+    // The same effort scale as the review: verbal anchors on the chips and under them.
+    expect(rpe).toHaveAccessibleDescription(EFFORT_ANCHOR_LEGEND);
+    expect(within(rpe).getByRole("radio", { name: "0 Rest" })).toBeInTheDocument();
+    expect(within(rpe).getByRole("radio", { name: "10 Maximal" })).toBeInTheDocument();
+    expect(strength).not.toHaveTextContent("0 = rest · 10 = maximal");
     await user.click(within(rpe).getByRole("radio", { name: "6" }));
     await user.click(within(strength).getByRole("button", { name: "Add session" }));
     await waitFor(() => expect(screen.getByTestId("workout-status")).toHaveTextContent(DONE_ADDED));

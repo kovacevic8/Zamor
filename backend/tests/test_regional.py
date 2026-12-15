@@ -73,8 +73,9 @@ def test_defaulted_intensity_lowers_confidence(kb: KnowledgeBase) -> None:
         )
     )
     glutes = _get(compute_regional_exposure(session, kb).exposures, "hip_glutes", "muscular")
-    # 4x5 = 20 reps x moderate 1.0 x unit_scale 0.3 x weight 1.0 = 6.0
-    assert glutes.value == pytest.approx(6.0)
+    # KB 0.7.0: 4 sets x moderate 1.0 x unit_scale 3.0 x weight 1.0 = 12.0
+    # (until then: 4x5 = 20 reps x 1.0 x 0.3 = 6.0)
+    assert glutes.value == pytest.approx(12.0)
     # 0.9 x 0.75 x defaulted-intensity penalty 0.8 = 0.54
     assert glutes.confidence == pytest.approx(0.54)
 
@@ -184,14 +185,14 @@ def test_activity_factors_for_a_defaulted_intensity(kb: KnowledgeBase) -> None:
         )
     )
     f = compute_regional_exposure(session, kb).activity_factors[0]
-    assert f.base_unit == "reps"
-    assert f.base_units == 20  # 4 sets x 5 reps
+    assert f.base_unit == "sets"  # KB 0.7.0: strength entries are measured in sets
+    assert f.base_units == 4  # 4 sets (x 5 reps: the reps are not part of the estimate)
     assert f.intensity is Intensity.MODERATE
     assert f.intensity_defaulted is True
     assert f.intensity_multiplier == pytest.approx(1.0)
-    assert f.unit_scale == pytest.approx(0.3)
-    # 20 x 1.0 x 0.3 = 6.0
-    assert f.scaled_units == pytest.approx(6.0)
+    assert f.unit_scale == pytest.approx(3.0)
+    # 4 x 1.0 x 3.0 = 12.0
+    assert f.scaled_units == pytest.approx(12.0)
     # 0.9 x moderate mapping 0.75 x defaulted-intensity penalty 0.8 = 0.54
     assert f.confidence == pytest.approx(0.9 * 0.75 * 0.8)
     assert f.confidence == pytest.approx(0.54)
@@ -258,7 +259,7 @@ def test_activity_factors_default_to_empty_for_old_results() -> None:
 
 def test_each_unmapped_cause_gets_its_stable_reason_code(kb: KnowledgeBase) -> None:
     """no canonical_id -> no_match; id not in the KB -> unknown_id; no value for the entry's
-    base unit (count for serves, reps for a lift) -> missing_quantity. The text stays."""
+    base unit (count for serves, sets for a lift) -> missing_quantity. The text stays."""
     session = ParsedSession.model_validate(
         make_session(
             [
@@ -287,7 +288,7 @@ def test_each_unmapped_cause_gets_its_stable_reason_code(kb: KnowledgeBase) -> N
         "no confident knowledge-base match",
         "unknown canonical_id 'does_not_exist'",
         "missing quantity for base unit 'count'",
-        "missing quantity for base unit 'reps'",
+        "missing quantity for base unit 'sets'",
     ]
     # the legacy text-derivation agrees with every code the engine emits today
     for u in result.unmapped:
@@ -334,6 +335,8 @@ def test_unmapped_reason_code_is_kept_when_given_validated_and_round_trips() -> 
         "name_raw": "x",
         "reason": "whatever",
         "reason_code": "unknown_id",
+        "ai_state": None,  # 2026-12-03, additive: no AI estimate was asked for
+        "ai_reason_code": None,
     }
     assert UnmappedActivity.model_validate(dumped) == explicit
     with pytest.raises(ValidationError):
@@ -359,6 +362,8 @@ def test_stored_regional_json_round_trips_with_reason_codes(kb: KnowledgeBase) -
             "name_raw": "mystery",
             "reason": "no confident knowledge-base match",
             "reason_code": "no_match",
+            "ai_state": None,  # 2026-12-03, additive: no AI estimate was asked for
+            "ai_reason_code": None,
         }
     ]
     assert RegionalLoadResult.model_validate(dumped) == result
@@ -390,11 +395,13 @@ def test_explain_activities_rows_for_mapped_and_unmapped(kb: KnowledgeBase) -> N
     assert mapped.factors is not None and mapped.factors.activity_index == 0
     assert mapped.unmapped_reason is None
     assert mapped.assumptions == ["assumed 5 minutes"]
-    # side-to-side maps 12 regions with 19 (region, load_type) weights in the KB
+    # side-to-side maps 16 regions with 24 (region, load_type) weights in the KB (12 and 19
+    # until KB 0.4.0; KB 0.5.0 adds upper_arm {repetition}, hand {muscular, repetition},
+    # shin {muscular} and foot {deceleration})
     assert len(mapped.exposures) == sum(
         len(w) for w in kb.activities["tennis_side_to_side_drill"].regions.values()
     )
-    assert len(mapped.exposures) == 19
+    assert len(mapped.exposures) == 24
     # quadriceps/deceleration: 8.45 x 1.0; confidence is the activity's own (0.8 x 0.75)
     quad = _get(mapped.exposures, "quadriceps", "deceleration")
     assert quad.value == pytest.approx(8.45)

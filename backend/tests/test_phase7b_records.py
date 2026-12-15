@@ -369,7 +369,10 @@ def test_revising_creates_version_n_plus_one_and_keeps_version_n(world: World) -
     assert states == {1: "superseded", 2: "superseded", 3: "approved"}
     # The athlete sees every version that was ever approved, never the replaced draft.
     assert [v["version"] for v in versions(ana, v1["id"]).json()["items"]] == [3, 1]
-    assert [v["version"] for v in versions(other, v1["id"]).json()["items"]] == [3]
+    # Review fix B: a grantee asks through an id they may read (the current approved one);
+    # the superseded v1 id is the same 404 as an unknown id (it used to answer with v3).
+    assert [v["version"] for v in versions(other, done["id"]).json()["items"]] == [3]
+    assert versions(other, v1["id"]).json() == NOT_FOUND
     assert get(other, v1["id"]).json() == NOT_FOUND  # superseded: not the current version
     # Only the author revises or approves.
     for person in (ana, other):
@@ -474,14 +477,24 @@ def test_a_personal_record_is_read_only_through_a_personal_grant(world: World) -
     assert get(coach, record["id"]).status_code == 200
 
 
-def test_an_unreadable_athlete_list_is_a_404_and_counts_never_leak(world: World) -> None:
+EMPTY_LIST = {"items": [], "total": 0, "limit": 20, "offset": 0}
+
+
+def test_an_unreadable_athlete_list_is_an_empty_200_and_counts_never_leak(world: World) -> None:
+    """Review fix C (supersedes P7-D38, which answered 404 to a caller without any reader
+    grant): the list never answers 404 because of `athlete_id`, so a stranger, an unknown id
+    and a granted coach with nothing to read all get the identical empty answer."""
     ana, coach, _ = personal_coach(world)
     for _ in range(3):
         approved(ana, note_body())
-    assert listing(world.person("Stranger"), athlete_id=ana.athlete_id).json() == NOT_FOUND
-    assert listing(coach, athlete_id=uuid.uuid4()).json() == NOT_FOUND
-    res = listing(coach, athlete_id=ana.athlete_id)
-    assert res.json()["total"] == 0 and res.json()["items"] == []
+    stranger = world.person("Stranger")
+    for person, athlete_id in (
+        (stranger, ana.athlete_id),
+        (coach, uuid.uuid4()),
+        (coach, ana.athlete_id),
+    ):
+        res = listing(person, athlete_id=athlete_id)
+        assert res.status_code == 200 and res.json() == EMPTY_LIST
     assert listing(ana).json()["total"] == 3
     page = listing(ana, limit=2, offset=2).json()
     assert page["total"] == 3 and len(page["items"]) == 1
@@ -515,7 +528,7 @@ def test_org_admin_and_team_manager_read_no_clinical_or_summary_record(
         for record in (note, summary):
             assert get(person, record["id"]).json() == NOT_FOUND
             assert versions(person, record["id"]).json() == NOT_FOUND
-        assert listing(person, athlete_id=ana.athlete_id).json() == NOT_FOUND
+        assert listing(person, athlete_id=ana.athlete_id).json() == EMPTY_LIST
         assert person.client.get(RECEIVED).json() == {"items": []}
         assert SECRET not in export_text(person)
     assert get(coach, summary["id"]).status_code == 200
@@ -733,10 +746,20 @@ def test_a_record_about_a_minor_is_a_404_to_every_adult(world: World) -> None:
         db.add(stored)
         db.commit()
         record_id = str(stored.id)
+    # Review fix C: the list answers a minor's id exactly as it answers an adult the caller may
+    # read nothing of (an empty 200, never a 404 that would set minors apart, P7-D12).
+    adult = world.person("Adult")
+    for person in (coach, guardian, world.person("Stranger")):
+        minor_list = listing(person, athlete_id=teen.athlete_id)
+        adult_list = listing(person, athlete_id=adult.athlete_id)
+        assert (minor_list.status_code, minor_list.json()) == (
+            adult_list.status_code,
+            adult_list.json(),
+        )
+        assert minor_list.status_code == 200 and minor_list.json() == EMPTY_LIST
     for person in (coach, guardian, world.person("Stranger")):
         assert get(person, record_id).json() == NOT_FOUND
         assert versions(person, record_id).json() == NOT_FOUND
-        assert listing(person, athlete_id=teen.athlete_id).json() == NOT_FOUND
         assert create(person, note_body(athlete=teen)).json() == NOT_FOUND
         assert person.client.get(OPTIONS, params={"athlete_id": str(teen.athlete_id)}).json() == (
             NOT_FOUND
@@ -882,8 +905,17 @@ def test_no_ai_path_reads_records() -> None:
 # --- D32: team role must equal the membership role ------------------------------------------
 
 
+def _neutral(grant_out: dict[str, Any]) -> dict[str, Any]:
+    """A `GrantOut` without what always differs between two grants (ids, the masked hint)."""
+    return {k: v for k, v in grant_out.items() if k not in {"id", "grantee_email_hint"}}
+
+
 def test_a_team_grant_must_carry_the_grantees_team_role(world: World) -> None:
-    ana, nutri = world.person("Ana"), world.person("Nutri")
+    """Review fix D (supersedes P7-D37's `422 team_role_mismatch`, which told the owner that
+    the address belongs to a teammate in another role): create answers exactly as for an
+    address that is not on the team; the mismatched grant cannot be accepted
+    (`409 team_membership_required`) and allows nothing."""
+    ana, nutri, outsider = world.person("Ana"), world.person("Nutri"), world.person("Outsider")
     team = make_team(world)
     member(world, team, ana, "athlete")
     member(world, team, nutri, "nutritionist")
@@ -891,10 +923,25 @@ def test_a_team_grant_must_carry_the_grantees_team_role(world: World) -> None:
             "purpose": "Season", "ends_at": (NOW + timedelta(days=30)).isoformat(),
             "team_id": str(team)}  # fmt: skip
     res = ana.client.post("/api/v1/sharing/grants", json=body)
-    assert res.status_code == 422 and res.json()["detail"]["code"] == "team_role_mismatch"
+    other = ana.client.post(
+        "/api/v1/sharing/grants", json={**body, "grantee_email": outsider.email}
+    )
+    assert res.status_code == other.status_code == 201, (res.text, other.text)
+    assert _neutral(res.json()) == _neutral(other.json())
+    grant_id = res.json()["id"]
+    accepted = nutri.client.post(f"/api/v1/sharing/invitations/{grant_id}/accept",
+                                 json=world.invitation_seen(grant_id))  # fmt: skip
+    assert accepted.status_code == 409
+    assert accepted.json()["detail"]["code"] == "team_membership_required"
+    assert nutri.client.get(f"/api/v1/shared/athletes/{ana.athlete_id}/sessions").json() == (
+        NOT_FOUND
+    )
+    assert nutri.client.get("/api/v1/shared/athletes").json()["items"] == []
+    # The matching role works once the mismatched invitation is revoked.
+    revoke(world, uuid.UUID(grant_id))
     ok = ana.client.post("/api/v1/sharing/grants", json={**body, "role": "nutritionist"})
     assert ok.status_code == 201, ok.text
-    # A stored mismatched pending grant cannot be accepted.
+    # A stored mismatched pending grant cannot be accepted either.
     with world.factory() as db:
         stored = Grant(owner_athlete_id=ana.athlete_id, grantee_user_id=nutri.user_id,
                        role="physio", categories=["training"], purpose="x",

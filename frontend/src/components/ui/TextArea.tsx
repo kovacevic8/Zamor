@@ -29,7 +29,7 @@ export function TextArea({
   const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="ui-field flex flex-col gap-1">
       <Label htmlFor={id} optional={optional} className={cn(labelHidden && "sr-only")}>
         {label}
       </Label>

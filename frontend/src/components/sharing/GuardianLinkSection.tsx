@@ -13,7 +13,7 @@ import {
   CANCEL_LINK_LABEL,
   COOLING_OFF_NOTE,
   GUARDIAN_CODE_HEADING,
-  GUARDIAN_CODE_HOW,
+  GUARDIAN_CODE_STEPS,
   GUARDIAN_CODE_ONCE,
   GUARDIAN_EXPLAINER,
   GUARDIAN_INVITE_ERROR,
@@ -146,7 +146,11 @@ export function GuardianLinkSection({ onChanged }: { onChanged?: () => void }) {
           <p className="text-sm">
             {codeValidUntil(formatDateTime(code.expires_at))} {GUARDIAN_CODE_ONCE}
           </p>
-          <p className="text-sm">{GUARDIAN_CODE_HOW}</p>
+          <ol className="list-decimal pl-5 text-sm" data-testid="guardian-code-steps">
+            {GUARDIAN_CODE_STEPS.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
         </div>
       ) : null}
       {invite.code === EMAIL_NOT_VERIFIED ? <EmailGateNotice /> : invite.error ? <ErrorMessage>{invite.error}</ErrorMessage> : null}

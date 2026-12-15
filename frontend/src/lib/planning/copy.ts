@@ -16,7 +16,7 @@ export const PLAN_TITLE_MAX = 60;
 
 export const PLANS_TITLE = "Plans";
 export const PLANS_INTRO =
-  "Sessions planned ahead: your own, and any a coach proposed to you. Nothing goes into your log until you accept it.";
+  "Nothing goes into your log until you accept it.";
 export const MINOR_GUARDIAN_SEES_PROPOSALS = "Your guardian can see proposals sent to you.";
 export const PROPOSALS_HEADING = "Proposed to you";
 export const NO_PROPOSALS = "No open proposals.";
@@ -77,12 +77,12 @@ export const PLAN_TITLE_LABEL = "Title";
  * the `serve_counts` capability; everyone else reads a sport-neutral one.
  */
 export function planTitleHint(serveCounts: boolean): string {
-  return `Up to 60 characters, for example “${serveCounts ? "Serve block" : "Tuesday intervals"}”.`;
+  return `For example “${serveCounts ? "Serve block" : "Tuesday intervals"}”.`;
 }
 /** The hint outside the signed-in shell (every capability on, the pre-Phase 7 wording). */
 export const PLAN_TITLE_HINT = planTitleHint(true);
 export const PROPOSAL_TITLE_LABEL = "Title";
-export const GROUP_TITLE_HINT = "Pick the one that fits best. Proposals use these titles only, so no other text is sent with the plan.";
+export const GROUP_TITLE_HINT = "Proposals use these titles only. No other text is sent.";
 export const PROPOSAL_TITLE_ERROR = "Choose a title.";
 
 /**
@@ -110,11 +110,11 @@ export function isProposalTitle(value: string): value is ProposalTitle {
 export const PLAN_DATE_LABEL = "Planned date";
 export const PLAN_DESCRIBE_LABEL = "Describe the session";
 export const PLAN_DESCRIBE_HINT =
-  "In your own words, like a log. You check the activities next. Only the activities, durations and efforts are kept with the plan, not these words.";
+  "In your own words. Only activities, durations and efforts are kept.";
 export const BUILD_PLAN_LABEL = "Build the plan";
 export const PLAN_REVIEW_TITLE = "Check the plan";
 export const PLAN_REVIEW_INTRO =
-  "Edit anything. Notes and the parser's assumptions are not kept with a plan; activity names become the matched activity's name.";
+  "Notes and assumed details are not kept with a plan.";
 export const SAVE_PLAN_LABEL = "Save plan";
 export const BACK_TO_PLAN_DETAILS = "Back to the title and description";
 export const TITLE_REQUIRED_ERROR = "Add a title (up to 60 characters).";
@@ -152,7 +152,7 @@ export function validatePlanTitle(title: string): string | undefined {
 export const ACCEPT_REVIEW_TITLE = "Accept this plan";
 export const LOG_PLAN_REVIEW_TITLE = "Log this plan";
 export const ACCEPT_REVIEW_INTRO =
-  "Adjust anything to match what you did. It is saved to your own log as your session, with its estimated load.";
+  "Adjust to match what you did. It is saved to your log.";
 export const ACCEPT_AND_LOG_LABEL = "Accept and log";
 export const LOG_PLAN_LABEL = "Log session";
 export const BACK_TO_PLANS = "Back to plans";
@@ -164,7 +164,7 @@ export const PLAN_GONE = "This plan is no longer available. It may have been wit
 // --- Planned vs logged (docs/LOAD_MODEL.md section 10.2) -------------------------------------
 
 export const PVA_HEADING = "Planned vs logged";
-export const PVA_INTRO = "Both sides are estimates from the same model. This describes the difference; it is not a score.";
+export const PVA_INTRO = "A difference between two estimates, not a score.";
 export const PVA_PLANNED_LABEL = "Planned session load";
 export const PVA_LOGGED_LABEL = "Logged session load";
 export const PVA_REGIONS_HEADING = "Top regions, planned and logged";
@@ -174,9 +174,9 @@ export const PVA_NO_SESSION_LOAD =
   "No session-load comparison: the plan or the logged session has no duration and session RPE.";
 export const PVA_NO_REGIONS = "No region estimates on either side.";
 export const PVA_STALE_NOTE =
-  "The logged estimate uses an older model version, so the two sides are not yet like for like. Recomputing the session's estimate updates it.";
+  "The logged estimate uses an older version. Recompute it to compare like for like.";
 export const PVA_NOT_IN_PLAN = "Not in the plan";
-export const PVA_NONE_LOGGED = "No estimated exposure logged";
+export const PVA_NONE_LOGGED = "No exposure logged";
 export const PVA_FETCH_ERROR = "Couldn't fetch the comparison. Please try again.";
 export const PVA_NOT_AVAILABLE =
   "Nothing to show. The athlete may have stopped sharing Load with you, or the session was deleted.";
@@ -189,13 +189,13 @@ function roundedTo5(pct: number): string {
 }
 
 /**
- * "estimated about 20% more than planned" (rounded to 5 so the wording claims no false
+ * "about 20% more than planned" (no "estimated" since Phase 7b, AC7b.13) (rounded to 5 so the wording claims no false
  * precision), "about the same as planned" under 5%, null when there is nothing to compare.
  */
 export function describePlanChange(pct: number | null | undefined): string | null {
   if (pct === null || pct === undefined || !Number.isFinite(pct)) return null;
-  if (Math.abs(pct) < 5) return "Estimated about the same as planned";
-  return `Estimated about ${roundedTo5(pct)}% ${pct > 0 ? "more" : "less"} than planned`;
+  if (Math.abs(pct) < 5) return "About the same as planned";
+  return `About ${roundedTo5(pct)}% ${pct > 0 ? "more" : "less"} than planned`;
 }
 
 /** A region's line: the change, or why there is none. */
@@ -209,11 +209,11 @@ export function describeRegionChange(region: { planned: number; actual: number; 
 
 export const COACH_TITLE = "Coach";
 export const COACH_INTRO =
-  "Propose planned sessions to athletes who share their training with you, and read a weekly overview of changes in estimated load. Each athlete decides whether to accept. There are no messages.";
+  "Each athlete decides whether to accept. There are no messages.";
 export const COACH_LINK_LABEL = "Coach: proposals and weekly overview";
 export const CHOOSE_ATHLETES_LABEL = "Athletes";
 export const CHOOSE_ATHLETES_HINT =
-  "Only athletes who share Training with you as their coach or S&C coach are listed. Each one sees only their own copy.";
+  "Each athlete sees only their own copy.";
 export const NO_ELIGIBLE_ATHLETES = "No athlete shares Training with you as their coach or S&C coach right now.";
 export const ATHLETES_ERROR = "Choose at least one athlete.";
 export const MINOR_PROPOSAL_NOTE = "A proposal to an athlete under 18 is also visible to their guardian.";
@@ -253,19 +253,17 @@ export function recipientStatusText(recipient: Pick<GroupRecipientOut, "status">
 // --- Weekly overview: /coach/digest (docs/LOAD_MODEL.md section 10.3) -------------------------
 
 export const DIGEST_TITLE = "Weekly overview";
-export const DIGEST_INTRO =
-  "Changes in estimated load for athletes who chose to be included in this overview and share Load with you, each compared with their own history. For athletes under 18, their guardian approved it too.";
 export const DIGEST_NOT_WARNINGS = "These are descriptions to review, not warnings.";
-export const DIGEST_ORDER_NOTE = "Listed in a fixed order, not ranked.";
+export const DIGEST_ORDER_NOTE = "Fixed order, not ranked.";
 export const DIGEST_EMPTY_TITLE = "Nothing to list for this week.";
 export const DIGEST_EMPTY_DESCRIPTION =
-  "No included athlete had a change beyond the cut-off this week, or no athlete has chosen to be included.";
+  "No changes beyond the cut-off, or no athlete is included.";
 export const DIGEST_FETCH_ERROR = "Couldn't fetch the weekly overview. Please try again.";
 export const DIGEST_LINK_LABEL = "Weekly overview";
 export const BACK_TO_COACH = "Back to Coach";
 
 export function digestThresholdNote(threshold: number): string {
-  return `Lists changes larger than ${String(Math.round(threshold))}% against each athlete's own history. The cut-off only keeps the list short.`;
+  return `Changes over ${String(Math.round(threshold))}% against each athlete's own history.`;
 }
 
 // --- Guardian: proposals sent to a linked minor ----------------------------------------------
@@ -274,6 +272,6 @@ export function proposalsSentTo(name: string): string {
   return `Proposals sent to ${name}`;
 }
 
-export const GUARDIAN_PROPOSALS_INTRO = "Every planned session proposed to them, copied to you. Read only.";
+export const GUARDIAN_PROPOSALS_INTRO = "Sessions proposed to them. Read only.";
 export const NO_GUARDIAN_PROPOSALS = "No proposals sent yet.";
 export const GUARDIAN_PROPOSALS_ERROR = "Couldn't fetch the proposals. Please try again.";

@@ -1,15 +1,20 @@
 """Daily wellness check-ins and personal baselines (docs/API.md "Wellness",
 docs/DATA_MODEL.md "Phase 3").
 
-The baseline math is pure (`baseline_window`, `baseline`, `describe_vs_usual`,
-`baselines_as_of`): the 28 days before a date, excluding it; a mean once 3 or more of those
-days are logged; "about your usual" within +-0.5 of that mean, else "above" / "below your
-usual". The comparison is with the athlete's own history only, never a population norm, and
-the descriptors are not health assessments. Every query is filtered by the calling athlete's
+The baseline math is pure (`baseline_window`, `baseline`, `compare_with_usual`,
+`describe_vs_usual`, `baselines_as_of`): the 28 days before a date, excluding it; a mean once
+3 or more of those days are logged. "Different from your usual" (medical and biomechanics
+review 2026-12-04, package H): "above" / "below your usual" only when the value is at least
+one sample standard deviation from that mean and at least 14 of those days are logged (a
+standard deviation of 0 makes any different value count); closer than that is "about your
+usual"; under 14 days is "not enough days yet". The comparison is with the athlete's own
+history only, never a population norm, and the descriptors are not health assessments or
+alerts. Every query is filtered by the calling athlete's
 id. Log lines carry ids, dates and counts only, never ratings or the note.
 """
 
 import logging
+import statistics
 from collections.abc import Iterable, Sequence
 from datetime import date, datetime, timedelta
 from typing import Protocol
@@ -22,9 +27,14 @@ from app.api import errors
 from app.db.base import utcnow
 from app.db.models import Athlete, WeeklyReport, WellnessCheckin
 from app.schemas.wellness import (
+    COMPARISON_LABELS,
     WELLNESS_METRICS,
+    ComparisonMetric,
+    ComparisonStatus,
+    SleepHoursSummary,
     VsUsual,
     WellnessBaseline,
+    WellnessComparison,
     WellnessIn,
     WellnessMetric,
     WellnessOut,
@@ -38,8 +48,10 @@ BASELINE_DAYS = 28
 """Length of the personal-baseline window: the 28 days before the reference date."""
 MIN_BASELINE_DAYS = 3
 """Logged days needed in the window before a mean (and a descriptor) is reported."""
-ABOUT_USUAL_TOLERANCE = 0.5
-"""A value within this distance of the mean is "about your usual"."""
+MIN_COMPARISON_DAYS = 14
+"""Logged days needed in the window before a value is called above or below the usual."""
+SLEEP_MEAN_DAYS = 7
+"""The hours-slept mean covers the 7 days ending on the reference date (inclusive)."""
 MAX_RANGE_DAYS = 90
 """`GET /wellness` accepts `end - start` of at most this many days."""
 REPORT_WEEK_DAYS = 7
@@ -59,6 +71,13 @@ class WellnessLike(Protocol):
     def stress(self) -> int: ...
     @property
     def soreness(self) -> int: ...
+
+
+def _values(entries: Iterable[object], metric: str) -> list[float]:
+    """The logged values of `metric` (a rating or `sleep_hours`); days without one are left
+    out. Reads `sleep_hours` with a default so plain test doubles need not define it."""
+    found = (getattr(entry, metric, None) for entry in entries)
+    return [float(value) for value in found if value is not None]
 
 
 # --- pure functions ---------------------------------------------------------------------------
@@ -91,55 +110,120 @@ def baseline(
     return sum(values) / days, days
 
 
-def describe_vs_usual(value: float, mean: float | None) -> VsUsual | None:
-    """ "about your usual" within +-`ABOUT_USUAL_TOLERANCE` of `mean`, else "above your usual"
-    / "below your usual"; None when there is no mean yet. `value` is a day's rating or, for
-    the weekly narrative facts, a week mean (`app.services.reports.build_wellness`)."""
-    if mean is None:
-        return None
-    if abs(value - mean) <= ABOUT_USUAL_TOLERANCE:
-        return "about your usual"
-    return "above your usual" if value > mean else "below your usual"
+def compare_with_usual(value: float, usual: Sequence[float]) -> WellnessComparison:
+    """`value` against `usual`, the athlete's own logged values in the 28 days before it.
+
+    Fewer than `MIN_COMPARISON_DAYS` values -> `not_enough_days`. Otherwise `above` / `below`
+    when `value` is at least one sample standard deviation from their mean (with a standard
+    deviation of 0, whenever it differs from the mean at all), else `about`. `value` is a
+    day's value or, for the weekly narrative facts, a week mean
+    (`app.services.reports.build_wellness`)."""
+    days = len(usual)
+    status: ComparisonStatus
+    if days < MIN_COMPARISON_DAYS:
+        status = "not_enough_days"
+        return WellnessComparison(
+            status=status,
+            label=COMPARISON_LABELS[status],
+            days_used=days,
+            mean_28d=None,
+            sd_28d=None,
+        )
+    mean = statistics.fmean(usual)
+    sd = statistics.stdev(usual)
+    distance = abs(value - mean)
+    status = "about"
+    if distance > 0 and distance >= sd:
+        status = "above" if value > mean else "below"
+    return WellnessComparison(
+        status=status,
+        label=COMPARISON_LABELS[status],
+        days_used=days,
+        mean_28d=round(mean, 2),
+        sd_28d=round(sd, 2),
+    )
+
+
+def describe_vs_usual(value: float, usual: Sequence[float]) -> VsUsual | None:
+    """The older descriptor form of `compare_with_usual`: its label, or None when there are
+    not enough days yet."""
+    comparison = compare_with_usual(value, usual)
+    if comparison.status == "above":
+        return "above your usual"
+    if comparison.status == "below":
+        return "below your usual"
+    return "about your usual" if comparison.status == "about" else None
+
+
+def metric_values(entries_before_date: Iterable[object], metric: ComparisonMetric) -> list[float]:
+    """The logged values of `metric` over entries already windowed with `baseline_window`."""
+    return _values(entries_before_date, metric)
+
+
+def _baseline_row(window: Sequence[WellnessLike], metric: WellnessMetric) -> WellnessBaseline:
+    mean, days = baseline(window, metric)
+    values = _values(window, metric)
+    return WellnessBaseline(
+        metric=metric,
+        mean_28d=None if mean is None else round(mean, 2),
+        days_logged=days,
+        sd_28d=round(statistics.stdev(values), 2) if days >= MIN_COMPARISON_DAYS else None,
+    )
 
 
 def baselines_as_of(entries: Iterable[WellnessLike], as_of: date) -> list[WellnessBaseline]:
     """One `WellnessBaseline` per metric as of `as_of` (means rounded to 2 decimals)."""
     window = baseline_window(entries, as_of)
-    out: list[WellnessBaseline] = []
-    for metric in WELLNESS_METRICS:
-        mean, days = baseline(window, metric)
-        out.append(
-            WellnessBaseline(
-                metric=metric, mean_28d=None if mean is None else round(mean, 2), days_logged=days
-            )
-        )
-    return out
+    return [_baseline_row(window, metric) for metric in WELLNESS_METRICS]
+
+
+def sleep_summary[T: WellnessLike](entries: Iterable[T], as_of: date) -> SleepHoursSummary:
+    """Hours slept around `as_of`: the mean over the `SLEEP_MEAN_DAYS` days ending on it
+    (inclusive) and the mean and standard deviation of the 28 days before it."""
+    rows = list(entries)
+    week_start = window_start(as_of, SLEEP_MEAN_DAYS - 1)
+    week = _values((row for row in rows if week_start <= row.date <= as_of), "sleep_hours")
+    usual = _values(baseline_window(rows, as_of), "sleep_hours")
+    return SleepHoursSummary(
+        mean_7d=round(statistics.fmean(week), 2) if week else None,
+        days_7d=len(week),
+        mean_28d=round(statistics.fmean(usual), 2) if len(usual) >= MIN_BASELINE_DAYS else None,
+        sd_28d=round(statistics.stdev(usual), 2) if len(usual) >= MIN_COMPARISON_DAYS else None,
+        days_logged=len(usual),
+    )
 
 
 def to_out(entry: WellnessCheckin, history: Iterable[WellnessLike]) -> WellnessOut:
     """`entry` with its `vs_usual` descriptors and baselines computed from `history` (any
     iterable of the athlete's check-ins; the window and the exclusion of `entry.date` are
     applied here)."""
-    window = baseline_window(history, entry.date)
+    rows = list(history)
+    window = baseline_window(rows, entry.date)
     vs_usual: dict[WellnessMetric, VsUsual | None] = {}
-    baselines: list[WellnessBaseline] = []
+    comparison: dict[ComparisonMetric, WellnessComparison | None] = {}
     for metric in WELLNESS_METRICS:
-        mean, days = baseline(window, metric)
-        vs_usual[metric] = describe_vs_usual(int(getattr(entry, metric)), mean)
-        baselines.append(
-            WellnessBaseline(
-                metric=metric, mean_28d=None if mean is None else round(mean, 2), days_logged=days
-            )
-        )
+        compared = compare_with_usual(int(getattr(entry, metric)), _values(window, metric))
+        comparison[metric] = compared
+        vs_usual[metric] = describe_vs_usual(int(getattr(entry, metric)), _values(window, metric))
+    comparison["sleep_hours"] = (
+        None
+        if entry.sleep_hours is None
+        else compare_with_usual(entry.sleep_hours, _values(window, "sleep_hours"))
+    )
     return WellnessOut(
         date=entry.date,
         sleep_quality=entry.sleep_quality,
         fatigue=entry.fatigue,
         stress=entry.stress,
         soreness=entry.soreness,
+        sleep_hours=entry.sleep_hours,
         note=entry.note,
         vs_usual=vs_usual,
-        baselines=baselines,
+        comparison=comparison,
+        sleep=sleep_summary(
+            rows if any(row is entry for row in rows) else [*rows, entry], entry.date
+        ),
+        baselines=[_baseline_row(window, metric) for metric in WELLNESS_METRICS],
     )
 
 
@@ -181,6 +265,7 @@ def _apply(entry: WellnessCheckin, payload: WellnessIn) -> WellnessCheckin:
     entry.fatigue = payload.fatigue
     entry.stress = payload.stress
     entry.soreness = payload.soreness
+    entry.sleep_hours = payload.sleep_hours
     entry.note = payload.note
     return entry
 
@@ -242,7 +327,11 @@ def get_range(db: Session, athlete: Athlete, start: date, end: date) -> Wellness
         len(items),
     )
     return WellnessRangeResponse(
-        items=items, baselines=baselines_as_of(history, end), start=start, end=end
+        items=items,
+        baselines=baselines_as_of(history, end),
+        sleep=sleep_summary(history, end),
+        start=start,
+        end=end,
     )
 
 

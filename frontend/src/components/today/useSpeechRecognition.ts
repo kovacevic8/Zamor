@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   getSpeechRecognitionCtor,
+  isNativeSpeech,
+  setSpeechLevel,
   transcriptFrom,
   type SpeechRecognitionLike,
 } from "@/lib/speech";
@@ -53,6 +55,8 @@ export function useSpeechRecognition({ onStart, onTranscript }: Options) {
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.onresult = (event) => {
+      // A browser reports no microphone level: each new piece of speech moves the wave instead.
+      if (!isNativeSpeech()) setSpeechLevel(0.7);
       handlersRef.current.onTranscript(transcriptFrom(event.results));
     };
     const finish = () => {

@@ -13,7 +13,7 @@ export const PRIMARY_SPORT_REQUIRED = "Choose your main sport.";
 export const PRIMARY_SPORT_INVALID = "Choose one of the sports in the list.";
 
 export const SECONDARY_SPORTS_LABEL = "Other sports you train";
-export const SECONDARY_SPORTS_HINT = `Optional. Pick up to ${String(MAX_SECONDARY_SPORTS)}.`;
+export const SECONDARY_SPORTS_HINT = `Pick up to ${String(MAX_SECONDARY_SPORTS)}.`;
 export const SECONDARY_SPORTS_TOO_MANY = `Pick up to ${String(MAX_SECONDARY_SPORTS)} other sports.`;
 export const SECONDARY_SPORTS_INVALID = "One of the other sports isn't in the list.";
 
@@ -25,8 +25,6 @@ export const SPORTS_CONFLICT_MESSAGE = "Your main sport is already covered. Pick
 
 // /you, "Your sports" section.
 export const SPORTS_HEADING = "Your sports";
-export const SPORTS_NOTE =
-  "Your sports choose which screens and examples you see. Sessions you have already logged keep their own sport.";
 export const SPORTS_SAVE = "Save sports";
 export const SPORTS_SAVED = "Sports saved.";
 export const SPORTS_SAVE_ERROR = "Couldn't save your sports. Please try again.";

@@ -1,6 +1,5 @@
 import { cn } from "@/lib/cn";
 import {
-  LEVEL_LEGEND_TEXT,
   LOAD_LEVELS,
   LOAD_LEVEL_CLASSES,
   LOAD_LEVEL_LABELS,
@@ -9,13 +8,11 @@ import {
 
 type LevelPillProps = {
   level: LoadLevel;
-  /** Adds the "relative to your other regions this week" sentence next to the pill. */
-  withLegend?: boolean;
   className?: string;
 };
 
 /** The level word on its swatch (docs/DESIGN.md section 1.4). The word is always printed. */
-export function LevelPill({ level, withLegend = false, className }: LevelPillProps) {
+export function LevelPill({ level, className }: LevelPillProps) {
   return (
     <span className={cn("inline-flex flex-wrap items-center gap-2", className)}>
       <span
@@ -24,7 +21,6 @@ export function LevelPill({ level, withLegend = false, className }: LevelPillPro
       >
         {LOAD_LEVEL_LABELS[level]}
       </span>
-      {withLegend ? <span className="text-xs text-muted">{LEVEL_LEGEND_TEXT}</span> : null}
     </span>
   );
 }
@@ -35,7 +31,7 @@ type LevelLegendProps = {
   className?: string;
 };
 
-/** Swatches with their words plus the sentence that makes the scale honest. */
+/** Swatches with their words. What a level is compared with is on the Science page (`/science#levels`). */
 export function LevelLegend({ includeRest = false, className }: LevelLegendProps) {
   const levels = includeRest ? LOAD_LEVELS : LOAD_LEVELS.filter((level) => level !== "rest");
   return (
@@ -51,7 +47,6 @@ export function LevelLegend({ includeRest = false, className }: LevelLegendProps
           </li>
         ))}
       </ul>
-      <p>Levels are {LEVEL_LEGEND_TEXT}.</p>
     </div>
   );
 }

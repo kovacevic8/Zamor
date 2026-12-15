@@ -8,7 +8,7 @@ import { validateEmail } from "@/components/auth/validation";
 import type { DataCategory, GrantCreate, GrantOut, GrantPatch, GrantRole } from "@/lib/api/types";
 import { parseIsoDate } from "@/lib/format";
 import { addDays, isIsoDate, toIsoDate } from "@/lib/load/week";
-import { CATEGORY_ERROR, EMAIL_ERROR, END_DATE_ERROR, PURPOSE_ERROR, SHARABLE_CATEGORIES, type SharableCategory } from "./copy";
+import { CATEGORY_ERROR, EMAIL_ERROR, END_DATE_ERROR, GRANTABLE_CATEGORIES, PURPOSE_ERROR, type GrantableCategory } from "./copy";
 
 /** The API's limit (decision 1: at most 12 months). */
 export const MAX_GRANT_DAYS = 365;
@@ -18,7 +18,9 @@ export const PURPOSE_MAX_LENGTH = 120;
 export type GrantForm = {
   email: string;
   role: GrantRole;
-  categories: SharableCategory[];
+  categories: GrantableCategory[];
+  /** Phase 7b: share through this team (null or absent: personally). */
+  teamId?: string | null;
   purpose: string;
   endDate: string;
   /** The coach's weekly overview; sent only for the digest roles. */
@@ -49,8 +51,37 @@ export function endDateBounds(today: string): { min: string; max: string } {
  * family only from 18 (`family_not_applicable`).
  */
 export function roleOptions(isMinor: boolean): GrantRole[] {
-  return isMinor ? ["coach", "s_and_c", "physio", "guardian"] : ["coach", "s_and_c", "physio", "family"];
+  // Phase 7b roles are adults-only grant roles (`ADULTS_ONLY_GRANT_ROLES`): never offered under 18.
+  return isMinor
+    ? ["coach", "s_and_c", "physio", "guardian"]
+    : ["coach", "s_and_c", "physio", "athletic_trainer", "clinician", "nutritionist", "sport_psychologist", "family"];
 }
+
+const PRE_7B_ROLES: readonly GrantRole[] = ["coach", "s_and_c", "physio", "guardian", "family", "clinician"];
+const HEALTH_STAFF: readonly GrantRole[] = ["physio", "athletic_trainer", "clinician"];
+
+/**
+ * Which grant roles may hold each category (mirrors `ROLES_FOR_CATEGORY` in
+ * `backend/app/core/sharing.py`, P7-D25; the API refuses anything else with a `422`). The form
+ * offers only these, so a sport psychologist is offered wellness alone.
+ */
+export const ROLES_FOR_CATEGORY: Record<GrantableCategory, readonly GrantRole[]> = {
+  training: [...PRE_7B_ROLES, "athletic_trainer", "nutritionist"],
+  load: [...PRE_7B_ROLES, "athletic_trainer", "nutritionist"],
+  wellness: [...PRE_7B_ROLES, "athletic_trainer", "nutritionist", "sport_psychologist"],
+  soreness: [...PRE_7B_ROLES, "athletic_trainer"],
+  matches: [...PRE_7B_ROLES, "athletic_trainer", "nutritionist"],
+  clinical: HEALTH_STAFF,
+  restriction_summary: [...HEALTH_STAFF, "coach", "s_and_c"],
+  nutrition: [...HEALTH_STAFF, "nutritionist"],
+};
+
+export function roleMayHold(role: GrantRole, category: GrantableCategory): boolean {
+  return ROLES_FOR_CATEGORY[category].includes(role);
+}
+
+/** Roles a team-scoped grant may carry (P7-D18): staff only, never guardian or family. */
+export const TEAM_GRANT_ROLES: readonly GrantRole[] = ["coach", "s_and_c", "physio", "athletic_trainer", "clinician", "nutritionist", "sport_psychologist"];
 
 /** Roles whose grant can include the coach's weekly overview (the digest reads coach, S&C and physio grants only). */
 export const DIGEST_ROLES: readonly GrantRole[] = ["coach", "s_and_c", "physio"];
@@ -64,11 +95,11 @@ export function emptyGrantForm(today: string): GrantForm {
 }
 
 /** Category order on screen and in requests, whatever order they were switched on in. */
-export function orderedCategories(categories: readonly DataCategory[]): SharableCategory[] {
-  return SHARABLE_CATEGORIES.filter((category) => categories.includes(category));
+export function orderedCategories(categories: readonly DataCategory[]): GrantableCategory[] {
+  return GRANTABLE_CATEGORIES.filter((category) => categories.includes(category));
 }
 
-export function toggleCategory(categories: readonly SharableCategory[], category: SharableCategory): SharableCategory[] {
+export function toggleCategory(categories: readonly GrantableCategory[], category: GrantableCategory): GrantableCategory[] {
   return categories.includes(category) ? categories.filter((c) => c !== category) : orderedCategories([...categories, category]);
 }
 
@@ -114,7 +145,13 @@ export function toGrantCreate(form: GrantForm, now: Date): GrantCreate {
     purpose: form.purpose.trim(),
     ends_at: endsAtFor(form.endDate, now),
     digest: offersDigest(form.role) && form.digest,
+    ...(form.teamId ? { team_id: form.teamId } : {}),
   };
+}
+
+/** After a role change: drop the categories the new role may not hold. */
+export function categoriesForRole(categories: readonly GrantableCategory[], role: GrantRole): GrantableCategory[] {
+  return categories.filter((category) => roleMayHold(role, category));
 }
 
 // --- Editing an existing grant ---------------------------------------------------------------

@@ -48,7 +48,7 @@ The status helpers are pure (no DB, no clock): the clock is always passed in.
 
 import logging
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -403,6 +403,7 @@ def find_effective_grant(
     now: datetime,
     team_scope: TeamScope = ANY_SCOPE,
     roles: Iterable[str] | None = None,
+    predicate: Callable[[Grant], bool] | None = None,
 ) -> Grant | None:
     """The grant from `owner` to `viewer` that allows `category` at `now`, or None.
 
@@ -416,6 +417,11 @@ def find_effective_grant(
     with `team_id = T`, a personal record only through a grant with no team); `roles` keeps
     only grants in one of those roles (`READER_ROLES_FOR_RECORD_TYPE`,
     `WRITER_ROLES_FOR_RECORD_TYPE`).
+
+    `predicate` keeps only grants it accepts (the coach digest: `digest` on). Since P7-D17 a
+    personal and a team-scoped grant to the same person can coexist, so a caller that needs a
+    property of the grant (role, `digest`) must pass it here rather than test the first
+    effective grant afterwards.
     """
     if owner.user_id == viewer.id or not viewer.is_active:
         return None
@@ -438,6 +444,8 @@ def find_effective_grant(
         return None
     guardians = active_guardian_ids(db, owner, now)
     for grant in candidates:
+        if predicate is not None and not predicate(grant):
+            continue
         if grant_allows(grant, owner, category, now, guardians) and team_scope_active(
             db, grant, owner
         ):
@@ -455,18 +463,27 @@ def authorize(
     endpoint: str,
     team_scope: TeamScope = ANY_SCOPE,
     roles: Iterable[str] | None = None,
+    predicate: Callable[[Grant], bool] | None = None,
 ) -> Grant | None:
     """Allow `viewer` to read `owner`'s `category` data at `now`, or raise `404 not_found`.
 
     Returns None when the viewer is the owner (no log row), else the grant that allowed the
     read, after adding an `access_log` row (viewer, owner, grant, category, `endpoint`) to `db`
     without committing: the caller commits it with the read. Logs ids only. `team_scope` and
-    `roles` narrow the grants considered (`find_effective_grant`; Phase 7b records).
+    `roles` / `predicate` narrow the grants considered (`find_effective_grant`), so the logged
+    grant is the one that allowed the read.
     """
     if owner.user_id == viewer.id:
         return None
     grant = find_effective_grant(
-        db, viewer, owner, category, now=now, team_scope=team_scope, roles=roles
+        db,
+        viewer,
+        owner,
+        category,
+        now=now,
+        team_scope=team_scope,
+        roles=roles,
+        predicate=predicate,
     )
     if grant is None:
         logger.info(
@@ -530,12 +547,20 @@ def authorize_proposal(db: Session, proposer: User, owner: Athlete, *, now: date
     """
     if owner.user_id == proposer.id:
         raise errors.not_found()
-    effective = find_effective_grant(db, proposer, owner, DataCategory.TRAINING, now=now)
-    if effective is None or effective.role not in PROPOSER_ROLES:
+    effective = find_effective_grant(
+        db, proposer, owner, DataCategory.TRAINING, now=now, roles=PROPOSER_ROLES
+    )
+    if effective is None:
         logger.info("proposal denied owner_athlete_id=%s viewer_user_id=%s", owner.id, proposer.id)
         raise errors.not_found()
     grant = authorize(
-        db, proposer, owner, DataCategory.TRAINING, now=now, endpoint=ENDPOINT_PROPOSE
+        db,
+        proposer,
+        owner,
+        DataCategory.TRAINING,
+        now=now,
+        endpoint=ENDPOINT_PROPOSE,
+        roles=PROPOSER_ROLES,
     )
     if grant is None:  # unreachable: the owner case is handled above
         raise errors.not_found()

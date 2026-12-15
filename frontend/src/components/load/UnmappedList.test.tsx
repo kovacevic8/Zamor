@@ -16,10 +16,10 @@ vi.mock("@/lib/api/endpoints", async () => ({
 import { AthleteProvider } from "@/components/layout/AthleteProvider";
 import { NO_CAPABILITIES } from "@/lib/sport/capabilities";
 import { PICKER_TITLE, describeActivity, filterActivities, pickerRememberLabel } from "./ActivityPicker";
-import { ALL_MATCHED_MESSAGE, UnmappedList } from "./UnmappedList";
+import { UnmappedList } from "./UnmappedList";
 
 const STRENGTH_ATHLETE: AuthResponse = {
-  user: { id: "u-1", email: "ana@example.com", created_at: "2026-01-01T00:00:00Z", email_verified: true },
+  user: { id: "u-1", email: "ana@example.com", created_at: "2026-01-01T00:00:00Z", email_verified: true, primary_use: "athlete" },
   athlete: {
     id: "a-1",
     display_name: "Ana",
@@ -73,9 +73,9 @@ describe("UnmappedList", () => {
     expect(screen.getAllByRole("link", { name: "Open session" })).toHaveLength(2);
   });
 
-  it("says so when everything was matched", () => {
-    render(<UnmappedList items={[]} onPick={vi.fn()} />);
-    expect(screen.getByText(ALL_MATCHED_MESSAGE)).toBeInTheDocument();
+  it("renders nothing when everything was matched", () => {
+    const { container } = render(<UnmappedList items={[]} onPick={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
     expect(screen.queryByRole("button", { name: PICKER_TITLE })).not.toBeInTheDocument();
   });
 

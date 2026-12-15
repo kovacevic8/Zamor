@@ -99,6 +99,25 @@ describe("proxy", () => {
     expect(proxy(request("/signup")).headers.get("location")).toBeNull();
   });
 
+  it("shows the landing page to a signed-in visitor who asked for it with ?site=1 (the app's logo)", () => {
+    const response = proxy(request("/?site=1", true));
+    expect(response.headers.get("location")).toBeNull();
+    // Only that exact request: any other value, and the auth screens, still go to the app.
+    expect(proxy(request("/?site=0", true)).headers.get("location")).toContain("/today");
+    expect(proxy(request("/login?site=1", true)).headers.get("location")).toContain("/today");
+  });
+
+  it("leaves the Science page public: no redirect signed out or signed in", () => {
+    expect(isProtectedPath("/science")).toBe(false);
+    expect(isSignedInRedirectPath("/science")).toBe(false);
+    for (const signedIn of [false, true]) {
+      const response = proxy(request("/science", signedIn));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("Content-Security-Policy")).toContain("script-src");
+    }
+  });
+
   it("sends a signed-in athlete from the landing page to /today, and leaves it alone otherwise", () => {
     const signedIn = proxy(request("/", true));
     expect(signedIn.status).toBe(307);

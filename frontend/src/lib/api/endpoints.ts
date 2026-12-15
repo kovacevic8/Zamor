@@ -32,7 +32,7 @@ import type {
   EquipmentIn,
   EquipmentListResponse,
   EquipmentPatch,
-  MatchIn,
+  MatchCreate,
   MatchOut,
   MatchPatch,
   ProfilePatch,
@@ -52,6 +52,7 @@ import type {
   SessionLoadExplanation,
   SessionPatch,
   SignupRequest,
+  RestDay,
   WeeklySummary,
   AccessLogResponse,
   GrantCreate,
@@ -92,8 +93,51 @@ import type {
   ChangeEmailRequest,
   ConfirmEmailChangeRequest,
   RequestAccepted,
+  MembershipEndResponse,
+  MembershipInvitationCreate,
+  MembershipInvitationDecision,
+  MembershipInvitationListResponse,
+  MembershipInvitationSent,
+  MembershipInvitationSentListResponse,
+  MembershipListResponse,
+  MembershipOut,
+  OrganizationCreate,
+  OrganizationListResponse,
+  OrganizationOut,
+  SeasonCreate,
+  SeasonListResponse,
+  SeasonOut,
+  TeamCreate,
+  TeamListResponse,
+  TeamOut,
+  TeamRosterResponse,
+  TransitionReportListResponse,
+  TransitionReportOut,
+  ReceivedSummaryListResponse,
+  RecipientOptionsResponse,
+  RecordApproveRequest,
+  RecordCapabilities,
+  RecordCreate,
+  RecordListResponse,
+  RecordOut,
+  RecordRevision,
+  RecordStatus,
+  RecordType,
+  RecordVersionListResponse,
+  RestrictionSharePreview,
+  HealthProblemIn,
+  HealthProblemListResponse,
+  HealthProblemOut,
+  MeasurementIn,
+  MeasurementKind,
+  MeasurementKindsResponse,
+  MeasurementListResponse,
+  MeasurementOut,
 } from "./types";
+import type { IllnessNoteIn, IllnessNoteListResponse, IllnessNoteOut, IllnessOptionsResponse } from "./types";
 import type {
+  BodyAreasResponse,
+  SafetyNotesResponse,
   SorenessCreateRequest,
   SorenessCreateResponse,
   SorenessRangeResponse,
@@ -235,6 +279,16 @@ export function getWeeklyLoad(start: string): Promise<WeeklySummary> {
   return apiFetch<WeeklySummary>(`/load/weekly?${query.toString()}`);
 }
 
+/** Marks `date` (`YYYY-MM-DD`, not after today) as a rest day. Idempotent. */
+export function markRestDay(date: string): Promise<RestDay> {
+  return apiFetch<RestDay>(`/rest-days/${encodeURIComponent(date)}`, { method: "PUT" });
+}
+
+/** Removes the rest-day mark of `date`. */
+export function unmarkRestDay(date: string): Promise<void> {
+  return apiFetch<void>(`/rest-days/${encodeURIComponent(date)}`, { method: "DELETE" });
+}
+
 /** "How was this calculated?" for one session: the stored estimate plus one row per activity. */
 export function getSessionLoad(id: string): Promise<SessionLoadExplanation> {
   return apiFetch<SessionLoadExplanation>(`/load/sessions/${encodeURIComponent(id)}`);
@@ -299,6 +353,16 @@ export function deleteSoreness(id: string): Promise<void> {
   return apiFetch<void>(`/soreness/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+/** The fixed lists the pain log is entered from: the 18 body areas, sides, training answers and ticks. */
+export function getSorenessAreas(): Promise<BodyAreasResponse> {
+  return apiFetch<BodyAreasResponse>("/soreness/areas");
+}
+
+/** The two static safety notes (`head_knock`, `exertion_symptoms`); the text is rendered verbatim. */
+export function getSafetyInfo(): Promise<SafetyNotesResponse> {
+  return apiFetch<SafetyNotesResponse>("/safety-info");
+}
+
 /** The cached narrative for the week starting `start` (generated on first view). */
 export function getWeeklyReport(start: string): Promise<WeeklyReport> {
   const query = new URLSearchParams({ start });
@@ -316,7 +380,7 @@ export function regenerateWeeklyReport(start: string): Promise<WeeklyReport> {
 // equipment are the athlete's own report: no load number, confidence or source on them.
 
 /** Appends a match to a session (at most 10 per session: 422 `too_many_matches`). */
-export function createMatch(sessionId: string, body: MatchIn): Promise<MatchOut> {
+export function createMatch(sessionId: string, body: MatchCreate): Promise<MatchOut> {
   return apiFetch<MatchOut>(`/sessions/${encodeURIComponent(sessionId)}/matches`, { method: "POST", body });
 }
 
@@ -739,4 +803,260 @@ export function setCoachQAOptIn(enabled: boolean): Promise<CoachQAStatus> {
 /** 409 `coach_qa_not_enabled`, 429 `coach_qa_limit`, 503 `coach_qa_unavailable`; 422 for empty / over 300 characters. */
 export function askCoach(question: string): Promise<CoachAskResponse> {
   return apiFetch<CoachAskResponse>("/coach-qa/ask", { method: "POST", body: { question } });
+}
+
+// --- Organizations, teams and memberships (Phase 7b) -----------------------------------------
+// docs/API.md "Organizations and teams (Phase 7b)". Adults only (`403 adults_only` for a caller
+// under 18); anything the caller may not see is `404`. Membership never returns athlete data.
+
+const seg = encodeURIComponent;
+
+/** Creates an organization (and optionally its first team); the caller becomes its admin. */
+export function createOrganization(body: OrganizationCreate): Promise<OrganizationOut> {
+  return apiFetch<OrganizationOut>("/organizations", { method: "POST", body });
+}
+
+export function listOrganizations(): Promise<OrganizationListResponse> {
+  return apiFetch<OrganizationListResponse>("/organizations");
+}
+
+/** `org_admin` of the organization only. */
+export function createTeam(orgId: string, body: TeamCreate): Promise<TeamOut> {
+  return apiFetch<TeamOut>(`/organizations/${seg(orgId)}/teams`, { method: "POST", body });
+}
+
+/** The team switcher: the caller's teams with their role and status in each. */
+export function listTeams(): Promise<TeamListResponse> {
+  return apiFetch<TeamListResponse>("/teams");
+}
+
+export function getTeam(teamId: string): Promise<TeamOut> {
+  return apiFetch<TeamOut>(`/teams/${seg(teamId)}`);
+}
+
+export function listSeasons(teamId: string): Promise<SeasonListResponse> {
+  return apiFetch<SeasonListResponse>(`/teams/${seg(teamId)}/seasons`);
+}
+
+export function createSeason(teamId: string, body: SeasonCreate): Promise<SeasonOut> {
+  return apiFetch<SeasonOut>(`/teams/${seg(teamId)}/seasons`, { method: "POST", body });
+}
+
+/** Roster: names, roles and statuses only (an athlete member sees the staff and themselves). */
+export function listTeamMembers(teamId: string): Promise<TeamRosterResponse> {
+  return apiFetch<TeamRosterResponse>(`/teams/${seg(teamId)}/members`);
+}
+
+/** Same `201` whether or not the email has an account (enumeration-neutral). */
+export function inviteToTeam(teamId: string, body: MembershipInvitationCreate): Promise<MembershipInvitationSent> {
+  return apiFetch<MembershipInvitationSent>(`/teams/${seg(teamId)}/invitations`, { method: "POST", body });
+}
+
+export function listTeamInvitations(teamId: string): Promise<MembershipInvitationSentListResponse> {
+  return apiFetch<MembershipInvitationSentListResponse>(`/teams/${seg(teamId)}/invitations`);
+}
+
+export function withdrawTeamInvitation(teamId: string, invitationId: string): Promise<MembershipInvitationSent> {
+  return apiFetch<MembershipInvitationSent>(`/teams/${seg(teamId)}/invitations/${seg(invitationId)}/withdraw`, { method: "POST" });
+}
+
+/** Team invitations addressed to the caller that still wait. */
+export function listMembershipInvitations(): Promise<MembershipInvitationListResponse> {
+  return apiFetch<MembershipInvitationListResponse>("/memberships/invitations");
+}
+
+/** No body: the role is the invitation's. */
+export function acceptMembershipInvitation(id: string): Promise<MembershipOut> {
+  return apiFetch<MembershipOut>(`/memberships/invitations/${seg(id)}/accept`, { method: "POST" });
+}
+
+export function declineMembershipInvitation(id: string): Promise<MembershipInvitationDecision> {
+  return apiFetch<MembershipInvitationDecision>(`/memberships/invitations/${seg(id)}/decline`, { method: "POST" });
+}
+
+/** The caller's own memberships, any status. */
+export function listMemberships(): Promise<MembershipListResponse> {
+  return apiFetch<MembershipListResponse>("/memberships");
+}
+
+export function suspendMembership(id: string): Promise<MembershipOut> {
+  return apiFetch<MembershipOut>(`/memberships/${seg(id)}/suspend`, { method: "POST" });
+}
+
+export function reinstateMembership(id: string): Promise<MembershipOut> {
+  return apiFetch<MembershipOut>(`/memberships/${seg(id)}/reinstate`, { method: "POST" });
+}
+
+/** Ends a membership and, in the same transaction, every live grant scoped to that team. */
+export function endMembership(id: string): Promise<MembershipEndResponse> {
+  return apiFetch<MembershipEndResponse>(`/memberships/${seg(id)}/end`, { method: "POST" });
+}
+
+export function listTransitionReports(): Promise<TransitionReportListResponse> {
+  return apiFetch<TransitionReportListResponse>("/memberships/transition-reports");
+}
+
+export function getTransitionReport(membershipId: string): Promise<TransitionReportOut> {
+  return apiFetch<TransitionReportOut>(`/memberships/transition-reports/${seg(membershipId)}`);
+}
+
+// --- Records (Phase 7b) ----------------------------------------------------------------------
+// docs/API.md "Records (Phase 7b)". Versioned notes owned by the subject athlete. Nothing the
+// client sends names an author, status, version, source or confidence.
+
+export function getRecordCapabilities(): Promise<RecordCapabilities> {
+  return apiFetch<RecordCapabilities>("/records/capabilities");
+}
+
+export type RecordListQuery = {
+  athleteId?: string;
+  teamId?: string;
+  recordType?: RecordType;
+  status?: RecordStatus;
+  from?: string;
+  to?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+};
+
+/** Readable records, one per lineage; `total` counts readable items only. */
+export function listRecords(query: RecordListQuery = {}): Promise<RecordListResponse> {
+  const params = new URLSearchParams();
+  if (query.athleteId) params.set("athlete_id", query.athleteId);
+  if (query.teamId) params.set("team_id", query.teamId);
+  if (query.recordType) params.set("record_type", query.recordType);
+  if (query.status) params.set("status", query.status);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.q) params.set("q", query.q);
+  params.set("limit", String(query.limit ?? DEFAULT_PAGE_SIZE));
+  params.set("offset", String(query.offset ?? 0));
+  return apiFetch<RecordListResponse>(`/records?${params.toString()}`);
+}
+
+/** Version 1 as a draft (visible to its author only). */
+export function createRecord(body: RecordCreate): Promise<RecordOut> {
+  return apiFetch<RecordOut>("/records", { method: "POST", body });
+}
+
+export function getRecord(id: string): Promise<RecordOut> {
+  return apiFetch<RecordOut>(`/records/${seg(id)}`);
+}
+
+export function listRecordVersions(id: string): Promise<RecordVersionListResponse> {
+  return apiFetch<RecordVersionListResponse>(`/records/${seg(id)}/versions`);
+}
+
+/** Version n+1 as a draft; the approved version stays visible until this one is approved. */
+export function reviseRecord(id: string, body: RecordRevision): Promise<RecordOut> {
+  return apiFetch<RecordOut>(`/records/${seg(id)}/revisions`, { method: "POST", body });
+}
+
+/** Exactly who will see a restriction-summary draft, which fields and until when. */
+export function getSharePreview(id: string): Promise<RestrictionSharePreview> {
+  return apiFetch<RestrictionSharePreview>(`/records/${seg(id)}/share-preview`);
+}
+
+export function approveRecord(id: string, body: RecordApproveRequest): Promise<RecordOut> {
+  return apiFetch<RecordOut>(`/records/${seg(id)}/approve`, { method: "POST", body });
+}
+
+export function archiveRecord(id: string): Promise<RecordOut> {
+  return apiFetch<RecordOut>(`/records/${seg(id)}/archive`, { method: "POST" });
+}
+
+/** A draft, by its author. */
+export function deleteRecordDraft(id: string): Promise<void> {
+  return apiFetch<void>(`/records/${seg(id)}`, { method: "DELETE" });
+}
+
+/** The subject athlete deletes every version of a record about them, for everyone (P7-D15). */
+export function deleteRecordLineage(id: string): Promise<void> {
+  return apiFetch<void>(`/records/${seg(id)}/lineage`, { method: "DELETE" });
+}
+
+export function listReceivedSummaries(): Promise<ReceivedSummaryListResponse> {
+  return apiFetch<ReceivedSummaryListResponse>("/records/restriction-summaries/received");
+}
+
+/** People who hold a live `restriction_summary` grant from the athlete in that scope (P7-D14). */
+export function listRecipientOptions(athleteId: string, teamId: string | null): Promise<RecipientOptionsResponse> {
+  const params = new URLSearchParams({ athlete_id: athleteId });
+  if (teamId) params.set("team_id", teamId);
+  return apiFetch<RecipientOptionsResponse>(`/records/restriction-summaries/recipient-options?${params.toString()}`);
+}
+
+// --- Health problems and measurements (2026-12-04): the athlete's own private records -----------
+
+/** The athlete's own health-problem records, newest onset first. Owner-only. */
+export function listHealthProblems(): Promise<HealthProblemListResponse> {
+  return apiFetch<HealthProblemListResponse>("/health-problems");
+}
+
+export function createHealthProblem(body: HealthProblemIn): Promise<HealthProblemOut> {
+  return apiFetch<HealthProblemOut>("/health-problems", { method: "POST", body });
+}
+
+export function getHealthProblem(id: string): Promise<HealthProblemOut> {
+  return apiFetch<HealthProblemOut>(`/health-problems/${seg(id)}`);
+}
+
+/** Replaces one record (same body as create). */
+export function updateHealthProblem(id: string, body: HealthProblemIn): Promise<HealthProblemOut> {
+  return apiFetch<HealthProblemOut>(`/health-problems/${seg(id)}`, { method: "PUT", body });
+}
+
+export function deleteHealthProblem(id: string): Promise<void> {
+  return apiFetch<void>(`/health-problems/${seg(id)}`, { method: "DELETE" });
+}
+
+/** The kinds a measurement can be, with labels and a suggested unit. */
+export function listMeasurementKinds(): Promise<MeasurementKindsResponse> {
+  return apiFetch<MeasurementKindsResponse>("/measurements/kinds");
+}
+
+/** The athlete's own measurements, oldest first, optionally of one kind. Returned as entered. */
+export function listMeasurements(kind?: MeasurementKind): Promise<MeasurementListResponse> {
+  return apiFetch<MeasurementListResponse>(kind ? `/measurements?${new URLSearchParams({ kind }).toString()}` : "/measurements");
+}
+
+export function createMeasurement(body: MeasurementIn): Promise<MeasurementOut> {
+  return apiFetch<MeasurementOut>("/measurements", { method: "POST", body });
+}
+
+export function updateMeasurement(id: string, body: MeasurementIn): Promise<MeasurementOut> {
+  return apiFetch<MeasurementOut>(`/measurements/${seg(id)}`, { method: "PUT", body });
+}
+
+export function deleteMeasurement(id: string): Promise<void> {
+  return apiFetch<void>(`/measurements/${seg(id)}`, { method: "DELETE" });
+}
+
+// --- Illness notes (docs/API.md "Illness notes") -------------------------------------------------
+// Owner-only: there is no shared read path.
+
+/** Notes in `start..end` (at most 90 days), oldest first, plus the distinct days that have one. */
+export function listIllnessNotes(start: string, end: string): Promise<IllnessNoteListResponse> {
+  const query = new URLSearchParams({ start, end });
+  return apiFetch<IllnessNoteListResponse>(`/illness-log?${query.toString()}`);
+}
+
+/** The fixed lists a note is entered from: symptoms and the training answers, with their labels. */
+export function getIllnessOptions(): Promise<IllnessOptionsResponse> {
+  return apiFetch<IllnessOptionsResponse>("/illness-log/options");
+}
+
+/** Saves a note; the response carries the server's `guidance` for it. */
+export function createIllnessNote(body: IllnessNoteIn): Promise<IllnessNoteOut> {
+  return apiFetch<IllnessNoteOut>("/illness-log", { method: "POST", body });
+}
+
+/** Replaces one note. */
+export function updateIllnessNote(id: string, body: IllnessNoteIn): Promise<IllnessNoteOut> {
+  return apiFetch<IllnessNoteOut>(`/illness-log/${encodeURIComponent(id)}`, { method: "PUT", body });
+}
+
+export function deleteIllnessNote(id: string): Promise<void> {
+  return apiFetch<void>(`/illness-log/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

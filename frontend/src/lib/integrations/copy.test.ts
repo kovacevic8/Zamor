@@ -48,14 +48,16 @@ describe("Phase 6 copy", () => {
 
   it("has the required lines verbatim", () => {
     expect(copy.PRIVACY_LINES).toEqual([
-      "We keep workouts, resting heart rate, heart rate variability and sleep time from the last 180 days.",
-      "The file itself is deleted right after reading.",
+      "Kept: workouts, resting heart rate, heart rate variability and sleep, last 180 days.",
+      "The file is deleted after reading.",
     ]);
-    expect(copy.HEALTH_CONNECT_NOTE).toBe("Google Health Connect needs our phone app, which isn't available yet.");
+    expect(copy.HEALTH_CONNECT_NOTE).toBe("Not available yet.");
+    expect(copy.HOW_TO_STEPS).toHaveLength(3);
     expect(copy.NOT_COUNTED_LINE).toBe("Imported workouts don't count until you confirm them.");
     expect(copy.HOW_TO_STEPS.join(" ")).toMatch(/Health app.*profile picture.*Export All Health Data.*zip/);
+    // The disclosure, tightened (trim of 2026-12-03): everything sent and everything never sent is still named.
     expect(askCopy.OPT_IN_TEXT).toBe(
-      "To answer, Zamor sends your question and summaries of your data to our AI provider: training numbers, dates and activity names, check-in and soreness ratings, and heart rate and sleep values if you imported them. It never sends your notes or your name. Zamor doesn't store your questions or answers. You can turn this off any time.",
+      "Zamor sends your question and summaries of your data to our AI provider: training numbers, dates, activity names, check-in and soreness ratings, and imported heart rate and sleep. Never your notes or your name. Questions and answers are not stored. Turn it off any time.",
     );
     expect(askCopy.OPT_IN_MINOR_LINE).toBe("If you're under 18, check with a parent or guardian before turning this on.");
     expect(copy.watchDurationLabel("90 min", "80 min")).toBe("Use the watch's duration (90 min) instead of yours (80 min)");
@@ -103,33 +105,68 @@ describe("Phase 6 copy", () => {
     expect(timeRange("nope", "2026-10-05T16:30:00Z")).toBe("");
   });
 
-  it("formats recovery values like the engine (half up, sleep in hours and minutes)", () => {
+  it("formats recovery values (half up; sleep in hours and minutes, to the nearest 15 minutes)", () => {
     expect(metricValueText("resting_hr", 51.5)).toBe("52 bpm");
     expect(metricValueText("hrv_sdnn", 48.4)).toBe("48 ms");
-    expect(metricValueText("sleep_min", 440)).toBe("7 h 20 min");
+    expect(metricValueText("sleep_min", 440)).toBe("7 h 15 min");
     expect(metricValueText("sleep_min", null)).toBe("no value");
     expect(sleepText(45)).toBe("45 min");
     expect(sleepText(480)).toBe("8 h");
+    // Quarter hours, half up: 7.5 rounds up, anything less rounds down; never a stray minute.
+    expect(sleepText(442)).toBe("7 h 15 min");
+    expect(sleepText(442.5)).toBe("7 h 30 min");
+    expect(sleepText(472)).toBe("7 h 45 min");
+    expect(sleepText(473)).toBe("8 h");
+    expect(sleepText(7)).toBe("0 min");
+    expect(sleepText(8)).toBe("15 min");
+    for (let minutes = 0; minutes <= 720; minutes += 1) {
+      const match = /^(?:(\d+) h)? ?(?:(\d+) min)?$/.exec(sleepText(minutes));
+      expect(match).not.toBeNull();
+      expect(Number(match?.[2] ?? 0) % 15).toBe(0);
+    }
     expect(rangeText("resting_hr", 50.25, 52.75)).toBe("50 to 53 bpm");
-    expect(rangeText("sleep_min", 410, 450)).toBe("6 h 50 min to 7 h 30 min");
+    expect(rangeText("sleep_min", 410, 450)).toBe("6 h 45 min to 7 h 30 min");
     expect(rangeText("hrv_sdnn", null, 60)).toBeNull();
     expect(recoveryCopy.sourceLine("apple_health", [])).toBe("From Apple Health");
     expect(recoveryCopy.sourceLine("apple_health", ["health_connect"])).toBe("From Apple Health · also from Health Connect");
     expect(recoveryCopy.sourceLine(null, [])).toBeNull();
+    // The band is the 10th to 90th percentile since 2026-12-04 (impl spec E6), so it is no longer "the middle half".
+    expect(recoveryCopy.rangeLine("50 to 53 bpm")).toBe("The range most of your last 28 days fell in: 50 to 53 bpm");
+    expect(recoveryCopy.rangeLine("50 to 53 bpm", "the range most of your last 28 days fell in")).toBe("The range most of your last 28 days fell in: 50 to 53 bpm");
+    expect(recoveryCopy.fromNightsLine(14)).toBe("From 14 nights");
+    expect(recoveryCopy.fromNightsLine(1, "nights")).toBe("From 1 night");
+    expect(recoveryCopy.fromNightsLine(3, "days")).toBe("From 3 days");
+    expect(recoveryCopy.fromNightsLine(1, "days")).toBe("From 1 day");
+    expect(recoveryCopy.weekAverageLine(6, "nights")).toBe("7-day average · from 6 nights");
+    expect(recoveryCopy.weekAverageLine(1, "days")).toBe("7-day average · from 1 day");
+    expect(recoveryCopy.notEnoughNightsLine(2, 3, "nights")).toBe("Not enough nights this week (2 of 3)");
+    expect(recoveryCopy.notEnoughNightsLine(0, 3, "days")).toBe("Not enough days this week (0 of 3)");
+    expect(recoveryCopy.latestLine("52 bpm")).toBe("Latest: 52 bpm");
   });
 
   it("names n and the minimum for analyses", () => {
-    expect(insightsCopy.notEnoughDataLine(3, 20, "day")).toBe("Not enough data yet (3 of 20 days)");
-    expect(insightsCopy.notEnoughDataLine(1, 8, "week")).toBe("Not enough data yet (1 of 8 weeks)");
-    expect(insightsCopy.basedOnLine(12, "week")).toBe("Based on 12 weeks with both values.");
-    expect(insightsCopy.basedOnLine(1, "day")).toBe("Based on 1 day with both values.");
+    // 2026-12-04 (review 4.7): the wording is "Not enough to tell yet"; the minimums are the API's (now 12 weeks / 30 days).
+    expect(insightsCopy.notEnoughDataLine(3, 30, "day")).toBe("Not enough to tell yet (3 of 30 days)");
+    expect(insightsCopy.notEnoughDataLine(9, 12, "week")).toBe("Not enough to tell yet (9 of 12 weeks)");
+    expect(insightsCopy.notEnoughDataLine(1, 1, "week")).toBe("Not enough to tell yet (1 of 1 week)");
+    expect(insightsCopy.comparesLine("estimated weekly session-RPE load (AU)", "mean overall soreness rating (1-7) of the following week")).toBe(
+      "Compares estimated weekly session-RPE load (AU) with mean overall soreness rating (1-7) of the following week.",
+    );
+    expect(insightsCopy.comparesLine("", " ")).toBeNull();
   });
 
   it("counts Ask Zamor questions and labels citations", () => {
     expect(askCopy.counterText(12)).toBe("12/300");
-    expect(askCopy.remainingText(19)).toBe("19 questions left today");
-    expect(askCopy.remainingText(1)).toBe("1 question left today");
+    expect(askCopy.remainingText(19)).toBe("19 left today");
+    expect(askCopy.remainingText(1)).toBe("1 left today");
     expect(askCopy.remainingText(0)).toMatch(/No questions left today/);
+    expect(askCopy.remainingText(19, 20)).toBe("19 of 20 left today");
+    expect(askCopy.remainingText(1, 20)).toBe("1 of 20 left today");
+    expect(askCopy.remainingText(0, 20)).toMatch(/No questions left today/);
+    expect(askCopy.remainingText(19, null)).toBe("19 left today");
+    // The scope paragraph is gone from the screen (it lives on /science); one short hint remains.
+    expect("askScopeText" in askCopy).toBe(false);
+    expect(askCopy.QUESTION_HINT).toBe("About your own log. No training or medical advice.");
     expect(askCopy.limitError(20, 3600)).toBe("You can ask Zamor 20 questions a day. You can ask again in about an hour.");
     expect(askCopy.limitError(null, undefined)).toMatch(/today's limit.*Please try again tomorrow\./);
     const day = (iso: string) => `[${iso}]`;

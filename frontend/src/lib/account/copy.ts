@@ -14,17 +14,18 @@ export const YOUR_DATA_HEADING = "Your data";
 export const YOUR_DATA_LINK = "Get a copy of your data or delete your account";
 
 /** The Apple Health line shared by the export and deletion lists (Phase 6 safety review). */
-export const IMPORTED_DATA_LINE = "Data you imported from Apple Health: workouts, heart rate, heart rate variability and sleep.";
+export const IMPORTED_DATA_LINE =
+  "Imported from Apple Health, WHOOP or Garmin: workouts, resting heart rate, heart rate variability and sleep.";
 
 // --- /you/data ---------------------------------------------------------------------------------
 
 export const DATA_TITLE = "Your data";
 export const BACK_TO_YOU = "Back to You";
-export const DATA_INTRO = "Download a copy of everything you've logged, or delete your account.";
 
 export const EXPORT_HEADING = "Download a copy";
-export const EXPORT_PRIVACY_LINE = "Your export includes everything you've logged. Keep the file somewhere safe.";
-export const EXPORT_INCLUDES_LABEL = "What's in your export";
+export const EXPORT_PRIVACY_LINE = "Zamor keeps no copy of the file. Store it somewhere safe.";
+/** The disclosure that holds the full list (trim of 2026-12-03: the list is one tap away, not on the screen). */
+export const EXPORT_INCLUDES_LABEL = "What's included";
 /**
  * The first line of both lists: what the athlete logged. Phase 7 (AC7.2): matches, tournaments
  * and equipment are tennis records, named only for an athlete whose sports have them
@@ -51,8 +52,12 @@ export function exportIncludes(capabilities: { matches: boolean; tournaments: bo
 /** The list with every capability on (outside the signed-in shell; the pre-Phase 7 wording). */
 export const EXPORT_INCLUDES: readonly string[] = [
   "Everything you've logged: sessions, check-ins, soreness and pain entries, matches, tournaments, equipment and saved phrases.",
+  "With each session: your words, notes, corrections and its stored load estimate. Rest days and planned sessions too.",
   IMPORTED_DATA_LINE,
-  "Your Ask Zamor setting, and when you used it. Never your questions or answers, because Zamor doesn't store them.",
+  "Sharing in both directions: who, which categories and until when. Guardian links. Who viewed what.",
+  "Team memberships, and records about you or written by you.",
+  "Your Ask Zamor setting and when you used it. Never your questions or answers: Zamor doesn't store them.",
+  "Not included: your password. Other people appear by display name only.",
 ];
 export const EXPORT_OPTIONS_LABEL = "Choose a format";
 
@@ -60,12 +65,10 @@ export type ExportOption = { format: ExportFormat; title: string; description: s
 
 /** In the order shown. CSV arrives as a zip with one spreadsheet file per kind of data. */
 export const EXPORT_OPTIONS: readonly ExportOption[] = [
-  { format: "json", title: "JSON", description: "Everything, for other apps" },
-  { format: "csv", title: "CSV", description: "Spreadsheets" },
-  { format: "pdf", title: "PDF", description: "A readable summary" },
+  { format: "json", title: "JSON", description: "Complete record, one file" },
+  { format: "csv", title: "CSV", description: "Complete record, spreadsheets in a .zip" },
+  { format: "pdf", title: "PDF", description: "Summary of the last 12 weeks, not the complete record" },
 ];
-
-export const EXPORT_CSV_NOTE = "CSV comes as a .zip file with one spreadsheet for each kind of data.";
 
 export function exportOption(format: ExportFormat): ExportOption {
   return EXPORT_OPTIONS.find((option) => option.format === format) ?? { format, title: format.toUpperCase(), description: "" };
@@ -99,14 +102,14 @@ export function exportRateLimited(retryAfter: number | undefined): string {
 export const DELETE_SECTION_HEADING = "Delete your account";
 /** Deletion in the app is immediate; backup copies age out on their own schedule (docs/API.md "Account (Phase 6)"). */
 export const DELETE_BACKUPS_LINE = "Backup copies are removed within 14 days.";
-export const DELETE_SECTION_TEXT = `This deletes your account and everything you've logged, straight away. It can't be undone. ${DELETE_BACKUPS_LINE}`;
+export const DELETE_SECTION_TEXT = `Deletes your account and everything in it, straight away. It can't be undone. ${DELETE_BACKUPS_LINE}`;
 export const DELETE_SECTION_LINK = "Delete my account";
 
 // --- /you/data/delete --------------------------------------------------------------------------
 
 export const DELETE_TITLE = "Delete your account";
 export const BACK_TO_DATA = "Back to Your data";
-export const DELETE_INTRO = "Deleting your account happens straight away and can't be undone. This is what goes:";
+export const DELETE_INTRO = "Deleted straight away and can't be undone:";
 
 /**
  * What is deleted, in plain words (docs/API.md "Account (Phase 6)", POST /account/delete).
@@ -121,34 +124,34 @@ export function deleteWhatGoes(_capabilities: { matches: boolean; tournaments: b
 export const DELETE_WHAT_GOES: readonly string[] = [
   "Everything you've logged: sessions, check-ins, soreness and pain entries, matches, tournaments, equipment and saved phrases.",
   IMPORTED_DATA_LINE,
-  "Your Ask Zamor setting and the record of when you used it.",
-  "Your sharing. Anyone who could see your data loses access straight away, and sharing other people set up with you ends.",
-  "Guardian links, both ones with your guardian and ones where you are a guardian.",
-  "Plans you sent to other athletes that they haven't answered yet.",
+  "Your Ask Zamor setting and when you used it.",
+  "Sharing in both directions. Everyone loses access straight away.",
+  "Guardian links, in both directions.",
+  "WHOOP and Garmin connections. Zamor asks each to end its access.",
+  "Records about you, every version, whoever wrote them. Drafts you wrote about others.",
+  "Team memberships.",
+  "Plans you sent that are not answered yet.",
 ];
 
 export const DELETE_WHAT_STAYS =
-  "Plans someone already accepted or declined stay with them, without your name. If you approved sharing as a guardian, that sharing waits for a new approval.";
+  "Stays, without your name: plans already accepted or declined, approved notes you wrote on other athletes' records, and organizations and teams you created. Sharing you approved as a guardian waits for a new approval.";
 
-export const EXPORT_FIRST_TEXT = "Want a copy first? Download your data before you delete anything.";
 export const EXPORT_FIRST_LINK = "Download your data first";
 
 export const MINOR_LINE = "If you're under 18, you might want to talk to a parent or guardian first.";
 
 export const PASSWORD_LABEL = "Your password";
-export const PASSWORD_HINT = "We ask so we know it's really you.";
 export const PASSWORD_REQUIRED = "Enter your password.";
 export const PASSWORD_INCORRECT = "Password is incorrect.";
 
 /** The exact word the API expects in `confirm` (case-sensitive). */
 export const CONFIRM_WORD = "DELETE";
 export const CONFIRM_LABEL = `Type ${CONFIRM_WORD} to confirm`;
-export const CONFIRM_HINT = `In capital letters, exactly as shown: ${CONFIRM_WORD}`;
 
 export const CONTINUE_LABEL = "Continue";
 
 export const FINAL_HEADING = "Delete your account now?";
-export const FINAL_TEXT = `Your account and everything in it will be deleted straight away. You can't get it back. ${DELETE_BACKUPS_LINE}`;
+export const FINAL_TEXT = `Everything is deleted straight away. You can't get it back. ${DELETE_BACKUPS_LINE}`;
 export const FINAL_CONFIRM_LABEL = "Yes, delete my account";
 export const FINAL_BACK_LABEL = "No, go back";
 

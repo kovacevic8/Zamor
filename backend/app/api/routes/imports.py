@@ -12,6 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request, Response
 
+from app.api.ai_estimates import RunsAiEstimates
 from app.api.deps import (
     CurrentAthlete,
     DbDep,
@@ -154,6 +155,7 @@ def list_workouts(
     "/workouts/{workout_id}/link",
     response_model=WorkoutOut,
     responses=error_responses(401, 404, 409, 422),
+    dependencies=[RunsAiEstimates],
 )
 def link_workout(
     workout_id: uuid.UUID,
@@ -170,6 +172,7 @@ def link_workout(
     "/workouts/{workout_id}/unlink",
     response_model=WorkoutOut,
     responses=error_responses(401, 404, 409),
+    dependencies=[RunsAiEstimates],
 )
 def unlink_workout(
     workout_id: uuid.UUID, athlete: CurrentAthlete, db: DbDep, now: NowDep
@@ -181,6 +184,7 @@ def unlink_workout(
     "/workouts/{workout_id}/add",
     response_model=WorkoutOut,
     responses=error_responses(401, 404, 409, 422),
+    dependencies=[RunsAiEstimates],
 )
 def add_workout_as_session(
     workout_id: uuid.UUID,

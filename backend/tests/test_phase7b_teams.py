@@ -723,15 +723,26 @@ def test_team_grant_needs_an_active_staff_member_to_accept(world: World) -> None
     res = accept_grant(world, friend, grant_id)
     assert res.status_code == 409
     assert res.json()["detail"]["code"] == "team_membership_required"
-    # A fellow athlete member is not staff either. Since P7-D32 (T3) the owner cannot even
-    # create it (the grant role must be Ben's team role, and `athlete` is not a grant role),
-    # so the accept check runs on a row stored around the API.
+    # A fellow athlete member is not staff either. Review fix D (supersedes P7-D37): create
+    # answers as for anyone (201, neutral; it used to be `422 team_role_mismatch`, which told
+    # the owner Ben is on the team in another role); the accept check refuses it below, on the
+    # API-created row and on a row stored around the API.
     res = ana.client.post(GRANTS, json={
         "grantee_email": c["ben"].email, "role": "coach", "categories": ["training"],
         "purpose": "x", "ends_at": (NOW + timedelta(days=10)).isoformat(),
         "team_id": c["team_id"],
     })  # fmt: skip
-    assert res.status_code == 422 and res.json()["detail"]["code"] == "team_role_mismatch"
+    assert res.status_code == 201, res.text
+    created_for_ben = res.json()["id"]
+    assert accept_grant(world, c["ben"], created_for_ben).json()["detail"]["code"] == (
+        "team_membership_required"
+    )
+    with world.factory() as db:
+        api_row = db.get(Grant, uuid.UUID(created_for_ben))
+        assert api_row is not None
+        api_row.status = "revoked"
+        api_row.revoked_at = NOW
+        db.commit()
     with world.factory() as db:
         stored_grant = Grant(
             owner_athlete_id=ana.athlete_id, grantee_user_id=c["ben"].user_id, role="coach",

@@ -34,9 +34,9 @@ export function describeAsOf(brief: Pick<TournamentBrief, "as_of" | "today">): s
     : `Counted up to ${dayShort(brief.as_of)}, the day before the first day.`;
 }
 
-/** "Last 7 days: 4 sessions, estimated 1,240 AU, 2 matches" (the task's wording, AC4.3). */
+/** "Last 7 days: 4 sessions, 1,240 AU, 2 matches" (AC4.3; no "estimated" since Phase 7b, AC7b.13). */
 export function describeWindow(label: string, window: BriefWindow): string {
-  return `${label}: ${formatSessionCount(window.sessions)}, estimated ${formatAu(window.total_session_rpe_load)}, ${formatMatchCount(window.matches)}`;
+  return `${label}: ${formatSessionCount(window.sessions)}, ${formatAu(window.total_session_rpe_load)}, ${formatMatchCount(window.matches)}`;
 }
 
 /** "3 of 4 sessions had a duration and a session RPE." when some had neither; null otherwise. */
@@ -79,6 +79,6 @@ export function describePreviousTournament(previous: PreviousTournament): string
 export function describeStaleEstimates(count: number): string | null {
   if (count <= 0) return null;
   return count === 1
-    ? "1 session in these windows was estimated with an older rule set."
-    : `${String(count)} sessions in these windows were estimated with an older rule set.`;
+    ? "1 session in these windows was worked out with an older rule set."
+    : `${String(count)} sessions in these windows were worked out with an older rule set.`;
 }

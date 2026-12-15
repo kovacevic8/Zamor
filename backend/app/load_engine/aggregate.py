@@ -10,18 +10,19 @@ All list outputs are deterministically ordered so that the same inputs give iden
 
 import datetime as dt
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from statistics import fmean
 from uuid import UUID
 
 from app.knowledge.models import UPPER_LIMB_REGIONS, KnowledgeBase
-from app.load_engine.rolling import ewma, weekly_monotony, weekly_strain
+from app.load_engine.rolling import ewma_skipping, weekly_monotony, weekly_strain
 from app.load_engine.side import SidePart, session_side_parts, side_split
 from app.schemas.common import Handedness, Source, Sport
 from app.schemas.load import (
     Contributor,
     DailyLoad,
     RegionalLoadResult,
+    RegionalReference,
     RegionDay,
     RegionSummary,
     ServeDay,
@@ -38,6 +39,9 @@ WEEK_DAYS = 7
 COMPARISON_WEEKS = 4
 EWMA_ACUTE_DAYS = 7
 EWMA_CHRONIC_DAYS = 28
+EWMA_SETTLING_DAYS = 42
+"""Fed days after which a client stops calling the rolling averages "still settling" (six
+weeks; docs/research/medical-biomechanics-review.md 4.1). A presentation length only."""
 
 SOURCE_CERTAINTY_ORDER: tuple[Source, ...] = (
     Source.REPORTED,
@@ -59,9 +63,29 @@ def change_pct(current: float, previous: float | None) -> float | None:
     return (current - previous) / previous * 100.0
 
 
-def is_stale(kb_version: str, engine_version: str, current_kb: str, current_engine: str) -> bool:
-    """A stored estimate is stale when either version it was computed with has moved on."""
-    return kb_version != current_kb or engine_version != current_engine
+def is_stale(
+    kb_version: str,
+    engine_version: str,
+    current_kb: str,
+    current_engine: str,
+    *,
+    estimator_version: str | None = None,
+    current_estimator: str | None = None,
+) -> bool:
+    """A stored estimate is stale when either version it was computed with has moved on.
+
+    Extended rule (ADR 0003, docs/LOAD_MODEL.md section 14.9): a row with AI parts carries the
+    estimator version it was computed with (`estimator_version`, null for a row without AI
+    parts); when the caller passes the current one and they differ, the row is stale too. A row
+    without AI parts never becomes stale through an estimator change.
+    """
+    if kb_version != current_kb or engine_version != current_engine:
+        return True
+    return (
+        estimator_version is not None
+        and current_estimator is not None
+        and estimator_version != current_estimator
+    )
 
 
 def session_estimate_confidence(regional: RegionalLoadResult) -> float | None:
@@ -135,6 +159,51 @@ def daily_series(
     return [load[day] for day in _days(first, last)]
 
 
+def fed_daily_series(
+    sessions: Sequence[SessionLoadInput],
+    first: dt.date,
+    last: dt.date,
+    *,
+    rest_dates: Collection[dt.date] = (),
+    today: dt.date | None = None,
+) -> list[float | None]:
+    """What each day of first..last feeds into the rolling averages (engine 0.8.0,
+    docs/LOAD_MODEL.md section 6.6); None = the day is skipped.
+
+    - A day with at least one session that has a session-RPE load: the sum of those loads (a
+      second session without a load adds 0).
+    - A day whose sessions all lack a session-RPE load (no duration or no effort rating): None.
+      The training happened but its size is unknown, so it is neither 0 nor a number.
+    - A day without a session that the athlete marked as rest (`rest_dates`): 0.0.
+    - A day without a session and without a rest mark (not logged): None.
+    - A day after `today` (when given): None, whatever is dated or marked on it.
+    """
+    if last < first:
+        raise ValueError("fed_daily_series needs first <= last")
+    load: dict[dt.date, float] = defaultdict(float)
+    with_load: set[dt.date] = set()
+    with_session: set[dt.date] = set()
+    for session in sessions:
+        if first <= session.session_date <= last:
+            with_session.add(session.session_date)
+            if session.session_rpe_load is not None:
+                with_load.add(session.session_date)
+                load[session.session_date] += session.session_rpe_load
+    series: list[float | None] = []
+    for day in _days(first, last):
+        if today is not None and day > today:
+            series.append(None)
+        elif day in with_load:
+            series.append(load[day])
+        elif day in with_session:
+            series.append(None)
+        elif day in rest_dates:
+            series.append(0.0)
+        else:
+            series.append(None)
+    return series
+
+
 def window_load(inputs: Sequence[SessionLoadInput], first: dt.date, last: dt.date) -> WindowLoad:
     """Session-RPE load and its confidence and source over first..last inclusive
     (docs/LOAD_MODEL.md section 6.13).
@@ -181,6 +250,82 @@ def _week_total_if_logged(
     if not any(day.logged for day in days):
         return None
     return float(sum(day.session_rpe_load for day in days))
+
+
+def baseline_week_counts(history: Sequence[SessionLoadInput], start: dt.date) -> tuple[int, int]:
+    """How many of the `COMPARISON_WEEKS` weeks before `start` stand behind the 4-week averages.
+
+    Returns `(total_weeks, logged_weeks)`: `total_weeks` counts the weeks that enter the weekly
+    total's average (logged and a session-RPE total above 0, section 6.7); `logged_weeks` counts
+    the weeks that enter the region and serve averages (any session logged, sections 6.9 and
+    9.2). Counts only: the same rule `weekly_summary` applies, so a caller can say what a
+    "4-week average" is built from. No load value is computed or changed here.
+    """
+    totals = [
+        _week_total_if_logged(history, start - dt.timedelta(days=WEEK_DAYS * k))
+        for k in range(1, COMPARISON_WEEKS + 1)
+    ]
+    logged = [total for total in totals if total is not None]
+    return sum(1 for total in logged if total > 0), len(logged)
+
+
+WHOLE_BODY_REGION = "whole_body"
+"""The systemic region: it has its own reference and never sets the mapped regions' one."""
+
+
+def regional_reference(
+    week: Sequence[SessionLoadInput], history: Sequence[SessionLoadInput], start: dt.date
+) -> RegionalReference:
+    """What region levels and colours are scaled against (docs/LOAD_MODEL.md section 6.15).
+
+    The largest values reached in the week starting `start` (`week`) and in those of the
+    `COMPARISON_WEEKS` weeks before it that have a logged session (the "logged" rule of
+    `_region_totals_if_logged`), from `history`. Maxima of the stored exposures only: no
+    exposure value is computed or changed. `weeks` counts the earlier logged weeks used.
+    """
+    windows: list[Sequence[SessionLoadInput]] = [week]
+    logged_weeks = 0
+    for k in range(1, COMPARISON_WEEKS + 1):
+        first = start - dt.timedelta(days=WEEK_DAYS * k)
+        last = first + dt.timedelta(days=WEEK_DAYS - 1)
+        in_week = [s for s in history if first <= s.session_date <= last]
+        if in_week:
+            logged_weeks += 1
+            windows.append(in_week)
+
+    region = 0.0
+    region_day = 0.0
+    whole_body = 0.0
+    by_type: dict[str, float] = defaultdict(float)
+    whole_body_by_type: dict[str, float] = defaultdict(float)
+    for sessions in windows:
+        totals: dict[str, float] = defaultdict(float)
+        days: dict[tuple[str, dt.date], float] = defaultdict(float)
+        types: dict[tuple[str, str], float] = defaultdict(float)
+        for session in sessions:
+            for exposure in session.regional.exposures:
+                totals[exposure.region_id] += exposure.value
+                days[(exposure.region_id, session.session_date)] += exposure.value
+                types[(exposure.region_id, exposure.load_type)] += exposure.value
+        for region_id, total in totals.items():
+            if region_id == WHOLE_BODY_REGION:
+                whole_body = max(whole_body, total)
+            else:
+                region = max(region, total)
+        for (region_id, _day), total in days.items():
+            if region_id != WHOLE_BODY_REGION:
+                region_day = max(region_day, total)
+        for (region_id, load_type), total in types.items():
+            target = whole_body_by_type if region_id == WHOLE_BODY_REGION else by_type
+            target[load_type] = max(target[load_type], total)
+    return RegionalReference(
+        weeks=logged_weeks,
+        region=region,
+        region_day=region_day,
+        whole_body=whole_body,
+        by_load_type=dict(sorted(by_type.items())),
+        whole_body_by_load_type=dict(sorted(whole_body_by_type.items())),
+    )
 
 
 def _region_totals_if_logged(
@@ -382,6 +527,7 @@ def _regions(
     sessions: dict[str, set[UUID]] = defaultdict(set)
     contrib_value: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     contrib_sessions: dict[str, dict[str, set[UUID]]] = defaultdict(lambda: defaultdict(set))
+    ai_refs: set[str] = set()
     side_parts: dict[str, list[SidePart]] = defaultdict(list)
     surface_adjusted: set[str] = set()
 
@@ -404,6 +550,8 @@ def _regions(
             for contribution in exposure.contributions:
                 contrib_value[region][contribution.canonical_id] += contribution.value
                 contrib_sessions[region][contribution.canonical_id].add(session.session_id)
+                if contribution.provenance == "ai":
+                    ai_refs.add(contribution.canonical_id)
 
     def deltas(region: str, total: float) -> tuple[float | None, float | None]:
         previous_total = None if previous is None else previous.get(region, 0.0)
@@ -422,7 +570,12 @@ def _regions(
         contributors = [
             Contributor(
                 canonical_id=canonical_id,
-                name=_activity_name(kb, canonical_id),
+                name=(
+                    AI_CONTRIBUTOR_NAME
+                    if canonical_id in ai_refs
+                    else _activity_name(kb, canonical_id)
+                ),
+                provenance="ai" if canonical_id in ai_refs else "table",
                 value=amount,
                 pct=amount / total * 100.0,
                 sessions=len(contrib_sessions[region][canonical_id]),
@@ -491,6 +644,11 @@ def _surface_multipliers(regional: RegionalLoadResult) -> dict[int, dict[str, fl
     }
 
 
+AI_CONTRIBUTOR_NAME = "Activity estimated by AI"
+"""Name of a contributor whose exposure came from an AI profile. Fixed text: the athlete's own
+words for the activity never reach an aggregated or shared payload."""
+
+
 def _activity_name(kb: KnowledgeBase, canonical_id: str) -> str:
     """KB display name; falls back to the id for an activity the current KB no longer has."""
     definition = kb.activities.get(canonical_id)
@@ -517,6 +675,7 @@ def _sessions(week: Sequence[SessionLoadInput]) -> list[WeeklySessionRef]:
             source=session.source,
             stale=session.stale,
             unmapped=len(session.regional.unmapped),
+            ai_estimated_activities=len(session.regional.ai_estimates),
         )
         for session in week
     ]
@@ -531,6 +690,8 @@ def _unmapped(week: Sequence[SessionLoadInput]) -> list[UnmappedActivityRef]:
             name_raw=item.name_raw,
             reason=item.reason,
             reason_code=item.reason_code,
+            ai_state=item.ai_state,
+            ai_reason_code=item.ai_reason_code,
         )
         for session in week
         for item in sorted(session.regional.unmapped, key=lambda u: u.activity_index)
@@ -564,6 +725,8 @@ def weekly_summary(
     kb_version: str,
     engine_version: str,
     handedness: Handedness | None = None,
+    rest_dates: Collection[dt.date] = (),
+    today: dt.date | None = None,
 ) -> WeeklySummary:
     """Aggregate one week (start..start+6) of per-session estimates. See LOAD_MODEL.md section 6.
 
@@ -571,6 +734,11 @@ def weekly_summary(
     dated before `start` (any amount) and feeds only the EWMA values and the week-over-week
     comparisons. Both are validated (ValueError) rather than silently filtered so that a
     mis-queried caller cannot produce quietly wrong numbers.
+
+    `rest_dates` (the days the athlete marked as rest, any range) and `today` (in the athlete's
+    timezone) feed only the rolling averages (engine 0.8.0, section 6.6): a rest day is fed as
+    0, a not-logged day is skipped, and no day after `today` is fed. Without them only days with
+    a session-RPE load are fed.
 
     `handedness` (the athlete's, not stored in any estimate) switches on the upper-limb
     `side_split` of section 8 and names the dominant side; None leaves every split null.
@@ -585,13 +753,20 @@ def weekly_summary(
     total = float(sum(loads))
     days_logged = sum(1 for day in days if day.logged)
 
+    # engine 0.8.0 (section 6.6): the averages advance only on fed days. The series starts at
+    # the earliest session or rest mark; days before it do not exist for the average.
     ewma_7: float | None = None
     ewma_28: float | None = None
-    if week or past:
-        first = past[0].session_date if past else start
-        series = daily_series([*past, *week], first, end)
-        ewma_7 = ewma(series, EWMA_ACUTE_DAYS)[-1]
-        ewma_28 = ewma(series, EWMA_CHRONIC_DAYS)[-1]
+    ewma_days_fed = 0
+    candidates = [s.session_date for s in (*past, *week)]
+    candidates.extend(day for day in rest_dates if day <= end)
+    if candidates:
+        series = fed_daily_series(
+            [*past, *week], min(candidates), end, rest_dates=rest_dates, today=today
+        )
+        ewma_days_fed = sum(1 for value in series if value is not None)
+        ewma_7 = ewma_skipping(series, EWMA_ACUTE_DAYS)[-1]
+        ewma_28 = ewma_skipping(series, EWMA_CHRONIC_DAYS)[-1]
 
     previous_total = _week_total_if_logged(past, start - dt.timedelta(days=WEEK_DAYS))
     # engine 0.3.2: a logged week whose session-RPE total is 0 (sessions without duration or
@@ -651,4 +826,6 @@ def weekly_summary(
         source=_weekly_source(week),
         serves=_serves(week, past, start),
         surface_adjusted=any(region.surface_adjusted for region in regions),
+        ewma_settling_days=EWMA_SETTLING_DAYS,
+        ewma_days_fed=ewma_days_fed,
     )

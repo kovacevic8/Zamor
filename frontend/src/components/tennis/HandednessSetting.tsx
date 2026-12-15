@@ -45,6 +45,7 @@ export function HandednessSetting() {
       <ChoiceGroup
         idPrefix="handedness"
         label={HANDEDNESS_HEADING}
+        hideLabel
         hint={HANDEDNESS_NOTE}
         options={OPTIONS}
         value={current ?? UNSET}

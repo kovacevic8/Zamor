@@ -46,7 +46,9 @@ from tests.test_permissions import (
     Clock,
     Person,
     World,
+    assert_no_own_view_fields,
     seed_owner_data,
+    without_own_view_fields,
 )
 
 PLANNING = "/api/v1/planning"
@@ -700,6 +702,9 @@ def test_shared_weekly_replaces_unmapped_names(world: World) -> None:
     assert "SENTINEL-UNMAPPED" not in res.text
     assert shared["unmapped"][0]["reason_code"] == own["unmapped"][0]["reason_code"]
     own["sessions"] = [{**ref, "canonical_ids": []} for ref in own["sessions"]]
+    # 2026-12-02: day states, coverage and the tennis counts are in the owner's own view only.
+    assert_no_own_view_fields(shared)
+    own = without_own_view_fields(own)
     assert {k: v for k, v in shared.items() if k != "unmapped"} == {
         k: v for k, v in own.items() if k != "unmapped"
     }

@@ -1,9 +1,13 @@
 """`/api/v1/wellness` (docs/API.md "Wellness", docs/DATA_MODEL.md "Phase 3"; AC3.3).
 
 One check-in per athlete and day, four 1-7 ratings, an optional private note, and "vs your
-usual" descriptors against the athlete's own 28-day mean. Clocks are injected through
-`app.services.wellness.utcnow`; no test depends on the wall clock. Athlete-scoped: 401 without
-a cookie, and another athlete's rows are invisible. The note is never logged.
+usual" descriptors against the athlete's own 28 days before the date. Since the medical and
+biomechanics review (2026-12-04, package H) a value is "above" / "below your usual" only at one
+standard deviation or more from the mean with at least 14 logged days (it was +-0.5 from the
+mean with 3); `sleep_hours` and the `comparison` object are in `test_health_log_wellness.py`.
+Clocks are injected through `app.services.wellness.utcnow`; no test depends on the wall clock.
+Athlete-scoped: 401 without a cookie, and another athlete's rows are invisible. The note is
+never logged.
 """
 
 import logging
@@ -42,8 +46,11 @@ OUT_KEYS = {
     "fatigue",
     "stress",
     "soreness",
+    "sleep_hours",
     "note",
     "vs_usual",
+    "comparison",
+    "sleep",
     "baselines",
 }
 DAY = date(2026, 10, 10)
@@ -98,27 +105,39 @@ def test_baseline_window_excludes_the_date_itself_and_anything_older_than_28_day
     assert wellness_service.baseline_window(entries, date.min) == []  # no overflow near the start
 
 
+EXACT_SD_2 = [8.0, 0.0, 6.0, 2.0, 6.0, 2.0, 5.0, 3.0, 5.0, 3.0, 4.0, 4.0, 4.0, 4.0]
+SEVEN_3_SEVEN_5 = [3.0] * 7 + [5.0] * 7  # mean 4, sample SD sqrt(14 / 13) = 1.0377
+
+
 @pytest.mark.parametrize(
-    ("value", "mean", "expected"),
+    ("value", "usual", "expected"),
     [
-        (4, None, None),
-        (4, 4.0, "about your usual"),
-        (4, 4.5, "about your usual"),  # exactly 0.5 away: still "about"
-        (4, 3.5, "about your usual"),
-        (5, 4.49, "above your usual"),
-        (3, 3.51, "below your usual"),
-        (7, 1.0, "above your usual"),
-        (1, 7.0, "below your usual"),
-        # week means (floats) from the weekly narrative facts, same +-0.5 rule
-        (4.5, 4.6, "about your usual"),  # -0.1
-        (5.5, 2.0, "above your usual"),
-        (3.5, 5.0, "below your usual"),
-        (4.25, 4.75, "about your usual"),  # exactly -0.5
-        (2.5, None, None),
+        # Changed by the review: fewer than 14 logged days -> no descriptor at all.
+        (4, [], None),
+        (7, [4.0] * 13, None),
+        # 14 days, mean 4, SD 1.0377: "above" / "below" only at one SD or more.
+        (4, SEVEN_3_SEVEN_5, "about your usual"),
+        (5, SEVEN_3_SEVEN_5, "about your usual"),  # 1.0 away: inside one SD
+        (3, SEVEN_3_SEVEN_5, "about your usual"),
+        (6, SEVEN_3_SEVEN_5, "above your usual"),
+        (2, SEVEN_3_SEVEN_5, "below your usual"),
+        # week means (floats) from the weekly narrative facts, same rule
+        (5.03, SEVEN_3_SEVEN_5, "about your usual"),
+        (5.04, SEVEN_3_SEVEN_5, "above your usual"),
+        (2.96, SEVEN_3_SEVEN_5, "below your usual"),
+        # A standard deviation of 0: any different value counts, the same value does not.
+        (4, [4.0] * 14, "about your usual"),
+        (5, [4.0] * 14, "above your usual"),
+        (3.9, [4.0] * 14, "below your usual"),
+        # Exactly one SD away counts. 14 values with mean 4 and squared deviations summing to
+        # 52 (16 + 16 + 4 * 4 + 1 * 4): sample SD sqrt(52 / 13) = 2 exactly.
+        (6, EXACT_SD_2, "above your usual"),
+        (2, EXACT_SD_2, "below your usual"),
+        (5.9, EXACT_SD_2, "about your usual"),
     ],
 )
-def test_describe_vs_usual(value: float, mean: float | None, expected: str | None) -> None:
-    assert wellness_service.describe_vs_usual(value, mean) == expected
+def test_describe_vs_usual(value: float, usual: list[float], expected: str | None) -> None:
+    assert wellness_service.describe_vs_usual(value, usual) == expected
 
 
 # --- upsert -----------------------------------------------------------------------------------
@@ -141,7 +160,8 @@ def test_put_creates_then_updates_the_same_day_as_one_row(
     assert body["note"] == "tired"
     assert body["vs_usual"] == dict.fromkeys(WELLNESS_METRICS)  # no history yet
     assert body["baselines"] == [
-        {"metric": metric, "mean_28d": None, "days_logged": 0} for metric in WELLNESS_METRICS
+        {"metric": metric, "mean_28d": None, "days_logged": 0, "sd_28d": None}
+        for metric in WELLNESS_METRICS
     ]
     assert _count(db_session) == 1
 
@@ -233,11 +253,13 @@ def _log_days(client: TestClient, values: dict[date, int], metric: str = "sleep_
         assert api_put_wellness(client, day, **{metric: value}).status_code == 200
 
 
-def test_vs_usual_is_null_under_three_prior_days_then_describes_the_28_day_mean(
+def test_vs_usual_is_null_under_14_prior_days_then_needs_one_standard_deviation(
     auth_client: TestClient, clock: list[datetime]
 ) -> None:
-    """Hand-computed: sleep 6, 2, 4 on the three days before -> mean 4.0; today's 4 is "about",
-    5 is "above", 3 is "below". The window excludes today and anything older than 28 days."""
+    """Changed by the review (was: 3 prior days, +-0.5 from the mean). Hand-computed: sleep 3
+    on seven prior days and 5 on seven -> mean 4.0, sample SD sqrt(14 / 13) = 1.04. Today's 4
+    and 5 are "about" (5 is 1.0 away, inside one SD), 6 is "above", 2 is "below". The window
+    excludes today and anything older than 28 days. The mean alone still shows from 3 days."""
     _log_days(auth_client, {DAY - D(days=1): 6, DAY - D(days=2): 2})
     res = api_put_wellness(auth_client, DAY, sleep_quality=5)
     assert res.json()["vs_usual"]["sleep_quality"] is None  # only 2 prior days
@@ -245,47 +267,81 @@ def test_vs_usual_is_null_under_three_prior_days_then_describes_the_28_day_mean(
         "metric": "sleep_quality",
         "mean_28d": None,
         "days_logged": 2,
+        "sd_28d": None,
     }
-
     _log_days(auth_client, {DAY - D(days=3): 4})
+    body = api_put_wellness(auth_client, DAY, sleep_quality=7).json()
+    assert body["baselines"][0] == {
+        "metric": "sleep_quality",
+        "mean_28d": 4.0,
+        "days_logged": 3,
+        "sd_28d": None,
+    }
+    assert body["vs_usual"]["sleep_quality"] is None  # 3 days: a mean, but no descriptor yet
+
+    # 13 prior days: still nothing, however far from the mean today's value is.
+    _log_days(auth_client, {DAY - D(days=i): 3 if i % 2 else 5 for i in range(1, 14)})
+    body = api_put_wellness(auth_client, DAY, sleep_quality=7).json()
+    assert body["baselines"][0]["days_logged"] == 13
+    assert body["vs_usual"] == dict.fromkeys(WELLNESS_METRICS)
+
+    # The 14th prior day: seven 3s (odd days 1..13) and seven 5s (even days 2..14).
+    _log_days(auth_client, {DAY - D(days=14): 5})
     for value, expected in (
         (4, "about your usual"),
-        (5, "above your usual"),
-        (3, "below your usual"),
+        (5, "about your usual"),
+        (3, "about your usual"),
+        (6, "above your usual"),
+        (2, "below your usual"),
     ):
         body = api_put_wellness(auth_client, DAY, sleep_quality=value).json()
         assert body["vs_usual"]["sleep_quality"] == expected, value
         assert body["baselines"][0] == {
             "metric": "sleep_quality",
             "mean_28d": 4.0,
-            "days_logged": 3,
+            "days_logged": 14,
+            "sd_28d": 1.04,
         }
-        # The other metrics were logged at the default 3/2/4 on every prior day.
+        # The other metrics were logged at the default 3/2/4 on every prior day: SD 0.
         assert body["vs_usual"]["fatigue"] == "about your usual"
-        assert body["baselines"][1] == {"metric": "fatigue", "mean_28d": 3.0, "days_logged": 3}
+        assert body["baselines"][1] == {
+            "metric": "fatigue",
+            "mean_28d": 3.0,
+            "days_logged": 14,
+            "sd_28d": 0.0,
+        }
+    # With a standard deviation of 0 any different value counts.
+    body = api_put_wellness(auth_client, DAY, fatigue=4, stress=1).json()
+    assert body["vs_usual"]["fatigue"] == "above your usual"
+    assert body["vs_usual"]["stress"] == "below your usual"
 
     # A 29-day-old value (sleep 7) is outside the window; a 28-day-old one (sleep 1) is inside:
-    # mean becomes (6 + 2 + 4 + 1) / 4 = 3.25, so today's 4 is "above" (0.75 away).
+    # the mean becomes (7 * 3 + 7 * 5 + 1) / 15 = 3.8.
     _log_days(auth_client, {DAY - D(days=29): 7})
     body = api_put_wellness(auth_client, DAY, sleep_quality=4).json()
-    assert body["baselines"][0] == {"metric": "sleep_quality", "mean_28d": 4.0, "days_logged": 3}
+    assert body["baselines"][0]["mean_28d"] == 4.0 and body["baselines"][0]["days_logged"] == 14
     _log_days(auth_client, {DAY - D(days=28): 1})
     body = api_put_wellness(auth_client, DAY, sleep_quality=4).json()
-    assert body["baselines"][0] == {"metric": "sleep_quality", "mean_28d": 3.25, "days_logged": 4}
-    assert body["vs_usual"]["sleep_quality"] == "above your usual"
-    # Today's own value never feeds its baseline (logging 1 today leaves the mean at 3.25).
+    assert body["baselines"][0]["mean_28d"] == 3.8 and body["baselines"][0]["days_logged"] == 15
+    # Today's own value never feeds its baseline (logging 1 today leaves the mean at 3.8).
     body = api_put_wellness(auth_client, DAY, sleep_quality=1).json()
-    assert body["baselines"][0]["mean_28d"] == 3.25
+    assert body["baselines"][0]["mean_28d"] == 3.8
     assert body["vs_usual"]["sleep_quality"] == "below your usual"
 
 
 def test_mean_is_rounded_to_two_decimals_and_compared_unrounded(
     auth_client: TestClient, clock: list[datetime]
 ) -> None:
-    _log_days(auth_client, {DAY - D(days=1): 4, DAY - D(days=2): 5, DAY - D(days=3): 5})
-    body = api_put_wellness(auth_client, DAY, sleep_quality=5).json()  # mean 4.666..
-    assert body["baselines"][0]["mean_28d"] == 4.67
+    """14 prior days: 4 once and 5 thirteen times -> mean 4.928.., SD 0.267... Today's 5 is
+    0.07 from the unrounded mean (inside one SD: "about"); against the rounded 4.93 it would
+    be the same, so the 4 is the telling case: 0.93 away, "below"."""
+    _log_days(auth_client, {DAY - D(days=i): 5 for i in range(2, 15)} | {DAY - D(days=1): 4})
+    body = api_put_wellness(auth_client, DAY, sleep_quality=5).json()
+    assert body["baselines"][0]["mean_28d"] == 4.93
+    assert body["baselines"][0]["sd_28d"] == 0.27
     assert body["vs_usual"]["sleep_quality"] == "about your usual"
+    body = api_put_wellness(auth_client, DAY, sleep_quality=4).json()
+    assert body["vs_usual"]["sleep_quality"] == "below your usual"
 
 
 def test_vs_usual_only_uses_the_callers_history(
@@ -309,7 +365,7 @@ def test_range_returns_items_in_date_order_with_baselines_as_of_end(
     res = api_get_wellness(auth_client, start, end)
     assert res.status_code == 200, res.text
     body = res.json()
-    assert set(body) == {"items", "baselines", "start", "end"}
+    assert set(body) == {"items", "baselines", "sleep", "start", "end"}
     assert (body["start"], body["end"]) == (start.isoformat(), end.isoformat())
     assert [item["date"] for item in body["items"]] == [
         (DAY - D(days=8)).isoformat(),
@@ -317,22 +373,26 @@ def test_range_returns_items_in_date_order_with_baselines_as_of_end(
         (DAY - D(days=1)).isoformat(),
     ]
     assert all(set(item) == OUT_KEYS for item in body["items"])
-    # Each item's descriptors use its own prior 28 days: day -8 sees 2, 2, 2 -> "about";
-    # day -5 (6) sees 2, 2, 2, 2 -> above; day -1 (5) sees mean (2*4 + 6) / 5 = 2.8 -> above.
-    assert [item["vs_usual"]["sleep_quality"] for item in body["items"]] == [
-        "about your usual",
-        "above your usual",
-        "above your usual",
-    ]
+    # Each item's baseline is its own prior 28 days: day -8 sees 2, 2, 2; day -5 sees four 2s;
+    # day -1 (5) sees mean (2*4 + 6) / 5 = 2.8. Changed by the review: with fewer than 14
+    # logged days no item is called above or below its usual (they were with 3).
+    assert [item["vs_usual"]["sleep_quality"] for item in body["items"]] == [None, None, None]
+    assert [item["baselines"][0]["mean_28d"] for item in body["items"]] == [2.0, 2.0, 2.8]
     assert body["items"][2]["baselines"][0] == {
         "metric": "sleep_quality",
         "mean_28d": 2.8,
         "days_logged": 5,
+        "sd_28d": None,
     }
     # The range baselines are as of `end` (the 28 days before it, excluding it): 6 days,
     # sleep 2, 2, 2, 2, 6, 5 -> 19 / 6.
     (sleep,) = [b for b in body["baselines"] if b["metric"] == "sleep_quality"]
-    assert sleep == {"metric": "sleep_quality", "mean_28d": round(19 / 6, 2), "days_logged": 6}
+    assert sleep == {
+        "metric": "sleep_quality",
+        "mean_28d": round(19 / 6, 2),
+        "days_logged": 6,
+        "sd_28d": None,
+    }
     assert [b["metric"] for b in body["baselines"]] == list(WELLNESS_METRICS)
 
 

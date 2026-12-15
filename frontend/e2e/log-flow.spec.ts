@@ -36,11 +36,15 @@ test("log, review, correct, save, and see the session in history", async ({ page
   await expect(card.getByRole("heading", { level: 3, name: "45 min rallying, felt good" })).toBeVisible();
   await expect(card.getByTestId("activity-summary")).toHaveText("45 min");
   await expect(card.getByLabel("Activity name")).toHaveValue("45 min rallying, felt good");
-  await expect(card.getByText("Low confidence")).toBeVisible();
+  // 2026-12-02: no Low / Medium / High confidence word on screens; facts instead (docs/DESIGN.md 16.10).
+  await expect(card.getByTestId("activity-assumed")).toHaveText("1 assumed");
+  await expect(card).not.toContainText(/confidence/i);
+  await expect(page.getByTestId("session-basis")).toContainText("Stated: duration.");
+  await expect(page.getByTestId("session-basis")).toContainText("Not given: effort rating.");
   await expect(card.getByText("Reported by you")).toBeVisible();
-  await expect(card.getByText("Assumptions the parser made")).toBeVisible();
+  await expect(card.getByText("Assumed, not stated")).toBeVisible();
   await expect(card.getByRole("button", { name: /Stub parser used.*Tap to change/ })).toBeVisible();
-  await expect(card.getByText("Not recognized", { exact: false })).toBeVisible();
+  await expect(card.getByText("Not recognised yet")).toBeVisible();
   await expect(card.getByLabel("Duration (min)")).toHaveValue("45");
   // Unmatched: "Not recognised yet" with the knowledge-base picker instead of the chips.
   await expect(card.getByText("Not recognised yet")).toBeVisible();
@@ -73,10 +77,11 @@ test("log, review, correct, save, and see the session in history", async ({ page
   await expect(detailCard.getByRole("heading", { level: 3, name: "Rallying" })).toBeVisible();
   await expect(detailCard.getByText("RPE", { exact: true })).toBeVisible();
   await expect(detailCard.getByText("6", { exact: true })).toBeVisible();
-  await expect(detailCard.getByText("Low confidence")).toBeVisible();
+  await expect(detailCard).not.toContainText(/confidence/i);
+  await expect(page.getByTestId("session-basis")).toContainText(/Stated: duration/);
   await expect(page.getByText("No corrections yet.")).toBeVisible();
   // The detail shows the session's estimated load from Phase 2 on (AU is expected here).
-  await expect(page.getByText("Estimated session load")).toBeVisible();
+  await expect(page.getByText("Session load", { exact: true })).toBeVisible();
   await checkLoadScreen(page);
 
   // History lists it with date, duration and activity count.

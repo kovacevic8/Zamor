@@ -1,18 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { loadLevel } from "@/lib/load/levels";
 import { MAPPED_REGION_IDS, WHOLE_BODY_ID, isBodyRegionId } from "@/lib/load/regions";
+import { changePct } from "@/lib/load/format";
 import { rankRegions } from "@/lib/load/regionValues";
 import {
   EXAMPLE_DECODED_ACTIVITIES,
   EXAMPLE_FEATURED_REGION,
   chipTier,
-  describeExampleOverall,
-  exampleDeltaPct,
   exampleRegion,
   exampleWeek,
-  formatExampleAu,
-  formatExampleDelta,
-  formatExampleSignedPct,
   previousWeek,
   splitByWeights,
 } from "./index";
@@ -42,11 +38,11 @@ function regionTotals(week: typeof exampleWeek): Map<string, number> {
 }
 
 describe("example week dataset", () => {
-  it("covers the 16 knowledge-base regions exactly once, plus the whole-body stat", () => {
+  it("covers the 21 knowledge-base regions exactly once, plus the whole-body stat", () => {
     const ids = exampleWeek.regions.map((region) => region.region_id);
     expect(ids.filter((id) => id !== WHOLE_BODY_ID).sort()).toEqual([...MAPPED_REGION_IDS].sort());
     expect(ids.filter((id) => id === WHOLE_BODY_ID)).toHaveLength(1);
-    expect(new Set(ids).size).toBe(17);
+    expect(new Set(ids).size).toBe(22);
     for (const id of ids) expect(isBodyRegionId(id), id).toBe(true);
   });
 
@@ -74,21 +70,16 @@ describe("example week dataset", () => {
     const current = regionTotals(exampleWeek);
     const previous = regionTotals(previousWeek);
     for (const [regionId, , expected] of DESIGN_TABLE) {
-      const pct = exampleDeltaPct(current.get(regionId)!, previous.get(regionId));
+      const pct = changePct(current.get(regionId)!, previous.get(regionId));
       expect(pct, regionId).not.toBeNull();
       expect(Math.round(pct!), regionId).toBe(expected);
     }
-    // The hero figure is arithmetic, not a literal, and goes through the app's formatter (nearest 5%).
-    const shoulder = exampleDeltaPct(1240, previous.get("shoulder"));
-    expect(Math.round(shoulder ?? NaN)).toBe(38);
-    expect(formatExampleDelta(shoulder)).toBe("+40% vs last week");
-    expect(formatExampleAu(exampleRegion(EXAMPLE_FEATURED_REGION).total)).toBe("1,240 AU");
+    expect(exampleRegion(EXAMPLE_FEATURED_REGION).total).toBe(1240);
     // The shared ranking helper agrees with the dataset.
     const ranked = rankRegions(exampleWeek.regions);
     expect(ranked[0]?.id).toBe("shoulder");
     expect(ranked[0]?.level).toBe("very_high");
-    expect(Math.round(ranked[0]?.deltaPct ?? NaN)).toBe(38);
-    expect(ranked).toHaveLength(16);
+    expect(ranked).toHaveLength(21);
   });
 
   it("has region splits that add up: load types and contributors sum to the total, shares to 100%", () => {
@@ -145,10 +136,9 @@ describe("example week dataset", () => {
     expect(previousWeek.end).toBe("2026-10-04");
     expect(exampleWeek.start).toBe("2026-10-05");
     expect(previousWeek.change_vs_previous_week_pct).toBeNull();
-    const overall = exampleDeltaPct(exampleWeek.total_session_rpe_load, previousWeek.total_session_rpe_load);
+    const overall = changePct(exampleWeek.total_session_rpe_load, previousWeek.total_session_rpe_load);
     expect(exampleWeek.change_vs_previous_week_pct).toBeCloseTo(overall ?? NaN, 6);
     expect(Math.round(overall ?? NaN)).toBe(18);
-    expect(describeExampleOverall(overall)).toBe("Above last week · +20%");
   });
 
   it("spreads every region over the seven days (by_day) so the heatmap rows sum to the totals", () => {
@@ -173,23 +163,6 @@ describe("example week dataset", () => {
     expect(splitByWeights(100, [1, 1, 1])).toEqual([33, 33, 34]);
     expect(splitByWeights(10, [])).toEqual([]);
     expect(splitByWeights(10, [0, 0])).toEqual([0, 0]);
-  });
-});
-
-describe("landing delta wording", () => {
-  it("uses the app's formatter: nearest 5%, typographic minus, about the same under 5%, English figures", () => {
-    expect(formatExampleSignedPct(37.9)).toBe("+40%");
-    expect(formatExampleSignedPct(-5.96)).toBe("−5%");
-    expect(formatExampleSignedPct(0)).toBe("0%");
-    expect(formatExampleSignedPct(null)).toBeNull();
-    expect(formatExampleDelta(-5.96)).toBe("−5% vs last week");
-    expect(formatExampleDelta(4.9)).toBe("about the same as last week");
-    expect(formatExampleDelta(0)).toBe("about the same as last week");
-    expect(formatExampleDelta(null)).toBeNull();
-    expect(describeExampleOverall(-8)).toBe("Below last week · −10%");
-    expect(describeExampleOverall(2)).toBe("About the same as last week");
-    expect(describeExampleOverall(null)).toBeNull();
-    expect(formatExampleAu(1234567)).toBe("1,234,567 AU");
   });
 });
 

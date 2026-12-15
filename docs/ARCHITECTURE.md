@@ -5,6 +5,7 @@ frontend/ (Next.js PWA)  --HTTPS/JSON-->  backend/app (FastAPI)
                                              |-- api/routes      thin handlers, authz
                                              |-- services/       business logic (Phase 1+)
                                              |-- parser/         text -> ParsedSession (LLM via LLMClient)
+                                             |     estimator/    AI load estimator: second call, returns levels as data (ADR 0003; off by default)
                                              |-- load_engine/    pure deterministic math
                                              |-- knowledge/      loads + validates knowledge_base/*.yaml
                                              |-- safety/         language checker for AI text
@@ -19,6 +20,14 @@ frontend/ (Next.js PWA)  --HTTPS/JSON-->  backend/app (FastAPI)
    the `ParsedSession` JSON schema) -> Pydantic validation -> KB id check -> draft returned (not saved).
 2. Athlete reviews/corrects -> `POST /sessions` -> saved with original text and `parse_run_id`.
 3. Load engine computes estimates from the saved structure + current KB version (Phase 2).
+   Only with `AI_ESTIMATE_POLICY=unmatched` or `always` (default `off`; ADR 0003): for an
+   activity the knowledge base does not know, and under `always` for every activity with a
+   stated quantity, the save schedules an AI estimate. For an activity the table knows the
+   profile may only move levels by one; the table's dose and modifiers stay. After the response, a
+   background task calls the estimator (`parser/estimator/`), the pure checks and merge in
+   `load_engine/ai_profile.py` turn the answers into one profile, the profile is stored
+   (`ai_activity_profiles`) and the engine recomputes the session from it. The athlete never
+   waits for the provider, and every stored number is computed by the engine.
 4. Aggregations (daily, weekly, EWMA, monotony) are computed from stored estimates. The weekly
    summary reads the 35 days before the week in full and older history as scalars only (the
    EWMA needs every logged day's session-RPE load; docs/API.md "GET /load/weekly", hardening H3).
@@ -148,7 +157,13 @@ in the API process that received the request, after the response is sent, with i
 session (`app.api.deps.background_db`), never the request's. Used for the Apple Health import
 (`POST /imports/apple-health` answers `202` with a job id once the upload is on disk; the task
 parses and stores it, records the outcome on its `import_jobs` row and deletes the file in
-`finally`), the WHOOP sleep/recovery webhook resync and Garmin ping fetches, and account emails.
+`finally`), the WHOOP sleep/recovery webhook resync and Garmin ping fetches, account emails, and
+(2026-12-03, only with `AI_ESTIMATE_POLICY=unmatched` or `always`) the AI load estimator: routes that
+write a session (the planned-session accept included) or recompute declare `RunsAiEstimates` (`app/api/ai_estimates.py`), which
+queues one task per request that runs the athlete's scheduled estimates and recomputes the
+sessions they belong to. A lost task leaves its row in flight; after
+`ESTIMATOR_PENDING_TIMEOUT_SECONDS` it reads as not estimated and the next session write or
+Recompute schedules it again.
 Each task runs in the worker's thread pool (a sync function), catches and records its own
 failures (ids and codes in logs only) and never retries. A worker restart or crash loses a
 running task: the import job then reads as `failed` (`import_failed`) once it is an hour old
@@ -190,7 +205,12 @@ with unsafe values (`app/core/config.py`, docs/DEPLOYMENT.md "Configuration").
 
 ## Boundaries (enforced by review)
 - `load_engine/` imports only `schemas/` and `knowledge/models`. No DB, no HTTP, no LLM, no clock.
-- `parser/` never computes load and never writes to the DB; it returns data.
+- `parser/` never computes load and never writes to the DB; it returns data. This includes
+  `parser/estimator/` (ADR 0003): it returns the model's answers and the profile merged from
+  them as data. The checks, the merge, the confidence and every load value are computed in
+  `load_engine/ai_profile.py` and `load_engine/regional.py`, which receive those answers as
+  plain data and call no model. Storage and scheduling are in `services/ai_estimates.py`.
+  The estimator's own numbers are compared with the engine's and never stored as an estimate.
 - Route handlers do not contain business logic.
 - The browser never talks to the LLM provider.
 
@@ -208,6 +228,22 @@ with unsafe values (`app/core/config.py`, docs/DEPLOYMENT.md "Configuration").
 ## Model routing (parser)
 Default `PARSER_MODEL` (fast, cheap) for routine logs; retry or low-confidence cases may escalate to
 `PARSER_FALLBACK_MODEL`. Both are configurable in `.env`; never hard-coded.
+
+The AI load estimator has its own model setting (`ESTIMATOR_MODEL`, one model for every
+estimate, no fallback model) and its own client (`app/parser/estimator/client.py`: structured
+output through `output_config.format`, no tools). The parser call is not changed by it
+(docs/PARSER_CONTRACT.md "Estimator contract").
+
+**Prompt caching (2026-12-01).** Every model call (`app/parser/client.py`,
+`cached_system_blocks`) marks the fixed part of its prompt as a cache breakpoint: for the parser
+that is the tool schema plus the rules, up to the "## Athlete context" heading (about 5,600
+tokens of the roughly 8,800 sent per parse); the athlete's context and their sports' knowledge-
+base slice follow uncached. A request within 5 minutes of another reads that prefix at a tenth
+of the input price. The narrative and Ask Zamor prompts are fixed as a whole and marked too, but
+are shorter than Haiku 4.5's 4,096-token cache minimum, so they only cache on a model with a
+lower minimum. Each call logs `llm_usage` with token counts (`cache_read`, `cache_write`), never
+text. Moving the knowledge-base slice ahead of the athlete context would let it cache as well,
+but changes the prompt and needs the parser eval rerun.
 
 ## Security baseline
 Server-side authorization on every query (filter by owner), argon2id password hashing, httpOnly

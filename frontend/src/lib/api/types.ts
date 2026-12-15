@@ -16,6 +16,7 @@ export type Source = Schemas["Source"];
 export type Surface = Schemas["Surface"];
 export type Side = Schemas["Side"];
 export type Handedness = Schemas["Handedness"];
+export type Backhand = Schemas["Backhand"];
 export type Units = Schemas["Units"];
 
 // Auth
@@ -65,9 +66,26 @@ export type SessionPatch = Schemas["SessionPatch"];
 // Load intelligence (Phase 2, backend/app/schemas/load.py). Every value is an estimate in AU.
 export type WeeklySummary = Schemas["WeeklySummary"];
 export type DailyLoad = Schemas["DailyLoad"];
+/** A day the athlete marked as a rest day (`PUT /rest-days/{date}`, 2026-12-02). */
+export type RestDay = Schemas["RestDayOut"];
 export type SportShare = Schemas["SportShare"];
 export type Contributor = Schemas["Contributor"];
 export type RegionSummary = Schemas["RegionSummary"];
+export type RegionalReference = Schemas["RegionalReference"];
+// Engine 0.6.0 (docs/LOAD_MODEL.md section 13): each region's estimate split between its muscles and tendons.
+export type StructureLoad = Schemas["StructureLoad"];
+// Engine 0.8.0 (docs/LOAD_MODEL.md sections 6.17, 6.18, 15, 16): the muscle view, the week by
+// session type, the strength dose and the joint, tendon and bone sites as plain counts.
+export type MuscleView = Schemas["MuscleView"];
+export type MuscleRegion = Schemas["MuscleRegion"];
+export type SessionMuscleView = Schemas["SessionMuscleView"];
+export type SessionTypeLoad = Schemas["SessionTypeLoad"];
+export type SessionType = SessionTypeLoad["type"];
+export type WeeklyStrength = Schemas["WeeklyStrength"];
+export type StrengthLift = Schemas["StrengthLift"];
+export type SiteSummary = Schemas["SiteSummary"];
+export type SiteFact = Schemas["SiteFact"];
+export type StructureReference = Schemas["StructureReference"];
 /** One day of a region's exposure (`RegionSummary.by_day`, engine >= 0.2.3). */
 export type RegionDay = Schemas["RegionDay"];
 export type WeeklySessionRef = Schemas["WeeklySessionRef"];
@@ -82,6 +100,8 @@ export type UnmappedActivity = Schemas["UnmappedActivity"];
 export type ActivityFactors = Schemas["ActivityFactors"];
 export type MappingConfidence = Schemas["MappingConfidence"];
 export type ActivityExplanation = Schemas["ActivityExplanation"];
+/** One activity estimated from a stored AI profile (ADR 0003); every number is the engine's. */
+export type AiActivityEstimate = Schemas["AiActivityEstimate"];
 export type SessionLoadExplanation = Schemas["SessionLoadExplanation"];
 export type RecomputeResponse = Schemas["RecomputeResponse"];
 export type KBActivityOut = Schemas["KBActivityOut"];
@@ -103,6 +123,9 @@ export type HumidityBand = Schemas["HumidityBand"];
 export type MatchResult = Schemas["MatchResult"];
 export type RetiredBy = Schemas["RetiredBy"];
 export type MatchIn = Schemas["MatchIn"];
+export type MatchCreate = Schemas["MatchCreate"];
+export type MatchDetail = Schemas["MatchDetail"];
+export type MatchFormat = Schemas["MatchFormat"];
 export type MatchPatch = Schemas["MatchPatch"];
 export type MatchOut = Schemas["MatchOut"];
 export type TournamentIn = Schemas["TournamentIn"];
@@ -129,6 +152,8 @@ export type EquipmentEventIn = Schemas["EquipmentEventIn"];
 export type EquipmentEventOut = Schemas["EquipmentEventOut"];
 /** Engine 0.3.0: weekly serve totals, a reported count (unit "serves", label "Reported"). */
 export type WeeklyServes = Schemas["WeeklyServes"];
+/** Sets, match minutes and the sets-based serve estimate of a week (2026-12-02, LOAD_MODEL.md section 9.4). */
+export type WeeklyTennisCounts = Schemas["WeeklyTennisCounts"];
 export type ServeDay = Schemas["ServeDay"];
 /** Engine 0.3.0: dominant/non-dominant split of an upper-limb region (expert estimate). */
 export type SideSplit = Schemas["SideSplit"];
@@ -257,3 +282,90 @@ export type LegalDocument = Schemas["LegalDocumentOut"];
 /** `GET /legal`: the current versions signup must send as accepted. */
 export type LegalVersions = Schemas["LegalVersionsOut"];
 export type LegalKind = "privacy" | "terms";
+
+// Organizations, teams and the shared record (Phase 7b, docs/API.md "Organizations and teams
+// (Phase 7b)", "Records (Phase 7b)"). Membership is not consent: nothing here carries athlete
+// data except a record the caller may read.
+export type PrimaryUse = UserOut["primary_use"];
+export type TeamRole = Schemas["TeamRole"];
+export type MembershipStatus = Schemas["MembershipStatus"];
+export type MembershipEndedReason = NonNullable<Schemas["MembershipOut"]["ended_reason"]>;
+export type OrganizationCreate = Schemas["OrganizationCreate"];
+export type OrganizationOut = Schemas["OrganizationOut"];
+export type OrganizationListResponse = Schemas["OrganizationListResponse"];
+export type TeamCreate = Schemas["TeamCreate"];
+export type TeamOut = Schemas["TeamOut"];
+export type TeamListResponse = Schemas["TeamListResponse"];
+export type SeasonCreate = Schemas["SeasonCreate"];
+export type SeasonOut = Schemas["SeasonOut"];
+export type SeasonListResponse = Schemas["SeasonListResponse"];
+export type RosterMemberOut = Schemas["RosterMemberOut"];
+export type TeamRosterResponse = Schemas["TeamRosterResponse"];
+export type MembershipInvitationCreate = Schemas["MembershipInvitationCreate"];
+export type MembershipInvitationSent = Schemas["MembershipInvitationSent"];
+export type MembershipInvitationSentListResponse = Schemas["MembershipInvitationSentListResponse"];
+export type MembershipInvitationOut = Schemas["MembershipInvitationOut"];
+export type MembershipInvitationListResponse = Schemas["MembershipInvitationListResponse"];
+export type MembershipInvitationDecision = Schemas["MembershipInvitationDecision"];
+export type MembershipOut = Schemas["MembershipOut"];
+export type MembershipListResponse = Schemas["MembershipListResponse"];
+export type MembershipEndResponse = Schemas["MembershipEndResponse"];
+export type TransitionGrantItem = Schemas["TransitionGrantItem"];
+export type TransitionSummaryItem = Schemas["TransitionSummaryItem"];
+export type TransitionReportOut = Schemas["TransitionReportOut"];
+export type TransitionReportListResponse = Schemas["TransitionReportListResponse"];
+
+export type RecordType = Schemas["RecordType"];
+export type RecordStatus = Schemas["RecordStatus"];
+export type RecordCapabilities = Schemas["RecordCapabilities"];
+export type PracticeNoteCreate = Schemas["PracticeNoteCreate"];
+export type ClinicalNoteCreate = Schemas["ClinicalNoteCreate"];
+export type RestrictionSummaryCreate = Schemas["RestrictionSummaryCreate"];
+export type NutritionNoteCreate = Schemas["NutritionNoteCreate"];
+export type PsychNoteCreate = Schemas["PsychNoteCreate"];
+/** `POST /records` body, discriminated by `record_type`. */
+export type RecordCreate = PracticeNoteCreate | ClinicalNoteCreate | RestrictionSummaryCreate | NutritionNoteCreate | PsychNoteCreate;
+/** `POST /records/{id}/revisions` body, discriminated by `record_type`. */
+export type RecordRevision =
+  | Schemas["PracticeNoteRevision"]
+  | Schemas["ClinicalNoteRevision"]
+  | Schemas["RestrictionSummaryRevision"]
+  | Schemas["NutritionNoteRevision"]
+  | Schemas["PsychNoteRevision"];
+export type RestrictionSummaryPayload = Schemas["RestrictionSummaryPayload"];
+export type RecordListResponse = Schemas["RecordListResponse"];
+/** One record version as the caller may see it (`RecordOut`, discriminated by `record_type`). */
+export type RecordOut = RecordListResponse["items"][number];
+export type RestrictionSummaryOut = Schemas["RestrictionSummaryOut"];
+export type RecordVersionListResponse = Schemas["RecordVersionListResponse"];
+export type RecordApproveRequest = Schemas["RecordApproveRequest"];
+export type RestrictionShareConfirmation = Schemas["RestrictionShareConfirmation"];
+export type RestrictionSharePreview = Schemas["RestrictionSharePreview"];
+export type SummaryField = RestrictionSharePreview["fields_shown"][number];
+export type RecipientOut = Schemas["RecipientOut"];
+export type RecipientOptionsResponse = Schemas["RecipientOptionsResponse"];
+export type ReceivedSummaryListResponse = Schemas["ReceivedSummaryListResponse"];
+
+// Health problems and measurements (2026-12-04, docs/API.md): the athlete's own private records.
+// No cause or condition-name field exists; a measurement is returned exactly as entered.
+export type HealthProblemIn = Schemas["HealthProblemIn"];
+export type HealthProblemOut = Schemas["HealthProblemOut"];
+export type HealthProblemListResponse = Schemas["HealthProblemListResponse"];
+export type HealthProblemSide = NonNullable<HealthProblemOut["side"]>;
+export type DaysMissedBand = HealthProblemOut["days_missed_band"];
+export type MeasurementIn = Schemas["MeasurementIn"];
+export type MeasurementOut = Schemas["MeasurementOut"];
+export type MeasurementListResponse = Schemas["MeasurementListResponse"];
+export type MeasurementKind = MeasurementOut["kind"];
+export type MeasurementKindOut = Schemas["MeasurementKindOut"];
+export type MeasurementKindsResponse = Schemas["MeasurementKindsResponse"];
+
+// Illness notes (docs/API.md "Illness notes", 2026-12-04): symptoms ticked on one day, whether
+// the athlete trained, an optional private note. Owner-only; `guidance` is the server's.
+export type IllnessNoteIn = Schemas["IllnessNoteIn"];
+export type IllnessNoteOut = Schemas["IllnessNoteOut"];
+export type IllnessNoteListResponse = Schemas["IllnessNoteListResponse"];
+export type IllnessOptionsResponse = Schemas["IllnessOptionsResponse"];
+export type IllnessSymptom = IllnessNoteIn["symptoms"][number];
+export type IllnessTrained = IllnessNoteIn["trained"];
+export type IllnessGuidance = IllnessNoteOut["guidance"];

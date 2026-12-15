@@ -6,7 +6,8 @@ Immediate and irreversible, in one transaction, after the account's password is 
 deletes another person's account. What happens to each kind of row:
 
 - Every row about the athlete goes: all athlete-data tables (sessions, activities, corrections,
-  parse runs, load estimates, vocabulary, wellness, soreness, weekly reports, tournaments,
+  parse runs, load estimates, vocabulary, wellness, soreness, illness notes, health-problem
+  records, measurements, weekly reports, tournaments,
   matches, equipment and events, planned sessions; Phase 6: import batches, imported workouts,
   recovery metrics and the Ask Zamor audit; integrations: provider connections and OAuth
   states, each connection first revoked at its provider, best effort, before the erase
@@ -40,9 +41,12 @@ deletes another person's account. What happens to each kind of row:
 - Other references to this user that are not "about" them become NULL through their foreign
   keys: `grants.revoked_by_user_id` (a grant this guardian revoked stays revoked),
   `guardian_invites.redeemed_by_user_id` (the invite stays used).
-- Phase 7b: the user's memberships and the team invitations attached to them go
-  (`memberships.user_id` ON DELETE CASCADE; a grant a membership end had revoked keeps its
-  revoked status, `ended_by_membership_id` becomes NULL). Organizations and teams stay
+- Phase 7b: the user's open memberships (active, suspended) and the team invitations attached
+  to them go. Their *ended* memberships stay anonymised (`user_id`, the invited-email hash and
+  hint NULL; migration 0025 made `memberships.user_id` ON DELETE SET NULL), and so do the
+  grants to them that a membership end revoked (`grantee_user_id` NULL, still `revoked`, still
+  `ended_by_membership_id`): an athlete's transition report and the `team` label of those
+  grants survive, naming "a deleted account". Organizations and teams stay
   (RESTRICT, P7-D16): `organizations.created_by_user_id`, `memberships.invited_by_user_id` and
   `ended_by_user_id` become NULL. An organization whose only `org_admin` deleted their account
   keeps its teams, members and seasons but has no admin until one is appointed (open question,
@@ -61,7 +65,7 @@ import logging
 import uuid
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.api import errors
@@ -72,6 +76,7 @@ from app.db.models import (
     AccountDeletion,
     Athlete,
     Grant,
+    Membership,
     PlannedSession,
     Record,
     User,
@@ -82,10 +87,13 @@ from app.db.models import (
 from app.integrations.registry import ProviderRegistry
 from app.schemas.account import AccountDeleteRequest
 from app.schemas.planning import PlanStatus
+from app.schemas.teams import MembershipStatus
 from app.services.auth import login_limiter_keys, release_login_reservation
 from app.services.connections import revoke_all_for_athlete
 
 logger = logging.getLogger(__name__)
+
+MEMBERSHIP_ENDED = MembershipStatus.ENDED.value
 
 
 def delete_account(
@@ -165,6 +173,32 @@ def erase_account(
     )
 
     anonymised = anonymise_access_log_viewer(db, user_id)
+
+    # Phase 7b review (M): an ended membership is part of other people's history (the
+    # athlete's transition report). Open ones and waiting invitations go; ended ones are
+    # anonymised, with the revoked grants their end produced (otherwise the grants would go
+    # with the grantee and the report with them).
+    db.execute(
+        delete(Membership)
+        .where(Membership.user_id == user_id, Membership.status != MEMBERSHIP_ENDED)
+        .execution_options(synchronize_session=False)
+    )
+    db.execute(
+        update(Membership)
+        .where(Membership.user_id == user_id)
+        .values(user_id=None, invite_email_hash=None, invite_email_hint=None)
+        .execution_options(synchronize_session=False)
+    )
+    db.execute(
+        update(Grant)
+        .where(
+            Grant.grantee_user_id == user_id,
+            Grant.status == STORED_GRANT_REVOKED,
+            Grant.ended_by_membership_id.is_not(None),
+        )
+        .values(grantee_user_id=None, grantee_email_hash=None, grantee_email_hint=None)
+        .execution_options(synchronize_session=False)
+    )
 
     # Phase 7b T3: versions this user wrote about other athletes that were never approved
     # (drafts, and drafts replaced by a newer draft) were never shown to anyone and go now;

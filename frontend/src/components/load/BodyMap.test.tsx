@@ -15,45 +15,80 @@ function renderMap(selected: string | null = null, onSelect = vi.fn()) {
 }
 
 describe("BodyMap", () => {
-  it("draws the 16 knowledge-base regions and never the whole-body region as a shape", () => {
+  it("draws the 21 knowledge-base regions and never the whole-body region as a shape", () => {
     expect([...MAP_REGION_IDS].sort()).toEqual([...MAPPED_REGION_IDS].sort());
     expect(MAP_REGION_IDS).not.toContain("whole_body");
   });
 
-  it("renders 17 labelled values: 16 regions plus the whole-body stat", () => {
+  it("renders 21 labelled values, one per region, and no whole-body stat (impl spec F1.7)", () => {
     const { container } = renderMap();
 
     const labelled = container.querySelectorAll("[data-region-id]");
-    expect(labelled).toHaveLength(17);
+    expect(labelled).toHaveLength(21);
     for (const element of labelled) {
-      // Every region conveys its value as visible text, never by colour alone (AC2.5).
+      // Every drawn region conveys its value as visible text, never by colour alone (AC2.5).
       expect(element.textContent).toMatch(/\d/);
     }
 
-    expect(screen.getByTestId("region-label-quadriceps")).toHaveTextContent("412");
-    expect(screen.getByTestId("region-label-shoulder")).toHaveTextContent("300");
-    expect(screen.getByTestId("region-label-chest")).toHaveTextContent("0");
+    // 2026-12-02: the share of the reference to the nearest 5%, never an AU figure. Without a
+    // reference from the API the week's own largest region (412) is the denominator.
+    expect(screen.getByTestId("region-label-quadriceps")).toHaveTextContent(/^100%$/);
+    expect(screen.getByTestId("region-label-shoulder")).toHaveTextContent(/^75%$/);
+    expect(screen.getByTestId("region-label-chest")).toHaveTextContent(/^0%$/);
+    expect(container.textContent).not.toMatch(/\bAU\b/);
 
-    const wholeBody = container.querySelector('[data-region-id="whole_body"]')!;
-    expect(wholeBody.tagName).not.toBe("g");
-    expect(within(wholeBody as HTMLElement).getByText("Estimated whole body (systemic)")).toBeInTheDocument();
-    expect(within(wholeBody as HTMLElement).getByTestId("load-stat-value")).toHaveTextContent("540 AU");
+    // The second "Whole body (systemic)" figure is gone: the weekly total is the whole-body measure.
+    expect(container.querySelector('[data-region-id="whole_body"]')).toBeNull();
+    expect(screen.queryByText(/Whole body \(systemic\)/)).not.toBeInTheDocument();
   });
 
-  it("gives every region an accessible name with its value, level and confidence", () => {
+  it("scales levels, colours and percentages against the athlete's recent weeks when the API sends a reference", () => {
+    // The highest region of the last 4 weeks was 824: this week's largest (412) is half of it.
+    const reference = { weeks: 4, region: 824, region_day: 400, whole_body: 1080, by_load_type: {}, whole_body_by_load_type: {} };
+    const { container } = render(<BodyMap regions={WEEKLY_LOAD_FIXTURE.regions} selectedRegion={null} onSelect={vi.fn()} reference={reference} />);
+    const levelOf = (id: string) => container.querySelector(`[data-region-id="${id}"]`)!.closest("[data-level]")!.getAttribute("data-level");
+    // The same cut-offs, a different denominator: no region of a lighter week reaches the top band.
+    expect(levelOf("quadriceps")).toBe("high");
+    expect(levelOf("shoulder")).toBe("moderate");
+    expect(levelOf("hamstrings")).toBe("low");
+    expect(container.querySelectorAll("[data-level='very_high']")).toHaveLength(0);
+    expect(screen.getByTestId("region-label-quadriceps")).toHaveTextContent(/^50%$/);
+    expect(screen.getByRole("button", { name: "Quadriceps: high, about 50%" })).toBeInTheDocument();
+    // 2026-12-03: what a level is compared with is the map's accessible description, not a printed sentence.
+    expect(screen.getByText("Body map. Each region shows its level this week, compared with your highest region in this week or the last 4 weeks.")).toHaveClass("sr-only");
+    expect(screen.queryByText(/^Levels are/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("share-legend")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("no-full-week-note")).not.toBeInTheDocument();
+    expect(container.querySelector('[data-region-id="whole_body"]')).toBeNull();
+  });
+
+  it("compares regions with each other while there is no full week, without a printed note", () => {
+    const reference = { weeks: 0, region: 412, region_day: 300, whole_body: 540, by_load_type: {}, whole_body_by_load_type: {} };
+    render(<BodyMap regions={WEEKLY_LOAD_FIXTURE.regions} selectedRegion={null} onSelect={vi.fn()} reference={reference} />);
+    expect(screen.queryByTestId("no-full-week-note")).not.toBeInTheDocument();
+    expect(screen.queryByText(/until you have a full week logged/)).not.toBeInTheDocument();
+    expect(screen.getByText(`Body map. Each region shows its level this week, ${LEVEL_LEGEND_TEXT}.`)).toHaveClass("sr-only");
+    expect(screen.getByRole("button", { name: "Quadriceps: very high, about 100%" })).toBeInTheDocument();
+  });
+
+  it("gives every region an accessible name with its level in words and its share, and no confidence word", () => {
     renderMap();
 
-    const quads = screen.getByRole("button", { name: "Quadriceps: 412 AU estimated, very high, medium confidence" });
+    const quads = screen.getByRole("button", { name: "Quadriceps: very high, about 100%" });
     expect(quads).toHaveAttribute("data-region-id", "quadriceps");
     expect(quads).toHaveAttribute("tabindex", "0");
     expect(quads).toHaveAttribute("aria-pressed", "false");
     expect(
-      screen.getByRole("button", { name: "Hamstrings: 160 AU estimated, moderate, medium confidence" }),
+      screen.getByRole("button", { name: "Hamstrings: moderate, about 40%" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Chest: no estimate yet, Confidence not available" }),
+      screen.getByRole("button", { name: "Chest: no estimate yet" }),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("button").filter((b) => b.hasAttribute("data-region-id"))).toHaveLength(16);
+    // 2026-12-02: no Low / Medium / High word in any region's name (docs/DESIGN.md 16.10).
+    for (const button of screen.getAllByRole("button").filter((b) => b.hasAttribute("data-region-id"))) {
+      expect(button.getAttribute("aria-label")).not.toMatch(/confidence/i);
+    }
+    expect(screen.getAllByRole("button").filter((b) => b.hasAttribute("data-region-id"))).toHaveLength(21);
   });
 
   it("colours shapes by level relative to the largest region (section 1.4) and prints the number", () => {
@@ -77,13 +112,12 @@ describe("BodyMap", () => {
       <BodyMap regions={WEEKLY_LOAD_FIXTURE.regions} selectedRegion={null} onSelect={vi.fn()} loadType="rotational" />,
     );
     // Only the trunk has a rotational value (190); everything else reads 0.
-    expect(screen.getByTestId("region-label-trunk_obliques")).toHaveTextContent("190");
-    expect(screen.getByTestId("region-label-quadriceps")).toHaveTextContent("0");
+    expect(screen.getByTestId("region-label-trunk_obliques")).toHaveTextContent(/^100%$/);
+    expect(screen.getByTestId("region-label-quadriceps")).toHaveTextContent(/^0%$/);
     expect(
-      screen.getByRole("button", { name: "Trunk and obliques: 190 AU estimated, very high, medium confidence" }),
+      screen.getByRole("button", { name: "Trunk and obliques: very high, about 100%" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Estimated whole body (systemic), rotational")).toBeInTheDocument();
-    expect(screen.getByTestId("load-stat-value")).toHaveTextContent("0 AU");
+    expect(screen.queryByText(/Whole body \(systemic\)/)).not.toBeInTheDocument();
   });
 
   it("selects on click and on Enter or Space, and marks the selection", async () => {
@@ -103,7 +137,7 @@ describe("BodyMap", () => {
     expect(screen.getByRole("button", { name: /^Quadriceps:/ })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("shows a legend with the level words, the relative-to-you sentence and the numbers rule", () => {
+  it("shows a legend of the level words only, with no explanatory sentence", () => {
     renderMap();
     const legend = screen.getByRole("list", { name: "Load levels" });
     expect(within(legend).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
@@ -112,19 +146,19 @@ describe("BodyMap", () => {
       "High",
       "Very high",
     ]);
-    expect(screen.getByText(`Levels are ${LEVEL_LEGEND_TEXT}.`)).toBeInTheDocument();
-    expect(screen.getByText(/Every region shows its number in AU/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Levels are/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("share-legend")).not.toBeInTheDocument();
+    expect(screen.queryByText(/rounded to the nearest 5/)).not.toBeInTheDocument();
+    // The comparison is still said to assistive technology.
+    expect(screen.getByText(`Body map. Each region shows its level this week, ${LEVEL_LEGEND_TEXT}.`)).toHaveClass("sr-only");
   });
 
-  it("renders zeros everywhere for an empty week, and can hide the whole-body stat", () => {
-    const { container, rerender } = render(<BodyMap regions={[]} selectedRegion={null} onSelect={vi.fn()} />);
+  it("renders zeros everywhere for an empty week, with no whole-body stat", () => {
+    const { container } = render(<BodyMap regions={[]} selectedRegion={null} onSelect={vi.fn()} />);
     const texts = [...container.querySelectorAll("[data-testid^='region-label-']")].map((t) => t.textContent);
-    expect(texts).toHaveLength(16);
-    expect(new Set(texts)).toEqual(new Set(["0"]));
-    expect(screen.getByTestId("load-stat-value")).toHaveTextContent("0 AU");
-    expect(container.querySelectorAll("[data-level='rest']")).toHaveLength(16);
-
-    rerender(<BodyMap regions={[]} selectedRegion={null} onSelect={vi.fn()} showWholeBody={false} />);
+    expect(texts).toHaveLength(21);
+    expect(new Set(texts)).toEqual(new Set(["0%"]));
+    expect(container.querySelectorAll("[data-level='rest']")).toHaveLength(21);
     expect(screen.queryByTestId("load-stat")).not.toBeInTheDocument();
   });
 });
@@ -165,7 +199,7 @@ describe("BodyMap markers (Phase 3)", () => {
     expect(marker).not.toHaveAttribute("role");
     // A neutral "i", never an exclamation mark (no alarm framing).
     expect(marker.textContent).toBe("i");
-    expect(screen.getByRole("button", { name: "Shoulder: 300 AU estimated, high, medium confidence, see note below" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Shoulder: high, about 75%, see note below" })).toBeInTheDocument();
     expect(screen.queryByTestId("region-marker-quadriceps")).not.toBeInTheDocument();
   });
 

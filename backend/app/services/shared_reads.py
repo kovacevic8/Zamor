@@ -185,6 +185,7 @@ def _shared_session(session: TrainingSession, kb: KnowledgeBase) -> SharedSessio
         ),
         humidity_band=HumidityBand(session.humidity_band) if session.humidity_band else None,
         indoor=session.indoor,
+        start_time=session.start_time,
         activities=[_shared_activity(activity, kb) for activity in activities],
         created_at=session.created_at,
         updated_at=session.updated_at,

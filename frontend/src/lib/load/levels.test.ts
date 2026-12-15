@@ -23,7 +23,7 @@ describe("loadLevel", () => {
 
   it("has a word, a token and a legend for every level, in ordinal order", () => {
     expect(LOAD_LEVELS).toEqual(["rest", "low", "moderate", "high", "very_high"]);
-    expect(LOAD_LEVELS.map((level) => LOAD_LEVEL_LABELS[level])).toEqual(["Rest", "Low", "Moderate", "High", "Very high"]);
+    expect(LOAD_LEVELS.map((level) => LOAD_LEVEL_LABELS[level])).toEqual(["None", "Low", "Moderate", "High", "Very high"]);
     expect(LOAD_LEVELS.map((level) => LOAD_LEVEL_FILL[level])).toEqual([
       "var(--load-rest)",
       "var(--load-low)",

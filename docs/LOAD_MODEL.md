@@ -13,7 +13,13 @@ Null when duration or session RPE is missing. Its confidence (`session_rpe_confi
 ## 2. Rolling averages (EWMA)
 `lambda = 2 / (N + 1)`; `EWMA_t = load_t x lambda + (1 - lambda) x EWMA_{t-1}`, seeded with day 0.
 N = 7 (acute) and 28 (chronic) by default. Williams S. et al. (2017), Br J Sports Med, on EWMA for
-acute:chronic workload. Series must be gap-free (rest days = 0).
+acute:chronic workload.
+
+**Engine 0.8.0: the average advances only on days that are fed** (`ewma_skipping`,
+`load_engine/rolling.py`). A fed day applies the update above; the first fed day is the seed; a
+day that is not fed leaves the average exactly where it was (no decay, no 0). It equals the
+formula applied to the fed values alone. Which days are fed is section 6.6. Until 0.8.0 the
+series was gap-free and every day without a session counted as 0 (`ewma`, kept for reference).
 
 **We do not present an acute:chronic ratio as an injury-risk indicator.** The ACWR's predictive
 validity is disputed (e.g. Impellizzeri F.M. et al., 2020–2021 critiques). Comparisons are shown as
@@ -25,13 +31,29 @@ SD = 0. Strain = weekly total x monotony. Foster C. (1998), "Monitoring training
 reference to overtraining syndrome", Med Sci Sports Exerc.
 
 ## 4. Regional exposure (v0)
-For each activity with a known `canonical_id`:
+For each activity with a known `canonical_id` (an activity the knowledge base does not know
+gets no exposure here; under `AI_ESTIMATE_POLICY=unmatched` or `always` it may get one from a
+stored AI profile with the same formula, section 14; under `always` the weights below may
+also be moved by one level by a stored profile, section 14.16):
 ```
-base_units  = duration_min | sets x reps | count     (per the KB entry's base_unit)
+base_units  = duration_min | sets | sets x reps | count     (per the KB entry's base_unit)
 scaled      = base_units x intensity_multiplier x unit_scale
 exposure    = scaled x weight[region][load_type]
 confidence  = activity.confidence x mapping_factor x (0.8 if intensity defaulted)
 ```
+**Base unit `sets` (engine 0.8.0, KB 0.7.0).** Every strength entry of the knowledge base is
+measured in sets: `base_units = sets`, and reps and kilograms do not enter the estimate. Their
+`unit_scale` is the earlier per-rep scale x 10, so a set of ten gives exactly the earlier value
+(3 x 10 squats: 3 x 3.0 = 9.0, was 30 x 0.3 = 9.0), a set of five now counts the same as a set
+of ten (4 x 5: 12.0, was 6.0) and so does a set of twenty. Reason: the number of sets taken
+near effort describes strength work better than total reps, and counting reps made high-rep
+warm-up sets look larger than heavy sets (docs/research/medical-biomechanics-review.md 4.1).
+The intensity multiplier is unchanged. Expert choice, not validated. `sets x reps` (`reps`)
+stays a valid base unit for an AI profile of an activity the table does not know (section
+14.3); no table entry uses it. What the athlete lifted is reported separately, in kilograms,
+as volume load (section 16) and never becomes AU. Stored estimates of strength sessions
+computed before 0.8.0 are stale by the rule of section 6.1 and change on Recompute unless every
+set had ten reps.
 From engine 0.3.0, a tennis entry in a session with a `surface` also multiplies by the per-load-type
 surface multiplier of section 7 (`exposure = scaled x surface_multiplier x weight`).
 Intensity source priority: activity intensity > activity RPE > session RPE > default moderate.
@@ -62,7 +84,7 @@ engine never touches a database or a clock. All outputs are relative descriptors
 produced (see section 2).
 
 ### 6.1 Engine version
-`ENGINE_VERSION = "0.5.0"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
+`ENGINE_VERSION = "0.8.0"` (`load_engine/__init__.py`). 0.2.0 marked the aggregation outputs and
 `activity_factors` below; 0.2.1 adds the session references and the stable unmapped reason codes
 of section 6.11 (an output-shape change: no formula or factor changed, and the v0 regional
 formulas are unchanged); 0.2.2 adds `source` to the weekly summary and to every session
@@ -77,7 +99,8 @@ per-session rows never hold these fields). Policy: any change to a formula, fact
 table (multipliers, mapping factors, defaulted-intensity penalty), aggregation rule or output
 shape bumps `ENGINE_VERSION` and updates this document. A stored estimate is **stale** when its
 `kb_version` or `engine_version` differs from the current ones (`is_stale`); stale estimates are
-recomputed, never silently reinterpreted.
+recomputed, never silently reinterpreted. A row with AI parts is also stale when the
+estimator's versions moved on or the policy was switched off (section 14.9).
 
 **Engine 0.3.0 (Phase 4; implemented in `load_engine/regional.py`, `side.py`, `aggregate.py`).** 0.3.0 is the first **formula**
 change since 0.2.0: the surface modifier of section 7 changes the exposure values of tennis
@@ -129,6 +152,81 @@ formula, factor table, aggregation rule or stored output shape of sections 1 to 
 Every stored 0.4.0 row becomes stale on deploy by the policy below and recomputes to identical
 numbers (only `engine_version` changes). Session-RPE load (section 1) never changes.
 
+**Engine 0.5.1 (region coverage, with KB 0.5.0; sections 8 and 12).** One aggregation-scope
+change: the dominant/non-dominant split of section 8 now covers `upper_arm` and `hand` next to
+`shoulder`, `elbow` and `forearm_wrist` (`UPPER_LIMB_REGIONS`), so `RegionSummary.side_split` and
+`SessionLoadExplanation.side_split` can carry those two keys. **No formula, factor table or
+stored output shape changed**; the per-session rows never hold the split. KB 0.5.0 ships in the
+same change and does change numbers: every stored row becomes stale through `kb_version` (and
+`engine_version`) and recomputes with exposure on the new regions `neck`, `upper_arm`, `hand`,
+`shin` and `foot`, and with the `ankle_foot` impact shared with `foot` (section 12). The
+exposure of every other region, and session-RPE load (section 1), recompute to identical
+numbers.
+
+**Engine 0.6.0 (per-structure estimates, with KB 0.6.0; section 13).** A new output family: the
+pure module `load_engine/structures.py` shares each region's exposure out between the region's
+muscles, tendons, fascia and ligaments, and `GET /load/weekly` returns the result as
+`WeeklySummary.structures` and `WeeklySummary.structure_reference`. **No formula, factor table,
+aggregation rule or stored output shape of sections 1 to 12 changed**: structures are derived at
+read time from the stored exposures and their contributions, no stored row holds a structure
+value, and there is no migration. KB 0.6.0 adds `structures.yaml` and the movement patterns'
+`structure_emphasis`; no activity entry, region or weight changed. Every stored row becomes
+stale through `kb_version` and `engine_version` by the policy above and recomputes to identical
+numbers (only the two versions change). Structure values do not depend on whether a row is
+stale: they are computed from whatever exposures the row holds, with the current knowledge
+base's shares.
+
+**Engine 0.7.0 (AI estimator fields, ADR 0003; section 14).** An output-shape change only: the
+stored `RegionalLoadResult` gains `ai_estimates`, `Contribution.provenance` and
+`UnmappedActivity.ai_state` / `ai_reason_code`, `is_stale` gains the estimator rule of section
+14.9, and the pure module `load_engine/ai_profile.py` is new. **No formula, factor table or
+aggregation rule of sections 1 to 13 changed**, and the knowledge base stays 0.6.0. Every
+stored 0.6.0 row becomes stale on deploy by the policy above and recomputes to identical
+numbers (only `engine_version` changes) while `AI_ESTIMATE_POLICY` is `off`. Under policy
+`unmatched` a recomputed row can gain exposure for an activity the table does not know
+(section 14), and the session estimate's `source` becomes `ai_estimated` when it does (section
+14.8). `ActivityFactors.ai_adjustment` (policy `always`, section 14.16, 2026-12-04) is part of
+the same output-shape change: 0.7.0 was never released without it, so there is no further
+bump. Under `always` a recomputed row can also hold table activities whose levels moved by
+one. Session-RPE load (section 1) never changes.
+The response-analysis rules of section 11.3 changed on 2026-12-04 (owner approval of the
+medical and biomechanics review, sections 3.9 and 4.7): minimum 12 weeks / 30 days (was 8 / 20),
+a tendency only when |rho| reaches the two-sided 5% critical value for n, no strength adjective
+in the sentence, and the new caveat. These are also part of 0.7.0, which was never released, so
+there is no further bump; `Association` is computed at read time and never stored, so no stored
+row changes. The recovery sentences of section 11.2 changed wording on 2026-12-04 (same
+approval, review sections 2.5, 3.8 and 4.6): the 25th-75th percentile band is called "the middle
+half of your last 28 days" instead of "your usual range" (half of ordinary days fall outside
+it), and sleep in the sentences is rounded to the nearest 15 minutes. Wording and presentation
+rounding only: the computation, window, minimums, descriptor ids and every numeric field are
+unchanged, so this is also part of 0.7.0 with no further bump.
+
+**0.8.0 (2026-12-04, owner go-ahead on the medical and biomechanics review; with KB 0.7.0).**
+Every stored estimate computed by an earlier engine or knowledge base is stale by the rule
+above and is recomputed only by `POST /load/recompute`; nothing is reinterpreted silently.
+- Formula change: strength entries are measured in sets (section 4). Recomputing a strength
+  session changes its region values unless every set had ten reps. No other entry changes.
+- Aggregation change: `ewma_7` and `ewma_28` skip days that are not logged (sections 2 and
+  6.6). **These two existing fields changed meaning**: the same history gives different, usually
+  higher, values than under 0.7.0. They are computed at read time and never stored.
+- Output-shape additions, all additive: `ewma_settling_days`, `ewma_days_fed` (6.6); the muscle
+  view on the weekly and session responses (6.17); `by_session_type`, `hard_days`, `rest_days`
+  (6.18); `sites` (15); `strength` (16); `StructureLoad.display` (13.7);
+  `WeeklyTennisCounts.serves_estimate_note` (9.4); `ActivityFactors.base_unit` may be `sets`.
+- Recovery summaries (section 11.2, impl spec E6): the headline is the mean of the last 7
+  days (at least 3 values) and the range is the 10th to 90th percentile of the 28 days before
+  those 7 (at least 7 values); new fields `week_mean`, `week_n`, `min_week_n`, `as_of`,
+  `week_start`, `range_label`, `precision`, `count_unit` and the descriptor value
+  `not_enough_nights`. **The existing fields `usual_low`, `usual_high`, `baseline_median`,
+  `n`, `baseline_start`, `baseline_end`, `difference`, `difference_pct` and `descriptor`
+  changed meaning** (the band is wider, the window sits 7 days earlier, and the comparison is
+  of the 7-day mean, not the latest value). `RecoverySummary` is computed at read time and
+  never stored, so no stored value changes meaning and there is no further bump.
+- Not changed: session-RPE load (section 1), monotony and strain, the comparisons of 6.7 and
+  6.9, the all-types region fields, the regional and structure references, the surface
+  modifier, the side split, serve totals. The all-types fields stay for older clients; the app
+  shows the muscle view instead.
+
 ### 6.2 Per-activity factors
 `RegionalLoadResult.activity_factors` records, for every mapped activity (in activity order), the
 numbers section 4 used: `base_unit`, `base_units`, `intensity` and whether it was defaulted,
@@ -137,7 +235,8 @@ numbers section 4 used: `base_unit`, `base_units`, `intensity` and whether it wa
 (after the mapping factor and the defaulted-intensity penalty). From engine 0.3.0 the factors also
 carry `surface`, `surface_multipliers` (section 7.4) and `dominant_side_share` (section 8.2),
 null on rows stored by older engines. Unmapped activities have no factors; they are listed in
-`unmapped` with a reason. The explanation text shown to athletes is the fixed string
+`unmapped` with a reason. An activity estimated from an AI profile has no factors either: its
+numbers are in `ai_estimates` (section 14.7). The explanation text shown to athletes is the fixed string
 (`FORMULA_TEXT`, `load_engine/explain.py`) of section 7.4.
 
 ### 6.3 Per-session confidence and source
@@ -156,7 +255,9 @@ mean); null when nothing was mapped. It qualifies the regional estimate, not the
   `reported < wearable < video < ai_estimated`; a session without activities inherits its own
   source. Region exposures inside `regional` carry confidence only; their source is the
   estimate's. Every stored estimate therefore has both a confidence and a source (CLAUDE.md
-  rule 3).
+  rule 3). An activity estimated from an AI profile carries its own `source: "ai_estimated"`
+  in `ai_estimates[]` and enters this maximum as `ai_estimated`, so an estimate with any AI
+  part has `source` `ai_estimated`, the least certain value (section 14.8).
 - Weekly `source` (`WeeklySummary.source`, engine 0.2.2): the least certain source among the
   week's session estimates, i.e. the maximum of `sessions[].source` in the same order
   `reported < wearable < video < ai_estimated`; null for a week without sessions. Only the
@@ -178,10 +279,38 @@ Section 3 applied to the 7 daily totals (missing days = 0). `monotony` is **null
 population SD is 0: every day equal, including an empty week; `strain` is then null too.
 
 ### 6.6 EWMA at week end
-`ewma_7` / `ewma_28` are the last values of section 2's EWMA over the gap-free daily series from
-the athlete's earliest logged day before `start` (or `start` itself when there is no history) to
-the week end (rest days = 0). Null only when the athlete has no session at all; a week without
-sessions after some history still has a (decaying) value.
+**Engine 0.8.0.** `ewma_7` / `ewma_28` are the last values of section 2's average over the
+athlete's days up to the week end, fed day by day (`fed_daily_series`, `load_engine/
+aggregate.py`). Each day is treated in exactly one way:
+
+| day | what the average is fed | why |
+|---|---|---|
+| Logged, at least one session has a session-RPE load | the sum of those loads (a second session without a load adds 0) | the known training of the day |
+| Logged, but no session has a session-RPE load (duration or effort missing) | nothing: skipped | training happened and its size is unknown; neither 0 nor a guess. Counted in `sessions_without_load` (6.14) |
+| Rest day (marked by the athlete, no session, not after today) | 0 | known rest is information |
+| Not logged (no session, no rest mark, not after today) | nothing: skipped | missing information is not rest |
+| After today in the athlete's timezone (a future day) | nothing: never fed, whatever is dated or marked on it | it has not happened |
+
+A session wins over a rest mark on the same day. The series starts at the first fed day (the
+earliest day with a session-RPE load or a rest mark), which is the seed. The values are null
+when no day was fed. Because a skipped day leaves the average where it was, the averages do
+**not** decay across a gap in logging: after three weeks without entries they still show the
+last value, and the disclosure counts below are what tells the reader. This is option (b) of
+section 6.16, chosen by the owner on 2026-12-04; until 0.8.0 every day without a session was
+fed as 0.
+
+`weekly_summary(..., rest_dates=, today=)` takes the rest marks and today; `GET /load/weekly`
+passes the athlete's rest marks of their whole history and today in their timezone in every
+view (own, shared, reports, the fact pack), so the two averages are the same number wherever
+they appear. Without the two arguments only days with a session-RPE load are fed.
+
+Disclosure, unchanged and kept: `coverage.ewma_7_days_not_logged` and
+`coverage.ewma_28_days_not_logged` (section 6.16) count the not-logged days among the 7 and 28
+days ending at the week end; they now count days that were skipped, where they used to count
+days read as 0. New: `ewma_days_fed` = how many days were fed up to the week end, and
+`ewma_settling_days` = 42 (`EWMA_SETTLING_DAYS`): a client calls the averages "still settling"
+while `ewma_days_fed` is below it (six weeks; review section 4.1). A presentation length, not
+a threshold on load. Tests: `tests/test_engine_0_8_0_rolling.py`.
 
 ### 6.7 Comparison descriptors
 `change_pct(current, previous) = (current - previous) / previous x 100`, null when `previous` is
@@ -214,8 +343,10 @@ For every region with a positive exposure in the week, summed from the sessions'
 - `top_contributors` = one entry per `canonical_id`, `value` = sum of that activity's
   contributions across all sessions and load types, `pct = value / total x 100`,
   `sessions` = distinct sessions it appeared in, `name` from the knowledge base (the id itself if
-  the current KB no longer has it). All contributors are returned, sorted by value descending then
-  id; the UI truncates. Because total, load-type split and contributors are three views of the same
+  the current KB no longer has it). A contributor from an AI profile has `provenance: "ai"`,
+  an `ai:` reference as its `canonical_id` and the fixed name "Activity estimated by AI"
+  (section 14.7); every other contributor has `provenance: "table"`. All contributors are
+  returned, sorted by value descending then id; the UI truncates. Because total, load-type split and contributors are three views of the same
   contributions, `sum(by_load_type) = sum(contributor values) = total` and percentages sum to 100
   up to float noise (no re-normalisation).
 - `sessions` = distinct sessions with any exposure in the region;
@@ -254,8 +385,9 @@ For every region with a positive exposure in the week, summed from the sessions'
   region came from an activity whose stored surface multiplier (section 7.4,
   `ActivityFactors.surface_multipliers`, matched to the contribution by `activity_index`) **for
   that exposure's load type** is not 1.0. Per load type, not "any multiplier of the activity":
-  footwork on clay adjusts ankle_foot (impact) but not the quadriceps (deceleration, 1.0 from
-  engine 0.3.2) or the calves (muscular, tendon), whose numbers are the same as on a hard court.
+  footwork on clay adjusts ankle_foot, foot and shin (impact; foot and shin from KB 0.5.0) but
+  not the quadriceps (deceleration, 1.0 from engine 0.3.2) or the calves (muscular, tendon),
+  whose numbers are the same as on a hard court.
   False when the modifier did not apply (no surface, non-tennis entry, a row without factors),
   on `hard`, `indoor_hard`, `carpet` (from engine 0.3.2) and `other` (every multiplier 1.0), and
   for a zero-total region. History never
@@ -283,7 +415,8 @@ offer "help us understand this drill"; `stale_estimates` counts the week's stale
 
 ### 6.10 Determinism and validation
 Inputs are sorted by `(session_date, session_id)` and every list output has a defined order, so the
-same inputs give byte-identical JSON (AC2.1). `weekly_summary` raises `ValueError` instead of
+same inputs give byte-identical JSON (AC2.1). For a session with an AI-estimated activity the
+stored AI profile is one of those inputs (section 14). `weekly_summary` raises `ValueError` instead of
 silently filtering when a week session falls outside `start..start+6`, a history session is not
 before `start`, or a session id appears twice. No rounding happens in the engine.
 
@@ -299,7 +432,10 @@ day, a region or an unmapped item back to the session it came from; by construct
 `WeeklySummary.unmapped[]`) carries, next to its human `reason` text, a stable `reason_code`:
 `no_match` (the parser gave no `canonical_id`), `unknown_id` (the id is not in the current
 knowledge base) or `missing_quantity` (no value for the KB entry's base unit: minutes,
-sets x reps or count). The code is what the UI switches on; the text may be reworded without a
+sets x reps or count). Under `AI_ESTIMATE_POLICY=unmatched` or `always` a `no_match` or `unknown_id` item
+also carries `ai_state` and `ai_reason_code` (section 14.11), and each session reference carries
+`ai_estimated_activities`, the number of its activities estimated from an AI profile (they are
+counted neither in `unmapped` nor as matched). The code is what the UI switches on; the text may be reworded without a
 version bump. Estimates stored before 0.2.1 have no `reason_code` in their JSON, so
 `UnmappedActivity` derives it from the text prefix on load (`reason_code_from_text` in
 `schemas/load.py`) until the stale row is recomputed.
@@ -335,6 +471,194 @@ callers such as the pre-tournament brief's 7- and 28-day windows that are not ca
 `ValueError` when `last < first` or a session id appears twice. Inputs are sorted by
 `(session_date, session_id)`, so the result does not depend on input order. A relative descriptor,
 never a risk indicator; it adds no new formula (sections 1, 6.3 and 6.4 applied to a window).
+
+### 6.14 Disclosure fields on the weekly response (2026-12-02)
+`GET /load/weekly` adds four fields to `WeeklySummary` that say what the week's numbers rest on.
+They are counts and a date, set by the endpoint (`services/load.py`, like `previous_week`); the
+engine's own `weekly_summary` output leaves them null. No formula, factor, aggregation rule or
+engine output changes, so `ENGINE_VERSION` stays 0.5.1 and no stored estimate becomes stale.
+Reason: docs/research/app-data-audit.md findings B1, B3 and C1.
+- `sessions_without_load`: the week's sessions whose `session_rpe_load` is null (section 1: no
+  duration or no session RPE). Such a session adds 0 AU to the daily and weekly totals,
+  monotony and strain, while its day still counts in `days_logged`; from engine 0.8.0 the
+  rolling averages skip a day whose sessions all lack a load (section 6.6). The number is
+  reported, never imputed.
+- `four_week_baseline_weeks` and `four_week_logged_weeks`: `baseline_week_counts(history, start)`
+  (`load_engine/aggregate.py`, pure, counts only). The first counts the weeks that enter the
+  weekly total's mean of section 6.7 (logged and total above 0); the second the weeks that enter
+  the region means of section 6.9 and the serve mean of section 9.2 (any session logged). The
+  two differ when a logged week has no session-RPE load. A client labels the comparison with
+  the count ("your average of the 2 logged weeks in the last 4") and says there is nothing to
+  compare with when it is 0.
+- `first_session_date`: the earliest session date up to the week's end, which is where the EWMA
+  series of section 2 is seeded. The 28-day EWMA carries its seed for a long time (about 14%
+  of the first day's load after 28 fed days, about 5% after 42), so the client marks the
+  rolling averages as still settling until `ewma_days_fed` reaches `ewma_settling_days` (42;
+  engine 0.8.0, section 6.6).
+
+Display rules that follow from sections 6.3 and 6.6 (frontend, 2026-12-02):
+- The week's `confidence` is the value-weighted mean of the region confidences. It is shown
+  beside regional values only. Session-RPE numbers (weekly total, daily totals, EWMA, sport mix,
+  per-session load) show their `source` and the logging completeness instead. The field is
+  never dropped from a payload and stays in "How was this calculated?".
+- While the shown week is the current, unfinished one, no percentage against the previous week
+  or the 4-week baseline is shown (for the total, the regions or the serves): the days that
+  have not happened yet count as 0, so the comparison would be a part-week against a full week.
+  The stored and returned values are unchanged.
+- Monotony and strain (section 3) are computed and returned as before but are not shown on any
+  screen (evidence graded weak: docs/research/athlete-load-monitoring-evidence.md sections 1
+  and 4) and, since 2026-12-04, are not in the Ask Zamor fact pack either
+  (docs/research/medical-biomechanics-review.md sections 2.1 and 7; docs/COACH_QA.md).
+- Regional exposure (section 4) is described as what it is: an estimate, from expert-set
+  weights per activity, of how much each region was involved. It has its own scale, does not
+  add up to the session load and is not a measurement.
+
+### 6.15 Regional reference: what levels and colours are compared with (2026-12-02)
+Until this date a region's level was its value over the largest region of the same week, so
+every week with any training had a region at the top of the scale
+(docs/research/app-data-audit.md A3). The denominator is now the athlete's own recent history.
+
+`regional_reference(week, history, start)` (`load_engine/aggregate.py`, pure and deterministic)
+looks at the shown week and at those of the 4 weeks before it that have a logged session (the
+"logged" rule of section 6.9: at least one session dated in the week) and returns
+`RegionalReference`:
+- `weeks`: how many of those 4 earlier weeks are logged (0..4);
+- `region`: the largest weekly total of any single mapped region (`whole_body` excluded);
+- `region_day`: the largest single-day total of any single mapped region;
+- `whole_body`: the largest weekly total of `whole_body`;
+- `by_load_type` / `whole_body_by_load_type`: the same maxima per load type.
+Because the shown week is always included, no value of the shown week exceeds its reference.
+Only maxima of stored exposures are taken: no exposure value, weight or formula changes, the
+band cut-offs are unchanged, and `ENGINE_VERSION` stays 0.5.1. `GET /load/weekly` sets
+`WeeklySummary.regional_reference` (the engine's own `weekly_summary` output leaves it null) and
+`GET /load/sessions/{id}` returns the reference of the Monday-to-Sunday week that contains the
+session.
+
+Display rules (frontend, `lib/load/reference.ts`):
+- level and colour = value / reference with the existing cut-offs (very high >= 75%, high >=
+  50%, moderate >= 25%, low > 0, rest 0), on the body map, the 3D body, the heat map (day cells
+  against `region_day`, week cells against `region`), the dots and the pills; whole body against
+  `whole_body`; under a load-type filter against `by_load_type`.
+- With `weeks` 0 there is no completed logged week to refer to: regions are compared with each
+  other and the screen says "Colours compare your regions with each other until you have a full
+  week logged."
+- Regional values are not printed as AU figures: they are an expert-set estimate on their own
+  scale (section 4, audit A4). Simple shows the level word; Detailed shows the share of the
+  reference rounded to the nearest 5% ("about 60%", "under 5%", "0%"). Load types and
+  contributors of one region are shown as shares of that region, rounded the same way. Session
+  load, the weekly total and the daily totals (section 1) stay exact AU. The raw values are
+  unchanged in every API response and appear in "How was this calculated?" as "region units".
+- The wording is descriptive ("compared with your highest region in this week or the last 4
+  weeks"): the reference is the athlete's own history, never a limit, a target or a threshold.
+
+### 6.16 Day states and logging coverage: a day not logged is not a rest day (2026-12-02)
+Until this date a rest day, a day that was not logged and a day that had not happened yet were
+all 0 AU and could not be told apart (docs/research/app-data-audit.md B2;
+docs/research/athlete-load-monitoring-evidence.md sections 10 and 11). Nothing in this section
+imputes a value or changes how anything is summed: a rest day and a day not logged both still
+add 0 AU to the daily and weekly totals, the comparisons, monotony and strain (and, until
+engine 0.8.0, the EWMA; from 0.8.0 a rest day is fed as 0 and a not-logged day is skipped,
+section 6.6). `ENGINE_VERSION` stayed 0.5.1 for this section; no stored estimate became stale.
+
+The athlete can mark a day as a rest day (`rest_days`, docs/DATA_MODEL.md; `PUT` / `DELETE
+/rest-days/{date}`, docs/API.md). `load_engine/coverage.py` (pure: no clock, no database) then
+puts every day in exactly one state, `day_state(day, has_session, is_rest_day, today)`:
+- `logged`: at least one session is dated on the day (also when the session has no duration or
+  RPE, section 6.14; also when the day is ahead of today). A session wins over a rest mark.
+- `upcoming`: no session and the day is after `today` in the athlete's timezone.
+- `rest`: no session, not after today, and the athlete marked it.
+- `not_logged`: no session, not after today, no mark. Missing information, not rest.
+
+`GET /load/weekly` (the athlete's own view only) sets `days[].state` and
+`WeeklySummary.coverage` (`week_coverage`, counts only):
+- `days_elapsed` (days of the week not after today), `days_logged`, `rest_days`,
+  `days_not_logged`, `days_upcoming`; the four state counts add up to 7;
+- `completeness` = (elapsed days with a session + rest days) / `days_elapsed`; null before the
+  week starts. The engine's own `WeeklySummary.completeness` (`days_logged / 7`) is unchanged;
+- `previous_week_days_not_logged`, `four_week_days_not_logged`: not-logged days in the week
+  before `start` and in the 28 days before `start`, the windows behind the two comparisons of
+  section 6.7;
+- `ewma_7_days_not_logged`, `ewma_28_days_not_logged`: not-logged days among the 7 and the 28
+  days ending at `end`.
+The window counts (`days_not_logged`) run from the athlete's first session date (days before
+they started logging are not "not logged") and stop at today; they are null when the athlete
+has no session or the window lies wholly before the first one. The engine's own
+`weekly_summary` output, shared views, the weekly narrative and the Ask Zamor fact pack carry
+no states and no coverage.
+
+Display rules (frontend, `lib/load/coverage.ts`; docs/DESIGN.md section 16.11): each day shows
+its state in words; the logging line names rest days, days not logged and days still to come;
+where a total, a comparison or a rolling average includes days not logged the screen says how
+many. The wording is neutral: no streak, no reminder, nothing about days "missed".
+
+**EWMA and missing days: decided 2026-12-04, option (b), engine 0.8.0 (section 6.6).** The
+text below is the earlier state, kept for the record: under engines before 0.8.0 the EWMA of
+section 2 read every day without a session as 0, so a run of days not logged pulls both averages
+down exactly as real rest would. Options, none implemented: (a) keep the arithmetic and
+disclose the count (this batch); (b) skip not-logged days (carry the previous EWMA value
+forward), which treats them as "unknown" but lets an old value persist through a long gap; (c)
+restart the series after a gap of N not-logged days and show "still settling" again; (d) stop
+showing the averages while more than a set share of the window is not logged. (b) to (d) change
+returned values, so each needs an `ENGINE_VERSION` bump and the owner's decision; none imputes
+a load.
+
+### 6.17 Muscle view: muscular exposure only, with its own reference (engine 0.8.0)
+The body estimate the app shows is the **muscle view** (`load_engine/muscle_view.py`, pure):
+per region, the sum of the stored exposures of load type `muscular`, and nothing else. Joint,
+tendon, impact, deceleration and neuromuscular exposure are not part of it, and `whole_body`
+is never listed. Reason: the weights for those load types were never an estimate of what a
+tendon, joint or bone received, and showing them on an anatomy picture said they were
+(docs/research/medical-biomechanics-review.md 3.1, 4.2, 4.3). Nothing is recomputed: the view
+reads the same stored exposures as section 6.9, so a row's `value` equals that region's
+`by_load_type["muscular"]`.
+
+- `GET /load/weekly` sets `muscle_view` (`MuscleView`): `load_type` (`muscular`), `regions[]`
+  (`region_id`, `name`, `value`, `confidence`, `sessions`, `by_day[7]`; value desc, then id;
+  only regions with a value above 0), `reference`, `confidence`, `source`, `unit` (`AU`),
+  `label` (`Estimated`). Row confidence = value-weighted mean of the region's muscular
+  exposure confidences; the view's confidence = value-weighted mean over its rows; `source` =
+  the least certain source among the week's sessions (section 6.3). Carried in shared views
+  under the same `load` category as `regions`.
+- `reference` (`MuscleReference`: `weeks`, `region`, `region_day`) is the view's **own**
+  reference, built like section 6.15 from muscular exposures only: the largest weekly value of
+  any single region (and the largest single-day value) in the shown week and in those of the 4
+  weeks before it that have a logged session; `weeks` counts those earlier weeks. Levels are
+  derived from `value / reference.region` exactly as today (section 6.15's bands; the client's
+  `lib/load/levels.ts`). It is never the all-types reference, which is larger.
+- `GET /load/sessions/{id}` sets `muscle_view` for one session: its muscular exposures per
+  region (no `by_day`: that is a weekly aggregate; `sessions` 1), with the reference of the Monday-to-Sunday week that
+  holds the session (null where that week cannot be read, as for `regional_reference`).
+- The all-types fields (`regions`, `regional_reference`, `previous_week.regions`,
+  `structures`, `structure_reference`) are unchanged and stay for older clients.
+Tests: `tests/test_engine_0_8_0_blocks.py`, `tests/test_load_api_0_8_0.py`.
+
+### 6.18 Session types, hard days and rest days (engine 0.8.0)
+`load_engine/session_types.py` (pure). Sums and counts of what was logged; no limit, no target
+and no wording about either. Set by `GET /load/weekly` for the athlete's own view only (they
+are derived from activity kinds and effort ratings, which are `training` data): elsewhere
+`by_session_type` is empty and `hard_days` / `rest_days` are null.
+
+`by_session_type`: always five rows, in the order `court`, `match`, `gym`, `conditioning`,
+`other`, each with `session_rpe_load` (AU), `minutes` and `sessions`. The type comes from the
+activity kind: `sport_drill` -> `court` (sport drills and point play; point play is a
+`sport_drill` entry), `match` -> `match`, `strength` -> `gym`, `conditioning` ->
+`conditioning`, `mobility` / `recovery` / `other` -> `other`. A session is shared out between
+the types of its activities:
+- every activity states minutes above 0: each activity weighs its minutes;
+- otherwise (any activity without minutes): each activity weighs the same (equal parts);
+- no activities: the whole session is `other`.
+`session_rpe_load` of a type = sum over sessions of the session's session-RPE load x its share
+(a session without a load adds 0 AU), so the five add up to `total_session_rpe_load`.
+`minutes` = the session's `duration_min` x the share; for a session without a duration, the
+minutes its activities of that type state themselves. `sessions` = sessions with at least one
+activity of the type: a session with several types counts once in each, so the five can add
+up to more than the week's sessions. The split is a bookkeeping rule, not a measurement of how
+hard each part was: session-RPE is one rating for the whole session.
+
+`hard_days` = the number of days of the week with at least one session whose effort rating is
+7 or more (`HARD_EFFORT_RPE`, `load_engine/logged.py`). `rest_days` = the days marked as rest
+(the same number as `coverage.rest_days`, section 6.16). Plain counts. The cut at 7 is an
+expert choice for counting ("very hard" on the 0 to 10 scale), not a limit.
 
 ## 7. Surface modifier (Phase 4, engine 0.3.0)
 
@@ -382,9 +706,11 @@ evidence grade. Not yet reviewed by a sport scientist (pre-launch checklist).
 
 Rationale per value:
 - **Only `impact` is modified (engine 0.3.2).** In the tennis KB entries `impact` occurs only on
-  lower-limb regions (knee, calves, ankle_foot), so the multiplier touches ground interaction
-  and nothing else. `joint`, `tendon` and `muscular` also carry shoulder, elbow and forearm
-  weights in the same entries, so modifying them would change upper-limb exposure for a surface
+  lower-limb regions (knee, calves, ankle_foot and, from KB 0.5.0, shin and foot), so the
+  multiplier touches ground interaction
+  and nothing else (the KB 0.5.0 `hand` weights of tennis entries deliberately carry no
+  `impact`, and a test enforces the rule). `joint`, `tendon` and `muscular` also carry
+  shoulder, elbow and forearm weights in the same entries, so modifying them would change upper-limb exposure for a surface
   reason; they stay 1.0. `metabolic`, `repetition` and `rotational` differ between surfaces
   mainly through rally length and stroke rate, which the intensity multiplier (activity
   intensity or RPE) already carries; scaling them again would double count, and would also
@@ -447,7 +773,10 @@ estimated exposure falls; it is **never** labelled as risk, imbalance or a probl
 ### 8.1 Inputs
 - `ActivityDefinition.dominant_side_share` `s` in [0.5, 1.0] (0.5 = symmetric, 1.0 = dominant side
   only), optional. The loader only allows it on entries whose `regions` contain at least one of
-  `UPPER_LIMB_REGIONS = {shoulder, elbow, forearm_wrist}` (`app/knowledge/models.py`) and,
+  `UPPER_LIMB_REGIONS = {shoulder, upper_arm, elbow, forearm_wrist, hand}`
+  (`app/knowledge/models.py`; `upper_arm` and `hand` joined with KB 0.5.0 / engine 0.5.1: they
+  are parts of the same arm, so a one-sided stroke loads them on the same side, and leaving them
+  out would show a split for the elbow but none for the hand that holds the racket) and,
   from engine 0.3.1, only on entries with `sport: tennis` (section 8.2 ignores it elsewhere, so a
   share on another entry would be silently unused; `app/knowledge/loader.py` rejects it).
 - `athletes.handedness` (`left` | `right` | null), passed to the aggregation as an input
@@ -485,7 +814,8 @@ section 6.9). Surface (section 7) does not touch upper-limb load types, so the s
 surface-independent.
 
 ### 8.4 Where it appears
-- Weekly: `RegionSummary.side_split` for shoulder, elbow and forearm_wrist, over the week's
+- Weekly: `RegionSummary.side_split` for shoulder, upper_arm, elbow, forearm_wrist and hand
+  (upper_arm and hand from engine 0.5.1), over the week's
   contributions (history is not split).
 - Session: `side_split_for_session(regional, handedness)` (`load_engine/side.py`), a pure
   function over a stored `RegionalLoadResult` plus handedness, gives the same `SideSplit` per
@@ -559,6 +889,52 @@ No serves in the week (total 0, null deltas when the baseline is 0); serve pract
 count (unmapped, 0 serves); a match `count` in games (not counted); unit spelling "Serves" or
 "serve" (counted); stale pre-0.3.0 rows (0, stale).
 
+### 9.4 Weekly tennis counts: sets, match minutes, and a labelled serve estimate (2026-12-02)
+`WeeklySummary.tennis` (`WeeklyTennisCounts`), computed by `load_engine/tennis_counts.py` (pure)
+from stored rows and set by `GET /load/weekly` for the athlete's own view only. Counts beside
+the load, never AU, never compared with a limit: no published serve limit for tennis exists
+(docs/research/athlete-load-monitoring-evidence.md, tennis section, source [30]). The engine's
+own `weekly_summary` output is unchanged; `ENGINE_VERSION` stays 0.5.1.
+- `sets` = the number of set scores in the week's stored match scores (`matches.score`, the
+  normalised format of docs/API.md "Matches"): `6-4 7-6(5)` is 2; `6-4 2-1 ret` is 2 (the set
+  that was stopped was started); `ret`, `w/o` or no score is 0. `matches` and
+  `matches_without_score` say how many matches stand behind it and how many gave no sets.
+  Stated by the athlete; nothing is guessed for a match without a score.
+- `match_minutes` = the sum of `duration_min` over the week's activities with `canonical_id =
+  tennis_match`; `match_activities_without_minutes` counts those with no duration (0 minutes);
+  `match_minutes_source` = the least certain `source` among the counted activities (section 6.3
+  order), so a duration the parser assumed is not presented as stated.
+- `serves_estimated_from_sets`: per session, when the session has sets and **no** stated serve
+  count on any of its match activities (section 9.1's rule), `sets x 40`; summed over the week,
+  with `sets_behind_serve_estimate` and `serves_per_set_assumed = 40`. The 40 is a population
+  default (43 +/- 8 serves per set for professionals, 39 +/- 8 for juniors, singles; the source
+  proposes about 40 as a unit) and is `expert_estimate`, not reviewed by a sport scientist.
+  Doubles is not distinguished: the match format is not stored. The athlete's stated count
+  always wins: one stated match serve count in a session switches the estimate off for that
+  session. The estimate is **never added into** `serves.total` (section 9.2), which stays the
+  stated count; its deltas are unchanged. It carries `serves_estimate_confidence` (a fixed 0.5
+  placeholder, not a measured accuracy), `serves_estimate_source` (`reported`: its input is the
+  reported sets) and the label "Estimated"; all null / 0 when there is nothing to estimate.
+- `previous_week_sets` / `previous_week_match_minutes`: the same two counts for the week before
+  `start`, null when that week has no session. Shown only for a completed week.
+- `games_played` (2026-12-04, migration 0030) = the sum of `matches.games_played` over the
+  week's matches: the number the athlete entered by hand on each match (docs/API.md "Matches").
+  It is never worked out from a score, so a match without an entered number adds 0 and is
+  counted in `matches_without_games`. Doubles and singles games are summed together.
+  `previous_week_games_played` is the same sum for the week before, null when that week has no
+  session. A count beside the load: it is not AU, feeds no estimate and is compared with no
+  limit. Additive fields with defaults; no engine number changed and `ENGINE_VERSION` stays
+  0.8.0.
+Engine 0.8.0: `serves_estimate_note` is the fixed sentence served with the estimate
+(`SERVES_ESTIMATE_NOTE`): "Assumes about 40 serves per set. Counts per set vary a lot between
+players and are usually lower in women's matches." The default stays 40 for every athlete; no
+number changed (docs/research/medical-biomechanics-review.md 2.3).
+
+Not captured (would need a parser prompt and schema change, and so a paid re-run of the parser
+eval): the match format (best of 3 or 5, singles or doubles, tiebreak formats), a number of sets
+stated without a score ("played two sets"), first and second serves, and an explicit session
+type. See docs/PROGRESS.md, 2026-12-02 batch 2.
+
 ## 10. Planning and digest (Phase 5)
 
 Implemented in `load_engine/planning.py` (schemas in `schemas/load.py`). Pure functions over a
@@ -620,15 +996,21 @@ is compared **with their own history only**, through fields `weekly_summary` alr
 |---|---|---|---|
 | `total_above_4_week_average` | `change_vs_4_week_average_pct > threshold` | pct | "Estimated weekly total about N% above their average of the last 4 weeks" |
 | `total_below_4_week_average` | `change_vs_4_week_average_pct < -threshold` | pct | "... about N% below their average of the last 4 weeks"; when the week's total is 0: "No estimated weekly load logged this week, below their average of the last 4 weeks" |
-| `region_above_previous_week` | region `change_vs_previous_week_pct > threshold` | pct | "{Region}: estimated exposure about N% above the previous week" |
-| `region_below_previous_week` | region `change_vs_previous_week_pct < -threshold` | pct | "{Region}: estimated exposure about N% below the previous week"; for a region that dropped to zero (section 6.9): "{Region}: no estimated exposure logged this week, after some the previous week" |
+| `region_above_previous_week` | region `change_vs_previous_week_pct > threshold` | pct | "{Region}: estimated exposure above the previous week" |
+| `region_below_previous_week` | region `change_vs_previous_week_pct < -threshold` | pct | "{Region}: estimated exposure below the previous week"; for a region that dropped to zero (section 6.9): "{Region}: no estimated exposure logged this week, after some the previous week" |
 | `few_days_logged` | `days_logged < 3` | count = days_logged | "{n} of 7 days logged this week" |
 | `stale_estimates` | `stale_estimates > 0` | count | "{n} of this week's estimates use an older model version" |
 
 - "Beyond" is strict: `|pct| > threshold_pct`. A null change (no baseline, section 6.7 / 6.9)
   is never listed. At most 3 regions, by `|pct|` descending, then region id.
-- N = `|pct|` rounded half up to a whole percent (`floor(|pct| + 0.5)`), in the sentence only;
-  `pct` keeps the unrounded engine value. `{Region}` is the KB body-region name.
+- N (weekly total only) = `|pct|` rounded half up to a whole percent (`floor(|pct| + 0.5)`), in
+  the sentence only; `pct` keeps the unrounded engine value. `{Region}` is the KB body-region
+  name. **Region sentences carry no percentage** (owner decision 2026-12-04,
+  `docs/research/medical-biomechanics-review.md` steps 1-2: the regional split is an estimate,
+  so a precise "about 40%" would overstate it): only "above" / "below the previous week". The
+  region observation's `pct` field is unchanged and still selects (`|pct| > threshold`) and
+  orders the at most 3 regions. Until 2026-12-04: "{Region}: estimated exposure about N% above
+  the previous week".
 - Order inside an entry is fixed: total, regions, few days, stale. Entries are sorted by
   `athlete_ref` (never by size of change, so the digest is not a ranking); athletes without
   observations are omitted. Each entry carries the week's `start`/`end`, `confidence`, `source`,
@@ -767,52 +1149,92 @@ confirmed links; the engine's one-to-one rule only keeps suggestions consistent 
 
 ### 11.2 Recovery baselines (AC6.3)
 
-`recovery_summary(metric, values) -> RecoverySummary` for `resting_hr` (bpm), `hrv_sdnn` (ms),
+`recovery_summary(metric, values, *, as_of=None) -> RecoverySummary` for `resting_hr` (bpm), `hrv_sdnn` (ms),
 `hrv_rmssd` (ms, engine 0.5.0) and `sleep_min` (min), one value per date (`RecoveryValue`: date, value >= 0 and finite, source,
 confidence; duplicate dates raise, the caller reduces a day to one value). **Sleep is dated by
 the wake-up date** (confirmed 2026-10-11): the night of 9 to 10 Oct is the 10 Oct value, which is
 also what makes `daily_load_vs_next_day_sleep` (section 11.3) pair a day with the night after it.
-- **Latest** = the value with the latest date. **Window** = the 28 calendar days before it,
-  `latest - 28 .. latest - 1` (the latest day excluded; older values ignored). `n` = values in
-  the window.
-- **Not enough data** when `n < 7`: no baseline, range or difference; descriptor
-  `not_enough_data`; confidence = the latest value's confidence.
-- **Baseline** = median of the window values; **usual range** = 25th to 75th percentile, both
-  by linear interpolation between closest ranks (Hyndman & Fan 1996 type 7, the default of R,
+Signature since 2026-12-04: `recovery_summary(metric, values, *, as_of=None)`. `as_of` is the
+last day of the 7-day window; the backend passes the athlete's today, and without it the date of
+the most recent value is used. Values after `as_of` are ignored.
+
+**Changed 2026-12-04 (engine 0.8.0; owner go-ahead on the medical and biomechanics review,
+sections 3.8 and 4.6; impl spec E6).** Until then the latest single value was compared with the
+25th to 75th percentile of the 28 days before it, which by construction put about half of all
+ordinary days outside the band. Now:
+- **7-day window** = `as_of - 6 .. as_of` (7 calendar days, inclusive). `week_n` = values in
+  it. **Headline** `week_mean` = their arithmetic mean, when `week_n >= 3`
+  (`MIN_WEEK_VALUES`); otherwise null and the descriptor is `not_enough_nights` (no
+  comparison; confidence and source are the latest value's).
+- **Baseline window** = the 28 calendar days before the 7-day window,
+  `as_of - 34 .. as_of - 7` (older values ignored). `n` = values in it. The two windows do not
+  overlap: a week that shifted would otherwise widen the range it is compared with (7 of 28
+  values is more than the 10% tail).
+- **Not enough data** when `n < 7` (`MIN_BASELINE_VALUES`) and there is a headline: no median,
+  range or difference; descriptor `not_enough_data`; confidence = the lowest confidence among
+  the 7-day values.
+- **Median** of the baseline values; **range** = 10th to 90th percentile (`LOW_PERCENTILE`,
+  `HIGH_PERCENTILE`; fields `usual_low` / `usual_high`), about 8 in 10 of those days. Both by
+  linear interpolation between closest ranks (Hyndman & Fan 1996 type 7, the default of R,
   NumPy and `PERCENTILE.INC`): sort ascending, `h = (n - 1) p`,
   `q = x[floor h] + (h - floor h)(x[floor h + 1] - x[floor h])` (the median is `p = 0.5`).
-- `difference = latest - median`, `difference_pct = difference / median x 100` (null when the
+  Example: 48, 49, ..., 55 (n = 8): 10th `h = 0.7` -> 48.7; 90th `h = 6.3` -> 54.3. The range
+  is reported whenever `n >= 7`, also when the week has too few values.
+- **Range label** (`RANGE_LABEL`, field `range_label`): "the range most of your last 28 days
+  fell in". "Your last 28 days" are the baseline window's 28 days, which end the day before
+  the 7 days being averaged. Never "your usual range" (review 3.8) and no longer "the middle
+  half" (that named the 25th-75th band).
+- `difference = week_mean - median`, `difference_pct = difference / median x 100` (null when the
   median is 0).
-- **Descriptor**: `above_usual` when `latest > p75`, `below_usual` when `latest < p25`, else
-  `within_usual` (boundaries inclusive), compared on unrounded values.
-- **Confidence** = `min(confidence of the window values and the latest) x min(1, n / 14)`: the
-  weakest input bounds it, and a baseline from 7 values gets half the weight of one from 14 or
-  more. **Source** = the least certain input source (section 6.3 order); `wearable` for
-  imported data.
-- Shape: `{metric, unit, latest_date, latest_value, baseline_start, baseline_end, n, min_n: 7,
-  baseline_median, usual_low, usual_high, difference, difference_pct, descriptor, sentence,
-  source, confidence, label: "Measured", engine_version}`. Empty input: everything null, `n = 0`,
-  `not_enough_data`.
-- **Fixed templates** (`TEMPLATES`; values rounded half up to whole bpm / ms / minutes at this
-  presentation step only, sleep shown as `7 h 20 min`, dates as `10 Oct 2026`):
-  - within / above / below: "Your {label} on {date} was {value}, within (above, below) your usual
-    range of {low} to {high} over the last 28 days."
-  - not enough data: "Your {label} on {date} was {value}. There are {n} values in the 28 days
-    before it; a usual range needs at least 7."
+- **Descriptor**: `above_usual` when the 7-day mean is above the 90th percentile, `below_usual`
+  when below the 10th, else `within_usual` (boundaries inclusive), compared on the values the
+  sentence shows (`presentation_value`: whole bpm / ms half up; sleep to the nearest 15 minutes
+  half up), for every metric. So the word always agrees with the shown numbers: a sleep mean of
+  442 min with a 90th percentile of 440 shows "7 h 15 min" against "... to 7 h 15 min" and is
+  `within_usual`, not "above". The `week_mean`, `latest_value`, `usual_low`, `usual_high`,
+  `difference` fields stay unrounded.
+- **Confidence** (with a comparison) = `min(confidence of the baseline and the 7-day values)
+  x min(1, n / 14)`: the weakest input bounds it, and a range from 7 values gets half the
+  weight of one from 14 or more. **Source** = the least certain source among the values used
+  (section 6.3 order); `wearable` for imported data.
+- **Precision** (`METRIC_PRECISION`, field `precision`): `lower` for `hrv_sdnn`, `standard` for
+  the others. Apple Health samples SDNN through the day in short readings, so single values
+  scatter more than an overnight RMSSD; the client labels the card "Less precise; trend only".
+  The computation is the same. **Counting word** (`METRIC_COUNT_UNIT`, field `count_unit`):
+  `days` for `hrv_sdnn`, `nights` for the others.
+- Shape: `{metric, unit, precision, count_unit, as_of, week_start, week_n, min_week_n: 3,
+  week_mean, latest_date, latest_value, baseline_start, baseline_end, n, min_n: 7,
+  baseline_median, usual_low, usual_high, range_label, difference, difference_pct, descriptor,
+  sentence, source, confidence, label: "Measured", engine_version}`. Empty input: `week_n = 0`,
+  `n = 0`, the values null, `not_enough_data`.
+- **Fixed templates** (`TEMPLATES`; values rounded half up to whole bpm / ms at this
+  presentation step only; sleep rounded half up to the nearest 15 minutes and shown as
+  `7 h 15 min`, `7 h` or `45 min`, because consumer sleep time is within about an hour of the
+  laboratory at best (review section 4.6); dates as `10 Oct 2026`; counts as "6 nights",
+  "1 night", or "3 days" for SDNN. The returned numbers are never rounded):
+  - within / above / below: "Over the 7 days to {date} your {label} averaged {value} (from
+    {N nights}), within (above, below) the range most of your last 28 days fell in ({low} to
+    {high})."
+  - not enough data: "Over the 7 days to {date} your {label} averaged {value} (from
+    {N nights}). There are {n} values in the 28 days before that; the range needs at least 7."
+  - not enough nights: "Not enough nights (days) this week for a 7-day average of your
+    {label}: {week_n} of the 7 days to {date} have a value; it needs at least 3."
   - empty: "No {label} values have been imported yet."
   Labels: "resting heart rate", "heart rate variability (SDNN)", "heart rate variability
   (RMSSD)", "sleep duration". The templates are shared; each metric's label makes its sentences
-  its own, and both HRV labels name their statistic, so the existing SDNN sentences are
-  unchanged and an RMSSD sentence can never read as SDNN (decision for J1, 2026-10-12). No readiness
+  its own, and both HRV labels name their statistic, so an RMSSD sentence can never read as
+  SDNN (decision for J1, 2026-10-12). No readiness
   score, no good/bad or "recovered" wording, no advice; every rendering passes
   `app.safety.language.find_violations` (tests in `tests/test_engine_recovery.py`). Because the
-  comparison uses unrounded values, a value just outside the range can display with the same
-  rounded number as the range bound.
+  comparison uses the rounded values, a mean shown with the same number as a range bound is
+  always "within".
+- Thresholds (7 days and 3 values, 28 days and 7 values, the two percentiles) are expert
+  defaults, pending a sport scientist's review.
 
 **Two HRV metrics, never mixed (engine 0.5.0).** Apple Health reports HRV as SDNN (standard
 deviation of the beat-to-beat intervals); WHOOP and Garmin report RMSSD (root mean square of
 successive differences). They are different statistics on different scales, so they are separate
-metrics: `hrv_sdnn` and `hrv_rmssd` each have their own series, baseline, usual range and
+metrics: `hrv_sdnn` and `hrv_rmssd` each have their own series, 7-day mean, range and
 sentence. No conversion between them, no combined baseline.
 
 **One source per metric (engine 0.5.0).** When several source apps report the same metric, the
@@ -843,13 +1265,16 @@ are keyed by date (daily) or week start (weekly); the catalogue's lag pairs `x[k
 
 | Id | x | y | Period, lag | Minimum n |
 |---|---|---|---|---|
-| `weekly_load_vs_next_week_soreness` | weekly session-RPE total | mean overall soreness check-in (1-7) of the following week | week, +7 days | 8 |
-| `daily_load_vs_next_day_sleep` | daily session-RPE total | sleep_min dated the next day (the night after) | day, +1 | 20 |
-| `daily_load_vs_next_day_resting_hr` | daily session-RPE total | resting HR the next day | day, +1 | 20 |
-| `weekly_load_vs_weekly_fatigue` | weekly session-RPE total | mean fatigue rating (1-7 check-in) of the same week | week, 0 | 8 |
+| `weekly_load_vs_next_week_soreness` | weekly session-RPE total | mean overall soreness check-in (1-7) of the following week | week, +7 days | 12 |
+| `daily_load_vs_next_day_sleep` | daily session-RPE total | sleep_min dated the next day (the night after) | day, +1 | 30 |
+| `daily_load_vs_next_day_resting_hr` | daily session-RPE total | resting HR the next day | day, +1 | 30 |
+| `weekly_load_vs_weekly_fatigue` | weekly session-RPE total | mean fatigue rating (1-7 check-in) of the same week | week, 0 | 12 |
 
 (The wellness check-in has no energy scale; fatigue is the existing 1-7 field. The caller decides
-which weeks and days count, e.g. logged weeks only, as in section 6.7.)
+which weeks and days count, e.g. logged weeks only, as in section 6.7.) Minimums were 8 weeks /
+20 days until 2026-12-04; raised by owner decision (medical and biomechanics review, sections
+3.9 and 4.7): with 8 pairs |rho| >= 0.5 arises from pure noise in 21.6% of comparisons (exact
+enumeration, reproduced for this change), and the 5% critical value at n 8 is 0.738.
 
 **Recovery series (engine 0.5.0).** The resting HR and sleep series are the series of the source
 app chosen by `select_recovery_source` for that metric (section 11.2); the backend passes it and
@@ -862,39 +1287,952 @@ the engine never merges sources. No analysis uses HRV; if one is added it is met
   series is constant or n < 2. Spearman C. (1904), Am J Psychol.
 - **Status**: `not_enough_data` when `n < min_n` (no rho exposed); `constant_series` when rho is
   undefined; else `shown`.
-- **Strength** from `|rho|`: < 0.1 "no clear pattern", < 0.3 "a weak tendency", < 0.5 "a moderate
-  tendency", >= 0.5 "a stronger tendency" (strength key `clear`). The top band says "stronger",
-  not "clear", because samples are small (8 weeks / 20 days) and a high |rho| there can still be
-  noise (safety review 2026-10-11). Thresholds and wording are expert defaults, **pending
-  sport-scientist review**. **Direction**: rho > 0 "higher", < 0 "lower" (sleep: "more" /
-  "less"); none for "no clear pattern".
+- **Chance threshold** (2026-12-04). A tendency is described only when `|rho| >=
+  critical_rho(n)`, the two-sided alpha = 0.05 critical value of Spearman's rho for n pairs;
+  otherwise the result is still `shown` but with the "no clear pattern" sentence, strength
+  `no_clear_pattern` and no direction. n 5 to 30: `SPEARMAN_CRITICAL_05`, the published table
+  (Zar J.H. 1972, J Am Stat Assoc 67:578-580; Zar, Biostatistical Analysis, Table B.20, column
+  alpha(2) = 0.05): 12: 0.587, 13: 0.560, 14: 0.538, 15: 0.521, 16: 0.502, 17: 0.487, 18:
+  0.471, 19: 0.460, 20: 0.447, 21: 0.436, 22: 0.425, 23: 0.416, 24: 0.407, 25: 0.398, 26: 0.390,
+  27: 0.383, 28: 0.375, 29: 0.368, 30: 0.362 (5 to 11: 1.000, 0.885, 0.785, 0.738, 0.700,
+  0.648, 0.618). n 5 to 18 were re-derived from the exact null distribution over all n! rank
+  orders: the smallest attainable `|rho|` with P <= 0.05, truncated to 3 decimals so the
+  threshold selects exactly the exact rejection set (2026-12-04: n 6, 7, 16, 17, 18 had been
+  rounded up to 0.886, 0.786, 0.503, 0.488, 0.472, which reported the attainable critical values
+  0.88571, 0.78571, 0.50294, 0.48775 and 0.47162 as no clear pattern; e.g. n 16 with sum d^2 = 338
+  gives rho 0.50294, P = 0.0493, now a tendency); 19 to 30 are Zar's approximations, checked only
+  by simulation (P between 0.048 and 0.0501);
+  **the table must be checked against the published source before launch**. n > 30: `r = t /
+  sqrt(n - 2 + t^2)` with `t` the 0.975 quantile of Student's t on n - 2 degrees of freedom,
+  from the Cornish-Fisher expansion (Abramowitz and Stegun 26.7.5, terms to 1/df^4; matches
+  published t tables to 4 decimals for df >= 28), e.g. n 31: 0.355, n 60: 0.254, n 100: 0.197.
+  This is an approximation: the false-positive rate under no association is about 5%, not exactly
+  5% (Monte Carlo: 0.0506 at n 31 to 35, 0.0503 at n 60).
+  n < 5: never (infinite threshold). The threshold assumes no ties; rho itself is tie-corrected.
+  Four fixed analyses, no search across pairs, so no multiple-comparison correction.
+- **Strength** (field only; not in the sentence since 2026-12-04): `no_clear_pattern` when below
+  the chance threshold; otherwise the `|rho|` band < 0.3 `weak`, < 0.5 `moderate`, >= 0.5
+  `clear`, with a floor of `weak` (a significant |rho| < 0.1 is possible only at n >= 385).
+  No strength words anywhere user- or model-facing: the Ask Zamor fact pack sends `pattern`
+  "a tendency" (any strength other than `no_clear_pattern`) or "no clear pattern", plus
+  `direction` when present; `STRENGTH_WORDS` ("a weak / moderate / stronger tendency") was
+  removed on 2026-12-04, so the model can never say more than the screen. Bands are
+  expert defaults, **pending sport-scientist review**. **Direction**: rho > 0 "higher", < 0
+  "lower"; none for `no_clear_pattern`.
 - **Source and confidence** (CLAUDE.md rule 3; orchestrator decision 2026-10-11). The caller may
   pass `x_source` / `y_source` (default `reported`) and `x_confidence` / `y_confidence`.
   `source` = the least certain of the two (section 6.3 order), always present. A series without a
   given confidence counts **0.8** when its source is `reported` (athlete self-report) and **1.0**
   otherwise. When `status` is `shown`:
   `confidence = min(c_x, c_y) x min(1, n / (2 x min_n))`, so a result at exactly the minimum
-  sample gets half the series confidence and full weight needs twice the minimum (16 weeks, 40
+  sample gets half the series confidence and full weight needs twice the minimum (24 weeks, 60
   days). Null when not shown (`not_enough_data`, `constant_series`). Example: weekly load and
-  soreness both self-reported, 8 weeks: `0.8 x min(1, 8 / 16) = 0.4`. Expert default.
+  soreness both self-reported, 12 weeks: `0.8 x min(1, 12 / 24) = 0.4`. Expert default.
 - Shape: `{analysis_id, period, x_description, y_description, n, min_n, status, rho, strength,
   direction, first, last, sentence, caveat, source, confidence, label: "Association",
   engine_version}`. No p-values, confidence intervals or predictions; `n` is shown with every
   result.
 - **Fixed templates** (examples; one per analysis in `CATALOGUE`):
-  - tendency: "In your data, weeks with higher estimated load tended to be followed by weeks with
-    {higher|lower} soreness ratings ({strength}, {n} weeks)."; "... days with higher estimated
-    load tended to be followed by nights with {more|less} sleep ({strength}, {n} days)."; "...
-    followed by days with a {higher|lower} resting heart rate ..."; "... weeks with higher
-    estimated load tended to be weeks with {higher|lower} fatigue ratings ...".
-  - no clear pattern: "In your data, there was no clear pattern between weekly estimated load
-    and the following week's soreness ratings ({n} weeks)." (and per analysis).
+  - tendency (2026-12-04, review section 4.7; "heavier" = higher estimated session-RPE load; no
+    strength adjective; n is the number of pairs, which need not be consecutive, hence "Across
+    {n} weeks in your log" rather than "Over your last {n} weeks"):
+    "Across {n} weeks in your log, heavier weeks tended to be followed by {more|less} soreness on
+    your check-ins (the 1-7 soreness rating)."; "Across {n} days in your log, heavier days tended
+    to be followed by {more|less} sleep that night."; "Across {n} days in your log, heavier days
+    tended to be followed by a {higher|lower} resting heart rate the next day."; "Across {n}
+    weeks in your log, heavier weeks tended to come with {more|less} fatigue on your check-ins
+    (the 1-7 fatigue rating)."
+  - no clear pattern (also below the chance threshold): "In your data, there was no clear
+    pattern between weekly estimated load and the following week's soreness check-ins ({n}
+    weeks)."; "... daily estimated load and the following night's sleep duration ({n} days).";
+    "... daily estimated load and the next day's resting heart rate ({n} days)."; "... weekly
+    estimated load and fatigue check-ins in the same week ({n} weeks)."
   - not enough data: "Not shown yet: {n} {weeks|days} have both values, and at least {min_n} are
     needed."
   - constant: "Not shown: one of the two values was the same in all {n} {weeks|days}, so there
     is no pattern to describe."
-  - caveat under every result: "This describes your past data only. It does not show that one
-    causes the other."
+  - caveat (the `caveat` field of every result, 2026-12-04, review section 4.7): "A pattern in
+    your own log, not proof of cause; it may change." (until 2026-12-04: "This describes your
+    past data only. It does not show that one causes the other.")
   No causal verbs (causes, leads to, because, results in, drives, due to), no "will", no
   prediction; every rendering passes the safety checker (tests in
   `tests/test_engine_associations.py`; the caveat names causation only to deny it).
+
+## 12. Region coverage, KB 0.5.0
+
+**Status: `expert_estimate`, not yet reviewed by a sport scientist.** This section records which
+body regions the model has and why. Region weights describe estimated relative exposure; they
+are not forces or tissue stress, and nothing here diagnoses, predicts injury or says a region is
+at risk.
+
+### 12.1 Region list
+21 regions plus `whole_body` (`backend/knowledge_base/body_regions.yaml`). KB 0.5.0 added five so
+that the body map is covered from the neck down:
+
+| id | display name | what it stands for | added |
+|---|---|---|---|
+| `neck` | Neck | cervical spine and neck muscles | 0.5.0 |
+| `shoulder` | Shoulder | | |
+| `upper_arm` | Upper arm (biceps and triceps) | elbow flexors and extensors | 0.5.0 |
+| `elbow` | Elbow | | |
+| `forearm_wrist` | Forearm and wrist | forearm muscles and the wrist joint | |
+| `hand` | Hand and fingers | grip, finger joints, ball and implement contact | 0.5.0 |
+| `upper_back` | Upper back and scapular muscles | | |
+| `chest` | Chest | | |
+| `trunk_obliques` | Trunk and obliques | | |
+| `lumbar` | Lower back | | |
+| `hip_glutes` | Glutes and hip abductors | | |
+| `hip_adductors` | Adductors and groin | | |
+| `hip_flexors` | Hip flexors | | |
+| `quadriceps` | Quadriceps | | |
+| `hamstrings` | Hamstrings | | |
+| `knee` | Knee (incl. patellar tendon) | | |
+| `calves` | Calves | | |
+| `shin` | Shin (tibialis anterior and tibia) | front of the lower leg | 0.5.0 |
+| `achilles` | Achilles tendon | | |
+| `ankle_foot` | Ankle (was "Ankle and foot") | the ankle joint; **the id is unchanged** | renamed 0.5.0 |
+| `foot` | Foot (incl. plantar fascia) | sole, plantar fascia, foot muscles, toes | 0.5.0 |
+| `whole_body` | Whole body (systemic) | metabolic and global neuromuscular demand | |
+
+Region ids are permanent: stored estimates and soreness entries reference them, so `ankle_foot`
+kept its id and only its display name changed. A soreness entry logged on `ankle_foot` before
+0.5.0 is now shown as "Ankle" (the athlete may have meant the foot; entries are not migrated).
+
+The list follows the body areas of the IOC consensus statement on recording and reporting injury
+and illness in sport (Bahr R. et al., 2020, Br J Sports Med 54(7):372-389), which separates
+neck, shoulder, upper arm, elbow, forearm, wrist, hand, lower leg, ankle and foot. The model
+keeps its own finer split of the thigh, hip and lower leg by muscle group, because exposure is
+described per muscle group there, and merges forearm with wrist.
+
+### 12.2 How the new regions get exposure
+Section 4 is unchanged: `exposure = scaled x weight[region][load_type]`. Weights are **not
+normalised** across regions, so adding a region to an activity adds that region's exposure and
+changes no other region. Rules used for KB 0.5.0:
+- **Existing weights stay**, except `ankle_foot` `impact`, which is shared with `foot` so that
+  the two sum to the old weight, the foot taking the larger part (0.8 -> 0.4 + 0.4; 0.6 -> ankle
+  0.2 + foot 0.4; 0.4 -> 0.2 + 0.2). `ankle_foot` `joint` and `deceleration` stay on the ankle.
+  Exceptions are listed in the KB CHANGELOG.
+- **`foot`**: `impact` (ground contact), `tendon` (plantar fascia at push-off and in hops),
+  `repetition` (soccer ball contacts), `muscular` (swim kick). Tennis entries that had no
+  `impact` weight before 0.5.0 carry their foot weight as `deceleration` (braking foot plants),
+  so the same tennis entries respond to the surface modifier as before (section 7).
+- **`shin`**: `impact` (tibial loading in running and landing) and `muscular` (tibialis anterior
+  at foot strike, in braking and in kicking).
+- **`hand`**: `muscular` (grip), `repetition`, `joint` (fingers) and, outside tennis, `impact`
+  (volleyball contacts, catching). Tennis entries carry no `impact` on the hand, so the surface
+  modifier (section 7.3) still reaches lower-limb regions only.
+- **`upper_arm`**: `muscular` and `repetition`; `tendon` for throwing and pitching.
+- **`neck`**: `muscular`, `joint` and `repetition`, mainly swimming; low weights for the tennis
+  serve and overhead, volleyball, golf, soccer and the overhead press.
+A new region's weights are on the same scale as the entry's other regions and do not exceed the
+entry's main regions. Running and cycling entries carry no arm, hand or neck weights.
+
+### 12.3 Sources
+These informed **which structures a movement involves**, not the numbers; every weight is an
+expert estimate. Checked by web search on 2026-12-01 unless marked.
+- Region list: Bahr R. et al. (2020), "International Olympic Committee consensus statement:
+  methods for recording and reporting of epidemiological data on injury and illness in sport
+  2020", Br J Sports Med 54(7):372-389. (Publication checked; the body-area list is cited from
+  memory and should be confirmed against the full text.)
+- Tennis upper arm and grip: Morris M., Jobe F.W., Perry J., Pink M., Healy B.S. (1989),
+  "Electromyographic analysis of elbow function in tennis players", Am J Sports Med
+  17(2):241-247 (triceps and pronator teres in the serve, elbow flexors in the forehand, wrist
+  extensors in every stroke).
+- Throwing and overhead sports: Escamilla R.F., Andrews J.R. (2009), "Shoulder muscle recruitment
+  patterns and related biomechanics during upper extremity sports", Sports Med 39(7):569-590
+  (biceps and triceps activity in throwing, the tennis serve and the volleyball spike).
+- Softball: Rojas I.L. et al. (2009), "Biceps activity during windmill softball pitching", Am J
+  Sports Med 37(3):558-565 (higher biceps activity in the windmill pitch than in an overhand
+  throw).
+- Running, shin: Meardon S.A. et al. (2021), "Peak and per-step tibial bone stress during walking
+  and running in female and male recreational runners", Am J Sports Med. Uphill and faster
+  running are reported to raise internal tibial loading in treadmill studies (found in the same
+  search; no single paper cited).
+- Kicking: Lees A., Asai T., Andersen T.B., Nunome H., Sterzing T. (2010), "The biomechanics of
+  kicking in soccer: a review", J Sports Sci 28(8):805-817.
+- Volleyball hand: Bere T. et al. (2015), "Injury risk is low among world-class volleyball
+  players: 4-year data from the FIVB Injury Surveillance System", Br J Sports Med
+  49(17):1132-1137. Used only to decide that finger contacts belong on `hand`; the model makes
+  no injury statement.
+- Swimming: front-crawl EMG reviews describe elbow flexors in the catch and triceps in the push
+  phase; no specific paper was verified, and the neck weights (breathing rotation, sighting,
+  extension in butterfly and breaststroke) rest on general knowledge of the strokes.
+- Strength lifts (grip on `hand`, triceps and elbow flexors on `upper_arm`) and plantar fascia
+  loading at push-off rest on general anatomy; no specific paper was verified.
+
+### 12.4 Not added
+- **Head and face**: the only body area of the mesh without a region. Exposure there is contact
+  (ball, ground, another player), which the model does not estimate from training logs.
+- **Thoracic spine** and **abdomen**: present as body areas in the IOC list; here they stay
+  within `upper_back` and `trunk_obliques`.
+- **Wrist as its own region**: stays merged in `forearm_wrist`; splitting it would mean renaming
+  an id that stored data references.
+- **Hip joint** and **thigh as one area**: the existing muscle-group regions already cover them.
+
+### 12.5 Open questions for the sport-scientist review
+Whether the ankle/foot impact split should conserve the old weight or give the foot the full
+weight (per-region demand would argue for the latter; conserving avoids raising the lower-leg
+total by a naming change); whether `impact` is the right load type for tibial loading; neck
+weights for the swimming strokes; `hand` `impact` for volleyball and catching; whether soccer
+heading deserves more than the lowest neck weight; grip weights for lifts when straps are used.
+
+## 13. Per-structure estimates (engine 0.6.0, KB 0.6.0)
+
+**Status: `expert_estimate`, not yet reviewed by a sport scientist. No validated method exists
+for splitting training load between the muscles of a region.** What follows shares a region's
+estimate out between the region's muscles, tendons, fascia and ligaments using knowledge-base
+shares that are expert estimates pending a sport scientist's review. The results are relative AU
+on the regional scale. They are not forces, not tissue stress and not measurements, and nothing
+here diagnoses, predicts injury or says a structure is at risk. Owner decision 2026-12-03
+(docs/PROGRESS.md "Decisions"): each muscle and tendon on the Detailed 3D view gets its own
+estimate instead of its region's level; the owner was told there is no validated method behind
+it.
+
+### 13.1 What is computed
+For each region, each contribution to it (section 4 records which activity produced how much) is
+shared out between the region's structures. Nothing is added or removed: **the structures of a
+region always sum to the region's total**, for a session and for a week. A region's value, its
+load types, its comparisons and its reference (sections 6.9 and 6.15) are unchanged.
+`whole_body` is systemic and has no structures.
+
+### 13.2 Structures and base shares (`knowledge_base/structures.yaml`)
+114 structures in the 21 mapped regions, with the ids, names, kinds (`muscle`, `tendon`,
+`fascia`, `ligament`) and regions of the anatomy model (`tools/anatomy/structures.json`). Each
+has a `base_share`; the shares of one region sum to 1.0.
+- **Muscles (`share_basis: volume`)**: in proportion to `volume_cm3` (one side, measured from
+  the anatomy model), over the part of the region that is not hand-set, rounded to 4 decimals.
+  Volume as a stand-in for a muscle's share is an expert assumption: larger muscles can produce
+  more force, but volume does not say how much a muscle works in a given movement.
+- **Hand-set (`share_basis: expert_estimate`)**, in steps of 0.1, each with an evidence note:
+  the five structures drawn by hand on the model, whose volume there is a placeholder and is not
+  used (`latissimus_dorsi` 0.4, `rectus_abdominis` 0.4, `patellar_tendon` 0.4,
+  `quadriceps_tendon` 0.3, `plantar_fascia` 0.4), and every tendon, fascia and ligament, whose
+  volume says nothing about how much force passes through it (`iliotibial_band` 0.2,
+  `long_plantar_ligament` 0.1, `achilles_tendon` 1.0). The knee region is mostly tendon, so its
+  one muscle is hand-set too (`popliteus` 0.1). The Achilles region has one structure, which
+  carries the whole region.
+
+The loader rejects an unknown region, a structure on `whole_body`, a mapped region without a
+structure, shares of a region that do not sum to 1.0 (tolerance 1e-6), a volume-based share
+that is not a muscle or is not in proportion to its volume (tolerance 0.001), and a hand-set
+share without an evidence note.
+
+### 13.3 Emphasis per movement pattern (`knowledge_base/movement_patterns.yaml`)
+A movement pattern may carry `structure_emphasis`: structure id -> factor. The only factors are
+**0.5** (involved less than its base share), **1.5** (more) and **2.0** (much more)
+(`STRUCTURE_EMPHASIS_FACTORS`); a structure a pattern does not list has factor 1.0. Examples:
+`squat` gives the three vasti 1.5 and `rectus_femoris` 0.5; `sprint` gives
+`biceps_femoris_long_head` 2.0; `overhead_serve_throw` gives the four rotator cuff muscles 2.0;
+`striking` gives `extensor_carpi_radialis_brevis` 2.0; `landing` gives `patellar_tendon` 2.0.
+32 of the 33 patterns carry a map (`isometric_hold` does not: a hold can be of anything). Each
+map has an evidence note; every one is `expert_estimate` from general functional anatomy, and
+none cites a study. A factor only moves estimate between the structures of one region, so a
+factor on the only structure of a region (the Achilles tendon) changes nothing and is recorded
+for completeness.
+
+### 13.4 Formula (`load_engine/structures.py`, pure and deterministic)
+```
+amount(region, activity)   = sum of the activity's contributions to the region, all load types
+emphasis(activity, s)      = mean over the activity's movement patterns of the pattern's factor
+                             for structure s (1.0 where the pattern does not list s)
+share(activity, s)         = base_share(s) x emphasis(activity, s)
+                             / sum over the region's structures s' of base_share(s') x emphasis(activity, s')
+value(s)                   = sum over activities of amount(region, activity) x share(activity, s)
+share_of_region(s)         = value(s) / region total
+```
+- All load types of the region are summed before the split; structures have no load-type
+  breakdown.
+- An activity with several patterns takes the plain mean of their factors, so a factor is
+  diluted in an activity that mixes many patterns (a match), and applies in full to a
+  single-pattern exercise (a back squat).
+- A contribution whose activity the current knowledge base does not have (a stale row), and an
+  exposure stored without contributions, use the base shares (emphasis 1.0).
+- A contribution with provenance `ai` uses the stored AI profile's own factor for the
+  structure (0.5, 1.5 or 2.0; 1.0 when not listed) as its emphasis (section 14.7).
+- Contributions are scaled to the stored exposure value, so the structures of a region sum to
+  the region's total whatever a stored row holds.
+- A region id without structures (`whole_body`, or an id the knowledge base lacks) gives no
+  rows. Structures with value 0 are not listed.
+- Week: the amounts of the week's sessions are added per region and activity, then split.
+  Rows are ordered by value descending, then structure id.
+
+### 13.5 Confidence and source (CLAUDE.md rule 3)
+`confidence(s) = region confidence x STRUCTURE_SPLIT_CONFIDENCE`, with
+`STRUCTURE_SPLIT_CONFIDENCE = 0.5` (an engine constant, an expert choice and not a measured
+value): the split is an extra, unvalidated step on top of the region estimate, so a structure is
+never reported with more than half the region's confidence. The region confidence is the
+value-weighted mean of the region's exposure confidences (the rule of section 6.9; for a session
+over its own exposures). `source` is the source of the estimate the region came from: the
+week's source for a week (section 6.3), the session estimate's source for a session.
+
+### 13.6 Structure reference
+`structure_reference(week, history, start, kb)` is built exactly like the regional reference of
+section 6.15: it looks at the shown week and at those of the 4 weeks before it that have a
+logged session, and returns `StructureReference`:
+- `weeks`: how many of those 4 earlier weeks are logged (0..4; the same number as
+  `regional_reference.weeks`);
+- `structure`: the largest weekly value of any single structure in those weeks.
+Because the shown week is included, no structure of the shown week exceeds the reference. A
+client scales a structure's colour as `value / structure` with the cut-offs of section 6.15.
+The reference is the athlete's own history, never a limit, a target or a threshold.
+
+### 13.7 Where it appears
+- `GET /load/weekly`: `structures` (one row per structure with a value above 0: `structure_id`,
+  `region_id`, `value`, `share_of_region`, `confidence`, `source`) and `structure_reference`.
+  Both are set by the endpoint; the engine's own `weekly_summary` output leaves them empty and
+  null. The shared weekly view carries them under the same `load` category as `regions`.
+- `GET /kb/structures`: the catalogue (id, name, kind, region).
+- `session_structures(regional, kb, source=...)` does the same for one session; no endpoint
+  returns it yet.
+- **Engine 0.8.0: every row carries `display: "group"`.** The split is still computed and
+  returned, but a client shades a structure by its muscle group (`region_id`, with the group's
+  value from the muscle view of section 6.17), so all structures of a group share one shade;
+  the row's own `value` and `share_of_region` are not shown as a per-muscle number or shade.
+  Reason: the shares are unvalidated and the per-muscle picture claimed a precision the method
+  does not have (docs/research/medical-biomechanics-review.md 3.2). Tendon, fascia and
+  ligament structures are not shaded from the estimate at all; those tissues are described by
+  the counts of section 15.
+- Nothing is stored: no table, column or stored JSON holds a structure value.
+
+### 13.8 Worked example
+Back squat, 5 x 5, intensity high, parser confidence 0.8 (KB entry: base unit sets, unit scale
+3.0 from KB 0.7.0, mapping confidence moderate, one movement pattern `squat`, quadriceps
+`muscular` 1.0). Section 4: scaled = 5 x 1.3 x 3.0 = 19.5, quadriceps = 19.5 x 1.0 = 19.5,
+confidence = 0.8 x 0.75 = 0.6. (Until KB 0.7.0 the entry was in reps at 0.3 and the same
+session gave 25 x 1.3 x 0.3 = 9.75; the shares below are the same.)
+
+| structure | base share | `squat` factor | base x factor | share | value |
+|---|---|---|---|---|---|
+| `rectus_femoris` | 0.2516 | 0.5 | 0.12580 | 0.1008 | 1.965 |
+| `vastus_lateralis` | 0.3639 | 1.5 | 0.54585 | 0.4372 | 8.526 |
+| `vastus_medialis` | 0.2020 | 1.5 | 0.30300 | 0.2427 | 4.733 |
+| `vastus_intermedius` | 0.1825 | 1.5 | 0.27375 | 0.2193 | 4.276 |
+| sum | 1.0000 | | 1.24840 | 1.0000 | 19.500 |
+
+Each structure's confidence is 0.6 x 0.5 = 0.3 and its source is the session's. The region's
+value (19.5) is unchanged. Had the squat been one of two patterns of an activity and the other
+pattern listed none of these muscles, the factors would be the means (0.75 for rectus femoris,
+1.25 for each vastus) and the shares closer to the base shares.
+
+### 13.9 Limits and open questions for the sport-scientist review
+- Volume is not activation, and a single share per muscle cannot follow technique, load,
+  fatigue or the individual. The numbers order the structures of a region plausibly; they do
+  not measure them.
+- Tendons, fascia and ligaments have hand-set shares in steps of 0.1 with no data behind them.
+- Structures that the anatomy model does not list (for example the internal oblique, the
+  transversus abdominis, the multifidus) have no share; their part of a region goes to the
+  listed structures of that region.
+- A structure belongs to exactly one region. A muscle that crosses two regions (the long head
+  of the triceps at the shoulder, the gastrocnemius at the knee) is only counted where it is
+  listed.
+- A region with few listed structures gives each of them a large part: after a back squat the
+  largest single structure is `longissimus_thoracis` (0.67 of the lower back, which lists three
+  structures), ahead of `gluteus_maximus` and `vastus_lateralis`. Values are comparable within a
+  region; across regions they also reflect how finely the anatomy model divides each region.
+- Left and right are not split per structure (the side split of section 8 stays per region).
+- Open: whether the mean over an activity's patterns should be weighted; whether
+  `STRUCTURE_SPLIT_CONFIDENCE` should differ for hand-set structures; whether any structure
+  should be shown at all for regions whose shares are entirely hand-set (knee, foot in part).
+
+## 14. AI estimates for activities the knowledge base does not know (ADR 0003, rulebook 0.3.0)
+
+**Status: no validated method exists for estimating regional load from a text description, by
+a model or by a person. Every constant in this section is set by us and not validated.** The
+values are relative estimates in AU on the regional scale of section 4. They are not forces,
+not tissue stress and not measurements, and nothing here diagnoses or says a region is at
+risk. Owner decision 2026-12-03 (`docs/decisions/0003-ai-load-estimator.md`,
+`docs/research/ai-load-rules-proposal.md` section 10, decisions D1 to D12). Background:
+`docs/research/ai-load-rules-sport-science.md` and `ai-load-rules-model-precision.md`.
+
+Code: `load_engine/ai_profile.py` (rulebook constants, checks, merge, confidence, arithmetic;
+pure and deterministic), `load_engine/regional.py` (`_ai_estimate`), `parser/estimator/` (the
+provider call, docs/PARSER_CONTRACT.md "Estimator contract"), `services/ai_estimates.py`
+(storage and scheduling, docs/DATA_MODEL.md "AI activity profiles"). `RULEBOOK_VERSION =
+"0.3.0"` (0.1.0 was the rulebook before policy `always`, section 14.16; 0.3.0 adds the `sets`
+row of the unit-scale table, section 14.3, with prompt 1.2.0 and schema 1.1.0: the prompt
+gains that table row and the words "or sets", the schema the enum value; no other rule or
+wording changed, and no model call was made for it); it is bumped whenever a level anchor, a constant, a check or the combination rule
+changes. The fields this adds to the stored output (`ai_estimates`, `provenance`, `ai_state`)
+came with `ENGINE_VERSION` 0.7.0 (section 6.1), an output-shape change only. Tests:
+`tests/test_ai_profile.py`, `test_ai_regional.py`, `test_estimator_prompt.py`,
+`test_estimator_client.py`, `test_estimator_service.py`, `test_ai_estimates_api.py`.
+
+### 14.1 Scope and policy
+- `AI_ESTIMATE_POLICY=off` (the default, D9): no estimator call is made, no profile row is read
+  or written, and every estimate is exactly what the table gives (sections 1 to 13).
+- `AI_ESTIMATE_POLICY=unmatched` (D2): an activity the table does not know may get a regional
+  estimate from a stored AI profile. "Does not know" means the activity has no `canonical_id`
+  (`no_match`) or one the current knowledge base lacks (`unknown_id`). An activity the table
+  knows uses its table entry alone under this policy, also when its quantity is missing
+  (`missing_quantity` stays the table's reason and no call is made).
+- `AI_ESTIMATE_POLICY=always` (owner decision of 2026-12-04): everything `unmatched` does,
+  and in addition an activity the table knows is sent to the estimator. Such an activity keeps
+  the table's dose, unit scale and modifiers; its levels may move by at most one from the
+  table's, and it falls back to the table alone when there is no usable profile. Section
+  14.16. Sections 14.2 to 14.13 describe an activity the table does not know, under either
+  policy.
+- What the model decides: for one activity, an involvement level 0 to 5 per body region and
+  load type, a unit-scale class, the nearest table activity and how well it fits, and an
+  emphasis for some structures. Each comes from a fixed set.
+- What code decides: every number. The engine applies the formula of section 4 to the
+  athlete's stated dose with the stored levels as weights (D1, D4). The model also returns its
+  own numbers; they are compared with the engine's and never stored as an estimate.
+- Session-RPE load, EWMA, monotony, strain, serve counts, the surface modifier and the
+  dominant-side split are not touched by any of this.
+
+### 14.2 What is sent and what comes back
+One request per activity, separate from the parse call (D12). It carries one activity
+descriptor (D11): the activity's name as the athlete wrote it (cleaned, at most 120
+characters), the session's sport, the activity kind, the base unit and its amount, the stated
+minutes, sets, reps, count and count unit, the stated kilograms, the effort rating (the
+activity's, else the session's), and the intensity band with where it came from (`stated`, `from_rpe`, `assumed`).
+Never the athlete's name, id, age, the date, notes, soreness text or the session's other
+activities. The system prompt is the rulebook text and the fixed lists rendered from the loaded
+knowledge base; the user message adds the five nearest table activities with their levels.
+
+One answer (`EstimatorSample`) holds, in generation order: what the model understood the
+activity to be; whether it cannot estimate it and why; the reference activity (`anchor_id`,
+or `none`) and its fit (`exact`, `close`, `none`); the inputs it says it used
+(`stated_inputs`: base unit, amount, intensity band and source, unit-scale class); the levels
+(`regions[]`: region, load type, level, rule, a short basis); structure emphasis
+(`structures[]`); its own numbers (`model_values[]`) and its top regions (`ranked_regions[]`).
+The model is never asked how confident it is (D8).
+
+The intensity band is resolved by the program before the call with the rule of section 4
+(activity intensity > activity RPE > session RPE > default moderate), so the model does not
+choose it.
+
+### 14.3 Dose and unit-scale classes
+The dose is the athlete's own stated quantity; nothing is invented (D7).
+- Base unit of an unmatched activity: `minutes` when a duration is stated, else `reps` (sets x
+  reps) when both are stated, else `count` when a count is stated. With none of the three the
+  activity is not described to the estimator and stays not estimated (`missing_quantity`).
+- `base_units` = `duration_min`, or `sets x reps`, or `count`; `sets` for a table strength
+  activity (rulebook 0.3.0).
+- Intensity multiplier: the table of section 4 (very_low 0.5, low 0.75, moderate 1.0, high
+  1.3, very_high 1.6).
+- Unit scale: the model picks a class, the program maps it to a number (`UNIT_SCALE`):
+
+| base unit | very_low | low | standard | high |
+|---|---|---|---|---|
+| minutes | 0.3 | 0.6 | 1.0 | 1.2 |
+| reps | 0.1 | 0.2 | 0.3 | 0.5 |
+| sets | 1 | 2 | 3 | 5 |
+| count | 0.1 | 0.15 | 0.3 | 0.6 |
+
+  The values are picked from the range the knowledge base's entries already use for that base
+  unit (minutes 0.2 to 1.3, count 0.1 to 0.6; reps 0.1 to 0.5 until KB 0.7.0), so a profile
+  stays on the table's scale. `sets` (rulebook 0.3.0) is the `reps` row x 10, the same
+  conversion the knowledge base's strength entries got (section 4): it is the unit of a table
+  strength activity under policy `always` (section 14.16). An activity the table does not know
+  never gets `sets`: a stored activity states sets and reps together, so it keeps `reps`. Set by us, not validated. The class asks how demanding one base unit of the
+  activity is compared with one minute of moderate continuous work.
+
+The dose is not part of the stored profile. A later edit of minutes, sets, reps, count or
+effort recomputes in the engine from the same profile, with no new call. A change of base
+unit (for example minutes removed and a count left) is a different profile.
+
+Not built from the proposal's section 3.5: "hard sets" for strength work and the scaling by
+`count / expected count`. Reps are `sets x reps`, as for a table entry.
+
+### 14.4 Involvement levels and which rule a level comes from
+A level is an integer 0 to 5 for one cell (region x load type). Its weight is `level / 5`:
+0, 0.2, 0.4, 0.6, 0.8, 1.0, the weight steps the knowledge base uses (`LEVEL_WEIGHT`, D4).
+The anchors the model is given (set by us; the "worked indirectly" step follows the finding
+that indirect work counts about half of direct work, see the sport-science report):
+
+| Level | Muscular and neuromuscular load types | Tendon, joint, impact, deceleration, rotational |
+|---|---|---|
+| 5 | prime mover, worked close to its limit | top of the published loading index for that tissue |
+| 4 | prime mover | upper part of the index |
+| 3 | worked directly but not the main mover, or worked indirectly | middle of the index |
+| 2 | assisting or stabilising | lower part of the index |
+| 1 | slight | slight |
+| 0 | not involved (the cell is left out) | not involved (the cell is left out) |
+
+The prompt also says: `metabolic` belongs to `whole_body` only and an activity of 10 minutes
+or more has a `whole_body` `metabolic` level above 0; `repetition` is for a region that
+repeats one action many times; levels describe the activity, not the amount done. These three
+are instructions to the model; no check enforces them.
+
+Every cell names the rule its level came from (`rule`), the first that applies:
+1. `published_exact`: published measurements exist for this exact exercise and region.
+2. `analogy`: the level is taken from the named reference activity, adjusted by at most the
+   allowed distance (section 14.6).
+3. `resistance_rule`: a resistance exercise not in the table: the muscle group the exercise is
+   built around is level 4, others that move the load through the range are level 2, those
+   that only hold position are level 1.
+4. `expert`: none of the above; the model's best placement on the anchors.
+
+The rule sets the evidence part of confidence (section 14.8). The program cannot verify that
+published data exist for an activity the table lacks, so `published_exact` counts no higher
+than `analogy` and the claim is recorded (`published_claim_capped`).
+
+Reference activity (`anchor_id`, `anchor_fit`): `exact` is the same activity under another
+name, `close` the same kind of movement with a clear difference, `none` nothing close. The
+levels of a reference activity are its table weights x 5, rounded.
+
+### 14.5 Combining samples
+One estimate draws `ESTIMATOR_SAMPLES` answers (default 3), one after the other. A sample that
+fails transport, the stop-reason check, the schema or the checks of section 14.6 is drawn once
+more (at most 2 calls per sample). When fewer than that many valid answers exist, the estimate
+fails (section 14.11).
+
+Extra samples (D5): when any cell's level differs by 2 or more between the samples
+(`EXTRA_SAMPLE_RANGE`), or the samples disagree on whether the activity can be estimated,
+`ESTIMATOR_EXTRA_SAMPLES` more are drawn (default 2). Those that pass join the merge; the
+agreement factor then takes the extra-samples penalty whether or not the extra draws passed.
+When fewer extra answers than asked for could be drawn (a provider failure, rejected answers
+or the daily cap), an `agreement` / `extra_samples_incomplete` event records how many were
+expected and how many arrived; the merge uses what there is.
+
+Merge (`combine_samples`), over the valid samples:
+- The activity **cannot be estimated** when at least half of the valid samples say so, or when
+  no cell survives the merge.
+- **Level per cell**: the median over the samples that gave an estimate, counting 0 for a
+  sample that omits the cell; with an even number of samples the lower middle value. A cell
+  whose median is 0 is dropped. Cells are ordered by the knowledge base's region order, then
+  its load-type order.
+- **Rule per cell**: the most common rule among the samples that listed the cell; a tie goes
+  to the weaker claim (`expert`, then `resistance_rule`, `analogy`, `published_exact`).
+- **Structure emphasis**: for each structure of an involved region that any sample listed, the
+  median over the samples, counting 1.0 for a sample that does not list it (lower middle for an
+  even count); kept only when it is not 1.0.
+- **Unit-scale class**: the median class in the order very_low, low, standard, high (lower
+  middle for an even count).
+- **Reference activity**: the most common fit, a tie going to the weaker one (`none`, then
+  `close`, `exact`); then the most common `anchor_id` among the samples with that fit, a tie
+  going to the first id in alphabetical order. Without an id the fit is `none`.
+- **Agreement** (`SampleAgreement`): over the cells any sample gave a level above 0,
+  `identical_share` = the share of cells with the same level in every sample, and `max_range`
+  = the largest spread in any cell.
+
+The same samples always give the same profile. The merged profile is validated once more
+against the loaded knowledge base (`validate_profile`: known ids, no repeated cell, structures
+inside the involved regions, emphasis in {0.5, 1.5, 2.0}, unit scale equal to the table value
+of its class, reference activity and fit consistent); a profile that fails is a failed
+estimate.
+
+### 14.6 Checks on a sample
+`check_sample` runs on every answer, in this order. A sample that answers `cannot_estimate`
+is accepted as such and nothing else is checked.
+
+| Check | What the program does | Effect |
+|---|---|---|
+| Reference activity | An `anchor_id` the knowledge base lacks is dropped (`unknown_anchor`); a fit without an id becomes `none` (`fit_without_anchor`); an id with fit `none` is dropped | recorded |
+| Ids | A level row with an unknown region or load type is dropped (`unknown_cell`); a repeated cell keeps the highest level, with the rule of the row that gave it (`duplicate_cell`) | more than 2 dropped rows (`MAX_DROPPED_ROWS`, structures included) fails the sample |
+| Range | A level outside 0 to 5 is clamped (`level_clamped`) | counts as a clamp |
+| Bound around the reference | With fit `exact` no cell may sit more than 1 level from the reference activity's level, with `close` more than 2 (`ANCHOR_BOUND`); no bound for `none`. Applied to every cell either side names: a cell the sample left out but the reference has is raised to the lower edge of the bound, and a cell the reference lacks is capped at the bound (`level_bounded`) | counts as a clamp |
+| Structures | An unknown structure, or one whose region has no level above 0, is dropped. An emphasis outside {0.5, 1, 1.5, 2} is moved to the nearest allowed value (`emphasis_clamped`) | drop counts toward the 2 dropped rows; a moved emphasis counts as a clamp |
+| Plausibility | No region with a level above 0 (`no_region`); more than 14 regions at level 2 or above (`MAX_REGIONS_AT_LEVEL_2`, `too_many_regions`) | fails the sample |
+| Dose | The stated base unit, amount and intensity are compared with the dose that was sent (`base_unit_mismatch`, `base_units_mismatch`, `intensity_mismatch`) | recorded; the program's dose is used |
+| Arithmetic (D1) | Each of the model's numbers is compared with `stated base_units x intensity multiplier x unit scale x level / 5`, computed from the model's own stated inputs and the levels as returned (clamped to 0 to 5, before the bound). Rows with an unknown region or load type take no part, so no model-written string reaches a check event. A difference above 2% of the recomputed value (`ARITHMETIC_TOLERANCE`), or a missing number for a cell with a level, is a mismatch (`value_mismatch`, `value_missing`) | recorded and counted; the model's number is never used |
+| Ranking | The model's top 5 regions are compared, as a set, with the top 5 recomputed from the same numbers, known ids only (`top_regions_differ`) | recorded |
+| Evidence | A `published_exact` claim on any cell (`published_claim_capped`) | recorded; the cap of section 14.8 applies |
+| Wording | Before the checks, the model's free text (`understood_as`, `cannot_estimate_reason`, each `basis`) passes the safety-language checker; a field that fails is blanked (`text_blanked`) | recorded |
+
+Dose, arithmetic and ranking mismatches do not fail a sample and do not change confidence in
+rulebook 0.2.0. They are stored as check events (codes, ids and numbers only, never text) and
+counted on the estimate (`arithmetic_mismatches`).
+
+### 14.7 Formula for AI activities and structure emphasis
+For an unmatched activity with a stored profile (`_ai_estimate`), exactly the formula of
+section 4 with the profile in place of a knowledge-base entry:
+```
+base_units  = duration_min | sets x reps | count     (per the profile's base_unit)
+scaled      = base_units x intensity_multiplier x unit_scale(base_unit, class)
+exposure    = scaled x level / 5                     (per region and load type)
+```
+- Intensity is resolved from the session as stored, by the rule of section 4.
+- No surface modifier and no dominant-side share: a profile carries neither, so an
+  AI-estimated activity never adds to a side split (section 8).
+- Each exposure joins the session's exposures as a contribution with `provenance: "ai"` and a
+  `canonical_id` of the form `ai:<profile id>` (an opaque reference to the stored profile,
+  never the athlete's words and never a knowledge-base id, which cannot contain a colon).
+  Sums per region and load type, `region_totals` and the weekly aggregation of section 6 treat
+  it like any other contribution.
+- The activity is listed in `RegionalLoadResult.ai_estimates[]` (`AiActivityEstimate`: the
+  dose, intensity, unit scale, `scaled_units`, every level with its weight, rule, value and
+  confidence, the ranking, the versions and model, sample count, agreement, clamps and
+  arithmetic mismatches) and not in `unmapped` or `activity_factors`.
+- **Ranking** (`rank_regions`): regions by their sum over load types, largest first, then by
+  id. A region shares the rank of the group above it when its value is at least 90% of that
+  group's top value (`RANK_TIE_PCT = 10`); otherwise its rank is its position. Regions at 0
+  are not ranked.
+- **Structures** (section 13): for a contribution with provenance `ai`, the emphasis of
+  section 13.4 is the profile's own factor for the structure (0.5, 1.5 or 2.0; 1.0 when not
+  listed) instead of the mean over movement patterns. Everything else in section 13 is
+  unchanged: base shares, renormalisation, and the structures of a region summing to the
+  region.
+- In weekly contributors (section 6.9) an AI contribution is named with the fixed text
+  "Activity estimated by AI" and carries `provenance: "ai"`.
+
+### 14.8 Confidence
+Computed in code; the model's own confidence is never asked for (D8).
+```
+agreement_factor   = 0.6 + 0.4 x identical_share        (x 0.8 when extra samples were taken)
+clamp_factor       = max(0.8 ^ clamps, 0.2)             (clamps summed over the valid samples)
+profile_confidence = fit_factor x agreement_factor x clamp_factor
+cell confidence    = evidence(rule) x profile_confidence x activity.confidence
+                     x (0.8 if intensity defaulted)
+```
+- `fit_factor` (`FIT_FACTOR`): exact 0.9, close 0.75, none 0.5.
+- `evidence(rule)` (`EVIDENCE_CONFIDENCE`): `published_exact` 0.6, `analogy` 0.4,
+  `resistance_rule` 0.3, `expert` 0.3, each capped at 0.4 (`UNVERIFIED_EVIDENCE_CAP`), so
+  `published_exact` counts 0.4 in practice.
+- `profile_confidence` is stored with the profile and does not depend on the dose.
+  `activity.confidence` is the parser's confidence in the activity; 0.8 is the
+  defaulted-intensity penalty of section 4.
+- The activity's own confidence (`AiActivityEstimate.confidence`) is the value-weighted mean
+  of its cells' confidences. In an exposure that also holds table contributions, the exposure
+  confidence is the value-weighted mean over all of them (section 4).
+- The highest value a cell can reach is 0.4 x 0.9 = 0.36. A structure's confidence is again
+  multiplied by 0.5 (section 13.5).
+- Source: every `AiActivityEstimate` carries `source: "ai_estimated"`, and a session estimate
+  with any AI-estimated activity has `source` `ai_estimated` (`compute_estimate` adds it to
+  the sources of section 6.3, where it is the least certain). The week's `source` follows,
+  because it is the least certain of its sessions'.
+
+Not part of confidence in rulebook 0.2.0: arithmetic, dose and ranking mismatches.
+
+### 14.9 Stale rule
+Section 6.1's rule (`kb_version` or `engine_version` differs) is extended (`is_stale`). A
+stored row whose estimate has AI parts carries `estimator_version`, the string
+`rules-<rulebook>+prompt-<prompt>+schema-<schema>` (currently
+`rules-0.3.0+prompt-1.2.0+schema-1.1.0`), and `estimator_model`. Such a row is also stale when
+its `estimator_version` differs from the current one (`current_estimator_version()` in
+`services/load.py`). The current one is that string while the policy is `unmatched` or
+`always`, and the
+literal `off` while the policy is off, so switching the policy off marks
+every row with AI parts stale and Recompute rebuilds it from the table alone. A row without AI
+parts has no `estimator_version` and never becomes stale through the estimator.
+
+A change of the model id or the effort setting does not change `estimator_version`, so it
+does not mark rows stale; it changes the profile key (section 14.10), and the next time such a
+row is recomputed the activity is scheduled for a new estimate.
+
+### 14.10 Storage, reuse, scheduling and the daily cap
+- **One profile per athlete and activity description.** The key is a SHA-256 over the
+  normalised name (lowercase words and digits), the session's sport, the activity kind and the
+  base unit, with the knowledge-base, rulebook, prompt and schema versions, the model id, the
+  effort and the two sample counts. Never the dose. The same activity described the same way
+  reuses the stored profile and costs no call (D5); any of the listed items changing is a new
+  key and a new estimate. A new knowledge-base version therefore means every unmatched
+  activity is estimated again.
+- **When an estimate is scheduled.** Only by a session write (create, either PATCH, and the
+  import link, unlink and add actions that change a session) and by Recompute, and only for an
+  unmatched activity with a stated quantity and no stored profile. Accepting a planned
+  session (`POST /planning/proposals/{id}/accept`) creates a session and counts as a write. The write stores the
+  session's estimate at once with the activity listed as `pending`. A read never schedules.
+- **When it runs.** After the response, as a background task in the API process (D6): the
+  athlete's pending profiles are run oldest request first, each claimed so two workers never
+  run the same one, each outcome stored on its own. Then every session of the athlete that
+  holds an unmatched activity with one of those keys is recomputed, so a new profile reaches
+  every session that describes the activity the same way.
+- **Recompute** (D4): under policy `unmatched` it also rewrites current rows that still list a
+  `no_match` or `unknown_id` activity and schedules their estimates, most recent sessions
+  first.
+- **Daily cap** (`ESTIMATOR_DAILY_CALL_CAP`, default 60 provider calls per athlete and UTC
+  day; each sample is one call). An estimate is scheduled only while the calls used or
+  reserved today plus `ESTIMATOR_SAMPLES + ESTIMATOR_EXTRA_SAMPLES` (5 by default) fit under
+  the cap; an estimate still in flight reserves that many. With the defaults that is at most
+  12 new estimates a day. One estimate can use up to twice its reservation when samples have
+  to be drawn again; its run is given whatever the cap still allows and stops when that is
+  used up. Stored profiles never count. 0 schedules nothing.
+- **Waiting times.** An estimate still in flight after `ESTIMATOR_PENDING_TIMEOUT_SECONDS`
+  (default 900) is taken as lost (a restart loses a running task) and may be scheduled again
+  by the next session write or Recompute. A failed estimate may be scheduled again after
+  `ESTIMATOR_RETRY_AFTER_SECONDS` (default 3600). A `cannot_estimate` answer is kept and not
+  asked again under the same key.
+
+### 14.11 States and reasons
+An unmatched activity without a usable profile stays in `unmapped` with its table reason
+(`no_match` or `unknown_id`) and, under policy `unmatched`, an `ai_state`:
+
+| `ai_state` | `ai_reason_code` | Meaning |
+|---|---|---|
+| `pending` | null | An estimate is scheduled or running |
+| `not_estimated` | `missing_quantity` | No stated minutes, sets x reps or count; no call is made (D7) |
+| `not_estimated` | `cannot_estimate` | The model answered that the text is not a physical activity it can place |
+| `not_estimated` | `check_failed` | Too few valid answers and at least one was rejected by the schema or the checks, or the merged or stored profile does not validate against the loaded knowledge base |
+| `not_estimated` | `provider_failed` | Too few valid answers and provider failures were the only cause (a call failed, timed out, was refused or cut off, or no key is configured), or a scheduled estimate did not come back within the pending timeout |
+| `not_estimated` | `daily_cap` | The athlete's daily cap was reached, or (on a read, with nothing stored) the cap would not allow scheduling now |
+| `not_estimated` | `not_requested` | No estimate has been requested yet and the cap would allow one: what a read sees before the next session write or Recompute |
+| null | null | The policy is off, or the row was stored before it |
+
+When fewer than `ESTIMATOR_SAMPLES` answers are valid, the failure is `daily_cap` if the call
+budget ran out; otherwise `check_failed` if any answer was rejected by the schema or the
+checks, or if no provider call failed; and `provider_failed` only when provider failures were
+the sole cause. In every one of these cases the activity adds nothing to any
+region (D6): no table value and no model value stands in for it.
+
+A stored row that lists an activity as `pending` is reported as `not_estimated` /
+`provider_failed` once the row's `computed_at` is older than
+`ESTIMATOR_PENDING_TIMEOUT_SECONDS` (`row_to_estimate`). This happens at read time only; the
+stored row is left as it is.
+
+### 14.12 Where it appears
+- Stored: `load_estimates.regional` (`ai_estimates[]`, contributions with `provenance`,
+  `unmapped[].ai_state` / `ai_reason_code`), `load_estimates.estimator_version` /
+  `estimator_model`, and the table `ai_activity_profiles` (docs/DATA_MODEL.md).
+- `GET /load/sessions/{id}`: per activity `estimate_state` (`table`, `ai_estimated`,
+  `ai_pending`, `not_estimated`), `not_estimated_reason` and `ai` (the `AiActivityEstimate`);
+  the fixed formula text gains the sentence for AI-estimated activities when the session has
+  any.
+- `GET /load/weekly`: `sessions[].ai_estimated_activities`, `unmapped[].ai_state` /
+  `ai_reason_code`, contributors with `provenance`.
+- `POST /load/recompute`: `ai_estimates_scheduled`, `ai_estimates_deferred`.
+- `POST /load/preview` never uses AI profiles.
+Details: docs/API.md "Load endpoints".
+
+### 14.13 Worked example
+"Sled push", 20 minutes, session RPE 7, parser confidence 0.9, no table match. The athlete
+stated minutes, so the base unit is minutes; RPE 7 gives intensity high (multiplier 1.3, not
+defaulted). Three samples pass the checks. All three give `quadriceps` muscular 4,
+`hip_glutes` muscular 4, `calves` muscular 2 and `whole_body` metabolic 3, rule `analogy`,
+fit `close`, class `standard`; one also gives `trunk_obliques` muscular 1. Assume no cell
+sits outside the bound of 2 levels around the reference activity, so nothing is clamped.
+
+- Merge: the medians are 4, 4, 2 and 3; `trunk_obliques` has median 0 and is dropped.
+  Agreement: 5 cells, 4 identical, `identical_share` 0.8, `max_range` 1, so no extra samples.
+- Values: scaled = 20 x 1.3 x 1.0 = 26. Quadriceps 26 x 0.8 = 20.8, glutes 20.8, calves
+  26 x 0.4 = 10.4, whole body 26 x 0.6 = 15.6.
+- Ranking: `hip_glutes` and `quadriceps` rank 1 (equal values, ordered by id), `whole_body`
+  rank 3 (15.6 is below 90% of 20.8), `calves` rank 4.
+- Confidence: agreement factor 0.6 + 0.4 x 0.8 = 0.92; profile confidence 0.75 x 0.92 x 1.0 =
+  0.69; each cell 0.4 x 0.69 x 0.9 = 0.2484. A structure of these regions gets 0.1242.
+- The athlete later corrects the duration to 30 minutes: scaled = 39, quadriceps 31.2, from
+  the same stored profile, with no new call.
+
+### 14.14 Constants (rulebook 0.3.0)
+All in `load_engine/ai_profile.py` unless noted. Status of every one: set by us, not
+validated.
+
+| Constant | Value | Used for |
+|---|---|---|
+| `MAX_LEVEL`, `LEVEL_WEIGHT` | 5; level / 5 | weight of a level (the knowledge base's weight steps) |
+| `EMPHASIS_VALUES` | 0.5, 1.0, 1.5, 2.0 | allowed structure emphasis (1.0 is neutral and not stored) |
+| `UNIT_SCALE` | table in 14.3 | unit scale per base unit and class (picked from the range the table uses) |
+| `EVIDENCE_CONFIDENCE` | published_exact 0.6, analogy 0.4, resistance_rule 0.3, expert 0.3 | evidence part of confidence |
+| `UNVERIFIED_EVIDENCE_CAP` | 0.4 | cap on the evidence part under policy `unmatched` |
+| `FIT_FACTOR` | exact 0.9, close 0.75, none 0.5 | fit to the reference activity |
+| `ANCHOR_BOUND` | exact 1, close 2, none unbounded | largest distance, in levels, from the reference; the `exact` value is also the bound for a table activity under `always` (14.16) |
+| `ARITHMETIC_TOLERANCE` | 0.02 | relative tolerance between the model's number and the recomputed one |
+| `EXTRA_SAMPLE_RANGE` | 2 | level spread that triggers extra samples |
+| `AGREEMENT_FLOOR` | 0.6 | agreement factor when no cell is identical across samples |
+| `EXTRA_SAMPLES_PENALTY` | 0.8 | factor when extra samples were taken |
+| `CLAMP_PENALTY`, `CLAMP_PENALTY_FLOOR` | 0.8 per clamp, floor 0.2 | penalty for clamped or bounded values |
+| `MAX_DROPPED_ROWS` | 2 | more dropped rows than this fails a sample |
+| `MAX_REGIONS_AT_LEVEL_2` | 14 | more regions than this at level 2 or above fails a sample |
+| `RANK_TIE_PCT` | 10 | regions within this share of a group's top value share its rank |
+| `RANKED_TOP` | 5 | how many top regions the ranking check compares |
+| `ATTEMPTS_PER_SAMPLE` (`parser/estimator/service.py`) | 2 | calls per sample slot (one retry) |
+| `MAX_REFERENCES` (`parser/estimator/prompt.py`) | 5 | nearest table activities sent with the request |
+| `MAX_NAME_CHARS` (`parser/estimator/prompt.py`) | 120 | longest activity name sent |
+| Intensity multipliers, defaulted-intensity penalty 0.8 | section 4 | reused unchanged |
+| `STRUCTURE_SPLIT_CONFIDENCE` 0.5 | section 13.5 | reused unchanged |
+
+Operator settings (sample counts, cap, timeouts, model, effort): docs/DEPLOYMENT.md "AI load
+estimator".
+
+### 14.15 What is not validated, and what is not built
+- No validated method exists for this estimate. Published laboratory methods disagree with
+  each other for the same tissue and movement, and people differ; the evidence supports a
+  coarse ordering of regions, not fine numbers (`docs/research/ai-load-rules-proposal.md`
+  section 2).
+- The level anchors, the rule order, the unit-scale table and every confidence constant are
+  ours. A sport scientist has not reviewed them.
+- Repeatability has not been measured. The proposal's targets (identical level in at least 97%
+  of cells, ICC at least 0.95 with three samples) are targets, not results.
+- Accuracy against experts is unknown until the panel of D10 has rated sessions. Until then
+  the public wording is: estimated by an AI model under written rules; repeatable; not
+  validated against experts.
+- The published-order check (the order of exercises by tendon load) has not been run.
+- Policy `always` is built (section 14.16) and is as unvalidated as the rest: the evaluation
+  of the proposal's section 6 has not been run and no expert panel has rated anything.
+- Not built: hard sets; the `count / expected count` scaling; the 0.8
+  evidence level for a published per-action load with a stated count (it cannot occur for an
+  activity the table lacks); a surface modifier or side share for AI-estimated activities; any
+  retention job for stored profiles.
+- These conditions are what D9 requires before the policy is switched on for real users
+  (docs/DEPLOYMENT.md).
+
+### 14.16 Policy `always`: activities the table knows
+Owner decision of 2026-12-04 (ADR 0003, amendment): with `AI_ESTIMATE_POLICY=always` every
+logged activity with a stated quantity is sent to the estimator, also one the knowledge base
+knows. The default stays `off`. **Nothing here is validated against experts, and the
+evaluation of the proposal's section 6 has not been run.** Activities the table does not know
+are handled exactly as under `unmatched` (sections 14.1 to 14.13). This section is about an
+activity the table knows. Code: `regional._table_adjustment`, `check_sample(...,
+required_anchor=)`, `services/ai_estimates.py` (`covers_table_activities`, `descriptor_for`,
+`profile_key`), prompt rule T. Tests: `tests/test_ai_estimates_always.py`.
+
+**What the estimator may change, and what it may not.** For a table activity the stored
+profile can only move involvement levels, each by at most one level from the table's:
+```
+table_level = round(table weight x 5)            (0 for a cell the entry does not have)
+level       = the profile's level for the cell   (0 when the profile leaves the cell out)
+if |level - table_level| > 1:  level = table_level
+weight      = the table's own weight             when level == table_level
+            = level / 5                          when the level moved
+```
+- A cell that does not move keeps the table's own weight, so **a profile that confirms the
+  table changes no number**.
+- A cell the entry lacks can be added at level 1 (weight 0.2) at most. A cell at table level 1
+  can drop to 0 and then gives no exposure.
+- Everything else stays the table's: the base unit and dose, the entry's `unit_scale`, the
+  intensity band resolved by the program (section 4), the surface modifier (section 7), the
+  dominant-side share (section 8), the mapping factor. The model's `unit_scale_class` is
+  ignored for a table activity. The exposure formula is section 4's, with the adjusted
+  weights.
+- The activity stays a table activity: it is in `activity_factors` (with `ai_adjustment`),
+  its contributions keep `provenance: "table"` and the entry's `canonical_id`, it is not in
+  `ai_estimates`, and its structures are split by the movement patterns' emphasis (section
+  13). The profile's structure emphasis is not used for a table activity.
+- The profile is applied only when its reference activity is this entry with fit `exact` and
+  its base unit is the entry's; otherwise the table's numbers stand.
+
+**Request and checks.** The descriptor is built in the entry's base unit (no descriptor, and
+no call, when the athlete did not state the quantity that entry needs) and carries `table_id`
+and the stated `load_kg`. The matched entry is the first of the reference activities. Rule T
+of the prompt tells the model to list every cell of the entry at the table's level unless
+what the person wrote (the name, sets, reps, kilograms, count, stated effort) gives a
+specific reason to place this session's version one level higher or lower. The program does
+not rely on that instruction: in `check_sample` the reference is forced to the table entry
+with fit `exact` whatever the model answered (`anchor_forced` when it answered otherwise), so
+the bound of 1 level of section 14.6 applies to every cell (each bounded cell counts as a
+clamp); an answer of `cannot_estimate` is invalid (`refused_table_activity`); and the limit
+of 14 regions at level 2 or above does not apply, because the entry itself may be broader.
+Samples are drawn and merged as in section 14.5.
+
+**Confidence and source.** When at least one cell moved, the activity's confidence (section
+4: parser confidence x mapping factor x defaulted-intensity penalty) is multiplied by the
+profile's confidence factor of section 14.8 (at most 0.9, the `exact` fit factor). When
+nothing moved, confidence is the table's. The session estimate's `source` becomes
+`ai_estimated` only when the session has an AI-estimated activity or an adjustment that moved
+a level; a profile that confirms the table leaves the source as it was. `estimator_version`
+and `estimator_model` are set whenever a profile was applied, moved or not, so the stale rule
+of section 14.9 covers such rows.
+
+**Profile key.** For a table activity the key of section 14.10 also holds the entry's id and
+the stated sets, reps and kilograms: a different sets x reps or weight is a different
+question and a new estimate. Minutes, counts and effort are not in the key and only rescale.
+
+**When there is no usable profile.** A table activity is never listed as unmapped and never
+gets an `ai_state`. While its estimate is scheduled or running, after it failed, when the cap
+deferred it, or when the athlete's quantity is missing, `ai_adjustment` is null and the
+numbers are the table's alone. Nothing in the response says which of these it is.
+
+**Recompute** under `always` also rewrites every current row that holds a table activity
+without an `ai_adjustment` and schedules its estimate, most recent sessions first, within the
+daily cap.
+
+**What is recorded.** `ActivityFactors.ai_adjustment` (`AiAdjustment`): `profile_ref`,
+`changed[]` (`region_id`, `load_type`, `table_level`, `level`; empty when the samples
+confirmed the table), `model`, the three versions, `sample_count`, `agreement`, `clamps`. The
+fixed formula text gains "; for a table activity checked by AI, a level may differ from the
+table's by at most one" whenever a session has an AI estimate or an adjustment.
+
+**Example.** Back squat, 5 x 5 at 140 kg, intensity high, parser confidence 0.8 (section
+13.8: scaled = 19.5, quadriceps muscular weight 1.0, value 19.5, confidence 0.6). Suppose the
+stored profile keeps every cell of the entry at the table's level and adds `forearm_wrist`
+muscular at level 1, with all samples agreeing and nothing clamped (profile confidence 0.9 x
+1.0 x 1.0 = 0.9). Quadriceps stays 19.5 with the table's weight. The added cell is 19.5 x 0.2
+= 3.9. The activity's confidence becomes 0.6 x 0.9 = 0.54 for all its cells, and the
+session's source becomes `ai_estimated`. Had the profile added nothing, every number,
+the confidence and the source would be the table's.
+
+**Limits of this policy, stated plainly.**
+- The estimator does not estimate intensity. The intensity band comes from the athlete's
+  stated intensity or effort rating by the program's rule, for table and non-table activities
+  alike, and for a table activity the unit scale is the table's too.
+- For a table activity the estimator refines which regions and load types are involved, by
+  one level per cell at most. It does not change the split between muscles and tendons inside
+  a region.
+- An activity without a stated quantity gets no estimate, under any policy (D7).
+- The one-level bound, the forced reference and the rule that an unmoved cell keeps its table
+  weight are ours and not validated. Whether a moved level is closer to what an expert would
+  say is unknown until the panel of D10 has rated sessions; the repeatability run and the
+  published-order check of the proposal's section 6 have not been run either.
+- Cost: every distinct description of a table activity (name, sets, reps, kilograms) is a
+  new estimate of 3 to 5 calls or more, within `ESTIMATOR_DAILY_CALL_CAP` per athlete and
+  day (12 new estimates with the defaults). Activities past the cap keep the table's numbers
+  until a later write or Recompute.
+
+## 15. Sites: joints, tendons and bone as plain counts (engine 0.8.0, KB 0.7.0)
+**Expert-set, not reviewed by a sport scientist.** The muscle view (section 6.17) says nothing
+about tendon, joint or bone. For those the app shows no estimate at all, only counts of what
+the athlete logged, grouped by site (docs/research/medical-biomechanics-review.md 3.1, 4.2).
+`load_engine/sites.py` (pure) computes them; which activities feed which count is data, in
+`knowledge_base/sites.yaml`, validated by the loader. A site has no AU, no level, no share, no
+colour and no comparison beyond two numbers: this week and the last completed week. No count
+is a limit and none is described as too much or too little.
+
+`GET /load/weekly`, own view only (the counts come from activities, matches and the profile):
+`sites[]`, each `{id, name, facts[]}`, each fact `{key, label, value, unit, basis,
+previous_week_value}`.
+- `basis`: `stated` (a count or profile answer the athlete gave), `estimated` (the one
+  labelled estimate: match serves from sets, section 9.4) or `logged` (summed from the log).
+- `previous_week_value`: the same count over `start-7 .. start-1`; null when that week has no
+  logged session, and for text.
+- A count is listed when it is above 0 this week or last week; a site without a count is
+  omitted. Profile text is listed only beside a count and only when the profile has a value.
+
+| site | facts (`key`: what is counted) |
+|---|---|
+| `shoulder_elbow` Shoulder and elbow (racket arm) | `serves_counted`: stated serves (9.1). `match_serves_estimated`: sets x 40 for matches without a stated count (9.4), kept separate. `serve_overhead_minutes`: minutes of `tennis_serve_practice` and `tennis_overhead_drill`. |
+| `wrist` Wrist | `court_minutes`: minutes of tennis activities of kind `sport_drill` or `match`. `backhand`, `playing_hand`: profile text. |
+| `lower_back` Lower back | `serves_counted`, `match_serves_estimated`, `sets_played` (sets in the entered match scores), `hard_back_strength_sets`: hard sets of strength entries whose patterns include `squat` or `hinge`. |
+| `hip_groin` Hip and groin | `match_and_movement_minutes`: minutes of activities of kind `match` and of `tennis_side_to_side_drill`, `tennis_footwork_drill`, `tennis_point_play`. |
+| `knee` Knee (front) | `jump_landing_minutes`: minutes of activities whose patterns include `jump` or `landing`. `running_distance`: metres. `hard_lower_body_strength_sets`: hard sets of strength entries with `squat`, `hinge`, `lunge_split`, `eccentric_knee_flexion` or `hip_adduction`. |
+| `shin_foot` Shin and foot | `running_distance`. `court_minutes_<surface>`: court minutes per session surface (`hard`, `indoor_hard`, `clay`, `grass`, `carpet`, `other`, `surface_not_stated`). |
+| `achilles_calf` Achilles and calf | `running_distance`. `footwork_sprint_jump_minutes`: minutes of activities with `sprint`, `jump`, `landing` or `skipping_hops`, and of `tennis_footwork_drill`. |
+
+Measures (`sites.yaml` `measure`): `serves_counted` = sum of section 9.1's `serves_of`;
+`serves_estimated` = section 9.4's per-session estimate; `sets_played` = `sets_in_score`;
+`minutes` = sum of `duration_min` over the selected activities (an activity without minutes
+adds 0); `minutes_by_surface` = the same per session surface; `distance` = sum of
+`activities.reported_distance_m` (entered by hand, migration 0029; an activity without a distance adds
+0); `hard_sets` = sum of `sets` over the selected activities that were hard (section 16.2).
+Running distance selects activities whose patterns include `jog` or `sprint`, and any activity
+whose sport is running. Selection (`feeds`): an activity is counted once when it matches any
+selector; inside a selector every key given must match; `sports` is the knowledge-base
+entry's sport, or the session's sport for an activity the knowledge base does not know;
+`movement_patterns` and `activity_ids` only match activities the knowledge base knows.
+
+Limits, stated plainly: the selectors are tennis-first; minutes of a drill say nothing about
+how many jumps or direction changes it held; distance exists only where the athlete typed it;
+the choice of sites and of what feeds them is not validated. Tests:
+`tests/test_engine_0_8_0_blocks.py`.
+
+## 16. Strength dose as logged (engine 0.8.0)
+`load_engine/strength_dose.py` (pure). `GET /load/weekly`, own view only: `strength`
+(`WeeklyStrength`). Reported counts in sets, reps and kilograms. **Volume load is never
+converted to AU**, never enters a load estimate and is never compared with a limit; the
+regional estimate of a strength entry is section 4's (sets only).
+
+### 16.1 Per lift
+Every activity of kind `strength` in the week is one entry of a lift. A lift the knowledge
+base knows is grouped by its `canonical_id` and named from it; any other is grouped by its
+normalised name and keeps the athlete's own words (own view only). Per lift:
+- `sets` = sum of the stated sets; `reps` = sum of `sets x reps` over the entries stating both;
+- `heaviest_kg` = the largest stated weight (null when none is stated);
+- `volume_load_kg` = sum of `sets x reps x kg` over the entries that state all three; the
+  others are counted in `entries_without_volume` and add nothing, so a partial figure says so;
+- `hard_sets` (16.2); `entries`;
+- `previous_week`: the same counts over `start-7 .. start-1`; null when that week has no
+  logged session; zeros for a lift absent from a logged week.
+Lifts logged in either week are listed, by this week's volume load desc, then sets desc, then
+name. The block also carries the week's `sets`, `volume_load_kg`, `hard_sets`,
+`previous_week_logged`, `previous_week_sets`, `previous_week_volume_load_kg`,
+`previous_week_hard_sets`, `hard_effort_from` (7), `unit` (`kg`) and `label` (`Reported`).
+
+Example: back squat 4 x 5 at 100 kg (effort 8) and 3 x 10 at 60 kg (no rating, session effort
+5): sets 7, reps 20 + 30 = 50, heaviest 100 kg, volume load 2000 + 1800 = 3800 kg, hard sets 4.
+
+### 16.2 Hard sets
+An entry is hard (`is_hard`, `load_engine/logged.py`) by the first rating that exists: its
+stated intensity (`high` or `very_high`), else its own effort rating (7 or more), else the
+session's effort rating (7 or more); with no rating it is not hard. All sets of a hard entry
+are hard sets: effort is rated per entry, not per set. The cut at 7 is an expert choice for
+counting, not a limit. Tests: `tests/test_engine_0_8_0_blocks.py`.

@@ -48,6 +48,9 @@ load" with confidence and source -> "How was this calculated?" -> session-level 
 -> Trends total (Simple) and day strip, averages, sessions list (Detailed) -> Body unmapped list
 -> "Help us understand this drill" -> region numbers, stat cards, the region detail at
 `/body?region=`, explanation -> Today's stat cards; axe on Trends, Body and Today) and
+`e2e/body-detailed.spec.ts` (Body in Detailed: headless Chromium is a software renderer, so
+the drawn figure stands in for the 3D muscles; region zoom, muscle rows, the detail card, the
+steps back and the full list of 114) and
 `e2e/body-a11y.spec.ts` (AC2.5: 17 labelled values, accessible names with "AU", the level
 legend, keyboard activation opening the region detail, the Detailed list, axe on Body, Trends
 and Today). Phase 3 (T5b, against the stub backend): `e2e/checkin.spec.ts` (save a check-in,
@@ -165,7 +168,8 @@ cookie (`POST /auth/logout`) and redirects to `/login`.
 Brand: the UI, metadata, manifest and icons say **Zamor** (`src/lib/brand.ts`, `docs/DESIGN.md`);
 the package, cookie name and API paths keep `athleteos`. Design tokens live in
 `src/app/globals.css` (`--load-rest` .. `--load-very-high` are the ordinal load scale, `--accent`
-the lime; dark theme keeps the same roles), with `rounded-card` / `rounded-button` /
+the lime; dark theme keeps the same roles; Phase 7b: the signed-in app overrides them in
+`src/app/app.css`), with `rounded-card` / `rounded-button` /
 `rounded-chip` / `shadow-card` utilities from the `@theme` block.
 
 Landing page (`/`, `src/app/page.tsx`, `src/components/landing/`, `src/lib/demo/` for the
@@ -257,6 +261,52 @@ file-based icons.
 `AGENTS.md` is written by `next dev` (it points AI agents at the bundled Next.js docs); keep it
 so `next dev` does not also create a `CLAUDE.md` here.
 
+Phase 7b (teams, the shared record, supporter home, quieter estimates, VITAL app look;
+docs/DESIGN.md sections 1.1 and 16):
+- **Look.** `(app)/layout.tsx` wraps the signed-in app in `[data-theme="app"]` with the Geist
+  fonts (`SITE_FONT_CLASS`) and `src/app/app.css` (dark glass tokens under the same names as
+  `globals.css`, the ambient photo `AppAmbient`, glass header and tab bar, enter motion, all off
+  under reduced motion). `--surface-solid` (new token) is the opaque surface for sheets and menus.
+  The website (`[data-theme="site"]`) is unchanged.
+- **Quieter estimates (AC7b.13).** No load number prints "Estimated" (`loadLabel` returns the
+  label as is, `describeEstimate` drops the word). `LoadInfo` (`src/components/load/LoadInfo.tsx`,
+  method texts in `src/lib/load/method.ts`) is the info control: a 44px button named "About
+  <name>: how it is worked out, confidence and source" opening a panel with the method, the
+  confidence, the source and the estimate note; Escape closes it. `LoadStat` always has one;
+  `CompactLoadValue` takes `info` or the parent puts a `LoadInfo` beside the link or button it
+  sits in; charts and grids have one at their heading. Markup contract: `data-load-number`,
+  `data-load-info-scope`, `data-load-info` (`e2e/helpers.ts` `expectQuietLoadNumbers`,
+  `expectInfoControlWorksByKeyboard`). The `ai_estimated` source label reads "Filled in by AI".
+- **Signup and homes (AC7b.12).** `SignupForm` asks "How will you use Zamor?" (`primary_use`,
+  athlete by default; `403 adults_only` shows `PRIMARY_USE_ADULTS_ONLY`). `src/lib/home/landing.ts`
+  picks the landing page after signup and login (`?next=` wins): `/today` for athletes, `/home`
+  (`SupporterHome`) for staff and guardians. `BottomNav` shows Home · Today · + · Teams · History
+  to supporters; `PrimaryUseSetting` on `/you` changes it (adults only). The proxy still sends a
+  signed-in visitor of `/`, `/login`, `/signup` to `/today` (it cannot see `primary_use`).
+- **Teams.** `/teams` (`TeamsScreen`), `/teams/[id]` (`TeamScreen`),
+  `/teams/transitions/[membershipId]` (`TransitionReportScreen`), the header `TeamSwitcher`
+  (adults with a team; `notifyTeamsChanged()` refreshes it). Hooks and role hints in
+  `src/lib/teams/hooks.ts` (the API decides; a hidden team is `404` -> "nothing to show"), copy in
+  `src/lib/teams/copy.ts`. Every team endpoint is adults only, so nothing is fetched for a minor.
+- **Records.** `/records` (`MyRecordScreen`, the athlete's own record), `/records/[id]`
+  (`RecordDetailScreen`: actions and versions), `RecordEditor`, `ShareDialog` (the share preview
+  before approving a restriction summary, listing `fields_shown` from the API), `RecordRows`.
+  Rules in `src/lib/records/forms.ts` (`writableTypes`: clinical and psych notes only while
+  `GET /records/capabilities` allows them, AC7b.8; capabilities fail closed), copy in
+  `src/lib/records/copy.ts`. `/shared/[athleteId]` has the tabs Overview / Timeline / Health &
+  Recovery / Team & Access (`?tab=`); a tab exists only when it has something to show and never
+  carries a count. The grant form adds the Phase 7b roles (adults), the staff-note categories
+  (restriction summaries, clinical notes, nutrition notes; filtered by `ROLES_FOR_CATEGORY`) and
+  "Through a team" (`team_id`).
+- **Tests.** Fixtures in `src/test/teamsEndpoints.ts` (re-exported by `fixtureEndpoints.ts`:
+  `TEAM_IDS`, `RECORD_IDS`, `setFixtureTeamRole`, `setFixtureClinicalNotesEnabled`,
+  `TRANSITION_REPORT_FIXTURE`; `setFixturePrimaryUse` in `fixtureEndpoints.ts`). Unit:
+  `components/teams/Teams.test.tsx`, `components/records/Records.test.tsx`,
+  `components/home/SupporterHome.test.tsx`, `components/auth/PrimaryUse.test.tsx`,
+  `components/load/LoadStat.test.tsx`; the copy scan covers the new directories. Playwright:
+  `e2e/teams.spec.ts` (AC7b.6, AC7b.8, the share dialog), `e2e/supporter-home.spec.ts`
+  (AC7b.12), `e2e/quiet-estimates.spec.ts` (AC7b.13). `signUpViaApi` takes `primary_use`.
+
 ## Stack
 Next.js 16 (App Router, Turbopack) · TypeScript strict · Tailwind CSS 4 · Vitest + Testing
 Library (unit) · Playwright (e2e) · `openapi-typescript` for API types · installable PWA
@@ -346,20 +396,27 @@ proxy sends it to `/today`.
   the region detail at `?region=`), `WeekSelector`, `WeekStrip`, `WeekSummary` (`showTotal`),
   `WeekSessionsList`, `CompletenessIndicator`, `LoadStat` (+ `CompactLoadValue` for rows and
   cards), `OverallLoadCard` (lime change pill, weekly total, completeness), `BodyMap` (coloured
-  by level), `LevelPill` / `LevelLegend`, `LoadTypeFilter`, `RegionList` (all 16 regions, bars,
+  by level), `LevelPill` / `LevelLegend`, `RegionList` (all 16 regions, bars,
   deltas), `RegionStatCards` (Most loaded / Next highest / Least loaded, each with its own level
   word), `RegionDetail` (level pill, total, delta, `RegionHistoryCard` "Last 28 days", "Type of
   load", "What built it" with a primary-opacity ramp), `Heatmap` (regions x days or weeks, cell
   level relative to the largest cell, every cell printed and named "<region>, <column>,
   estimated N AU", sticky region column in a horizontal scroller), `BiggestChanges`,
-  `ExplainPanel`, `UnmappedList`,
+  `ExplainPanel`, `UnmappedList`, `Body3D` (the Simple body: the region silhouette,
+  `lib/body3d/avatar3d.js`, `public/models/human-*.bin`), `AnatomyBody` + `Anatomy3D` (the
+  Detailed body on /body, docs/DESIGN.md 16.13: 114 muscles and tendons, each coloured by its
+  own estimate from `WeeklySummary.structures` over `structure_reference`; region and structure
+  zoom-ins, rows, the detail card, the full list; `lib/body3d/anatomy3d.js`,
+  `public/models/anatomy.bin` built from BodyParts3D, CC BY 4.0, credited where shown;
+  `lib/load/structureEstimates.ts` for values and wording, `lib/load/structures.ts` generated),
   `ActivityPicker`, `StaleNotice`, `Sheet` (accessible bottom sheet shared by the panel, the
   picker and the soreness sheet), `NarrativeCard` (Phase 3, "Your week in words").
-- `src/components/soreness/` (Phase 3) — `SorenessLogControl` (the "Log soreness or pain" button,
-  the log-mode hint, the confirmation and the guidance box after a save), `SorenessSheet` (kind,
-  severity 0-10, date, note, "Log it"), `GuidanceBox` (the API's `guidance.message` verbatim,
-  `role="status"`, primary-soft tint, with the reasons in plain words), `SorenessList` (recent
-  entries with delete).
+- `src/components/soreness/` (Phase 3; pain log of 2026-12-04) — `SorenessLogControl` (the "Log
+  soreness or pain" button, the confirmation and the guidance box after a save), `SorenessSheet`
+  (area, side, kind, severity 0-10, training answer, ticks, date, note, "Log it"; options from
+  `GET /soreness/areas`), `GuidanceBox` / `GuidanceList` (the API's `guidance.message` and its
+  `reason_details[].text` verbatim, per area and side), `SafetyNote` (a `GET /safety-info` note,
+  verbatim), `SorenessList` (recent entries with delete).
 - `src/components/you/` (Phase 3) — `YouScreen` (`/you`), `VocabularyList`, `WellnessTable`.
 - `src/lib/phase3/` (Phase 3) — `types.ts` (named aliases into the generated schema for the
   Phase 3 endpoints: `VocabularyItem` = `VocabularyEntryOut`, `WellnessCheckin` = `WellnessOut`,
@@ -409,6 +466,13 @@ proxy sends it to `/today`.
 - `e2e/` — Playwright tests (all need the backend; the config starts it).
 
 ## Screen specs (Phase 1, restyled by the Zamor design)
+
+> **2026-12-04:** on Today, Body and Trends the Simple / Detailed toggle is the first control
+> under the title (`ScreenHead`, docs/DESIGN.md 16.18), above the week selector and the body.
+> The medical-biomechanics review removed several displays described below: Biggest changes,
+> the numbers in heat-map cells (each cell prints a level code instead), region percentage
+> changes, the "Whole body (systemic)" stat, the dominant-side split, the Type of load card and
+> the 28-day region chart (docs/DESIGN.md 16.19). Where the specs below disagree, DESIGN.md wins.
 **Today** — h1 "Your body this week" with the date as an eyebrow, the Simple / Detailed toggle,
 `BodyThisWeek` (see the Phase 2 specs below), then the h2 "What did you do today?" section
 (`id="log"`), large textarea (label hidden, 16px text, 5 rows), mic
@@ -513,7 +577,7 @@ link), `WeekSessionsList` (each session with its AU estimate, confidence dots an
 linking to the detail), `WeekSummary` without the total (comparisons, monotony and strain,
 recent / 4-week rolling averages, by-sport list with AU and %).
 
-**Body** (`/body`, title "Body load") — `LoadTypeFilter` (All + the nine load types as 44px
+**Body** (`/body`, title "Body load"; **superseded 2026-12-04, see "Engine 0.8.0 screens" below: the load-type filter is removed and the body paints the muscle view only**) — formerly `LoadTypeFilter` (All + the nine load types as 44px
 chips; a chip shows `by_load_type[type]` on the map and in the list, with levels relative to
 the filtered maximum), `BodyMap`: inline SVG, front and back silhouettes, 16 regions as rounded
 shapes (symmetric regions are one id drawn twice), each a focusable `role="button"` with the
@@ -627,7 +691,7 @@ before the choice ("Remember “<name_raw>” as the activity I pick", on by def
 saved after the `canonical_id` PATCH, and the notice says "Saved to your phrases, so next time
 it's matched straight away." or "The phrase couldn't be saved for next time." (the match stays).
 
-**Body, log mode** (`SorenessLogControl` + `SorenessSheet` under the map) — "Log soreness or
+**Body, log mode** (**superseded 2026-12-04, see "Engine 0.8.0 screens" below: the button opens the sheet directly, with an area list**) (`SorenessLogControl` + `SorenessSheet` under the map) — "Log soreness or
 pain" switches the map into log mode (a hint says to tap a region; "Cancel" leaves it); a tap
 opens the sheet for that region: kind (Soreness / Pain), severity 0-10 chips ("0 = none · 10 =
 very intense"), date (today, never later), optional note, "Log it" (`POST /soreness`). After
@@ -739,8 +803,10 @@ athlete picks (`SessionPicker`: their sessions from the day before to the day af
 workout's local date, already-linked ones left out, `src/lib/integrations/candidates.ts` asks
 `GET /sessions?from=<day-1>&to=<day+1>&limit=100` once and drops `wearable_linked` sessions), Add as session with a
 required 0-10 RPE, Ignore, Unlink, Move back to review, Delete), `/recovery` (`RecoveryScreen`:
-three neutral cards with the engine's sentence verbatim, usual range or "Not enough data yet",
-Measured + source app + confidence, an `aria-hidden` sparkline with a text list of values),
+neutral cards with the 7-day average ("7-day average · from 6 nights", or "Not enough nights
+this week"), the latest value, the engine's sentence verbatim, "The range most of your last 28
+days fell in" or "Not enough data yet", Measured + source app + "From N nights" + "Less precise;
+trend only" when the API says so (docs/DESIGN.md 16.20), an `aria-hidden` sparkline with a text list of values),
 `/insights` (`InsightsScreen`: the four associations with sentence, n, caveat, source and
 confidence, or "Not enough data yet (n of min_n ...)") and `/ask` (`AskScreen`: opt-in with the
 disclosure and the under-18 line, `role="switch"`; question box with a 300-character counter and
@@ -759,6 +825,48 @@ fixtures in `src/test/phase6Endpoints.ts` (re-exported by `fixtureEndpoints.ts`)
 guards exempt exactly one more API string, the health redirect (`HEALTH_REDIRECT_TEXT`,
 `withoutApprovedApiText`). E2E: `e2e/phase6.spec.ts` (imports `e2e/fixtures/apple_health/export.xml`,
 a copy of the backend fixture).
+
+## Engine 0.8.0 screens (2026-12-04; docs/DESIGN.md 16.20)
+
+Supersedes the parts of the Phase 2 and Phase 3 specs above that mention the load-type filter,
+log mode on the map, per-structure values and "the reasons in plain words".
+
+- **Muscle view** (`lib/load/muscleView.ts`): `muscleWeek(week)` presents
+  `WeeklySummary.muscle_view` (muscular estimate only, own reference) in the shape the figure,
+  lists and heat map already read. Body, Today (`BodyThisWeek`), the Trends heat map, the shared
+  load view and `SessionLoadCard` (`sessionMuscles`) use it; none reads the all-types `regions`
+  for drawing or ranking. `LoadTypeFilter` is deleted.
+- **Detailed 3D body** (`AnatomyBody`, `lib/load/structureEstimates.ts`): muscles are shaded by
+  their group (`rankStructures(groups, source)`); tendons, fascia and ligaments are never shaded;
+  no number per structure.
+- **Sites** (`lib/load/sites.ts`, `components/load/SitesList.tsx`): "Joints, tendons and bone",
+  count facts with basis and last week, no level or colour. Detailed on Body.
+- **Week in counts** (`lib/load/weekBreakdown.ts`, `components/load/WeekBreakdown.tsx`): hard
+  days, rest days, by session type, strength per lift. Detailed on Today and Trends.
+- **Sides** (`lib/tennis/sides.ts`): the left/right sentence from playing hand and backhand.
+- **Under 18:** Body Detailed keeps the drawn figure (no `AnatomyBody`).
+- **Pain log** (`components/soreness/`): see the folder entry above. `SorenessIn` carries
+  `area`, `side`, `participation`, `flags`; guidance is `guidance_by_area`.
+- **Check-in:** "Hours slept" in `CheckinCard`; the API's `comparison` labels and `sleep`
+  summary; `WellnessTable` "Slept" column.
+- **Illness notes** (`components/recovery/IllnessNotes.tsx`, `IllnessSheet.tsx`,
+  `IllnessGuidance.tsx`, `lib/recovery/illnessCopy.ts`, `illnessHooks.ts`) with marks on the
+  Recovery timelines (`Sparkline` `marks`).
+- **Records** (`components/records/HealthProblemsSection.tsx`, `MeasurementsSection.tsx`,
+  `lib/records/healthCopy.ts`, `healthForms.ts`, `healthHooks.ts`): for every athlete, minors
+  included.
+- **Session, match, profile fields** (migration 0030): `lib/session/context.ts` (copy and
+  helpers), `components/session/SessionContext.tsx` (heat tag, hours since the previous session,
+  heart rate as % of the entered maximum), `DifferentialEffort.tsx` (three own ratings), start
+  time and distance in `SessionFields` / `ActivityFields`; match format, games played and
+  singles or doubles in `MatchFields`; `components/tennis/BackhandSetting.tsx` and
+  `components/you/MaxHeartRateSetting.tsx` on You.
+- **Science page:** sections `#joints-tendons-bone` and `#pain-log` added; `#muscles-tendons`
+  rewritten for group shading.
+- **Fixtures:** `src/test/loadFixtures.ts` (`muscleViewOf`, `BY_SESSION_TYPE_FIXTURE`,
+  `STRENGTH_FIXTURE`, `SITES_FIXTURE`), `phase3Fixtures.ts` (the backend's pain-log and
+  comparison rules mirrored), `illnessFixtures.ts` / `illnessEndpoints.ts`,
+  `healthRecordsEndpoints.ts`.
 
 ## Multi-sport (Phase 7; docs/ROADMAP.md Phase 7, docs/API.md "Sport capabilities")
 

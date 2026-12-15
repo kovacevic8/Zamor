@@ -61,9 +61,9 @@ test("import the Apple Health export, then link one workout and add another as a
   await page.getByRole("link", { name: /Connect WHOOP or Garmin, or import from Apple Health/ }).click();
   await expect(page).toHaveURL(/\/you\/connections$/);
   await expect(page.getByRole("heading", { level: 1, name: "Connect data" })).toBeVisible();
-  await expect(page.getByText("We keep workouts, resting heart rate, heart rate variability and sleep time from the last 180 days.")).toBeVisible();
-  await expect(page.getByText("The file itself is deleted right after reading.")).toBeVisible();
-  await expect(page.getByText("Google Health Connect needs our phone app, which isn't available yet.")).toBeVisible();
+  await expect(page.getByText("Kept: workouts, resting heart rate, heart rate variability and sleep, last 180 days.")).toBeVisible();
+  await expect(page.getByText("The file is deleted after reading.")).toBeVisible();
+  await expect(page.getByTestId("health-connect-note")).toHaveText("Not available yet.");
   await expectFitsViewport(page);
   await expectNoAlarmWording(page);
   await expectNoSeriousAxeViolations(page);
@@ -141,7 +141,7 @@ test("import the Apple Health export, then link one workout and add another as a
   await page.getByRole("tab", { name: "Added" }).click();
   await page.getByRole("list", { name: "Added" }).getByTestId("workout-card").getByRole("link", { name: "Open the session" }).click();
   await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
-  const loadCard = page.getByRole("region", { name: "Estimated load" });
+  const loadCard = page.getByRole("region", { name: "Load", exact: true });
   await expect(loadCard.getByTestId("load-stat-value")).toHaveText("270 AU");
   await expect(loadCard.getByText("From a wearable")).toBeVisible();
 
@@ -199,7 +199,7 @@ test("recovery and patterns render with source, confidence and n", async ({ page
   await expect(page).toHaveURL(/\/insights$/);
   const items = page.getByRole("list", { name: "Patterns in your data" }).getByTestId("association");
   await expect(items).toHaveCount(4);
-  await expect(items.first().getByTestId("association-not-enough")).toContainText(/Not enough data yet \(\d+ of 8 weeks\)/);
+  await expect(items.first().getByTestId("association-not-enough")).toContainText(/Not enough to tell yet \(\d+ of 12 weeks\)/);
   await expectFitsViewport(page);
   await expectNoAlarmWording(page);
   await expectNoSeriousAxeViolations(page);
@@ -214,7 +214,7 @@ test("Ask Zamor: opt in, ask, follow a source chip, and the crisis text", async 
   await page.getByTestId("ask-zamor-link").click();
   await expect(page).toHaveURL(/\/ask$/);
   const optIn = page.getByTestId("ask-opt-in");
-  await expect(optIn).toContainText("It never sends your notes or your name. Zamor doesn't store your questions or answers.");
+  await expect(optIn).toContainText("Never your notes or your name. Questions and answers are not stored.");
   await expect(optIn).toContainText("If you're under 18, check with a parent or guardian before turning this on.");
   await expect(page.getByLabel("Your question")).toHaveCount(0);
   await expectFitsViewport(page);
@@ -229,7 +229,7 @@ test("Ask Zamor: opt in, ask, follow a source chip, and the crisis text", async 
   await page.getByRole("button", { name: "Ask" }).click();
   const answer = page.getByTestId("answer");
   await expect(answer).toHaveAttribute("data-status", "answered");
-  await expect(page.getByTestId("remaining-today")).toContainText("questions left today");
+  await expect(page.getByTestId("remaining-today")).toContainText("left today");
   const chip = answer.getByTestId("citation-chip").first();
   await expect(chip).toHaveAttribute("href", /\/trends\?start=\d{4}-\d{2}-\d{2}$/);
   await expectFitsViewport(page);

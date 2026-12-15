@@ -86,7 +86,7 @@ test("guardian approves what they saw; a changed grant is shown again; no self-a
 
   // Coach with Training: approving also lets them propose; the self grant can't be approved here.
   await expect(kimRow.getByTestId("training-proposals-note")).toHaveText(
-    "Approving Training also lets them propose planned sessions. You can see every proposal under this athlete's plans.",
+    "Approving Training also lets them propose planned sessions.",
   );
   await expect(selfRow.getByTestId("is-you-note")).toHaveText("You can't approve sharing with yourself. Another guardian needs to approve it.");
   await expect(selfRow.getByRole("button", { name: /^Approve/ })).toHaveCount(0);

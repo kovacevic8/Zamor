@@ -1,6 +1,7 @@
 # Tennis activities. Weights are relative demand in [0, 1], NOT forces.
 # All entries are expert estimates pending sport-scientist review (see ../README.md).
-# dominant_side_share (KB 0.2.0): share of the shoulder/elbow/forearm_wrist exposure attributed to
+# dominant_side_share (KB 0.2.0): share of the upper-limb exposure (shoulder, upper_arm, elbow,
+# forearm_wrist, hand; upper_arm and hand from KB 0.5.0) attributed to
 # the dominant side, coarse steps of 0.05, expert estimates not yet reviewed by a sport scientist.
 activities:
   - id: tennis_serve_practice
@@ -19,6 +20,10 @@ activities:
       lumbar: {rotational: 0.6, joint: 0.4}
       knee: {impact: 0.4, tendon: 0.4}
       calves: {impact: 0.4}
+      upper_arm: {muscular: 0.6, repetition: 0.6}
+      hand: {muscular: 0.4, repetition: 0.6}
+      neck: {joint: 0.2}
+      foot: {impact: 0.2}
       whole_body: {neuromuscular: 0.6, metabolic: 0.2}
     dominant_side_share: 0.9
     mapping_confidence: moderate
@@ -34,6 +39,11 @@ activities:
           Med Sci Sports; Sanchis-Moysi et al. 2012, PLoS One; Kontulainen et al. 2002, J Bone Miner
           Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
           Med). Not yet reviewed by a sport scientist.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for triceps elbow extension and biceps braking in the
+          serve, hand for racket grip, neck for looking up at the toss, foot for the landing step.
+          Expert estimate, not yet reviewed by a sport scientist.
 
   - id: tennis_overhead_drill
     name: Overhead / smash drill
@@ -52,7 +62,11 @@ activities:
       quadriceps: {muscular: 0.4, deceleration: 0.4}
       knee: {impact: 0.6, tendon: 0.4}
       calves: {impact: 0.4, tendon: 0.4}
-      ankle_foot: {impact: 0.4}
+      ankle_foot: {impact: 0.2}
+      foot: {impact: 0.2}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      hand: {muscular: 0.4, repetition: 0.4}
+      neck: {joint: 0.2}
       whole_body: {neuromuscular: 0.6, metabolic: 0.4}
     dominant_side_share: 0.9
     mapping_confidence: low
@@ -66,6 +80,11 @@ activities:
         note: >-
           dominant_side_share 0.9 - one-handed overhead stroke, same reasoning as the serve. Not yet
           reviewed by a sport scientist.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm and hand as for the serve at lower volume, neck for
+          tracking the lob overhead; landing impact formerly on ankle_foot is shared between ankle
+          and foot. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: tennis_side_to_side_drill
     name: Side-to-side groundstroke drill
@@ -87,6 +106,10 @@ activities:
       trunk_obliques: {rotational: 0.6}
       shoulder: {repetition: 0.4}
       forearm_wrist: {repetition: 0.4}
+      upper_arm: {repetition: 0.2}
+      hand: {muscular: 0.2, repetition: 0.4}
+      shin: {muscular: 0.4}
+      foot: {deceleration: 0.4}
       whole_body: {metabolic: 1.0, neuromuscular: 0.6}
     dominant_side_share: 0.75
     mapping_confidence: moderate
@@ -105,6 +128,11 @@ activities:
           Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
           Med). Literature-informed, still an expert estimate; not yet reviewed by a
           sport scientist.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand and upper_arm for the strokes hit on the run, foot for
+          repeated lateral foot plants, shin for tibialis anterior work in braking steps. Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: tennis_groundstroke_rally
     name: Groundstroke rallying
@@ -123,6 +151,10 @@ activities:
       shoulder: {muscular: 0.4, repetition: 0.6}
       elbow: {repetition: 0.4}
       forearm_wrist: {muscular: 0.4, repetition: 0.6}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      hand: {muscular: 0.4, repetition: 0.6}
+      shin: {muscular: 0.2}
+      foot: {deceleration: 0.2}
       whole_body: {metabolic: 0.6}
     dominant_side_share: 0.75
     mapping_confidence: moderate
@@ -139,6 +171,11 @@ activities:
           Med Sci Sports; Sanchis-Moysi et al. 2012, PLoS One; Kontulainen et al. 2002, J Bone Miner
           Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
           Med). Not yet reviewed by a sport scientist.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm for elbow flexor work in the forehand and triceps in
+          the backhand, hand for grip at every ball contact, foot and shin for split steps and
+          recovery steps. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: tennis_mini_tennis
     name: Mini tennis / warm-up rally
@@ -155,6 +192,8 @@ activities:
       shoulder: {repetition: 0.2}
       elbow: {repetition: 0.2}
       forearm_wrist: {muscular: 0.2, repetition: 0.4}
+      upper_arm: {repetition: 0.2}
+      hand: {muscular: 0.2, repetition: 0.2}
       whole_body: {metabolic: 0.2}
     dominant_side_share: 0.75
     mapping_confidence: low
@@ -168,6 +207,10 @@ activities:
         note: >-
           dominant_side_share 0.75 - same forehand/backhand mix reasoning as groundstroke rallying;
           more one-handed slices may push it slightly higher. Not yet reviewed by a sport scientist.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: low grip and upper-arm demand from soft short-court strokes.
+          Expert estimate, not yet reviewed by a sport scientist.
 
   - id: tennis_volley_drill
     name: Volley drill
@@ -183,6 +226,9 @@ activities:
       shoulder: {muscular: 0.4, repetition: 0.4}
       forearm_wrist: {muscular: 0.6, repetition: 0.6}
       elbow: {repetition: 0.4}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      hand: {muscular: 0.6, repetition: 0.6}
+      foot: {deceleration: 0.2}
       whole_body: {metabolic: 0.4, neuromuscular: 0.4}
     dominant_side_share: 0.9
     mapping_confidence: low
@@ -199,6 +245,10 @@ activities:
           Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
           Med). Literature-informed, still an
           expert estimate; not yet reviewed by a sport scientist.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: volleys need a firm grip and a braced arm (hand, upper_arm);
+          foot for split steps. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: tennis_return_drill
     name: Return of serve drill
@@ -216,6 +266,9 @@ activities:
       shoulder: {repetition: 0.4}
       elbow: {repetition: 0.4}
       forearm_wrist: {repetition: 0.6}
+      upper_arm: {repetition: 0.4}
+      hand: {muscular: 0.4, repetition: 0.6}
+      foot: {deceleration: 0.2}
       whole_body: {neuromuscular: 0.6, metabolic: 0.4}
     dominant_side_share: 0.75
     mapping_confidence: low
@@ -234,6 +287,11 @@ activities:
           Med Sci Sports; Sanchis-Moysi et al. 2012, PLoS One; Kontulainen et al. 2002, J Bone Miner
           Res); two-handed backhands involve the non-dominant arm (Genevois et al. 2015, J Sports Sci
           Med). Not yet reviewed by a sport
+          scientist.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand for a firm grip against a fast incoming ball, upper_arm for
+          the short swing, foot for the split step. Expert estimate, not yet reviewed by a sport
           scientist.
 
   - id: tennis_point_play
@@ -256,6 +314,10 @@ activities:
       shoulder: {muscular: 0.6, repetition: 0.6}
       elbow: {repetition: 0.4}
       forearm_wrist: {repetition: 0.6}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      hand: {muscular: 0.4, repetition: 0.6}
+      shin: {muscular: 0.2}
+      foot: {deceleration: 0.4}
       whole_body: {metabolic: 0.8, neuromuscular: 0.6}
     dominant_side_share: 0.8
     mapping_confidence: moderate
@@ -270,6 +332,10 @@ activities:
         note: >-
           dominant_side_share 0.8 - a mix of serves (about 0.9) and groundstrokes (about 0.75).
           Not yet reviewed by a sport scientist.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand and upper_arm for strokes and serves, foot and shin for
+          court movement. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: tennis_match
     name: Tennis match
@@ -291,6 +357,10 @@ activities:
       shoulder: {muscular: 0.6, repetition: 0.8}
       elbow: {repetition: 0.4}
       forearm_wrist: {repetition: 0.6}
+      upper_arm: {muscular: 0.4, repetition: 0.4}
+      hand: {muscular: 0.4, repetition: 0.6}
+      shin: {muscular: 0.2}
+      foot: {deceleration: 0.4}
       whole_body: {metabolic: 0.8, neuromuscular: 0.6}
     dominant_side_share: 0.8
     mapping_confidence: moderate
@@ -304,6 +374,10 @@ activities:
           dominant_side_share 0.8 - a mix of serves (about 0.9) and groundstrokes (about 0.75).
           Singles assumed; doubles has more volleys and serves per minute of play. Not yet reviewed
           by a sport scientist.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hand and upper_arm for strokes and serves, foot and shin for
+          court movement. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: tennis_footwork_drill
     name: Tennis footwork drill
@@ -319,8 +393,10 @@ activities:
       hip_adductors: {muscular: 0.6, deceleration: 0.6}
       calves: {muscular: 0.8, tendon: 0.8}
       achilles: {tendon: 0.8}
-      ankle_foot: {joint: 0.6, impact: 0.6}
+      ankle_foot: {joint: 0.6, impact: 0.2}
+      foot: {impact: 0.4, tendon: 0.4}
       knee: {deceleration: 0.6}
+      shin: {impact: 0.4, muscular: 0.4}
       whole_body: {metabolic: 0.8, neuromuscular: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -328,3 +404,9 @@ activities:
         note: >-
           No striking; high density of ground contacts and direction changes. No
           dominant_side_share: the entry loads no upper-limb region.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: hop and step impact formerly on ankle_foot is shared between
+          ankle and foot; foot tendon stands for plantar fascia loading in hops and push-offs, shin
+          for tibial loading and tibialis anterior work. Expert estimate, not yet reviewed by a
+          sport scientist.

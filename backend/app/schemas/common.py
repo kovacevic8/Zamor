@@ -72,6 +72,14 @@ class Handedness(StrEnum):
     RIGHT = "right"
 
 
+class Backhand(StrEnum):
+    """How the athlete hits a backhand (profile, migration 0030). Used only to word which arm
+    a stroke is on; never an input to a load number."""
+
+    ONE_HANDED = "one_handed"
+    TWO_HANDED = "two_handed"
+
+
 class Units(StrEnum):
     """Display units preference. Stored values are always metric."""
 

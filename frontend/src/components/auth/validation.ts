@@ -8,6 +8,7 @@ import { APP_NAME } from "@/lib/brand";
 import type {
   Handedness,
   LoginRequest,
+  PrimaryUse,
   SignupRequest,
   Sport,
   Units,
@@ -16,7 +17,14 @@ import { SPORT_OPTIONS, UNITS_OPTIONS } from "@/lib/labels";
 import { validateSports, type SportsErrors } from "@/lib/sport/sportsForm";
 
 export { SPORT_OPTIONS, UNITS_OPTIONS };
-export type { Handedness, Sport, Units };
+export type { Handedness, PrimaryUse, Sport, Units };
+
+/** "How will you use Zamor?" in the order the form shows it (Phase 7b). Athlete is the default. */
+export const PRIMARY_USE_VALUES: readonly PrimaryUse[] = ["athlete", "staff", "guardian"];
+
+export function isPrimaryUse(value: string): value is PrimaryUse {
+  return (PRIMARY_USE_VALUES as readonly string[]).includes(value);
+}
 
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
@@ -185,6 +193,9 @@ export function validateSignup(
   if (input.handedness !== "" && input.handedness !== "left" && input.handedness !== "right") {
     errors.handedness = "Choose left, right, or leave it blank.";
   }
+  // An empty choice is the API's default (athlete); anything else must be one of the three.
+  const primaryUse = input.primary_use === "" ? "athlete" : input.primary_use;
+  if (!isPrimaryUse(primaryUse)) errors.primary_use = "Choose how you will use the app.";
 
   // Never send an under-13 child's email or password to the server: block here first.
   const formError = dob ? undefined : under13Error(input.date_of_birth, today);
@@ -204,6 +215,7 @@ export function validateSignup(
       handedness: input.handedness === "" ? null : (input.handedness as Handedness),
       timezone: input.timezone.trim(),
       units: input.units as Units,
+      primary_use: primaryUse as PrimaryUse,
     },
   };
 }

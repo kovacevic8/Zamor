@@ -34,7 +34,7 @@ export function ConfidenceBadge({ value, className }: ConfidenceBadgeProps) {
     <span
       title={description}
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium text-foreground",
+        "ui-badge inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium text-foreground",
         LEVEL_CLASSES[level],
         className,
       )}

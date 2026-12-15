@@ -59,6 +59,7 @@ WRONG_PASSWORD = "wrong_password"
 AGE_CONFIRMATION_REQUIRED = "age_confirmation_required"
 UNKNOWN_ACTIVITY = "unknown_activity"
 UNKNOWN_REGION = "unknown_region"
+UNKNOWN_AREA = "unknown_area"
 INVALID_PHRASE = "invalid_phrase"
 RESERVED_PHRASE = "reserved_phrase"
 DATE_IN_FUTURE = "date_in_future"
@@ -111,7 +112,7 @@ NAME_NOT_ALLOWED = "name_not_allowed"
 MEMBERSHIP_EXISTS = "membership_exists"
 INVALID_MEMBERSHIP_STATE = "invalid_membership_state"
 LAST_ORG_ADMIN = "last_org_admin"
-TEAM_ROLE_MISMATCH = "team_role_mismatch"
+TEAM_ARCHIVED = "team_archived"
 INVALID_RECORD_STATE = "invalid_record_state"
 RECORD_VERSION_CONFLICT = "record_version_conflict"
 RECORD_TYPE_MISMATCH = "record_type_mismatch"
@@ -273,6 +274,13 @@ def unknown_region() -> ApiError:
     """`POST /soreness` with a `region_id` that is not a knowledge-base body region."""
     return ApiError(
         422, UNKNOWN_REGION, "That body region isn't one Zamor knows. Pick one from the body map."
+    )
+
+
+def unknown_area() -> ApiError:
+    """A soreness entry or health-problem record with an `area` that is not a body area."""
+    return ApiError(
+        422, UNKNOWN_AREA, "That body area isn't one Zamor knows. Pick one from the list."
     )
 
 
@@ -824,14 +832,22 @@ def membership_invite_rate_limited(retry_after_seconds: int) -> ApiError:
     )
 
 
-def team_role_mismatch() -> ApiError:
-    """P7-D32: a team-scoped grant whose role differs from the grantee's active membership
-    role in that team (`POST /sharing/grants`)."""
+def membership_invitation_exists() -> ApiError:
+    """`POST /teams/{id}/invitations` when the address's keyed hash matches a non-ended
+    membership or a waiting invitation of that team. Same code as `membership_exists` (the
+    invitee's answer on accept), worded for the inviter; identical for known and unknown
+    accounts (the match is on the hash of the typed address)."""
     return ApiError(
-        422,
-        TEAM_ROLE_MISMATCH,
-        "In a team, share with someone in the role they have on that team.",
+        409,
+        MEMBERSHIP_EXISTS,
+        "This address already has an invitation or membership on this team.",
     )
+
+
+def team_archived() -> ApiError:
+    """`POST /records` in the context of an archived team (asked only after the caller's write
+    right in that scope is established, so only a writer learns it)."""
+    return ApiError(409, TEAM_ARCHIVED, "This team is archived, so records can't be added to it.")
 
 
 # --- Phase 7b T3: records (docs/API.md "Records (Phase 7b)") ---------------------------------

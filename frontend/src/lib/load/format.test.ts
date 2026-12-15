@@ -5,13 +5,16 @@ import {
   NOT_AVAILABLE,
   confidenceWord,
   describeChange,
+  describeChangeVs4Weeks,
+  describeChangeVs4WeeksSentence,
+  formatNotCounted,
+  fourWeekBaselinePhrase,
   describeChangeSentence,
   describeEstimate,
   describeOverallChange,
   describeUnmappedReason,
   changePct,
   formatAu,
-  formatDeltaVs4WeekAverage,
   formatDeltaVsLastWeek,
   formatSignedPct,
   roundedChangePct,
@@ -22,6 +25,8 @@ import {
   formatRatio,
   formatSessionCount,
   loadLabel,
+  fourWeekAverageAu,
+  usualWeekLine,
 } from "./format";
 
 describe("formatAu", () => {
@@ -70,13 +75,32 @@ describe("formatFactor", () => {
   });
 });
 
-describe("formatDeltaVs4WeekAverage", () => {
-  it("describes a region against the athlete's own average of the last 4 weeks, nearest 5%, null without a baseline", () => {
-    expect(formatDeltaVs4WeekAverage(22.4)).toBe("about 20% above your average of the last 4 weeks");
-    expect(formatDeltaVs4WeekAverage(-27)).toBe("about 25% below your average of the last 4 weeks");
-    expect(formatDeltaVs4WeekAverage(3.1)).toBe("about the same as your average of the last 4 weeks");
-    expect(formatDeltaVs4WeekAverage(null)).toBeNull();
-    expect(formatDeltaVs4WeekAverage(undefined)).toBeNull();
+describe("the 4-week baseline says how many weeks it is built from (audit B3)", () => {
+  it("keeps the usual wording for four weeks and when the API does not say", () => {
+    expect(fourWeekBaselinePhrase(4)).toBe("your average of the last 4 weeks");
+    expect(fourWeekBaselinePhrase(null)).toBe("your average of the last 4 weeks");
+    expect(fourWeekBaselinePhrase(undefined)).toBe("your average of the last 4 weeks");
+    expect(describeChangeVs4Weeks(22.4, 4)).toBe("about 20% above your average of the last 4 weeks");
+  });
+
+  it("names the number of logged weeks when there are fewer than four", () => {
+    expect(describeChangeVs4Weeks(22.4, 3)).toBe("about 20% above your average of the 3 logged weeks in the last 4");
+    expect(describeChangeVs4Weeks(-27, 2)).toBe("about 25% below your average of the 2 logged weeks in the last 4");
+    expect(describeChangeVs4Weeks(-27, 1)).toBe("about 25% below the 1 logged week in the last 4");
+    expect(describeChangeVs4Weeks(3, 1)).toBe("about the same as the 1 logged week in the last 4");
+    expect(describeChangeVs4WeeksSentence(-18.4, 2)).toBe("About 20% below your average of the 2 logged weeks in the last 4.");
+  });
+
+  it("is null without a change, whatever the count", () => {
+    expect(describeChangeVs4Weeks(null, 0)).toBeNull();
+    expect(describeChangeVs4WeeksSentence(undefined, 2)).toBeNull();
+  });
+});
+
+describe("formatNotCounted (audit B1)", () => {
+  it("counts the sessions without an effort rating or a duration", () => {
+    expect(formatNotCounted(1)).toBe("1 session not counted");
+    expect(formatNotCounted(3)).toBe("3 sessions not counted");
   });
 });
 
@@ -121,9 +145,11 @@ describe("describeChange", () => {
 });
 
 describe("labels", () => {
-  it("prefixes every load label with Estimated", () => {
-    expect(loadLabel("Weekly total")).toBe("Estimated weekly total");
-    expect(loadLabel("strain")).toBe("Estimated strain");
+  // Phase 7b (AC7b.13): no "Estimated" on load labels; the info control says it is an estimate.
+  it("shows load labels without the word Estimated", () => {
+    expect(loadLabel("Weekly total")).toBe("Weekly total");
+    expect(loadLabel("Strain")).toBe("Strain");
+    expect(loadLabel("Weekly total")).not.toMatch(/estimated/i);
   });
 
   it("turns confidence into a word, with a fallback for null", () => {
@@ -135,7 +161,7 @@ describe("labels", () => {
 
   it("describes an estimate for assistive tech", () => {
     expect(describeEstimate("Quadriceps", 320, 0.62)).toBe(
-      "Quadriceps: 320 AU estimated, medium confidence",
+      "Quadriceps: 320 AU, medium confidence",
     );
     expect(describeEstimate("Chest", null, null)).toBe(
       "Chest: no estimate yet, Confidence not available",
@@ -211,5 +237,30 @@ describe("vs last week deltas (docs/DESIGN.md section 1.3)", () => {
     expect(changePct(0, 300)).toBe(-100);
     expect(changePct(412, 0)).toBeNull();
     expect(changePct(412, null)).toBeNull();
+  });
+});
+
+describe("the athlete's usual week, from the two numbers the API returns (2026-12-03)", () => {
+  it("recovers the 4-week average from the total and its change against that average", () => {
+    // change = (total - average) / average x 100, so 1,130 at -19.2857...% is an average of 1,400.
+    expect(fourWeekAverageAu(1130, ((1130 - 1400) / 1400) * 100)).toBeCloseTo(1400, 6);
+    expect(fourWeekAverageAu(1500, 25)).toBeCloseTo(1200, 6);
+    expect(fourWeekAverageAu(1130, null)).toBeNull();
+    // A total of 0 is -100% against any average: nothing can be recovered.
+    expect(fourWeekAverageAu(0, -100)).toBeNull();
+    expect(fourWeekAverageAu(null, 10)).toBeNull();
+  });
+
+  it("states it as context, rounded to the nearest 10 AU, with the number of weeks behind it", () => {
+    const pct = ((1130 - 1404) / 1404) * 100;
+    expect(usualWeekLine(1130, pct, 4, "en-GB")).toBe("4-week average · about 1,400 AU");
+    expect(usualWeekLine(1130, pct, 2, "en-GB")).toBe("Average of 2 logged weeks · about 1,400 AU");
+    expect(usualWeekLine(1130, pct, null, "en-GB")).toBe("4-week average · about 1,400 AU");
+  });
+
+  it("says nothing without a baseline, or when the baseline is one week (that week is already shown as last week)", () => {
+    expect(usualWeekLine(1130, null, 0)).toBeNull();
+    expect(usualWeekLine(1130, 10, 1)).toBeNull();
+    expect(usualWeekLine(0, -100, 4)).toBeNull();
   });
 });

@@ -297,7 +297,10 @@ def test_wellness_facts_are_week_means_and_vs_usual(
     from app.db.models import Athlete
 
     _week(auth_client)
-    for offset in (3, 5, 7):  # baseline days before START: fatigue 2
+    # Changed by the medical and biomechanics review (package H): a descriptor needs 14 logged
+    # baseline days (it needed 3). 14 days before START: fatigue 2 (sleep 5, stress 2,
+    # soreness 4 by default), so every standard deviation is 0.
+    for offset in range(1, 15):
         assert (
             api_put_wellness(auth_client, START - timedelta(days=offset), fatigue=2).status_code
             == 200
@@ -329,11 +332,15 @@ def test_wellness_vs_usual_small_negative_difference_is_about_your_usual(
     from app.db.models import Athlete
 
     _week(auth_client)
-    # baseline stress 5, 5, 5, 4, 4 -> mean 4.6 (5 logged days in the 28 before START)
-    for offset, stress in zip((3, 5, 7, 9, 11), (5, 5, 5, 4, 4), strict=True):
-        res = api_put_wellness(auth_client, START - timedelta(days=offset), stress=stress)
+    # Changed by the medical and biomechanics review (package H): the comparison is one
+    # standard deviation of 14 or more baseline days, not +-0.5 of 3 or more.
+    # baseline stress 5 on nine days and 4 on five -> mean 4.64, sample SD 0.50
+    for offset in range(1, 15):
+        res = api_put_wellness(
+            auth_client, START - timedelta(days=offset), stress=5 if offset <= 9 else 4
+        )
         assert res.status_code == 200
-    # week stress 4, 5 -> mean 4.5: 4.5 - 4.6 = -0.1, inside +-0.5
+    # week stress 4, 5 -> mean 4.5: 4.5 - 4.64 = -0.14, inside one standard deviation
     api_put_wellness(auth_client, START, stress=4)
     api_put_wellness(auth_client, START + timedelta(days=1), stress=5)
     athlete = db_session.get(Athlete, uuid.UUID(athlete_id_of(auth_client)))

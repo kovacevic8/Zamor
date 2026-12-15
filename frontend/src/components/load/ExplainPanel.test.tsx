@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { explainSession } from "@/lib/load/explain";
+import { SCIENCE_LINK_LABEL } from "@/lib/load/method";
 import { SESSION_LOAD_EXPLANATION_FIXTURE } from "@/test/loadFixtures";
 import { EXPLAIN_TITLE, ExplainPanel } from "./ExplainPanel";
 import { EXPLAIN_BUTTON_LABEL, LoadStat } from "./LoadStat";
@@ -23,7 +24,7 @@ function Harness() {
 }
 
 describe("ExplainPanel", () => {
-  it("opens from a LoadStat and lists activities, the rule, assumptions and versions", async () => {
+  it("opens from a LoadStat and lists activities, the rule in one line, versions and the Science link", async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
@@ -44,12 +45,17 @@ describe("ExplainPanel", () => {
     expect(within(dialog).getAllByText("red-ball footwork")).toHaveLength(2);
     expect(within(dialog).getByText("Not matched: We couldn't match this to an activity we know.")).toBeInTheDocument();
 
-    // The rule and the versions.
-    expect(within(dialog).getByText(/Session load = duration \(minutes\) x session RPE/)).toBeInTheDocument();
+    // The rule in one short line (2026-12-03) and the versions.
+    expect(within(dialog).getByTestId("explain-rule")).toHaveTextContent("Session load = minutes × session RPE (0–10).");
+    expect(within(dialog).queryByText("The rule")).not.toBeInTheDocument();
     expect(within(dialog).getByTestId("explain-versions")).toHaveTextContent(
       "Knowledge base version 0.1.0 · Engine version 0.2.4",
     );
-    expect(within(dialog).getByText("Knowledge-base weights are expert estimates, not measurements.")).toBeInTheDocument();
+    // The generic method sentences are on the Science page, one link away; a session with nothing missing lists no details.
+    expect(within(dialog).queryByText("Knowledge-base weights are expert estimates, not measurements.")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/does not measure how accurate/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId("explain-facts")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: SCIENCE_LINK_LABEL })).toHaveAttribute("href", "/science#session-load");
     expect(within(dialog).getByText("Medium confidence")).toBeInTheDocument();
     // The engine's own formula text, verbatim.
     expect(within(dialog).getByTestId("explain-formula")).toHaveTextContent(SESSION_LOAD_EXPLANATION_FIXTURE.formula);

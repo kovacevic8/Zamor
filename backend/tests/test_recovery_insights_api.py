@@ -81,7 +81,12 @@ def _metric(body: dict[str, Any], metric: str) -> dict[str, Any]:
 
 def test_recovery_summaries_against_the_own_28_day_baseline(world: World) -> None:
     ana = berlin(world)
-    resting = [50, 52, 51, 53, 50, 52, 51, 53, 50, 52, 51, 53, 50, 52, 60]  # 14 + latest
+    # 14 baseline days, then the 7 days ending today. Changed 2026-12-04 (impl spec E6): the
+    # headline is the 7-day mean against the 10th-90th percentile of the 28 days before it,
+    # no longer the latest value against the 25th-75th percentile.
+    baseline = [50, 52, 51, 53, 50, 52, 51, 53, 50, 52, 51, 53, 50, 52]
+    last_week = [60, 62, 58, 61, 59, 60, 60]  # 420 / 7 = 60
+    resting = [*baseline, *last_week]
     assert post_batch(ana, recovery=_days("resting_hr", resting)).status_code == 201
     assert post_batch(ana, recovery=_days("hrv_sdnn", [55, 60, 58])).status_code == 201
     res = ana.client.get(RECOVERY)
@@ -98,23 +103,40 @@ def test_recovery_summaries_against_the_own_28_day_baseline(world: World) -> Non
 
     rhr = _metric(body, "resting_hr")["summary"]
     assert rhr["latest_value"] == 60 and rhr["latest_date"] == TODAY.isoformat()
+    assert rhr["week_mean"] == 60 and rhr["week_n"] == 7 and rhr["min_week_n"] == 3
+    assert rhr["as_of"] == TODAY.isoformat()
+    assert rhr["week_start"] == (TODAY - dt.timedelta(days=6)).isoformat()
+    assert rhr["baseline_end"] == (TODAY - dt.timedelta(days=7)).isoformat()
+    assert rhr["baseline_start"] == (TODAY - dt.timedelta(days=34)).isoformat()
     assert rhr["n"] == 14 and rhr["descriptor"] == "above_usual"
+    # sorted baseline: 50 x4, 51 x3, 52 x4, 53 x3. Median h = 6.5 -> (51 + 52) / 2 = 51.5;
+    # 10th percentile h = 1.3 -> 50; 90th h = 11.7 -> 53.
     assert rhr["baseline_median"] == 51.5
+    assert (rhr["usual_low"], rhr["usual_high"]) == (50, 53)
+    assert rhr["difference"] == 8.5
+    assert rhr["range_label"] == "the range most of your last 28 days fell in"
+    assert rhr["precision"] == "standard" and rhr["count_unit"] == "nights"
     assert rhr["source"] == "wearable"
     assert rhr["confidence"] == pytest.approx(0.9)  # min(0.9) x min(1, 14 / 14)
     assert rhr["label"] == "Measured"
-    assert rhr["sentence"].startswith("Your resting heart rate on 11 Oct 2026 was 60 bpm, above")
+    assert rhr["sentence"] == (
+        "Over the 7 days to 11 Oct 2026 your resting heart rate averaged 60 bpm (from 7 "
+        "nights), above the range most of your last 28 days fell in (50 bpm to 53 bpm)."
+    )
 
     hrv = _metric(body, "hrv_sdnn")["summary"]
     assert hrv["descriptor"] == "not_enough_data" and hrv["baseline_median"] is None
-    assert hrv["confidence"] == pytest.approx(0.8)  # not enough data: the latest value's
+    assert hrv["week_n"] == 3 and hrv["week_mean"] == pytest.approx(173 / 3) and hrv["n"] == 0
+    assert hrv["confidence"] == pytest.approx(0.8)  # not enough data: the week's lowest
+    # HRV recorded as SDNN is marked less precise, and counted in days
+    assert hrv["precision"] == "lower" and hrv["count_unit"] == "days"
 
     sleep = _metric(body, "sleep_min")
     assert sleep["summary"]["latest_value"] is None and sleep["series"] == []
     assert sleep["summary"]["sentence"] == "No sleep duration values have been imported yet."
 
     series = _metric(body, "resting_hr")["series"]
-    assert len(series) == 15 and series[-1] == {
+    assert len(series) == 21 and series[-1] == {
         "date": TODAY.isoformat(),
         "value": 60.0,
         "source_app": "apple_health",
@@ -142,11 +164,14 @@ def test_fixture_import_feeds_the_recovery_view(world: World) -> None:
     body = ana.client.get(RECOVERY).json()
     sleep = _metric(body, "sleep_min")["summary"]
     assert sleep["latest_date"] == "2026-10-10" and sleep["latest_value"] == 440.0
+    # Two nights in the 7 days ending today (11 Oct): no 7-day average (2026-12-04, E6).
+    assert sleep["descriptor"] == "not_enough_nights"
+    assert sleep["week_n"] == 2 and sleep["week_mean"] is None
     assert sleep["sentence"] == (
-        "Your sleep duration on 10 Oct 2026 was 7 h 20 min. There are 1 values in the 28 days "
-        "before it; a usual range needs at least 7."
+        "Not enough nights this week for a 7-day average of your sleep duration: 2 of the 7 "
+        "days to 11 Oct 2026 have a value; it needs at least 3."
     )
-    assert sleep["confidence"] == pytest.approx(0.8)  # not enough data: the latest value's
+    assert sleep["confidence"] == pytest.approx(0.8)  # no average: the latest value's
     assert sleep["source"] == "wearable"
 
 
@@ -258,15 +283,13 @@ def test_associations_without_data_are_not_shown_and_carry_n(world: World) -> No
     for item in body["items"]:
         assert item["status"] == "not_enough_data" and item["n"] == 0
         assert item["rho"] is None and item["confidence"] is None
-        assert item["min_n"] in (8, 20)
-        assert item["caveat"] == (
-            "This describes your past data only. It does not show that one causes the other."
-        )
+        assert item["min_n"] in (12, 30)
+        assert item["caveat"] == "A pattern in your own log, not proof of cause; it may change."
         assert item["source"] in ("reported", "wearable")
     assert body["first_date"] == "2025-10-06" and body["last_date"] == "2026-10-10"
 
 
-def _seed_daily_load_and_sleep(person: Person, days: int = 24) -> None:
+def _seed_daily_load_and_sleep(person: Person, days: int = 32) -> None:
     first = TODAY - dt.timedelta(days=days)
     sleep: list[dict[str, Any]] = []
     for i in range(days):
@@ -291,16 +314,17 @@ def test_daily_load_vs_next_night_sleep_is_shown_above_the_minimum_sample(world:
     assert ana.client.get(ASSOCIATIONS).json() == first  # deterministic
     item = next(i for i in first["items"] if i["analysis_id"] == "daily_load_vs_next_day_sleep")
     assert item["status"] == "shown"
-    assert item["n"] == 24 and item["min_n"] == 20
+    assert item["n"] == 32 and item["min_n"] == 30
     assert item["rho"] < 0 and item["direction"] == "lower"
     assert item["source"] == "wearable"  # the least certain of reported load and wearable sleep
     assert item["confidence"] is not None and 0 < item["confidence"] <= 1
-    assert "tended to" in item["sentence"] and "(" in item["sentence"]
-    assert "24 days" in item["sentence"]
+    assert item["sentence"] == (
+        "Across 32 days in your log, heavier days tended to be followed by less sleep that night."
+    )
     for text in (item["sentence"], item["caveat"]):
         assert find_violations(text) == []
         for causal in ("causes", "leads to", "because", "results in", "due to", " will "):
-            assert causal not in text.replace("does not show that one causes", "")
+            assert causal not in text
     other = next(
         i for i in first["items"] if i["analysis_id"] == "daily_load_vs_next_day_resting_hr"
     )

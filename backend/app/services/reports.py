@@ -91,9 +91,10 @@ def _mean(values: Iterable[int]) -> float | None:
 
 def build_wellness(db: Session, athlete: Athlete, start: date) -> NarrativeWellness | None:
     """Week means of the athlete's check-ins (start..start+6) and, per metric, the week mean
-    against the 28-day mean before `start` as the API's descriptor
-    (`wellness.describe_vs_usual`: "about your usual" within +-0.5, else "above" / "below your
-    usual"; null under 3 logged baseline days). None when the week has no check-in."""
+    against the 28 days before `start` as the API's descriptor
+    (`wellness.describe_vs_usual`: "above" / "below your usual" when the week mean is at least
+    one standard deviation of those days from their mean, else "about your usual"; null under
+    14 logged baseline days). None when the week has no check-in."""
     end = start + timedelta(days=WEEK_DAYS - 1)
     rows = wellness_service.fetch_checkins(db, athlete, wellness_service.window_start(start), end)
     week = [row for row in rows if row.date >= start]
@@ -106,8 +107,8 @@ def build_wellness(db: Session, athlete: Athlete, start: date) -> NarrativeWelln
         week_mean = _mean(int(getattr(row, metric)) for row in week)
         assert week_mean is not None  # `week` is not empty
         means[metric] = round(week_mean, WELLNESS_ROUND)
-        base, _ = wellness_service.baseline(window, metric)
-        vs_usual[metric] = wellness_service.describe_vs_usual(week_mean, base)
+        usual = wellness_service.metric_values(window, metric)
+        vs_usual[metric] = wellness_service.describe_vs_usual(week_mean, usual)
     has_baseline = any(value is not None for value in vs_usual.values())
     return NarrativeWellness(
         days_logged=len(week),

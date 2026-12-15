@@ -1,68 +1,65 @@
 import Link from "next/link";
-import { Wordmark } from "@/components/site/Wordmark";
+import { SCIENCE_PATH } from "@/components/science/copy";
+import { APP_NAME } from "@/lib/brand";
 import { INSTAGRAM_HANDLE, instagramUrl } from "@/lib/publicConfig";
 import { LANDING_ANCHORS, LANDING_COPY } from "./copy";
-
-const LINK_CLASS = "inline-flex min-h-11 items-center text-sm text-[#F4F1EC] opacity-85 transition-opacity hover:opacity-100";
+import { Zeta } from "./parts";
 
 type LandingFooterProps = {
+  /**
+   * Where the landing page's sections are, for a footer shown on another page: `"/"` on the
+   * Science page (`"/?site=1"` for a signed-in visitor, whom `/` alone sends to the app).
+   * Default: this page.
+   */
+  home?: string;
   /** Defaults to the build-time `NEXT_PUBLIC_INSTAGRAM_HANDLE`; null hides the Instagram link. */
   instagramHandle?: string | null;
 };
 
 /**
- * The footer, continuing the dark early-access band (the reference's footer columns): wordmark
- * and tagline; the section links (How it works, Features, Privacy); the privacy notice and terms
- * pages and the campaign's Instagram account when configured; the copyright line.
+ * 19. The footer, continuing the black closing band: the large wordmark, the section links, the
+ * Science page, the privacy notice and terms pages (and the campaign's Instagram account when configured), what
+ * Zamor is in one line, then the copyright line with a link back to the top.
  */
-export function LandingFooter({ instagramHandle = INSTAGRAM_HANDLE }: LandingFooterProps = {}) {
+export function LandingFooter({ instagramHandle = INSTAGRAM_HANDLE, home = "" }: LandingFooterProps = {}) {
   const { footer, nav } = LANDING_COPY;
   return (
-    <footer className="site-dark bg-[#0A110E] pb-10 text-[#F4F1EC]">
-      <div className="mx-auto w-full max-w-[1320px] px-4 sm:px-8 lg:px-14">
-        <div className="grid gap-10 border-t border-white/15 pt-12 sm:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="flex flex-col gap-3.5">
-            <Wordmark />
-            <p className="max-w-[260px] text-sm leading-[1.5] text-white/70">{footer.tagline}</p>
+    <footer className="sec blk flush foot">
+      <div className="rule">
+        <div className="ft">
+          <div className="wmx">
+            <Zeta />
+            {APP_NAME}
           </div>
           <nav aria-label={footer.label}>
-            <ul className="grid grid-cols-2 gap-x-10 sm:grid-cols-[repeat(2,auto)] lg:gap-x-16">
-              <li>
-                <a href={`#${LANDING_ANCHORS.howItWorks}`} className={LINK_CLASS}>
-                  {nav.howItWorks}
-                </a>
-              </li>
-              <li>
-                <Link href="/privacy" className={LINK_CLASS}>
-                  {footer.privacyPolicy}
-                </Link>
-              </li>
-              <li>
-                <a href={`#${LANDING_ANCHORS.features}`} className={LINK_CLASS}>
-                  {nav.features}
-                </a>
-              </li>
-              <li>
-                <Link href="/terms" className={LINK_CLASS}>
-                  {footer.terms}
-                </Link>
-              </li>
-              <li>
-                <a href={`#${LANDING_ANCHORS.privacy}`} className={LINK_CLASS}>
-                  {nav.privacy}
-                </a>
-              </li>
+            <div className="cl">
+              <h3>{footer.columns.product}</h3>
+              <a href={`${home}#${LANDING_ANCHORS.features}`}>{nav.features}</a>
+              <a href={`${home}#${LANDING_ANCHORS.privacy}`}>{nav.privacy}</a>
+              <Link href={SCIENCE_PATH}>{footer.science}</Link>
+            </div>
+            <div className="cl">
+              <h3>{footer.columns.legal}</h3>
+              <Link href="/privacy">{footer.privacyPolicy}</Link>
+              <Link href="/terms">{footer.terms}</Link>
               {instagramHandle ? (
-                <li>
-                  <a href={instagramUrl(instagramHandle)} className={LINK_CLASS} rel="noopener noreferrer">
-                    {footer.instagram} @{instagramHandle}
-                  </a>
-                </li>
+                <a href={instagramUrl(instagramHandle)} rel="noopener noreferrer">
+                  {footer.instagram} @{instagramHandle}
+                </a>
               ) : null}
-            </ul>
+            </div>
           </nav>
+          <div className="cl wd">
+            <h3>{footer.columns.about}</h3>
+            <p style={{ paddingTop: 10 }}>{footer.tagline}</p>
+          </div>
         </div>
-        <p className="site-mono mt-10 text-[11px] tracking-[0.04em] text-white/60">{footer.copyright}</p>
+        <div className="base">
+          <span>{footer.copyright}</span>
+          <a href={`#${LANDING_ANCHORS.top}`}>
+            {footer.backToTop} <span aria-hidden="true">↑</span>
+          </a>
+        </div>
       </div>
     </footer>
   );

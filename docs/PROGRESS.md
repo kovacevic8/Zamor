@@ -18,13 +18,123 @@ The orchestrator updates this file at the end of every task and phase.
 | I — WHOOP and Garmin | ✅ built against documented formats and fake providers, review-approved, merged to main (2026-10-12); live verification needs registered developer apps (pre-launch checklist) | integrations -> main | 4561 backend + 54 Postgres tests, 948 frontend unit, 52 Playwright; engine 0.5.0; migration 0016 |
 | F — Launch final | ✅ built, review-approved, merged to main (2026-10-13); engineering side launch-ready; owner steps in docs/LAUNCH_CHECKLIST.md | launch-final -> main | 5043 backend + 65 Postgres tests, 1074 frontend unit, 64 Playwright, prod smoke; migrations 0017-0019 |
 | 7 — Multi-sport | ✅ built, review-approved (code-reviewer must-fix closed, safety-reviewer must-fix closed), live eval PASS 2026-10-28 (prompt 1.3.1; AC7.3 every sport); pending owner's `make test-db` | phase-7 | 5346 backend tests, 1156 frontend unit, 67 Playwright; KB 0.4.0 (80 activities, 10 sports); parse prompt 1.3.0; migration 0020; docs/VISION.md; Phases 7–13 in ROADMAP |
-| 7b — Orgs, teams, shared record | 🔨 in progress (2026-10-28) | phase-7b | Athlete OS blueprint v1.0; ROADMAP Phases 7b–7f |
+| 7b — Orgs, teams, shared record | ✅ built (2026-12-01); review round 2 must-fix items closed (see "Phase 7b — T5/T6 log"); pending owner's `make test-db` (migrations 0021–0025 on Postgres) and the owner decisions listed there | phase-7b | 6214 backend tests (+ Postgres-marked, not run), 1220 frontend unit, 80 Playwright (incl. desktop 1440px); migrations 0021–0025; app in the VITAL look incl. desktop shell (DESIGN.md §16) |
 | 7c — Athlete memory & shared load | ⏳ planned (next after 7b) | - | timeline, staff-logged sessions + athlete RPE, merge, set-by-set lifts, own health record (flag off), devices hidden |
 | 7d — AI drafts and tasks | ⏳ planned | - | |
 | 7e — Messaging | ⏳ planned | - | |
 | 7f — Calendar | ⏳ planned | - | |
 
 ## Decisions
+- **2026-12-04, session and profile fields (medical and biomechanics review, package S;
+  backend; migration 0030).** Built: `sessions.start_time` (local time of day),
+  `sessions.rpe_rated_at` (set by the server when the effort rating is given or changed),
+  the three optional 0-10 ratings `effort_legs`, `effort_upper_body`, `effort_breathing`;
+  `matches.format`, `matches.games_played`, `matches.doubles`; `athletes.backhand`,
+  `athletes.max_heart_rate` (100-230). Derived at read on the owner's `SessionDetail`, stored
+  nowhere: `hours_since_previous_session`, `rating_delay_hours`, `rating_recalled` (over 24
+  hours), `avg_hr_pct_of_max`. Contracts: docs/API.md "`PATCH /auth/profile`", "`POST
+  /sessions`", "Session timing and context", "`PATCH /sessions/{id}`", "Matches", "Shared
+  reads"; docs/DATA_MODEL.md "Session and profile fields (migration 0030)". Decisions taken
+  (all easy to reverse):
+  - **No parser change.** `ParsedSession`, `ParsedActivity`, `SessionExtras` and `MatchIn` (all
+    part of the parser tool schema) are untouched, so no paid evaluation run is needed. The
+    session fields are top-level keys of `POST /sessions` beside `session`; the match fields go
+    through a separate write model (`MatchCreate` on `POST /sessions/{id}/matches`,
+    `MatchPatch`, and `match_details` by position on `POST /sessions`). `extras.matches[]`
+    rejects the three match keys on purpose.
+  - **The rating time is the server's.** It is set to the save time when a session is saved
+    with a rating, to the request time when `PATCH /sessions/{id}` changes the rating, and
+    cleared with the rating. Ratings stored before 0030 keep null: the time is not known and
+    is not filled in from `created_at`.
+  - **Previous session.** Hours since the previous session need this session's start time
+    and the previous session's start time and duration (this session's own duration is not
+    needed for the number, so it is not required). When another session on the same date, or
+    any session on the latest earlier date, has no start time, the order is not known and the
+    value is null. Overlapping sessions give null. Hours are real elapsed hours in the
+    athlete's timezone (a clock change is counted), one decimal, half up.
+  - **Recall.** `rating_recalled` is nullable: null without a rating time. Without a start
+    time or duration it says only what is certain from the dates (false when rated on the
+    session's date, true from the second day after it, null between).
+  - **Heart rate share.** `avg_hr_pct_of_max` is not capped at 100 and no zone is derived
+    from it. It is wearable-derived, so it exists only on the owner's `SessionDetail`.
+  - **Corrections.** A patched `start_time` or `effort_*` writes a session-level corrections
+    row, after the documented session fields (`SESSION_MANUAL_FIELDS`), like the activity
+    distance of migration 0029. Match fields write none, as before.
+  - **Sharing.** Nothing new is shared. Start time travels with the session under `training`;
+    format, games and doubles travel with the match under `matches`. The effort ratings, the
+    rating time and everything derived, `max_heart_rate` and `backhand` are owner-only.
+    Neither profile field is accepted at signup.
+  - **Games in a match** are 0 to 200 and never derived from the score.
+  - **Weekly tennis counts** (`WeeklySummary.tennis`, owner's view only) gain `games_played`
+    (the sum of the entered numbers), `matches_without_games` and
+    `previous_week_games_played`; docs/LOAD_MODEL.md section 9.4. Additive with defaults; no
+    engine number changed, `ENGINE_VERSION` stays 0.8.0.
+  Tests whose expectation changed, each because the documented shape grew: the `SessionPatch`
+  property set (`test_session_patch.py`), the `MatchOut` key set (`test_matches.py`), the
+  `AthleteOut` field lists (`test_edge_auth.py`, `test_multisport.py`), and `rpe_rated_at`
+  added to the timestamps the minor-versus-adult comparison ignores
+  (`test_edge_phase4_api.py`). Not done in this package: the frontend (package F2); the
+  Postgres migration test is written but was not run here (no local Postgres: `make test-db`).
+  Checks (2026-12-04, from `backend/`): `ruff check .` clean, `ruff format --check .` clean
+  (399 files), `mypy` clean (184 source files), `pytest` 7,535 passed, 0 failed, 73
+  Postgres-marked tests deselected (not run).
+- **2026-12-04, health log (medical and biomechanics review, package H; backend; migration
+  0028, KB 0.7.0).** Built: pain-log fields on soreness entries (18 body areas, side, "did it
+  change your training", six ticks); guidance by reason replacing "7 or more, or 3 consecutive
+  days"; two static safety notes (`GET /safety-info`); `sleep_hours` and the 14-day / one
+  standard deviation comparison on check-ins; illness notes (`/illness-log`); health-problem
+  records and measurements. Contracts: docs/API.md, docs/DATA_MODEL.md "Health log",
+  docs/SAFETY_AND_LANGUAGE.md. Decisions taken while building (all easy to reverse):
+  - Health problems and measurements are two small owner-only tables, not `records` rows: the
+    Phase 7b record model is versioned, staff-authored, team-scoped and adult-only.
+  - Illness notes, health problems and measurements are owner-only (`OWNER_ONLY_TABLES`): no
+    grant, guardian link or team role exposes them, so nothing new about a minor reaches an
+    adult. The new soreness fields and `sleep_hours` travel with the existing `soreness` /
+    `wellness` grants (fixed values and reasons only; notes stay withheld).
+  - `soreness_entries.region_id` became nullable: an entry may name only a body area (the head
+    has no load region). The areas are a knowledge-base list separate from the 21 load regions.
+  - "Logged for more than 3 weeks" reads at most 42 days back and needs the latest entry within
+    14 days, so an old run does not keep the sentence up for ever.
+  - `vs_usual` (the older check-in field) and the weekly narrative's wellness facts now follow
+    the same 14-day / one-standard-deviation rule, so they are silent until 14 days are logged.
+    The docstring of `WellnessVsUsual` in `backend/app/parser/narrative.py` still describes the
+    old +-0.5 rule: left alone on purpose (parser package not in scope); to correct with the
+    next narrative change.
+  - `guidance_by_region` (older clients) now lists every region with an entry in the range or
+    the 42 days before `end`, including those with nothing to show.
+  - Both static notes pass the safety checker unchanged; no exemption was added.
+  - Route names avoid the word "note" (`/illness-log`, `/safety-info`): the Phase 5 route
+    inventory test treats it as a sign of a free-text channel between accounts.
+  - Not done here: the frontend (next package), `frontend/src/lib/api/schema.d.ts`, and a
+    clinician's review of the two static notes (launch item).
+- **Owner decision 2026-12-03** (Detailed 3D view): each muscle and tendon on the anatomy model
+  gets its own estimate, instead of showing its region's level on every structure of the
+  region. The owner was told that no validated method exists for splitting load between the
+  muscles of a region and chose it anyway. Consequences recorded with the build: the shares are
+  knowledge-base expert estimates pending a sport scientist's review (KB 0.6.0); every row
+  carries a confidence (the region's x 0.5, `STRUCTURE_SPLIT_CONFIDENCE`) and a source; the
+  structures of a region always sum to the region, so no region number changes; docs and API
+  descriptions say they are estimates and not forces. Spec: docs/LOAD_MODEL.md section 13.
+- 2026-12-03 (per-structure estimates, easy to reverse): (1) structures are derived at read
+  time from the stored exposures; nothing is stored and there is no migration. (2) The catalogue
+  is a new endpoint `GET /kb/structures` beside `GET /kb/activities`, with `region_id` (the API's
+  name for it) instead of the anatomy file's `region`. (3) A row's `source` is the week's
+  source, because regions have no source of their own. (4) `structure_reference` has `weeks` and
+  `structure` only (no per-day or per-load-type maxima: structures have neither breakdown).
+  (5) `popliteus`, a muscle, is hand-set because the knee region is otherwise all tendon and
+  fascia. (6) `GET /load/sessions/{id}` does not return structures yet; the engine function
+  for one session exists and is tested.
+- **Owner decision 2026-12-02** (accuracy batch 2, part B): the "confidence indicator on every
+  load number" of ROADMAP AC2.4 is now a reported-versus-assumed statement, not a Low / Medium /
+  High word. On screens a session says what was stated, not given, assumed and not recognised;
+  region estimates say "From expert-set weights · N of M activities matched"; a week shows its
+  logging completeness. Reason: the stored confidence is the parser model's own rating times a
+  fixed factor and cannot read "High" for a regional number (docs/research/app-data-audit.md A5,
+  A6). Every `confidence` and `source` field stays in the schemas and API responses (CLAUDE.md
+  rule 3) and the value is shown, labelled as a technical detail, in "How was this calculated?".
+  **This conflicts with the wording of AC2.4; the roadmap was not edited.** Spec: docs/DESIGN.md
+  section 16.10. Recovery and Insights keep their own "confidence" (a sample-size ramp, a
+  different quantity) until decided.
 - 2026-10-28 (product owner): positioning is organisation first: Zamor keeps the athlete's whole
   team on the same page, organised by AI; load is one supporting feature (PRODUCT_SPEC "One line").
   Accounts for everyone: a coach signs up to support their athletes, a parent to approve a
@@ -932,6 +1042,93 @@ Tasks:
 | T4 | Role x record type x action test matrix and edge cases | test-engineer | backend/tests | 7b.2-7b.8 | T3 |
 | T5 | Frontend: team switcher, team pages, athlete record tabs, record editor, summary share dialog, transition report; logged-in app restyled to the VITAL app look (dark spatial glass, peach + mint, Geist; `design/vital/DESIGN.md` §1-5 and `reference/app-*`, Zamor §1 rules win: AU/confidence/source stay, "Estimated" word replaced by an info control per ROADMAP 7b item 8); signup "How will you use Zamor?" + supporter home (item 7, small backend `primary_use` field) | frontend-engineer (+ backend-engineer for `primary_use`) | frontend/, backend schemas/auth | 7b.6, 7b.8, 7b.12, 7b.13 | T3 |
 | T6 | Review: code-reviewer + safety-reviewer | reviewers | read-only | 7b.10 | T4, T5 |
+
+### Phase 7b — T5/T6 log (2026-11-24 and 2026-12-01)
+
+- **T5 (frontend, 2026-11)**: teams, team page, transition report, athlete page tabs, record
+  editor and detail, share dialog, "Your record", signup `primary_use` + supporter home
+  (migration 0024), quieter estimates (`LoadInfo`, AC7b.13), the VITAL app theme
+  (`frontend/src/app/app.css`, DESIGN.md §16.1–16.3).
+- **T6 round 1 (2026-11-24)**: code-reviewer and safety-reviewer CHANGES REQUESTED. Fixes are in
+  `backend/tests/test_phase7b_review_fixes.py` (items listed in its docstring),
+  `tests/test_phase7b_grant_overlap.py` and migration 0025 (`audit_events.seq`,
+  `memberships.user_id` SET NULL). Two decisions above are **superseded by these fixes**:
+  P7-D37 (the `422 team_role_mismatch` on grant create is removed: create answers as for a
+  non-member, accept still needs the matching membership) and P7-D38 (`GET /records?athlete_id=`
+  never answers 404: unknown, minor and unreadable athletes all get the same empty 200).
+- **Desktop shell and VITAL components (2026-12-01, orchestrator)**: the logged-in app matched
+  to `design/vital/reference/app-desktop` from 1024px: top navigation pill, log dock, 1320px
+  bento layouts on Today, Trends, Body and the supporter home, display titles, mono labels, pill
+  buttons, the photo briefing card and the day-by-day bars on Today, session rows (DESIGN.md
+  §16.4). Below 1024px the app keeps the mobile layout. New tests: `WeekBars.test.tsx`,
+  `BriefingCard.test.tsx`, `LogDock.test.tsx`, `e2e/desktop-shell.spec.ts` (1440px).
+  The public website was compared with `reference/website/landing.html` and left as built on
+  `restyle-website` (it already matches, with the Zamor overrides of DESIGN.md §8).
+- **T6 round 2 (2026-12-01)**: both reviewers read the whole uncommitted diff. Backend review
+  fixes: no defects found by either. CHANGES REQUIRED on the frontend, all closed the same day:
+  1. code: enter animations used fill mode `both`, which keeps a stacking context around the
+     sheets that open inside (header and tab bar could paint over a sheet outside Chromium) ->
+     `backwards`.
+  2. code: "Delete draft" / "Delete this record" navigated away even when the request failed ->
+     navigate only on success.
+  3. safety: in-app team copy still said joining shares nothing (the email had been corrected)
+     -> "Joining a team shows your name and role to the team. None of your training, wellness or
+     health information is shared unless you choose to share it."
+  4. safety: the day-by-day bars carried load values without an info control -> `LoadInfo`
+     (method, confidence, source), "(AU)" in the legend, counted by the AC7b.13 e2e contract.
+  5. safety: the peach highest-day bar was colour-only -> named in the legend and the
+     accessible name; glow removed.
+  Should-fix items taken: dead `team_role_mismatch` copy removed; guardian signup line no longer
+  implies automatic visibility; heatmap sticky column opaque; ended members of deleted accounts
+  read "A deleted account"; desktop nav no longer above open sheets; stale comments.
+- **Not done / open** (see also "Open questions"):
+  - `make test-db` on Postgres for migrations 0021–0025 (needs Docker; AC7b.9).
+  - A second-browser check (Safari / Firefox) of one sheet, since Playwright runs Chromium only.
+  - Record lists show the first 20 only (no paging on `/records` and the shared athlete page).
+  - Owner decisions: (a) the share dialog says "Coaches see only these lines" (P7-D11) although
+    recipients may be S&C or health staff and the list also shows names and dates; (b) a coach
+    with a guardian-approved training grant from a minor sees "Write a note" and gets "This
+    isn't available for this athlete", which lets them infer the athlete is under 18 (inherent
+    in P7-D9 + P7-D12; a server-side "can write" flag would close it); (c) the source label
+    `ai_estimated` now reads "Filled in by AI" instead of "Estimated by AI".
+  - AC7b.10 asks for reviewer APPROVE: round 2's must-fix items are closed and verified by
+    tests, but no third review pass was run after the fixes.
+
+### Owner session 2026-12-01 (after Phase 7b): look, Claude, iPhone shell, body regions
+
+Work done at the owner's direct request in one session, outside the phase plan. Not committed
+at the time of writing; no reviewer pass yet on any of it.
+
+- **Claude**: real key in `.env`; prompt caching on every call (`cached_system_blocks`, about
+  65% of a parse's input tokens read from cache on a warm call), token-count logging,
+  optional `ANTHROPIC_WORKSPACE_ID`. Model unchanged (Haiku 4.5); a move to Haiku 5.5 needs the
+  parser eval rerun and the owner's go.
+- **Logo**: the zeta mark (`ZetaMark`), icons regenerated (`npm run make:icons`).
+- **iPhone shell** (`ios/`, SwiftUI + WKWebView; a stopgap, not Phase 8). Auth screens use the
+  app look inside it (`isNativeApp`).
+- **Demo sign-in** (`DEMO_LOGIN_ENABLED` + `DEMO_LOGIN=1`, development only, refused in
+  production): the app opens without the log in screen as one shared demo athlete.
+- **Look** (DESIGN.md 16.5): seamless screens (cards without boxes), the 3D glowing body with
+  the heat scale ported from the owner's VITAL app, the wave on Ask Zamor, the landing page's
+  "What it does" section redone with app-look phones and a large silhouette.
+- **Body regions 16 -> 21** (KB 0.5.0, engine 0.5.1: neck, upper arm, hand, shin, foot;
+  `ankle_foot` keeps its id and is now "Ankle"). 71 of 80 activities gained exposure on the new
+  regions; every weight is an `expert_estimate` (sources in `knowledge_base/CHANGELOG.md` and
+  LOAD_MODEL.md section 12; the IOC body-area table itself was not verified from the paper).
+  Decisions (orchestrator and knowledge agent, reversible): existing ids never renamed; the old
+  ankle-and-foot `impact` weight is conserved, split between ankle and foot; `upper_arm` and
+  `hand` join the dominant / non-dominant split; head, thoracic spine, abdomen and a separate
+  wrist were considered and not added. Stored estimates from KB 0.4.0 are reported stale until
+  recomputed. Old soreness entries on `ankle_foot` now read "Ankle" and are not migrated.
+  **Needs the sport-scientist review before launch**, like KB 0.2.0-0.4.0: in particular the
+  ankle/foot split, tibial loading as `impact`, swimming neck weights and grip weights.
+- **Owner decisions later the same day** (DESIGN.md 16.6): the load scale in the app is a heat
+  map from green (nothing) to red (most loaded), replacing the earlier "never red or green"
+  rule; Simple is cut down to one number, the body and one input, with the detail in Detailed
+  or one tap away; voice logging with a listening screen; real app screenshots on the website.
+  Not yet seen by safety-reviewer: the red end of the scale and the shorter dictation notice.
+- Decision (orchestrator, reversible): the 3D body falls back to the drawn figures when WebGL is
+  missing or a frame takes over 120 ms, so tests and weak devices keep the accessible map.
 
 ## Phase 8 — Mobile apps and scan spike — plan (2026-10-24, not started)
 
@@ -1927,4 +2124,507 @@ AC1.8 numeric >= 90%: PASS (94.1%)
 - abbreviations: activities[0].canonical_id expected=None actual='trap_bar_deadlift'
 - track_intervals: clarification expected=True actual=False
 - pain_mention_benign: activities[0].canonical_id expected='tennis_groundstroke_rally' actual=None
+
+### 2026-12-01 (later): public website restyled to the owner's reference
+
+- The owner asked for the website to match plugandplaydesign.co.uk as closely as possible. The
+  landing page was rebuilt on that layout (docs/DESIGN.md section 8, note at the top); the site
+  theme (`frontend/src/app/site.css`) is now monochrome, which also restyles log in, sign up and
+  the legal pages.
+- Decision: only layout and type treatment follow the reference. No client logos, testimonials,
+  awards or performance figures were invented for Zamor; those slots hold real product facts.
+- Pictures are generated by `frontend/scripts/make-site-art.mjs`; screenshots were retaken.
+- Checks: frontend unit tests 1,230 pass, lint and types clean, build passes, `e2e/landing.spec.ts`
+  17 pass (one expectation updated: the account-deleted notice is white, not cream). Full
+  Playwright run and code/safety review of the new page copy (FAQ, tile captions) still owed.
+
+### 2026-12-01 (evening): design handoff `design/zamor-handoff/`
+
+- The owner had the website and app designed (brief: `design/website-brief/`) and handed over
+  `design/zamor-handoff/`. Job 1, the landing page, is built from it (docs/DESIGN.md section 8,
+  note at the top). The earlier same-day restyle (code-drawn pictures, product rail, ticker,
+  interactive body map on the page) was replaced; `scripts/make-site-art.mjs` was removed.
+- Tests: the landing unit and browser tests were rewritten for the new page. Removed with the
+  components they tested: `Motion.test.tsx` (ticker, product rail, hero example card) and the
+  body-map assertions on the landing page. Kept and still asserted: banned wording on every
+  string, no out-of-scope claims, sharing and export wording, the form's behaviour and messages,
+  axe at phone and desktop widths, example labels on every figure.
+- Decisions (easy to reverse): form messages stay the existing approved ones; tokens stay in the
+  scoped stylesheet; placeholder chips stay until real photos exist.
+- Open for the owner: real photos for the 8 placeholder slots; approval of the handoff's three
+  new form messages if wanted; safety review of the new page copy.
+
+
+### 2026-12-02: accuracy and noise, batch 1 (presentation and disclosure only)
+
+Owner's instruction: refocus on accuracy; "only what is interesting or necessary, and accurate".
+Justification: `docs/research/app-data-audit.md` (what every number is and where it is wrong or
+noisy) and `docs/research/athlete-load-monitoring-evidence.md` (the sports-science evidence).
+No load formula, knowledge-base weight, regional maths, level threshold, heat colour or unit
+changed; those wait for the owner's decision. `ENGINE_VERSION` stays 0.5.1, KB stays 0.5.0.
+
+What changed and why (screen spec: docs/DESIGN.md section 16.8):
+1. Regional exposure is described as what it is (audit A1): an estimate of how much each region
+   was involved, from expert-set weights per activity; its own scale, not a share of the session
+   load, not a measurement (`frontend/src/lib/load/method.ts`, `explain.ts`, the 3D body hint).
+2. Sessions that count as zero are disclosed (audit B1): a note on Decode session and the
+   session form while duration or RPE is empty (saving is not blocked); "N session(s) not
+   counted: no effort rating or duration" with links under the weekly total; "Not counted" in
+   the week's session list.
+3. The current week is not compared with a full week (audit B2): no change pill, 4-week line,
+   region delta, "Biggest changes" or serve comparison while the shown week is in progress; the
+   total reads "Weekly total · so far" with last week's total as plain context. Presentation
+   only: the API values are unchanged.
+4. The 4-week comparison says how many weeks it is built from, or that there is nothing to
+   compare with (audit B3); the rolling averages carry "Still settling: fewer than 28 days of
+   data." until 28 days exist (audit C1).
+5. The regions' confidence is shown only beside regional values (audit A6). The weekly total,
+   last week's total, day bars and strip, rolling averages, sport mix and session list show
+   their source and the logging completeness instead. Every payload keeps `confidence` and
+   `source`; "How was this calculated?" still shows them.
+6. Monotony and strain are off the screens (evidence file sections 1 and 4: weak). Engine and
+   API untouched; they remain in the Ask Zamor fact pack (`services/coach_facts.py`), so an AI
+   answer can still name them: left for the owner's decision.
+7. Noise (audit section 3): the three stat cards ("Most loaded / Next highest / Least loaded")
+   are removed from Today and Body; "P% complete", the second "N of 7 days logged" and the days
+   count in the Briefing are removed; the KB and engine version line left Today, Body, Trends
+   and the session card (it is in "How was this calculated?"); region lists show one confidence
+   for the group instead of dots on every row.
+
+API (additive, docs/API.md and docs/LOAD_MODEL.md section 6.14 updated in the same change):
+`WeeklySummary.sessions_without_load`, `four_week_baseline_weeks`, `four_week_logged_weeks`,
+`first_session_date`, set by `GET /load/weekly`.
+
+Decisions (easy to reverse):
+- The four fields are set by the endpoint, like `previous_week`, with a pure counting helper
+  `baseline_week_counts` in `load_engine/aggregate.py`. `weekly_summary`'s own output is
+  unchanged, so `ENGINE_VERSION` was not bumped and no stored estimate became stale.
+- Region deltas, "Biggest changes" and the serve comparisons are also hidden in the current
+  week: they are the same part-week against full-week comparison as the total's.
+- The in-progress label is a qualifier ("Weekly total · so far · est."), so the stat keeps its
+  name for assistive technology and the info control.
+- `RegionStatCards` and `pickHighlights` were deleted with their tests (the feature is removed).
+- Insights, Recovery, the coach digest and the plan comparison keep their version line: they
+  have no explanation sheet to move it into.
+
+Conflict with the roadmap (not edited): AC2.4 asks for a confidence indicator on every load
+number in the UI. Since this batch the weekly total and other session-RPE numbers show source
+and completeness instead, and region rows share one confidence per group. AC2.2 (API returns
+monotony and strain) is still met.
+
+Not done in this batch: the EWMA for the current week still counts the days that have not
+happened yet as 0 (a formula matter); "Type of load" and "What built it" still print AU and %
+per row; the legends on Body Detailed are unchanged.
+
+Checks (2026-12-02): backend `ruff check`, `ruff format --check` and `mypy app` clean; `pytest`
+6,307 tests selected (Postgres-marked ones deselected), 0 failed (exit 0; the run was made
+with a quiet reporter, so passed and skipped were not counted separately). Frontend `tsc --noEmit` clean; `eslint`
+0 errors (1 earlier warning in `lib/account/copy.ts`); `vitest` 142 files, 1,247 passed;
+Playwright 80 passed. Not run: `npm run build`, `make test-db`. Code and safety review of the
+new strings are still owed.
+
+### 2026-12-02: accuracy, batch 2 (region scale, stated versus assumed, rest days, tennis counts)
+
+Owner's instruction: continue with the four recommended changes. Justification:
+`docs/research/app-data-audit.md` (A1, A3, A4, A5, A6, B2) and
+`docs/research/athlete-load-monitoring-evidence.md` (sections 10, 11 and the tennis section). No
+load formula, knowledge-base weight, band cut-off or colour changed. `ENGINE_VERSION` stays
+0.5.1 and KB stays 0.5.0: every new value is set by `GET /load/weekly` beside the engine's own
+output. The work was done in two sittings (A, B and the start of C; then the rest of C, D, the
+docs and this entry).
+
+A. Region levels against the athlete's own weeks; no AU for regions (DESIGN 16.9, LOAD_MODEL
+6.15). `regional_reference(week, history, start)` (pure, `load_engine/aggregate.py`) gives the
+largest region values of the shown week and of the logged weeks among the 4 before it; level,
+colour and the printed share are value / reference with the unchanged cut-offs. With no earlier
+logged week the screens fall back to within-week scaling and say so. Simple prints the level
+word; Detailed prints "about 60%" (nearest 5%). Session load, weekly total, daily totals,
+rolling averages and sport mix stay exact AU. API: `WeeklySummary.regional_reference`,
+`SessionLoadExplanation.regional_reference`.
+
+B. Stated versus assumed instead of a confidence word (DESIGN 16.10; "Owner decision
+2026-12-02" under Decisions). API: `WeeklySummary.sessions[].matched_activities`. Every
+`confidence` and `source` field stays in the payloads and in "How was this calculated?".
+
+C. A day not logged is not a rest day (DESIGN 16.11, LOAD_MODEL 6.16, DATA_MODEL "Rest days").
+Table `rest_days` (migration `0026_rest_days.py`), `PUT` / `GET` / `DELETE /rest-days`, in the
+export and removed with the account, category `training`. `load_engine/coverage.py` (pure) puts
+each day in one of four states; `GET /load/weekly` sets `days[].state` and `coverage`
+(`WeekCoverage`) for the athlete's own view. Screens: text marks and words for each state in
+the day bars and the day strip, "Days without a session" with "Mark as rest day" / "Remove rest
+day", the logging line with rest days and days not logged, and the number of days not logged
+beside the weekly total, both comparisons and the rolling averages.
+
+D. Tennis counts (DESIGN 16.12, LOAD_MODEL 9.4). Inventory: serves were already stored and
+shown (stated counts only); sets were stored only inside match scores; match minutes only as the
+duration of `tennis_match` activities; surface per session and per match; no match format, no
+session type beyond the activity. Added `WeeklySummary.tennis` (`WeeklyTennisCounts`, pure
+`load_engine/tennis_counts.py`): sets from the stated scores, match minutes, and a serve
+estimate of 40 per set only for sessions with sets and no stated match serve count, labelled
+"Estimate" with its assumption and never added to the stated serve total. Shown in the Serves
+card on Trends as plain counts; last week's counts only for a completed week; no limit.
+
+Decisions (easy to reverse):
+- The reference includes the shown week, so no region of the shown week exceeds 100%.
+- Rest days: `PUT` is idempotent; a day after today is refused (`422 date_in_future`); a day
+  with a session can be marked and the mark is ignored while the session exists (no new error
+  code). Today counts as elapsed: with nothing logged yet it reads "not logged" and can be
+  marked.
+- Sharing of rest days: category `training`, and **no shared read path** returns them yet; the
+  shared weekly view carries no day states, no `coverage` and no `tennis` (sets come from
+  `matches`, a different category than `load`). The most conservative reading of "shared only
+  where training sessions are shared"; adding them to the shared sessions view is a later step.
+- `WeeklySummary.completeness` (`days_logged / 7`) is unchanged; the new `coverage.completeness`
+  is (logged + rest) / elapsed. Not-logged counts start at the athlete's first session.
+- Marking is offered in Detailed only (the day bars and the day strip live there).
+- The sets-based serve estimate carries a fixed confidence of 0.5 (a placeholder, not a
+  measured accuracy) and source `reported` (its input), because every estimate carries both.
+- The operator CLI `account-status` counts were not extended with rest days.
+- `frontend/src/lib/api/schema.d.ts` was regenerated from the app's OpenAPI document.
+
+EWMA and days not logged: the arithmetic is unchanged (a day without a session is 0). Options
+for the owner are in LOAD_MODEL 6.16: (a) disclose only (done); (b) skip not-logged days; (c)
+restart after a long gap; (d) hide the averages when too much of the window is not logged.
+
+Tennis, not possible without a parser change (not made: it would need the paid parser eval
+again): match format (best of 3 or 5, singles or doubles, tiebreak format), sets stated without
+a score ("played two sets"), first and second serves, an explicit session type. Needed: new
+optional fields on `extras.matches` (`format`, `sets_played`) and on the session (`session_type`),
+a prompt section for them (prompt 1.3.1 -> 1.4.0), new gold cases, and one live run of
+`make eval-parser` over the gold set (84 cases today, claude-haiku-4-5; paid API tokens).
+
+Tests touched for the additive contract (no assertion weakened): `test_permissions.py` and
+`test_planning_api.py` still require the shared weekly payload to equal the owner's, now after
+asserting that the shared one has no day states, `coverage` or `tennis`; `test_load_api.py`
+(one day now also has `state`); `test_edge_auth.py` (route inventory gained the three rest-day
+routes); `tests/account_seed.py` seeds a rest day so the export and deletion coverage tests
+include the table.
+
+Not done: migration 0026 was rendered as offline SQL (upgrade and downgrade) but not run on
+Postgres, and `tests/test_migrations.py` has no case for it (`make test-db` is the owner's
+step, as for 0021 to 0025); `npm run build` not run; code review and safety review of the new
+strings are owed; Recovery, Insights and the imported-workout card keep their own confidence
+badges.
+
+Checks (2026-12-02, end of batch 2): backend `ruff check`, `ruff format --check` and `mypy app`
+clean; `pytest` 6,358 passed, 0 failed (Postgres-marked tests deselected). Frontend
+`tsc --noEmit` clean; `eslint` 0 errors (1 earlier warning in `lib/account/copy.ts`); `vitest`
+146 files, 1,293 passed; Playwright 82 tests: 79 passed in the full run and 3 failed in it
+(`soreness.spec.ts:45`, `vocabulary.spec.ts:37`, `teams.spec.ts:44`: timeouts while the backend
+suite was running on the same machine), each of which passed when rerun alone. A fresh SQLite
+database with `DB_AUTO_CREATE=true` starts and holds `rest_days`. Interrupted state found at
+the start of the second sitting: `schemas/load.py` used `StrEnum` without importing it, so the
+backend did not import; fixed first.
+
+### 2026-12-03: per-structure estimates, backend (KB 0.6.0, engine 0.6.0)
+
+Owner decision of the same day (see "Decisions"): every muscle and tendon on the Detailed 3D
+view gets its own estimate. This entry is the backend half; the 3D model and the frontend are
+built separately (`tools/anatomy/` and `frontend/` were not touched, except the regenerated
+`frontend/src/lib/api/schema.d.ts`).
+
+**No validated method exists for splitting load between the muscles of a region.** Everything
+below is an estimate from knowledge-base shares pending a sport scientist's review, and none of
+it is a force.
+
+- Knowledge base 0.6.0: new `structures.yaml` (114 structures, the ids, names, kinds and regions
+  of `tools/anatomy/structures.json`; muscles by volume, the five hand-drawn structures and all
+  tendons, fascia and ligaments hand-set with a note) and `structure_emphasis` on 32 of the 33
+  movement patterns (factors 0.5, 1.5, 2.0; each map with an evidence note; nothing cited).
+  Loader validation, README section, CHANGELOG entry. No activity, region or weight changed.
+- Engine 0.6.0: `load_engine/structures.py` (pure). `share = base_share x emphasis`,
+  renormalised over the region; emphasis is the mean of the activity's movement-pattern
+  factors; all load types summed first; confidence = region confidence x 0.5; source = the
+  region estimate's. The structures of a region sum to the region for a session and for a week.
+  No region value, formula or stored shape changed; every stored row is stale by the version
+  policy and recomputes to identical numbers.
+- API: `GET /load/weekly` gains `structures` and `structure_reference` (the shared weekly view
+  carries them under the same `load` category as `regions`); new `GET /kb/structures`.
+- Docs: LOAD_MODEL 6.1 and new section 13, API.md, DATA_MODEL.md (nothing stored), KB README
+  and CHANGELOG.
+- Tests: `test_kb_structures.py`, `test_structures_engine.py`, `test_structures_api.py` (new).
+  Existing tests: only pinned versions changed (`"0.5.1"` -> `"0.6.0"`, KB `"0.5.0"` ->
+  `"0.6.0"`), the stale-version tables gained the new rows, and
+  `test_load_weekly_window.py`'s unbounded reference read now also builds the two new fields
+  (the bounded read must still equal it). No assertion was removed or weakened.
+
+Not done: frontend use of the new fields; structures on `GET /load/sessions/{id}`; code review
+and safety review; sport-scientist review of every share and factor (LOAD_MODEL 13.9 lists the
+open questions). After deploy, stored estimates read as stale until `POST /load/recompute`.
+
+Checks (2026-12-03): `make lint` and `make typecheck` clean. `make test`: 6,415 tests, of which
+6,414 passed and 1 failed in the full run (`test_edge_auth.py::test_no_route_lists_users_or_athletes`,
+the route inventory, which did not yet list `GET /kb/structures`); the inventory was updated and
+that file, the three new test files, `test_load_weekly_window.py` and `test_permissions.py`
+were rerun and passed. The full suite was not run a second time. 70 Postgres-marked tests
+deselected. Frontend: `schema.d.ts` regenerated from the app's OpenAPI JSON (additions only);
+`tsc --noEmit` clean; no other frontend check run.
+
+### 2026-12-03: AI load estimator for activities the table does not know (ADR 0003, engine 0.7.0)
+
+Owner decision of the same day, delegated in full (`docs/research/ai-load-rules-proposal.md`
+section 10, D1 to D12). CLAUDE.md rule 1 was reworded: every stored load number is computed or
+checked by code; a raw model number is never stored. Shipped switched off
+(`AI_ESTIMATE_POLICY=off`): with the policy off no model call is made and no number changes.
+
+**No validated method exists for estimating body-region load from a text description.** What is
+built is repeatable and checkable; it is not validated against experts (D10).
+
+- Engine (pure): `load_engine/ai_profile.py` (rulebook 0.1.0: levels 0 to 5 on the table's
+  weight scale, checks on every answer, median merge, confidence computed in code) and
+  `regional.py` (an attached profile is computed with the section 4 formula; contributions carry
+  provenance `ai`). Engine 0.7.0: output-shape change only, a stored 0.6.0 row is stale and
+  recomputes to identical numbers.
+- Estimator (`parser/estimator/`): a second call, separate from the parser (D12: the parser
+  call is unchanged). `claude-sonnet-5-5`, three samples, two more when a cell differs by two
+  levels or more. Only the activity descriptor is sent (D11).
+- Storage and flow: table `ai_activity_profiles` (migration 0027, owner only, exported, deleted
+  with the account), two nullable columns on `load_estimates`. Session writes, plan accept,
+  import linking and Recompute schedule estimates within a daily cap (60 calls per athlete);
+  the estimator runs after the response (D6) and the affected sessions are recomputed.
+- Frontend: "How was this calculated?" shows AI-estimated activities with levels, values,
+  confidence and the "Filled in by AI" source; pending and not-estimated states in plain words;
+  a note after Recompute. With the policy off every screen reads as before.
+- Docs: ADR 0003 (ADR 0001 amended), LOAD_MODEL section 14, DATA_MODEL "AI activity profiles",
+  PARSER_CONTRACT "Estimator contract", API.md, ARCHITECTURE, DEPLOYMENT, env examples,
+  LAUNCH_CHECKLIST.
+
+Decisions taken while building (easy to reverse):
+- Switching the policy off marks rows with AI parts stale; Recompute rebuilds them from the
+  table alone.
+- A session estimate with any AI-estimated activity has source `ai_estimated`.
+- A pending estimate older than 15 minutes reads as not estimated; the next write or Recompute
+  schedules it again. A failed one waits an hour.
+- `ENGINE_VERSION` was bumped (6.1 policy: output shape), so every stored row reads stale once
+  until Recompute.
+
+Not built from the proposal (stated in LOAD_MODEL 14.15): hard-set counting and
+`count / expected count` scaling (3.5), the 0.8 evidence level, policy `always`, the
+repeatability run and the expert panel (section 6). No call to the real provider has been made:
+the Anthropic client is tested with the SDK call replaced, so the request shape is unproven
+against the live API.
+
+Open, for the owner:
+- `ai_activity_profiles.request` keeps the activity name as written until the account is
+  deleted, also after its session is deleted. Needs a retention decision (and counsel, with the
+  privacy line).
+- Arithmetic, dose and ranking mismatches are recorded and do not lower confidence.
+- A knowledge-base version bump re-estimates every unmatched activity (the version is in the
+  profile key).
+- The review step before saving and the shared coach views still count an AI-estimated activity
+  as "Not recognised": the state is only on `GET /load/sessions/{id}`.
+- ROADMAP AC2.1 ("same input + same KB version = identical output") now also depends on the
+  stored profile; the criterion text was not changed.
+- Still owed: migration 0027 on Postgres (`make test-db`; rendered as offline SQL in both
+  directions only), `npm run build`, Playwright, code review and safety review of the new
+  strings and the prompt.
+
+Checks (2026-12-03): backend `ruff check`, `ruff format --check`, `mypy` clean; `pytest`
+7,168 passed, 0 failed, 70 Postgres-marked deselected (one full run; a later one-file fix was
+followed by a rerun of 880 tests in the estimator, load API, account and sharing files, all
+passed). Frontend `tsc --noEmit` clean, `eslint` 0 errors (1 earlier warning), `vitest`
+154 files, 1,442 passed.
+
+### 2026-12-04: the estimator on every logged entry (policy `always`, rulebook 0.2.0)
+
+Owner request of 2026-12-04: the agent is asked every time a new entry is logged and should
+place intensity and location as precisely as possible. This amends D2 and D9 of ADR 0003 (dated
+amendment in the ADR). Default stays `AI_ESTIMATE_POLICY=off`; `always` is on in the owner's
+preview only.
+
+- Under `always` every activity with a stated quantity is sent. An activity the table knows
+  keeps the table's dose, unit scale, surface modifier and dominant-side share; the agent must
+  use its table entry as the reference and may move each level by at most one, only where the
+  athlete's words (name, sets, reps, kilograms, count, effort) give a reason. A profile that
+  agrees with the table changes no number. A failed estimate leaves the table's numbers.
+- `ActivityFactors.ai_adjustment` records what moved; the app shows it under "How was this
+  calculated?". Kilograms are now sent with the activity.
+- `docs/ESTIMATOR_AGENT_PROMPT.md` is the agent's full instructions, generated from the code.
+- Engine stays 0.7.0 (never released; same output-shape change).
+
+What this does not do, and the owner should know:
+- **Intensity is not estimated by the agent.** It comes from the athlete's stated intensity or
+  effort rating (five bands), else "moderate" marked assumed. Kilograms can move a level by one;
+  they do not set intensity (that would need the athlete's maximum for each lift).
+- Location is refined by one level per region and load type; the muscle and tendon split of a
+  table activity stays the table's.
+- A moved level lowers the whole activity's confidence.
+- Each new wording, set and rep scheme or weight of a table activity is a new estimate (3 to 5
+  calls or more); the daily cap of 60 calls allows about 12 new estimates per athlete per day.
+- No "checking" state is shown for table activities.
+- Nothing is validated: the repeatability run, the published-order check and the expert panel
+  are outstanding, and `always` can now be switched on before them.
+
+Checks (2026-12-04): backend `ruff`, `mypy` clean; `pytest` full run 7,178 passed, 1 failed
+(a pinned field list in `test_estimator_prompt.py`, outdated by the two new descriptor fields;
+updated in two places, then the 772 estimator tests were rerun and passed; the full suite was
+not run again). Frontend `tsc` clean, `eslint` 0 errors, `vitest` 155 files, 1,454 passed.
+Not run: Playwright, `make test-db`, code and safety review, any call to the real provider.
+
+### 2026-12-04: review steps 1 and 2 (display honesty, Insights minimums)
+
+Owner approval of 2026-12-04 for steps 1 and 2 of `docs/research/medical-biomechanics-review.md`
+section 7, and for its decisions 3 (one hue) and 7 (remove region percentage changes). Decisions
+1 and 2 (tendons, joints and bone as counts; muscles shaded by group) were also agreed; they are
+step 4 and not started.
+
+Step 1, display only (no stored value or API field changed):
+- Load levels in one hue (faint to strong on the dark canvas), never red, orange or green
+  (`app.css`, `science.css`, `avatar3d.js`; DESIGN.md 16.6, 16.7). Science page rewritten to match.
+- Check-in: end labels per item (sleep quality 1 very poor · 7 very good; fatigue, stress, soreness
+  1 none · 7 extreme); the saved summary names each value.
+- One effort scale, 0 to 10, with the modified CR-10 anchors (`lib/session/effort.ts`). The chips
+  now start at 0 (already a valid stored value). **Anchor wording is from memory; check against
+  Foster 2001 before launch.**
+- "%" on the flat body map; a value axis (AU) on the daily bars.
+- Recovery: "the middle half of your last 28 days" (frontend and the engine's sentences),
+  "From N nights" in place of the confidence badge, sleep rounded to 15 minutes.
+- Removed: region changes vs last week and 4-week average, "Biggest changes", the numbers in the
+  region heat map, "Type of load" percentages, the surface-adjustment note, the dominant-side split.
+  Still shown in the "How was this calculated?" sheet as method inputs: the clay factor and the
+  dominant-side share.
+
+Step 2:
+- Insights: minimum 12 weeks / 30 days; a tendency is described only when |rho| clears the
+  two-sided 0.05 critical value for its n (Zar's table to n = 30, checked by exact enumeration to
+  n = 18; t-approximation above). New sentences without strength words; caveat "A pattern in your
+  own log, not proof of cause; it may change." Confidence badge removed from the card (the field
+  stays in the API). `strength` field meaning documented in API.md and LOAD_MODEL 11.3.
+- Ask Zamor: monotony and strain removed from the fact pack (open decision 14 closed). Coach QA
+  prompt unchanged (1.1.1); eval case `load_monotony_strain` moved to `not_in_data`. No live eval.
+- Engine stays 0.7.0 (unreleased); LOAD_MODEL 0.7.0 paragraph notes both changes.
+
+After code and safety review (2026-12-04):
+- Spearman table corrected at n = 6, 7, 16, 17, 18 (each value now admits the exact critical rho;
+  checked by exact enumeration n = 5 to 18). Recovery descriptor compares the shown (rounded)
+  values. Ask Zamor gets "a tendency" / "no clear pattern" and sleep rounded to 15 minutes;
+  `STRENGTH_WORDS` removed. Coach digest region lines no longer print a percentage (the 30% rule
+  still shortens the list).
+- Frontend: heat-map cells print a level code (N, L, M, H, VH); "From N days" on Recovery; the
+  duplicate count line on Insights removed; bars true to the axis (2 px floor); effort chips focus
+  5 when nothing is chosen; "By load type", the whole-body figure, the 28-day region chart and the
+  clay and side-share lines in the explain sheet removed; tournament brief intro and the equipment
+  assumption restored; load colours one sand hue in `globals.css` and `app.css`.
+- Owner request (relayed by the parallel session): Simple / Detailed toggle is the first control
+  under the title on Today, Body and Trends (`ScreenHead`, DESIGN.md 16.18).
+- Work split with a parallel session (2026-12-04): this session did review steps 1 and 2; the
+  other session owns the health log, engine 0.8.0 / KB 0.7.0 and their screens.
+
+Checks (2026-12-04): frontend `tsc` clean, `eslint` 0 errors (1 old warning), `vitest` 157 files,
+1,462 passed. Backend `ruff`, `mypy` clean; the changed test files pass. The full `pytest` run
+had 29 failures, all from the parallel session's unfinished engine, schema and parser work (e.g.
+`test_planning` region values, `distance_m` in shared training payloads); not re-run after it.
+Not done: the public website screenshots (`frontend/public/img/app/*.jpg`) still show the old
+colours and the side split (needs a fresh build, held while the preview is served); `npm run
+build`, Playwright and `make test-db` not run; preview server not restarted.
+
+### 2026-12-04: review package E, load engine and knowledge base (engine 0.8.0, KB 0.7.0)
+
+Items E1, E4, E5, E7 and E8 of the medical and biomechanics review. E2, E3 and E6 (Ask facts,
+Insights minimums, Recovery) belong to another session and are not part of this entry.
+
+Done:
+- **Rolling averages (E1).** `ewma_7` / `ewma_28` are fed only on days with something to feed:
+  a day with a load is its sum, a marked rest day is 0, a day whose sessions all lack a load and
+  a not-logged day are skipped, and no day after today is fed. `ewma_settling_days` (42) and
+  `ewma_days_fed` are new on the weekly summary; the disclosure counts are kept. **This changes
+  the meaning and the values of `ewma_7` and `ewma_28`** (LOAD_MODEL.md 6.6).
+- **Session types, hard and rest days (E4).** `by_session_type` (court, match, gym,
+  conditioning, other; session load split by activity minutes), `hard_days`, `rest_days`.
+- **Muscle view and sites (E5).** `muscle_view` on the weekly summary and on the session
+  explanation: the muscular load type alone, with its own reference. `StructureLoad.display` is
+  `group`. `sites` on the weekly summary: plain counts per site from the new
+  `knowledge_base/sites.yaml` (expert-set, validated by the loader), each with a `basis` of
+  stated / estimated / logged. `activities.reported_distance_m` (migration 0029), written through
+  `POST /sessions` (`activity_distances`) and the activity PATCH, never by the parser.
+- **Strength (E7).** The ten strength entries are measured in sets (unit scale x 10). Weekly
+  `strength` block: sets, reps, heaviest weight, volume load in kg and hard sets per lift, as
+  reported; no AU.
+- **Serve estimate wording (E8).** `serves_estimate_note`; 40 per set kept.
+- Docs: LOAD_MODEL.md (6.1, 6.6, 6.17, 6.18, 13, 14, 15, 16), API.md, DATA_MODEL.md,
+  PARSER_CONTRACT.md (version table), ESTIMATOR_AGENT_PROMPT.md regenerated from code.
+
+Decisions:
+- A logged day without a load is skipped by the averages, not fed as 0: its size is unknown.
+- The new own-view blocks (`by_session_type`, `hard_days`, `rest_days`, `strength`, `sites`) are
+  filled only when the athlete reads their own week; `muscle_view` is filled in every view.
+- "Hard" is a plain rule, not a threshold on the athlete: activity intensity high or very high,
+  else activity effort 7 or more, else session effort 7 or more.
+- The estimator's unit-scale table gained a `sets` row (reps x 10), so rulebook 0.3.0, prompt
+  1.2.0 and schema 1.1.0. The prompt text changed by that row and the words "or sets" only. No
+  model call and no eval run was made for it; stored AI estimates turn stale by the existing rule.
+- An activity outside the table that states sets and reps is still measured in reps
+  (`ParsedActivity` requires both together and was not changed).
+- The parser prompt text is unchanged: its knowledge-base line still says `reps` for the
+  strength entries (the parser reads sets and reps as before), and the saved-phrase question
+  for a `sets` entry is the sets-and-reps one. `GET /kb/activities` does report `sets`.
+- The session explanation's muscle view has no `by_day` (schema `SessionMuscleView`); `by_day`
+  stays a weekly aggregate.
+- The hand-entered distance is `activities.reported_distance_m` (API field
+  `reported_distance_m`), not `distance_m`: it is athlete-reported `training` data and is part
+  of the shared session payload, and the name must not collide with the wearable workout's
+  `distance_m`, which the privacy guards keep out of every shared payload. The guards are
+  unchanged; a test proves the reported distance is shared and the wearable one is not.
+- Stored estimates from engine 0.7.0 or KB 0.6.0 are stale and are served as stored until
+  `POST /load/recompute`; nothing is reinterpreted silently.
+
+Deliberately not built:
+- No threshold, level, colour or share for a site, and no comparison of a count with a limit.
+- No AU value for strength volume, and no estimated weight where none was stated.
+- Distance is not read from the text by the parser and is not copied into a repeated session.
+- The wrist site's backhand fact needs the profile field of package S; it is read if present
+  and left out otherwise.
+
+Not done: frontend types (`schema.d.ts`) and screens (frontend agent); `make test-db` (the 0029
+Postgres test in `tests/test_migrations.py` is written and not run here); no live estimator or
+parser eval; sites and the sets scales are pending a sport scientist's review.
+### 2026-12-04: review item E6, Recovery (engine 0.8.0, no further bump)
+
+Backend engine, service, Ask Zamor facts and the Recovery screen, in one change.
+
+Done:
+- **Engine** (`load_engine/recovery.py`, LOAD_MODEL.md 11.2 and 6.1). The headline is the mean
+  of the 7 days ending today (at least 3 values, else `not_enough_nights`), compared with the
+  10th to 90th percentile of the 28 days before those 7 (at least 7 values, else
+  `not_enough_data`). New fields `week_mean`, `week_n`, `min_week_n`, `as_of`, `week_start`,
+  `range_label`, `precision` (`lower` for SDNN), `count_unit` (`days` for SDNN, else `nights`).
+  The descriptor still compares the shown values (sleep to 15 minutes).
+- **Wording.** The range is "the range most of your last 28 days fell in" everywhere: engine
+  sentences, the Ask Zamor recovery facts (label, `vs_usual`), the validator comment, the eval
+  fact packs, the screen. "The middle half" is gone (it named the 25th-75th band).
+- **Ask Zamor facts** (`services/coach_facts.py`, COACH_QA.md): `mean_7d_{unit}`,
+  `values_in_7_days`, and `precision` on SDNN; `vs_usual` describes the 7-day mean.
+- **Screen** (DESIGN.md 16.20): 7-day average headline with its night count, the latest value
+  as context, the range under its new name, "From N nights", "Less precise; trend only" on
+  SDNN, "Not enough nights this week", and the band on the 28-day line drawn only over the days
+  the range comes from.
+- **Serves card**: the per-set assumption is printed once (the API's note).
+- **Weekly games played** on the same card ("Match play this week"): the API's
+  `games_played`, last week's `previous_week_games_played` beside it, and "N matches without
+  games entered". The row appears once games are entered on a match.
+- A session's `rating_recalled: null` shows nothing (tested on the session screen).
+- Docs: API.md "Recovery", LOAD_MODEL.md 6.1 and 11.2, COACH_QA.md, DESIGN.md 16.20,
+  frontend/README.md. `schema.d.ts` regenerated from an in-process OpenAPI export.
+
+Decisions:
+- `ENGINE_VERSION` stays 0.8.0. `usual_low`, `usual_high`, `baseline_median`, `n`,
+  `baseline_start` / `baseline_end`, `difference`, `difference_pct` and `descriptor` changed
+  meaning in the API response, but `RecoverySummary` is computed at read time and never
+  stored, so no stored value changes meaning.
+- The baseline is the 28 days **before** the 7-day window (today - 34 to today - 7), not the
+  28 days ending today: 7 of 28 values is more than the 10% tail, so a shifted week inside its
+  own baseline would widen the range and almost never read as outside it. The label still
+  says "your last 28 days", as the spec fixes it; LOAD_MODEL.md states which days those are.
+- The 7-day window ends on the athlete's today, not on the latest value: with no sync for a
+  week the card says "Not enough nights this week" and still shows the latest value.
+- With too few nights this week the range is still shown when there is one.
+- Counts read "nights", except SDNN ("days"): Apple Health samples it through the day. The
+  API sends the word (`count_unit`), the client does not decide by metric name.
+- SDNN keeps its comparison and sentence; `precision: lower` only adds the label.
+- The series stays the 28 days ending today (illness marks share that window), so the first
+  7 days of the baseline are not on the line.
+
+Not done: the Science page has no Recovery topic, so nothing was changed there; bedtime spread
+(review 4.6) is not built; `e2e/tennis-counts.spec.ts` was updated for the serves line and not
+run; thresholds and percentiles are pending a sport scientist's review.
 

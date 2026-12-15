@@ -42,18 +42,18 @@ describe("planning copy", () => {
   });
 
   it("describes planned vs logged relative to the plan, rounded to 5", () => {
-    expect(copy.describePlanChange(20)).toBe("Estimated about 20% more than planned");
-    expect(copy.describePlanChange(-23)).toBe("Estimated about 25% less than planned");
-    expect(copy.describePlanChange(4.9)).toBe("Estimated about the same as planned");
-    expect(copy.describePlanChange(-4.9)).toBe("Estimated about the same as planned");
+    expect(copy.describePlanChange(20)).toBe("About 20% more than planned");
+    expect(copy.describePlanChange(-23)).toBe("About 25% less than planned");
+    expect(copy.describePlanChange(4.9)).toBe("About the same as planned");
+    expect(copy.describePlanChange(-4.9)).toBe("About the same as planned");
     expect(copy.describePlanChange(null)).toBeNull();
     expect(copy.describePlanChange(Number.NaN)).toBeNull();
   });
 
   it("explains regions on one side only instead of a -100% or a missing change", () => {
     expect(copy.describeRegionChange({ planned: 0, actual: 40, change_pct: null })).toBe("Not in the plan");
-    expect(copy.describeRegionChange({ planned: 90, actual: 0, change_pct: -100 })).toBe("No estimated exposure logged");
-    expect(copy.describeRegionChange({ planned: 120, actual: 140, change_pct: 16.7 })).toBe("Estimated about 15% more than planned");
+    expect(copy.describeRegionChange({ planned: 90, actual: 0, change_pct: -100 })).toBe("No exposure logged");
+    expect(copy.describeRegionChange({ planned: 120, actual: 140, change_pct: 16.7 })).toBe("About 15% more than planned");
   });
 
   it("counts title characters as the API does (trimmed, code points) and caps at 60", () => {
@@ -85,8 +85,11 @@ describe("planning copy", () => {
   });
 
   it("says who the weekly overview lists: athletes who chose to be included and share Load", () => {
-    expect(copy.DIGEST_INTRO).toContain("chose to be included");
-    expect(copy.DIGEST_INTRO).toContain("share Load with you");
+    // The paragraph is gone (trim of 2026-12-03). What stays: each athlete against their own history, and no ranking.
+    expect("DIGEST_INTRO" in copy).toBe(false);
+    expect(copy.digestThresholdNote(30)).toContain("each athlete's own history");
+    expect(copy.DIGEST_ORDER_NOTE).toBe("Fixed order, not ranked.");
+    expect(copy.DIGEST_EMPTY_DESCRIPTION).toContain("no athlete is included");
   });
 
   it("names statuses in words, own plans as plans and proposals as answers", () => {
@@ -103,7 +106,7 @@ describe("planning copy", () => {
   it("keeps the overview's verbatim lines", () => {
     expect(copy.DIGEST_NOT_WARNINGS).toBe("These are descriptions to review, not warnings.");
     expect(copy.MINOR_GUARDIAN_SEES_PROPOSALS).toBe("Your guardian can see proposals sent to you.");
-    expect(copy.digestThresholdNote(30)).toMatch(/^Lists changes larger than 30%/);
+    expect(copy.digestThresholdNote(30)).toMatch(/^Changes over 30%/);
   });
 });
 

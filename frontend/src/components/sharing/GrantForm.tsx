@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Button, ChoiceGroup, ErrorMessage, Input } from "@/components/ui";
+import { Button, ChoiceGroup, ErrorMessage, Input, Select } from "@/components/ui";
 import { createGrant } from "@/lib/api/endpoints";
 import type { GrantOut, GrantRole } from "@/lib/api/types";
 import { useMutation } from "@/lib/phase3/hooks";
@@ -22,15 +22,21 @@ import {
   OWN_EMAIL_MESSAGE,
   MINOR_APPROVAL_LINE,
   MINOR_GUARDIAN_ROLE_LINE,
-  NO_PRESSURE_LINE,
   PURPOSE_HINT,
   PURPOSE_LABEL,
   ROLE_LABEL,
+  SCOPE_HINT,
+  SCOPE_LABEL,
+  SCOPE_PERSONAL_OPTION,
   SUBMIT_GRANT_LABEL,
+  TEAM_MEMBERSHIP_REQUIRED_MESSAGE,
   roleLabel,
 } from "@/lib/sharing/copy";
+import { useTeams } from "@/lib/teams/hooks";
 import {
   PURPOSE_MAX_LENGTH,
+  TEAM_GRANT_ROLES,
+  categoriesForRole,
   emptyGrantForm,
   endDateBounds,
   offersDigest,
@@ -66,14 +72,33 @@ export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProp
     if (code === "family_not_applicable") return FAMILY_NOT_APPLICABLE_MESSAGE;
     if (status === 409 && code === "grant_exists") return GRANT_EXISTS_MESSAGE;
     if (status === 429) return GRANT_RATE_LIMITED_MESSAGE;
+    if (status === 404 && form.teamId) return TEAM_MEMBERSHIP_REQUIRED_MESSAGE;
     return null;
   });
+  // Phase 7b: adults may share through a team they are an active member of (never under 18).
+  const teams = useTeams(!isMinor);
+  const teamOptions = (teams.data?.items ?? []).filter((team) => team.my_status === "active");
   const roleDescription = ROLE_DESCRIPTIONS[form.role];
   const bounds = endDateBounds(today);
-  const roles = roleOptions(isMinor).map((role) => ({ value: role, label: roleLabel(role) }));
+  const roles = roleOptions(isMinor)
+    .filter((role) => !form.teamId || TEAM_GRANT_ROLES.includes(role))
+    .map((role) => ({ value: role, label: roleLabel(role) }));
 
   function update<K extends keyof GrantFormState>(key: K, value: GrantFormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
+    save.clearError();
+  }
+
+  function changeRole(role: GrantRole) {
+    setForm((current) => ({ ...current, role, categories: categoriesForRole(current.categories, role) }));
+    save.clearError();
+  }
+
+  function changeTeam(teamId: string | null) {
+    setForm((current) => {
+      const role = teamId && !TEAM_GRANT_ROLES.includes(current.role) ? "coach" : current.role;
+      return { ...current, teamId, role, categories: categoriesForRole(current.categories, role) };
+    });
     save.clearError();
   }
 
@@ -102,9 +127,6 @@ export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProp
       <h2 id="grant-form-heading" className="text-lg font-bold">
         {GRANT_FORM_HEADING}
       </h2>
-      <p className="text-sm font-semibold" data-testid="no-pressure-line">
-        {NO_PRESSURE_LINE}
-      </p>
       <Input
         id="grant-email"
         type="email"
@@ -121,7 +143,7 @@ export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProp
         label={ROLE_LABEL}
         options={roles}
         value={form.role}
-        onChange={(role) => update("role", role)}
+        onChange={changeRole}
       />
       {roleDescription ? (
         <p className="-mt-2 text-sm text-muted" data-testid="role-description">
@@ -133,11 +155,23 @@ export function GrantForm({ today, isMinor, onCreated, onCancel }: GrantFormProp
           {form.role === "guardian" ? MINOR_GUARDIAN_ROLE_LINE : MINOR_APPROVAL_LINE}
         </p>
       ) : null}
+      {teamOptions.length > 0 ? (
+        <Select
+          id="grant-team"
+          label={SCOPE_LABEL}
+          hint={SCOPE_HINT}
+          options={[{ value: "", label: SCOPE_PERSONAL_OPTION }, ...teamOptions.map((team) => ({ value: team.id, label: `${team.name} (${team.organization_name})` }))]}
+          value={form.teamId ?? ""}
+          onChange={(event) => changeTeam(event.target.value === "" ? null : event.target.value)}
+        />
+      ) : null}
       <CategoryToggles
         legend={CATEGORIES_LABEL}
         hint={CATEGORIES_HINT}
         value={form.categories}
         error={errors.categories}
+        role={form.role}
+        recordCategories={!isMinor}
         onChange={(categories) => update("categories", categories)}
       />
       {offersDigest(form.role) ? (

@@ -204,7 +204,9 @@ def accept_invitation(
     settings: SettingsDep,
     now: NowDep,
 ) -> MembershipOut:
-    """Join the team in the invitation's role. Joining shares none of your data."""
+    """Join the team in the invitation's role. Joining a team shows your name and role to the
+    team. None of your training, wellness or health information is shared unless you choose to
+    share it."""
     return teams_service.accept_invitation(db, actor, invitation_id, settings, now)
 
 
@@ -215,11 +217,12 @@ def accept_invitation(
 )
 def decline_invitation(
     invitation_id: uuid.UUID,
-    actor: VerifiedAdultActor,
+    actor: AdultActor,
     db: DbDep,
     settings: SettingsDep,
     now: NowDep,
 ) -> MembershipInvitationDecision:
+    """Decline a waiting invitation. Needs no verified email: declining only narrows."""
     return teams_service.decline_invitation(db, actor, invitation_id, settings, now)
 
 
@@ -260,10 +263,11 @@ def reinstate_membership(
     responses=error_responses(401, 403, 404, 409),
 )
 def end_membership(
-    membership_id: uuid.UUID, actor: VerifiedAdultActor, db: DbDep, now: NowDep
+    membership_id: uuid.UUID, actor: AdultActor, db: DbDep, now: NowDep
 ) -> MembershipEndResponse:
     """Leave (the member) or remove (`org_admin`, `team_manager`). Every sharing scoped to this
-    team in which the member takes part ends in the same step."""
+    team in which the member takes part ends in the same step. Needs no verified email: ending
+    only narrows what is shared."""
     return teams_service.end_membership(db, actor, membership_id, now)
 
 

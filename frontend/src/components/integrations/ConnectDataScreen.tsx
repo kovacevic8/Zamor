@@ -15,9 +15,7 @@ import {
   APPLE_HEADING,
   BACK_TO_YOU,
   CANCEL_UPLOAD,
-  CONNECT_INTRO,
   CONNECT_TITLE,
-  FILE_HINT,
   FILE_LABEL,
   HEALTH_CONNECT_HEADING,
   HEALTH_CONNECT_NOTE,
@@ -52,7 +50,7 @@ import {
   uploadingStatus,
 } from "@/lib/integrations/copy";
 import { pollImportJob } from "@/lib/integrations/importJob";
-import { RECOVERY_LINK, RECOVERY_TITLE } from "@/lib/recovery/copy";
+import { RECOVERY_TITLE } from "@/lib/recovery/copy";
 import { useMutation } from "@/lib/phase3/hooks";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 import { ConnectedApps } from "./ConnectedApps";
@@ -105,7 +103,6 @@ export function importJobErrorMessage(job: Pick<ImportJobOut, "error_code" | "er
 export function ConnectDataScreen() {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const inputId = useId();
-  const hintId = useId();
   const errorId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -214,7 +211,7 @@ export function ConnectDataScreen() {
           : state.kind === "cancelled"
             ? UPLOAD_CANCELLED
             : "";
-  const describedBy = [hintId, fileError ? errorId : null].filter(Boolean).join(" ");
+  const describedBy = fileError ? errorId : undefined;
 
   return (
     <div className="flex flex-col gap-6">
@@ -223,7 +220,6 @@ export function ConnectDataScreen() {
         {BACK_TO_YOU}
       </Link>
       <PageTitle>{CONNECT_TITLE}</PageTitle>
-      <p className="text-sm text-muted">{CONNECT_INTRO}</p>
 
       <ConnectedApps />
 
@@ -250,9 +246,6 @@ export function ConnectDataScreen() {
             <label htmlFor={inputId} className="text-sm font-medium">
               {FILE_LABEL}
             </label>
-            <p id={hintId} className="text-sm text-muted">
-              {FILE_HINT}
-            </p>
             <input
               id={inputId}
               type="file"
@@ -327,10 +320,7 @@ export function ConnectDataScreen() {
             <span aria-hidden="true">›</span>
           </Link>
           <Link href="/recovery" className={SHARING_LINK_CLASS}>
-            <span className="flex flex-col">
-              <span>{RECOVERY_TITLE}</span>
-              <span className="text-sm font-normal text-muted">{RECOVERY_LINK}</span>
-            </span>
+            <span>{RECOVERY_TITLE}</span>
             <span aria-hidden="true">›</span>
           </Link>
         </nav>

@@ -77,7 +77,9 @@ describe("Shared with you", () => {
     expect(sessions).toHaveLength(1);
     expect(sessions[0]).toHaveTextContent("Tennis side to side drill · 20 min");
     expect(sessions[0]).toHaveTextContent("Session RPE 7");
-    expect(sessions[0]).toHaveTextContent(/confidence/i);
+    // What the session rests on, in facts, instead of a confidence word (2026-12-02).
+    expect(sessions[0]).toHaveTextContent(/(Stated|Logged): duration, effort rating\./);
+    expect(sessions[0]).not.toHaveTextContent(/confidence/i);
     // An unknown id reads as unmatched; a unit outside the allowlist arrives as "count".
     expect(sessions[0]).toHaveTextContent("40 (count)");
     expect(sessions[0]).not.toHaveTextContent(/40 count/);
@@ -92,31 +94,59 @@ describe("Shared with you", () => {
 
     const tabs = screen.getByRole("group", { name: "What they share" });
     await user.click(within(tabs).getByRole("button", { name: "Load" }));
-    const total = await screen.findByText("Estimated weekly total");
+    const total = await screen.findByText("Weekly total");
     expect(total.closest("[data-testid=load-stat]")).toHaveTextContent(/AU/);
-    expect(total.closest("[data-testid=load-stat]")).toHaveTextContent(/confidence/i);
+    // The weekly total shows its source; the confidence the API sends with a week describes the
+    // body-region estimates, so it sits on those rows and not beside the total (2026-12-02).
+    expect(total.closest("[data-testid=load-stat]")).toHaveTextContent("Reported by you");
+    expect(total.closest("[data-testid=load-stat]")).not.toHaveTextContent(/confidence/i);
     expect((await screen.findAllByTestId("shared-region")).length).toBeGreaterThan(3);
-    expect(screen.getAllByTestId("compact-load-value")[0]).toHaveTextContent(/Estimated.*AU/);
+    // Region rows: the share of the athlete's reference, never an AU figure (2026-12-02).
+    expect(screen.getAllByTestId("compact-load-value")[0]).toHaveTextContent(/about \d+%/);
+    expect(screen.getAllByTestId("compact-load-value")[0]).not.toHaveTextContent(/\bAU\b/);
+    expect(screen.getAllByTestId("compact-load-value")[0]).not.toHaveTextContent(/confidence/i);
     expect(getSharedWeeklyLoad).toHaveBeenCalledWith(SHARING_IDS.mia, "2026-10-05");
     await user.click(screen.getByRole("button", { name: "Previous week" }));
     await waitFor(() => expect(getSharedWeeklyLoad).toHaveBeenLastCalledWith(SHARING_IDS.mia, "2026-09-28"));
     expect(screen.getByRole("button", { name: "Next week" })).toBeEnabled();
 
-    await user.click(within(tabs).getByRole("button", { name: "Wellness" }));
+    // Phase 7b: wellness and soreness live on the Health & Recovery tab of the athlete page.
+    await user.click(screen.getByRole("tab", { name: "Health & Recovery" }));
+    const healthTabs = screen.getByRole("group", { name: "What they share" });
+    await user.click(within(healthTabs).getByRole("button", { name: "Wellness" }));
     expect(await screen.findByTestId("wellness-table")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Delete check-in/ })).toBeNull();
 
-    await user.click(within(tabs).getByRole("button", { name: "Soreness and pain" }));
+    await user.click(within(screen.getByRole("group", { name: "What they share" })).getByRole("button", { name: "Soreness and pain" }));
     const entries = await screen.findByRole("list", { name: "Soreness and pain, last 14 days" });
     expect(within(entries).queryByRole("button")).toBeNull();
     expect(screen.getAllByTestId("guidance-message")[0]).toHaveTextContent(GUIDANCE_MESSAGE_FIXTURE);
     // The grantee reads whose pain the guidance is about first; the guidance text itself is unchanged.
     const guidance = screen.getByTestId("soreness-guidance");
-    expect(within(guidance).getByTestId("guidance-lead-in")).toHaveTextContent("They logged pain that has been severe or lasted several days.");
+    // The lead-in says whose entries these are and carries no severity of its own.
+    expect(within(guidance).getByTestId("guidance-lead-in").textContent).toBe("From their own entries, with the reason for each.");
+    expect(within(guidance).getByTestId("guidance-lead-in")).not.toHaveTextContent(/severe|serious|several days/i);
     expect(guidance.firstElementChild).toBe(within(guidance).getByTestId("guidance-lead-in"));
+    // One box per body area, each with the API's own reason sentences; never the old client wording.
+    const boxes = within(guidance).getAllByTestId("guidance-box");
+    expect(boxes.map((box) => box.querySelector("p")?.textContent)).toEqual(["Shoulder", "Knee"]);
+    const reasonsOf = (box: HTMLElement) => within(within(box).getByTestId("guidance-reasons")).getAllByRole("listitem").map((item) => item.textContent);
+    expect(reasonsOf(boxes[0]!)).toEqual(["You rated it 7 or more."]);
+    expect(reasonsOf(boxes[1]!)).toEqual(["Logged on 3 or more days this week."]);
+    for (const box of boxes) {
+      expect(within(box).getByTestId("guidance-message").textContent).toBe(GUIDANCE_MESSAGE_FIXTURE);
+      expect(box).not.toHaveAttribute("role");
+    }
+    expect(guidance).not.toHaveTextContent(/Shown because of|severe pain|consecutive days/);
+    // Entries are listed by body area; the athlete's notes are never part of a shared view.
+    const rows = within(entries).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Sat 10 Oct · Thigh");
+    expect(rows[1]).toHaveTextContent("Fri 9 Oct · Shoulder");
+    expect(rows[1]).not.toHaveTextContent("During serves");
     expect(getSharedSoreness).toHaveBeenCalledTimes(1);
 
-    await user.click(within(tabs).getByRole("button", { name: "Matches" }));
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    await user.click(within(screen.getByRole("group", { name: "What they share" })).getByRole("button", { name: "Matches" }));
     const matches = await screen.findAllByTestId("shared-match");
     expect(matches.length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toMatch(/Your rating/);
@@ -138,6 +168,6 @@ describe("Shared with you", () => {
     revokeFixtureSharedAthlete(SHARING_IDS.mia);
     await user.click(within(screen.getByRole("group", { name: "What they share" })).getByRole("button", { name: "Load" }));
     expect(await screen.findByTestId("shared-not-found")).toBeInTheDocument();
-    expect(screen.queryByText("Estimated weekly total")).toBeNull();
+    expect(screen.queryByText("Weekly total")).toBeNull();
   });
 });

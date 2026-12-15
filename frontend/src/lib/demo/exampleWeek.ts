@@ -89,9 +89,8 @@ type RegionSpec = {
 };
 
 /*
- * Section 9, in order. The previous totals are the literal inputs; the deltas shown on the page
- * are computed from the two totals (see `src/lib/demo/deltas.ts`) and the test checks they round
- * to the table: +38, +12, +5, +9, +15, +22, +3, -4, +6, +2, 0, +7, +10, +4, +1, -6.
+ * Section 9, in order. The previous totals are the literal inputs; the test checks that the
+ * change computed from the two totals (`changePct`) rounds to the table: +38, +12, +5, +9, +15, +22, +3, -4, +6, +2, 0, +7, +10, +4, +1, -6.
  */
 const REGION_SPECS: readonly RegionSpec[] = [
   {
@@ -238,6 +237,53 @@ const REGION_SPECS: readonly RegionSpec[] = [
     sessions: 4,
     byDay: [22, 8, 30, 0, 14, 26, 0],
   },
+  // KB 0.5.0: the five regions that complete the body. All below the elbow's total, so the
+  // order and the levels of the sixteen regions above are unchanged.
+  {
+    id: "upper_arm",
+    total: 290,
+    previousTotal: 282,
+    byLoadType: [["muscular", 45], ["repetition", 35], ["tendon", 20]],
+    contributors: [[SERVES, 40], [PULL_UP, 25], [OHP, 20], [BENCH, 15]],
+    sessions: 5,
+    byDay: [20, 14, 28, 0, 12, 22, 4],
+  },
+  {
+    id: "hand",
+    total: 280,
+    previousTotal: 271,
+    byLoadType: [["repetition", 55], ["muscular", 30], ["tendon", 15]],
+    contributors: [[POINT_PLAY, 35], [SERVES, 30], [RALLY, 20], [DEADLIFT, 15]],
+    sessions: 5,
+    byDay: [22, 10, 28, 0, 14, 24, 2],
+  },
+  {
+    id: "foot",
+    total: 270,
+    previousTotal: 268,
+    byLoadType: [["impact", 55], ["deceleration", 30], ["tendon", 15]],
+    contributors: [[POINT_PLAY, 45], [SIDE_TO_SIDE, 35], [FOOTWORK, 20]],
+    sessions: 4,
+    byDay: [22, 4, 30, 0, 16, 28, 0],
+  },
+  {
+    id: "shin",
+    total: 260,
+    previousTotal: 252,
+    byLoadType: [["impact", 50], ["deceleration", 35], ["muscular", 15]],
+    contributors: [[POINT_PLAY, 45], [SIDE_TO_SIDE, 35], [FOOTWORK, 20]],
+    sessions: 4,
+    byDay: [22, 4, 30, 0, 16, 28, 0],
+  },
+  {
+    id: "neck",
+    total: 150,
+    previousTotal: 150,
+    byLoadType: [["muscular", 60], ["repetition", 40]],
+    contributors: [[SERVES, 60], [OHP, 25], [DEADLIFT, 15]],
+    sessions: 4,
+    byDay: [24, 8, 30, 0, 12, 24, 2],
+  },
 ];
 
 /** "Whole body (systemic)" is a stat under the map, never a shape (docs/DESIGN.md section 4). */
@@ -292,7 +338,7 @@ function buildRegion(spec: RegionSpec, total: number, start: string, previous: n
     by_load_type: Object.fromEntries(spec.byLoadType.map(([type], index) => [type, typeValues[index] ?? 0])),
     top_contributors: spec.contributors.map(([[canonical_id, name, sessions]], index) => {
       const value = contributorValues[index] ?? 0;
-      return { canonical_id, name, value, pct: pctOf(value, total), sessions };
+      return { canonical_id, name, provenance: "table" as const, value, pct: pctOf(value, total), sessions };
     }),
     sessions: spec.sessions,
     // Engine 0.2.4: the region's change vs the week before, as the API computes it.
@@ -377,6 +423,7 @@ function buildWeek({ start, sessions, totalOf, previousOf, previousTotal }: Week
     source: EXAMPLE_SOURCE,
     stale: false,
     unmapped: 0,
+    ai_estimated_activities: 0,
   }));
 
   return {
@@ -388,6 +435,8 @@ function buildWeek({ start, sessions, totalOf, previousOf, previousTotal }: Week
     completeness: daysLogged / DAY_LABELS.length,
     monotony,
     strain: monotony === null ? null : total * monotony,
+    ewma_settling_days: 42,
+    ewma_days_fed: 0,
     ewma_7: null,
     ewma_28: null,
     change_vs_previous_week_pct: previousTotal === null ? null : changePct(total, previousTotal),

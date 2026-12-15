@@ -84,7 +84,7 @@ describe("TournamentDetailScreen", () => {
     resetFixtureState();
   });
 
-  it("renders the brief as plain facts with confidence and source on the estimate (AC4.3)", async () => {
+  it("renders the brief as plain facts with the source on the estimate (AC4.3)", async () => {
     setPathname(`/tournaments/${TOURNAMENT_IDS.october}`);
     const { container } = render(
       <main>
@@ -95,11 +95,14 @@ describe("TournamentDetailScreen", () => {
     expect(screen.getByRole("heading", { level: 1, name: "October Open" })).toBeInTheDocument();
     expect(screen.getByTestId("tournament-meta")).toHaveTextContent("Mon 12 Oct – Sun 18 Oct · Clay · Riverside Club");
     expect(within(brief).getByTestId("brief-start")).toHaveTextContent("Starts in 2 days");
+    // What the brief is and is not, said once above it (restored 2026-12-04).
+    expect(within(brief).getByTestId("brief-intro")).toHaveTextContent(/^Facts from your own log\. Nothing here is advice\. Counted up to /);
     const week = within(brief).getByTestId("brief-7");
-    expect(week).toHaveTextContent("Last 7 days: 4 sessions, estimated 1,240 AU, 2 matches");
-    expect(within(week).getByText("Medium confidence")).toBeInTheDocument();
+    expect(week).toHaveTextContent("Last 7 days: 4 sessions, 1,240 AU, 2 matches");
+    // A session-RPE window: its source, and no confidence word (the stored one is the regions').
+    expect(week).not.toHaveTextContent(/confidence/i);
     expect(within(week).getByText("Reported by you")).toBeInTheDocument();
-    expect(within(brief).getByTestId("brief-28")).toHaveTextContent("Last 28 days: 12 sessions, estimated 4,811 AU, 5 matches");
+    expect(within(brief).getByTestId("brief-28")).toHaveTextContent("Last 28 days: 12 sessions, 4,811 AU, 5 matches");
     expect(within(brief).getByTestId("brief-28")).toHaveTextContent("11 of 12 sessions had a duration and a session RPE.");
     const surfaces = within(within(brief).getByTestId("brief-surfaces")).getAllByRole("listitem");
     expect(surfaces.map((item) => item.textContent)).toEqual([

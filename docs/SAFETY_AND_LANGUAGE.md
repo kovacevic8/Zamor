@@ -13,10 +13,72 @@ prompts, AI outputs, marketing text in the repo, and example data.
 - Describe load relative to the athlete's own history ("about 40% above your 4-week average").
 - Use "estimated", "associated with", "coincided with", "worth reviewing".
 - Show confidence and source; show assumptions; cite the sessions an AI answer relies on.
-- For pain that is severe (>= 7/10) or persists (3+ consecutive days, same region), suggest talking
-  to a qualified professional, without naming a condition.
+- For soreness and pain, show one fixed sentence that suggests a qualified professional, without
+  naming a condition or a cause, together with the reason in the athlete's own terms (rules
+  below). The sentence is never shown without a reason and a reason is never a severity label.
 - Run AI-generated user-facing text through `app/safety/language.py`; on violation, show
   `SAFE_FALLBACK` plus the underlying data.
+
+## When the "may be worth having checked" sentence is shown
+
+Changed 2026-12-04 (medical and biomechanics review, package H); it replaces "pain rated 7 or
+more, or on 3 consecutive days". The sentence, exactly:
+
+> This may be worth having checked by a qualified professional, such as a physio or doctor.
+> Zamor can't tell you what is causing it.
+
+It is shown per body area and side, with one or more reasons. Every reason repeats something the
+athlete logged; none is a judgement about the athlete. Rules in
+`backend/app/services/soreness.py` (`reason_codes`), fixed texts in `REASON_TEXT`:
+
+| Reason shown | Rule (same body area and side) |
+|---|---|
+| "You said it stopped or changed your training." | In the last 14 days the athlete answered "did less or changed it" or "could not train" on 2 or more entries, or "could not train" once |
+| "You ticked: woke me at night." (and one line for each other tick: hurts to walk on; swollen; locks, catches or gives way; numbness, tingling or weakness; started with a specific moment) | That tick on any entry in the last 14 days |
+| "Logged on 3 or more days this week." | Pain entries on 3 or more of the last 7 days, consecutive or not |
+| "Logged for more than 3 weeks." | 3 or more pain entries in the last 42 days, first and last more than 21 days apart, the last within 14 days |
+| "You rated it 7 or more." | A pain entry rated 7 or more in the last 7 days; kept only as a backstop and worded as the athlete's own rating |
+
+Soreness entries count only through the ticks and the training answer. Illness notes show the
+same sentence when the athlete ticked fever, chest symptoms or breathless at rest, with the
+reason "You ticked: fever." (and so on); an illness note records symptoms, never a cause.
+
+A viewer with the `soreness` grant sees the same sentence and reasons, never the note. The lead-in
+of a shared view carries the reason, not a severity. Pain is logged on body areas, never drawn
+on the muscle estimate.
+
+## Static safety notes (the only places the product tells an athlete to act)
+
+Two fixed texts, in `backend/app/safety/notes.py`, served by `GET /safety-info` and rendered
+verbatim. They are not triggered by a score, a rating or a rule, and they name no condition.
+Zamor's own wording, not copied from any published tool.
+
+- `head_knock`, shown when an entry's body area is `head`: "After a knock to the head: neck pain,
+  double vision, weakness or tingling in arms or legs, a severe or worsening headache, a seizure,
+  passing out, repeated vomiting, or growing confusion are reasons to get urgent medical help.
+  After any knock to the head with symptoms, sports medicine guidance is to stop activity until
+  assessed by a doctor."
+- `exertion_symptoms`, a standing note on the log sheet: "During exercise: chest pain or
+  pressure, fainting or nearly fainting, a racing or irregular heartbeat, or breathlessness far
+  beyond the effort are reasons to stop and get medical assessment."
+
+Nowhere else does the product tell the athlete to act: the guidance sentence above only says
+something "may be worth having checked", and no reason text, AI text or other copy gives an
+instruction. Both texts pass the checker below
+unchanged, so the checker has **no exemption** for them (`tests/test_safety_notes.py` pins the
+exact text and asserts the checker carries no allowlist). Changing a word is a safety-reviewed
+change. The wording has not been reviewed by a clinician yet; that review is a launch item.
+
+## Other health-log rules
+
+- Check-in comparisons ("above / below / about your usual", "not enough days yet") describe the
+  athlete's own entries: one standard deviation of their own 28 days, at least 14 logged days.
+  Never an alert, never a summed score, never a comparison with anyone else.
+- Hours slept: the athlete's own numbers and means. No target and no recommended amount.
+- A health-problem record has no field for a cause or a condition name. A measurement is shown
+  as entered: no threshold, band or colour.
+- Illness notes, health-problem records and measurements are owner-only: no grant, guardian link
+  or team role exposes them.
 
 ## Checker rules (`backend/app/safety/language.py`)
 The checker is a backstop behind the prompts. Matching is case-insensitive on word boundaries.
@@ -53,7 +115,9 @@ approved copy it trips is reported, never silently allowed.
   denial, an append-only access-log row on every allowed read (the athlete sees "who viewed
   what"). New shared read paths must call it; there is no other way to read someone else's rows.
 - Shared payloads carry no free text (session notes and original text, check-in and soreness
-  notes, a match's opponent level); free text is the `journal` category, not shareable in
+  notes, a match's opponent level). The pain log's side, ticks, training answer and guidance
+  reasons are fixed values, not free text, and travel with the `soreness` grant; `sleep_hours`
+  travels with `wellness`; free text is the `journal` category, not shareable in
   Phase 5.
 - Sharing copy never pressures: "Sharing is always your choice; a coach can never require it."
 - Wellness, soreness/pain, journal and menstrual-cycle data are never included in coach views

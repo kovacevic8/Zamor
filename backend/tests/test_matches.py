@@ -62,6 +62,8 @@ MATCH_KEYS = {
     "id", "session_id", "session_date", "position", "score", "result", "retired_by",
     "opponent_level",
     "surface", "self_rating", "tournament_id", "created_at", "updated_at",
+    # 2026-12-04 (migration 0030): hand-entered match detail.
+    "format", "games_played", "doubles",
 }  # fmt: skip
 
 

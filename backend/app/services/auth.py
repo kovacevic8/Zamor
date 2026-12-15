@@ -270,7 +270,9 @@ def update_profile(
 ) -> Athlete:
     """Change the calling user's own `handedness`, `display_name`, `primary_sport`,
     `secondary_sports` and/or `primary_use` (fields absent from the body stay unchanged;
-    `handedness: null` clears it; `secondary_sports` replaces the whole list).
+    `handedness: null` clears it; `secondary_sports` replaces the whole list), and since
+    migration 0030 `backhand` and `max_heart_rate` (`null` clears either; neither is part of
+    any stored load estimate).
 
     Handedness is not part of any stored load estimate (LOAD_MODEL.md section 8.1), so nothing
     becomes stale; the next weekly read and session explanation use the new value. A display
@@ -302,6 +304,10 @@ def update_profile(
         raise errors.adults_only()
     if "handedness" in fields:
         athlete.handedness = payload.handedness.value if payload.handedness is not None else None
+    if "backhand" in fields:
+        athlete.backhand = payload.backhand.value if payload.backhand is not None else None
+    if "max_heart_rate" in fields:
+        athlete.max_heart_rate = payload.max_heart_rate
     if "display_name" in fields and payload.display_name is not None:
         athlete.display_name = payload.display_name
     if payload.primary_sport is not None:

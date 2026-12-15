@@ -1,11 +1,13 @@
 import { Button } from "@/components/ui";
 import { dayShort } from "@/lib/load/week";
-import { WELLNESS_METRICS, describeCheckinValues } from "@/lib/phase3/copy";
-import type { WellnessBaseline, WellnessCheckin } from "@/lib/phase3/types";
+import { CHECKIN_SCALE_NOTE, SLEEP_HOURS_LABEL, SLEEP_HOURS_SHORT, WELLNESS_METRICS, describeCheckinValues, formatSleepHours } from "@/lib/phase3/copy";
+import type { SleepHoursSummary, WellnessBaseline, WellnessCheckin } from "@/lib/phase3/types";
 
 type WellnessTableProps = {
   items: WellnessCheckin[];
   baselines: WellnessBaseline[];
+  /** Hours slept as of the range's end (`WellnessRangeResponse.sleep`): its 28-day mean fills the mean row. */
+  sleep?: SleepHoursSummary | null;
   /** Omitted for a read-only table (a check-in shared with a coach): no delete column. */
   onDelete?: (item: WellnessCheckin) => void;
   deleting?: boolean;
@@ -17,6 +19,8 @@ export const WELLNESS_HEADING = "Wellness";
 export const WELLNESS_TABLE_CAPTION = "Check-ins, last 14 days";
 export const NO_CHECKINS_MESSAGE = "No check-ins in the last 14 days.";
 export const MEAN_ROW_LABEL = "28-day mean";
+/** The scale of every check-in item, printed beside the mean so "3.4" is never read without it. */
+export const MEAN_SCALE_LABEL = "1 to 7";
 
 /** The accessible name of a row's delete button. */
 export function deleteCheckinLabel(item: WellnessCheckin): string {
@@ -32,11 +36,14 @@ function formatMean(value: number | null): string {
  * first) with the athlete's own 28-day means as the last row. Numbers only; no colours, no
  * scores, no advice.
  */
-export function WellnessTable({ items, baselines, onDelete, deleting = false, caption = WELLNESS_TABLE_CAPTION }: WellnessTableProps) {
+export function WellnessTable({ items, baselines, sleep, onDelete, deleting = false, caption = WELLNESS_TABLE_CAPTION }: WellnessTableProps) {
   const readOnly = onDelete === undefined;
   const sorted = [...items].sort((a, b) => b.date.localeCompare(a.date));
   const meanOf = (metric: string) => baselines.find((baseline) => baseline.metric === metric)?.mean_28d ?? null;
   const daysLogged = baselines[0]?.days_logged ?? 0;
+  // The hours column appears once any shown day has hours; the athlete's own numbers, no target.
+  const showHours = sorted.some((item) => typeof item.sleep_hours === "number");
+  const extraColumns = showHours ? 1 : 0;
 
   if (sorted.length === 0 && daysLogged === 0) return <p className="text-sm text-muted">{NO_CHECKINS_MESSAGE}</p>;
 
@@ -56,6 +63,12 @@ export function WellnessTable({ items, baselines, onDelete, deleting = false, ca
                   <span className="sr-only">{metric.label}</span>
                 </th>
               ))}
+              {showHours ? (
+                <th scope="col" className="px-1 py-1 text-center font-medium" title={SLEEP_HOURS_LABEL}>
+                  <span aria-hidden="true">{SLEEP_HOURS_SHORT}</span>
+                  <span className="sr-only">{SLEEP_HOURS_LABEL}</span>
+                </th>
+              ) : null}
               {readOnly ? null : (
                 <th scope="col" className="py-1 pl-2">
                   <span className="sr-only">Actions</span>
@@ -66,7 +79,7 @@ export function WellnessTable({ items, baselines, onDelete, deleting = false, ca
           <tbody>
             {sorted.length === 0 ? (
               <tr>
-                <td colSpan={WELLNESS_METRICS.length + (readOnly ? 1 : 2)} className="py-2 text-muted">
+                <td colSpan={WELLNESS_METRICS.length + extraColumns + (readOnly ? 1 : 2)} className="py-2 text-muted">
                   {NO_CHECKINS_MESSAGE}
                 </td>
               </tr>
@@ -81,6 +94,11 @@ export function WellnessTable({ items, baselines, onDelete, deleting = false, ca
                     {item[metric.key]}
                   </td>
                 ))}
+                {showHours ? (
+                  <td className="px-1 py-1 text-center whitespace-nowrap" data-testid="wellness-hours">
+                    {typeof item.sleep_hours === "number" ? formatSleepHours(item.sleep_hours) : "–"}
+                  </td>
+                ) : null}
                 {readOnly ? null : (
                   <td className="py-1 pl-2 text-right">
                     <Button
@@ -101,21 +119,26 @@ export function WellnessTable({ items, baselines, onDelete, deleting = false, ca
           <tfoot>
             <tr className="border-t border-border font-semibold" data-testid="wellness-means">
               <th scope="row" className="py-1 pr-2 text-left whitespace-nowrap">
-                {MEAN_ROW_LABEL}
+                {MEAN_ROW_LABEL} <span className="font-normal text-muted" data-testid="wellness-mean-scale">({MEAN_SCALE_LABEL})</span>
               </th>
               {WELLNESS_METRICS.map((metric) => (
                 <td key={metric.key} className="px-1 py-1 text-center">
                   {formatMean(meanOf(metric.key))}
                 </td>
               ))}
+              {showHours ? (
+                <td className="px-1 py-1 text-center whitespace-nowrap">{typeof sleep?.mean_28d === "number" ? formatSleepHours(sleep.mean_28d) : "–"}</td>
+              ) : null}
               {readOnly ? null : <td />}
             </tr>
           </tfoot>
         </table>
       </div>
-      <p className="text-xs text-muted">
-        Means over the 28 days before today, {String(daysLogged)} {daysLogged === 1 ? "day" : "days"} logged.
-        {daysLogged < 3 ? " Shown once three days are logged." : ""}
+      <p className="text-xs text-muted" data-testid="wellness-scale">
+        {CHECKIN_SCALE_NOTE}
+      </p>
+      <p className="font-mono text-[11px] leading-[14px] tracking-[.08em] text-muted uppercase" data-testid="wellness-days-logged">
+        {String(daysLogged)} {daysLogged === 1 ? "day" : "days"} logged, last 28 days{daysLogged < 3 ? " · mean needs 3" : ""}
       </p>
     </div>
   );

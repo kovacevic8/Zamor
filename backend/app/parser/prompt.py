@@ -200,10 +200,11 @@ def delimit_previous_output(raw: object) -> str:
 
 def _kb_line(activity: ActivityDefinition) -> str:
     aliases = ", ".join(activity.aliases[:MAX_ALIASES_PER_ENTRY])
-    return (
-        f"{activity.id} | {activity.name} | {activity.kind.value} | {activity.base_unit}"
-        f" | aliases: {aliases}"
-    )
+    # KB 0.7.0 measures strength entries in `sets`. What the parser has to read from the text
+    # did not change (sets and reps, both: `ParsedActivity`), so the line keeps saying `reps`
+    # and the prompt text is the same as before that knowledge-base change.
+    unit = "reps" if activity.base_unit == "sets" else activity.base_unit
+    return f"{activity.id} | {activity.name} | {activity.kind.value} | {unit} | aliases: {aliases}"
 
 
 def render_knowledge_base(kb: KnowledgeBase) -> str:

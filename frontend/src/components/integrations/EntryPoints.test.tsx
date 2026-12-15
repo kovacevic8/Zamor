@@ -31,7 +31,8 @@ describe("Phase 6 entry points", () => {
     const row = await screen.findByTestId("workouts-to-review");
     expect(row).toHaveAttribute("href", "/you/connections/workouts");
     expect(row).toHaveTextContent("2 workouts to review");
-    expect(row).toHaveTextContent("They don't count until you confirm them.");
+    // The row is its label only (trim of 2026-12-03); the rule is said once on the review screen.
+    expect(row).not.toHaveTextContent("They don't count until you confirm them.");
     expect(vi.mocked(listWorkouts)).toHaveBeenCalledWith("unreviewed", 1, 0);
     expect(await runAxe(container)).toHaveNoViolations();
   });

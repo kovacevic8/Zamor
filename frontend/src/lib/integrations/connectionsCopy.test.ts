@@ -63,10 +63,10 @@ function connectionStrings(): string[] {
 describe("connected apps copy (integrations)", () => {
   it("has the required lines verbatim", () => {
     expect(copy.PROVIDER_READS.whoop).toBe(
-      "Zamor keeps your workouts, resting heart rate, heart rate variability and sleep time. WHOOP also sends its Recovery and Strain scores; Zamor doesn't keep or show them.",
+      "Zamor keeps workouts, resting heart rate, heart rate variability and sleep. WHOOP's Recovery and Strain scores are not kept or shown.",
     );
     expect(copy.PROVIDER_READS.garmin).toBe(
-      "Zamor keeps your workouts, resting heart rate, heart rate variability and sleep time. Garmin also sends Body Battery, stress and readiness; Zamor doesn't keep or show them.",
+      "Zamor keeps workouts, resting heart rate, heart rate variability and sleep. Garmin's Body Battery, stress and readiness are not kept or shown.",
     );
     expect(copy.CONSENT_NOT_COUNTED).toBe("Workouts don't count toward your load until you confirm them.");
     expect(copy.CONSENT_MINOR_LINE).toBe("If you're under 18, check with a parent or guardian first.");
@@ -85,7 +85,7 @@ describe("connected apps copy (integrations)", () => {
     expect(copy.deleteValuesAction("WHOOP")).toBe("Delete WHOOP heart rate and sleep values");
     expect(copy.deleteValuesAction("Garmin")).toBe("Delete Garmin heart rate and sleep values");
     expect(HRV_TWO_CARDS_NOTE).toBe(
-      "Apple Health and your connected apps measure heart rate variability in different ways, so each has its own card. Don't compare the numbers.",
+      "Two ways of measuring heart rate variability. Don't compare the numbers.",
     );
     expect(copy.sourceDeletedNote("WHOOP")).toBe("WHOOP no longer has this workout. Your session is unchanged.");
     expect(copy.NOT_AVAILABLE).toBe("Not available yet");

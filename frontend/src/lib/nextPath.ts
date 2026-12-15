@@ -22,3 +22,15 @@ export function nextPathFromLocation(): string {
   if (typeof window === "undefined") return DEFAULT_AFTER_LOGIN;
   return safeNextPath(new URLSearchParams(window.location.search).get("next"));
 }
+
+/**
+ * Phase 7b: the `next` the person was sent with, or null when there was none (or it was not a
+ * safe same-origin path). Signup and login then pick the home for the account's `primary_use`.
+ */
+export function explicitNextPath(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("next");
+  if (!raw) return null;
+  const safe = safeNextPath(raw);
+  return safe === DEFAULT_AFTER_LOGIN && raw !== DEFAULT_AFTER_LOGIN ? null : safe;
+}

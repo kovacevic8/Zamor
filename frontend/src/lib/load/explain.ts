@@ -1,27 +1,83 @@
 /**
  * Builds the content of the "How was this calculated?" panel from the API responses, in plain
- * words (docs/LOAD_MODEL.md). Three sources share one shape so `ExplainPanel` stays generic:
+ * words (docs/LOAD_MODEL.md). Since 2026-12-03 the prose is two short lines (what the number is,
+ * the rule) and the rest is data; the method in full is on the Science page. Three sources share one shape so `ExplainPanel` stays generic:
  * a week-level statistic, one body region of the week, and one session's estimate.
  */
 import type {
+  ActivityExplanation,
   ActivityFactors,
+  AiActivityEstimate,
   RegionExposure,
   RegionSummary,
   SessionLoadExplanation,
+  Source,
   UnmappedReason,
   WeeklySessionRef,
   WeeklySummary,
 } from "@/lib/api/types";
 import { INTENSITY_LABELS, SOURCE_LABELS, SPORT_LABELS, humanize, labelFor } from "@/lib/labels";
 import {
+  AI_ADJUSTED_NOTE,
+  AI_ESTIMATED_NOTE,
+  AI_PENDING_TEXT,
   confidenceWord,
+  describeAiAdjustedCell,
+  describeAiConfirmed,
+  describeAiSamples,
+  describeUnmappedState,
+  formatAiEstimatedCount,
   formatAu,
+  formatAuNumber,
   formatDaysLogged,
   formatFactor,
   formatPct,
 } from "./format";
+import { coverageParts } from "./coverage";
+import { isAiRef } from "./kb";
+import type { ScienceAnchor } from "./method";
 import { loadTypeLabel, regionName } from "./regions";
-import { describeSideShare, describeSurfaceFactor } from "@/lib/tennis/surface";
+
+/**
+ * A raw regional value in the technical sheet: "42 region units". Region values are an
+ * expert-set estimate on their own scale, so they are not labelled AU here either; the screens
+ * show them as a share of the athlete's reference (`lib/load/reference.ts`).
+ */
+export function formatRegionUnits(value: number): string {
+  const rounded = formatAuNumber(value);
+  return `${rounded} region ${Math.round(value) === 1 ? "unit" : "units"}`;
+}
+
+/**
+ * An activity the knowledge base does not know, estimated from a stored AI profile (ADR 0003).
+ * Only what the athlete may see: no model id, no versions, no profile reference, no model text.
+ */
+export type ExplainAiEstimate = {
+  /** Always `ai_estimated`; shown with the source badge ("Filled in by AI"). */
+  source: Source;
+  /** "Estimated by an AI model under written rules and checked by the program." */
+  note: string;
+  /** "3 AI answers were compared." */
+  samples: string;
+  /** "Calves, muscular: level 4 of 5, 12 region units, low confidence (45%)", largest first. */
+  levelLines: string[];
+};
+
+/**
+ * What the AI answers did to an activity the table knows (policy `always`). `changedLines`
+ * empty: they agreed with the table and `note` says so. Otherwise `note` says why levels moved,
+ * the lines list them, and the source badge and sample count are shown. No model id, versions
+ * or profile reference.
+ */
+export type ExplainAiAdjustment = {
+  note: string;
+  /** "Quadriceps, muscular: level 4 in the table, level 5 used". */
+  changedLines: string[];
+  /** `ai_estimated` when a level changed, for the source badge; null when the table was confirmed. */
+  source: Source | null;
+  /** "3 AI answers were compared."; null when confirmed (the count is in `note`). */
+  samples: string | null;
+};
 
 export type ExplainActivity = {
   key: string;
@@ -29,20 +85,27 @@ export type ExplainActivity = {
   nameRaw: string;
   /** Knowledge-base name when matched. */
   mappedName: string | null;
-  /** Plain-words factor lines ("Amount: 20 minutes", ...). Empty when unmapped. */
-  factorLines: string[];
   /**
-   * Engine 0.3.0 factors that are unreviewed expert estimates, each line carrying that flag:
-   * the surface factor ("Clay: impact x0.9, expert estimate, not yet
-   * reviewed") and the dominant-side share. Empty when neither applied.
+   * Plain-words factor lines ("Amount: 20 minutes", ...). Empty when unmapped. The surface factor
+   * and the dominant-side share are stored with the estimate but not listed (medical-biomechanics
+   * review 2.2: too weakly supported to announce).
    */
-  estimateNotes: string[];
+  factorLines: string[];
   /** The engine's reason text when the activity produced nothing; `unmappedReasonCode` is the stable key. */
   unmappedReason: string | null;
   unmappedReasonCode: UnmappedReason | null;
   assumptions: string[];
   /** Per-region totals this activity produced, largest first. */
   regionLines: string[];
+  /** Set when the activity was estimated by AI; its factors are in `factorLines`. */
+  ai?: ExplainAiEstimate | null;
+  /**
+   * Set under the AI policy for an activity with no estimate: that one is on its way, or the
+   * plain reason there is none. Shown in place of the "Not matched" line. Null with the policy off.
+   */
+  aiStateText?: string | null;
+  /** Set for a table activity that the AI answers were compared with; absent otherwise. */
+  aiAdjustment?: ExplainAiAdjustment;
 };
 
 export type ExplainUnmapped = {
@@ -51,6 +114,8 @@ export type ExplainUnmapped = {
   reason: string;
   /** Stable key: `no_match`, `unknown_id`, `missing_quantity`. */
   reasonCode: UnmappedReason;
+  /** The AI state's sentence (`describeUnmappedState`); absent with the policy off, when the table reason is shown. */
+  text?: string;
 };
 
 /** One session of the week in the weekly explanation, linking back to its detail screen. */
@@ -66,93 +131,80 @@ export type ExplainSession = {
   stale: boolean;
   /** Number of activities of that session that are not included. */
   unmapped: number;
+  /** Number of activities of that session estimated by AI (0 with the policy off). */
+  aiEstimated?: number;
 };
 
 export type ExplainContent = {
   /** The stat being explained, e.g. "Weekly total". */
   subject: string;
-  /** One sentence on what the number means. */
+  /** One short sentence on what the number means. */
   summary: string;
-  /** The rule, one line per step. */
-  formula: string[];
+  /** The rule in one short line. */
+  rule: string;
+  /** The section of the Science page that explains this number. */
+  scienceAnchor: ScienceAnchor;
   /** The engine's own formula text (docs/LOAD_MODEL.md section 6.2), when the API sent one. */
   formulaRaw: string | null;
   activities: ExplainActivity[];
   /** The sessions behind a week-level number (empty for region and session explanations). */
   sessions: ExplainSession[];
-  assumptions: string[];
+  /** Short lines of facts about this number (counts, splits, what is missing); may be empty. */
+  facts: string[];
   unmapped: ExplainUnmapped[];
   kbVersion: string;
   engineVersion: string;
   confidence: number | null;
+  /** What `confidence` describes, before its badge; "Overall" when omitted. */
+  confidenceLabel?: string;
 };
 
-export type WeekStatKey = "total" | "monotony" | "strain" | "ewma_7" | "ewma_28";
+/** Monotony and strain are no longer explained on screens (2026-12-02); the API still returns them. */
+export type WeekStatKey = "total" | "ewma_7" | "ewma_28";
+
+/** A week's confidence is that of its body-region estimates, so the weekly sheet says so. */
+export const WEEK_CONFIDENCE_LABEL = "Body-region estimates";
 
 export const WEEK_STAT_SUBJECTS: Record<WeekStatKey, string> = {
   total: "Weekly total",
-  monotony: "Monotony",
-  strain: "Strain",
   ewma_7: "Rolling daily average (7 days)",
   ewma_28: "Rolling daily average (28 days)",
 };
 
-const SESSION_LOAD_RULE = "Session load = duration (minutes) x session RPE (0-10 scale).";
-const WEEKLY_TOTAL_RULE = "Weekly total = the session loads of every session in the week, added up.";
-const MONOTONY_RULE =
-  "Monotony = average daily total / the day-to-day spread (standard deviation) of the daily totals over the 7 days.";
-const STRAIN_RULE = "Strain = weekly total x monotony.";
-const EWMA_RULE =
-  "Rolling average: each day's total is blended with the previous average, so recent days count more than older ones.";
-const REGION_RULE =
-  "For each matched activity: amount (minutes, reps or count) x intensity multiplier x unit scale = scaled units.";
-const REGION_WEIGHT_RULE =
-  "Region exposure = scaled units x the knowledge-base weight for that region and load type, added up across the week.";
-const SESSION_REGION_WEIGHT_RULE =
-  "Region exposure = scaled units x the knowledge-base weight for that region and load type, added up across the session's activities.";
-const CONFIDENCE_RULE =
-  "Confidence = the activity's parse confidence x the match factor, x 0.8 when the intensity had to be assumed.";
+/** The rule behind each kind of number, one short line; the full method is on the Science page. */
+const SESSION_LOAD_RULE = "Session load = minutes \u00d7 session RPE (0\u201310).";
+const WEEKLY_TOTAL_RULE = "Weekly total = every session load in the week, added up.";
+const EWMA_RULE = "A running daily average; recent days count more.";
+const REGION_RULE = "Each matched activity \u00d7 the expert-set weight for the region, added up.";
 
 const WEEK_STAT_SUMMARY: Record<WeekStatKey, string> = {
   total: "How much training was logged this week, in relative units.",
-  monotony: "How evenly the week's training was spread across days. Higher means the days were more alike.",
-  strain: "The weekly total weighted by how evenly it was spread.",
-  ewma_7: "Your estimated average daily total over roughly the last 7 days, measured at the end of this week.",
-  ewma_28: "Your estimated average daily total over roughly the last 28 days, measured at the end of this week.",
+  ewma_7: "Your average daily load over about the last 7 days.",
+  ewma_28: "Your average daily load over about the last 28 days.",
 };
 
-const WEEK_STAT_FORMULA: Record<WeekStatKey, string[]> = {
-  total: [SESSION_LOAD_RULE, WEEKLY_TOTAL_RULE],
-  monotony: [SESSION_LOAD_RULE, MONOTONY_RULE],
-  strain: [SESSION_LOAD_RULE, MONOTONY_RULE, STRAIN_RULE],
-  ewma_7: [SESSION_LOAD_RULE, EWMA_RULE, "Window: about 7 days (weight 2/8 on the newest day)."],
-  ewma_28: [SESSION_LOAD_RULE, EWMA_RULE, "Window: about 28 days (weight 2/29 on the newest day)."],
+const WEEK_STAT_RULE: Record<WeekStatKey, string> = {
+  total: WEEKLY_TOTAL_RULE,
+  ewma_7: EWMA_RULE,
+  ewma_28: EWMA_RULE,
 };
 
-export const WEEK_CONFIDENCE_ASSUMPTION =
-  "The confidence shown is for the knowledge-base matching of this week's activities. Session loads use the durations and RPEs you logged.";
-
-/** Assumptions that apply to every week-level number. */
-export function weekAssumptions(week: WeeklySummary): string[] {
-  const lines = [
-    `${formatDaysLogged(week.days_logged)}. Days with nothing logged count as 0.`,
-    "Sessions without a duration or a session RPE add nothing to the session load.",
-    "Knowledge-base weights are expert estimates, not measurements.",
-    WEEK_CONFIDENCE_ASSUMPTION,
-  ];
+/**
+ * The facts behind every week-level number, as short lines of counts (never a sentence about
+ * the method: that is on the Science page): the days of the week by state, and how many
+ * activities or sessions are left out or out of date.
+ */
+export function weekFacts(week: WeeklySummary): string[] {
+  const lines = [[formatDaysLogged(week.days_logged), ...(week.coverage ? coverageParts(week.coverage) : [])].join(" \u00b7 ")];
+  const aiEstimated = week.sessions.reduce((sum, session) => sum + (session.ai_estimated_activities ?? 0), 0);
+  if (aiEstimated > 0) {
+    lines.push(`${String(aiEstimated)} ${aiEstimated === 1 ? "activity" : "activities"} estimated by AI`);
+  }
   if (week.unmapped.length > 0) {
-    lines.push(
-      week.unmapped.length === 1
-        ? "1 activity could not be matched and is not included in the region estimates."
-        : `${String(week.unmapped.length)} activities could not be matched and are not included in the region estimates.`,
-    );
+    lines.push(week.unmapped.length === 1 ? "1 activity not matched" : `${String(week.unmapped.length)} activities not matched`);
   }
   if (week.stale_estimates > 0) {
-    lines.push(
-      week.stale_estimates === 1
-        ? "1 session was estimated with an older rule set."
-        : `${String(week.stale_estimates)} sessions were estimated with an older rule set.`,
-    );
+    lines.push(week.stale_estimates === 1 ? "1 session on an older rule set" : `${String(week.stale_estimates)} sessions on an older rule set`);
   }
   return lines;
 }
@@ -175,7 +227,13 @@ export function explainSessions(sessions: WeeklySessionRef[]): ExplainSession[] 
     source: labelFor(SOURCE_LABELS, item.source),
     stale: item.stale,
     unmapped: item.unmapped,
+    aiEstimated: item.ai_estimated_activities ?? 0,
   }));
+}
+
+/** `text` only under the AI policy; with `ai_state` null the row is exactly what it always was. */
+function aiText(item: Parameters<typeof describeUnmappedState>[0]): { text?: string } {
+  return item.ai_state ? { text: describeUnmappedState(item) } : {};
 }
 
 function weekUnmapped(week: WeeklySummary): ExplainUnmapped[] {
@@ -183,64 +241,65 @@ function weekUnmapped(week: WeeklySummary): ExplainUnmapped[] {
     name: item.name_raw,
     reason: item.reason,
     reasonCode: item.reason_code,
+    ...aiText(item),
   }));
 }
 
 export function explainWeekStat(week: WeeklySummary, stat: WeekStatKey): ExplainContent {
-  const assumptions = weekAssumptions(week);
-  if (stat === "monotony" || stat === "strain") {
-    assumptions.push("Monotony is left blank when every day has the same total (the spread is zero).");
-  }
-  if (stat === "ewma_7" || stat === "ewma_28") {
-    assumptions.push("The average runs over your whole history, so earlier weeks count too.");
-  }
+  const facts = weekFacts(week);
   if (stat === "total" && week.sport_mix.length > 0) {
-    assumptions.push(`By sport: ${sportMixLines(week).join("; ")}.`);
+    facts.push(`By sport: ${sportMixLines(week).join("; ")}`);
   }
   return {
     subject: WEEK_STAT_SUBJECTS[stat],
     summary: WEEK_STAT_SUMMARY[stat],
-    formula: WEEK_STAT_FORMULA[stat],
+    rule: WEEK_STAT_RULE[stat],
+    scienceAnchor: stat === "total" ? "session-load" : "trends",
     formulaRaw: null,
     activities: [],
     sessions: explainSessions(week.sessions),
-    assumptions,
+    facts,
     unmapped: weekUnmapped(week),
     kbVersion: week.kb_version,
     engineVersion: week.engine_version,
     confidence: week.confidence,
+    confidenceLabel: WEEK_CONFIDENCE_LABEL,
   };
 }
 
-export function explainRegion(week: WeeklySummary, region: RegionSummary): ExplainContent {
+/**
+ * `allTypes`: the region passed is the muscle view's (docs/DESIGN.md 16.20), while the API's
+ * contributor values cover every kind of load, so each contributor line says so instead of
+ * reading as a share of the muscular estimate on screen.
+ */
+export function explainRegion(week: WeeklySummary, region: RegionSummary, options: { allTypes?: boolean } = {}): ExplainContent {
   const name = regionName(region.region_id, region.name);
-  const byType = Object.entries(region.by_load_type)
-    .sort(([, a], [, b]) => b - a)
-    .map(([type, value]) => `${loadTypeLabel(type)}: ${formatAu(value)}`);
   return {
     subject: name,
-    summary: `Estimated exposure of ${name.toLowerCase()} across the week, from the activities matched to the knowledge base.`,
-    formula: [REGION_RULE, REGION_WEIGHT_RULE, CONFIDENCE_RULE],
+    summary: `Estimated exposure of ${name.toLowerCase()} this week, from matched activities.`,
+    rule: REGION_RULE,
+    scienceAnchor: "body-regions",
     formulaRaw: null,
     activities: region.top_contributors.map((contributor) => ({
       key: contributor.canonical_id,
       nameRaw: contributor.name,
       mappedName: contributor.name,
       factorLines: [
-        `Contributed ${formatAu(contributor.value)} (${formatPct(contributor.pct)} of this region)`,
+        // An AI contributor carries the backend's generic name; its `ai:` id is never resolved or shown.
+        ...(contributor.provenance === "ai" || isAiRef(contributor.canonical_id) ? [AI_ESTIMATED_NOTE] : []),
+        options.allTypes
+          ? `Contributed ${formatRegionUnits(contributor.value)} across all kinds of load (${formatPct(contributor.pct)} of the region's total)`
+          : `Contributed ${formatRegionUnits(contributor.value)} (${formatPct(contributor.pct)} of this region)`,
         contributor.sessions === 1 ? "In 1 session" : `In ${String(contributor.sessions)} sessions`,
       ],
-      estimateNotes: [],
       unmappedReason: null,
       unmappedReasonCode: null,
       assumptions: [],
       regionLines: [],
     })),
     sessions: [],
-    assumptions: [
-      ...(byType.length > 0 ? [`By load type: ${byType.join("; ")}.`] : []),
-      ...weekAssumptions(week),
-    ],
+    // No "By load type" split (medical-biomechanics review 4.2, 2026-12-04: "Type of load" removed).
+    facts: weekFacts(week),
     unmapped: weekUnmapped(week),
     kbVersion: week.kb_version,
     engineVersion: week.engine_version,
@@ -248,13 +307,15 @@ export function explainRegion(week: WeeklySummary, region: RegionSummary): Expla
   };
 }
 
-function amountLine(factors: ActivityFactors): string {
+function amountLine(factors: Pick<ActivityFactors, "base_unit" | "base_units">): string {
   const amount = formatFactor(factors.base_units);
   switch (factors.base_unit) {
     case "minutes":
       return `Amount: ${amount} minutes`;
     case "reps":
       return `Amount: ${amount} reps (sets x reps)`;
+    case "sets":
+      return `Amount: ${amount} sets`;
     case "count":
       return `Amount: ${amount} (count)`;
   }
@@ -271,11 +332,6 @@ export function describeFactors(factors: ActivityFactors): string[] {
     `Match to the knowledge base: ${factors.mapping_confidence} (x${formatFactor(factors.mapping_factor)})`,
     `Confidence: ${formatPct(factors.confidence * 100)} (${confidenceWord(factors.confidence)})`,
   ];
-}
-
-/** The expert-estimate factors of one activity (surface, dominant-side share), each flagged as such. */
-export function describeEstimateNotes(factors: ActivityFactors): string[] {
-  return [describeSurfaceFactor(factors), describeSideShare(factors)].filter((line): line is string => line !== null);
 }
 
 /** Per-region totals and value-weighted confidence from a list of exposures, largest first. */
@@ -299,48 +355,130 @@ export function regionTotals(
 }
 
 function regionLinesOf(exposures: RegionExposure[]): string[] {
-  return regionTotals(exposures).map(({ regionId, value }) => `${regionName(regionId)}: ${formatAu(value)}`);
+  return regionTotals(exposures).map(({ regionId, value }) => `${regionName(regionId)}: ${formatRegionUnits(value)}`);
+}
+
+/**
+ * The factors of an AI-estimated activity, in the words of `describeFactors`. There is no
+ * knowledge-base match line: the activity is not in the table.
+ */
+export function describeAiFactors(ai: AiActivityEstimate): string[] {
+  const intensity = labelFor(INTENSITY_LABELS, ai.intensity);
+  return [
+    amountLine(ai),
+    `Intensity: ${intensity} (${ai.intensity_defaulted ? "assumed" : "from what you logged"}), x${formatFactor(ai.intensity_multiplier)}`,
+    `Unit scale for this activity: x${formatFactor(ai.unit_scale)}`,
+    `Scaled units: ${formatFactor(ai.scaled_units)}`,
+    `Confidence: ${formatPct(ai.confidence * 100)} (${confidenceWord(ai.confidence)})`,
+  ];
+}
+
+/** One line per region and load type of an AI estimate: level (n of 5), checked value, confidence. */
+export function describeAiLevels(ai: AiActivityEstimate): string[] {
+  return [...ai.levels]
+    .sort((a, b) => b.value - a.value || a.region_id.localeCompare(b.region_id) || a.load_type.localeCompare(b.load_type))
+    .map(
+      (level) =>
+        `${regionName(level.region_id)}, ${loadTypeLabel(level.load_type).toLowerCase()}: level ${String(level.level)} of 5, ${formatRegionUnits(level.value)}, ${confidenceWord(level.confidence)} (${formatPct(level.confidence * 100)})`,
+    );
+}
+
+/** What the panel shows of an AI estimate. The model id, versions and profile reference are left out on purpose. */
+export function explainAiEstimate(ai: AiActivityEstimate): ExplainAiEstimate {
+  return {
+    source: ai.source,
+    note: AI_ESTIMATED_NOTE,
+    samples: describeAiSamples(ai.sample_count),
+    levelLines: describeAiLevels(ai),
+  };
+}
+
+type AiAdjustment = NonNullable<ActivityFactors["ai_adjustment"]>;
+
+/** The AI comparison of a table activity, in plain lines. */
+export function explainAiAdjustment(adjustment: AiAdjustment): ExplainAiAdjustment {
+  if (adjustment.changed.length === 0) {
+    return { note: describeAiConfirmed(adjustment.sample_count), changedLines: [], source: null, samples: null };
+  }
+  return {
+    note: AI_ADJUSTED_NOTE,
+    changedLines: adjustment.changed.map((cell) =>
+      describeAiAdjustedCell(regionName(cell.region_id), loadTypeLabel(cell.load_type), cell.table_level, cell.level),
+    ),
+    source: "ai_estimated",
+    samples: describeAiSamples(adjustment.sample_count),
+  };
+}
+
+/** How many activities of a session had a level changed by the AI comparison (confirmed ones are not counted). */
+export function countAiAdjusted(activities: readonly Pick<ActivityExplanation, "factors">[]): number {
+  return activities.filter((activity) => (activity.factors?.ai_adjustment?.changed.length ?? 0) > 0).length;
+}
+
+type SessionUnmapped = SessionLoadExplanation["estimate"]["regional"]["unmapped"][number];
+
+/**
+ * The AI-policy sentence for an activity without an estimate, or null when the policy is off
+ * for it (then the panel keeps the "Not matched" line as it always was).
+ */
+function aiStateTextOf(activity: ActivityExplanation, unmapped: SessionUnmapped | undefined): string | null {
+  if (activity.estimate_state === "ai_pending") return AI_PENDING_TEXT;
+  if (activity.estimate_state !== "not_estimated") return null;
+  if (unmapped?.ai_state) return describeUnmappedState(unmapped);
+  // No unmapped row to read the state from: only the estimator's own codes mark the policy as on.
+  const reason = activity.not_estimated_reason;
+  if (reason && reason !== "no_match" && reason !== "unknown_id" && reason !== "missing_quantity") {
+    return describeUnmappedState({ reason_code: "no_match", reason: activity.unmapped_reason ?? undefined, ai_state: "not_estimated", ai_reason_code: reason });
+  }
+  return null;
 }
 
 export function explainSession(explanation: SessionLoadExplanation): ExplainContent {
   const { estimate } = explanation;
+  const unmappedByIndex = new Map(estimate.regional.unmapped.map((item) => [item.activity_index, item] as const));
   const reasonCodeByIndex = new Map(
     estimate.regional.unmapped.map((item) => [item.activity_index, item.reason_code] as const),
   );
-  const assumptions: string[] = [
-    estimate.session_rpe_load === null
-      ? "No session load: the session is missing a duration or a session RPE."
-      : "Session load uses the session's duration and RPE as you logged them.",
-    "Knowledge-base weights are expert estimates, not measurements.",
-  ];
-  if (estimate.stale) {
-    assumptions.push("This estimate was computed with an older rule set. Recompute to refresh it.");
-  }
+  const facts: string[] = [];
+  if (estimate.session_rpe_load === null) facts.push("No session load: duration or effort rating missing");
+  if (estimate.stale) facts.push("Worked out with an older rule set");
+  const aiEstimated = explanation.activities.filter((activity) => activity.estimate_state === "ai_estimated").length;
+  if (aiEstimated > 0) facts.push(`${formatAiEstimatedCount(aiEstimated)}: ${String(aiEstimated)} of ${String(explanation.activities.length)} ${explanation.activities.length === 1 ? "activity" : "activities"}`);
+  const aiAdjusted = countAiAdjusted(explanation.activities);
+  if (aiAdjusted > 0) facts.push(`${String(aiAdjusted)} of ${String(explanation.activities.length)} ${explanation.activities.length === 1 ? "activity" : "activities"} adjusted by AI`);
   return {
     subject: "This session",
-    summary:
-      "Session load from duration and RPE, plus the estimated exposure of each body region from the matched activities.",
-    formula: [SESSION_LOAD_RULE, REGION_RULE, SESSION_REGION_WEIGHT_RULE, CONFIDENCE_RULE],
+    summary: "Session load from duration and effort, plus estimated exposure by body region.",
+    rule: SESSION_LOAD_RULE,
+    scienceAnchor: "session-load",
     formulaRaw: explanation.formula,
-    activities: explanation.activities.map((activity) => ({
+    activities: explanation.activities.map((activity) => {
+      const ai = activity.estimate_state === "ai_estimated" && activity.ai ? activity.ai : null;
+      return {
       key: `${String(activity.position)}-${activity.name_raw}`,
       nameRaw: activity.name_raw,
       // The KB display name; an id the current KB no longer knows is shown as readable words.
-      mappedName: activity.name ?? (activity.canonical_id ? humanize(activity.canonical_id) : null),
-      factorLines: activity.factors ? describeFactors(activity.factors) : [],
-      estimateNotes: activity.factors ? describeEstimateNotes(activity.factors) : [],
+      // An `ai:` reference is not a knowledge-base id and is never turned into a name.
+      mappedName: activity.name ?? (activity.canonical_id && !isAiRef(activity.canonical_id) ? humanize(activity.canonical_id) : null),
+      factorLines: activity.factors ? describeFactors(activity.factors) : ai ? describeAiFactors(ai) : [],
       unmappedReason: activity.unmapped_reason,
       unmappedReasonCode:
         activity.unmapped_reason === null ? null : (reasonCodeByIndex.get(activity.position) ?? null),
       assumptions: activity.assumptions,
-      regionLines: regionLinesOf(activity.exposures),
-    })),
+      // An AI estimate lists its regions with level, value and confidence instead.
+      regionLines: ai ? [] : regionLinesOf(activity.exposures),
+      ai: ai ? explainAiEstimate(ai) : null,
+      aiStateText: aiStateTextOf(activity, unmappedByIndex.get(activity.position)),
+      ...(activity.factors?.ai_adjustment ? { aiAdjustment: explainAiAdjustment(activity.factors.ai_adjustment) } : {}),
+      };
+    }),
     sessions: [],
-    assumptions,
+    facts,
     unmapped: estimate.regional.unmapped.map((item) => ({
       name: item.name_raw,
       reason: item.reason,
       reasonCode: item.reason_code,
+      ...aiText(item),
     })),
     kbVersion: explanation.kb_version,
     engineVersion: explanation.engine_version,

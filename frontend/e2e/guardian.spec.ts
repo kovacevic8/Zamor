@@ -40,7 +40,7 @@ test("minor links a guardian with a code; a coach grant waits for approval and t
   // The minor makes a code and sees how to use it.
   await page.goto("/you/sharing");
   const section = page.getByTestId("guardian-link-section");
-  await expect(section).toContainText("A guardian sees nothing about you unless you share something with them here.");
+  await expect(section).toContainText("A guardian approves your sharing. They see only what you share with them.");
   await section.getByRole("button", { name: "Add a guardian" }).click();
   const code = (await section.getByTestId("guardian-code-value").innerText()).trim();
   expect(code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);

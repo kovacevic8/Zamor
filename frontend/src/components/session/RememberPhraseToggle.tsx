@@ -9,6 +9,7 @@ type RememberPhraseToggleProps = {
   disabled?: boolean;
 };
 
+/** Still shown by the activity picker (`components/load/ActivityPicker`); the toggle's own label says enough. */
 export const REMEMBER_HINT = "Next time you write it, it's matched straight away.";
 
 /** The label text, also used by tests: Remember “<phrase>” as <activity>. */
@@ -21,7 +22,6 @@ export function rememberLabel(phrase: string, activityName: string): string {
  * activity to a knowledge-base entry. Saving the session then saves the phrase too.
  */
 export function RememberPhraseToggle({ id, phrase, activityName, checked, onChange, disabled = false }: RememberPhraseToggleProps) {
-  const hintId = `${id}-hint`;
   return (
     <div className="flex flex-col gap-0.5 rounded-chip bg-primary-soft px-3 py-2 text-sm" data-testid="remember-toggle">
       <label htmlFor={id} className="flex min-h-11 cursor-pointer items-center gap-3">
@@ -30,15 +30,11 @@ export function RememberPhraseToggle({ id, phrase, activityName, checked, onChan
           type="checkbox"
           checked={checked}
           disabled={disabled}
-          aria-describedby={hintId}
           onChange={(event) => onChange(event.target.checked)}
           className="h-5 w-5 shrink-0 accent-primary"
         />
         <span className="font-medium">{rememberLabel(phrase, activityName)}</span>
       </label>
-      <p id={hintId} className="pl-8 text-xs text-muted">
-        {REMEMBER_HINT}
-      </p>
     </div>
   );
 }

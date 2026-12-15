@@ -8,7 +8,6 @@ import { formatDateTime } from "@/lib/format";
 import {
   BACK_TO_SHARING,
   DELETED_VIEWER,
-  HISTORY_EMPTY_DESCRIPTION,
   HISTORY_EMPTY_TITLE,
   HISTORY_INTRO,
   HISTORY_TITLE,
@@ -60,7 +59,7 @@ export function AccessHistoryScreen() {
           </div>
         </div>
       ) : null}
-      {page.data && items.length === 0 && offset === 0 ? <EmptyState title={HISTORY_EMPTY_TITLE} description={HISTORY_EMPTY_DESCRIPTION} /> : null}
+      {page.data && items.length === 0 && offset === 0 ? <EmptyState title={HISTORY_EMPTY_TITLE} /> : null}
       {items.length > 0 && hydrated ? (
         <ul className="flex flex-col gap-2" aria-label={ACCESS_LIST_LABEL}>
           {items.map((item) => (

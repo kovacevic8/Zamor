@@ -2,17 +2,21 @@
 docs/LOAD_MODEL.md section 11.3.
 
 Pure functions: no I/O, clock, randomness, LLM or database. A fixed catalogue of pairs of series
-is described with Spearman's rank correlation and its sample size n. A result is shown only above
-a minimum sample and when neither series is constant. Wording is fixed: "in your data ...
-tended to ...", always with n and a fixed caveat. No p-values, no predictions, no causal verbs.
+is described with Spearman's rank correlation and its sample size n. A result is shown only at or
+above a minimum sample (12 weeks / 30 days) and when neither series is constant, and a tendency
+is described only when |rho| reaches the two-sided 5% critical value of Spearman's rho for its n
+(the chance threshold, `critical_rho`); below it the fixed "no clear pattern" sentence is used.
+Wording is fixed: "Across n weeks in your log, heavier weeks tended to ...", with no strength
+adjective, always with n and a fixed caveat. No p-values, no predictions, no causal verbs.
 
 Recovery series (engine 0.5.0): a series is always one metric from one source app, the one
 `recovery.select_recovery_source` chose; the caller passes it, the engine never merges sources.
 No analysis uses HRV yet; any future HRV analysis is metric-specific (`hrv_sdnn` or `hrv_rmssd`,
 never both in one series).
 
-Minimum samples and strength bands are expert defaults, not yet reviewed by a sport scientist
-(pre-launch checklist).
+Minimum samples (raised from 8 / 20 on 2026-12-04, docs/research/medical-biomechanics-review.md
+sections 3.9 and 4.7) and strength bands are expert defaults, not yet reviewed by a sport
+scientist (pre-launch checklist).
 """
 
 import datetime as dt
@@ -38,8 +42,53 @@ Status = Literal["shown", "not_enough_data", "constant_series"]
 Strength = Literal["no_clear_pattern", "weak", "moderate", "clear"]
 Direction = Literal["higher", "lower"]
 
-MIN_PAIRS: Mapping[Period, int] = {"week": 8, "day": 20}
-"""Minimum number of pairs before a result is shown."""
+MIN_PAIRS: Mapping[Period, int] = {"week": 12, "day": 30}
+"""Minimum number of pairs before a result is shown (owner decision 2026-12-04; was 8 / 20)."""
+
+SPEARMAN_CRITICAL_05: Mapping[int, float] = {
+    5: 1.000,
+    6: 0.885,
+    7: 0.785,
+    8: 0.738,
+    9: 0.700,
+    10: 0.648,
+    11: 0.618,
+    12: 0.587,
+    13: 0.560,
+    14: 0.538,
+    15: 0.521,
+    16: 0.502,
+    17: 0.487,
+    18: 0.471,
+    19: 0.460,
+    20: 0.447,
+    21: 0.436,
+    22: 0.425,
+    23: 0.416,
+    24: 0.407,
+    25: 0.398,
+    26: 0.390,
+    27: 0.383,
+    28: 0.375,
+    29: 0.368,
+    30: 0.362,
+}
+"""Two-sided alpha = 0.05 critical values of Spearman's rho, n = 5 .. 30: a tendency is described
+when |rho| >= the value. Source: Zar J.H. (1972) "Significance testing of the Spearman rank
+correlation coefficient", J Am Stat Assoc 67:578-580, reproduced as Table B.20 in Zar,
+Biostatistical Analysis (column alpha(2) = 0.05). n = 5 .. 18 were re-derived here from the exact
+null distribution of sum d^2 over all n! rank orders: the smallest attainable r with
+P(|rho| >= r) <= 0.05, truncated (rounded down) to 3 decimals, so that the threshold selects
+exactly the exact rejection set (2026-12-04: n 6, 7, 16, 17, 18 were rounded up to 0.886, 0.786,
+0.503, 0.488, 0.472, which excluded the attainable 0.88571, 0.78571, 0.50294, 0.48775 and 0.47162,
+each with P <= 0.05, and would have described them as no clear pattern); n = 19 .. 30 are the
+published values (Zar's approximation), checked only by simulation (1,000,000 random orders each
+gave P(|rho| >= value) between 0.048 and 0.0501).
+**These values must be checked against the published table before launch** (pre-launch
+checklist). n < 5 cannot reach the 5% level (`critical_rho` returns infinity)."""
+
+Z_975 = 1.959963984540054
+"""Standard normal 0.975 quantile."""
 
 STRENGTH_BANDS: tuple[tuple[float, Strength], ...] = (
     (0.1, "no_clear_pattern"),
@@ -49,14 +98,7 @@ STRENGTH_BANDS: tuple[tuple[float, Strength], ...] = (
 )
 """`|rho| < bound` -> strength, first match wins (so `|rho| >= 0.5` is `clear`)."""
 
-STRENGTH_WORDS: Mapping[Strength, str] = {
-    "no_clear_pattern": "no clear pattern",
-    "weak": "a weak tendency",
-    "moderate": "a moderate tendency",
-    "clear": "a stronger tendency",
-}
-
-CAVEAT = "This describes your past data only. It does not show that one causes the other."
+CAVEAT = "A pattern in your own log, not proof of cause; it may change."
 """Fixed caveat shown under every analysis, whatever its status."""
 
 
@@ -71,10 +113,12 @@ class AnalysisSpec:
     x_description: str
     y_description: str
     tendency: str
-    """Sentence with `{direction}`, `{strength}` and `{n}` placeholders."""
+    """Sentence with `{direction}` and `{n}` placeholders, used when rho clears the chance
+    threshold. No strength adjective (2026-12-04): "heavier" = higher estimated session-RPE
+    load."""
     direction_words: Mapping[Direction, str]
     no_pattern: str
-    """Sentence with an `{n}` placeholder, used when the strength is `no_clear_pattern`."""
+    """Sentence with an `{n}` placeholder, used when rho does not clear the chance threshold."""
 
 
 CATALOGUE: Mapping[AnalysisId, AnalysisSpec] = {
@@ -85,13 +129,13 @@ CATALOGUE: Mapping[AnalysisId, AnalysisSpec] = {
         x_description="estimated weekly session-RPE load (AU)",
         y_description="mean overall soreness rating (1-7) of the following week",
         tendency=(
-            "In your data, weeks with higher estimated load tended to be followed by weeks "
-            "with {direction} soreness ratings ({strength}, {n} weeks)."
+            "Across {n} weeks in your log, heavier weeks tended to be followed by {direction} "
+            "soreness on your check-ins (the 1-7 soreness rating)."
         ),
-        direction_words={"higher": "higher", "lower": "lower"},
+        direction_words={"higher": "more", "lower": "less"},
         no_pattern=(
             "In your data, there was no clear pattern between weekly estimated load and the "
-            "following week's soreness ratings ({n} weeks)."
+            "following week's soreness check-ins ({n} weeks)."
         ),
     ),
     "daily_load_vs_next_day_sleep": AnalysisSpec(
@@ -101,8 +145,8 @@ CATALOGUE: Mapping[AnalysisId, AnalysisSpec] = {
         x_description="estimated daily session-RPE load (AU)",
         y_description="sleep duration (min) dated the next day (the night after)",
         tendency=(
-            "In your data, days with higher estimated load tended to be followed by nights "
-            "with {direction} sleep ({strength}, {n} days)."
+            "Across {n} days in your log, heavier days tended to be followed by {direction} "
+            "sleep that night."
         ),
         direction_words={"higher": "more", "lower": "less"},
         no_pattern=(
@@ -117,8 +161,8 @@ CATALOGUE: Mapping[AnalysisId, AnalysisSpec] = {
         x_description="estimated daily session-RPE load (AU)",
         y_description="resting heart rate (bpm) the next day",
         tendency=(
-            "In your data, days with higher estimated load tended to be followed by days with "
-            "a {direction} resting heart rate ({strength}, {n} days)."
+            "Across {n} days in your log, heavier days tended to be followed by a {direction} "
+            "resting heart rate the next day."
         ),
         direction_words={"higher": "higher", "lower": "lower"},
         no_pattern=(
@@ -133,13 +177,13 @@ CATALOGUE: Mapping[AnalysisId, AnalysisSpec] = {
         x_description="estimated weekly session-RPE load (AU)",
         y_description="mean fatigue rating (1-7) of the same week",
         tendency=(
-            "In your data, weeks with higher estimated load tended to be weeks with "
-            "{direction} fatigue ratings ({strength}, {n} weeks)."
+            "Across {n} weeks in your log, heavier weeks tended to come with {direction} "
+            "fatigue on your check-ins (the 1-7 fatigue rating)."
         ),
-        direction_words={"higher": "higher", "lower": "lower"},
+        direction_words={"higher": "more", "lower": "less"},
         no_pattern=(
             "In your data, there was no clear pattern between weekly estimated load and "
-            "fatigue ratings in the same week ({n} weeks)."
+            "fatigue check-ins in the same week ({n} weeks)."
         ),
     ),
 }
@@ -169,7 +213,12 @@ class Association(BaseModel):
     rho: float | None = Field(
         ge=-1.0, le=1.0, description="Spearman's rho; null unless `status` is `shown`."
     )
-    strength: Strength | None
+    strength: Strength | None = Field(
+        description=(
+            "`no_clear_pattern` when |rho| is below the chance threshold for n (critical_rho); "
+            "otherwise the |rho| band, at least `weak`. Null unless `status` is `shown`."
+        )
+    )
     direction: Direction | None = Field(description="Null for `no_clear_pattern`.")
     first: dt.date | None = Field(description="Key (date / week start) of the first pair.")
     last: dt.date | None = Field(description="Key of the last pair.")
@@ -225,6 +274,44 @@ def spearman_rho(xs: Sequence[float], ys: Sequence[float]) -> float | None:
         return None
     rho = sxy / math.sqrt(sxx * syy)
     return max(-1.0, min(1.0, rho))
+
+
+def t_quantile_975(df: int) -> float:
+    """Two-sided 5% (0.975 one-sided) quantile of Student's t with `df` degrees of freedom, by the
+    Cornish-Fisher expansion around the normal quantile (Abramowitz & Stegun 1964, 26.7.5, terms
+    to 1/df^4). Used only for df >= 29 (n > 30), where it agrees with published t tables to 4
+    decimals (e.g. df 30: 2.0423; df 60: 2.0003; df 120: 1.9799)."""
+    if df < 1:
+        raise ValueError("df must be at least 1")
+    z = Z_975
+    g1 = (z**3 + z) / 4
+    g2 = (5 * z**5 + 16 * z**3 + 3 * z) / 96
+    g3 = (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / 384
+    g4 = (79 * z**9 + 776 * z**7 + 1482 * z**5 - 1920 * z**3 - 945 * z) / 92160
+    v = float(df)
+    return z + g1 / v + g2 / v**2 + g3 / v**3 + g4 / v**4
+
+
+def critical_rho(n: int) -> float:
+    """Two-sided alpha = 0.05 critical value of Spearman's rho for n pairs (the chance threshold).
+
+    n <= 30: the published table `SPEARMAN_CRITICAL_05` (infinity for n < 5, where the 5% level
+    cannot be reached). n > 30: the t approximation r = t / sqrt(n - 2 + t^2) with t the 0.975
+    quantile of Student's t on n - 2 degrees of freedom (`t_quantile_975`); e.g. n 31: 0.355,
+    n 60: 0.254, n 100: 0.197. An approximation: its false-positive rate under no association is
+    about 5%, not exactly 5% (Monte Carlo: 0.0506 at n = 31 .. 35, 0.0503 at n = 60).
+    Deterministic, no dependency."""
+    if n < 5:
+        return math.inf
+    if n <= 30:
+        return SPEARMAN_CRITICAL_05[n]
+    t = t_quantile_975(n - 2)
+    return t / math.sqrt(n - 2 + t * t)
+
+
+def clears_chance(rho: float, n: int) -> bool:
+    """True when |rho| reaches the two-sided 5% critical value for n (`critical_rho`)."""
+    return abs(rho) >= critical_rho(n)
 
 
 def strength_of(rho: float) -> Strength:
@@ -326,11 +413,10 @@ def association(
     rho = spearman_rho([p[1] for p in pairs], [p[2] for p in pairs])
     if rho is None:
         return result("constant_series", CONSTANT_TEMPLATE.format(n=n, periods=periods))
-    strength = strength_of(rho)
-    if strength == "no_clear_pattern":
-        return result("shown", spec.no_pattern.format(n=n), rho, strength)
+    if not clears_chance(rho, n):
+        return result("shown", spec.no_pattern.format(n=n), rho, "no_clear_pattern")
+    band = strength_of(rho)
+    strength: Strength = "weak" if band == "no_clear_pattern" else band
     direction: Direction = "higher" if rho > 0 else "lower"
-    sentence = spec.tendency.format(
-        direction=spec.direction_words[direction], strength=STRENGTH_WORDS[strength], n=n
-    )
+    sentence = spec.tendency.format(direction=spec.direction_words[direction], n=n)
     return result("shown", sentence, rho, strength, direction)

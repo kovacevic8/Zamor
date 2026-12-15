@@ -9,12 +9,10 @@ import { exportAccount } from "@/lib/api/endpoints";
 import type { ExportFormat } from "@/lib/api/types";
 import {
   BACK_TO_YOU,
-  DATA_INTRO,
   DATA_TITLE,
   DELETE_SECTION_HEADING,
   DELETE_SECTION_LINK,
   DELETE_SECTION_TEXT,
-  EXPORT_CSV_NOTE,
   EXPORT_ERROR,
   EXPORT_HEADING,
   EXPORT_OPTIONS,
@@ -80,18 +78,12 @@ export function DataScreen() {
         {BACK_TO_YOU}
       </Link>
       <PageTitle>{DATA_TITLE}</PageTitle>
-      <p className="text-sm text-muted">{DATA_INTRO}</p>
 
       <section id="export" aria-labelledby="export-heading" className="flex flex-col gap-3">
         <h2 id="export-heading" className="text-lg font-bold">
           {EXPORT_HEADING}
         </h2>
         <p className="text-sm">{EXPORT_PRIVACY_LINE}</p>
-        <ul aria-label={EXPORT_INCLUDES_LABEL} className="flex list-disc flex-col gap-1 pl-5 text-sm" data-testid="export-includes">
-          {exportIncludes(capabilities).map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
         <ul aria-label={EXPORT_OPTIONS_LABEL} className="flex flex-col gap-2">
           {EXPORT_OPTIONS.map((option) => {
             const loading = state.kind === "busy" && state.format === option.format;
@@ -118,7 +110,16 @@ export function DataScreen() {
             );
           })}
         </ul>
-        <p className="text-sm text-muted">{EXPORT_CSV_NOTE}</p>
+        <details data-testid="export-includes-disclosure">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm text-muted underline-offset-2 hover:text-foreground hover:underline">
+            {EXPORT_INCLUDES_LABEL}
+          </summary>
+          <ul aria-label={EXPORT_INCLUDES_LABEL} className="flex list-disc flex-col gap-1 pl-5 text-sm" data-testid="export-includes">
+            {exportIncludes(capabilities).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </details>
         <p role="status" aria-live="polite" data-testid="export-status" className={cn("text-sm", status ? "" : "sr-only")}>
           {status}
         </p>

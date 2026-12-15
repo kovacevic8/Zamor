@@ -168,7 +168,7 @@ def test_resolve_exact_strength_entry_without_a_dose_returns_none(kb: KnowledgeB
     """`ParsedActivity` requires sets+reps or a duration for strength, so a bare strength
     phrase cannot become a draft without inventing a quantity: it takes the LLM path (with the
     mapping enforced afterwards). The phrase-plus-answer form below still resolves."""
-    assert kb.activities["back_squat"].base_unit == "reps"
+    assert kb.activities["back_squat"].base_unit == "sets"  # KB 0.7.0 (was reps)
     assert resolve_exact("heavy squats", VOCAB, kb) is None
 
 

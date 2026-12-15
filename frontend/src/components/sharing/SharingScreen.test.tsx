@@ -99,18 +99,21 @@ describe("SharingScreen (adult)", () => {
     const user = userEvent.setup();
     const { container } = renderSharing();
     const form = await openForm(user);
-    expect(within(form).getByText(NO_PRESSURE_LINE)).toBeInTheDocument();
+    // Said once on the screen, not repeated inside the form (trim of 2026-12-03).
+    expect(screen.getAllByText(NO_PRESSURE_LINE)).toHaveLength(1);
+    expect(within(form).queryByText(NO_PRESSURE_LINE)).toBeNull();
     expect(within(form).getByLabelText("Ends on")).toHaveValue("2027-01-10");
     // Every category starts off; the health-related ones sit in their own group.
-    // Five categories plus the coach's weekly overview (coach role), all off.
+    // Five categories, (Phase 7b, adults) restriction summaries in their own staff-notes group,
+    // plus the coach's weekly overview (coach role), all off.
     const boxes = within(form).getAllByRole("checkbox");
-    expect(boxes.filter((box) => box.hasAttribute("data-category"))).toHaveLength(5);
-    expect(boxes).toHaveLength(6);
+    expect(boxes.filter((box) => box.hasAttribute("data-category"))).toHaveLength(6);
+    expect(boxes).toHaveLength(7);
     for (const box of boxes) expect(box).not.toBeChecked();
     expect(within(form).getByRole("checkbox", { name: "Include me in their weekly overview" })).not.toBeChecked();
     const health = within(form).getByRole("group", { name: HEALTH_GROUP_HEADING });
     expect(within(health).getAllByRole("checkbox").map((box) => box.getAttribute("data-category"))).toEqual(["wellness", "soreness"]);
-    expect(within(health).getByRole("checkbox", { name: /Wellness/ })).toHaveAccessibleDescription("Your daily check-in numbers. Never your notes.");
+    expect(within(health).getByRole("checkbox", { name: /Wellness/ })).toHaveAccessibleDescription("Check-in ratings for sleep, fatigue, stress and soreness. Never your notes.");
     // An adult can't pick the guardian role.
     expect(within(form).queryByRole("radio", { name: "Guardian" })).toBeNull();
     expect(await runAxe(container)).toHaveNoViolations();
@@ -229,7 +232,7 @@ describe("SharingScreen (adult)", () => {
     const declined = (await within(past).findByText("l***@example.com")).closest("li")!;
     expect(declined).toHaveAttribute("data-status", "declined");
     expect(declined).toHaveTextContent("Declined");
-    expect(declined).toHaveTextContent("They declined. Nothing was shared. You can invite them again.");
+    expect(declined).toHaveTextContent("Nothing was shared. You can invite them again.");
     expect(within(declined).queryByRole("button")).toBeNull();
     expect(await runAxe(container)).toHaveNoViolations();
 
@@ -391,13 +394,15 @@ describe("SharingScreen (under 18)", () => {
     const user = userEvent.setup();
     const { container } = renderSharing();
     const section = await screen.findByTestId("guardian-link-section");
-    expect(section).toHaveTextContent("A guardian sees nothing about you unless you share something with them here.");
+    expect(section).toHaveTextContent("A guardian approves your sharing. They see only what you share with them.");
     await user.click(within(section).getByRole("button", { name: ADD_GUARDIAN_LABEL }));
     const code = await within(section).findByTestId("guardian-code");
     expect(within(code).getByTestId("guardian-code-value")).toHaveTextContent(FIXTURE_INVITE_CODE);
     expect(code).toHaveTextContent("Valid until 17 Oct 2026");
     expect(code).toHaveTextContent("shown only once");
     expect(code).toHaveTextContent("48 hours after you accept");
+    // Three numbered steps in place of a paragraph (trim of 2026-12-03).
+    expect(within(within(code).getByTestId("guardian-code-steps")).getAllByRole("listitem")).toHaveLength(3);
 
     const link = await within(section).findByTestId("guardian-link");
     expect(link).toHaveTextContent("Alex entered your code. Accept if this is your guardian.");

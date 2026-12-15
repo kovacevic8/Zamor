@@ -59,7 +59,8 @@ describe("grant form", () => {
   });
 
   it("offers the guardian role only to an athlete under 18", () => {
-    expect(roleOptions(false)).toEqual(["coach", "s_and_c", "physio", "family"]);
+    // Phase 7b: the adults-only grant roles join the adult list; under 18 nothing changes.
+    expect(roleOptions(false)).toEqual(["coach", "s_and_c", "physio", "athletic_trainer", "clinician", "nutritionist", "sport_psychologist", "family"]);
     expect(roleOptions(true)).toEqual(["coach", "s_and_c", "physio", "guardian"]);
   });
 

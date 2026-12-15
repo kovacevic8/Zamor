@@ -30,7 +30,7 @@ async function logSession(page: Page): Promise<string> {
 /** Trends, Detailed, with the narrative card loaded; resolves to the card. */
 async function openNarrative(page: Page) {
   await page.goto("/trends");
-  await expect(page.getByText("Estimated weekly total")).toBeVisible();
+  await expect(page.getByText("Weekly total", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Detailed" }).click();
   const card = page.getByRole("region", { name: "Your week in words" });
   await expect(card).toBeVisible();
@@ -71,7 +71,7 @@ test.describe("weekly narrative", () => {
 
     await chip.click();
     await expect(page).toHaveURL(new RegExp(`/sessions/${sessionId}$`));
-    await expect(page.getByText("Estimated session load")).toBeVisible();
+    await expect(page.getByText("Session load", { exact: true })).toBeVisible();
   });
 
   test("a fallback report shows SAFE_FALLBACK above the numbers note; a 429 on regenerate says when to try again", async ({ page }) => {
@@ -108,7 +108,7 @@ test.describe("weekly narrative", () => {
     await expect(lines.nth(1)).toHaveText("The numbers above are still yours.");
     await expect(card.getByTestId("narrative-paragraphs")).toHaveCount(0);
     await expect(card.getByText(LABEL)).toBeVisible();
-    await expect(page.getByText("Estimated weekly total")).toBeVisible();
+    await expect(page.getByText("Weekly total", { exact: true })).toBeVisible();
     // The exact SAFE_FALLBACK string is the only exemption from the wording rule.
     await checkLoadScreen(page);
     await expectNoSeriousAxeViolations(page);

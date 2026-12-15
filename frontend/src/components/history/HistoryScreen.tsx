@@ -10,6 +10,9 @@ import { Button, EmptyState, ErrorMessage, SegmentedControl, Spinner, type Segme
 import { isApiError } from "@/lib/api/client";
 import { DEFAULT_PAGE_SIZE, listSessions } from "@/lib/api/endpoints";
 import type { SessionSummary } from "@/lib/api/types";
+import { parseIsoDate } from "@/lib/format";
+import { addDays, formatWeekRange, mondayOf } from "@/lib/load/week";
+import { THIS_WEEK_LABEL } from "@/lib/load/weekLabel";
 import { useUnauthorizedRedirect } from "@/lib/useUnauthorizedRedirect";
 
 type State =
@@ -52,10 +55,10 @@ export function HistoryScreen() {
   const shown: HistoryTab = tournaments ? tab : "sessions";
 
   return (
-    <>
-      <h1 className="mb-4 text-2xl font-bold tracking-tight">History</h1>
+    <div className="flex flex-col gap-3.5 lg:gap-5">
+      <h1 className="text-2xl font-bold tracking-tight">History</h1>
       {tournaments ? (
-        <SegmentedControl options={HISTORY_TABS} value={shown} onChange={setTab} label="History" panelId={HISTORY_PANEL_ID} className="mb-4" />
+        <SegmentedControl options={HISTORY_TABS} value={shown} onChange={setTab} label="History" panelId={HISTORY_PANEL_ID} />
       ) : null}
       <div id={HISTORY_PANEL_ID} role={tournaments ? "tabpanel" : undefined} aria-label={shown === "sessions" ? "Sessions" : "Tournaments"}>
         {shown === "sessions" ? (
@@ -64,11 +67,38 @@ export function HistoryScreen() {
           <TournamentsSection onCreated={(id) => router.push(`/tournaments/${encodeURIComponent(id)}`)} />
         )}
       </div>
-    </>
+    </div>
   );
 }
 
-/** Reverse-chronological list of saved sessions, 20 at a time. */
+export const LAST_WEEK_LABEL = "Last week";
+
+export type SessionWeekGroup = { start: string; label: string; items: SessionSummary[] };
+
+/**
+ * The sessions as the handoff lists them (app-history): under "This week", "Last week", or the
+ * week's own date range for anything else. The order of the sessions is kept (newest first);
+ * a group is every run of sessions that share a Monday. Presentation only, from `session_date`.
+ */
+export function groupSessionsByWeek(items: readonly SessionSummary[], now: Date = new Date()): SessionWeekGroup[] {
+  const thisWeek = mondayOf(now);
+  const lastWeek = addDays(thisWeek, -7);
+  const groups: SessionWeekGroup[] = [];
+  for (const session of items) {
+    const date = parseIsoDate(session.session_date);
+    const start = date ? mondayOf(date) : session.session_date;
+    const current = groups[groups.length - 1];
+    if (current && current.start === start) {
+      current.items.push(session);
+      continue;
+    }
+    const label = start === thisWeek ? THIS_WEEK_LABEL : start === lastWeek ? LAST_WEEK_LABEL : date ? formatWeekRange(start) : session.session_date;
+    groups.push({ start, label, items: [session] });
+  }
+  return groups;
+}
+
+/** Reverse-chronological list of saved sessions, 20 at a time, grouped by week. */
 function SessionsList() {
   const redirectIfUnauthorized = useUnauthorizedRedirect();
   const [state, setState] = useState<State>({ status: "loading" });
@@ -139,7 +169,7 @@ function SessionsList() {
         state.items.length === 0 ? (
           <EmptyState
             title="No sessions yet"
-            description="Describe today's training and it will show up here."
+            description="Log a session on Today and it appears here."
             action={
               <Link
                 href="/today"
@@ -151,12 +181,19 @@ function SessionsList() {
           />
         ) : (
           <div className="flex flex-col gap-3">
-            <ul className="flex flex-col gap-2">
-              {state.items.map((session) => (
-                <SessionListItem key={session.id} session={session} />
-              ))}
-            </ul>
-            <p className="text-center text-sm text-muted">
+            {groupSessionsByWeek(state.items).map((group, index) => (
+              <div key={`${group.start}-${String(index)}`} role="group" aria-label={group.label} className="flex flex-col gap-1 lg:gap-2" data-testid="history-week">
+                <p aria-hidden="true" className="mt-1 font-mono lg:mt-4 text-[11px] leading-[14px] tracking-[.08em] text-muted uppercase">
+                  {group.label}
+                </p>
+                <ul className="flex flex-col">
+                  {group.items.map((session) => (
+                    <SessionListItem key={session.id} session={session} />
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <p className="text-center text-[13px] leading-[18px] text-muted">
               Showing {String(state.items.length)} of {String(state.total)}
             </p>
             {state.moreError ? <ErrorMessage>{state.moreError}</ErrorMessage> : null}

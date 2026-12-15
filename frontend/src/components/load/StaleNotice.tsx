@@ -6,30 +6,42 @@ type StaleNoticeProps = {
   onRecompute: () => void;
   recomputing?: boolean;
   error?: string | null;
-  /** What Recompute will touch; defaults to "N sessions will be refreshed." for a week. */
+  /** No longer shown (2026-12-03: the notice is one line); kept so callers need not change. */
   detail?: string;
 };
 
-export const STALE_MESSAGE = "These estimates were computed with an older rule set.";
+export const STALE_MESSAGE = "Estimates use an older rule set.";
+export const RECOMPUTE_LABEL = "Recompute";
 
-/** Shown when `stale_estimates > 0`; the athlete decides when to refresh. */
-export function StaleNotice({ count, onRecompute, recomputing = false, error, detail }: StaleNoticeProps) {
+/**
+ * Shown when `stale_estimates > 0`; the athlete decides when to refresh. One short line and the
+ * action: what a rule set is and what Recompute does is on the Science page.
+ */
+export function StaleNotice({ count, onRecompute, recomputing = false, error }: StaleNoticeProps) {
   if (count <= 0) return null;
-  const detailText =
-    detail ?? (count === 1 ? "1 session will be refreshed." : `${String(count)} sessions will be refreshed.`);
   return (
-    <div
-      role="status"
-      className="flex flex-col gap-2 rounded-card bg-surface-muted px-4 py-3 text-sm"
-    >
-      <p className="font-semibold">{STALE_MESSAGE}</p>
-      <p className="text-muted">{detailText}</p>
-      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
-      <div>
+    <div role="status" className="flex flex-col gap-1 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <p>{STALE_MESSAGE}</p>
         <Button variant="secondary" onClick={onRecompute} loading={recomputing}>
-          Recompute
+          {RECOMPUTE_LABEL}
         </Button>
       </div>
+      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
     </div>
+  );
+}
+
+/**
+ * What the last Recompute did about AI estimates (`describeRecomputeNote`, from `useRecompute`).
+ * Plain text, no spinner: the estimates run after the response and show on a later load.
+ * Renders nothing when there is no note (always, with the AI policy off).
+ */
+export function RecomputeNote({ note }: { note: string | null | undefined }) {
+  if (!note) return null;
+  return (
+    <p role="status" className="text-sm text-muted" data-testid="recompute-note">
+      {note}
+    </p>
   );
 }

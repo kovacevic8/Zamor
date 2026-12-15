@@ -19,7 +19,7 @@ test("Your data: the JSON export downloads under the API's filename with the ath
   await page.getByRole("link", { name: /Get a copy of your data or delete your account/ }).click();
   await expect(page).toHaveURL(/\/you\/data$/);
   await expect(page.getByRole("heading", { level: 1, name: "Your data" })).toBeVisible();
-  await expect(page.getByText("Your export includes everything you've logged. Keep the file somewhere safe.")).toBeVisible();
+  await expect(page.getByText("Zamor keeps no copy of the file. Store it somewhere safe.")).toBeVisible();
   await expectFitsViewport(page);
   await expectNoAlarmWording(page);
   await expectNoSeriousAxeViolations(page);

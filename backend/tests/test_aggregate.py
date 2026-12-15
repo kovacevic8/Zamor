@@ -302,10 +302,15 @@ def test_week_with_monday_and_thursday_sessions_hand_computed(kb: KnowledgeBase)
     # strain = 1260 x 0.5375787 = 677.3491
     assert s.strain == pytest.approx(677.3491, rel=1e-6)
 
-    # EWMA over the week alone (no history): series [960,0,0,300,0,0,0], lambda_7 = 2/8 = 0.25
-    # 960 -> 720 -> 540 -> 0.25x300 + 0.75x540 = 480 -> 360 -> 270 -> 202.5
-    assert s.ewma_7 == pytest.approx(202.5)
-    assert s.ewma_28 == pytest.approx(ewma([960, 0, 0, 300, 0, 0, 0], 28)[-1])
+    # EWMA over the week alone (no history). Engine 0.8.0: only the two logged days are fed;
+    # the five not-logged days are skipped, not read as 0 (LOAD_MODEL.md section 6.6).
+    # lambda_7 = 2/8 = 0.25: 960 -> 0.25x300 + 0.75x960 = 795
+    # lambda_28 = 2/29: 300 x 2/29 + 960 x 27/29 = 26520/29 = 914.4828
+    # (until 0.8.0, zeros for the empty days: 960 -> 720 -> 540 -> 480 -> 360 -> 270 -> 202.5)
+    assert s.ewma_7 == pytest.approx(795.0)
+    assert s.ewma_28 == pytest.approx(26520 / 29)
+    assert s.ewma_28 == pytest.approx(ewma([960, 300], 28)[-1])
+    assert s.ewma_days_fed == 2
 
     # no history: no previous week, no 4-week baseline
     assert s.change_vs_previous_week_pct is None
@@ -319,7 +324,7 @@ def test_week_with_monday_and_thursday_sessions_hand_computed(kb: KnowledgeBase)
     assert s.stale_estimates == 0
     assert s.unmapped == []
     assert s.kb_version == kb.version
-    assert s.engine_version == "0.5.0"
+    assert s.engine_version == "0.8.0"
 
     # one reference per session, in date order; confidence = 0.8 x 0.75 = 0.6 for the default drill
     assert [
@@ -478,7 +483,8 @@ def test_regions_sorted_by_total_desc_then_region_id(kb: KnowledgeBase) -> None:
     ]
     assert [r.total for r in s.regions[:5]] == pytest.approx([15.21, 13.52, 13.52, 13.52, 11.83])
     assert s.regions[3].name == "Whole body (systemic)"
-    assert len(s.regions) == 12
+    # 12 regions until KB 0.4.0; KB 0.5.0 adds upper_arm, hand, shin and foot to the drill
+    assert len(s.regions) == 16
 
 
 def test_contributor_ties_break_on_canonical_id_and_unknown_ids_keep_their_id_as_name(
@@ -603,13 +609,22 @@ def test_change_pct_edge_cases() -> None:
 # --- per-region comparisons (engine 0.2.4, LOAD_MODEL.md 6.9) ----------------------------------
 
 
-def test_engine_version_is_0_5_0_and_older_rows_are_stale() -> None:
+def test_engine_version_is_0_5_1_and_older_rows_are_stale() -> None:
     """The per-region deltas were an output-shape change (0.2.4); the surface modifier of 0.3.0
     is a formula change; 0.3.1 adds `surface_adjusted` (output shape); 0.3.2 changes the
     week-level 4-week baseline rule and adds per-load-type deltas and the session-RPE
     confidence; 0.4.0 adds the Phase 6 outputs (section 11); 0.5.0 adds `hrv_rmssd`, WHOOP and
-    Garmin workout types and recovery source selection. Every older row is stale."""
-    assert ENGINE_VERSION == "0.5.0"
+    Garmin workout types and recovery source selection; 0.5.1 extends the side split to
+    upper_arm and hand (with KB 0.5.0); 0.6.0 adds the per-structure estimates (section 13,
+    with KB 0.6.0); 0.7.0 adds the AI-estimate fields (output shape, no formula changed);
+    0.8.0 measures strength entries in sets (with KB 0.7.0), skips not-logged days in the
+    rolling averages and adds the muscle view, session types, strength dose and site counts.
+    Every older row is stale."""
+    assert ENGINE_VERSION == "0.8.0"
+    assert is_stale("0.1.0", "0.7.0", "0.1.0", ENGINE_VERSION) is True
+    assert is_stale("0.1.0", "0.6.0", "0.1.0", ENGINE_VERSION) is True
+    assert is_stale("0.1.0", "0.5.1", "0.1.0", ENGINE_VERSION) is True
+    assert is_stale("0.1.0", "0.5.0", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.4.0", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.3.2", "0.1.0", ENGINE_VERSION) is True
     assert is_stale("0.1.0", "0.3.1", "0.1.0", ENGINE_VERSION) is True
@@ -820,21 +835,51 @@ def test_ewma_at_week_end_matches_rolling_over_the_hand_built_series(kb: Knowled
     week = [_input(kb, 1, MONDAY, 960.0), _input(kb, 2, MONDAY + D(days=3), 300.0)]
     history = [_input(kb, 3, MONDAY - D(days=3), 400.0)]
     s = _summary(kb, week, history)
-    # gap-free from the earliest history day (start-3) to the week end (start+6): 10 days
+    # the gap-free daily series from the earliest history day (start-3) to the week end
+    # (start+6) is still what `daily_series` gives (it feeds `window_load`): 10 days
     series = [400, 0, 0, 960, 0, 0, 300, 0, 0, 0]
     assert daily_series([*history, *week], MONDAY - D(days=3), SUNDAY) == series
-    assert s.ewma_7 == pytest.approx(ewma(series, 7)[-1])
-    assert s.ewma_28 == pytest.approx(ewma(series, 28)[-1])
-    # lambda_7 = 0.25: 400 -> 300 -> 225 -> 0.25x960 + 0.75x225 = 408.75 -> 306.5625
-    # -> 229.921875 -> 0.25x300 + 0.75x229.921875 = 247.44140625 -> 185.5810546875
-    # -> 139.185791015625 -> 104.38934326171875
-    assert s.ewma_7 == pytest.approx(104.38934326171875)
+    # Engine 0.8.0: the averages are fed the three logged days only; the seven days without a
+    # session are not logged (no rest mark) and are skipped (LOAD_MODEL.md section 6.6).
+    fed = [400, 960, 300]
+    assert s.ewma_7 == pytest.approx(ewma(fed, 7)[-1])
+    assert s.ewma_28 == pytest.approx(ewma(fed, 28)[-1])
+    # lambda_7 = 0.25: 400 -> 0.25x960 + 0.75x400 = 540 -> 0.25x300 + 0.75x540 = 480
+    # (until 0.8.0, with zeros for the empty days, this was 104.38934326171875)
+    assert s.ewma_7 == pytest.approx(480.0)
+    assert s.ewma_days_fed == 3
+    # With every empty day marked as rest the old arithmetic comes back exactly.
+    rest = {MONDAY + D(days=k) for k in (-2, -1, 1, 2, 4, 5, 6)}
+    rested = weekly_summary(
+        week,
+        MONDAY,
+        history=history,
+        kb=kb,
+        kb_version=kb.version,
+        engine_version=ENGINE_VERSION,
+        rest_dates=rest,
+    )
+    assert rested.ewma_7 == pytest.approx(104.38934326171875)
+    assert rested.ewma_7 == pytest.approx(ewma(series, 7)[-1])
+    assert rested.ewma_28 == pytest.approx(ewma(series, 28)[-1])
 
 
 def test_ewma_is_computed_from_history_alone_when_the_week_is_empty(kb: KnowledgeBase) -> None:
     s = _summary(kb, [], [_input(kb, 1, MONDAY - D(days=1), 800.0)])
-    # series [800, 0 x 7]; lambda_7 = 0.25 -> 800 x 0.75^7 = 106.787109375
-    assert s.ewma_7 == pytest.approx(800 * 0.75**7)
+    # Engine 0.8.0: the one logged day is the only fed day, and the empty week after it is
+    # not logged, so the average stays at 800 (it was 800 x 0.75^7 = 106.787109375 while empty
+    # days counted as 0). Marked as rest, the seven days bring the decay back.
+    assert s.ewma_7 == pytest.approx(800.0)
+    rested = weekly_summary(
+        [],
+        MONDAY,
+        history=[_input(kb, 1, MONDAY - D(days=1), 800.0)],
+        kb=kb,
+        kb_version=kb.version,
+        engine_version=ENGINE_VERSION,
+        rest_dates={MONDAY + D(days=k) for k in range(7)},
+    )
+    assert rested.ewma_7 == pytest.approx(800 * 0.75**7)
     assert s.total_session_rpe_load == 0
     assert s.change_vs_previous_week_pct == pytest.approx(-100.0)
 
@@ -1058,12 +1103,15 @@ def test_session_estimate_confidence(kb: KnowledgeBase) -> None:
         )
     )
     regional = compute_regional_exposure(parsed, kb)
-    # side-to-side: scaled 8.45 x sum of its KB weights 12.8 = 108.16 AU at 0.8 x 0.75 = 0.6
-    # footwork:     scaled 7.80 x sum of its KB weights 9.0  =  70.20 AU at 0.5 x 0.75 = 0.375
-    # weighted = (108.16 x 0.6 + 70.2 x 0.375) / 178.36 = (64.896 + 26.325) / 178.36 = 0.511443
-    assert sum(e.value for e in regional.exposures) == pytest.approx(178.36)
-    assert session_estimate_confidence(regional) == pytest.approx(91.221 / 178.36)
-    assert session_estimate_confidence(regional) == pytest.approx(0.511443, rel=1e-5)
+    # KB 0.5.0 weight sums: side-to-side 12.8 + upper_arm 0.2 + hand 0.2 + 0.4 + shin 0.4
+    # + foot 0.4 = 14.4; footwork 9.0 - 0.4 (ankle_foot impact 0.6 -> 0.2) + foot 0.4 + 0.4
+    # + shin 0.4 + 0.4 = 10.2
+    # side-to-side: scaled 8.45 x sum of its KB weights 14.4 = 121.68 AU at 0.8 x 0.75 = 0.6
+    # footwork:     scaled 7.80 x sum of its KB weights 10.2 =  79.56 AU at 0.5 x 0.75 = 0.375
+    # weighted = (121.68 x 0.6 + 79.56 x 0.375) / 201.24 = (73.008 + 29.835) / 201.24 = 0.511047
+    assert sum(e.value for e in regional.exposures) == pytest.approx(201.24)
+    assert session_estimate_confidence(regional) == pytest.approx(102.843 / 201.24)
+    assert session_estimate_confidence(regional) == pytest.approx(0.511047, rel=1e-5)
     # the weekly confidence over one session is the same value-weighted mean
     week = [
         SessionLoadInput(
@@ -1077,7 +1125,7 @@ def test_session_estimate_confidence(kb: KnowledgeBase) -> None:
             stale=False,
         )
     ]
-    assert _summary(kb, week).confidence == pytest.approx(91.221 / 178.36)
+    assert _summary(kb, week).confidence == pytest.approx(102.843 / 201.24)
 
 
 def test_unmapped_only_session_has_no_confidence(kb: KnowledgeBase) -> None:

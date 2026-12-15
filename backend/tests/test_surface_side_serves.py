@@ -34,7 +34,8 @@ from tests.conftest import make_activity, make_session
 
 MONDAY = dt.date(2026, 10, 5)
 D = dt.timedelta
-UPPER = ("shoulder", "elbow", "forearm_wrist")
+# KB 0.5.0 / engine 0.5.1: upper_arm and hand join the upper-limb regions of the side split.
+UPPER = ("shoulder", "upper_arm", "elbow", "forearm_wrist", "hand")
 
 # --- activity fixtures (all at explicit moderate intensity -> multiplier 1.0) ----------------
 
@@ -170,10 +171,19 @@ def test_clay_vs_hard_vs_no_surface_for_a_tennis_drill(kb: KnowledgeBase) -> Non
     hard = _regional(kb, [FOOTWORK], "hard")
     clay = _regional(kb, [FOOTWORK], "clay")
     # footwork: scaled 12
-    # ankle_foot/impact weight 0.6: none/hard 12 x 0.6 = 7.2; clay 12 x 0.9 x 0.6 = 6.48
-    assert _value(none, "ankle_foot", "impact") == pytest.approx(7.2)
-    assert _value(hard, "ankle_foot", "impact") == pytest.approx(7.2)
-    assert _value(clay, "ankle_foot", "impact") == pytest.approx(6.48)
+    # KB 0.5.0 shares the old ankle_foot/impact weight 0.6 between ankle_foot 0.2 and foot 0.4.
+    # ankle_foot/impact weight 0.2: none/hard 12 x 0.2 = 2.4; clay 12 x 0.9 x 0.2 = 2.16
+    assert _value(none, "ankle_foot", "impact") == pytest.approx(2.4)
+    assert _value(hard, "ankle_foot", "impact") == pytest.approx(2.4)
+    assert _value(clay, "ankle_foot", "impact") == pytest.approx(2.16)
+    # foot/impact weight 0.4: none/hard 12 x 0.4 = 4.8; clay 12 x 0.9 x 0.4 = 4.32
+    assert _value(none, "foot", "impact") == pytest.approx(4.8)
+    assert _value(hard, "foot", "impact") == pytest.approx(4.8)
+    assert _value(clay, "foot", "impact") == pytest.approx(4.32)
+    # together they equal the pre-0.5.0 ankle_foot/impact value: 2.4 + 4.8 = 7.2; clay 6.48
+    assert _value(clay, "ankle_foot", "impact") + _value(clay, "foot", "impact") == (
+        pytest.approx(6.48)
+    )
     # quadriceps/deceleration weight 0.8: none/hard 9.6; clay 12 x 1.0 x 0.8 = 9.6 (engine 0.3.2)
     assert _value(none, "quadriceps", "deceleration") == pytest.approx(9.6)
     assert _value(clay, "quadriceps", "deceleration") == pytest.approx(9.6)
@@ -183,8 +193,12 @@ def test_clay_vs_hard_vs_no_surface_for_a_tennis_drill(kb: KnowledgeBase) -> Non
         assert _value(result, "ankle_foot", "joint") == pytest.approx(7.2)
         assert _value(result, "calves", "tendon") == pytest.approx(9.6)
         assert _value(result, "whole_body", "metabolic") == pytest.approx(9.6)
-    # region total: ankle_foot none 7.2 + 7.2 = 14.4; clay 6.48 + 7.2 = 13.68
-    assert clay.region_totals["ankle_foot"] == pytest.approx(13.68)
+    # region total: ankle_foot none 2.4 + 7.2 = 9.6; clay 2.16 + 7.2 = 9.36
+    assert none.region_totals["ankle_foot"] == pytest.approx(9.6)
+    assert clay.region_totals["ankle_foot"] == pytest.approx(9.36)
+    # foot: impact + tendon 12 x 0.4 = 4.8 (not modified): none 9.6; clay 4.32 + 4.8 = 9.12
+    assert none.region_totals["foot"] == pytest.approx(9.6)
+    assert clay.region_totals["foot"] == pytest.approx(9.12)
     # no surface and hard give byte-identical exposures (x1.0 is exact in float)
     assert none.exposures == hard.exposures
     # confidence is unchanged by the surface (section 7.4): 0.8 x 0.75 = 0.6
@@ -200,13 +214,17 @@ def test_side_to_side_deceleration_on_grass_and_carpet(kb: KnowledgeBase) -> Non
     assert _value(_regional(kb, [SIDE_TO_SIDE], "carpet"), "quadriceps", "deceleration") == (
         pytest.approx(13.0)
     )
-    # grass impact 0.9 on footwork: 12 x 0.9 x 0.6 = 6.48; carpet impact 1.0: 12 x 0.6 = 7.2
+    # grass impact 0.9 on footwork (KB 0.5.0: ankle_foot impact 0.2, foot impact 0.4):
+    # ankle_foot 12 x 0.9 x 0.2 = 2.16, foot 12 x 0.9 x 0.4 = 4.32;
+    # carpet impact 1.0: ankle_foot 12 x 0.2 = 2.4, foot 12 x 0.4 = 4.8
     assert _value(_regional(kb, [FOOTWORK], "grass"), "ankle_foot", "impact") == (
-        pytest.approx(6.48)
+        pytest.approx(2.16)
     )
+    assert _value(_regional(kb, [FOOTWORK], "grass"), "foot", "impact") == pytest.approx(4.32)
     assert _value(_regional(kb, [FOOTWORK], "carpet"), "ankle_foot", "impact") == (
-        pytest.approx(7.2)
+        pytest.approx(2.4)
     )
+    assert _value(_regional(kb, [FOOTWORK], "carpet"), "foot", "impact") == pytest.approx(4.8)
 
 
 def test_surface_has_no_effect_on_a_strength_activity(kb: KnowledgeBase) -> None:
@@ -222,10 +240,12 @@ def test_surface_has_no_effect_on_a_strength_activity(kb: KnowledgeBase) -> None
 
 def test_mixed_session_only_the_tennis_entry_is_modified(kb: KnowledgeBase) -> None:
     clay = _regional(kb, [FOOTWORK, SQUAT], "clay")
-    # ankle_foot/impact only from footwork: 12 x 0.9 x 0.6 = 6.48
+    # ankle_foot/impact only from footwork (KB 0.5.0 weight 0.2): 12 x 0.9 x 0.2 = 2.16;
+    # foot/impact only from footwork (weight 0.4): 12 x 0.9 x 0.4 = 4.32
     # knee/deceleration only from footwork: 12 x 1.0 x 0.6 = 7.2 (deceleration 1.0, engine 0.3.2)
     # knee/joint only from squat: 9 x 0.6 = 5.4 (not modified)
-    assert _value(clay, "ankle_foot", "impact") == pytest.approx(6.48)
+    assert _value(clay, "ankle_foot", "impact") == pytest.approx(2.16)
+    assert _value(clay, "foot", "impact") == pytest.approx(4.32)
     assert _value(clay, "knee", "deceleration") == pytest.approx(7.2)
     assert _value(clay, "knee", "joint") == pytest.approx(5.4)
     assert [f.surface for f in clay.activity_factors] == [Surface.CLAY, None]
@@ -274,11 +294,14 @@ def test_explain_factors_carry_surface_and_multipliers(kb: KnowledgeBase) -> Non
     assert footwork.dominant_side_share is None
     squat = rows[1].factors
     assert squat is not None and squat.surface is None and squat.surface_multipliers is None
-    # the explanation slice carries the surface-adjusted value: 12 x 0.9 x 0.6 = 6.48
+    # the explanation slices carry the surface-adjusted values (KB 0.5.0 weights):
+    # ankle_foot 12 x 0.9 x 0.2 = 2.16, foot 12 x 0.9 x 0.4 = 4.32
     slices = [
         e for e in rows[0].exposures if (e.region_id, e.load_type) == ("ankle_foot", "impact")
     ]
-    assert slices[0].value == pytest.approx(6.48)
+    assert slices[0].value == pytest.approx(2.16)
+    foot_slices = [e for e in rows[0].exposures if (e.region_id, e.load_type) == ("foot", "impact")]
+    assert foot_slices[0].value == pytest.approx(4.32)
     assert "surface_multiplier" in FORMULA_TEXT
 
 
@@ -334,6 +357,15 @@ def test_contributions_sum_to_exposure_values_with_a_surface(kb: KnowledgeBase) 
 #   dominant 27 + 6 = 33; non_dominant 3 + 2 = 5; unsplit 3; pct 33 / 38 x 100
 # forearm_wrist: serve muscular 6, repetition 9 -> 15; rally muscular 8, repetition 12 -> 20
 #   dominant 13.5 + 15 = 28.5; non_dominant 1.5 + 5 = 6.5; unsplit 0; pct 28.5 / 35 x 100
+# KB 0.5.0 regions (engine 0.5.1 splits them too):
+# upper_arm: serve muscular 15 x 0.6 = 9, repetition 9 -> 18; rally muscular 20 x 0.4 = 8,
+#            repetition 8 -> 16; ohp muscular 7.5 x 0.8 = 6
+#   dominant 0.9 x 18 + 0.75 x 16 = 16.2 + 12 = 28.2; non_dominant 1.8 + 4 = 5.8; unsplit 6;
+#   pct 28.2 / 34 x 100
+# hand: serve muscular 15 x 0.4 = 6, repetition 15 x 0.6 = 9 -> 15; rally muscular 20 x 0.4 = 8,
+#       repetition 20 x 0.6 = 12 -> 20; ohp muscular 7.5 x 0.2 = 1.5
+#   dominant 0.9 x 15 + 0.75 x 20 = 13.5 + 15 = 28.5; non_dominant 1.5 + 5 = 6.5; unsplit 1.5;
+#   pct 28.5 / 35 x 100
 
 
 def _assert_shoulder(split: Any, side: Handedness) -> None:
@@ -355,7 +387,7 @@ def test_session_side_split_mixed_serve_rally_and_unsplit_strength(kb: Knowledge
     regional = _regional(kb, [SERVES_100, RALLY_20, OHP])
     assert regional.region_totals["shoulder"] == pytest.approx(81.5)
     splits = side_split_for_session(regional, Handedness.RIGHT)
-    assert list(splits) == ["elbow", "forearm_wrist", "shoulder"]
+    assert list(splits) == ["elbow", "forearm_wrist", "hand", "shoulder", "upper_arm"]
     _assert_shoulder(splits["shoulder"], Handedness.RIGHT)
     elbow = splits["elbow"]
     assert (elbow.dominant, elbow.non_dominant, elbow.unsplit) == (
@@ -370,6 +402,20 @@ def test_session_side_split_mixed_serve_rally_and_unsplit_strength(kb: Knowledge
         pytest.approx(6.5),
         pytest.approx(0.0),
     )
+    upper_arm = splits["upper_arm"]
+    assert (upper_arm.dominant, upper_arm.non_dominant, upper_arm.unsplit) == (
+        pytest.approx(28.2),
+        pytest.approx(5.8),
+        pytest.approx(6.0),
+    )
+    assert upper_arm.dominant_pct == pytest.approx(28.2 / 34 * 100)
+    hand = splits["hand"]
+    assert (hand.dominant, hand.non_dominant, hand.unsplit) == (
+        pytest.approx(28.5),
+        pytest.approx(6.5),
+        pytest.approx(1.5),
+    )
+    assert hand.dominant_pct == pytest.approx(28.5 / 35 * 100)
     for region, split in splits.items():
         assert split.dominant + split.non_dominant + split.unsplit == pytest.approx(
             regional.region_totals[region]
@@ -487,18 +533,23 @@ def test_side_split_core_edge_shares() -> None:
 
 def test_region_that_dropped_to_zero_is_listed_last_with_minus_100(kb: KnowledgeBase) -> None:
     # previous week: serve practice -> shoulder 48, elbow 30, forearm_wrist 15, lumbar, trunk,
-    # knee, calves, whole_body; two weeks ago: overhead press -> shoulder 13.5, upper_back 3, ...
+    # knee, calves, whole_body and (KB 0.5.0) upper_arm, hand, neck, foot; two weeks ago:
+    # overhead press -> shoulder 13.5, upper_back 3, ...
     history = [
         _input(kb, 2, MONDAY - D(days=7), [SERVES_100]),
         _input(kb, 3, MONDAY - D(days=14), [OHP]),
     ]
     # this week: footwork only (quadriceps, hip_glutes, hip_adductors, calves, achilles,
-    # ankle_foot, knee, whole_body)
+    # ankle_foot, knee, whole_body and (KB 0.5.0) foot, shin)
     week = [_input(kb, 1, MONDAY, [FOOTWORK])]
     s = _week(kb, week, history, Handedness.RIGHT)
     ids = [r.region_id for r in s.regions]
     # dropped to zero: the serve's regions not loaded by footwork, by id, after every loaded one
-    dropped = ["elbow", "forearm_wrist", "lumbar", "shoulder", "trunk_obliques"]
+    # (KB 0.5.0 adds the serve's hand, neck and upper_arm; its foot is loaded by footwork too)
+    dropped = [
+        "elbow", "forearm_wrist", "hand", "lumbar", "neck", "shoulder", "trunk_obliques",
+        "upper_arm",
+    ]  # fmt: skip
     assert ids[-len(dropped) :] == dropped
     assert all(r.total > 0 for r in s.regions[: -len(dropped)])
     # upper_back and the OHP-only load are two weeks old: not listed
@@ -766,7 +817,7 @@ def test_invariants_hold_with_surfaces_splits_and_dropped_regions(kb: KnowledgeB
             assert 50.0 <= split.dominant_pct <= 100.0
     assert s.serves.total == 100
     assert sum(d.total for d in s.serves.by_day) == s.serves.total
-    assert s.engine_version == "0.5.0"
+    assert s.engine_version == "0.8.0"
 
 
 # === surface_adjusted (engine 0.3.1, LOAD_MODEL.md 6.9 and 7.4) ================================
@@ -778,8 +829,9 @@ def _adjusted(s: WeeklySummary) -> dict[str, bool]:
 
 def test_surface_adjusted_follows_the_load_type_multiplier_on_clay(kb: KnowledgeBase) -> None:
     # Footwork on clay (engine 0.3.2): impact x 0.9, everything else (deceleration included)
-    # x 1.0. Only ankle_foot (impact 0.6) is adjusted; quadriceps (decel 0.8), hip_adductors
-    # (decel 0.6) and knee (decel 0.6) no longer are. hip_glutes, calves, achilles
+    # x 1.0. Only the regions with an impact weight are adjusted: ankle_foot (impact 0.2) and,
+    # from KB 0.5.0, foot (impact 0.4) and shin (impact 0.4); quadriceps (decel 0.8),
+    # hip_adductors (decel 0.6) and knee (decel 0.6) no longer are. hip_glutes, calves, achilles
     # (muscular/tendon) and whole_body (metabolic/neuromuscular) only have 1.0 load types.
     s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK], surface="clay")])
     assert _adjusted(s) == {
@@ -787,6 +839,8 @@ def test_surface_adjusted_follows_the_load_type_multiplier_on_clay(kb: Knowledge
         "hip_adductors": False,
         "knee": False,
         "ankle_foot": True,
+        "foot": True,
+        "shin": True,
         "hip_glutes": False,
         "calves": False,
         "achilles": False,
@@ -796,9 +850,12 @@ def test_surface_adjusted_follows_the_load_type_multiplier_on_clay(kb: Knowledge
 
 
 def test_surface_adjusted_on_grass_only_touches_impact(kb: KnowledgeBase) -> None:
-    # grass (engine 0.3.2): impact 0.9, deceleration 1.0 -> only ankle_foot (impact 0.6)
+    # grass (engine 0.3.2): impact 0.9, deceleration 1.0 -> only the regions with an impact
+    # weight: ankle_foot (0.2) and, from KB 0.5.0, foot (0.4) and shin (0.4)
     s = _week(kb, [_input(kb, 1, MONDAY, [FOOTWORK], surface="grass")])
-    assert {r for r, adjusted in _adjusted(s).items() if adjusted} == {"ankle_foot"}
+    assert {r for r, adjusted in _adjusted(s).items() if adjusted} == {
+        "ankle_foot", "foot", "shin"
+    }  # fmt: skip
     assert s.surface_adjusted is True
 
 

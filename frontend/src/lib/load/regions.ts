@@ -7,9 +7,12 @@
 export const WHOLE_BODY_ID = "whole_body";
 
 export const BODY_REGION_NAMES = {
+  neck: "Neck",
   shoulder: "Shoulder",
+  upper_arm: "Upper arm (biceps and triceps)",
   elbow: "Elbow",
   forearm_wrist: "Forearm and wrist",
+  hand: "Hand and fingers",
   upper_back: "Upper back and scapular muscles",
   chest: "Chest",
   trunk_obliques: "Trunk and obliques",
@@ -20,9 +23,11 @@ export const BODY_REGION_NAMES = {
   quadriceps: "Quadriceps",
   hamstrings: "Hamstrings",
   knee: "Knee (incl. patellar tendon)",
+  shin: "Shin (tibialis anterior and tibia)",
   calves: "Calves",
   achilles: "Achilles tendon",
-  ankle_foot: "Ankle and foot",
+  ankle_foot: "Ankle",
+  foot: "Foot (incl. plantar fascia)",
   whole_body: "Whole body (systemic)",
 } as const;
 
@@ -30,9 +35,12 @@ export type BodyRegionId = keyof typeof BODY_REGION_NAMES;
 
 /** Short names for tight grids (the heatmap's sticky column); the full name stays in a title. */
 export const BODY_REGION_SHORT_NAMES: Record<BodyRegionId, string> = {
+  neck: "Neck",
   shoulder: "Shoulder",
+  upper_arm: "Upper arm",
   elbow: "Elbow",
   forearm_wrist: "Forearm",
+  hand: "Hand",
   upper_back: "Upper back",
   chest: "Chest",
   trunk_obliques: "Trunk",
@@ -43,9 +51,11 @@ export const BODY_REGION_SHORT_NAMES: Record<BodyRegionId, string> = {
   quadriceps: "Quads",
   hamstrings: "Hamstrings",
   knee: "Knee",
+  shin: "Shin",
   calves: "Calves",
   achilles: "Achilles",
   ankle_foot: "Ankle",
+  foot: "Foot",
   whole_body: "Whole body",
 };
 
@@ -54,7 +64,7 @@ export function regionShortName(id: string): string {
   return isBodyRegionId(id) ? BODY_REGION_SHORT_NAMES[id] : regionName(id);
 }
 
-/** The 16 regions drawn on the body map; `whole_body` is a separate stat, never a shape. */
+/** The regions drawn on the body map (21 since KB 0.5.0: neck, upper arm, hand, shin and foot were added); `whole_body` is a separate stat, never a shape. */
 export const MAPPED_REGION_IDS = (Object.keys(BODY_REGION_NAMES) as BodyRegionId[]).filter(
   (id) => id !== WHOLE_BODY_ID,
 );

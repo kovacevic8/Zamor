@@ -1,0 +1,1996 @@
+/*
+ * The logged-in app (the (app) route group): the Zamor app look of the revised design handoff
+ * (design/zamor-handoff-v3: zamor-app.css + app-*.html for phones, zamor-web.css + web-*.html
+ * from `lg`; docs/DESIGN.md sections 16.4 and 16.7). The layout is open: no cards, boxes or
+ * bordered tiles. Content sits directly on the near-black canvas #0A0A0B, grouped by spacing and
+ * a few fading hairlines (`.app-sep`), over a slowly drifting glow. Geist + Geist Mono, and two
+ * accents: peach #FF9B6A (the primary button, the + button, the change pill, the active tab's
+ * mark, the highest day) and mint #8EE6B8 (links, focus, the "on" state). Zamor rules stay: AU,
+ * confidence and source on every estimate; no medical or alarm wording.
+ *
+ * Scoped under [data-theme="app"] with the same token names as globals.css, so every shared
+ * component (Card, Button, LoadStat, BodyMap, ...) restyles itself, exactly as site.css does for
+ * the public website. Contrast (WCAG AA): text #F5F5F2 18:1 on the canvas; muted #9A9AA0 7:1;
+ * mint 13:1; dark text on peach 9:1; the field underline #8A8A90 5.7:1 (3:1 is required for a
+ * control's boundary); on the load swatches see the --on-load-* notes.
+ */
+[data-theme="app"] {
+  color-scheme: dark;
+
+  --background: #0a0a0b;
+  --foreground: #f5f5f2;
+  /* Solid surfaces are for what floats over the page only: menus, sheets, popovers. */
+  --surface: #141416;
+  --surface-solid: #141416;
+  --surface-muted: #1c1c1f;
+  --border: rgba(255, 255, 255, 0.1);
+  --muted: #9a9aa0;
+  /* The light surface: white pill links, "Ask". */
+  --primary: #f5f5f2;
+  --primary-strong: #ffffff;
+  --primary-foreground: #0a0a0b;
+  --primary-soft: rgba(142, 230, 184, 0.12);
+  --accent: #ff9b6a;
+  --accent-foreground: #1a0e07;
+  --accent-soft: rgba(255, 155, 106, 0.1);
+  /*
+   * The load scale: one warm sand hue (the website's cream-to-ink ramp, turned for the dark
+   * canvas), from faint (None, just off the canvas) to strong (Very high, near cream). Never red,
+   * orange or green (docs/DESIGN.md 16.6, medical-biomechanics review 3.4). Relative to the
+   * athlete's own week, never a verdict: every swatch still prints its level word. Neighbouring
+   * steps differ by 1.5:1 or more; None is 1.5:1 on the canvas and 1.9:1 against Low.
+   */
+  --load-rest: #33302b;
+  --load-low: #615a50;
+  --load-moderate: #958b7c;
+  --load-high: #c8bca9;
+  --load-very-high: #f2e8d8;
+  --on-load-rest: #f5f5f2; /* 12.0:1 */
+  --on-load-low: #f5f5f2; /* 6.2:1 */
+  --on-load-moderate: #0a0a0b; /* 5.9:1 */
+  --on-load-high: #0a0a0b; /* 10.6:1 */
+  --on-load-very-high: #0a0a0b; /* 16.3:1 */
+  /* Form errors only, never load; warm text instead of red. */
+  --error: #ffc4a3;
+  --error-soft: rgba(255, 155, 106, 0.12);
+  --focus: #8ee6b8;
+
+  --app-link: #8ee6b8;
+  /* The fading hairline between groups, and the plain one between list rows. */
+  --app-sep: linear-gradient(90deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0));
+  --app-row-line: rgba(255, 255, 255, 0.07);
+  /* The underline of an editable field: a control's boundary, 3:1 or better on the canvas and over the glow. */
+  --app-field-line: #8a8a90;
+  --app-quiet: #d6d6d2;
+
+  position: relative;
+  isolation: isolate;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The body figure bleeds past the gutter on phones (handoff app-today): never a sideways scroll. */
+.app-shell {
+  overflow-x: clip;
+}
+
+/* The document behind the app, so overscroll never flashes another colour. */
+html:has(.app-shell) {
+  background: #0a0a0b;
+}
+
+[data-theme="app"] :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Geist Mono for labels and units (the `font-mono` utility is inlined by @theme). */
+[data-theme="app"] .font-mono {
+  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* ---- The open layout: no card containers ---- */
+
+/* The fading hairline between groups (handoff `.sep`). */
+.app-sep {
+  height: 1px;
+  flex: none;
+  margin: 6px 0;
+  border: 0;
+  background: var(--app-sep);
+}
+
+/*
+ * What used to be a card (`Card`, any `rounded-card` or `rounded-chip` container) is content on
+ * the canvas: no fill, no border, no radius, no side padding. A `shadow-card` block starts with
+ * the fading hairline, so stacked blocks and list rows read as groups. Controls keep their shape
+ * (buttons, links, selectable option rows), and so does whatever floats over the page (dialogs,
+ * sheets, menus, popovers: `.app-menu`, `[role="dialog"]`).
+ */
+[data-theme="app"] .shadow-card {
+  box-shadow: none;
+}
+[data-theme="app"] .shadow-float {
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+[data-theme="app"] main :is(.rounded-card, .rounded-chip):not(label, button, a, input, select, textarea, .cursor-pointer, [role="dialog"], [role="dialog"] *, .app-menu, .app-menu *) {
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  padding-inline: 0;
+}
+[data-theme="app"] main .shadow-card:not(label, button, a, .cursor-pointer, [role="dialog"], [role="dialog"] *, .app-menu, .app-menu *) {
+  padding-top: 14px;
+  background: var(--app-sep) top / 100% 1px no-repeat;
+}
+/* Nothing in a screen has a surface of its own; what floats over it (a sheet, a popover) gets its surface back. */
+[data-theme="app"] main {
+  --surface: transparent;
+}
+[data-theme="app"] main :is([role="dialog"], .app-menu) {
+  --surface: #141416;
+}
+/* Rows that are links or buttons (`a.shadow-card` and the like): no box, a hairline above, flush with the text. */
+[data-theme="app"] main :is(a, button, label).shadow-card:not(.rounded-button, [role="dialog"] *) {
+  border-top: 1px solid var(--app-row-line);
+  border-radius: 0;
+  padding-inline: 0;
+}
+/* Bare controls keep a boundary that can be seen (3:1): text fields, selects, selectable option rows. */
+[data-theme="app"] main :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea):not(.ui-field > *, .app-compose-input, .app-ask-input),
+[data-theme="app"] main :is(label, .cursor-pointer):is(.rounded-card, .rounded-chip, .rounded-button, .rounded-lg).border {
+  border-color: var(--app-field-line);
+}
+/* The first block under a heading, and a block inside a disclosure, need no rule above them. */
+[data-theme="app"] main :is(h1, h2, h3) + .shadow-card,
+[data-theme="app"] main .app-disclosure .shadow-card,
+[data-theme="app"] main .shadow-card.app-plain {
+  padding-top: 0;
+  background: none;
+}
+/* Any other bordered, rounded block in a screen (a folded "What you wrote", a correction, a group): no box. */
+[data-theme="app"] main :is(details, li, div, section, article, p, ul, ol, dl, figure, blockquote, fieldset)[class*="rounded"].border:not([role="dialog"], [role="dialog"] *, .app-menu, .app-menu *, .cursor-pointer, [role="progressbar"]) {
+  border-color: transparent;
+  border-inline-width: 0;
+  padding-inline: 0;
+}
+/* Notices and selected rows keep a quiet tint of meaning as a rule on the left, not a box. */
+[data-theme="app"] main :is(.rounded-card, .rounded-chip, .rounded-lg):is(.bg-primary-soft, .bg-accent-soft, .bg-error-soft, .border-error, .bg-surface-muted):not(label, button, a, input, select, textarea, .cursor-pointer, [role="dialog"] *, .app-menu *) {
+  border: 0;
+  border-left: 2px solid var(--focus);
+  border-radius: 0;
+  background: none;
+  padding-left: 14px;
+  padding-right: 0;
+}
+[data-theme="app"] main :is(.rounded-card, .rounded-chip, .rounded-lg).bg-accent-soft:not(label, button, a, .cursor-pointer) {
+  border-left-color: var(--accent);
+}
+[data-theme="app"] main :is(.rounded-card, .rounded-chip, .rounded-lg):is(.bg-error-soft, .border-error):not(label, button, a, .cursor-pointer) {
+  border-left-color: var(--error);
+}
+[data-theme="app"] main :is(.rounded-card, .rounded-chip, .rounded-lg).bg-surface-muted:not(label, button, a, .cursor-pointer) {
+  border-left-color: rgba(255, 255, 255, 0.22);
+}
+/* Rows that are links or buttons: no fill; the hover is a faint wash. */
+[data-theme="app"] main :is(a, button).rounded-card {
+  border-radius: 12px;
+}
+[data-theme="app"] main a.shadow-card:hover,
+[data-theme="app"] main .shadow-card > :is(a, button):hover {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+/* Two stats side by side (handoff `.two`): no boxes, just the two columns. */
+.app-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 16px;
+}
+
+/* List row (handoff `.item`): an icon, two lines and a chevron; hairlines between rows; the title turns peach on hover. */
+.app-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 66px;
+  padding: 10px 0;
+}
+li + li > .app-item,
+.app-item + .app-item {
+  border-top: 1px solid var(--app-row-line);
+}
+.app-item .app-item-title {
+  transition: color 0.2s;
+}
+.app-item:hover .app-item-title {
+  color: var(--accent);
+}
+.app-item-icon {
+  display: flex;
+  width: 28px;
+  height: 44px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+.app-item-icon svg,
+.app-icon-button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.app-chevron {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Icon button (handoff `.ib`): no circle, just the glyph in a 44px target. */
+.app-icon-button {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--app-quiet);
+  transition: color 0.2s;
+}
+.app-icon-button:hover,
+.app-icon-button[aria-expanded="true"],
+.app-icon-button[aria-current="page"] {
+  color: #fff;
+}
+
+/* Buttons are pills; the primary button (handoff `.cta`) is peach, 52px. */
+[data-theme="app"] .rounded-button {
+  border-radius: 999px;
+}
+[data-theme="app"] button.rounded-chip {
+  border-radius: 999px;
+}
+[data-theme="app"] button[data-variant="primary"] {
+  min-height: 52px;
+  padding-inline: 26px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-size: 16px;
+  font-weight: 500;
+  transition: filter 0.2s;
+}
+[data-theme="app"] button[data-variant="primary"]:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+/* The white primary (handoff `.cta.wh`): Ask. */
+[data-theme="app"] button[data-variant="primary"].app-cta-white {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+/* A secondary button and an option chip are controls: an outline (3:1), no fill. */
+[data-theme="app"] button[data-variant="secondary"],
+[data-theme="app"] .ui-chip {
+  border-color: var(--app-field-line);
+  background: transparent;
+  font-weight: 500;
+}
+[data-theme="app"] button[data-variant="secondary"]:hover:not(:disabled),
+[data-theme="app"] .ui-chip:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+}
+[data-theme="app"] .ui-chip[aria-pressed="true"] {
+  border-color: var(--focus);
+  background: var(--primary-soft);
+}
+[data-theme="app"] button[data-variant="ghost"] {
+  font-weight: 500;
+}
+/* Press. */
+[data-theme="app"] button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Chips (handoff `.pc`): plain 13px grey text, one "·" between neighbours. */
+[data-theme="app"] .ui-badge {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+[data-theme="app"] .ui-badge + .ui-badge::before {
+  content: "\00b7";
+  margin: 0 6px 0 0;
+  color: #77777d;
+}
+.app-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+/* The change vs last week stays a pill (handoff `.pc.pe`). */
+.app-pill-peach {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 500;
+}
+/* Mint text (handoff `.pc.mi`); as a control ("How was this calculated?") its tap area is 44px tall. */
+.app-pill-mint {
+  position: relative;
+  color: var(--app-link);
+}
+button.app-pill-mint::after {
+  content: "";
+  position: absolute;
+  inset: -13px -6px;
+}
+
+/* Underlined text tabs (handoff `.seg`): 17px, 24px apart, a 2px peach line under the selected one. */
+[data-theme="app"] .ui-seg {
+  display: flex !important;
+  gap: 24px;
+  height: 44px;
+  width: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+[data-theme="app"] .ui-seg-thumb {
+  display: none;
+}
+[data-theme="app"] .ui-seg [role="tab"],
+.app-seg > button {
+  position: relative;
+  display: flex;
+  height: 44px;
+  min-height: 44px;
+  align-items: center;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--muted);
+  transition: color 0.2s;
+}
+[data-theme="app"] .ui-seg [role="tab"]:hover,
+.app-seg > button:hover:not(:disabled) {
+  color: var(--foreground);
+}
+[data-theme="app"] .ui-seg [role="tab"][aria-selected="true"],
+.app-seg > button[aria-pressed="true"] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+[data-theme="app"] .ui-seg [role="tab"][aria-selected="true"]::after,
+.app-seg > button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+/* The same for a group of toggle buttons (the body's Front / Back / Left / Right). */
+.app-seg {
+  display: flex;
+  gap: 24px;
+}
+
+/*
+ * Inline label / value pair (handoff `.fld`): a mono label over the value, no box. An editable
+ * value keeps a boundary: one underline (#8A8A90, 5.7:1) that turns mint and thickens on focus.
+ */
+[data-theme="app"] .ui-field {
+  gap: 4px;
+  min-width: 0;
+}
+[data-theme="app"] .ui-field > label {
+  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+[data-theme="app"] .ui-field > input,
+[data-theme="app"] .ui-field > select,
+[data-theme="app"] .ui-field > textarea {
+  min-height: 44px;
+  padding: 0 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--app-field-line);
+  border-radius: 0;
+  background: transparent;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+[data-theme="app"] .ui-field > textarea {
+  padding-block: 8px;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+[data-theme="app"] .ui-field > :is(input, select, textarea)[aria-invalid="true"] {
+  border-bottom-color: var(--error);
+}
+[data-theme="app"] .ui-field > :is(input, select, textarea):focus-visible {
+  outline: none;
+  border-bottom-color: var(--focus);
+  box-shadow: 0 1px 0 0 var(--focus);
+}
+
+/* Labels are mono, uppercase and spaced (handoff `.mono`): every upper-case text in the app is one. */
+[data-theme="app"] .uppercase {
+  font-family: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+}
+/* Changing numbers keep their width. */
+[data-theme="app"] .tabular-nums,
+[data-theme="app"] [data-load-number] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Page titles (handoff `.ttl`): 30/34, medium, tight; the quieter half of a title is `.dim`. */
+[data-theme="app"] main h1 {
+  font-size: 30px;
+  line-height: 34px;
+  font-weight: 500;
+  font-style: normal;
+  letter-spacing: -0.035em;
+}
+[data-theme="app"] main h1 .dim {
+  font-weight: 400;
+  color: var(--muted);
+}
+/* Section headings inside a screen: medium, tight. */
+[data-theme="app"] main h2.font-bold,
+[data-theme="app"] main h2.font-semibold {
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+[data-theme="app"] .font-bold,
+[data-theme="app"] .font-semibold {
+  font-weight: 500;
+}
+
+/* Links and text buttons in mint; filled buttons keep their own foreground. */
+[data-theme="app"] a.text-primary,
+[data-theme="app"] button.text-primary,
+[data-theme="app"] .text-primary a {
+  color: var(--app-link);
+}
+
+/* Stat numbers (handoff `.num`, `.num2`): medium and tight, the unit small and muted. */
+[data-theme="app"] .font-black {
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+[data-theme="app"] .italic {
+  font-style: normal;
+}
+.app-num {
+  font-size: 56px;
+  line-height: 56px;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+}
+.app-num2 {
+  font-size: 28px;
+  line-height: 32px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.app-num small,
+.app-num2 small {
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.app-num small {
+  margin-left: 6px;
+  font-size: 18px;
+}
+.app-num2 small {
+  margin-left: 4px;
+  font-size: 13px;
+}
+
+/*
+ * A stat's head: the mono label, the number, its info control and an optional aside (the change
+ * pill). Phones: the aside hangs at the top right beside the label (handoff app-today). From `lg`
+ * the large stat puts it beside the number (handoff web-today). The info panel takes a row of its own.
+ */
+.app-stat-head {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 4px;
+}
+.app-stat-label {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.app-stat-label-short {
+  grid-column: 1 / span 2;
+}
+.app-stat-value {
+  grid-column: 1;
+  grid-row: 2;
+}
+.app-stat-head > .contents > [data-load-info] {
+  grid-column: 2;
+  grid-row: 2;
+}
+.app-stat-head > .contents > [data-testid="load-info-panel"] {
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+.app-stat-aside {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: start;
+  justify-self: end;
+}
+@media (min-width: 1024px) {
+  .app-today-overall .app-stat-head {
+    row-gap: 12px;
+  }
+  .app-today-overall .app-stat-label-short {
+    grid-column: 1 / -1;
+  }
+  .app-today-overall .app-stat-aside {
+    grid-row: 2;
+    align-self: center;
+    justify-self: start;
+    margin-left: 12px;
+  }
+}
+
+/* Native controls (date pickers, selects) follow the dark scheme; options stay readable. */
+[data-theme="app"] select option {
+  background: #141416;
+  color: #f5f5f2;
+}
+
+/* The info panel of a load number: text set in from a hairline, not a box. */
+[data-theme="app"] main [data-testid="load-info-panel"] {
+  margin: 4px 0;
+  padding: 2px 0 2px 14px;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 0;
+  background: none;
+}
+
+/* Body map labels read against the canvas. */
+[data-theme="app"] .body-region-label {
+  stroke: var(--background);
+}
+[data-theme="app"] .body-region-marker {
+  fill: var(--primary-foreground);
+}
+
+/*
+ * The background (handoff `.glow`): a peach light from the top right and two blurred blobs, peach
+ * and mint, that drift slowly. Fixed behind every screen; still under reduced motion.
+ */
+.app-glow {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(120% 55% at 85% -12%, rgba(255, 155, 106, 0.2), transparent 62%);
+}
+.app-glow::before,
+.app-glow::after {
+  content: "";
+  position: absolute;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  filter: blur(70px);
+}
+.app-glow::before {
+  right: -190px;
+  top: -210px;
+  background: rgba(255, 155, 106, 0.34);
+  animation: app-drift 14s ease-in-out infinite alternate;
+}
+.app-glow::after {
+  left: -260px;
+  top: 330px;
+  background: rgba(142, 230, 184, 0.12);
+  animation: app-drift 19s ease-in-out infinite alternate-reverse;
+}
+@keyframes app-drift {
+  to {
+    transform: translate(46px, 64px) scale(1.16);
+  }
+}
+/* Content fades out behind the floating tab bar (handoff `.fade`), so its labels keep AA contrast. */
+.app-fade {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 9;
+  height: calc(130px + var(--safe-bottom));
+  pointer-events: none;
+  background: linear-gradient(transparent, #0a0a0b 72%);
+}
+
+/*
+ * Screen enter: blocks rise into place. Transform only: fading or blurring the
+ * text in would leave it below AA contrast while it animates. Fill mode `backwards`, never
+ * `both`: a finished animation that still applies keeps a stacking context (and, in some
+ * browsers, a containing block for fixed children) around the sheets that open inside.
+ */
+[data-theme="app"] main > * {
+  animation: app-up 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+@keyframes app-up {
+  from {
+    transform: translateY(18px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* The + button pulses (handoff `.plus`): a soft peach ring that grows and fades. */
+.app-breathe {
+  box-shadow: 0 8px 24px rgba(255, 155, 106, 0.35);
+  animation: app-pulse 2.4s ease-out infinite;
+}
+@keyframes app-pulse {
+  from {
+    box-shadow: 0 8px 24px rgba(255, 155, 106, 0.35), 0 0 0 0 rgba(255, 155, 106, 0.35);
+  }
+  to {
+    box-shadow: 0 8px 24px rgba(255, 155, 106, 0.35), 0 0 0 14px rgba(255, 155, 106, 0);
+  }
+}
+
+/* The profile menu and other small menus float over the page: a solid raised surface. */
+.app-menu {
+  border-radius: 20px;
+  background: var(--surface-muted);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+/* ---- Phones (below `lg`): the floating tab bar ---- */
+@media (max-width: 1023.98px) {
+  /* Handoff `.tabbar`: a blurred dark pill with no border; `.app-fade` keeps what is behind it dark. */
+  [data-theme="app"] .app-tabbar {
+    background: rgba(18, 18, 20, 0.55);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    [data-theme="app"] .app-tabbar {
+      background: #121214;
+    }
+  }
+  /* The active tab: light text and a 4px peach dot under its label (also `aria-current`). */
+  .app-tab[aria-current="page"]::after {
+    content: "";
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  /* Decode session has no tab bar (handoff app-log): the save button takes its place. */
+  .app-shell:has([data-decode]) .app-tabbar-nav,
+  .app-shell:has([data-decode]) .app-fade {
+    display: none;
+  }
+  .app-shell:has([data-decode]) main {
+    padding-bottom: 0;
+  }
+}
+
+/* ---- Desktop (from `lg`): the logged-in web app (handoff zamor-web.css, "desktop layout") ---- */
+@media (min-width: 1024px) {
+  [data-theme="app"] {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .app-fade {
+    display: none;
+  }
+  .app-glow::before {
+    width: 900px;
+    height: 900px;
+    right: -320px;
+    top: -480px;
+    filter: blur(120px);
+  }
+  .app-glow::after {
+    width: 800px;
+    height: 800px;
+    left: -420px;
+    top: 360px;
+    filter: blur(120px);
+  }
+  /* Phones only: the Ask Zamor icon button (from `lg` Ask Zamor is a link of the navigation). */
+  .app-icon-button.app-phone-only {
+    display: none;
+  }
+  /* The top bar's text links (handoff `.wlinks`): the active one white with a 2px peach line under it. */
+  .app-tab {
+    position: relative;
+  }
+  .app-tab[aria-current="page"]::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 6px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  /* No screen is a centred column any more: everything uses the whole width (owner 2026-12-04). */
+  /* Handoff `.wttl`. */
+  [data-theme="app"] main h1 {
+    font-size: 56px;
+    line-height: 60px;
+    letter-spacing: -0.045em;
+  }
+  [data-theme="app"] .ui-seg,
+  [data-theme="app"] .ui-seg [role="tab"],
+  .app-seg > button {
+    font-size: 18px;
+  }
+  .app-num2 {
+    font-size: 36px;
+    line-height: 40px;
+  }
+  [data-theme="app"] .ui-badge,
+  .app-pill:not(.app-pill-peach) {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .app-two {
+    gap: 32px;
+  }
+  .app-item {
+    min-height: 72px;
+    gap: 20px;
+  }
+  [data-theme="app"] .ui-field > input,
+  [data-theme="app"] .ui-field > select {
+    font-size: 26px;
+    line-height: 32px;
+  }
+  /* Two columns (handoff `.wgrid` / `.wcol`). */
+  .app-wgrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 48px 72px;
+    align-items: start;
+  }
+  .app-wcol {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 20px;
+  }
+}
+
+/* A bento grid from `lg` for screens without a handoff layout (Trends, supporter Home): two or three columns of open groups. */
+.app-bento {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+@media (min-width: 1024px) {
+  .app-bento {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 28px 72px;
+    align-items: start;
+  }
+  .app-bento > * {
+    grid-column: span 12;
+    min-width: 0;
+  }
+  .app-bento > .app-span-4 { grid-column: span 4; }
+  .app-bento > .app-span-5 { grid-column: span 5; }
+  .app-bento > .app-span-6 { grid-column: span 6; }
+  .app-bento > .app-span-7 { grid-column: span 7; }
+  .app-bento > .app-span-8 { grid-column: span 8; }
+  .app-bento > .app-stretch { align-self: stretch; }
+}
+
+/*
+ * Simple and Detailed. Simple is one number, the body and one input; what explains, compares or
+ * lists is marked `app-detail-only` and shown in Detailed alone (or one tap away in an info
+ * control or a disclosure). A screen sets `data-view` on its root.
+ */
+[data-view="simple"] .app-detail-only {
+  display: none !important;
+}
+
+/* ---- Today (handoff app-today, app-detailed, web-today) ---- */
+.app-today,
+.app-today-left,
+.app-today-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.app-today-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+/* Phones, Detailed: the numbers first, the body after them (the handoff's Detailed opens on the numbers). */
+.app-today-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 16px;
+}
+.app-today-tiles > :only-child {
+  grid-column: span 2;
+}
+@media (max-width: 1023.98px) {
+  [data-view="detailed"] .app-today-right {
+    flex-direction: column-reverse;
+  }
+}
+@media (min-width: 1024px) {
+  /*
+   * The head across the top, then two columns (handoff `.wgrid`): the total and the day bars on the left;
+   * the body with "Carrying the most", then the two stats, on the right. The tab panel itself is
+   * `display: contents`, so its two halves are the grid's cells; the second row takes whatever
+   * height the body needs beyond the title.
+   */
+  .app-today {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    gap: 20px 72px;
+    align-items: start;
+  }
+  .app-today > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  /* The head (title, Simple / Detailed in the title row) spans both columns; the halves start under it. */
+  .app-today > .app-today-head {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .app-today > .app-today-panel {
+    display: contents;
+  }
+  .app-today-panel > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .app-today-panel > .app-today-left {
+    grid-column: 1;
+    grid-row: 2;
+    gap: 20px;
+  }
+  .app-today-panel > .app-today-right {
+    grid-column: 2;
+    grid-row: 2;
+    gap: 20px;
+  }
+  .app-today-tiles {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 24px 32px;
+  }
+  /*
+   * Simple: the check-in and the shortcuts sit in the left column under the total, beside the
+   * figure, instead of under both columns (owner 2026-12-04: the column was empty).
+   */
+  .app-today[data-view="simple"] {
+    grid-template-rows: auto auto auto 1fr;
+  }
+  .app-today[data-view="simple"] > .app-today-panel > .app-today-right {
+    grid-row: 2 / span 3;
+  }
+  .app-today[data-view="simple"] > .app-today-more {
+    grid-column: 1;
+    grid-row: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    margin-top: 8px;
+  }
+  /* Handoff `.wnum`. */
+  .app-today-overall .app-num {
+    font-size: 120px;
+    line-height: 108px;
+    letter-spacing: -0.055em;
+  }
+  .app-today-overall .app-num small {
+    margin-left: 10px;
+    font-size: 28px;
+  }
+}
+
+/* The body with "Carrying the most" (Today): the figure bleeds off the right edge on phones, the list sits on the left. */
+.app-figure {
+  position: relative;
+  isolation: isolate;
+  height: 430px;
+}
+.app-figure-stage {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: -26px;
+  width: 230px;
+  height: 430px;
+}
+.app-figure-aside {
+  display: flex;
+  width: 150px;
+  height: 100%;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 0 6px;
+  /* Taps fall through to the body except on the aside's own controls. */
+  pointer-events: none;
+}
+.app-figure-aside :is(a, button) {
+  pointer-events: auto;
+}
+/* The map's info panel opens as a popover under the figure, so it is not squeezed into the aside. */
+.app-figure [data-testid="load-info-panel"] {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  margin: 0;
+  padding: 14px 16px !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 16px !important;
+  background: var(--surface-muted) !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+}
+/* Without WebGL the drawn front and back figures take the full width, the aside under them. */
+.app-figure[data-flat] {
+  height: auto;
+}
+.app-figure[data-flat] .app-figure-aside {
+  width: auto;
+  height: auto;
+  gap: 16px;
+  pointer-events: auto;
+}
+@media (min-width: 1024px) {
+  /* Handoff `.wfig`: 690px tall, the figure centred, the list top left, the scale and "Open body" bottom right. */
+  .app-figure {
+    height: 690px;
+  }
+  .app-figure-stage {
+    inset: 0;
+    width: auto;
+    height: auto;
+  }
+  .app-figure-aside {
+    display: contents;
+  }
+  .app-figure-aside > .app-figure-top {
+    position: absolute;
+    left: 0;
+    top: 24px;
+    width: 180px;
+  }
+  .app-figure-aside > .app-figure-bottom {
+    position: absolute;
+    right: 0;
+    bottom: 24px;
+    width: 180px;
+  }
+  /* Narrow desktop columns (below 1280px): the figure moves right of the list and the scale sits under the list. */
+  @media (max-width: 1279.98px) {
+    .app-figure-stage {
+      left: 150px;
+    }
+    .app-figure-aside > .app-figure-bottom {
+      right: auto;
+      left: 0;
+      width: 150px;
+    }
+    .app-figure-aside > .app-figure-top {
+      width: 150px;
+    }
+  }
+  .app-figure[data-flat] {
+    height: auto;
+  }
+  .app-figure[data-flat] .app-figure-aside {
+    display: flex;
+  }
+  .app-figure[data-flat] .app-figure-aside > * {
+    position: static;
+    width: auto;
+  }
+}
+
+/* ---- Body (handoff app-body, web-body) ---- */
+.app-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+/*
+ * The pieces of the body (eyebrow, view tabs, figure, scale, stats) are laid out by the screen:
+ * the wrappers between the screen and those pieces are `display: contents`. On phones they stack
+ * in order: the head (title, then Simple / Detailed) first, then the "Exposure by region"
+ * eyebrow and the figure (docs/DESIGN.md 16.18).
+ */
+.app-body > .app-body-panel,
+.app-body-panel > .app-body-map,
+.app-body-map > .app-bodymap,
+.app-body .app-bodymap > [data-testid="body-3d"] {
+  display: contents;
+}
+.app-body-stage {
+  position: relative;
+  height: 392px;
+}
+.app-body-stage[data-flat] {
+  height: auto;
+}
+.app-body-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 16px;
+}
+.app-body-stats > :only-child,
+[data-view="detailed"] .app-body-stats > *,
+.app-body-stats:has([data-load-info][aria-expanded="true"]) > * {
+  grid-column: span 2;
+}
+/* "Carrying the most" on Body is the desktop layout's; phones show it on Today. */
+.app-body-stats > .app-body-carrying {
+  display: none;
+}
+@media (min-width: 1024px) {
+  /*
+   * The head across the top, then three columns (handoff web-body): the eyebrow, the turn control and the scale on the left; the
+   * figure in the middle; the whole-body stat, "Carrying the most" and "All regions" on the
+   * right. The wrappers between the screen and those pieces are `display: contents`.
+   */
+  .app-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    gap: 20px 48px;
+    align-items: start;
+  }
+  .app-body > *,
+  .app-body-panel > *,
+  .app-body-map > *,
+  .app-body-map > .app-bodymap > *,
+  .app-body [data-testid="body-3d"] > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  /* Row 1: the head across all three columns (title left, Simple / Detailed right). */
+  .app-body > .app-body-title { grid-column: 1 / -1; grid-row: 1; }
+  .app-body .app-body-eyebrow { grid-column: 1; grid-row: 2; }
+  .app-body .app-seg { grid-column: 1; grid-row: 3; }
+  .app-body .app-body-scale { grid-column: 1; grid-row: 4; max-width: 300px; margin-top: 12px; }
+  .app-body .app-body-stage { grid-column: 2; grid-row: 2 / span 4; height: 730px; }
+  .app-body .app-body-stage[data-flat] { height: auto; }
+  .app-body .app-body-stats {
+    grid-column: 3;
+    grid-row: 2 / span 4;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding-top: 24px;
+  }
+  .app-body-stats > .app-body-carrying {
+    display: flex;
+  }
+  /*
+   * Simple: the week, the view and the soreness control fill the left column under the title
+   * instead of sitting under the figure (owner 2026-12-04: the column was empty). The wrapper
+   * around the lower content becomes `display: contents`, so its other children still span.
+   */
+  .app-body[data-view="simple"] .app-body-side {
+    display: contents;
+  }
+  .app-body[data-view="simple"] .app-body-side > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .app-body[data-view="simple"] .app-body-side > .app-body-aside {
+    grid-column: 1;
+    grid-row: 5;
+  }
+  /* Hairlines between the three groups of the right column (handoff `.sep`). */
+  .app-body-stats > * + * {
+    padding-top: 26px;
+    background: var(--app-sep) top / 100% 1px no-repeat;
+  }
+}
+
+/* A disclosure: one quiet row under a hairline that opens what is behind it. */
+[data-theme="app"] .app-disclosure > summary {
+  display: flex;
+  min-height: 48px;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--app-sep) top / 100% 1px no-repeat;
+  font-size: 15px;
+  font-weight: 500;
+}
+[data-theme="app"] .app-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+[data-theme="app"] .app-disclosure > summary::after {
+  content: "+";
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 18px;
+  font-weight: 400;
+  color: var(--muted);
+}
+[data-theme="app"] .app-disclosure[open] > summary::after {
+  content: "\2212";
+}
+[data-theme="app"] .app-disclosure > :not(summary) {
+  padding-bottom: 10px;
+}
+/* A disclosure opened by another control (the "All regions" stat on Body): nothing to show while closed. */
+[data-theme="app"] .app-disclosure:has(> summary.hidden):not([open]) {
+  display: none;
+}
+
+/* The composer: words written straight onto the canvas, one line under them (mint on focus). */
+[data-theme="app"] textarea.app-compose-input {
+  border: 0;
+  border-bottom: 1px solid var(--app-field-line);
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 28px;
+  letter-spacing: -0.03em;
+  resize: none;
+}
+[data-theme="app"] textarea.app-compose-input:focus-visible {
+  outline: none;
+  border-bottom-color: var(--focus);
+  box-shadow: 0 1px 0 0 var(--focus);
+}
+
+/* The listening screen (VoiceOverlay): the app steps back behind a dark veil lit in peach. */
+[data-theme="app"] .app-voice {
+  background:
+    radial-gradient(90% 55% at 50% 100%, rgba(255, 155, 106, 0.26), rgba(255, 155, 106, 0) 70%),
+    radial-gradient(70% 40% at 50% 0%, rgba(142, 230, 184, 0.1), rgba(142, 230, 184, 0) 70%),
+    rgba(10, 10, 11, 0.95);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(140%);
+  animation: app-voice-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@keyframes app-voice-in {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+.app-voice-dot {
+  box-shadow: 0 0 10px var(--accent);
+  animation: app-voice-dot 1.4s ease-in-out infinite;
+}
+@keyframes app-voice-dot {
+  50% {
+    opacity: 0.35;
+  }
+}
+.app-voice-caret {
+  display: inline-block;
+  width: 2px;
+  height: 0.9em;
+  margin-left: 4px;
+  vertical-align: -0.1em;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  animation: app-voice-caret 1s steps(1) infinite;
+}
+@keyframes app-voice-caret {
+  50% {
+    opacity: 0;
+  }
+}
+/* The mic is the record button: peach, pulsing like the + button. */
+[data-theme="app"] .app-mic[aria-pressed="false"] {
+  animation: app-pulse 2.4s ease-out infinite;
+}
+
+/* Ask Zamor: the question is written straight onto the canvas; a 2px mint line under it. */
+[data-theme="app"] .app-ask-input {
+  border-radius: 0 !important;
+  border-bottom-width: 2px;
+  resize: none;
+}
+[data-theme="app"] .app-ask-input:focus-visible {
+  outline: none;
+  border-bottom-color: var(--focus);
+  box-shadow: 0 2px 0 0 var(--focus);
+}
+/* The on/off switch (handoff `.tog`): mint when on, with a dark thumb. */
+.app-toggle {
+  position: relative;
+  display: inline-block;
+  width: 52px;
+  height: 32px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  border: 1px solid var(--app-field-line);
+  transition: background 0.2s;
+}
+.app-toggle::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--foreground);
+  transition: transform 0.2s;
+}
+[aria-checked="true"] > .app-toggle {
+  background: var(--focus);
+  border-color: transparent;
+}
+[aria-checked="true"] > .app-toggle::before {
+  background: #0a0a0b;
+  transform: translateX(20px);
+}
+
+/* The 3D body (Body3D): a soft peach halo behind the figure (handoff `.halo`). */
+.app-body3d {
+  background: radial-gradient(closest-side at 50% 46%, rgba(255, 155, 106, 0.2), transparent);
+}
+.app-body3d canvas {
+  border-radius: 0 !important;
+  outline-offset: -3px;
+}
+/* The load scale (handoff `.scale`): the body's own colours, low to high (avatar3d GLOW_STOPS), one hue. */
+.app-heat-scale {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #615a50, #958b7c 45%, #c8bca9 70%, #f2e8d8);
+}
+.app-region-row[aria-pressed="true"] {
+  border-bottom-color: var(--focus);
+}
+
+/*
+ * ---- The Detailed body: muscles and tendons (AnatomyBody, docs/DESIGN.md 16.13) ----
+ * Its pieces (view tabs, stage, tools, panel, notes, the full list) are laid out by the Body
+ * screen like the Simple body's: the wrapper is `display: contents`. On phones they stack in
+ * that order; from `lg` the tabs, tools and notes sit left, the stage in the middle and the
+ * panel right, with the full list under all three.
+ */
+.app-anatomy,
+.app-anatomy .app-bodymap {
+  display: contents;
+}
+.app-anatomy-stage {
+  height: 60vh;
+  height: 60svh;
+  min-height: 340px;
+  max-height: 640px;
+}
+.app-anatomy-tools,
+.app-anatomy-panel,
+.app-anatomy-notes,
+.app-anatomy-all {
+  min-width: 0;
+}
+/* What the camera is on, and the way back out, written on the picture. */
+.app-anatomy-overlay-top {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+}
+.app-anatomy-back {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  border-radius: 4px;
+  color: var(--app-link);
+  font-size: 15px;
+  font-weight: 500;
+}
+.app-anatomy-overlay-top .app-anatomy-back {
+  text-shadow: 0 0 12px var(--background), 0 0 4px var(--background);
+}
+.app-anatomy-caption {
+  position: absolute;
+  left: 0;
+  bottom: 8px;
+  z-index: 3;
+  display: flex;
+  max-width: 85%;
+  flex-direction: column;
+  gap: 2px;
+  text-shadow: 0 0 12px var(--background), 0 0 4px var(--background);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: none;
+  animation: app-up 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+/* A muscle or tendon as a row: a real button under a row hairline, no box. */
+.app-structure-row {
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--app-row-line);
+  text-align: left;
+  transition: color 0.2s;
+}
+.app-structure-row:hover .app-structure-name {
+  color: var(--accent);
+}
+.app-structure-row[aria-pressed="true"] {
+  border-bottom-color: var(--focus);
+}
+.app-structure-fill {
+  transition: width 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* The detail card of one structure: the one quiet panel of the Detailed body. */
+.app-structure-card {
+  padding: 0 0 4px;
+  animation: app-up 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+/* No boxes, pills or dots in the Detailed body (owner, 2026-12-03): a level is a word beside a
+   short tick in its colour, a share is a hairline bar, a region is a text link. */
+.app-level-tick {
+  display: block;
+  width: 2px;
+  height: 12px;
+  flex: none;
+}
+.app-structure-track {
+  display: block;
+  width: 100%;
+  height: 2px;
+  background: var(--app-row-line);
+}
+.app-zoom-list {
+  display: flex;
+  gap: 22px;
+  margin: 0 -24px;
+  padding: 0 24px;
+  overflow-x: auto;
+}
+.app-zoom-link {
+  position: relative;
+  display: flex;
+  min-height: 44px;
+  flex: none;
+  align-items: center;
+  border-radius: 4px;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: color 0.2s;
+}
+.app-zoom-link:hover {
+  color: var(--foreground);
+}
+.app-zoom-link[aria-pressed="true"] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.app-zoom-link[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  height: 2px;
+  background: var(--accent);
+}
+@media (min-width: 1024px) {
+  .app-zoom-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 24px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .app-zoom-link {
+    min-height: 36px;
+    justify-self: start;
+    white-space: normal;
+    text-align: left;
+  }
+  .app-zoom-link[aria-pressed="true"]::after {
+    bottom: 4px;
+  }
+}
+.app-structure-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  background: var(--app-sep) top / 100% 1px no-repeat;
+}
+.app-structure-facts dt {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.app-structure-facts dd {
+  margin-top: 3px;
+  font-size: 15px;
+  line-height: 20px;
+}
+@media (min-width: 1024px) {
+  .app-body .app-anatomy > *,
+  .app-body .app-anatomy .app-bodymap > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .app-body .app-anatomy .app-seg { grid-column: 1; grid-row: 3; }
+  .app-body .app-anatomy .app-body-stage { grid-column: 2; grid-row: 2 / span 4; }
+  .app-body .app-anatomy-stage { max-height: none; }
+  .app-body .app-anatomy-tools { grid-column: 1; grid-row: 4; }
+  .app-body .app-anatomy-notes { grid-column: 1; grid-row: 5; }
+  .app-body .app-anatomy-panel { grid-column: 3; grid-row: 2 / span 4; padding-top: 24px; }
+  .app-body .app-anatomy-all { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-anatomy-caption,
+  .app-structure-card {
+    animation: none !important;
+  }
+}
+
+/* Bars (handoff `.bars`): a thin, fully rounded bar per logged day, the highest day in peach; a dot for a day with nothing logged. */
+.app-bars {
+  height: 92px;
+}
+.app-bar {
+  width: 10px;
+  border-radius: 999px;
+  background: var(--foreground);
+  transform-origin: bottom;
+  animation: app-grow 1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.app-bar[data-peak="true"] {
+  background: var(--accent);
+}
+.app-bar-rest {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+/* The week's average per day: a dashed mint line across the bars. */
+.app-avg-line {
+  border-top: 1.5px dashed var(--focus);
+}
+@keyframes app-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (min-width: 1024px) {
+  .app-bars {
+    height: 150px;
+  }
+  .app-bars-box {
+    max-width: 460px;
+  }
+}
+/* Progress bars fill from the left. */
+[data-theme="app"] [role="progressbar"] > *,
+[data-theme="app"] .app-progress {
+  transform-origin: left;
+  animation: app-fill 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) 0.3s both;
+}
+@keyframes app-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* ---- Decode session (handoff app-log, web-log) ---- */
+/* What was written, as large quoted text (handoff `.bubble`). */
+.app-said {
+  font-size: 23px;
+  line-height: 30px;
+  letter-spacing: -0.025em;
+  color: var(--foreground);
+}
+.app-said::before {
+  content: "\201C";
+}
+.app-said::after {
+  content: "\201D";
+}
+.app-decode,
+.app-decode-main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+/* On phones the save button stays in reach under the long draft; only the button takes taps. */
+.app-savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 -24px;
+  padding: 24px 24px calc(20px + var(--safe-bottom));
+  background: linear-gradient(transparent, #0a0a0b 24px);
+  pointer-events: none;
+}
+.app-savebar > * {
+  pointer-events: auto;
+}
+@media (min-width: 1024px) {
+  .app-said {
+    font-size: 36px;
+    line-height: 44px;
+    letter-spacing: -0.035em;
+  }
+  .app-decode {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 48px 72px;
+    align-items: start;
+  }
+  .app-decode-main {
+    gap: 28px;
+    padding-top: 64px;
+  }
+  /* Handoff web-log: the button and the promise side by side, in the flow. */
+  .app-savebar {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 20px;
+    margin: 0;
+    padding: 0;
+    background: none;
+    pointer-events: auto;
+  }
+  .app-savebar > button {
+    width: auto;
+    padding-inline: 32px;
+  }
+  .app-savebar > p {
+    flex: 1;
+    min-width: 220px;
+    text-align: left;
+  }
+}
+
+/*
+ * ---- The log dock (docs/DESIGN.md section 16.17) ----
+ * The launcher in the bottom-right corner of every signed-in screen and the panel it opens: the
+ * one deliberate floating surface besides the tab bar. On phones the launcher sits above the
+ * tab bar and its fade (`.app-fade`, 130px), and the panel is a bottom sheet. From `lg` the launcher is 32px from the
+ * corner and the panel is anchored above it. No transform, filter or backdrop-filter at rest on
+ * the panel: the listening screen and the sheets that open inside it are `position: fixed`.
+ */
+.app-dock-launcher {
+  position: fixed;
+  right: max(1rem, var(--safe-right));
+  bottom: calc(var(--safe-bottom) + 134px);
+  z-index: 15;
+  display: inline-flex;
+  width: 56px;
+  height: 56px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  /* Its own surface (not the `bg-accent` / `rounded-full` classes, which section 16.14 draws as bare text): the peach of the primary action, with the soft pulse of the handoff's + button. */
+  background: var(--accent);
+  color: var(--accent-foreground);
+  box-shadow: 0 8px 24px rgba(255, 155, 106, 0.35);
+  animation: app-pulse 2.4s ease-out infinite;
+}
+.app-dock-launcher[aria-expanded="true"] {
+  animation: none;
+}
+.app-dock-launcher:hover {
+  filter: brightness(1.08);
+}
+/* A draft or typed text is waiting: a mint dot with a dark ring (the words are in the button's description). */
+.app-dock-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--background);
+  background: var(--focus);
+}
+.app-dock-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: rgba(0, 0, 0, 0.55);
+}
+.app-dock-panel {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 31;
+  display: flex;
+  max-height: 92dvh;
+  flex-direction: column;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 0;
+  border-radius: 24px 24px 0 0;
+  background: var(--surface-solid);
+  box-shadow: 0 -24px 60px rgba(0, 0, 0, 0.55);
+  animation: app-dock-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.app-dock-panel[hidden],
+.app-dock-scrim[hidden] {
+  display: none;
+}
+@keyframes app-dock-in {
+  from {
+    transform: translateY(20px);
+  }
+  to {
+    transform: none;
+  }
+}
+.app-dock-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 0 20px;
+}
+/* The composer and the long review scroll here, inside the panel. */
+.app-dock-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 20px calc(20px + var(--safe-bottom));
+}
+/* The review's save button stays in reach at the bottom of the panel. */
+.app-dock-savebar {
+  position: sticky;
+  bottom: calc(-20px - var(--safe-bottom));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 -20px calc(-20px - var(--safe-bottom));
+  padding: 20px 20px calc(20px + var(--safe-bottom));
+  background: linear-gradient(transparent, var(--surface-solid) 20px);
+}
+@media (min-width: 1024px) {
+  .app-dock-launcher {
+    right: 32px;
+    bottom: 32px;
+  }
+  .app-dock-panel {
+    inset: auto 32px 100px auto;
+    width: 440px;
+    max-width: calc(100vw - 64px);
+    max-height: calc(100dvh - 120px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 24px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+  /* While the draft is reviewed the panel may be wider. */
+  .app-dock-panel.app-dock-panel-wide {
+    width: 560px;
+  }
+  .app-dock-body {
+    padding-bottom: 20px;
+  }
+  .app-dock-savebar {
+    bottom: -20px;
+    margin-bottom: -20px;
+    padding-bottom: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-glow::before,
+  .app-glow::after,
+  .app-breathe,
+  .app-dock-launcher,
+  .app-dock-panel,
+  .app-voice,
+  .app-voice-dot,
+  .app-voice-caret,
+  .app-mic,
+  .app-bar,
+  .app-progress,
+  [data-theme="app"] [role="progressbar"] > *,
+  [data-theme="app"] main > * {
+    animation: none !important;
+  }
+  [data-theme="app"] *,
+  [data-theme="app"] *::before,
+  [data-theme="app"] *::after {
+    transition: none !important;
+  }
+}
+
+/*
+ * ---- One background (owner, 2026-12-03; docs/DESIGN.md section 16.14) ----
+ * Nothing in the app sits in a box, a pill or a circle: every control is written on the one
+ * canvas. A primary action is peach text with an arrow, a secondary action is underlined light
+ * text, an option is grey text that turns light with a peach line when chosen, an on/off switch
+ * reads On or Off. Only what floats over the page keeps a surface (dialogs, sheets, menus),
+ * because it has to cover what is under it. This block comes last so it wins over 16.1 to 16.13.
+ */
+[data-theme="app"] button[data-variant],
+[data-theme="app"] .ui-chip,
+[data-theme="app"] :is(a, button)[class*="rounded-full"],
+[data-theme="app"] :is(a, button)[class*="rounded-button"],
+[data-theme="app"] .app-mic,
+[data-theme="app"] .app-icon-button {
+  border-color: transparent !important;
+  border-radius: 4px !important;
+  background: none !important;
+  box-shadow: none;
+  filter: none !important;
+}
+[data-theme="app"] button[data-variant] {
+  min-height: 44px;
+  justify-content: flex-start;
+  padding-inline: 0;
+  font-size: 16px;
+  font-weight: 500;
+  text-align: left;
+}
+[data-theme="app"] button[data-variant="primary"],
+[data-theme="app"] :is(a, button)[class*="bg-accent"],
+[data-theme="app"] .app-mic[aria-pressed="false"] {
+  color: var(--accent) !important;
+}
+[data-theme="app"] button[data-variant="primary"].app-cta-white,
+[data-theme="app"] .app-mic[aria-pressed="true"] {
+  color: var(--foreground) !important;
+}
+[data-theme="app"] button[data-variant="primary"] > span:last-child::after {
+  content: "\2192";
+  display: inline-block;
+  margin-left: 8px;
+  transition: transform 0.2s;
+}
+[data-theme="app"] button[data-variant="primary"]:hover:not(:disabled) > span:last-child::after {
+  transform: translateX(3px);
+}
+[data-theme="app"] button[data-variant="secondary"] {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--app-field-line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 6px;
+}
+[data-theme="app"] button[data-variant="secondary"]:hover:not(:disabled) {
+  background: none !important;
+  text-decoration-color: var(--foreground);
+}
+[data-theme="app"] button[data-variant="ghost"]:hover:not(:disabled) {
+  color: var(--foreground);
+}
+/* An option: grey text; chosen, it is light with a peach line under it (the tick stays). */
+[data-theme="app"] .ui-chip {
+  position: relative;
+  padding-inline: 0;
+  margin-right: 14px;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--muted);
+}
+[data-theme="app"] .ui-chip:hover:not(:disabled) {
+  color: var(--foreground);
+}
+[data-theme="app"] .ui-chip[aria-pressed="true"] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+[data-theme="app"] .ui-chip[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  height: 2px;
+  background: var(--accent);
+}
+/* The record and + buttons: the glyph alone, in peach; no ring pulsing round it. */
+[data-theme="app"] .app-mic,
+[data-theme="app"] .app-breathe {
+  animation: none !important;
+}
+[data-theme="app"] .app-mic svg,
+[data-theme="app"] .app-breathe svg {
+  width: 26px;
+  height: 26px;
+}
+/* The switch: the words On and Off, no track and no thumb. */
+[data-theme="app"] .app-toggle {
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: none !important;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+[data-theme="app"] .app-toggle::before {
+  content: "Off";
+  position: static;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none !important;
+  transform: none !important;
+}
+[data-theme="app"] [aria-checked="true"] > .app-toggle {
+  color: var(--focus);
+}
+[data-theme="app"] [aria-checked="true"] > .app-toggle::before {
+  content: "On";
+}
+/* Notices and option rows in the page: a hairline, no panel. */
+[data-theme="app"] :is(main, .app-shell) :is(div, section, p, li, label)[class*="rounded-card"]:not([role="dialog"], [role="dialog"] *, .app-menu, .app-menu *) {
+  border-width: 0 0 1px;
+  border-color: var(--app-row-line);
+  border-radius: 0;
+  background: none;
+  padding-inline: 0;
+}
+/* The phone tab bar: the icons on the canvas; `.app-fade` keeps what scrolls under them dark. */
+@media (max-width: 1023.98px) {
+  [data-theme="app"] .app-tabbar {
+    border-radius: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* Option labels (radio and checkbox rows drawn as pills): text, with the chosen one underlined. */
+[data-theme="app"] label[class*="rounded-"]:not([role="dialog"] *, .app-menu *) {
+  position: relative;
+  border-color: transparent !important;
+  border-radius: 4px !important;
+  background: none !important;
+  padding-inline: 0 !important;
+  margin-right: 18px;
+  color: var(--muted);
+}
+[data-theme="app"] label[class*="rounded-"]:hover {
+  color: var(--foreground);
+}
+[data-theme="app"] label[class*="rounded-"]:has(:checked) {
+  color: var(--foreground);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 8px;
+}
+/* Level marks: a short tick in the level's colour instead of a dot. */
+[data-theme="app"] span[class*="rounded-full"][class*="h-2"][class*="w-2"],
+[data-theme="app"] span[class*="rounded-full"][class*="h-2.5"][class*="w-2.5"] {
+  width: 2px;
+  height: 12px;
+  border-radius: 0;
+}
+@media (max-width: 1023.98px) {
+  .app-tab[aria-current="page"]::after {
+    width: 14px;
+    height: 2px;
+    border-radius: 0;
+  }
+}
+/* A switch already prints On or Off beside it: the track and thumb are not drawn. */
+[data-theme="app"] .app-toggle {
+  display: none;
+}
+/* Radio options (the role picker, the 1 to 5 ratings): text; the chosen one light with a peach line. */
+[data-theme="app"] [role="radio"]:not([role="dialog"] *, .app-menu *) {
+  border-color: transparent !important;
+  border-radius: 4px !important;
+  background: none !important;
+  box-shadow: none !important;
+  color: var(--muted);
+}
+[data-theme="app"] [role="radio"]:hover {
+  color: var(--foreground);
+}
+[data-theme="app"] [role="radio"][aria-checked="true"] {
+  color: var(--foreground) !important;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 8px;
+}

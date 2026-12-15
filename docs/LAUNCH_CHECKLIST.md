@@ -40,6 +40,14 @@ Tick items as you go. When a step says "record", add a dated line to `docs/PROGR
 - [ ] Keep `CLINICAL_NOTES_ENABLED=false` in `.env.production` until counsel has reviewed clinical
       records handling (GDPR Art. 9 basis, HIPAA/FTC HBNR applicability, retention) and a security
       review has passed. Restriction summaries work without it. Details: `docs/ROADMAP.md` Phase 7b.
+- [ ] Keep `AI_ESTIMATE_POLICY=off` in `.env.production` until all three hold: the repeatability
+      run passes, the published-order check passes, and counsel approves the new privacy line.
+      This applies to `unmatched` and to `always`. For `always` (the estimator on every logged
+      activity) also decide whether to wait for the expert panel, and check the expected cost
+      against `ESTIMATOR_DAILY_CALL_CAP`.
+      Also decide retention of `ai_activity_profiles.request` (the activity name as written
+      outlives its session until account deletion). Details: `docs/DEPLOYMENT.md` "AI load
+      estimator" and `docs/decisions/0003-ai-load-estimator.md`.
 - [ ] Set `PUBLIC_BASE_URL=https://<your domain>` and the Caddy site address to your domain with
       `HSTS=on`.
 - [ ] Set `NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL` (shown on the landing page and legal pages) and,

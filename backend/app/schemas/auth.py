@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.schemas.common import Handedness, NormalisedEmail, Sport, Units
+from app.schemas.common import Backhand, Handedness, NormalisedEmail, Sport, Units
 
 Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
 """Raw password as submitted. Never stored, returned or logged; only its argon2id hash is kept."""
@@ -31,6 +31,10 @@ LinkToken = Annotated[str, StringConstraints(min_length=1, max_length=512)]
 `400 invalid_token`; it is never logged or echoed."""
 
 MAX_SECONDARY_SPORTS = 5
+
+MaxHeartRate = Annotated[int, Field(ge=100, le=230, strict=True)]
+"""The athlete's own entered or tested maximum heart rate, whole beats per minute (100-230).
+Owner-only; never an input to a load number."""
 
 
 def _unique_sports(value: list[Sport]) -> list[Sport]:
@@ -147,7 +151,8 @@ class ProfilePatch(BaseModel):
     contact-detail filter (422 `display_name_not_allowed`); `primary_sport` cannot be null;
     `secondary_sports` replaces the whole list (`[]` clears it) and must not contain the
     resulting primary sport (422 `sports_conflict`); `primary_use` cannot be null, and `staff` /
-    `guardian` need the caller to be 18 or over (403 `adults_only`). Any other field is
+    `guardian` need the caller to be 18 or over (403 `adults_only`). `backhand` and
+    `max_heart_rate` (2026-12-04) are optional and `null` clears them. Any other field is
     rejected (422); date of birth, minor status and email are not editable here.
     """
 
@@ -168,13 +173,21 @@ class ProfilePatch(BaseModel):
         default=None,
         description="Phase 7b: `athlete`, `staff` or `guardian` (the last two: 18 or over).",
     )
+    backhand: Backhand | None = Field(
+        default=None, description="`one_handed`, `two_handed`, or null to clear."
+    )
+    max_heart_rate: MaxHeartRate | None = Field(
+        default=None,
+        description="The athlete's own entered or tested maximum heart rate, whole beats per "
+        "minute, 100-230; null to clear.",
+    )
 
     @model_validator(mode="after")
     def _at_least_one_field(self) -> Self:
         if not self.model_fields_set:
             raise ValueError(
                 "send at least one of handedness, display_name, primary_sport, "
-                "secondary_sports, primary_use"
+                "secondary_sports, primary_use, backhand, max_heart_rate"
             )
         for name in ("display_name", "primary_sport", "secondary_sports", "primary_use"):
             if name in self.model_fields_set and getattr(self, name) is None:
@@ -229,6 +242,14 @@ class AthleteOut(BaseModel):
         description="Phase 7: other sports the athlete trains, in their order; `[]` when none."
     )
     handedness: Handedness | None
+    backhand: Backhand | None = Field(
+        default=None, description="2026-12-04: `one_handed` | `two_handed`; null when not said."
+    )
+    max_heart_rate: int | None = Field(
+        default=None,
+        description="2026-12-04: the athlete's own entered maximum heart rate (beats per "
+        "minute); null when not entered. Only ever returned to the account itself.",
+    )
     timezone: str
     units: Units
     capabilities: SportCapabilities = Field(

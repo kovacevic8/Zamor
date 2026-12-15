@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { checkLoadScreen, signUpViaApi } from "./helpers";
+import { checkLoadScreen, signUpViaApi, preferDetailedView } from "./helpers";
 
 /**
  * AC2.5: the body map conveys every value with a number and an accessible name, never by colour
@@ -8,31 +8,36 @@ import { checkLoadScreen, signUpViaApi } from "./helpers";
  * real browser (colour contrast included, which jsdom cannot check).
  */
 test("body map regions carry numbers and accessible names; Today, Trends and Body pass axe", async ({ page }) => {
+  await preferDetailedView(page);
   await signUpViaApi(page);
 
   await page.goto("/body");
   await expect(page).toHaveURL(/\/body\?start=\d{4}-\d{2}-\d{2}$/);
-  await expect(page.getByRole("heading", { name: "Estimated exposure by region" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Muscle groups, estimated", exact: true })).toBeVisible();
 
-  // 16 drawn regions + the whole-body stat, each with a visible digit.
+  // 21 drawn regions, each with a visible digit; no whole-body stat (review 2.2, 2026-12-04).
   const labelled = page.locator("[data-region-id]");
-  await expect(labelled).toHaveCount(17);
+  await expect(labelled).toHaveCount(21);
   for (const element of await labelled.all()) {
     await expect(element).toContainText(/\d/);
   }
-  // Every drawn region is a button whose accessible name carries the unit and a confidence word.
+  // Every drawn region is a button whose accessible name carries its level or share in words and
+  // a confidence word. 2026-12-02: a share of the athlete's reference, never an AU figure
+  // (docs/DESIGN.md 16.9); an empty week reads "0%" for a listed region.
   const regions = page.locator("[role='button'][data-region-id]");
-  await expect(regions).toHaveCount(16);
+  await expect(regions).toHaveCount(21);
   for (const region of await regions.all()) {
     const label = await region.getAttribute("aria-label");
-    expect(label).toMatch(/AU estimated|no estimate yet/);
-    expect(label).toMatch(/confidence/i);
+    expect(label).toMatch(/(rest|low|moderate|high|very high), (about \d+%|under 5%)|: 0%, |no estimate yet/);
+    expect(label).not.toMatch(/\bAU\b/);
+    // 2026-12-02: no Low / Medium / High confidence word on screens; facts instead (docs/DESIGN.md 16.10).
+    expect(label).not.toMatch(/confidence/i);
     await expect(region).toHaveAttribute("tabindex", "0");
   }
-  await expect(page.getByText("Estimated whole body (systemic)")).toBeVisible();
-  // The legend names the levels and says they are relative to the athlete's other regions.
+  await expect(page.getByText("Whole body (systemic)", { exact: true })).toHaveCount(0);
+  // The legend names the levels; what they are compared with is on the Science page (2026-12-03).
   await expect(page.getByRole("list", { name: "Load levels" })).toContainText("Very high");
-  await expect(page.getByText("Levels are relative to your other regions this week.")).toBeVisible();
+  await expect(page.getByText("Levels are relative to your other regions this week.")).toHaveCount(0);
   await checkLoadScreen(page);
 
   const body = await new AxeBuilder({ page }).analyze();
@@ -47,38 +52,40 @@ test("body map regions carry numbers and accessible names; Today, Trends and Bod
   await expect(page).toHaveURL(new RegExp(`/body\\?start=\\d{4}-\\d{2}-\\d{2}&region=${firstId ?? ""}$`));
   const detail = page.getByRole("region", { name: "Shoulder" });
   await expect(detail.getByRole("heading", { level: 1, name: "Shoulder" })).toBeVisible();
-  await expect(detail.getByText("Rest", { exact: true })).toBeVisible();
-  await expect(page.getByText("Estimated region total")).toBeVisible();
-  // The 28-day card: 28 bars with "AU" in their names, nothing conveyed by height alone.
-  const history = detail.getByRole("region", { name: "Last 28 days" });
-  await expect(history.getByTestId("history-bar")).toHaveCount(28);
-  await expect(history.getByTestId("history-bar").first()).toHaveAttribute("aria-label", /estimated 0 AU$/);
-  await expect(history.getByTestId("history-mean")).toContainText("Estimated 0 AU");
+  await expect(detail.getByText("None", { exact: true })).toBeVisible();
+  await expect(page.getByText("Region this week", { exact: true })).toBeVisible();
+  // No 28-day region chart any more (medical-biomechanics review 4.2, 2026-12-04).
+  await expect(detail.getByRole("region", { name: "Last 28 days" })).toHaveCount(0);
   await checkLoadScreen(page);
   // The region detail is a client-side state of /body; the document keeps a non-empty title.
   await expect(page).toHaveTitle(/.+/);
   const detailAxe = await new AxeBuilder({ page }).analyze();
   expect(detailAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   await page.getByRole("button", { name: "Back to all regions" }).click();
-  await expect(regions).toHaveCount(16);
+  await expect(regions).toHaveCount(21);
 
-  // Detailed: all 16 regions as rows, each with Estimated ... AU and a confidence word.
+  // Detailed: all 21 regions as rows, each with ... AU (no "Estimated", Phase 7b). The confidence
+  // word is stated once for the group of rows (2026-12-02); each row's own is in its info control.
   await page.getByRole("tab", { name: "Detailed" }).click();
-  const rows = page.getByRole("list", { name: "Regions by estimated exposure" }).getByRole("button");
-  await expect(rows).toHaveCount(16);
-  await expect(rows.first()).toContainText(/Estimated \d+ AU/);
-  await expect(rows.first()).toContainText(/confidence/i);
+  // Each row is a button plus its own info button (Phase 7b, AC7b.13); count the rows.
+  const rows = page.getByRole("list", { name: "Regions by exposure" }).locator("button[data-region-row]");
+  await expect(rows).toHaveCount(21);
+  await expect(rows.first()).toContainText(/\d+%/);
+  await expect(page.getByTestId("region-group-basis")).toContainText("From expert-set weights");
+  await expect(rows.first()).not.toContainText(/confidence/i);
   const bodyDetailed = await new AxeBuilder({ page }).analyze();
   expect(bodyDetailed.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
 
   await page.goto("/trends");
-  await expect(page.getByText("Estimated weekly total")).toBeVisible();
-  await expect(page.getByText("0 of 7 days logged")).toBeVisible();
-  // The heatmap names every cell with its region, day and AU value, with the legend sentence.
-  const grid = page.getByRole("table", { name: "Estimated exposure by region and day this week, in AU" });
-  await expect(grid.getByRole("cell")).toHaveCount(16 * 7);
-  await expect(grid.getByRole("cell", { name: "Shoulder, Monday, estimated 0 AU" })).toHaveCount(1);
-  await expect(page.getByText("Levels are relative to the largest cell in the grid.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Weekly total", { exact: true })).toBeVisible();
+  // A brand-new account: one short line under the total.
+  await expect(page.getByTestId("overall-basis")).toHaveText("Nothing logged yet. Your first session shows up here.");
+  // The heatmap names every cell with its region, day and level; no number in any cell (review 4.2).
+  const grid = page.getByRole("table", { name: "Estimated muscle-group involvement by day this week, as a level against your highest group day" });
+  await expect(grid.getByRole("cell")).toHaveCount(21 * 7);
+  await expect(grid.getByRole("cell", { name: "Shoulder, Monday, none" })).toHaveCount(1);
+  await expect(page.getByTestId("heatmap-unit")).toHaveCount(0);
+  await expect(page.getByText("Levels are relative to the largest cell in the grid.", { exact: false })).toHaveCount(0);
   await checkLoadScreen(page);
   const trends = await new AxeBuilder({ page }).analyze();
   expect(trends.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
@@ -89,14 +96,17 @@ test("body map regions carry numbers and accessible names; Today, Trends and Bod
   expect(fourWeeksAxe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   await page.getByRole("tablist", { name: "Period" }).getByRole("tab", { name: "Week", exact: true }).click();
   await page.getByRole("tab", { name: "Detailed" }).click();
-  await expect(page.getByText("Estimated monotony")).toBeVisible();
+  // Monotony and strain are no longer on the screen (2026-12-02); the rolling averages are.
+  await expect(page.getByText("Rolling daily average (28 days)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Monotony", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Strain", { exact: true })).toHaveCount(0);
   const trendsDetailed = await new AxeBuilder({ page }).analyze();
   expect(trendsDetailed.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
 
   await page.goto("/today");
   await expect(page.getByRole("heading", { level: 1, name: "Your body this week" })).toBeVisible();
-  await expect(page.getByText("Estimated weekly total")).toBeVisible();
-  await expect(page.locator("[data-region-id]")).toHaveCount(17);
+  await expect(page.getByText("Weekly total", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-region-id]")).toHaveCount(22);
   await checkLoadScreen(page);
   const today = await new AxeBuilder({ page }).analyze();
   expect(today.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);

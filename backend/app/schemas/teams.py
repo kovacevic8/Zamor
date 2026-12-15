@@ -344,7 +344,8 @@ class MembershipListResponse(BaseModel):
 
 TRANSITION_RECORDS_NOTE = (
     "Records written in this team's context stay part of your record. This team's staff can no "
-    "longer see them through this team."
+    "longer see them through this team, but anyone who wrote a record keeps access to what "
+    "they wrote. You can delete any record about you."
 )
 """Fixed copy for `TransitionReportOut.records_note` (P7-D8)."""
 

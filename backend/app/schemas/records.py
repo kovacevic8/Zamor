@@ -369,16 +369,61 @@ class RestrictionSummaryPayloadOut(BaseModel):
 
 
 SummaryField = Literal[
-    "lines", "effective_from", "ends_at", "athlete_display_name", "author_display_name"
-]
-SUMMARY_FIELDS_SHOWN_TO_RECIPIENTS: tuple[SummaryField, ...] = (
+    "id",
+    "lineage_id",
+    "version",
+    "is_latest",
+    "record_type",
+    "category",
+    "status",
+    "athlete_id",
+    "athlete_display_name",
+    "team_id",
+    "team_name",
+    "event_at",
+    "author_display_name",
+    "is_author",
+    "approved_by_display_name",
+    "approved_at",
+    "archived_at",
+    "source",
+    "confidence",
+    "created_at",
+    "updated_at",
     "lines",
     "effective_from",
     "ends_at",
+]
+SUMMARY_FIELDS_SHOWN_TO_RECIPIENTS: tuple[SummaryField, ...] = (
+    "id",
+    "lineage_id",
+    "version",
+    "is_latest",
+    "record_type",
+    "category",
+    "status",
+    "athlete_id",
     "athlete_display_name",
+    "team_id",
+    "team_name",
+    "event_at",
     "author_display_name",
+    "is_author",
+    "approved_by_display_name",
+    "approved_at",
+    "archived_at",
+    "source",
+    "confidence",
+    "created_at",
+    "updated_at",
+    "lines",
+    "effective_from",
+    "ends_at",
 )
-"""Everything a recipient sees of a restriction summary, besides ids and `approved_at`."""
+"""Exactly every field a recipient receives of a restriction summary (`RestrictionSummaryOut`
+top-level fields, then `payload.lines`, `payload.effective_from`, `payload.ends_at`).
+`payload.recipients` is always null for a recipient and is not listed. For a recipient,
+`event_at` is `effective_from` at 00:00 UTC: the time the author entered is never shown."""
 
 
 class _RecordOutBase(BaseModel):

@@ -5,15 +5,15 @@ import { Button, Card, EmptyState, ErrorMessage, PageTitle, Spinner } from "@/co
 import { formatDate } from "@/lib/format";
 import { toIsoDate } from "@/lib/load/week";
 import {
-  SHARED_EMPTY_DESCRIPTION,
   SHARED_EMPTY_TITLE,
-  SHARED_INTRO,
   SHARED_TITLE,
   sharedAsLine,
 } from "@/lib/sharing/copy";
+import { useOptionalAthlete, useOptionalUser } from "@/components/layout/AthleteProvider";
 import { useSharedAthletes } from "@/lib/sharing/hooks";
 import { useHydrated } from "@/lib/useHydrated";
 import { COACH_LINK_LABEL } from "@/lib/planning/copy";
+import { HowSharingStarts } from "./HowSharingStarts";
 import { InvitationsSection } from "./InvitationsSection";
 import { CategoryChips } from "./SharingParts";
 import { SHARING_LINK_CLASS } from "./SharingScreen";
@@ -29,11 +29,14 @@ export const SHARED_LIST_LABEL = "Athletes who share with you";
 export function SharedAthletesScreen() {
   const hydrated = useHydrated();
   const athletes = useSharedAthletes();
+  const me = useOptionalAthlete();
+  const user = useOptionalUser();
+  // Only an adult can be shared with (the invitation form says so), so only an adult is told how it starts.
+  const adult = me !== null && !me.is_minor;
   const items = athletes.data?.items ?? [];
   return (
     <div className="flex flex-col gap-4">
       <PageTitle>{SHARED_TITLE}</PageTitle>
-      <p className="text-sm text-muted">{SHARED_INTRO}</p>
       <InvitationsSection hydrated={hydrated} onAccepted={athletes.reload} />
       {items.length > 0 ? (
         <Link href="/coach" className={SHARING_LINK_CLASS}>
@@ -52,7 +55,9 @@ export function SharedAthletesScreen() {
           </div>
         </div>
       ) : null}
-      {athletes.data && items.length === 0 ? <EmptyState title={SHARED_EMPTY_TITLE} description={SHARED_EMPTY_DESCRIPTION} /> : null}
+      {athletes.data && items.length === 0 ? (
+        <EmptyState title={SHARED_EMPTY_TITLE} description={adult ? <HowSharingStarts email={user?.email} /> : undefined} />
+      ) : null}
       {items.length > 0 && hydrated ? (
         <ul className="flex flex-col gap-2" aria-label={SHARED_LIST_LABEL}>
           {items.map((athlete) => (

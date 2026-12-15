@@ -8,7 +8,7 @@ indistinguishable from a missing one (404, never 403). No load numbers are compu
 import logging
 import uuid
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, time
 from enum import StrEnum
 from typing import Any
 
@@ -21,7 +21,9 @@ from app.api import errors
 from app.db.base import utcnow
 from app.db.models import (
     ACTIVITY_FIELD_ORDER,
+    ACTIVITY_MANUAL_FIELDS,
     SESSION_FIELD_ORDER,
+    SESSION_MANUAL_FIELDS,
     Activity,
     Athlete,
     Correction,
@@ -46,6 +48,7 @@ from app.schemas.session import (
 from app.schemas.tennis import HumidityBand, TemperatureBand
 from app.services import load as load_service
 from app.services import matches as match_service
+from app.services import session_context
 from app.services.auth import today_in_timezone
 
 logger = logging.getLogger(__name__)
@@ -71,7 +74,7 @@ def on_session_changed(db: Session, session: TrainingSession) -> None:
     """
     session_id, athlete_id = session.id, session.athlete_id
     try:
-        load_service.store_estimate(db, session, get_knowledge_base())
+        load_service.store_estimate(db, session, get_knowledge_base(), request=True)
     except Exception as exc:
         db.rollback()
         logger.warning(
@@ -198,10 +201,11 @@ def create_session(
         )
 
     parsed = payload.session
+    timestamp = now if now is not None else utcnow()
     session_date = (
         parsed.session_date
         if parsed.session_date is not None
-        else today_in_timezone(athlete.timezone, now if now is not None else utcnow())
+        else today_in_timezone(athlete.timezone, timestamp)
     )
     session = TrainingSession(
         athlete_id=athlete.id,
@@ -215,15 +219,29 @@ def create_session(
         parse_run_id=payload.parse_run_id,
         overall_confidence=parsed.overall_confidence,
         source=Source.REPORTED.value,
+        start_time=payload.start_time,
+        # Set by the server only: the time the effort rating was given.
+        rpe_rated_at=timestamp if parsed.session_rpe is not None else None,
+        effort_legs=payload.effort_legs,
+        effort_upper_body=payload.effort_upper_body,
+        effort_breathing=payload.effort_breathing,
     )
+    distances = {
+        item.position: item.reported_distance_m for item in payload.activity_distances or []
+    }
     for position, activity in enumerate(parsed.activities):
-        session.activities.append(_activity_row(activity, position))
+        row = _activity_row(activity, position)
+        row.reported_distance_m = distances.get(position)
+        session.activities.append(row)
     if extras is not None:
         session.temperature_band = _json_value(extras.temperature_band)
         session.humidity_band = _json_value(extras.humidity_band)
         session.indoor = extras.indoor
+        details = {item.position: item for item in payload.match_details or []}
         for position, match in enumerate(extras.matches):
-            session.matches.append(match_service.match_row(athlete, match, position))
+            session.matches.append(
+                match_service.match_row(athlete, match, position, details.get(position))
+            )
     db.add(session)
     try:
         if before_commit is not None:
@@ -321,7 +339,18 @@ def patch_activity(
         raise errors.not_found()
 
     current = _activity_as_dict(activity)
-    changes = {field: getattr(patch, field) for field in patch.model_fields_set}
+    changes = {
+        field: getattr(patch, field)
+        for field in patch.model_fields_set
+        if field not in ACTIVITY_MANUAL_FIELDS
+    }
+    # Hand-entered columns that are not `ParsedActivity` fields (`reported_distance_m`):
+    # validated by `ActivityPatch` itself, applied after the parsed fields, one correction each.
+    manual = {
+        field: getattr(patch, field)
+        for field in ACTIVITY_MANUAL_FIELDS
+        if field in patch.model_fields_set
+    }
     try:
         merged = ParsedActivity.model_validate({**current, **changes})
     except ValidationError as exc:
@@ -348,6 +377,24 @@ def patch_activity(
             )
         )
         changed.append(field)
+    for field, after in manual.items():
+        before = getattr(activity, field)
+        if before == after:
+            continue
+        setattr(activity, field, after)
+        db.add(
+            Correction(
+                athlete_id=athlete.id,
+                session_id=session.id,
+                activity_id=activity.id,
+                field=field,
+                before=before,
+                after=after,
+                created_at=timestamp,
+                updated_at=timestamp,
+            )
+        )
+        changed.append(field)
     if changed:
         activity.updated_at = timestamp
     session.updated_at = timestamp
@@ -365,7 +412,10 @@ def patch_activity(
 
 
 def _json_value(value: Any) -> Any:
-    """A patch value as the JSON value a correction stores (an enum as its string)."""
+    """A patch value as the JSON value a correction stores (an enum as its string, a time of
+    day as `HH:MM:SS`)."""
+    if isinstance(value, time):
+        return value.isoformat()
     return value.value if isinstance(value, StrEnum) else value
 
 
@@ -380,22 +430,27 @@ def patch_session(
     """Apply the session-level fields present in `patch` and record one correction per change.
 
     Only `SESSION_FIELD_ORDER` fields are touched, in that order (Phase 4 adds the weather
-    context: `temperature_band`, `humidity_band`, `indoor`); activities and matches are untouched.
-    Each changed field writes a `corrections` row with `activity_id = null`. No load number is
-    computed here (`on_session_changed`).
+    context: `temperature_band`, `humidity_band`, `indoor`), then the hand-entered
+    `SESSION_MANUAL_FIELDS` (`start_time` and the three `effort_*` ratings, migration 0030);
+    activities and matches are untouched. Each changed field writes a `corrections` row with
+    `activity_id = null`. A changed `session_rpe` also sets `rpe_rated_at` (the patch time, or
+    null when the rating is cleared); sending the stored rating leaves it alone. No load number
+    is computed here (`on_session_changed`).
     """
     session = _get_owned_session(db, athlete, session_id)
     timestamp = now if now is not None else utcnow()
     changes = {field: _json_value(getattr(patch, field)) for field in patch.model_fields_set}
     changed: list[str] = []
-    for field in SESSION_FIELD_ORDER:
+    for field in (*SESSION_FIELD_ORDER, *SESSION_MANUAL_FIELDS):
         if field not in changes:
             continue
-        before = getattr(session, field)
+        before = _json_value(getattr(session, field))
         after = changes[field]
         if before == after:
             continue
-        setattr(session, field, after)
+        setattr(session, field, getattr(patch, field) if field == "start_time" else after)
+        if field == "session_rpe":
+            session.rpe_rated_at = timestamp if after is not None else None
         db.add(
             Correction(
                 athlete_id=athlete.id,
@@ -419,7 +474,7 @@ def patch_session(
     )
     session = _get_owned_session(db, athlete, session.id)
     on_session_changed(db, session)
-    return to_detail(session)
+    return to_detail(db, athlete, session)
 
 
 def delete_session(
@@ -464,7 +519,14 @@ def to_summary(session: TrainingSession) -> SessionSummary:
     return SessionSummary.model_validate(session)
 
 
-def to_detail(session: TrainingSession) -> SessionDetail:
+def to_detail(db: Session, athlete: Athlete, session: TrainingSession) -> SessionDetail:
+    """The owner's view of one of `athlete`'s own sessions, with the derived timing and heart
+    rate context of `app.services.session_context` (never part of a shared payload)."""
+    end = session_context.session_end(
+        session.session_date, session.start_time, session.duration_min, athlete.timezone
+    )
+    rated_at = session.rpe_rated_at if session.session_rpe is not None else None
+    workout = session.linked_workout or session.origin_workout
     activities = sorted(session.activities, key=lambda a: a.position)
     position_of: dict[uuid.UUID, int] = {activity.id: activity.position for activity in activities}
 
@@ -504,6 +566,21 @@ def to_detail(session: TrainingSession) -> SessionDetail:
         ),
         humidity_band=HumidityBand(session.humidity_band) if session.humidity_band else None,
         indoor=session.indoor,
+        start_time=session.start_time,
+        rpe_rated_at=rated_at,
+        effort_legs=session.effort_legs,
+        effort_upper_body=session.effort_upper_body,
+        effort_breathing=session.effort_breathing,
+        hours_since_previous_session=session_context.hours_since_previous_session(
+            db, athlete, session
+        ),
+        rating_delay_hours=session_context.rating_delay_hours(end, rated_at),
+        rating_recalled=session_context.rating_recalled(
+            session.session_date, end, rated_at, athlete.timezone
+        ),
+        avg_hr_pct_of_max=session_context.avg_hr_pct_of_max(
+            workout.avg_hr if workout is not None else None, athlete.max_heart_rate
+        ),
         notes=session.notes,
         original_text=session.original_text,
         parse_run_id=session.parse_run_id,

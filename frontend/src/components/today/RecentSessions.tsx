@@ -74,9 +74,9 @@ export function RecentSessions() {
       ) : null}
       {state.status === "ready" ? (
         state.items.length === 0 ? (
-          <p className="text-sm text-muted">No sessions yet. Your first one will show up here.</p>
+          <p className="text-sm text-muted">No sessions yet.</p>
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="flex flex-col">
             {state.items.map((session) => (
               <SessionListItem key={session.id} session={session} />
             ))}

@@ -58,8 +58,9 @@ BAND = make_activity(
     duration_min=10,
     intensity="moderate",
 )
-# 3 x 8 at moderate: scaled = 24 x 1.0 x 0.5 = 12; hamstrings 12 x (1.0 + 0.6) = 19.2;
-# knee 12 x 0.4 = 4.8. No whole_body weight either.
+# 3 x 8 at moderate, KB 0.7.0 (sets): scaled = 3 x 1.0 x 5.0 = 15; hamstrings
+# 15 x (1.0 + 0.6) = 24; knee 15 x 0.4 = 6. No whole_body weight either.
+# (Until KB 0.7.0, in reps: 24 x 1.0 x 0.5 = 12 -> 19.2 and 4.8.)
 NORDIC = make_activity(
     name_raw="nordics",
     canonical_id="nordic_curl",
@@ -179,13 +180,13 @@ def test_regions_loaded_only_by_activities_without_a_whole_body_weight(
         ],
     )
     _assert_invariants(s)
-    # by total desc then id: 19.2, 4.8, 1.8, 1.2
+    # by total desc then id: 24, 6, 1.8, 1.2
     assert [r.region_id for r in s.regions] == ["hamstrings", "knee", "shoulder", "upper_back"]
     expected: dict[str, tuple[list[float], dict[str, float]]] = {
         "shoulder": ([0, 1.8, 0, 0, 0, 0, 0], {"muscular": 1.8}),
         "upper_back": ([0, 1.2, 0, 0, 0, 0, 0], {"muscular": 1.2}),
-        "hamstrings": ([0, 0, 0, 0, 0, 19.2, 0], {"muscular": 12.0, "tendon": 7.2}),
-        "knee": ([0, 0, 0, 0, 0, 4.8, 0], {"joint": 4.8}),
+        "hamstrings": ([0, 0, 0, 0, 0, 24.0, 0], {"muscular": 15.0, "tendon": 9.0}),
+        "knee": ([0, 0, 0, 0, 0, 6.0, 0], {"joint": 6.0}),
     }
     for region_id, (series, by_type) in expected.items():
         region = _region(s, region_id)
@@ -407,7 +408,7 @@ def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     # fetch both first: `row_for` expires the session, which would drop an unflushed edit
     stored_rows = [row_for(db_session, created["id"]) for created in (monday, thursday)]
     for row in stored_rows:
-        assert row.engine_version == ENGINE_VERSION == "0.5.0"
+        assert row.engine_version == ENGINE_VERSION == "0.8.0"
         keys: set[str] = set()
         collect_keys(row.regional, keys)
         assert "by_day" not in keys
@@ -417,7 +418,7 @@ def test_rows_stored_by_engine_0_2_2_aggregate_identically_to_fresh_rows(
     stale = api_weekly(auth_client, MONDAY).json()
     assert stale["stale_estimates"] == 2
     assert [r["stale"] for r in stale["sessions"]] == [True, True]
-    assert stale["engine_version"] == "0.5.0"  # the current engine, not the rows'
+    assert stale["engine_version"] == "0.8.0"  # the current engine, not the rows'
 
     def without_stale_flags(body: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -466,7 +467,11 @@ def test_sessions_dated_just_outside_the_week_never_appear_in_by_day(
     quad = _json_region(body, "quadriceps")
     assert [d["total"] for d in quad["by_day"]] == pytest.approx([0, 0, 0, 0, 0, 0, 10.92])
     assert quad["total"] == pytest.approx(10.92) and quad["sessions"] == 1
-    assert body["ewma_7"] is not None  # the earlier session is history: EWMA only
+    # The earlier session is history only. None of the three sessions states a duration and an
+    # effort, so none has a session-RPE load; engine 0.8.0 skips such days in the rolling
+    # averages (LOAD_MODEL.md 6.6), so nothing is fed and the average is null. Until 0.8.0
+    # these days were read as 0 and the average was 0.
+    assert body["ewma_7"] is None and body["ewma_days_fed"] == 0
 
     previous = api_weekly(auth_client, MONDAY - D(days=7)).json()
     assert [r["session_id"] for r in previous["sessions"]] == [before["id"]]

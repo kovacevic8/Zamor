@@ -86,9 +86,11 @@ def test_system_prompt_lists_every_kb_id_in_compact_format(kb: KnowledgeBase) ->
     system = build_system_prompt(_context(), kb)
     assert f"## Knowledge base (version {kb.version})" in system
     for activity in kb.activities.values():
+        # KB 0.7.0 measures strength entries in sets; the parser still reads sets and reps, so
+        # the prompt line keeps `reps` for them and the prompt text did not change.
+        unit = "reps" if activity.base_unit == "sets" else activity.base_unit
         expected_prefix = (
-            f"{activity.id} | {activity.name} | {activity.kind.value} | {activity.base_unit}"
-            " | aliases: "
+            f"{activity.id} | {activity.name} | {activity.kind.value} | {unit} | aliases: "
         )
         assert expected_prefix in system, activity.id
     assert "back_squat | Back squat | strength | reps | aliases: squat, squats" in system

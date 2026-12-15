@@ -73,7 +73,10 @@ alias zc='docker compose --env-file .env.production -f docker-compose.prod.yml'
 | `CORS_ORIGINS` | backend | JSON list; the public origin only (`["https://zamor.example"]`). The browser calls the same origin through the proxy. |
 | `LLM_PROVIDER` | backend | `anthropic`. |
 | `ANTHROPIC_API_KEY` | backend | Parser, weekly narrative and Ask Zamor calls. |
+| `ANTHROPIC_WORKSPACE_ID` | backend | Only for an organisation-level key: the workspace it works in (`wrkspc_...`), sent as the `anthropic-workspace-id` header. Empty for a workspace-scoped key. |
 | `PARSER_MODEL`, `PARSER_FALLBACK_MODEL`, `PARSER_TIMEOUT_SECONDS` | backend | Optional model overrides. |
+| `AI_ESTIMATE_POLICY` | backend | `off` (default), `unmatched` or `always`. See "AI load estimator" below before changing it. |
+| `ESTIMATOR_MODEL`, `ESTIMATOR_EFFORT`, `ESTIMATOR_SAMPLES`, `ESTIMATOR_EXTRA_SAMPLES`, `ESTIMATOR_TIMEOUT_SECONDS`, `ESTIMATOR_MAX_OUTPUT_TOKENS`, `ESTIMATOR_DAILY_CALL_CAP`, `ESTIMATOR_PENDING_TIMEOUT_SECONDS`, `ESTIMATOR_RETRY_AFTER_SECONDS`, `ESTIMATOR_STUB_PROFILE` | backend | Optional; only read when the policy is `unmatched` or `always`. Defaults and meaning in "AI load estimator" below. |
 | `UVICORN_WORKERS` | backend | API processes (default 2). Mind the Postgres connection budget: "Database connections". |
 | `RATE_LIMIT_POOL_SIZE`, `RATE_LIMIT_MAX_OVERFLOW`, `RATE_LIMIT_POOL_TIMEOUT_SECONDS` | backend | The rate limiter's own connection pool per API process (defaults 5, 5, 5 s). See "Database connections". |
 | `JOBS_DAILY_HOUR_UTC` | jobs | Hour the daily retention job runs (default 3). |
@@ -114,7 +117,8 @@ import jobs still `processing` after an hour are marked failed, finished ones ar
 `REPLACE_ME`; `RATE_LIMIT_PEPPER` (when set) contains `REPLACE_ME`, is shorter than 32 bytes or
 equals `JWT_SECRET`; `ANTHROPIC_API_KEY` (when set) contains `REPLACE_ME`; `DB_AUTO_CREATE` is
 true; `COOKIE_SECURE` is false; `CORS_ORIGINS` contains `*`; `TRUSTED_PROXY_IPS` is empty;
-`DATABASE_URL` is not PostgreSQL. In `production` only, also when `RATE_LIMIT_PEPPER` is unset,
+`DATABASE_URL` is not PostgreSQL. In `production` only, also when `ESTIMATOR_STUB_PROFILE` is
+true. `AI_ESTIMATE_POLICY` accepts `off`, `unmatched` and `always` in every environment; any other value fails validation. In `production` only, also when `RATE_LIMIT_PEPPER` is unset,
 `LLM_PROVIDER=stub` or the Anthropic key is missing. With a provider enabled (WHOOP client id
 and secret set, or the three Garmin settings), also when `PROVIDER_TOKEN_KEY` is missing,
 malformed or a placeholder, a WHOOP or Garmin credential contains `REPLACE_ME`, or
@@ -184,6 +188,84 @@ and delete your copy. `delete-account` is the same immediate, irreversible erasu
 deletion (provider connections revoked first, deletion ledger written) and needs `--confirm`.
 Locally: `make account-export EMAIL=... OUT=...`, `make account-delete EMAIL=... CONFIRM=yes`,
 `make account-resend EMAIL=...`, `make account-status EMAIL=...`.
+
+## AI load estimator
+ADR 0003 (`docs/decisions/0003-ai-load-estimator.md`), docs/LOAD_MODEL.md section 14. A second
+model call that estimates body-region involvement for activities the knowledge base does not
+know. **It ships switched off.** With `AI_ESTIMATE_POLICY=off` no estimator call is made, the
+table `ai_activity_profiles` is neither read nor written, and estimates are exactly what the
+knowledge base gives.
+
+Migration `0027_ai_activity_profiles.py` must be applied whatever the policy is: it adds the
+table and two nullable columns on `load_estimates` that the application reads on every load
+query. `migrate` applies it on `zc up -d` ("Upgrades"). It changes no existing row.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AI_ESTIMATE_POLICY` | `off` | `off`: no estimator call, ever. `unmatched`: activities the knowledge base does not know get an AI estimate in the background after a session write or Recompute. `always` (2026-12-04): the same, and every other logged activity with a stated quantity is sent to the estimator too; an activity the knowledge base knows keeps its dose and may have each level moved by at most one, and keeps the table's numbers when the estimate fails. |
+| `ESTIMATOR_MODEL` | `claude-sonnet-5-5` | One model for every estimate. Part of the stored profile key: changing it means every activity is estimated again. |
+| `ESTIMATOR_EFFORT` | `medium` | `low`, `medium` or `high` (`output_config.effort`). Part of the profile key. |
+| `ESTIMATOR_SAMPLES` | `3` | Answers drawn per estimate (1 to 9); the median level per cell is used. Part of the profile key. |
+| `ESTIMATOR_EXTRA_SAMPLES` | `2` | Further answers when any cell differs by two levels or more between samples (0 to 6). Part of the profile key. |
+| `ESTIMATOR_TIMEOUT_SECONDS` | `60` | Timeout of one estimator call (one sample). |
+| `ESTIMATOR_MAX_OUTPUT_TOKENS` | `16000` | `max_tokens` of one call (at least 1024). |
+| `ESTIMATOR_DAILY_CALL_CAP` | `60` | Provider calls per athlete per UTC day; each sample is one call. An estimate is scheduled only while the calls used or reserved today plus `ESTIMATOR_SAMPLES + ESTIMATOR_EXTRA_SAMPLES` fit under it (12 new estimates a day with the defaults). Stored profiles never count. `0` schedules nothing. |
+| `ESTIMATOR_PENDING_TIMEOUT_SECONDS` | `900` | A scheduled estimate still in flight after this long (the worker restarted) reads as not estimated and may be scheduled again by the next session write or Recompute. |
+| `ESTIMATOR_RETRY_AFTER_SECONDS` | `3600` | How long a failed estimate waits before a later session write or Recompute may schedule it again. |
+| `ESTIMATOR_STUB_PROFILE` | `false` | Only with `LLM_PROVIDER=stub`: the stub returns one fixed test profile instead of "cannot estimate", to exercise the flow locally without a provider. Not an estimate of anything. Refused when `APP_ENV=production`. |
+
+The estimator uses `ANTHROPIC_API_KEY` and `ANTHROPIC_WORKSPACE_ID`, the same as the parser.
+With `LLM_PROVIDER=anthropic` and no key, every estimate fails as `provider_failed` and the
+activities stay not estimated. `PARSER_MODEL` and the parser call are not affected by any of
+these settings.
+
+**Before switching it on for real users (decision D9), with `unmatched` or `always`.** All
+three must hold; none is done by this repository:
+1. The repeatability run passes (`docs/research/ai-load-rules-proposal.md` section 6: 60
+   activities x 10 fresh calls; proposed targets: identical level in at least 97% of cells and
+   ICC at least 0.95 with three samples). It is a paid run and needs the owner's approval.
+2. The published-order check passes (the order of exercises by tendon load agrees with the
+   published order).
+3. Counsel approves the new purpose line in the privacy policy (`legal/privacy.md`; the owner
+   and counsel own that text). The estimator sends an activity's name as the athlete wrote it,
+   with its sport, kind and stated quantities, to the provider, and stores it with the raw
+   answers until the account is deleted.
+
+Until the expert panel of D10 has reported, public wording stays: estimated by an AI model
+under written rules; repeatable; not validated against experts.
+
+`always` was meant to follow an expert panel (D10); the setting no longer enforces that order,
+so switching it on before the panel has reported is the owner's call, with the same public
+wording.
+
+Operating notes:
+- `always` costs more than `unmatched`: every logged activity with a new description is an
+  estimate. For an activity the knowledge base knows, the description includes the stated
+  sets, reps and kilograms, so a new weight on the bar is a new estimate. Calls are bounded
+  per athlete and UTC day by `ESTIMATOR_DAILY_CALL_CAP` (12 new estimates with the
+  defaults); activities past the cap keep the table's numbers, or stay not estimated when
+  the table does not know them, until a later session write or Recompute. The first
+  Recompute after switching to `always` schedules estimates for past sessions, most recent
+  first, a day's cap at a time.
+- Cost: one estimate is 3 to 5 samples (up to twice that when samples have to be drawn again),
+  once per athlete and activity description; later sessions with the same description make no
+  call. The daily cap bounds the calls per athlete. Each call logs `estimator_usage` (model,
+  effort, stop reason, token counts, latency) and each estimate `estimator outcome` (status,
+  failure code, calls, counts); never text.
+- Estimates run as a background task in the `backend` process after the response
+  (docs/ARCHITECTURE.md "Background work"). A restart loses running ones; they are scheduled
+  again by the next session write or Recompute after the pending timeout.
+- Past sessions get their estimates when the athlete runs Recompute, most recent first,
+  within the daily cap.
+- Changing `ESTIMATOR_MODEL`, `ESTIMATOR_EFFORT` or a sample count, a new knowledge-base
+  version, or a new rulebook, prompt or schema version each make a new profile key, so every
+  activity is estimated again on its next session write or Recompute. Old profile rows are
+  kept.
+- Switching back to `off`: no further call is made; stored estimates with AI parts read as
+  stale and `POST /load/recompute` rebuilds them from the knowledge base alone. Stored
+  profiles stay in the database (exported and deleted with the account).
+- Rollback of the migration: "Rollback" below; the downgrade drops the table and the two
+  columns, so stored profiles are lost.
 
 ## Build and first deploy
 ```bash
@@ -511,7 +593,8 @@ Postgres advisory lock makes an overlapping run skip. Check it with
 The engineering side ends here. Before real users: the pre-launch checklist in docs/PROGRESS.md
 (production settings, counsel review of docs/SAFETY_AND_LANGUAGE.md and the privacy posture,
 sport-scientist review of the knowledge base, safeguarding lead, the SMTP provider account and
-sending-domain records, the final `legal/` texts), plus
+sending-domain records, the final `legal/` texts, and, before `AI_ESTIMATE_POLICY=unmatched` or `always`
+for real users, the three conditions in "AI load estimator"), plus
 operations this repo cannot do: the domain and DNS, the host and its OS updates, firewall
 (only 80/443 inbound; SSH restricted), off-host encrypted backup storage, uptime monitoring of
 `/api/v1/health`, alerting on `jobs` failures (`status=failed` lines), and who holds the

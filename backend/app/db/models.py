@@ -15,6 +15,7 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Case,
     Date,
@@ -22,9 +23,11 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Sequence,
     SmallInteger,
     String,
     Text,
+    Time,
     UniqueConstraint,
     Uuid,
     case,
@@ -33,6 +36,7 @@ from sqlalchemy import (
     text,
     update,
 )
+from sqlalchemy.engine.interfaces import ExecutionContext
 from sqlalchemy.orm import Mapped, ORMExecuteState, mapped_column, relationship
 from sqlalchemy.orm import Session as OrmSession
 
@@ -43,6 +47,11 @@ ACTIVITY_FIELD_ORDER: tuple[str, ...] = tuple(ParsedActivity.model_fields)
 """The `ParsedActivity` fields in schema order. Corrections written by one PATCH are written in
 this order and share one `created_at`, so it is also their tie-break when read back
 (docs/API.md "GET /sessions/{id}")."""
+
+ACTIVITY_MANUAL_FIELDS: tuple[str, ...] = ("reported_distance_m",)
+"""Activity columns that are not `ParsedActivity` fields: entered by hand, never by the parser.
+`PATCH /sessions/{id}/activities/{position}` corrects them after the `ParsedActivity` fields;
+their corrections rank as unknown fields (last among rows sharing a `created_at`)."""
 
 SESSION_FIELD_ORDER: tuple[str, ...] = (
     "session_rpe",
@@ -57,6 +66,17 @@ SESSION_FIELD_ORDER: tuple[str, ...] = (
 them. Session-level corrections rank after every activity field when rows sharing a
 `created_at` are read back. `duration_min` exists at both levels, so a correction's level
 (`activity_id` null or not) is part of its rank, never the field name alone."""
+
+SESSION_MANUAL_FIELDS: tuple[str, ...] = (
+    "start_time",
+    "effort_legs",
+    "effort_upper_body",
+    "effort_breathing",
+)
+"""Session columns entered by hand that are not `ParsedSession` fields (migration 0030): the
+parser never fills them. `PATCH /sessions/{id}` corrects them after the `SESSION_FIELD_ORDER`
+fields, in this order; their corrections rank as unknown fields (last among rows sharing a
+`created_at`). None of them is part of any load number."""
 
 _ACTIVITY_FIELD_RANK: dict[str, int] = {
     name: index for index, name in enumerate(ACTIVITY_FIELD_ORDER)
@@ -138,6 +158,13 @@ class Athlete(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Phase 7 (migration 0020): JSON array of distinct `Sport` values, never containing
     `primary_sport`, at most 5, in the athlete's order; `[]` when none."""
     handedness: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    backhand: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """Migration 0030: `one_handed` | `two_handed` (`app.schemas.common.Backhand`), entered by
+    the athlete on the profile; null when not said. Used only to word which arm a stroke is on."""
+    max_heart_rate: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    """Migration 0030: the athlete's own entered or tested maximum heart rate in beats per
+    minute (100-230); null when not entered. Owner-only: it is never part of a shared payload
+    and never an input to a load number."""
     timezone: Mapped[str] = mapped_column(String(64), nullable=False)
     units: Mapped[str] = mapped_column(String(16), nullable=False)
     ai_coach_opt_in: Mapped[bool] = mapped_column(
@@ -211,6 +238,18 @@ class TrainingSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Phase 4 athlete-entered context (`HumidityBand`); never a load modifier."""
     indoor: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     """Phase 4 athlete-entered context; null when not said."""
+    start_time: Mapped[dt.time | None] = mapped_column(Time, nullable=True)
+    """Migration 0030: local time of day the session started (the athlete's wall clock on
+    `session_date`), entered by hand; null when not entered. Never a load input."""
+    rpe_rated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    """Migration 0030: when `session_rpe` was last given or changed, set by the server only
+    (never by the client); null without a rating and for ratings stored before 0030."""
+    effort_legs: Mapped[float | None] = mapped_column(Float, nullable=True)
+    effort_upper_body: Mapped[float | None] = mapped_column(Float, nullable=True)
+    effort_breathing: Mapped[float | None] = mapped_column(Float, nullable=True)
+    """Migration 0030: the athlete's optional 0-10 ratings of how hard the session was for the
+    legs, the upper body and breathing. For the athlete's own record: never used in any load
+    number, never shared."""
 
     activities: Mapped[list["Activity"]] = relationship(
         back_populates="session",
@@ -263,7 +302,8 @@ class TrainingSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class Activity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Mirrors `ParsedActivity` column for column (plus identity and order)."""
+    """Mirrors `ParsedActivity` column for column (plus identity and order), plus the
+    hand-entered `reported_distance_m` (`ACTIVITY_MANUAL_FIELDS`)."""
 
     __tablename__ = "activities"
     __table_args__ = (
@@ -289,6 +329,10 @@ class Activity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     assumptions: Mapped[list[str]] = mapped_column(json_type(), nullable=False, default=list)
+    reported_distance_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    """Distance in metres the athlete entered by hand (migration 0029). Not a `ParsedActivity`
+    field: the parser never fills it. Summed into the running-distance site counts
+    (docs/LOAD_MODEL.md section 15); not part of any load estimate."""
 
     session: Mapped[TrainingSession] = relationship(back_populates="activities")
     corrections: Mapped[list["Correction"]] = relationship(
@@ -363,8 +407,69 @@ class LoadEstimateRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Least certain `Source` among the session's inputs (reported < wearable < video <
     ai_estimated); added by migration 0004."""
     computed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    estimator_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    """Rulebook, prompt and schema versions of the AI estimator behind the row's AI parts
+    (`app.services.ai_estimates.estimator_version`); NULL for a row without AI parts. A row
+    whose value differs from the current one is stale (migration 0027, ADR 0003)."""
+    estimator_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    """Model id behind the row's AI parts; NULL without AI parts (migration 0027)."""
 
     session: Mapped[TrainingSession] = relationship(back_populates="load_estimate")
+
+
+class AiActivityProfileRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One stored AI profile of one activity the knowledge base does not know, per athlete
+    (docs/DATA_MODEL.md "AI activity profiles", ADR 0003, migration 0027).
+
+    Keyed by `profile_key`: the SHA-256 of the normalised activity descriptor (name, sport,
+    kind, base unit; never the dose) with the knowledge-base, rulebook, prompt and schema
+    versions, the model id, the effort and the sample counts. The same activity described the
+    same way therefore reuses the row and costs no model call; any version or model change is a
+    new key and a new row (old rows are kept). `status` is `pending` (scheduled), `running`
+    (claimed by a background run), `ready`
+    (`profile` holds the combined profile), `cannot_estimate` (the model answered that it
+    cannot place the text) or `failed` (`failure_code` says why). `request` is the descriptor
+    as sent (D11: the activity's name as written, sport, kind and stated quantities; nothing
+    else about the athlete). `samples` holds every raw answer with its usage and stop reason;
+    `checks` every recorded check event. No number in this table is a stored estimate: the
+    engine computes those from `profile` and each session's own dose.
+    """
+
+    __tablename__ = "ai_activity_profiles"
+    __table_args__ = (
+        UniqueConstraint(
+            "athlete_id", "profile_key", name="uq_ai_activity_profiles_athlete_id_profile_key"
+        ),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    profile_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    failure_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    request: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+    profile: Mapped[dict[str, Any] | None] = mapped_column(
+        json_type(none_as_null=True), nullable=True
+    )
+    samples: Mapped[list[Any]] = mapped_column(json_type(), nullable=False)
+    checks: Mapped[list[Any]] = mapped_column(json_type(), nullable=False)
+    usage: Mapped[dict[str, Any]] = mapped_column(json_type(), nullable=False)
+    agreement: Mapped[dict[str, Any] | None] = mapped_column(
+        json_type(none_as_null=True), nullable=True
+    )
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    """The profile's own confidence factor (fit x sample agreement x clamp penalties)."""
+    model: Mapped[str] = mapped_column(String(64), nullable=False)
+    effort: Mapped[str] = mapped_column(String(16), nullable=False)
+    rulebook_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    kb_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    """Provider calls made for this row since `requested_at` (the daily cap counts them)."""
+    requested_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class WaitlistSignup(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -438,8 +543,30 @@ class WellnessCheckin(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     stress: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     soreness: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     """Overall soreness, 1-7; per-region entries live in `soreness_entries`."""
+    sleep_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    """Hours slept as the athlete reports them, 0-16 in steps of 0.5 (migration 0028). NULL on
+    every older row and whenever the athlete leaves it out."""
     note: Mapped[str | None] = mapped_column(String(500), nullable=True)
     """Private free text; never logged, never shared without a `wellness` grant."""
+
+
+class RestDay(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One day the athlete marked as a rest day (2026-12-02; docs/DATA_MODEL.md "Rest days",
+    docs/API.md "Rest days", docs/LOAD_MODEL.md section 6.16). One row per athlete and day
+    (unique on `athlete_id`, `date`; `PUT /rest-days/{date}` is idempotent). The row is a fact
+    the athlete stated, with no number: a rest day and a not-logged day both add 0 AU to every
+    total, the row only says which zero is known rest. A mark on a day that also has a session
+    is ignored (the session wins). Data category: `training` (`app.core.sharing`), private by
+    default; no shared read path returns it yet. Deleted on request, never by a retention job.
+    """
+
+    __tablename__ = "rest_days"
+    __table_args__ = (UniqueConstraint("athlete_id", "date", name="uq_rest_days_athlete_id_date"),)
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
 
 
 class SorenessEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -461,11 +588,107 @@ class SorenessEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
     )
     date: Mapped[dt.date] = mapped_column(Date, nullable=False)
-    region_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    region_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    """A knowledge-base load region. Set on every row written before migration 0028 and by
+    clients that log from the body map; NULL when the entry names only an `area`."""
     severity: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     note: Mapped[str | None] = mapped_column(String(500), nullable=True)
     """Private free text; never logged, never shared without a `soreness` grant."""
+    # Migration 0028 (medical and biomechanics review, package H). All nullable: an older row
+    # has none of them and stays valid. A row has `area`, `region_id` or both (service-enforced).
+    area: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    """A pain-log body area (`knowledge_base/body_areas.yaml`), as the athlete chose it. NULL
+    on rows that carry only `region_id`; the API then derives the area from the region."""
+    side: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    """`left`, `right`, `both` or `centre`; NULL when not stated."""
+    participation: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    """The athlete's answer to "Did it change your training?": `none`, `full_with_symptoms`,
+    `reduced` or `could_not_train`; NULL when not answered."""
+    flags: Mapped[list[str] | None] = mapped_column(json_type(none_as_null=True), nullable=True)
+    """The optional ticks (`app.schemas.soreness.SorenessFlag`), in the fixed order; NULL when
+    none was ticked. The athlete's own statements, never an assessment."""
+
+
+class IllnessNote(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One illness note of one athlete on one day (migration 0028; docs/DATA_MODEL.md "Health
+    log", docs/API.md "Illness notes"): the symptoms the athlete ticked, whether they trained,
+    and an optional private note. Symptoms present, never a cause or a condition. Several
+    rows per day are allowed. Owner-only (`app.core.sharing.OWNER_ONLY_TABLES`): no grant
+    exposes it and no shared read path exists. Deleted per entry on request and with the
+    account (CASCADE), never by a retention job.
+    """
+
+    __tablename__ = "illness_notes"
+    __table_args__ = (Index("ix_illness_notes_athlete_id_date", "athlete_id", "date"),)
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
+    )
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    symptoms: Mapped[list[str]] = mapped_column(json_type(), nullable=False)
+    """One or more of `app.schemas.illness.IllnessSymptom`, in the fixed order."""
+    trained: Mapped[str] = mapped_column(String(8), nullable=False)
+    """`yes`, `reduced` or `no`."""
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    """Private free text; never logged, never shared."""
+
+
+class HealthProblem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One health-problem record the athlete keeps about themselves (migration 0028;
+    docs/DATA_MODEL.md "Health log", docs/API.md "Health problems"): when it started, the body
+    area and side, whether it began with a specific moment, the days of training or
+    competition missed, an optional end date and a private note. There is no field for a cause
+    or a condition name. Owner-only (`app.core.sharing.OWNER_ONLY_TABLES`). Deleted per record
+    on request and with the account (CASCADE).
+    """
+
+    __tablename__ = "health_problems"
+    __table_args__ = (
+        Index("ix_health_problems_athlete_id_onset_date", "athlete_id", "onset_date"),
+    )
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
+    )
+    onset_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    area: Mapped[str] = mapped_column(String(40), nullable=False)
+    """A pain-log body area (`knowledge_base/body_areas.yaml`)."""
+    side: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    sudden_onset: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    """Whether it began with a specific moment; NULL when the athlete did not say."""
+    days_missed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    """Days of training or competition missed so far, as the athlete counts them."""
+    end_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    """Private free text; never logged, never shared."""
+
+
+class Measurement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One measurement a professional took of the athlete, kept by the athlete (migration
+    0028; docs/DATA_MODEL.md "Health log", docs/API.md "Measurements"): the date, who measured,
+    the kind, a left and a right value, the unit and a private note. Stored and returned as
+    entered: no threshold, band or comparison is ever computed from it. Owner-only
+    (`app.core.sharing.OWNER_ONLY_TABLES`). Deleted per record on request and with the account
+    (CASCADE).
+    """
+
+    __tablename__ = "measurements"
+    __table_args__ = (Index("ix_measurements_athlete_id_date", "athlete_id", "date"),)
+
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("athletes.id", ondelete="CASCADE"), nullable=False
+    )
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    measured_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    """Who measured, as the athlete wrote it. Free text: never logged, never shared."""
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    """One of `app.schemas.health_records.MeasurementKind`."""
+    left_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    right_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str] = mapped_column(String(16), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    """Private free text; never logged, never shared."""
 
 
 class WeeklyReport(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -545,6 +768,14 @@ class Match(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     retired_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
     surface: Mapped[str | None] = mapped_column(String(32), nullable=True)
     self_rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    format: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """Migration 0030: `MatchFormat` (`best_of_3 | best_of_5 | pro_set | tiebreak_sets |
+    other`), entered by hand; null when not said."""
+    games_played: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    """Migration 0030: games played in the match as the athlete entered them (0-200); null when
+    not entered. Never derived from `score` here."""
+    doubles: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    """Migration 0030: true for doubles, false for singles, null when not said."""
 
     session: Mapped[TrainingSession] = relationship(back_populates="matches")
 
@@ -1142,8 +1373,12 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     """NULL only for an `org_admin` membership."""
     user_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    """NULL for a waiting invitation, and for an ended membership whose account was deleted
+    (migration 0025: SET NULL; account deletion deletes the person's open memberships and
+    invitations and anonymises their ended ones, so an athlete's transition report keeps "a
+    deleted account")."""
     role: Mapped[str] = mapped_column(String(32), nullable=False)
     """A `TeamRole` value (`app.schemas.teams`); String 32 from migration 0022."""
     status: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -1163,6 +1398,27 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 # --- Phase 7b T3: the shared record and the audit trail (migration 0023) ---------------------
+
+AUDIT_EVENT_SEQUENCE = Sequence("audit_events_seq", metadata=Base.metadata)
+"""Postgres sequence behind `audit_events.seq` (migration 0025). SQLite has no sequences."""
+
+_sqlite_audit_seq: dict[str, int] = {}
+"""SQLite only (tests): the last `audit_events.seq` handed out, per database URL."""
+
+
+def next_audit_seq(context: ExecutionContext) -> int:
+    """`audit_events.seq` default: `nextval('audit_events_seq')` on Postgres (one value per row,
+    also inside an executemany); on SQLite (tests only, one process) a counter seeded from
+    `MAX(seq)` of that database the first time."""
+    connection = context.root_connection
+    if connection.dialect.name == "postgresql":
+        return int(connection.execute(AUDIT_EVENT_SEQUENCE.next_value()).scalar_one())
+    key = f"{connection.engine.url}#{id(connection.engine)}"
+    if key not in _sqlite_audit_seq:
+        current = connection.execute(text("SELECT MAX(seq) FROM audit_events")).scalar()
+        _sqlite_audit_seq[key] = int(current or 0)
+    _sqlite_audit_seq[key] += 1
+    return _sqlite_audit_seq[key]
 
 
 class Record(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -1262,6 +1518,9 @@ class AuditEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     object_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     """No foreign key: the object may be gone (a deleted record keeps its audit rows)."""
     endpoint: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    seq: Mapped[int] = mapped_column(BigInteger, nullable=False, default=next_audit_seq)
+    """Insertion order (migration 0025): rows written in one request share `created_at`, so
+    every read of the trail orders by (`created_at`, `seq`), never by the random `id`."""
 
 
 def _refuse_access_log_change(*_args: Any) -> None:

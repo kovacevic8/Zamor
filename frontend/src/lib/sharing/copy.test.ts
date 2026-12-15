@@ -57,6 +57,41 @@ describe("sharing copy", () => {
     for (const text of strings) expect(text).not.toMatch(BANNED_WORDING);
   });
 
+  it("says since when an active grant has been shared, and nothing while it is not", () => {
+    const base = { starts_at: "2026-10-01T09:00:00Z", accepted_at: null, guardian_approved_at: null };
+    // Accepted, then approved by a guardian later: the approval is when sharing began.
+    expect(copy.sharingSince({ ...base, status: "active", accepted_at: "2026-10-03T10:00:00Z", guardian_approved_at: "2026-10-05T08:00:00Z" })).toBe("2026-10-05T08:00:00Z");
+    expect(copy.sharingSince({ ...base, status: "active", accepted_at: "2026-10-03T10:00:00Z" })).toBe("2026-10-03T10:00:00Z");
+    // A grant from before invitations existed has neither date: its own start.
+    expect(copy.sharingSince({ ...base, status: "active" })).toBe("2026-10-01T09:00:00Z");
+    for (const status of ["pending_acceptance", "pending_guardian", "declined", "revoked", "expired"] as const) {
+      expect(copy.sharingSince({ ...base, status, accepted_at: "2026-10-03T10:00:00Z" })).toBeNull();
+    }
+    expect(copy.sharingSinceText("Sat, 3 Oct 2026")).toBe("Sharing since Sat, 3 Oct 2026");
+  });
+
+  it("each category description names what is shown and what never is", () => {
+    expect(copy.CATEGORY_DESCRIPTIONS.load).toBe("Weekly total, days logged and body-region estimates.");
+    expect(copy.CATEGORY_DESCRIPTIONS.wellness).toMatch(/sleep, fatigue, stress and soreness\. Never your notes\.$/);
+    expect(copy.CATEGORY_DESCRIPTIONS.soreness).toMatch(/Body region, date and 0 to 10 rating\. Never your notes\.$/);
+    expect(copy.CATEGORY_DESCRIPTIONS.training).toMatch(/Never your notes\./);
+    expect(copy.CATEGORY_DESCRIPTIONS.training).toMatch(/A coach can propose sessions\.$/);
+    // A few words each at the point of choice (trim of 2026-12-03).
+    for (const text of Object.values(copy.CATEGORY_DESCRIPTIONS)) expect(text.split(/\s+/).length).toBeLessThanOrEqual(14);
+  });
+
+  it("tells someone nobody shares with yet how sharing starts, with their own account email when it is known", () => {
+    // One short line and at most three steps (trim of 2026-12-03).
+    expect(copy.HOW_SHARING_STARTS).toBe("Sharing starts with the athlete.");
+    expect(copy.sharingStartSteps("coach@example.com")).toEqual([
+      "The athlete opens Sharing in their account.",
+      "They enter your email (coach@example.com) and choose what you see.",
+      "You accept their invitation here.",
+    ]);
+    expect(copy.sharingStartSteps(null)[1]).toBe("They enter your account email and choose what you see.");
+    for (const step of copy.sharingStartSteps(null)) expect(step).not.toMatch(BANNED_WORDING);
+  });
+
   it("describes link endings in plain words", () => {
     expect(copy.linkEndedText("turned_18")).toBe("Ended when you turned 18");
     expect(copy.linkEndedText("cancelled_by_guardian")).toBe("Cancelled by your guardian");

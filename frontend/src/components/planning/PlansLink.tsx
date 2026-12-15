@@ -14,14 +14,22 @@ export function PlansLink() {
   return (
     <Link
       href="/plans"
-      className="flex min-h-11 items-center justify-between gap-2 rounded-card bg-surface px-4 py-3 text-sm font-semibold shadow-card hover:bg-surface-muted"
+      className="app-item"
       data-testid="plans-link"
     >
-      <span>{PLANS_LINK_LABEL}</span>
-      <span className="flex items-center gap-2">
-        {count > 0 ? <span className="font-normal text-muted">{openProposalsLabel(count)}</span> : null}
-        <span aria-hidden="true">›</span>
+      <span className="app-item-icon">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="4" y="5" width="16" height="15" rx="3" />
+          <path d="M4 10h16M9 3v4M15 3v4" />
+        </svg>
       </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="app-item-title font-medium">{PLANS_LINK_LABEL}</span>
+        {count > 0 ? <span className="text-[13px] leading-[18px] text-muted">{openProposalsLabel(count)}</span> : null}
+      </span>
+      <svg className="app-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path d="M6 3l5 5-5 5" />
+      </svg>
     </Link>
   );
 }

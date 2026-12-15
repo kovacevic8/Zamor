@@ -24,6 +24,9 @@ activities:
       hip_glutes: {muscular: 0.4}
       knee: {joint: 0.2}
       ankle_foot: {joint: 0.4}
+      neck: {muscular: 0.4, repetition: 0.4}
+      upper_arm: {muscular: 0.6, repetition: 0.6}
+      hand: {muscular: 0.2}
       whole_body: {metabolic: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -33,6 +36,11 @@ activities:
           work). Shoulder repetition is the signature of swimming training; no impact loading.
           Duration should be swimming time including short rests on the wall, not the full time
           at the pool.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: neck for breathing rotation and head position, upper_arm for
+          elbow flexors in the catch and triceps in the push phase, hand for holding the paddle
+          shape against the water. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: swim_meet
     name: Swim meet
@@ -54,6 +62,9 @@ activities:
       knee: {joint: 0.4}
       calves: {impact: 0.4}
       ankle_foot: {joint: 0.4}
+      neck: {muscular: 0.4, repetition: 0.2}
+      upper_arm: {muscular: 0.6, repetition: 0.4}
+      hand: {muscular: 0.2}
       whole_body: {metabolic: 0.8, neuromuscular: 1.0}
     mapping_confidence: low
     evidence:
@@ -62,6 +73,11 @@ activities:
           Competition day: warm-up, races and warm-down swimming. Duration should be swimming time
           (typically 30-60 minutes over a session), not hours at the venue. Races are maximal, so
           neuromuscular demand is high; starts and turns add leg drive and a little impact.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: neck for breathing rotation and head position, upper_arm for
+          elbow flexors in the catch and triceps in the push phase, hand for holding the paddle
+          shape against the water. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: swim_freestyle_set
     name: Freestyle set
@@ -80,6 +96,9 @@ activities:
       hip_flexors: {muscular: 0.4}
       quadriceps: {muscular: 0.2}
       ankle_foot: {joint: 0.2}
+      neck: {muscular: 0.4, joint: 0.2, repetition: 0.6}
+      upper_arm: {muscular: 0.6, repetition: 0.8}
+      hand: {muscular: 0.2}
       whole_body: {metabolic: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -88,6 +107,11 @@ activities:
           Continuous or interval freestyle at aerobic to threshold effort. Highest stroke count
           per minute of the strokes, so shoulder repetition is at the top of the scale; the
           flutter kick is light in most aerobic freestyle.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: neck for the head rotation of every breath, upper_arm for elbow
+          flexors in the catch and triceps in the push phase, hand for holding the paddle shape
+          against the water. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: swim_kick_set
     name: Kick set
@@ -105,8 +129,10 @@ activities:
       lumbar: {muscular: 0.4}
       trunk_obliques: {muscular: 0.4}
       knee: {joint: 0.4}
-      ankle_foot: {joint: 0.6}
+      ankle_foot: {joint: 0.4}
+      foot: {muscular: 0.2}
       shoulder: {muscular: 0.2}
+      neck: {muscular: 0.4}
       whole_body: {metabolic: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -115,6 +141,11 @@ activities:
           Legs-only swimming with a board or in streamline. Hip flexors and quadriceps carry the
           work; the ankle is held in sustained plantar flexion; the shoulders only hold the board.
           Fins increase ankle and knee demand (not modelled separately).
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: neck for the head-up position on a kickboard; part of the former
+          ankle_foot weight moves to foot (the foot is the propulsive surface of the kick). Expert
+          estimate, not yet reviewed by a sport scientist.
 
   - id: swim_pull_set
     name: Pull set
@@ -132,6 +163,9 @@ activities:
       forearm_wrist: {muscular: 0.6}
       trunk_obliques: {rotational: 0.4}
       lumbar: {muscular: 0.2}
+      neck: {muscular: 0.4, repetition: 0.6}
+      upper_arm: {muscular: 0.8, repetition: 0.8}
+      hand: {muscular: 0.4}
       whole_body: {metabolic: 0.8}
     mapping_confidence: moderate
     evidence:
@@ -139,6 +173,11 @@ activities:
         note: >-
           Arms-only freestyle with a buoy, usually with paddles that enlarge the hand and raise the
           force per stroke. The highest shoulder demand of the pool entries; no leg work.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: arms-only swimming raises upper_arm and hand demand (often with
+          paddles); neck for breathing rotation. Expert estimate, not yet reviewed by a sport
+          scientist.
 
   - id: swim_im_set
     name: IM / stroke set
@@ -160,6 +199,9 @@ activities:
       quadriceps: {muscular: 0.4}
       knee: {joint: 0.6}
       ankle_foot: {joint: 0.4}
+      neck: {muscular: 0.6, joint: 0.4, repetition: 0.4}
+      upper_arm: {muscular: 0.6, repetition: 0.8}
+      hand: {muscular: 0.2}
       whole_body: {metabolic: 0.8, neuromuscular: 0.4}
     mapping_confidence: low
     evidence:
@@ -169,6 +211,11 @@ activities:
           overhead recovery; breaststroke kick adds knee and adductor demand; backstroke is close
           to freestyle for the shoulder. A single-stroke set inherits this mixed profile, which is
           why confidence is low.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: neck for repeated neck extension to breathe in butterfly and
+          breaststroke, upper_arm for all four strokes, hand for holding the paddle shape against
+          the water. Expert estimate, not yet reviewed by a sport scientist.
 
   - id: swim_sprint_set
     name: Swim sprint set
@@ -190,6 +237,9 @@ activities:
       knee: {joint: 0.4}
       calves: {impact: 0.4}
       ankle_foot: {joint: 0.4}
+      neck: {muscular: 0.4, repetition: 0.2}
+      upper_arm: {muscular: 0.8, repetition: 0.6}
+      hand: {muscular: 0.2}
       whole_body: {neuromuscular: 1.0, metabolic: 0.8}
     mapping_confidence: low
     evidence:
@@ -199,6 +249,11 @@ activities:
           should be the set time including rests, which unit_scale partly offsets. Maximal stroke
           force raises shoulder muscular and tendon demand; starts and turns add explosive leg
           work and a little impact off the block and wall.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: upper_arm at high effort per stroke, neck with few breaths, hand
+          for holding the paddle shape against the water. Expert estimate, not yet reviewed by a
+          sport scientist.
 
   - id: open_water_swim
     name: Open water swim
@@ -215,6 +270,9 @@ activities:
       trunk_obliques: {rotational: 0.4}
       lumbar: {muscular: 0.4}
       hip_flexors: {muscular: 0.4}
+      neck: {muscular: 0.6, joint: 0.4, repetition: 0.6}
+      upper_arm: {muscular: 0.6, repetition: 0.8}
+      hand: {muscular: 0.2}
       whole_body: {metabolic: 0.8}
     mapping_confidence: low
     evidence:
@@ -223,3 +281,8 @@ activities:
           Continuous freestyle without walls or turns, so stroke count per minute is high and the
           legs do little; sighting adds some lower-back extension. Water temperature, wetsuit and
           chop change the effort a lot and are not modelled.
+      - type: expert_estimate
+        note: >-
+          KB 0.5.0 region coverage: neck for sighting (lifting the head forward) on top of breathing
+          rotation, upper_arm for continuous freestyle, hand for holding the paddle shape against
+          the water. Expert estimate, not yet reviewed by a sport scientist.

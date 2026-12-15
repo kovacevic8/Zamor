@@ -43,7 +43,8 @@ describe("KbChips", () => {
     expect(items[0]!.className).toContain("bg-primary ");
     expect(items[3]!.className).toContain("bg-primary-soft");
     expect(parts.textContent).not.toMatch(/very high|moderate|\blow\b/i);
-    expect(screen.getByText("Body parts come from the knowledge-base entry; the load estimate is computed after you save.")).toBeInTheDocument();
+    // No sentence under the chips (trim of 2026-12-03); the tier words stay for assistive technology.
+    expect(screen.queryByText(/Body parts come from the knowledge-base entry/)).toBeNull();
     expect(await runAxe(container)).toHaveNoViolations();
   });
 
@@ -53,6 +54,9 @@ describe("KbChips", () => {
     render(<KbChips canonicalId={null} nameRaw="red-ball footwork" kb={state()} onPick={onPick} />);
 
     expect(screen.getByText(NOT_RECOGNISED_YET)).toBeInTheDocument();
+    // The paragraph on what "not recognised" affects moved to /science (trim of 2026-12-03).
+    expect(screen.queryByTestId("not-recognised-effect")).toBeNull();
+    expect(screen.queryByText(/It is kept with the session/)).toBeNull();
     await user.click(screen.getByRole("button", { name: PICKER_TITLE }));
     const dialog = screen.getByRole("dialog", { name: PICKER_TITLE });
     await user.click(await within(dialog).findByRole("button", { name: /Tennis footwork drill/ }));

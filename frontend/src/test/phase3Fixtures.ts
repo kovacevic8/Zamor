@@ -15,15 +15,19 @@
 import { BODY_REGION_NAMES, isBodyRegionId } from "@/lib/load/regions";
 import { addDays } from "@/lib/load/week";
 import type {
-  GuidanceReason,
+  AreaGuidance,
+  BodyAreasResponse,
+  SafetyNotesResponse,
   SorenessEntry,
   SorenessGuidance,
   SorenessRangeResponse,
   VocabularyItem,
   VocabularyListResponse,
   WeeklyReport,
+  SleepHoursSummary,
   WellnessBaseline,
   WellnessCheckin,
+  WellnessComparison,
   WellnessMetric,
   WellnessRangeResponse,
   WellnessUpsertRequest,
@@ -40,7 +44,7 @@ export const FIXTURE_RANGE_START = addDays(FIXTURE_TODAY, -(FIXTURE_RANGE_DAYS -
 
 /** Copy of `backend/app/services/soreness.py` GUIDANCE_MESSAGE (rendered verbatim by the UI). */
 export const GUIDANCE_MESSAGE_FIXTURE =
-  "This pain has been severe or has lasted several days. It may be worth talking to a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it.";
+  "This may be worth having checked by a qualified professional, such as a physio or doctor. Zamor can't tell you what is causing it.";
 
 /** `backend/app/safety/language.py` SAFE_FALLBACK (the fallback narrative's text; drift-tested in `wording.test.ts`). */
 export const SAFE_FALLBACK_FIXTURE = SAFE_FALLBACK;
@@ -105,52 +109,115 @@ export function vocabularyItemsByPhrase(items: VocabularyItem[]): VocabularyItem
 
 export const WELLNESS_METRICS: readonly WellnessMetric[] = ["sleep_quality", "fatigue", "stress", "soreness"];
 
-/** 28-day means: the days before `date`, excluding it (backend `WellnessBaseline`). */
+/** 28-day window: the days before `date`, excluding it (backend `WellnessBaseline`). */
 export const BASELINE_WINDOW_DAYS = 28;
-/** Under this many logged days the mean (and every "vs your usual") is null. */
+/** Under this many logged days the mean is null. */
 export const BASELINE_MIN_DAYS = 3;
-/** Within this distance of the mean a day reads "about your usual". */
-export const ABOUT_USUAL_TOLERANCE = 0.5;
+/** Under this many logged days a comparison reads "not enough days yet" (backend `WellnessComparison`). */
+export const COMPARISON_MIN_DAYS = 14;
+
+const COMPARISON_LABELS = {
+  above: "above your usual",
+  below: "below your usual",
+  about: "about your usual",
+  not_enough_days: "not enough days yet",
+} as const;
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** The baselines as of `date`: the 28 days before it, excluding it, over `entries`. */
-export function baselinesAsOf(entries: readonly WellnessUpsertRequest[] | readonly WellnessCheckin[], date: string): WellnessBaseline[] {
+type WellnessRow = WellnessUpsertRequest & { date: string };
+
+function windowBefore(entries: readonly WellnessRow[], date: string): WellnessRow[] {
   const windowStart = addDays(date, -BASELINE_WINDOW_DAYS);
-  const inWindow = (entries as readonly WellnessCheckin[]).filter((entry) => entry.date >= windowStart && entry.date < date);
+  return entries.filter((entry) => entry.date >= windowStart && entry.date < date);
+}
+
+function meanOf(values: readonly number[]): number {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function sampleSd(values: readonly number[]): number {
+  const mean = meanOf(values);
+  return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1));
+}
+
+/** The baselines as of `date`: the 28 days before it, excluding it, over `entries`. */
+export function baselinesAsOf(entries: readonly WellnessRow[], date: string): WellnessBaseline[] {
+  const inWindow = windowBefore(entries, date);
   return WELLNESS_METRICS.map((metric) => {
     const values = inWindow.map((entry) => entry[metric]);
-    const mean = values.length >= BASELINE_MIN_DAYS ? round2(values.reduce((sum, v) => sum + v, 0) / values.length) : null;
-    return { metric, mean_28d: mean, days_logged: values.length };
+    return {
+      metric,
+      mean_28d: values.length >= BASELINE_MIN_DAYS ? round2(meanOf(values)) : null,
+      days_logged: values.length,
+      sd_28d: values.length >= COMPARISON_MIN_DAYS ? round2(sampleSd(values)) : null,
+    };
   });
 }
 
-export function describeVsUsualValue(value: number, mean: number | null): VsUsual | null {
-  if (mean === null) return null;
+/**
+ * One value against the values of the 28 days before it (backend `WellnessComparison`): above
+ * or below only at one standard deviation or more from the mean and with 14 or more logged
+ * days (with a standard deviation of 0, any different value); under 14 days "not enough days yet".
+ */
+export function comparisonOf(value: number, values: readonly number[]): WellnessComparison {
+  if (values.length < COMPARISON_MIN_DAYS) {
+    return { status: "not_enough_days", label: COMPARISON_LABELS.not_enough_days, days_used: values.length, mean_28d: null, sd_28d: null };
+  }
+  const mean = meanOf(values);
+  const sd = sampleSd(values);
   const diff = value - mean;
-  if (Math.abs(diff) <= ABOUT_USUAL_TOLERANCE) return "about your usual";
-  return diff > 0 ? "above your usual" : "below your usual";
+  const away = sd === 0 ? diff !== 0 : Math.abs(diff) >= sd;
+  const status = !away ? "about" : diff > 0 ? "above" : "below";
+  return { status, label: COMPARISON_LABELS[status], days_used: values.length, mean_28d: round2(mean), sd_28d: round2(sd) };
 }
 
-/** A check-in with its descriptors against `baselines`. */
-export function checkinWithUsual(date: string, body: WellnessUpsertRequest, baselines: WellnessBaseline[]): WellnessCheckin {
-  const meanOf = (metric: WellnessMetric) => baselines.find((b) => b.metric === metric)?.mean_28d ?? null;
+/** Hours slept around `date`: the 7 days ending on it, and the 28 days before it. */
+export function sleepSummaryAsOf(entries: readonly WellnessRow[], date: string): SleepHoursSummary {
+  const hours = (rows: readonly WellnessRow[]) => rows.flatMap((entry) => (typeof entry.sleep_hours === "number" ? [entry.sleep_hours] : []));
+  const week = hours(entries.filter((entry) => entry.date > addDays(date, -7) && entry.date <= date));
+  const before = hours(windowBefore(entries, date));
+  return {
+    mean_7d: week.length > 0 ? round2(meanOf(week)) : null,
+    days_7d: week.length,
+    mean_28d: before.length >= BASELINE_MIN_DAYS ? round2(meanOf(before)) : null,
+    sd_28d: before.length >= COMPARISON_MIN_DAYS ? round2(sampleSd(before)) : null,
+    days_logged: before.length,
+  };
+}
+
+/** A check-in with its comparisons against the `earlier` entries (any dates; only the 28 days before count). */
+export function checkinWithUsual(date: string, body: WellnessUpsertRequest, earlier: readonly WellnessRow[]): WellnessCheckin {
+  const inWindow = windowBefore(earlier, date);
+  const compare = (metric: WellnessMetric) => comparisonOf(body[metric], inWindow.map((entry) => entry[metric]));
+  const comparison = {
+    sleep_quality: compare("sleep_quality"),
+    fatigue: compare("fatigue"),
+    stress: compare("stress"),
+    soreness: compare("soreness"),
+    sleep_hours:
+      typeof body.sleep_hours === "number"
+        ? comparisonOf(body.sleep_hours, inWindow.flatMap((entry) => (typeof entry.sleep_hours === "number" ? [entry.sleep_hours] : [])))
+        : null,
+  };
+  const label = (metric: WellnessMetric): VsUsual | null => {
+    const found = comparison[metric];
+    return found.status === "not_enough_days" ? null : (found.label as VsUsual);
+  };
   return {
     date,
     sleep_quality: body.sleep_quality,
     fatigue: body.fatigue,
     stress: body.stress,
     soreness: body.soreness,
+    sleep_hours: body.sleep_hours ?? null,
     note: body.note ?? null,
-    vs_usual: {
-      sleep_quality: describeVsUsualValue(body.sleep_quality, meanOf("sleep_quality")),
-      fatigue: describeVsUsualValue(body.fatigue, meanOf("fatigue")),
-      stress: describeVsUsualValue(body.stress, meanOf("stress")),
-      soreness: describeVsUsualValue(body.soreness, meanOf("soreness")),
-    },
-    baselines,
+    vs_usual: { sleep_quality: label("sleep_quality"), fatigue: label("fatigue"), stress: label("stress"), soreness: label("soreness") },
+    comparison,
+    sleep: sleepSummaryAsOf([...earlier.filter((entry) => entry.date !== date), { ...body, date }], date),
+    baselines: baselinesAsOf(earlier, date),
   };
 }
 
@@ -172,7 +239,7 @@ const WELLNESS_SEED: ReadonlyArray<readonly [string, number, number, number, num
 export function seededWellness(): WellnessCheckin[] {
   const items: WellnessCheckin[] = [];
   for (const [date, sleep_quality, fatigue, stress, soreness, note] of WELLNESS_SEED) {
-    items.push(checkinWithUsual(date, { sleep_quality, fatigue, stress, soreness, note }, baselinesAsOf(items, date)));
+    items.push(checkinWithUsual(date, { sleep_quality, fatigue, stress, soreness, note }, items));
   }
   return items;
 }
@@ -181,19 +248,125 @@ export function seededWellness(): WellnessCheckin[] {
 export const WELLNESS_RANGE_FIXTURE: WellnessRangeResponse = {
   items: seededWellness(),
   baselines: baselinesAsOf(seededWellness(), FIXTURE_TODAY),
+  sleep: sleepSummaryAsOf(seededWellness(), FIXTURE_TODAY),
   start: FIXTURE_RANGE_START,
   end: FIXTURE_TODAY,
 };
 
 // --- Soreness and pain -----------------------------------------------------------------------
 
-/** The backend's guidance window: the 7 days ending on the reference date. */
+/** `several_days` and `rated_high` look at the 7 days ending on the reference date. */
 export const GUIDANCE_WINDOW_DAYS = 7;
-export const SEVERE_THRESHOLD = 7;
-export const PERSISTENT_DAYS = 3;
+/** Ticks and the training answer count for the 14 days ending on the reference date. */
+export const STATEMENT_WINDOW_DAYS = 14;
+/** No rule reads further back than this. */
+export const LOOKBACK_DAYS = 42;
+export const RATED_HIGH_THRESHOLD = 7;
+export const SEVERAL_DAYS = 3;
+
+/** Copy of `backend/knowledge_base/body_areas.yaml`: the 18 body areas in display order. */
+export const BODY_AREAS_FIXTURE: BodyAreasResponse = {
+  kb_version: FIXTURE_KB_VERSION,
+  areas: [
+    { id: "head", name: "Head" },
+    { id: "neck", name: "Neck" },
+    { id: "shoulder", name: "Shoulder" },
+    { id: "upper_arm", name: "Upper arm" },
+    { id: "elbow", name: "Elbow" },
+    { id: "forearm", name: "Forearm" },
+    { id: "wrist", name: "Wrist" },
+    { id: "hand", name: "Hand and fingers" },
+    { id: "chest", name: "Chest" },
+    { id: "thoracic_spine", name: "Upper and middle back" },
+    { id: "lumbosacral", name: "Lower back" },
+    { id: "abdomen", name: "Abdomen" },
+    { id: "hip_groin", name: "Hip and groin" },
+    { id: "thigh", name: "Thigh" },
+    { id: "knee", name: "Knee" },
+    { id: "lower_leg", name: "Lower leg" },
+    { id: "ankle", name: "Ankle" },
+    { id: "foot", name: "Foot and toes" },
+  ],
+  region_to_area: {
+    neck: "neck",
+    shoulder: "shoulder",
+    upper_arm: "upper_arm",
+    elbow: "elbow",
+    forearm_wrist: "forearm",
+    hand: "hand",
+    upper_back: "thoracic_spine",
+    chest: "chest",
+    trunk_obliques: "abdomen",
+    lumbar: "lumbosacral",
+    hip_glutes: "hip_groin",
+    hip_adductors: "hip_groin",
+    hip_flexors: "hip_groin",
+    quadriceps: "thigh",
+    hamstrings: "thigh",
+    knee: "knee",
+    calves: "lower_leg",
+    shin: "lower_leg",
+    achilles: "lower_leg",
+    ankle_foot: "ankle",
+    foot: "foot",
+  },
+  sides: [
+    { id: "left", label: "Left" },
+    { id: "right", label: "Right" },
+    { id: "both", label: "Both sides" },
+    { id: "centre", label: "Centre" },
+  ],
+  participation: [
+    { id: "none", label: "No" },
+    { id: "full_with_symptoms", label: "Trained fully but felt it" },
+    { id: "reduced", label: "Did less or changed it" },
+    { id: "could_not_train", label: "Could not train" },
+  ],
+  flags: [
+    { id: "night_pain", label: "Woke me at night" },
+    { id: "hurts_to_walk", label: "Hurts to walk on" },
+    { id: "swelling", label: "Swollen" },
+    { id: "locking_giving_way", label: "Locks, catches or gives way" },
+    { id: "numbness_weakness", label: "Numbness, tingling or weakness" },
+    { id: "sudden_onset", label: "Started with a specific moment" },
+  ],
+};
+
+/** Copy of `backend/app/services/soreness.py` REASON_TEXT, in REASON_ORDER (rendered verbatim by the UI). */
+export const REASON_TEXT_FIXTURE: Readonly<Record<string, string>> = {
+  changed_training: "You said it stopped or changed your training.",
+  "flag:night_pain": "You ticked: woke me at night.",
+  "flag:hurts_to_walk": "You ticked: hurts to walk on.",
+  "flag:swelling": "You ticked: swollen.",
+  "flag:locking_giving_way": "You ticked: locks, catches or gives way.",
+  "flag:numbness_weakness": "You ticked: numbness, tingling or weakness.",
+  "flag:sudden_onset": "You ticked: started with a specific moment.",
+  several_days: "Logged on 3 or more days this week.",
+  over_three_weeks: "Logged for more than 3 weeks.",
+  rated_high: "You rated it 7 or more.",
+};
+
+/** Copy of `backend/app/safety/notes.py` as `GET /safety-info` serves it (rendered verbatim by the UI). */
+export const SAFETY_NOTES_FIXTURE: SafetyNotesResponse = {
+  items: [
+    {
+      id: "head_knock",
+      title: "A knock to the head",
+      text: "After a knock to the head: neck pain, double vision, weakness or tingling in arms or legs, a severe or worsening headache, a seizure, passing out, repeated vomiting, or growing confusion are reasons to get urgent medical help. After any knock to the head with symptoms, sports medicine guidance is to stop activity until assessed by a doctor.",
+      shown_when: "area_head",
+    },
+    {
+      id: "exertion_symptoms",
+      title: "Symptoms during exercise",
+      text: "During exercise: chest pain or pressure, fainting or nearly fainting, a racing or irregular heartbeat, or breathlessness far beyond the effort are reasons to stop and get medical assessment.",
+      shown_when: "always",
+    },
+  ],
+};
 
 type SorenessSeed = { id: string; date: string; region_id: string; severity: number; kind: "soreness" | "pain"; note: string | null };
 
+/** Seeded entries are "old rows": a load region only, no side, training answer or ticks. */
 const SORENESS_SEED: readonly SorenessSeed[] = [
   { id: "c2b8f1d3-2e4a-4f6b-8c7d-9e0f1a2b3c01", date: "2026-09-30", region_id: "calves", severity: 4, kind: "soreness", note: null },
   { id: "c2b8f1d3-2e4a-4f6b-8c7d-9e0f1a2b3c02", date: "2026-10-05", region_id: "hamstrings", severity: 3, kind: "soreness", note: "After nordics" },
@@ -204,61 +377,121 @@ const SORENESS_SEED: readonly SorenessSeed[] = [
   { id: "c2b8f1d3-2e4a-4f6b-8c7d-9e0f1a2b3c07", date: "2026-10-10", region_id: "quadriceps", severity: 5, kind: "soreness", note: null },
 ];
 
-export const FIXTURE_SEVERE_REGION = "shoulder";
-export const FIXTURE_PERSISTENT_REGION = "knee";
+/** The seeded area whose guidance reason is `rated_high` (one pain entry rated 8). */
+export const FIXTURE_RATED_HIGH_AREA = "shoulder";
+/** The seeded area whose guidance reason is `several_days` (pain on three days of the week). */
+export const FIXTURE_SEVERAL_DAYS_AREA = "knee";
 
 export function fixtureRegionName(regionId: string): string {
   return isBodyRegionId(regionId) ? BODY_REGION_NAMES[regionId] : regionId;
 }
 
+export function fixtureAreaName(areaId: string): string {
+  return BODY_AREAS_FIXTURE.areas.find((area) => area.id === areaId)?.name ?? fixtureRegionName(areaId);
+}
+
+type GuidanceInput = Pick<SorenessEntry, "date" | "severity" | "kind" | "participation" | "flags">;
+type AreaInput = Pick<SorenessEntry, "area" | "side">;
+
 /**
- * The backend rule (`app.services.soreness.evaluate_guidance`) over `pain` entries only, as of
- * `asOf`: `severe` when one is rated 7 or more in the 7 days ending on `asOf`, `persistent`
- * when there are entries on 3 or more consecutive days in that window. Soreness never counts.
+ * The backend rule (`app.services.soreness.reason_codes`) for one body area and side as of
+ * `asOf`: the training answer and ticks over 14 days (soreness and pain), pain on 3 or more of
+ * the last 7 days, pain entries more than 21 days apart, a pain entry rated 7 or more.
  */
-export function guidanceAsOf(
-  entries: ReadonlyArray<Pick<SorenessEntry, "date" | "region_id" | "severity" | "kind">>,
-  regionId: string,
-  asOf: string,
-): SorenessGuidance {
-  const windowStart = addDays(asOf, -(GUIDANCE_WINDOW_DAYS - 1));
-  const pain = entries.filter(
-    (entry) => entry.region_id === regionId && entry.kind === "pain" && entry.date >= windowStart && entry.date <= asOf,
-  );
-  const reasons: GuidanceReason[] = [];
-  if (pain.some((entry) => entry.severity >= SEVERE_THRESHOLD)) reasons.push("severe");
-  const dates = [...new Set(pain.map((entry) => entry.date))].sort();
-  let run = 0;
-  let previous: string | null = null;
-  let longest = 0;
-  for (const date of dates) {
-    run = previous !== null && addDays(previous, 1) === date ? run + 1 : 1;
-    longest = Math.max(longest, run);
-    previous = date;
-  }
-  if (longest >= PERSISTENT_DAYS) reasons.push("persistent");
-  return { show: reasons.length > 0, reasons, message: reasons.length > 0 ? GUIDANCE_MESSAGE_FIXTURE : null };
+export function reasonCodes(entries: readonly GuidanceInput[], asOf: string): string[] {
+  const lookback = entries.filter((entry) => entry.date >= addDays(asOf, -(LOOKBACK_DAYS - 1)) && entry.date <= asOf);
+  const fortnightStart = addDays(asOf, -(STATEMENT_WINDOW_DAYS - 1));
+  const fortnight = lookback.filter((entry) => entry.date >= fortnightStart);
+  const weekPain = lookback.filter((entry) => entry.kind === "pain" && entry.date >= addDays(asOf, -(GUIDANCE_WINDOW_DAYS - 1)));
+  const found = new Set<string>();
+  const answers = fortnight.map((entry) => entry.participation);
+  const limited = answers.filter((answer) => answer === "reduced" || answer === "could_not_train").length;
+  if (limited >= 2 || answers.includes("could_not_train")) found.add("changed_training");
+  for (const entry of fortnight) for (const flag of entry.flags) found.add(`flag:${flag}`);
+  if (new Set(weekPain.map((entry) => entry.date)).size >= SEVERAL_DAYS) found.add("several_days");
+  const painDays = lookback.filter((entry) => entry.kind === "pain").map((entry) => entry.date).sort();
+  const first = painDays[0];
+  const last = painDays[painDays.length - 1];
+  if (painDays.length >= 3 && first && last && addDays(first, 21) < last && last >= fortnightStart) found.add("over_three_weeks");
+  if (weekPain.some((entry) => entry.severity >= RATED_HIGH_THRESHOLD)) found.add("rated_high");
+  return Object.keys(REASON_TEXT_FIXTURE).filter((code) => found.has(code));
+}
+
+export function guidanceFor(codes: readonly string[]): SorenessGuidance {
+  return {
+    show: codes.length > 0,
+    reasons: [...codes],
+    reason_details: codes.map((code) => ({ code, text: REASON_TEXT_FIXTURE[code] ?? code })),
+    message: codes.length > 0 ? GUIDANCE_MESSAGE_FIXTURE : null,
+  };
+}
+
+/** The guidance for one body area and side as of `asOf`, over every entry given. */
+export function guidanceAsOf(entries: ReadonlyArray<GuidanceInput & AreaInput>, key: AreaInput, asOf: string): SorenessGuidance {
+  return guidanceFor(reasonCodes(entries.filter((entry) => entry.area === key.area && entry.side === key.side), asOf));
+}
+
+/** A stored entry as the API returns it, without its guidance: the area is the one sent, else the region's. */
+export function sorenessRow(
+  seed: Pick<SorenessEntry, "id" | "date" | "severity" | "kind" | "note"> & Partial<Pick<SorenessEntry, "region_id" | "area" | "side" | "participation" | "flags">>,
+): Omit<SorenessEntry, "guidance"> {
+  const regionId = seed.region_id ?? null;
+  const area = seed.area ?? (regionId ? BODY_AREAS_FIXTURE.region_to_area[regionId] ?? null : null);
+  const areaName = area ? fixtureAreaName(area) : null;
+  return {
+    id: seed.id,
+    date: seed.date,
+    region_id: regionId,
+    region_name: regionId ? fixtureRegionName(regionId) : areaName ?? "",
+    area,
+    area_name: areaName,
+    side: seed.side ?? null,
+    severity: seed.severity,
+    kind: seed.kind,
+    participation: seed.participation ?? null,
+    flags: seed.flags ?? [],
+    note: seed.note,
+  };
 }
 
 /** Each seeded entry with its guidance as of its own date. */
 export function seededSoreness(): SorenessEntry[] {
-  return SORENESS_SEED.map((seed) => ({
-    ...seed,
-    region_name: fixtureRegionName(seed.region_id),
-    guidance: guidanceAsOf(SORENESS_SEED, seed.region_id, seed.date),
-  }));
+  const rows = SORENESS_SEED.map(sorenessRow);
+  return rows.map((row) => ({ ...row, guidance: guidanceAsOf(rows, row, row.date) }));
 }
 
-/** `guidance_by_region` as of `asOf` for every region with an entry in the range or the window. */
+const SIDE_ORDER: Readonly<Record<string, number>> = { left: 0, right: 1, both: 2, centre: 3 };
+
+/** `guidance_by_area` as of `end`: one row per area and side with an entry in the range or the 42 days ending on `end`. */
+export function guidanceByArea(entries: readonly SorenessEntry[], start: string, end: string): AreaGuidance[] {
+  const windowStart = addDays(end, -(LOOKBACK_DAYS - 1));
+  const shown = entries.filter((entry) => entry.date <= end && (entry.date >= start || entry.date >= windowStart));
+  const keys = new Map<string, AreaInput>();
+  for (const entry of shown) keys.set(`${entry.area ?? "whole_body"}|${entry.side ?? ""}`, { area: entry.area, side: entry.side });
+  const order = BODY_AREAS_FIXTURE.areas.map((area) => area.id);
+  const rank = (key: AreaInput) => (key.area && order.includes(key.area) ? order.indexOf(key.area) : order.length);
+  return [...keys.values()]
+    .sort((a, b) => rank(a) - rank(b) || (a.side ? SIDE_ORDER[a.side] ?? 4 : 4) - (b.side ? SIDE_ORDER[b.side] ?? 4 : 4))
+    .map((key) => ({
+      ...guidanceAsOf(entries, key, end),
+      area: key.area ?? "whole_body",
+      area_name: key.area ? fixtureAreaName(key.area) : "Whole body",
+      side: key.side,
+    }));
+}
+
+/** `guidance_by_region` (superseded, kept for older clients): per region id, the reasons of its entries' areas. */
 export function guidanceByRegion(entries: readonly SorenessEntry[], start: string, end: string): Record<string, SorenessGuidance> {
-  const windowStart = addDays(end, -(GUIDANCE_WINDOW_DAYS - 1));
-  const regions = new Set(
-    entries
-      .filter((entry) => (entry.date >= start && entry.date <= end) || (entry.date >= windowStart && entry.date <= end))
-      .map((entry) => entry.region_id),
-  );
+  const rows = guidanceByArea(entries, start, end);
   const result: Record<string, SorenessGuidance> = {};
-  for (const regionId of [...regions].sort()) result[regionId] = guidanceAsOf(entries, regionId, end);
+  const regions = [...new Set(entries.flatMap((entry) => (entry.region_id ? [entry.region_id] : [])))].sort();
+  for (const regionId of regions) {
+    const mine = entries.filter((entry) => entry.region_id === regionId);
+    const codes = new Set(rows.filter((row) => mine.some((entry) => (entry.area ?? "whole_body") === row.area && entry.side === row.side)).flatMap((row) => row.reasons));
+    if (mine.some((entry) => entry.date <= end && (entry.date >= start || entry.date >= addDays(end, -(LOOKBACK_DAYS - 1))))) {
+      result[regionId] = guidanceFor(Object.keys(REASON_TEXT_FIXTURE).filter((code) => codes.has(code)));
+    }
+  }
   return result;
 }
 
@@ -267,6 +500,7 @@ export const SORENESS_RANGE_FIXTURE: SorenessRangeResponse = {
   items: seededSoreness(),
   start: FIXTURE_RANGE_START,
   end: FIXTURE_TODAY,
+  guidance_by_area: guidanceByArea(seededSoreness(), FIXTURE_RANGE_START, FIXTURE_TODAY),
   guidance_by_region: guidanceByRegion(seededSoreness(), FIXTURE_RANGE_START, FIXTURE_TODAY),
 };
 

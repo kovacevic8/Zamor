@@ -64,6 +64,7 @@ describe("endpoints", () => {
       handedness: null,
       timezone: "UTC",
       units: "metric" as const,
+      primary_use: "athlete" as const,
       accepted_terms_version: "3f9c1a0b7d2e",
       accepted_privacy_version: "8b41c0de92aa",
     };
