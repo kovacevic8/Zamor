@@ -844,22 +844,17 @@ body renderer and the wave are ported.
 
 ### 16.6 Heat colours, Simple and Detailed, voice (owner, 2026-12-01)
 
-- **One hue since 2026-12-04** (owner approval of `docs/research/medical-biomechanics-review.md`
-  step 1, section 3.4; supersedes the green-to-red scale described in the rest of this bullet):
-  the five levels are one warm sand hue, the website's cream-to-ink ramp turned for the dark
-  canvas, from faint (None, `#33302B`, 1.5:1 on the canvas, 1.9:1 against Low) to strong (Very
-  high, `#F2E8D8`): `--load-*` and `.app-heat-scale` in `app.css`, `GLOW_STOPS` in
-  `avatar3d.js`, `.lv-*` on the Science page. On the near-black canvas "more" is lighter, so
-  the ramp runs dark to light. Never red, orange or green; text on each swatch is 5.9:1 or
-  better (light text on None and Low, dark on the rest). The Science page describes the shades
-  instead of explaining that red is not a warning. Tested in `src/lib/load/loadScale.test.ts`.
-- *Before 2026-12-04:* **The load scale is a heat map from green to red** (owner decision; supersedes "never red,
-  orange or green" of sections 1 and 16.1 for the app; the public website keeps its ink ramp).
-  Green = nothing, then yellow-green, amber, orange, red = the most loaded region or cell of
-  the period (`--load-*` in `app.css`, the 3D body's `GLOW_STOPS`). It stays relative to the
-  athlete's own period and is never the only cue: every region still prints its number, its
-  level word and "Levels are relative to your other regions this week." Red means "most of
-  this week's load", not a warning; no copy may say otherwise (SAFETY_AND_LANGUAGE).
+- **The load scale is a heat map from green to red** (owner decision of 2026-12-01, restored
+  by the owner on 2026-12-15; between 2026-12-04 and 2026-12-15 the scale was one warm sand hue,
+  after step 1 of `docs/research/medical-biomechanics-review.md`, section 3.4, which the owner
+  has now reversed). Green = nothing (`#1F6B49`), then green (`#2FA36B`), yellow-green
+  (`#C9CF4A`), amber (`#F0B03C`) and red (`#E5533D`) = the most loaded region or cell of the
+  period: `--load-*` and `.app-heat-scale` in `app.css` and `globals.css`, `GLOW_STOPS` in
+  `avatar3d.js`, `.lv-*` on the Science page. It stays relative to the athlete's own period and
+  is never the only cue: every region still prints its level word or code. Red means "most of
+  this week's load", not a warning; no copy may say otherwise (SAFETY_AND_LANGUAGE), and the
+  Science page says so. Text on each swatch is 5.4:1 or better. Tested in
+  `src/lib/load/loadScale.test.ts`. Not yet seen by safety-reviewer since the restore.
 - **Simple is minimal, Detailed is precise.** A screen sets `data-view` on its root; whatever
   explains, compares or lists carries `app-detail-only` and shows in Detailed alone.
   - Today, Simple: the weekly total (one large number, its change pill and its info control),
@@ -905,7 +900,7 @@ reintroduce card containers.** The public website is untouched.
 | `--primary` | `#F5F5F2` on `#0A0A0B` text | white pill links, "Ask" |
 | `--accent` | peach `#FF9B6A`, text `#1A0E07` (9:1) | the primary button, the + button, the mic, the change pill, the selected tab's line or dot, the highest day, list icons |
 | `--focus`, `--app-link` | mint `#8EE6B8` (13:1) | focus ring (2px), links, text buttons, the switch when on |
-| `--load-rest … --load-very-high` | `#33302B`, `#615A50`, `#958B7C`, `#C8BCA9`, `#F2E8D8` | the load scale, one sand hue from faint to strong (16.6, changed 2026-12-04): relative, never the only cue; text on each is 5.9:1 or better |
+| `--load-rest … --load-very-high` | `#1F6B49`, `#2FA36B`, `#C9CF4A`, `#F0B03C`, `#E5533D` | the load scale, a heat map from green to red (16.6, restored 2026-12-15): relative, never the only cue; text on each is 5.4:1 or better |
 | `--error` | warm text `#FFC4A3` | form errors only |
 
 Type: Geist 15/20 at −0.01em, Geist Mono for labels. Page title 30/34, 500, −0.035em, with the

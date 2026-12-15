@@ -94,7 +94,7 @@ export const BODY_3D_FAILED = "The 3D body couldn't be shown. The regions are li
 
 /**
  * The live 3D body (three.js, the MakeHuman CC0 mesh): a softly lit figure on which each region
- * is shaded in one hue, faint to strong, by its share of the load (the app's load scale, avatar3d
+ * is coloured green to red by its share of the load (the app's load scale, avatar3d
  * `GLOW_STOPS`), a heat map on the body itself, straight on the canvas with a soft halo behind it
  * (design/zamor-handoff-v3 app-body: Front / Back / Left / Right above, the Low to High scale under it). A picture: pointer users can turn it and tap a region, and the same regions
  * with their numbers are real controls rendered by `BodyMap` beside it, so nothing here is the

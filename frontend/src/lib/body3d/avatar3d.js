@@ -33,12 +33,12 @@ export const SKIN_TONES = [
 ];
 const TINT = [0xb4, 0x45, 0x10]; // load tint blended over skin
 // Colour for a region given its relative load (0..1, or 0 = none) and mode.
-// Silhouette ("glow") palette: a dark warm body; load glows in one sand hue, faint to strong.
-// Zamor (2026-12-04, medical-biomechanics review 3.4): one warm sand hue from faint (nothing) to
-// strong (the most loaded region this week), never red, orange or green. Stops: #33302B (none),
-// #615A50, #958B7C (45%), #C8BCA9 (70%), #F2E8D8; the same as `--load-*` and `.app-heat-scale`
-// in src/app/app.css.
-const GLOW_STOPS = [[0, [0x33, 0x30, 0x2b]], [0.01, [0x61, 0x5a, 0x50]], [0.45, [0x95, 0x8b, 0x7c]], [0.7, [0xc8, 0xbc, 0xa9]], [1, [0xf2, 0xe8, 0xd8]]];
+// Silhouette ("glow") palette: a dark warm body; load glows as a heat map.
+// Zamor (2026-12-15, owner decision, docs/DESIGN.md 16.6): green (nothing) through yellow-green
+// and amber to red (the most loaded region this week). Red is "most of this week's load", not a
+// warning. Stops: #1F6B49 (none), #2FA36B, #C9CF4A (45%), #F0B03C (70%), #E5533D; the same as
+// `--load-*` and `.app-heat-scale` in src/app/app.css.
+const GLOW_STOPS = [[0, [0x1f, 0x6b, 0x49]], [0.01, [0x2f, 0xa3, 0x6b]], [0.45, [0xc9, 0xcf, 0x4a]], [0.7, [0xf0, 0xb0, 0x3c]], [1, [0xe5, 0x53, 0x3d]]];
 export const GLOW_BASE = GLOW_STOPS[0][1];
 export function glowColor(t) {
   const x = Math.max(0, Math.min(1, t));

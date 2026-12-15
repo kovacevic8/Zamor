@@ -34,22 +34,21 @@
   --accent-foreground: #1a0e07;
   --accent-soft: rgba(255, 155, 106, 0.1);
   /*
-   * The load scale: one warm sand hue (the website's cream-to-ink ramp, turned for the dark
-   * canvas), from faint (None, just off the canvas) to strong (Very high, near cream). Never red,
-   * orange or green (docs/DESIGN.md 16.6, medical-biomechanics review 3.4). Relative to the
-   * athlete's own week, never a verdict: every swatch still prints its level word. Neighbouring
-   * steps differ by 1.5:1 or more; None is 1.5:1 on the canvas and 1.9:1 against Low.
+   * The load scale: a heat map from green (None) through yellow-green and amber to red (Very
+   * high), restored on 2026-12-15 by owner decision (docs/DESIGN.md 16.6; it replaces the one-hue
+   * sand ramp of 2026-12-04). Relative to the athlete's own week, never a verdict: red means
+   * "most of this week's load", not a warning, and every swatch still prints its level word.
    */
-  --load-rest: #33302b;
-  --load-low: #615a50;
-  --load-moderate: #958b7c;
-  --load-high: #c8bca9;
-  --load-very-high: #f2e8d8;
-  --on-load-rest: #f5f5f2; /* 12.0:1 */
-  --on-load-low: #f5f5f2; /* 6.2:1 */
-  --on-load-moderate: #0a0a0b; /* 5.9:1 */
-  --on-load-high: #0a0a0b; /* 10.6:1 */
-  --on-load-very-high: #0a0a0b; /* 16.3:1 */
+  --load-rest: #1f6b49;
+  --load-low: #2fa36b;
+  --load-moderate: #c9cf4a;
+  --load-high: #f0b03c;
+  --load-very-high: #e5533d;
+  --on-load-rest: #f5f5f2; /* 5.9:1 */
+  --on-load-low: #0a0a0b; /* 6.2:1 */
+  --on-load-moderate: #0a0a0b; /* 11.6:1 */
+  --on-load-high: #0a0a0b; /* 10.4:1 */
+  --on-load-very-high: #0a0a0b; /* 5.4:1 */
   /* Form errors only, never load; warm text instead of red. */
   --error: #ffc4a3;
   --error-soft: rgba(255, 155, 106, 0.12);
@@ -1306,11 +1305,11 @@ button.app-pill-mint::after {
   border-radius: 0 !important;
   outline-offset: -3px;
 }
-/* The load scale (handoff `.scale`): the body's own colours, low to high (avatar3d GLOW_STOPS), one hue. */
+/* The load scale (handoff `.scale`): the body's own colours, low to high (avatar3d GLOW_STOPS). */
 .app-heat-scale {
   height: 6px;
   border-radius: 3px;
-  background: linear-gradient(90deg, #615a50, #958b7c 45%, #c8bca9 70%, #f2e8d8);
+  background: linear-gradient(90deg, #2fa36b, #c9cf4a 45%, #f0b03c 70%, #e5533d);
 }
 .app-region-row[aria-pressed="true"] {
   border-bottom-color: var(--focus);

@@ -25,23 +25,21 @@
   --accent-foreground: #0e1a4b;
   --accent-soft: #f3ffcc;
   /*
-   * The load scale outside the app theme: the same one warm sand hue as `app.css` (2026-12-04,
-   * medical-biomechanics review 3.4: one hue everywhere, never blue in one place and sand in
-   * another), from faint (None) to strong (Very high) on a light canvas (white surface). Steps of
-   * 1.5:1 or more, None 1.8:1 from Low; text on every swatch at 4.5:1 or more
+   * The load scale outside the app theme: the same green-to-red heat scale as `app.css`
+   * (2026-12-15, owner decision; one scale everywhere). Text on every swatch at 4.5:1 or more
    * (`lib/load/loadScale.test.ts`). Every swatch still prints its level word or code.
    */
-  --load-rest: #cfcbc4;
-  --load-low: #9f9688;
-  --load-moderate: #7f7567;
-  --load-high: #61594e;
-  --load-very-high: #433e36;
+  --load-rest: #1f6b49;
+  --load-low: #2fa36b;
+  --load-moderate: #c9cf4a;
+  --load-high: #f0b03c;
+  --load-very-high: #e5533d;
   /* Text that sits on a load swatch (pills, stat cards, heat-map codes). */
-  --on-load-rest: #000000;
-  --on-load-low: #000000;
-  --on-load-moderate: #000000;
-  --on-load-high: #ffffff;
-  --on-load-very-high: #ffffff;
+  --on-load-rest: #f5f5f2;
+  --on-load-low: #0a0a0b;
+  --on-load-moderate: #0a0a0b;
+  --on-load-high: #0a0a0b;
+  --on-load-very-high: #0a0a0b;
   --error: #b42318;
   --error-soft: #fdecea;
   --focus: #2b5cf6;
@@ -72,14 +70,14 @@
     --accent-foreground: #0b1026;
     --accent-soft: #2b3714;
     /* Same roles, same order (rest darkest -> very high lightest) so the scale stays ordinal. */
-    /* The app theme's dark sand ramp (`app.css`), unchanged. */
-    --load-rest: #33302b;
-    --load-low: #615a50;
-    --load-moderate: #958b7c;
-    --load-high: #c8bca9;
-    --load-very-high: #f2e8d8;
+    /* The app theme's heat scale (`app.css`), green to red since 2026-12-15. */
+    --load-rest: #1f6b49;
+    --load-low: #2fa36b;
+    --load-moderate: #c9cf4a;
+    --load-high: #f0b03c;
+    --load-very-high: #e5533d;
     --on-load-rest: #f5f5f2;
-    --on-load-low: #f5f5f2;
+    --on-load-low: #0a0a0b;
     --on-load-moderate: #0a0a0b;
     --on-load-high: #0a0a0b;
     --on-load-very-high: #0a0a0b;

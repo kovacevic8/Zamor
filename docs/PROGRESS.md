@@ -2461,6 +2461,22 @@ updated in two places, then the 772 estimator tests were rerun and passed; the f
 not run again). Frontend `tsc` clean, `eslint` 0 errors, `vitest` 155 files, 1,454 passed.
 Not run: Playwright, `make test-db`, code and safety review, any call to the real provider.
 
+### 2026-12-15: heat colours restored (owner decision)
+
+The owner asked for the green-to-red load scale back: the one-hue sand ramp of 2026-12-04
+(review step 1, decision 3) made the body and the heat map look grey and unlike the product they
+designed. Display only; no stored value, API field or engine rule changed.
+
+- `--load-*` and `--on-load-*` (`app.css`, both blocks of `globals.css`), `.app-heat-scale`,
+  `GLOW_STOPS` (`avatar3d.js`, so the Simple body and the anatomy model), `.lv-*` on the Science
+  page: `#1F6B49`, `#2FA36B`, `#C9CF4A`, `#F0B03C`, `#E5533D`, the values of 2026-12-01.
+- Science page, Levels: the sentence now says the levels run from green to red and that red is
+  not a warning. `loadScale.test.ts` rewritten for the heat scale (exact colours, hue order,
+  WCAG AA text on every swatch, same colours on the 3D body and the bar).
+- The rest of review step 1 (level codes in heat-map cells, check-in labels, one effort scale)
+  is unchanged. Level words and codes still accompany every colour.
+- Not yet seen by safety-reviewer: the red end of the scale, as on 2026-12-01.
+
 ### 2026-12-04: review steps 1 and 2 (display honesty, Insights minimums)
 
 Owner approval of 2026-12-04 for steps 1 and 2 of `docs/research/medical-biomechanics-review.md`

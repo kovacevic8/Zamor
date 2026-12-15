@@ -149,8 +149,8 @@ describe("SciencePage", () => {
     const levels = document.getElementById("levels")!;
     expect(levels).toHaveTextContent("your highest region in the shown week or in the logged weeks among the four before it");
     expect(levels).toHaveTextContent("never compared with other athletes");
-    expect(levels).toHaveTextContent("shades of one colour, from faint for None to strong for Very high");
-    expect(levels).not.toHaveTextContent(/\bred\b|green|warning/i);
+    expect(levels).toHaveTextContent("from green for None, through yellow and orange, to red for Very high");
+    expect(levels).toHaveTextContent("it is not a warning");
   });
 
   it("draws the level scale in the app's own one-hue load colours", () => {

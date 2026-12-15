@@ -46,15 +46,15 @@
 .z.sci .sci-term i{font-style:normal;font-size:44px;line-height:1;color:#808080;margin-right:14px}
 .z.sci .sci-sum-fig figcaption{display:flex;align-items:center;gap:10px}
 
-/* The five levels. The colours are the app's one-hue load scale (`--load-*` in src/app/app.css). */
+/* The five levels. The colours are the app's green-to-red load scale (`--load-*` in src/app/app.css). */
 .z.sci .sci-scale{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;width:100%;margin:12px 0;padding:0;list-style:none}
 .z.sci .sci-scale li{display:flex;flex-direction:column;gap:4px;padding-top:14px;border-top:6px solid var(--lv)}
 .z.sci .sci-scale b{font-weight:500}
-.z.sci .lv-rest{--lv:#33302b}
-.z.sci .lv-low{--lv:#615a50}
-.z.sci .lv-moderate{--lv:#958b7c}
-.z.sci .lv-high{--lv:#c8bca9}
-.z.sci .lv-very-high{--lv:#f2e8d8}
+.z.sci .lv-rest{--lv:#1f6b49}
+.z.sci .lv-low{--lv:#2fa36b}
+.z.sci .lv-moderate{--lv:#c9cf4a}
+.z.sci .lv-high{--lv:#f0b03c}
+.z.sci .lv-very-high{--lv:#e5533d}
 
 .z.sci .sci-list{display:flex;flex-direction:column;width:100%;max-width:620px;margin:0;padding:0;list-style:none;font-size:17px;line-height:27px;color:#E5E5E5}
 .z.sci .sci-list li{padding:16px 0;border-top:1px solid rgba(255,255,255,.15)}

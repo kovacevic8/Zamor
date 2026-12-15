@@ -1,7 +1,8 @@
 /**
- * The app's load scale (`--load-*` in src/app/app.css, medical-biomechanics review 3.4): one hue,
- * ordered by lightness, never red, orange or green, with readable text on every swatch (WCAG AA)
- * and None distinguishable from Low. The 3D body's stops and the scale bar use the same colours.
+ * The app's load scale (`--load-*` in src/app/app.css, docs/DESIGN.md 16.6): a heat map from green
+ * (None) to red (Very high), restored by owner decision on 2026-12-15, with readable text on every
+ * swatch (WCAG AA) and every step distinguishable from the next. The 3D body's stops and the scale
+ * bar use the same colours, and the scale outside the app theme is the same one.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = join(__dirname, "..", "..", "..");
 const APP_CSS = readFileSync(join(ROOT, "src", "app", "app.css"), "utf8");
-/** The scale outside the app theme (light `:root`); the same hue since 2026-12-04. */
+/** The scale outside the app theme (light `:root`); the same heat scale since 2026-12-15. */
 const GLOBALS_CSS = readFileSync(join(ROOT, "src", "app", "globals.css"), "utf8");
 const AVATAR = readFileSync(join(ROOT, "src", "lib", "body3d", "avatar3d.js"), "utf8");
 const LEVELS = ["rest", "low", "moderate", "high", "very-high"] as const;
@@ -54,25 +55,29 @@ function chroma(hex: string): number {
   return Math.max(...channels) - Math.min(...channels);
 }
 
+const HEAT = ["#1f6b49", "#2fa36b", "#c9cf4a", "#f0b03c", "#e5533d"];
+
 describe("the load scale", () => {
   const colours = LEVELS.map((l) => token(`load-${l}`));
 
-  it("is one hue, never red, orange or green", () => {
+  it("is the green-to-red heat scale", () => {
+    expect(colours).toEqual(HEAT);
+    // Green (None) down through yellow and amber to red (Very high): the hue falls at every step.
     const hues = colours.map(hue);
-    expect(Math.max(...hues) - Math.min(...hues)).toBeLessThanOrEqual(8);
-    for (const c of colours) {
-      // A muted sand: no saturated red, orange or green swatch.
-      expect(chroma(c)).toBeLessThan(0.15);
-    }
-    expect(APP_CSS).not.toMatch(/#(?:1f6b49|2fa36b|c9cf4a|f0b03c|e5533d)/i);
+    for (let i = 1; i < hues.length; i++) expect(hues[i]!).toBeLessThan(hues[i - 1]!);
+    expect(hues[0]!).toBeGreaterThan(120);
+    expect(hues.at(-1)!).toBeLessThan(15);
+    // Every swatch is a clear colour, not a grey.
+    for (const c of colours) expect(chroma(c)).toBeGreaterThan(0.25);
   });
 
-  it("runs in order of lightness, each step distinguishable from the next, None from Low and from the canvas", () => {
-    let previous = CANVAS;
-    for (const c of colours) {
-      expect(luminance(c)).toBeGreaterThan(luminance(previous));
-      expect(contrast(c, previous)).toBeGreaterThanOrEqual(1.5);
-      previous = c;
+  it("keeps every step distinguishable from the canvas and from its neighbours", () => {
+    for (const c of colours) expect(contrast(c, CANVAS), c).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < colours.length; i++) {
+      // Neighbours differ in hue by 15 degrees or more, or in lightness by 1.5:1 or more.
+      const hueGap = Math.abs(hue(colours[i]!) - hue(colours[i - 1]!));
+      const lightGap = contrast(colours[i]!, colours[i - 1]!);
+      expect(hueGap >= 15 || lightGap >= 1.5, `${colours[i - 1]} vs ${colours[i]}`).toBe(true);
     }
     expect(contrast(token("load-rest"), token("load-low"))).toBeGreaterThanOrEqual(1.8);
   });
@@ -95,26 +100,12 @@ describe("the load scale", () => {
 });
 
 describe("the load scale outside the app theme (globals.css)", () => {
-  const colours = LEVELS.map((l) => token(`load-${l}`, GLOBALS_CSS));
-  const surface = token("surface", GLOBALS_CSS);
-
-  it("is the app's sand hue too, not a second (blue) scale (2026-12-04)", () => {
-    const appHue = hue(token("load-moderate"));
-    for (const c of colours) {
-      expect(Math.abs(hue(c) - appHue), c).toBeLessThanOrEqual(8);
-      expect(chroma(c)).toBeLessThan(0.15);
-    }
-    expect(GLOBALS_CSS).not.toMatch(/--load-[a-z-]+: #(?:e9edf5|d9e2fb|93a9f2|2b5cf6|0e2a8f|1c2652|2b3c7e|4d6bd9|7d98ff|c9d5ff);/i);
+  it("is the app's heat scale too, not a second scale", () => {
+    expect(LEVELS.map((l) => token(`load-${l}`, GLOBALS_CSS))).toEqual(HEAT);
+    expect(GLOBALS_CSS).not.toMatch(/--load-[a-z-]+: #(?:e9edf5|d9e2fb|93a9f2|2b5cf6|0e2a8f|1c2652|2b3c7e|4d6bd9|7d98ff|c9d5ff|cfcbc4|9f9688|7f7567|61594e|433e36|33302b|615a50|958b7c|c8bca9|f2e8d8);/i);
   });
 
-  it("runs from faint to strong on the light surface, each step distinguishable, with readable text", () => {
-    let previous = surface;
-    for (const c of colours) {
-      expect(luminance(c)).toBeLessThan(luminance(previous));
-      expect(contrast(c, previous)).toBeGreaterThanOrEqual(1.5);
-      previous = c;
-    }
-    expect(contrast(colours[0]!, colours[1]!)).toBeGreaterThanOrEqual(1.8);
+  it("keeps text on every swatch at WCAG AA (4.5:1)", () => {
     for (const l of LEVELS) {
       expect(contrast(token(`load-${l}`, GLOBALS_CSS), token(`on-load-${l}`, GLOBALS_CSS)), l).toBeGreaterThanOrEqual(4.5);
     }

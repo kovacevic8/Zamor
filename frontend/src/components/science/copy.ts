@@ -187,7 +187,7 @@ export const SCIENCE_COPY = {
         "A region's level is its estimate as a share of your highest region in the shown week or in the logged weeks among the four before it. Until you have a full week logged, your regions are compared with each other.",
         "Very high means about as much as any region of yours carried in a recent week. It is not a limit, a target or a threshold, and it is never compared with other athletes.",
         "None means no estimate for that region. It is not the same as a rest day: a day that was not logged, or an activity that was not recognised, also gives none.",
-        "In the app the five levels are shades of one colour, from faint for None to strong for Very high. A stronger shade means more of your own load, nothing else. The level word, or in the heat map its short code (N, L, M, H, VH) explained in the key below the grid, is always shown with the shade.",
+        "In the app the five levels run from green for None, through yellow and orange, to red for Very high. Red means the most of your own load in the period, nothing else; it is not a warning. The level word, or in the heat map its short code (N, L, M, H, VH) explained in the key below the grid, is always shown with the colour.",
       ],
     },
     {
