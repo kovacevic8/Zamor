@@ -186,14 +186,17 @@ def percentile(sorted_values: Sequence[float], p: float) -> float:
         raise ValueError("percentile of an empty sequence")
     if not 0.0 <= p <= 1.0:
         raise ValueError("p must be in [0, 1]")
+    # position in the sorted list, usually it lands between two values
     h = (len(sorted_values) - 1) * p
     lo = math.floor(h)
     if lo + 1 >= len(sorted_values):
         return float(sorted_values[-1])
+    # go part of the way from the lower value to the upper one
     return float(sorted_values[lo] + (h - lo) * (sorted_values[lo + 1] - sorted_values[lo]))
 
 
 def _round_half_up(value: float) -> int:
+    # python's round() rounds halves to even, I want plain half up
     return math.floor(value + 0.5)
 
 
@@ -207,6 +210,7 @@ def presentation_value(metric: RecoveryMetric, value: float) -> int:
     """The number a sentence shows: whole bpm / ms (half up); sleep minutes to the nearest 15
     (half up). Also what the descriptor compares, so the word always agrees with the numbers."""
     if metric == "sleep_min":
+        # sleep to the nearest 15 minutes
         return _round_half_up(value / SLEEP_ROUNDING_MIN) * SLEEP_ROUNDING_MIN
     return _round_half_up(value)
 
@@ -249,12 +253,14 @@ def recovery_summary(
     if metric not in RECOVERY_METRICS:
         raise ValueError(f"unknown recovery metric: {metric}")
     dates = [v.date for v in values]
+    # two values on one day is the caller's mistake
     if len(set(dates)) != len(dates):
         raise ValueError("duplicate date in recovery values")
     unit = METRIC_UNIT[metric]
     label = METRIC_LABEL[metric]
     precision = METRIC_PRECISION[metric]
     count_unit = METRIC_COUNT_UNIT[metric]
+    # ignore anything after as_of
     ordered = sorted((v for v in values if as_of is None or v.date <= as_of), key=lambda v: v.date)
     if not ordered:
         return RecoverySummary(
@@ -284,6 +290,7 @@ def recovery_summary(
 
     latest = ordered[-1]
     end = as_of if as_of is not None else latest.date
+    # the last 7 days, and the 28 days before them. the two don't overlap
     week_start = end - dt.timedelta(days=WEEK_DAYS - 1)
     window_end = week_start - dt.timedelta(days=1)
     window_start = week_start - dt.timedelta(days=BASELINE_DAYS)
@@ -295,12 +302,14 @@ def recovery_summary(
     median: float | None = None
     low: float | None = None
     high: float | None = None
+    # need at least 7 values before a range means anything
     if n >= MIN_BASELINE_VALUES:
         xs = sorted(v.value for v in window)
         median = percentile(xs, 0.5)
         low = percentile(xs, LOW_PERCENTILE)
         high = percentile(xs, HIGH_PERCENTILE)
 
+    # the 7-day average needs at least 3 values
     week_mean = math.fsum(v.value for v in week) / week_n if week_n >= MIN_WEEK_VALUES else None
     descriptor: Descriptor
     used: list[RecoveryValue]
@@ -337,6 +346,7 @@ def recovery_summary(
                 descriptor = "within_usual"
             difference = week_mean - median
             used = [*window, *week]
+            # less confident until there are 14 baseline values
             confidence = min(v.confidence for v in used) * min(1.0, n / FULL_CONFIDENCE_VALUES)
             sentence = TEMPLATES[descriptor].format(
                 low=format_value(metric, low), high=format_value(metric, high), **common
@@ -424,6 +434,7 @@ def select_recovery_source(
     if metric not in RECOVERY_METRICS:
         raise ValueError(f"unknown recovery metric: {metric}")
     window_start = latest_date - dt.timedelta(days=SELECTION_DAYS - 1)
+    # how many different days each app has in the last 28
     counts = {
         source_app: len({v.date for v in values if window_start <= v.date <= latest_date})
         for source_app, values in values_by_source.items()
@@ -431,6 +442,7 @@ def select_recovery_source(
     }
     if not counts:
         return None
+    # most days wins, ties go by the fixed order
     ranked = sorted(counts, key=lambda s: (-counts[s], source_priority_key(s)))
     chosen = ranked[0]
     reason: SelectionReason

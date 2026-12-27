@@ -43,6 +43,7 @@ from app.schemas.load import (
 )
 from app.schemas.parsed_session import ParsedActivity, ParsedSession
 
+# how much harder or easier effort counts. moderate is the baseline at 1.0
 INTENSITY_MULTIPLIER: dict[Intensity, float] = {
     Intensity.VERY_LOW: 0.5,
     Intensity.LOW: 0.75,
@@ -51,14 +52,18 @@ INTENSITY_MULTIPLIER: dict[Intensity, float] = {
     Intensity.VERY_HIGH: 1.6,
 }
 
+# how much I trust the knowledge base entry for the activity
 MAPPING_CONFIDENCE_FACTOR: dict[MappingConfidence, float] = {
     MappingConfidence.LOW: 0.5,
     MappingConfidence.MODERATE: 0.75,
     MappingConfidence.HIGH: 0.9,
 }
 
+# if nobody told me the effort and I had to assume moderate, confidence drops by 20%
 DEFAULTED_INTENSITY_PENALTY = 0.8
 
+# only clay and grass change anything (10% less impact). the evidence for everything else was too
+# weak, so it stays at 1.0
 SURFACE_MULTIPLIER: dict[Surface, dict[str, float]] = {
     Surface.HARD: {},
     Surface.INDOOR_HARD: {},
@@ -85,6 +90,7 @@ SERVE_COUNT_UNITS: frozenset[str] = frozenset({"serve", "serves"})
 
 def surface_multiplier(surface: Surface, load_type: str) -> float:
     """The section 7.3 multiplier for one load type on one surface (1.0 when not listed)."""
+    # not in the table means no change
     return SURFACE_MULTIPLIER[surface].get(load_type, 1.0)
 
 
@@ -95,16 +101,20 @@ def serves_of(activity: ParsedActivity) -> int:
     Match: its `count` only when the normalised `count_unit` is `serve` or `serves`. The count is
     reported, not derived, so it does not depend on the activity being mapped.
     """
+    # not a serving activity, or no count given
     if activity.count is None or activity.canonical_id not in SERVE_ACTIVITY_IDS:
         return 0
+    # serve practice: the count is the serves
     if activity.canonical_id == SERVE_PRACTICE_ID:
         return activity.count
+    # a match: only if they actually said serves. a count on a match could be games or anything
     unit = normalize_alias(activity.count_unit) if activity.count_unit is not None else ""
     return activity.count if unit in SERVE_COUNT_UNITS else 0
 
 
 def intensity_from_rpe(rpe: float) -> Intensity:
     """Map CR-10 RPE to an intensity band: <=2 very_low, <=4 low, <=6 moderate, <=8 high."""
+    # effort 0 to 10 into five bands
     if rpe <= 2:
         return Intensity.VERY_LOW
     if rpe <= 4:
@@ -120,12 +130,15 @@ def _resolve_intensity(
     activity: ParsedActivity, session_rpe: float | None
 ) -> tuple[Intensity, bool]:
     """Return (intensity, defaulted). Priority: activity intensity > activity RPE > session RPE."""
+    # most specific wins: what they said about this activity, then its own effort, then the
+    # session's effort
     if activity.intensity is not None:
         return activity.intensity, False
     if activity.rpe is not None:
         return intensity_from_rpe(activity.rpe), False
     if session_rpe is not None:
         return intensity_from_rpe(session_rpe), False
+    # nothing at all, so assume moderate and flag it (True) so the confidence gets cut later
     return Intensity.MODERATE, True
 
 
@@ -135,14 +148,18 @@ def base_units_for(activity: ParsedActivity, base_unit: BaseUnit) -> float | Non
 
     `sets` (engine 0.8.0, docs/LOAD_MODEL.md section 4) needs only the number of sets: reps
     and kilograms are not part of the estimate."""
+    # the amount in whatever unit this activity is measured in. if they didn't say it, it's None. I
+    # never make a number up
     if base_unit == "minutes":
         return activity.duration_min
     if base_unit == "sets":
         return float(activity.sets) if activity.sets is not None else None
     if base_unit == "reps":
+        # sets x reps needs both
         if activity.sets is not None and activity.reps is not None:
             return float(activity.sets * activity.reps)
         return None
+    # anything else is a count (serves, jumps, ...)
     return float(activity.count) if activity.count is not None else None
 
 
@@ -156,6 +173,7 @@ def stated_base_unit(activity: ParsedActivity) -> BaseUnit | None:
     (engine 0.8.0) is never chosen here: a stored activity always states sets and reps
     together, so an activity outside the table keeps `reps` as before; `sets` is the unit of
     the knowledge base's strength entries."""
+    # for an activity that isn't in my table: try minutes first, then sets x reps, then a count
     units: tuple[BaseUnit, ...] = ("minutes", "reps", "count")
     for unit in units:
         if base_units_for(activity, unit) is not None:
@@ -182,13 +200,16 @@ def _ai_estimate(
     knowledge-base entry with weight = level / 5 (docs/LOAD_MODEL.md section 14.7). No surface
     modifier and no dominant-side share: a profile carries neither."""
     profile = attached.profile
+    # same intensity rule as for the table activities
     intensity, defaulted = _resolve_intensity(activity, session_rpe)
     multiplier = INTENSITY_MULTIPLIER[intensity]
+    # amount x intensity x unit scale
     scaled = scaled_units(base, multiplier, profile.unit_scale)
     levels: list[AiLevel] = []
     rows: list[tuple[str, str, Contribution, float]] = []
     region_totals: dict[str, float] = defaultdict(float)
     for cell in profile.cells:
+        # a level from 0 to 5 works like a weight of level / 5
         value = level_value(scaled, cell.level)
         confidence = cell_confidence(
             cell.rule,
@@ -209,6 +230,7 @@ def _ai_estimate(
             )
         )
         region_totals[cell.region_id] += value
+        # only keep cells that actually add something
         if value > 0:
             rows.append(
                 (
@@ -224,6 +246,8 @@ def _ai_estimate(
                 )
             )
     total = sum(level.value for level in levels)
+    # overall confidence is weighted by value. if everything is 0 I go with the lowest one to be
+    # safe
     overall = (
         sum(level.value * level.confidence for level in levels) / total
         if total > 0
@@ -272,6 +296,7 @@ def _table_adjustment(
     changes no number.
     """
     profile = attached.profile
+    # the profile has to be about exactly this entry, otherwise I leave the table alone
     if (
         profile.anchor_id != definition.id
         or profile.anchor_fit != "exact"
@@ -287,12 +312,17 @@ def _table_adjustment(
     }
     weights: dict[str, dict[str, float]] = {}
     changed: list[AiAdjustedCell] = []
+    # go through every cell that either the table or the profile mentions
     for cell in sorted(set(table) | set(levels)):
         table_weight = table.get(cell, 0.0)
+        # the table's weight turned back into a 0 to 5 level
         table_level = round(table_weight * MAX_LEVEL)
         level = levels.get(cell, 0)
+        # the AI can move a level by one at most. further than that and the table wins
         if abs(level - table_level) > bound:
             level = table_level
+        # if nothing moved I keep the table's exact weight, so a profile that agrees changes no
+        # number
         weight = table_weight if level == table_level else LEVEL_WEIGHT[level]
         if level != table_level:
             changed.append(
@@ -339,6 +369,7 @@ def compute_regional_exposure(
     `activity_factors` records the numbers used for each mapped activity so the UI can show
     "How was this calculated?".
     """
+    # (body part, load type) -> all the pieces that add into it, each with its confidence
     contributions: dict[tuple[str, str], list[tuple[Contribution, float]]] = defaultdict(list)
     unmapped: list[UnmappedActivity] = []
     factors: list[ActivityFactors] = []
@@ -352,6 +383,7 @@ def compute_regional_exposure(
         attached = profiles.get(index)
         state = states.get(index)
         if attached is not None:
+            # there's a profile, but I still need the athlete's amount to use it
             base = base_units_for(activity, attached.profile.base_unit)
             if base is not None:
                 estimate, rows = _ai_estimate(index, activity, session.session_rpe, attached, base)
@@ -359,7 +391,10 @@ def compute_regional_exposure(
                 for region_id, load_type, contribution, confidence in rows:
                     contributions[(region_id, load_type)].append((contribution, confidence))
                 return
+            # a profile but no amount, so it can't be estimated
             state = UnmatchedAiState(ai_state="not_estimated", ai_reason_code="missing_quantity")
+        # nothing I can do with it, so it goes on the "not included" list. it's never dropped
+        # silently
         unmapped.append(
             UnmappedActivity.model_validate(
                 {
@@ -378,21 +413,25 @@ def compute_regional_exposure(
     serve_sources: list[Source] = []
 
     for index, activity in enumerate(session.activities):
+        # count serves first. this works even if the activity didn't match anything
         serves = serves_of(activity)
         if serves > 0:
             serve_count += serves
             serve_weighted_conf += serves * activity.confidence
             serve_sources.append(activity.source)
+        # the parser couldn't match it to the knowledge base
         if activity.canonical_id is None:
             unmatched(index, activity, "no confident knowledge-base match", "no_match")
             continue
         definition = kb.activities.get(activity.canonical_id)
+        # it has an id but my knowledge base doesn't have it (could be an old id)
         if definition is None:
             unmatched(
                 index, activity, f"unknown canonical_id '{activity.canonical_id}'", "unknown_id"
             )
             continue
         base = _base_units(activity, definition)
+        # I know the activity but they didn't say how much, so I can't count it
         if base is None:
             unmapped.append(
                 UnmappedActivity(
@@ -404,10 +443,13 @@ def compute_regional_exposure(
             )
             continue
 
+        # from here it's the actual math for this activity
         intensity, defaulted = _resolve_intensity(activity, session.session_rpe)
         multiplier = INTENSITY_MULTIPLIER[intensity]
         mapping_factor = MAPPING_CONFIDENCE_FACTOR[definition.mapping_confidence]
+        # e.g. 60 serves x 1.3 x 0.15 = 11.7
         scaled = base * multiplier * definition.unit_scale
+        # confidence = how sure the parser was x how good the knowledge base match is
         confidence = activity.confidence * mapping_factor
         if defaulted:
             confidence *= DEFAULTED_INTENSITY_PENALTY
@@ -422,6 +464,7 @@ def compute_regional_exposure(
             region_weights, adjustment = adjusted
             if adjustment.changed:
                 confidence *= attached.profile_confidence
+        # the surface only matters for tennis activities
         is_tennis = definition.sport is Sport.TENNIS
         surface = session.surface if is_tennis else None
         load_types = sorted({lt for weights in region_weights.values() for lt in weights})
@@ -430,6 +473,7 @@ def compute_regional_exposure(
             if surface is not None
             else None
         )
+        # save every number I used. this is what the "How was this calculated?" panel shows
         factors.append(
             ActivityFactors(
                 activity_index=index,
@@ -451,6 +495,7 @@ def compute_regional_exposure(
             )
         )
 
+        # one value per body part and load type: scaled amount x surface x weight
         for region_id, weights in region_weights.items():
             for load_type, weight in weights.items():
                 factor = 1.0 if multipliers is None else multipliers[load_type]
@@ -468,10 +513,12 @@ def compute_regional_exposure(
                     )
                 )
 
+    # add the pieces up per (body part, load type)
     exposures: list[RegionExposure] = []
     region_totals: dict[str, float] = defaultdict(float)
     for (region_id, load_type), items in sorted(contributions.items()):
         total = sum(c.value for c, _ in items)
+        # confidence is the average weighted by value, so a big contribution counts more
         weighted_conf = sum(c.value * conf for c, conf in items) / total
         exposures.append(
             RegionExposure(

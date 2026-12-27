@@ -14,15 +14,20 @@ def ewma(daily_loads: Sequence[float], span_days: int) -> list[float]:
     EWMA_today = load_today * lambda + (1 - lambda) * EWMA_yesterday, seeded with the first day.
     Returns one value per input day; empty input returns an empty list.
     """
+    # bad input should blow up here, not quietly give a wrong average
     if span_days < 1:
         raise ValueError("span_days must be >= 1")
     if any(load < 0 for load in daily_loads):
         raise ValueError("daily loads must be non-negative")
+    # nothing logged, nothing to average
     if not daily_loads:
         return []
+    # lambda = how much today counts. 7 days gives 0.25, 28 days gives about 0.069
     lam = 2.0 / (span_days + 1)
+    # the first day is the starting point, there's nothing before it
     result = [float(daily_loads[0])]
     for load in daily_loads[1:]:
+        # move part of the way towards today's load and keep the rest of yesterday's average
         result.append(load * lam + (1.0 - lam) * result[-1])
     return result
 
@@ -41,34 +46,45 @@ def ewma_skipping(daily_loads: Sequence[float | None], span_days: int) -> list[f
         raise ValueError("span_days must be >= 1")
     if any(load is not None and load < 0 for load in daily_loads):
         raise ValueError("daily loads must be non-negative")
+    # same lambda as in ewma
     lam = 2.0 / (span_days + 1)
     result: list[float | None] = []
+    # stays None until the first day that actually has a number
     current: float | None = None
     for load in daily_loads:
+        # a skipped day (None) just leaves the average where it was. this is what fixed a week I
+        # forgot to log looking like a rest week
         if load is not None:
+            # the first real day starts it, after that it's the normal update
             current = float(load) if current is None else load * lam + (1.0 - lam) * current
         result.append(current)
     return result
 
 
+# monotony and strain work and are tested, but I don't show them in the app yet
 def weekly_monotony(daily_loads: Sequence[float]) -> float | None:
     """Foster (1998) monotony: mean daily load / standard deviation of daily load over 7 days.
 
     Uses the population standard deviation. Returns None when all 7 days are identical
     (standard deviation of zero, monotony undefined). Requires exactly 7 values.
     """
+    # only makes sense for a full week
     if len(daily_loads) != 7:
         raise ValueError("weekly_monotony needs exactly 7 daily values")
     if any(load < 0 for load in daily_loads):
         raise ValueError("daily loads must be non-negative")
+    # population sd, because these 7 days are the whole week and not a sample of something
     sd = pstdev(daily_loads)
+    # every day the same means sd is 0 and I can't divide by that
     if sd == 0:
         return None
+    # high monotony = every day looks about the same
     return fmean(daily_loads) / sd
 
 
 def weekly_strain(daily_loads: Sequence[float]) -> float | None:
     """Foster (1998) strain: weekly total load x monotony. None when monotony is undefined."""
+    # strain is just the weekly total times monotony
     monotony = weekly_monotony(daily_loads)
     if monotony is None:
         return None

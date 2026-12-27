@@ -27,20 +27,25 @@ class _Totals:
 
     def add(self, activity: ParsedActivity, session_rpe: float | None) -> None:
         self.entries += 1
+        # no sets given counts as 0
         sets = activity.sets or 0
         self.sets += sets
         if activity.sets is not None and activity.reps is not None:
             self.reps += activity.sets * activity.reps
+        # keep the heaviest weight of the week
         if activity.load_kg is not None:
             self.heaviest_kg = (
                 activity.load_kg
                 if self.heaviest_kg is None
                 else max(self.heaviest_kg, activity.load_kg)
             )
+        # volume needs all three (sets, reps, kg). if one is missing I still count the entry, just
+        # not its volume
         if activity.sets is not None and activity.reps is not None and activity.load_kg is not None:
             self.volume_load_kg += activity.sets * activity.reps * activity.load_kg
         else:
             self.entries_without_volume += 1
+        # hard sets = all the sets of an entry that was hard
         if is_hard(activity, session_rpe):
             self.hard_sets += sets
 
@@ -68,8 +73,10 @@ def _lift_key(activity: ParsedActivity, kb: KnowledgeBase) -> tuple[str | None, 
     definition = (
         kb.activities.get(activity.canonical_id) if activity.canonical_id is not None else None
     )
+    # a lift I know: group it by its id
     if definition is not None:
         return definition.id, definition.name
+    # one I don't know: group it by the name they typed
     return None, activity.name_raw.strip()
 
 
@@ -78,8 +85,10 @@ def _lifts(
 ) -> dict[tuple[str | None, str], tuple[str, _Totals]]:
     """group key -> (display name, totals) over the strength activities of `sessions`."""
     found: dict[tuple[str | None, str], tuple[str, _Totals]] = {}
+    # by date, so the first spelling they used is the one that gets shown
     for session in sorted(sessions, key=lambda s: s.session_date):
         for activity in session.activities:
+            # only strength stuff
             if activity.kind is not ActivityKind.STRENGTH:
                 continue
             canonical_id, name = _lift_key(activity, kb)
@@ -106,6 +115,7 @@ def weekly_strength(
     """
     current = _lifts(week, kb)
     before = _lifts(previous_week, kb) if previous_week is not None else None
+    # this week's lifts first, then anything that was only done last week
     keys = list(current)
     if before is not None:
         keys.extend(key for key in before if key not in current)
@@ -123,6 +133,7 @@ def weekly_strength(
                 **totals.out().model_dump(),
             )
         )
+    # most volume first
     lifts.sort(
         key=lambda lift: (-lift.volume_load_kg, -lift.sets, lift.name, lift.canonical_id or "")
     )

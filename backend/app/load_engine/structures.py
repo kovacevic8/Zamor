@@ -35,11 +35,14 @@ from app.schemas.load import (
     StructureReference,
 )
 
+# splitting a body part into single muscles and tendons is a guess on top of a guess, so the
+# confidence gets cut in half
 STRUCTURE_SPLIT_CONFIDENCE = 0.5
 """Multiplies the region's confidence to give each of its structures' confidence: the split is
 an extra, unvalidated step on top of the region estimate (docs/LOAD_MODEL.md section 13.5).
 An engine constant, not KB data; an expert choice, not a measured value."""
 
+# 1.0 = this movement doesn't use this muscle or tendon more or less than normal
 NEUTRAL_EMPHASIS = 1.0
 """The factor of a structure a movement pattern does not list."""
 
@@ -59,6 +62,7 @@ def ai_emphasis_of(results: Iterable[RegionalLoadResult]) -> dict[str, dict[str,
     emphasis: dict[str, dict[str, float]] = {}
     for regional in results:
         for estimate in regional.ai_estimates:
+            # the same profile always has the same map, so keeping the first one I see is fine
             emphasis.setdefault(estimate.profile_ref, dict(estimate.structure_emphasis))
     return emphasis
 
@@ -78,11 +82,14 @@ def activity_emphasis(
     factor for the structure, counting 1.0 for a pattern that does not list it. 1.0 when the
     activity is unknown (None, or an id the current knowledge base no longer has).
     """
+    # AI-estimated activity: use the factors from its profile
     if ai_emphasis is not None and canonical_id is not None and canonical_id in ai_emphasis:
         return ai_emphasis[canonical_id].get(structure_id, NEUTRAL_EMPHASIS)
     definition = kb.activities.get(canonical_id) if canonical_id is not None else None
+    # I don't know this activity, so no emphasis, just the base shares
     if definition is None:
         return NEUTRAL_EMPHASIS
+    # an activity can have a few movement patterns, so I average their factors
     factors = [
         pattern.structure_emphasis.get(structure_id, NEUTRAL_EMPHASIS)
         for pattern_id in definition.movement_patterns
@@ -100,14 +107,17 @@ def structure_shares(
     """structure_id -> share of `region_id`'s exposure from one activity, in knowledge-base
     order. `base_share x emphasis`, renormalised so the shares sum to 1.0. Empty for a region
     without structures (`whole_body`, or an id the knowledge base lacks)."""
+    # base share (roughly how big the muscle is) times how much this activity uses it
     weights = {
         structure.id: structure.base_share
         * activity_emphasis(kb, canonical_id, structure.id, ai_emphasis)
         for structure in kb.structures_of(region_id)
     }
     total = sum(weights.values())
+    # a region with no structures, like whole_body
     if total <= 0:
         return {}
+    # divide by the total so the shares add up to exactly 1
     return {structure_id: weight / total for structure_id, weight in weights.items()}
 
 
@@ -122,12 +132,18 @@ def region_amounts(results: Iterable[RegionalLoadResult]) -> dict[str, dict[str 
     amounts: dict[str, dict[str | None, float]] = defaultdict(lambda: defaultdict(float))
     for regional in results:
         for exposure in regional.exposures:
+            # nothing there
             if exposure.value <= 0:
                 continue
+            # what the listed contributions add up to
             listed = sum(contribution.value for contribution in exposure.contributions)
+            # no usable contributions on this row. put it under None so it still gets split, by base
+            # shares
             if listed <= 0:
                 amounts[exposure.region_id][None] += exposure.value
                 continue
+            # scale the contributions so they add up to the saved value exactly. the body part total
+            # must never change here
             scale = exposure.value / listed
             for contribution in exposure.contributions:
                 amounts[exposure.region_id][contribution.canonical_id] += contribution.value * scale
@@ -145,6 +161,7 @@ def split_region(
     region without structures. Activities are taken in sorted order (None first), so the same
     inputs always give the same floats."""
     values: dict[str, float] = defaultdict(float)
+    # sorted (None first) so the floats get added in the same order every time
     for canonical_id in sorted(amounts, key=lambda key: (key is not None, key or "")):
         amount = amounts[canonical_id]
         if amount <= 0:
@@ -152,6 +169,7 @@ def split_region(
         for structure_id, share in structure_shares(
             kb, region_id, canonical_id, ai_emphasis
         ).items():
+            # this activity's amount, shared out between the muscles and tendons of the body part
             values[structure_id] += amount * share
     return dict(values)
 
@@ -162,6 +180,7 @@ def structure_totals(kb: KnowledgeBase, results: Iterable[RegionalLoadResult]) -
     results = list(results)
     amounts = region_amounts(results)
     emphasis = ai_emphasis_of(results)
+    # regions in sorted order, same reason
     for region_id in sorted(amounts):
         totals.update(split_region(kb, region_id, amounts[region_id], emphasis))
     return totals
@@ -176,6 +195,7 @@ def _region_confidences(results: Iterable[RegionalLoadResult]) -> dict[str, floa
         for exposure in regional.exposures:
             mass[exposure.region_id] += exposure.value
             weighted[exposure.region_id] += exposure.value * exposure.confidence
+    # weighted average again, skipping regions with nothing in them
     return {region: weighted[region] / total for region, total in mass.items() if total > 0}
 
 
@@ -190,10 +210,12 @@ def _structures(
         region_total = sum(amounts[region_id].values())
         if region_total <= 0:
             continue
+        # the body part's confidence times 0.5 for the extra split step
         confidence = min(confidences[region_id] * STRUCTURE_SPLIT_CONFIDENCE, 1.0)
         for structure_id, value in split_region(
             kb, region_id, amounts[region_id], emphasis
         ).items():
+            # don't list anything that's at zero
             if value <= 0:
                 continue
             rows.append(
@@ -206,6 +228,7 @@ def _structures(
                     source=source,
                 )
             )
+    # biggest first
     rows.sort(key=lambda row: (-row.value, row.structure_id))
     return rows
 
@@ -231,9 +254,11 @@ def weekly_structures(week: Sequence[SessionLoadInput], kb: KnowledgeBase) -> li
     `STRUCTURE_SPLIT_CONFIDENCE`; source is the week's (the least certain of its sessions).
     Empty for a week without exposure.
     """
+    # no sessions, nothing to split
     if not week:
         return []
     ordered = sorted(week, key=lambda session: (session.session_date, session.session_id))
+    # least certain source of the week
     source = max((session.source for session in ordered), key=SOURCE_CERTAINTY_ORDER.index)
     return _structures(kb, [session.regional for session in ordered], source)
 
@@ -251,6 +276,7 @@ def structure_reference(
     have a logged session, from `history`. `weeks` counts the earlier logged weeks used.
     Because the shown week is included, none of its structures exceeds the reference.
     """
+    # same window logic as the muscle view: this week plus the logged ones out of the last 4
     windows: list[Sequence[SessionLoadInput]] = [week]
     logged_weeks = 0
     for k in range(1, COMPARISON_WEEKS + 1):
@@ -260,6 +286,8 @@ def structure_reference(
         if in_week:
             logged_weeks += 1
             windows.append(in_week)
+    # the biggest value any single muscle or tendon reached in those weeks. the shown week is in
+    # there too, so nothing can go over 100%
     largest = 0.0
     for sessions in windows:
         ordered = sorted(sessions, key=lambda session: (session.session_date, session.session_id))

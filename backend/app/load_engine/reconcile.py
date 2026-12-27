@@ -171,6 +171,7 @@ def workout_family(workout_type: str) -> WorkoutFamily:
 
 def activity_family(activity: ActivityDefinition) -> SessionFamily:
     """The family of a KB activity, from its sport, kind and movement patterns (section 11.1)."""
+    # the sport decides first, then the kind of activity
     if activity.sport in _SPORT_FAMILY:
         return _SPORT_FAMILY[activity.sport]
     if activity.kind is ActivityKind.STRENGTH:
@@ -312,9 +313,11 @@ def _candidate(
     workout: ImportedWorkout, session: LoggedSessionRef
 ) -> tuple[int, float | None, list[ReasonCode]] | None:
     """(points, start gap in minutes, reasons) for an eligible pair, else None."""
+    # different day, not a match
     if workout.local_date != session.local_date:
         return None
     compatible = FAMILY_COMPATIBILITY[workout.family]
+    # e.g. a "running" workout from the watch can't be linked to a mobility session
     if not compatible & session.families:
         return None
     reasons: list[ReasonCode] = ["same_local_date", "compatible_activity_family"]
@@ -323,6 +326,7 @@ def _candidate(
 
     gap: float | None = None
     if session.start is not None:
+        # minutes between the two start times
         gap = abs((workout.start - session.start).total_seconds()) / 60.0
         session_end = (
             session.start + dt.timedelta(minutes=session.duration_min)
@@ -331,18 +335,21 @@ def _candidate(
         )
         overlap = workout.start <= session_end and session.start <= workout.end
         within = gap <= START_WINDOW_MIN
+        # too far apart and no overlap
         if not (within or overlap):
             return None
         if within:
             reasons.append("start_within_90_min")
         if overlap:
             reasons.append("time_overlap")
+    # about the same length (within 30%)
     if session.duration_min is not None and (
         abs(workout.duration_min - session.duration_min)
         <= DURATION_TOLERANCE * session.duration_min
     ):
         reasons.append("duration_similar")
     reasons.sort(key=_REASON_ORDER.index)
+    # add up the points for every reason that applied
     return sum(SCORE_POINTS[r] for r in reasons), gap, reasons
 
 
@@ -373,6 +380,7 @@ def suggest_links(
         if s.start is not None:
             _check_aware(s.start, "session start")
 
+    # only workouts and sessions that aren't linked yet
     open_workouts = sorted(
         (w for w in workouts if not w.already_linked), key=lambda w: (w.start, w.workout_id)
     )
@@ -385,6 +393,7 @@ def suggest_links(
             if found is None:
                 continue
             points, gap, reasons = found
+            # no start time -> sort it last
             gap_key = math.inf if gap is None else gap
             pairs.append((-points, gap_key, s.session_id, w.workout_id, gap, reasons))
     pairs.sort(key=lambda p: (p[0], p[1], p[2], p[3]))
@@ -392,6 +401,7 @@ def suggest_links(
     chosen: dict[UUID, LinkSuggestion] = {}
     taken_sessions: set[UUID] = set()
     for neg_points, _, session_id, workout_id, gap, reasons in pairs:
+        # greedy: best pair first, and every workout and session gets used once
         if workout_id in chosen or session_id in taken_sessions:
             continue
         taken_sessions.add(session_id)
@@ -479,6 +489,7 @@ def linked_duration_choice(
     `duration x RPE` of the logged values. Only when the athlete chooses the wearable duration
     does the duration (and so the load) come from the workout. Null load when either input is
     missing."""
+    # linking alone never changes the load. only if they pick the watch's duration
     if use_wearable_duration:
         duration: float | None = workout.duration_min
         duration_source: DurationSource | None = "wearable"

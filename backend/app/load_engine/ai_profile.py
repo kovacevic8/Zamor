@@ -46,6 +46,7 @@ a level anchor, a constant, a check or the combination rule changes: stored prof
 on it and stored estimates with AI parts become stale."""
 
 MAX_LEVEL = 5
+# levels 0 to 5 become weights 0, 0.2, ... 1.0
 LEVEL_WEIGHT: dict[int, float] = {level: level / MAX_LEVEL for level in range(MAX_LEVEL + 1)}
 """Level -> weight: 0, 0.2, 0.4, 0.6, 0.8, 1.0, the knowledge base's own weight steps (D4)."""
 
@@ -144,6 +145,7 @@ def rank_regions(region_totals: Mapping[str, float]) -> list[AiRankedRegion]:
     rank = 0
     group_top = 0.0
     for position, (region, value) in enumerate(ordered, start=1):
+        # start a new rank group when this one is more than 10% under the group's top value
         if rank == 0 or 100 * value < (100 - RANK_TIE_PCT) * group_top:
             rank = position
             group_top = value
@@ -202,6 +204,7 @@ def anchor_levels(kb: KnowledgeBase, anchor_id: str | None) -> dict[Cell, int]:
 
 
 def _nearest_emphasis(value: float) -> float:
+    # snap to the closest allowed value, ties go to the smaller one
     return min(EMPHASIS_VALUES, key=lambda allowed: (abs(allowed - value), allowed))
 
 
@@ -233,7 +236,10 @@ def check_sample(
         events.append(CheckEvent.model_validate({"sample": index, "check": check, "code": code}
                                                 | extra))  # fmt: skip
 
+    # forced = this is an activity I already have in the table
     forced = required_anchor is not None and required_anchor in kb.activities
+    # the AI said it can't estimate this. fine for an unknown activity, not ok for one I already
+    # know
     if sample.cannot_estimate:
         if forced:
             event("anchor", "refused_table_activity")
@@ -245,6 +251,7 @@ def check_sample(
     # Reference activity.
     anchor_id: str | None = sample.anchor_id.strip().lower()
     fit: AnchorFit = sample.anchor_fit
+    # clean up whatever the AI answered for the reference activity
     if anchor_id == NO_ANCHOR or anchor_id == "":
         anchor_id = None
     if anchor_id is not None and anchor_id not in kb.activities:
@@ -263,12 +270,14 @@ def check_sample(
     # Levels: ids, ranges, duplicates (the highest level wins, recorded).
     cells: dict[Cell, tuple[int, LevelRule]] = {}
     for row in sample.regions:
+        # tidy the ids and drop anything the knowledge base doesn't have
         region, load_type = row.region_id.strip().lower(), row.load_type.strip().lower()
         if region not in kb.body_regions or load_type not in kb.load_types:
             dropped += 1
             event("ids", "unknown_cell")
             continue
         level = row.level
+        # a level outside 0 to 5 gets pulled back in and counted as a clamp
         if level < 0 or level > MAX_LEVEL:
             clamped = min(max(level, 0), MAX_LEVEL)
             event("range", "level_clamped", region_id=region, load_type=load_type,
@@ -286,6 +295,7 @@ def check_sample(
 
     # Bound around the reference activity (every cell either side names).
     bound = ANCHOR_BOUND[fit]
+    # keep every level within the allowed distance of the reference activity
     if bound is not None:
         reference = anchor_levels(kb, anchor_id)
         for cell in sorted(set(reference) | set(cells)):
@@ -321,6 +331,7 @@ def check_sample(
             clamps += 1
         emphasis[structure_id] = value
 
+    # too much junk in this answer, throw the whole sample out
     if dropped > MAX_DROPPED_ROWS:
         return CheckedSample(index=index, valid=False, failure="too_many_unknown_ids",
                              events=tuple(events))  # fmt: skip
@@ -338,6 +349,7 @@ def check_sample(
 
     # Dose: the stated inputs must be the dose that was sent. The program's dose wins.
     stated = sample.stated_inputs
+    # the dose I sent is the one that counts. if the AI repeats it wrong I just write that down
     if stated.base_unit != dose.base_unit:
         event("dose", "base_unit_mismatch")
     if abs(stated.base_units - dose.base_units) > 1e-9:
@@ -347,6 +359,7 @@ def check_sample(
 
     # Arithmetic: the model's numbers against the same formula applied to its own inputs.
     mismatches = 0
+    # redo the AI's math with its own inputs and see if its numbers match mine
     stated_scale = UNIT_SCALE[stated.base_unit][stated.unit_scale_class]
     stated_scaled = scaled_units(stated.base_units, _INTENSITY_MULTIPLIER[stated.intensity],
                                  stated_scale)  # fmt: skip
@@ -375,6 +388,7 @@ def check_sample(
                 event("arithmetic", "value_missing", region_id=key[0], load_type=key[1],
                       expected=expected)  # fmt: skip
             continue
+        # more than 2% off counts as a mismatch
         if abs(got - expected) > ARITHMETIC_TOLERANCE * max(abs(expected), 1e-9):
             mismatches += 1
             event("arithmetic", "value_mismatch", region_id=key[0], load_type=key[1],
@@ -384,6 +398,7 @@ def check_sample(
     totals = region_totals_of(
         {key: level_value(stated_scaled, level) for key, level in raw_levels.items()}
     )
+    # does its top 5 match the top 5 I get?
     computed_top = {item.region_id for item in rank_regions(totals)[:RANKED_TOP]}
     stated_top = {region.strip().lower() for region in sample.ranked_regions[:RANKED_TOP]}
     stated_top &= set(kb.body_regions)
@@ -443,6 +458,7 @@ def sample_agreement(samples: Sequence[CheckedSample]) -> SampleAgreement:
     max_range = 0
     for cell in cells:
         levels = [sample.cells.get(cell, (0, "analogy"))[0] for sample in usable]
+        # spread = highest minus lowest level the samples gave this cell
         spread = max(levels) - min(levels)
         max_range = max(max_range, spread)
         identical += spread == 0
@@ -459,6 +475,7 @@ def needs_extra_samples(samples: Sequence[CheckedSample]) -> bool:
     samples disagree on whether the activity can be estimated at all (D5)."""
     valid = [sample for sample in samples if sample.valid]
     verdicts = {sample.cannot_estimate for sample in valid}
+    # the samples don't even agree on whether it can be estimated
     if len(verdicts) > 1:
         return True
     return sample_agreement(valid).max_range >= EXTRA_SAMPLE_RANGE
@@ -470,6 +487,7 @@ def _mode[T: str](values: Sequence[T], order: Sequence[T]) -> T:
     return min(counts, key=lambda value: (-counts[value], order.index(value)))
 
 
+# ties go to the weaker claim, so these go from weakest to strongest
 _RULE_ORDER: tuple[LevelRule, ...] = ("expert", "resistance_rule", "analogy", "published_exact")
 _FIT_ORDER: tuple[AnchorFit, ...] = ("none", "close", "exact")
 
@@ -498,6 +516,7 @@ def combine_samples(
     def nothing() -> CombinedProfile:
         return CombinedProfile(True, None, agreement, clamps, mismatches, events)
 
+    # half or more refused -> can't estimate
     if 2 * refusals >= len(valid):
         return nothing()
     usable = [sample for sample in valid if not sample.cannot_estimate]
@@ -509,9 +528,12 @@ def combine_samples(
         {cell for sample in usable for cell in sample.cells},
         key=lambda key: (region_order.index(key[0]), type_order.index(key[1])),
     ):
+        # the middle level (the lower middle one if there's an even number). a sample that skips the
+        # cell counts as 0
         level = median_low([sample.cells.get(cell, (0, "analogy"))[0] for sample in usable])
         if level <= 0:
             continue
+        # the rule most samples gave
         rules = [sample.cells[cell][1] for sample in usable if cell in sample.cells]
         cells.append(
             ProfileCell(
@@ -521,6 +543,7 @@ def combine_samples(
                 rule=_mode(rules, _RULE_ORDER),
             )
         )
+    # nothing survived
     if not cells:
         return nothing()
 
@@ -537,6 +560,7 @@ def combine_samples(
         if value != NEUTRAL_EMPHASIS:
             emphasis[structure_id] = value
 
+    # unit scale class: also the middle one
     scale_class = UNIT_SCALE_ORDER[
         median_low([UNIT_SCALE_ORDER.index(sample.unit_scale_class) for sample in usable])
     ]
@@ -598,11 +622,13 @@ def agreement_factor(agreement: SampleAgreement, *, extra_samples_taken: bool) -
     """1.0 when every cell has the same level in all samples, down to `AGREEMENT_FLOOR` when
     none has; x `EXTRA_SAMPLES_PENALTY` when the disagreement was large enough to need more
     samples."""
+    # from 0.6 (nothing agrees) up to 1.0 (everything agrees)
     factor = AGREEMENT_FLOOR + (1.0 - AGREEMENT_FLOOR) * agreement.identical_share
     return factor * EXTRA_SAMPLES_PENALTY if extra_samples_taken else factor
 
 
 def clamp_factor(clamps: int) -> float:
+    # 20% off per clamp, but never below 0.2
     return max(CLAMP_PENALTY**clamps, CLAMP_PENALTY_FLOOR)
 
 
@@ -620,6 +646,8 @@ def profile_confidence(
 
 
 def evidence_confidence(rule: LevelRule) -> float:
+    # I can't check that a published source really exists, so it never counts for more than an
+    # analogy
     return min(EVIDENCE_CONFIDENCE[rule], UNVERIFIED_EVIDENCE_CAP)
 
 
@@ -634,6 +662,7 @@ def cell_confidence(
     """Confidence of one cell of one session (section 14.8): evidence level of the rule x the
     profile's factor x the parser's confidence in the activity x the penalty for an assumed
     intensity. Computed here; the model's own confidence is never asked for."""
+    # evidence x profile x how sure the parser was about the activity
     value = evidence_confidence(rule) * profile_factor * activity_confidence
     if intensity_defaulted:
         value *= defaulted_penalty

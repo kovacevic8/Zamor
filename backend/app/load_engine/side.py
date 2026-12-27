@@ -31,19 +31,26 @@ def side_split(parts: Iterable[SidePart], handedness: Handedness | None) -> Side
     value-weighted mean over the contributions with a share. None without handedness or when no
     contribution has a share (dominant + non_dominant = 0).
     """
+    # if I don't know whether they're a righty or a lefty I can't split anything
     if handedness is None:
         return None
     dominant = non_dominant = unsplit = weighted_conf = 0.0
     for part in parts:
+        # this activity has no side share (running for example), so it goes in the "not split" pile
         if part.share is None:
             unsplit += part.value
             continue
+        # a serve is 0.9, so 90% goes to the playing arm and the other 10% to the other one
         dominant += part.share * part.value
         non_dominant += (1.0 - part.share) * part.value
+        # weight the confidence by how big the contribution is
         weighted_conf += part.value * part.confidence
+    # only the part that actually got split
     split = dominant + non_dominant
+    # nothing got split, so there's no percentage to show
     if split <= 0:
         return None
+    # the min() is only there so float rounding can't give something like 100.0000001
     return SideSplit(
         dominant_side=handedness,
         dominant=dominant,
@@ -61,12 +68,15 @@ def session_side_parts(regional: RegionalLoadResult) -> dict[str, list[SidePart]
     reaches them only through the `kb_version` staleness rule. A contribution whose activity has
     no factors (e.g. a row stored before 0.3.0) is unsplit.
     """
+    # look up each activity's saved numbers by its position in the session
     factors: dict[int, ActivityFactors] = {f.activity_index: f for f in regional.activity_factors}
     parts: dict[str, list[SidePart]] = defaultdict(list)
     for exposure in regional.exposures:
+        # only shoulders, arms and so on. legs don't get a side split
         if exposure.region_id not in UPPER_LIMB_REGIONS:
             continue
         for contribution in exposure.contributions:
+            # old rows don't have factors, those just count as not split
             factor = factors.get(contribution.activity_index)
             parts[exposure.region_id].append(
                 SidePart(
@@ -86,9 +96,11 @@ def side_split_for_session(
     Only regions with a split are returned (keys sorted); empty without handedness. Handedness is
     not part of the stored estimate, so changing it never makes an estimate stale.
     """
+    # handedness isn't saved with the estimate, so changing it never makes old results stale
     if handedness is None:
         return {}
     result: dict[str, SideSplit] = {}
+    # sorted so the output always comes out in the same order
     for region, parts in sorted(session_side_parts(regional).items()):
         split = side_split(parts, handedness)
         if split is not None:

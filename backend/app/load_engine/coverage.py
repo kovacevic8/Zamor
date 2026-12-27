@@ -26,12 +26,15 @@ TREND_LONG_DAYS = 28
 def day_state(day: dt.date, *, has_session: bool, is_rest_day: bool, today: dt.date) -> DayState:
     """The state of one day. A logged session always wins (a rest mark on a day that later got
     a session is ignored); a day after `today` is still to come whatever is marked on it."""
+    # a session always wins, even if the day was also marked as rest
     if has_session:
         return DayState.LOGGED
+    # days in the future are just upcoming, whatever is marked on them
     if day > today:
         return DayState.UPCOMING
     if is_rest_day:
         return DayState.REST
+    # nothing logged and not marked as rest: this is missing info, NOT rest
     return DayState.NOT_LOGGED
 
 
@@ -45,6 +48,7 @@ def count_states(
 ) -> dict[DayState, int]:
     """How many days of `first..last` (inclusive) are in each state; all zero when `last` is
     before `first`."""
+    # start every state at 0
     counts = dict.fromkeys(DayState, 0)
     # By offset, so the last day can be `date.max` (stepping past it would overflow).
     for offset in range((last - first).days + 1):
@@ -68,8 +72,10 @@ def days_not_logged(
     """Days of `first..last` with neither a session nor a rest mark, counted from `since` (the
     athlete's first session: days before they started logging are not "not logged") and up to
     `today`. None when the athlete has no session yet or the window ends before `since`."""
+    # no sessions ever, so nothing can be "not logged" yet
     if since is None:
         return None
+    # don't count days before they started logging, or days that haven't happened yet
     start = max(first, since)
     end = min(last, today)
     if end < start:
@@ -98,6 +104,7 @@ def week_coverage(
     counts = count_states(
         start, end, session_dates=session_dates, rest_dates=rest_dates, today=today
     )
+    # how many days of this week have actually happened so far (0 to 7)
     elapsed = max(0, min(WEEK_DAYS, (today - start).days + 1))
     logged_elapsed = elapsed - counts[DayState.REST] - counts[DayState.NOT_LOGGED]
 

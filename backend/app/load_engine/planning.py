@@ -37,6 +37,7 @@ from app.schemas.parsed_session import ParsedSession
 
 def planned_session_rpe_load(planned: ParsedSession) -> float | None:
     """Section 1 applied to the planned duration and RPE; None when either is missing."""
+    # a plan without a duration or an effort has no load
     if planned.duration_min is None or planned.session_rpe is None:
         return None
     return session_rpe_load(planned.duration_min, planned.session_rpe)
@@ -78,12 +79,14 @@ def planned_vs_actual(
     caller's stored estimate, used as is. Differences are `actual - planned` and percentages are
     `change_pct(actual, planned)` (section 6.7 rule: null when planned is null or 0).
     """
+    # run the plan through the exact same engine as a real session, so the two can be compared
     planned_regional = compute_regional_exposure(planned, kb)
     planned_load = planned_session_rpe_load(planned)
     actual_load = actual.session_rpe_load
 
     planned_conf = _region_confidences(planned_regional)
     actual_conf = _region_confidences(actual.regional)
+    # every body part that shows up in the plan or in what actually happened
     region_ids = sorted(
         {r for r, v in planned_regional.region_totals.items() if v > 0}
         | {r for r, v in actual.regional.region_totals.items() if v > 0}
@@ -104,6 +107,7 @@ def planned_vs_actual(
                 actual_confidence=actual_conf.get(region_id),
             )
         )
+    # biggest first, whichever side is bigger
     regions.sort(key=lambda r: (-max(r.planned, r.actual), r.region_id))
 
     if isinstance(actual, LoadEstimate):
@@ -182,6 +186,7 @@ def _beyond(pct: float | None, threshold_pct: float) -> bool:
 
 def _total_observation(week: WeeklySummary, threshold_pct: float) -> DigestObservation | None:
     pct = week.change_vs_4_week_average_pct
+    # inside the threshold, nothing to mention
     if pct is None or not _beyond(pct, threshold_pct):
         return None
     if pct > 0:
@@ -239,6 +244,7 @@ def week_observations(
     if total is not None:
         observations.append(total)
     observations.extend(_region_observations(week, threshold_pct))
+    # fewer than 3 days logged is worth mentioning, the numbers are thin
     if week.days_logged < FEW_DAYS_LOGGED_BELOW:
         observations.append(
             DigestObservation(
@@ -273,6 +279,7 @@ def digest_entries(
     if not threshold_pct > 0:
         raise ValueError("threshold_pct must be > 0")
     entries: list[DigestEntry] = []
+    # sorted by athlete and not by size of change, so the list isn't a ranking
     for athlete_ref in sorted(weekly_by_athlete):
         week = weekly_by_athlete[athlete_ref]
         observations = week_observations(week, threshold_pct=threshold_pct)

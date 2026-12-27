@@ -39,6 +39,7 @@ def muscular_totals(results: Sequence[RegionalLoadResult]) -> dict[str, float]:
     totals: dict[str, float] = defaultdict(float)
     for regional in results:
         for exposure in regional.exposures:
+            # muscle load only. whole_body isn't a muscle group so it's left out
             if exposure.load_type == MUSCLE_LOAD_TYPE and exposure.region_id != WHOLE_BODY_REGION:
                 totals[exposure.region_id] += exposure.value
     return dict(totals)
@@ -52,20 +53,24 @@ def muscle_reference(
     `COMPARISON_WEEKS` weeks before it that have a logged session. Built like
     `regional_reference` (section 6.15), from muscular exposures only, so it is the view's own
     reference and never the all-types one. `weeks` counts the earlier logged weeks used."""
+    # this week plus up to 4 earlier weeks, but only the weeks I actually logged in
     windows: list[Sequence[SessionLoadInput]] = [week]
     logged_weeks = 0
     for k in range(1, COMPARISON_WEEKS + 1):
         first = start - dt.timedelta(days=WEEK_DAYS * k)
         last = first + dt.timedelta(days=WEEK_DAYS - 1)
         in_week = [s for s in history if first <= s.session_date <= last]
+        # an empty week doesn't count, otherwise a week I forgot would shrink the scale
         if in_week:
             logged_weeks += 1
             windows.append(in_week)
+    # now find the biggest value any one body part reached, per week and per single day
     region = 0.0
     region_day = 0.0
     for sessions in windows:
         totals = muscular_totals([s.regional for s in sessions])
         region = max(region, max(totals.values(), default=0.0))
+        # group the sessions by day
         by_date: dict[dt.date, list[RegionalLoadResult]] = defaultdict(list)
         for session in sessions:
             by_date[session.session_date].append(session.regional)
@@ -93,13 +98,16 @@ def _view(
     by_day: dict[str, dict[dt.date, float]] = defaultdict(lambda: defaultdict(float))
     for session_id, day, regional in parts:
         for exposure in regional.exposures:
+            # same filter as in muscular_totals
             if exposure.load_type != MUSCLE_LOAD_TYPE or exposure.region_id == WHOLE_BODY_REGION:
                 continue
             value[exposure.region_id] += exposure.value
+            # value times confidence, so I can do a weighted average after
             weighted[exposure.region_id] += exposure.value * exposure.confidence
             sessions[exposure.region_id].add(session_id)
             if day is not None:
                 by_day[exposure.region_id][day] += exposure.value
+    # one row per body part that has load. confidence is that weighted average
     rows = [
         SessionMuscleRegion(
             region_id=region_id,
@@ -111,9 +119,12 @@ def _view(
         for region_id, total in value.items()
         if total > 0
     ]
+    # biggest first, id breaks ties so the order never changes
     rows.sort(key=lambda region: (-region.value, region.region_id))
     mass = sum(region.value for region in rows)
+    # overall confidence, weighted by value again
     confidence = min(sum(r.value * r.confidence for r in rows) / mass, 1.0) if mass > 0 else None
+    # no week start means this is one session, so there's no day-by-day part
     if week_start is None:
         return SessionMuscleView(
             regions=rows,
@@ -121,6 +132,7 @@ def _view(
             confidence=confidence,
             source=source if rows else None,
         )
+    # for a week I also fill in all 7 days (0 on the days with nothing)
     return MuscleView(
         regions=[
             MuscleRegion(
@@ -152,6 +164,7 @@ def weekly_muscle_view(
     the least certain source among the week's sessions; `confidence` the value-weighted mean of
     the rows' confidences."""
     ordered = sorted(week, key=lambda s: (s.session_date, s.session_id))
+    # the week is only as certain as its least certain session
     source = max((s.source for s in ordered), key=SOURCE_CERTAINTY_ORDER.index) if ordered else None
     view = _view(
         [(s.session_id, s.session_date, s.regional) for s in ordered],
@@ -160,6 +173,7 @@ def weekly_muscle_view(
         source=source,
         week_start=start,
     )
+    # this just tells mypy which of the two types came back
     assert not isinstance(view, SessionMuscleView)
     return view
 
@@ -173,6 +187,7 @@ def session_muscle_view(
 ) -> SessionMuscleView:
     """One session's muscle view: its muscular exposures per region, with the reference of the
     week that holds the session (passed in; None when that week cannot be read)."""
+    # same code as the weekly one, with one session and no days
     view = _view([(None, None, regional)], kb, reference=reference, source=source, week_start=None)
     assert isinstance(view, SessionMuscleView)
     return view

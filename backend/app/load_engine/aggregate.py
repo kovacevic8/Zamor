@@ -43,6 +43,7 @@ EWMA_SETTLING_DAYS = 42
 """Fed days after which a client stops calling the rolling averages "still settling" (six
 weeks; docs/research/medical-biomechanics-review.md 4.1). A presentation length only."""
 
+# most certain first. a result is only as certain as its worst input
 SOURCE_CERTAINTY_ORDER: tuple[Source, ...] = (
     Source.REPORTED,
     Source.WEARABLE,
@@ -58,6 +59,7 @@ def change_pct(current: float, previous: float | None) -> float | None:
 
     `(current - previous) / previous x 100`. A baseline of None or 0 has no defined change.
     """
+    # can't compare against nothing, and against 0 it would be dividing by zero, so None
     if previous is None or previous == 0:
         return None
     return (current - previous) / previous * 100.0
@@ -79,8 +81,10 @@ def is_stale(
     parts); when the caller passes the current one and they differ, the row is stale too. A row
     without AI parts never becomes stale through an estimator change.
     """
+    # computed with an older knowledge base or engine -> needs to be recalculated
     if kb_version != current_kb or engine_version != current_engine:
         return True
+    # same idea for the AI estimator version, but only for rows that have AI parts
     return (
         estimator_version is not None
         and current_estimator is not None
@@ -97,6 +101,7 @@ def session_estimate_confidence(regional: RegionalLoadResult) -> float | None:
     total = sum(exposure.value for exposure in regional.exposures)
     if not regional.exposures or total <= 0:
         return None
+    # weighted by value so the big exposures decide the confidence
     return sum(e.value * e.confidence for e in regional.exposures) / total
 
 
@@ -104,6 +109,7 @@ def estimate_source(activity_sources: Sequence[Source], session_source: Source) 
     """The source of a session's estimate: the least certain among the session's own source and
     its activities' sources, ordered reported < wearable < video < ai_estimated
     (docs/LOAD_MODEL.md section 6.3). With no activities it is the session's source."""
+    # the least certain source wins
     return max([session_source, *activity_sources], key=SOURCE_CERTAINTY_ORDER.index)
 
 
@@ -132,9 +138,11 @@ def daily_totals(sessions: Sequence[SessionLoadInput], start: dt.date) -> list[D
     load: dict[dt.date, float] = defaultdict(float)
     count: dict[dt.date, int] = defaultdict(int)
     for session in sessions:
+        # only sessions inside the 7 days
         if start <= session.session_date <= end:
             load[session.session_date] += _load_of(session)
             count[session.session_date] += 1
+    # always 7 entries, also for the days with nothing
     return [
         DailyLoad(
             date=day,
@@ -186,19 +194,25 @@ def fed_daily_series(
     for session in sessions:
         if first <= session.session_date <= last:
             with_session.add(session.session_date)
+            # remember which days have a session with a real load
             if session.session_rpe_load is not None:
                 with_load.add(session.session_date)
                 load[session.session_date] += session.session_rpe_load
     series: list[float | None] = []
     for day in _days(first, last):
+        # the future never gets fed, whatever is dated on it
         if today is not None and day > today:
             series.append(None)
+        # a real load -> feed it
         elif day in with_load:
             series.append(load[day])
+        # I trained but don't know how much (no duration or no effort) -> skip. it's not 0
         elif day in with_session:
             series.append(None)
+        # marked as rest -> a real 0
         elif day in rest_dates:
             series.append(0.0)
+        # not logged -> skip. forgetting to log is not the same as resting
         else:
             series.append(None)
     return series
@@ -217,9 +231,12 @@ def window_load(inputs: Sequence[SessionLoadInput], first: dt.date, last: dt.dat
     """
     if last < first:
         raise ValueError("window_load needs first <= last")
+    # the same session twice would double count, so stop
     ids = [session.session_id for session in inputs]
     if len(set(ids)) != len(ids):
         raise ValueError("the same session_id appears more than once in the inputs")
+    # here sessions outside the window are filtered instead of raising, because the caller passes
+    # everything it has
     inside = sorted(
         (session for session in inputs if first <= session.session_date <= last),
         key=_session_key,
@@ -247,6 +264,7 @@ def _week_total_if_logged(
 ) -> float | None:
     """Total load of the week starting `week_start`, or None when no session was logged in it."""
     days = daily_totals(sessions, week_start)
+    # nothing logged that week gives None, which is different from a logged week with 0 load
     if not any(day.logged for day in days):
         return None
     return float(sum(day.session_rpe_load for day in days))
@@ -285,10 +303,12 @@ def regional_reference(
     """
     windows: list[Sequence[SessionLoadInput]] = [week]
     logged_weeks = 0
+    # look at the 4 weeks before this one
     for k in range(1, COMPARISON_WEEKS + 1):
         first = start - dt.timedelta(days=WEEK_DAYS * k)
         last = first + dt.timedelta(days=WEEK_DAYS - 1)
         in_week = [s for s in history if first <= s.session_date <= last]
+        # only weeks with something logged go in
         if in_week:
             logged_weeks += 1
             windows.append(in_week)
@@ -307,6 +327,7 @@ def regional_reference(
                 totals[exposure.region_id] += exposure.value
                 days[(exposure.region_id, session.session_date)] += exposure.value
                 types[(exposure.region_id, exposure.load_type)] += exposure.value
+        # whole_body gets its own max so it doesn't squash the real body parts
         for region_id, total in totals.items():
             if region_id == WHOLE_BODY_REGION:
                 whole_body = max(whole_body, total)
@@ -382,7 +403,9 @@ def load_type_changes(
     then None). A load type absent from one side counts as 0 there, so a load type new this week
     is None and one that dropped to zero is -100.0.
     """
+    # every load type that shows up on either side
     keys = sorted({*current, *(previous or {})})
+    # last week wasn't logged, so there's nothing to compare with. all None
     if previous is None:
         return dict.fromkeys(keys)
     return {key: change_pct(current.get(key, 0.0), previous.get(key, 0.0)) for key in keys}
@@ -394,6 +417,8 @@ def _check_inputs(
     start: dt.date,
     end: dt.date,
 ) -> None:
+    # these raise on purpose. if the API asked for the wrong dates I want it to crash, not hand back
+    # quietly wrong numbers
     for session in week:
         if not start <= session.session_date <= end:
             raise ValueError(
@@ -417,6 +442,7 @@ def _sport_mix(week: Sequence[SessionLoadInput], total: float) -> list[SportShar
     by_sport: dict[Sport, float] = defaultdict(float)
     for session in week:
         by_sport[session.sport] += _load_of(session)
+    # share of the week's load per sport, biggest first
     return [
         SportShare(sport=sport, session_rpe_load=load, pct=load / total * 100.0)
         for sport, load in sorted(by_sport.items(), key=lambda item: (-item[1], item[0]))
@@ -451,6 +477,7 @@ def _serves(
     sources: list[Source] = []
     for session in week:
         count = session.regional.serve_count
+        # sessions without serves don't matter here
         if count <= 0:
             continue
         total += count
@@ -462,6 +489,7 @@ def _serves(
             sources.append(session.regional.serve_source)
 
     previous = _serve_total_if_logged(past, start - dt.timedelta(days=WEEK_DAYS))
+    # serve totals of the last 4 weeks, only the ones that were logged
     logged_totals = [
         week_total
         for k in range(1, COMPARISON_WEEKS + 1)
@@ -531,12 +559,15 @@ def _regions(
     side_parts: dict[str, list[SidePart]] = defaultdict(list)
     surface_adjusted: set[str] = set()
 
+    # one pass over the week that fills all the dicts together, so the different views can never
+    # disagree
     for session in week:
         for region, parts in session_side_parts(session.regional).items():
             side_parts[region].extend(parts)
         multipliers = _surface_multipliers(session.regional)
         for exposure in session.regional.exposures:
             region = exposure.region_id
+            # did the surface (clay/grass) change any contribution of this exposure?
             if any(
                 multipliers.get(c.activity_index, {}).get(exposure.load_type, 1.0) != 1.0
                 for c in exposure.contributions
@@ -553,7 +584,9 @@ def _regions(
                 if contribution.provenance == "ai":
                     ai_refs.add(contribution.canonical_id)
 
+    # this week vs last week and vs the 4-week average, for one body part
     def deltas(region: str, total: float) -> tuple[float | None, float | None]:
+        # a body part that's missing from a logged week counts as 0 there
         previous_total = None if previous is None else previous.get(region, 0.0)
         baseline_totals = [week_totals.get(region, 0.0) for week_totals in baseline]
         four_week_average = fmean(baseline_totals) if baseline_totals else None
@@ -567,6 +600,7 @@ def _regions(
     for region, total in value.items():
         if total <= 0:
             continue  # nothing to show or to share out
+        # who contributed, biggest first, as a % of the body part's total (adds up to 100)
         contributors = [
             Contributor(
                 canonical_id=canonical_id,
@@ -608,6 +642,7 @@ def _regions(
                 surface_adjusted=region in surface_adjusted,
             )
         )
+    # body parts that had load last week and nothing this week still get a row, at -100%
     listed = {summary.region_id for summary in summaries}
     for region, previous_value in (previous or {}).items():
         if previous_value <= 0 or region in listed:
@@ -630,6 +665,7 @@ def _regions(
                 surface_adjusted=False,
             )
         )
+    # biggest first, the zeros end up last
     summaries.sort(key=lambda summary: (-summary.total, summary.region_id))
     return summaries
 
@@ -744,6 +780,7 @@ def weekly_summary(
     `side_split` of section 8 and names the dominant side; None leaves every split null.
     """
     end = start + dt.timedelta(days=WEEK_DAYS - 1)
+    # sort both so the order they come in never changes the result
     week = sorted(sessions_in_week, key=_session_key)
     past = sorted(history, key=_session_key)
     _check_inputs(week, past, start, end)
@@ -758,6 +795,7 @@ def weekly_summary(
     ewma_7: float | None = None
     ewma_28: float | None = None
     ewma_days_fed = 0
+    # the series starts at the first session or rest mark I know about
     candidates = [s.session_date for s in (*past, *week)]
     candidates.extend(day for day in rest_dates if day <= end)
     if candidates:
@@ -765,6 +803,7 @@ def weekly_summary(
             [*past, *week], min(candidates), end, rest_dates=rest_dates, today=today
         )
         ewma_days_fed = sum(1 for value in series if value is not None)
+        # a short one (7 days) and a long one (28 days). I never divide one by the other
         ewma_7 = ewma_skipping(series, EWMA_ACUTE_DAYS)[-1]
         ewma_28 = ewma_skipping(series, EWMA_CHRONIC_DAYS)[-1]
 

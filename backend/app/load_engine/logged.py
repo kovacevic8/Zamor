@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from app.schemas.common import Intensity, Sport, Surface
 from app.schemas.parsed_session import ParsedActivity
 
+# 7 and up counts as hard. it's just my cut for counting, not a limit
 HARD_EFFORT_RPE = 7.0
 """Effort rating (0 to 10) from which a session or a set is counted as hard: a plain cut used
 for counting (`hard_days`, hard sets), not a limit and not advice. Expert-set."""
@@ -38,6 +39,7 @@ class LoggedSession:
 
     def distance_of(self, index: int) -> float | None:
         """The distance stated for the activity at `index`, or None."""
+        # older sessions might not have distances at all, so a short list shouldn't crash
         return self.distances_m[index] if index < len(self.distances_m) else None
 
 
@@ -45,8 +47,11 @@ def is_hard(activity: ParsedActivity, session_rpe: float | None) -> bool:
     """True when the activity was hard, by the first rating that exists: the activity's stated
     intensity (high or very high), else the activity's own effort rating (7 or more), else the
     session's effort rating (7 or more). No rating at all: not hard."""
+    # use the most specific thing I was told: the activity's intensity, then its own effort, then
+    # the whole session's effort
     if activity.intensity is not None:
         return activity.intensity in HARD_INTENSITIES
     if activity.rpe is not None:
         return activity.rpe >= HARD_EFFORT_RPE
+    # no rating anywhere means not hard, I don't assume
     return session_rpe is not None and session_rpe >= HARD_EFFORT_RPE

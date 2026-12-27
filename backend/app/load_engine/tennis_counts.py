@@ -30,6 +30,7 @@ from app.schemas.common import Source
 from app.schemas.load import WeeklyTennisCounts
 from app.schemas.parsed_session import ParsedActivity
 
+# about 40 serves a set, from the paper. only used when nobody told me the real count
 SERVES_PER_SET_ESTIMATE = 40
 """Default serves per set for one player, used only when no serve count was stated. Source: 43
 +/- 8 serves per set for professionals and 39 +/- 8 for juniors in singles match play, and the
@@ -59,6 +60,7 @@ def sets_in_score(score: str | None) -> int:
     stopped was started), `ret`, `w/o` or no score -> 0."""
     if not score:
         return 0
+    # count the parts that look like a set score, so "6-4 2-1 ret" is 2 sets
     return sum(1 for part in score.split(" ") if _SET_SCORE.match(part))
 
 
@@ -87,6 +89,7 @@ def match_serves_stated(activities: Iterable[ParsedActivity]) -> int:
 def estimated_match_serves(sets: int, stated_match_serves: int) -> int:
     """`sets x SERVES_PER_SET_ESTIMATE` when the session has sets and no stated match serve
     count; 0 otherwise (the stated count wins)."""
+    # a real count always beats my estimate
     if sets <= 0 or stated_match_serves > 0:
         return 0
     return sets * SERVES_PER_SET_ESTIMATE
@@ -116,6 +119,7 @@ def weekly_tennis_counts(
         for score in session.match_scores:
             matches += 1
             in_score = sets_in_score(score)
+            # a match with no score adds no sets. I don't guess
             if in_score == 0:
                 matches_without_score += 1
             session_sets += in_score
@@ -131,6 +135,7 @@ def weekly_tennis_counts(
         session_estimate = estimated_match_serves(
             session_sets, match_serves_stated(session.activities)
         )
+        # the estimate is shown next to the stated serves, never added into them
         if session_estimate > 0:
             estimated += session_estimate
             sets_behind_estimate += session_sets

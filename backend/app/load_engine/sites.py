@@ -54,6 +54,7 @@ def selector_matches(
     definition = (
         kb.activities.get(activity.canonical_id) if activity.canonical_id is not None else None
     )
+    # every rule the selector has must match
     if selector.activity_ids and (definition is None or definition.id not in selector.activity_ids):
         return False
     if selector.movement_patterns and (
@@ -63,6 +64,7 @@ def selector_matches(
         return False
     if selector.kinds and activity.kind not in selector.kinds:
         return False
+    # if I don't know the activity, go by the session's sport
     if selector.sports:
         sport = definition.sport if definition is not None else session.sport
         if sport not in selector.sports:
@@ -92,6 +94,7 @@ def fact_values(
 ) -> dict[str, float]:
     """The counts of one fact over `sessions`: keyed `SINGLE` for one count, and by surface
     value (or `NO_SURFACE`) for `minutes_by_surface`. `profile_text` has none."""
+    # each kind of fact is just a different count of what was logged
     if fact.measure == "serves_counted":
         return {SINGLE: float(sum(serves_of(a) for s in sessions for a in s.activities))}
     if fact.measure == "serves_estimated":
@@ -111,6 +114,7 @@ def fact_values(
     if fact.measure == "minutes_by_surface":
         by_surface: dict[str, float] = defaultdict(float)
         for session, _index, activity in selected:
+            # only activities that actually have minutes
             if activity.duration_min:
                 surface = session.surface.value if session.surface is not None else NO_SURFACE
                 by_surface[surface] += activity.duration_min
@@ -148,6 +152,7 @@ def weekly_sites(
         counts: list[SiteFact] = []
         texts: list[SiteFact] = []
         for fact in site.facts:
+            # text from the profile, not a count
             if fact.measure == "profile_text":
                 text = answers.get(fact.profile_field or "")
                 if text:
@@ -168,6 +173,7 @@ def weekly_sites(
             for key in keys:
                 value = now.get(key, 0.0)
                 previous = None if before is None else before.get(key, 0.0)
+                # nothing this week and nothing last week, so don't list it
                 if value <= 0 and not previous:
                     continue
                 counts.append(
@@ -180,6 +186,7 @@ def weekly_sites(
                         previous_week_value=previous,
                     )
                 )
+        # a site with no counts doesn't show up at all
         if counts:
             out.append(SiteSummary(id=site.id, name=site.name, facts=[*counts, *texts]))
     return out

@@ -41,6 +41,7 @@ def explain_activities(
     activity gets the engine's reason instead. The KB name is filled in whenever the activity's
     id is known to the given knowledge base, mapped or not.
     """
+    # index everything by the activity's position so I can look it up
     factors_by_index = {f.activity_index: f for f in regional.activity_factors}
     unmapped_by_index = {u.activity_index: u for u in regional.unmapped}
     ai_by_index = {a.activity_index: a for a in regional.ai_estimates}
@@ -58,8 +59,10 @@ def explain_activities(
             else {}
         )
         exposures: list[RegionExposure] = []
+        # only activities that got counted have exposures to show
         if factors is not None or ai is not None:
             for exposure in regional.exposures:
+                # just this activity's part of the exposure
                 mine = [c for c in exposure.contributions if c.activity_index == index]
                 if mine:
                     exposures.append(
@@ -79,6 +82,8 @@ def explain_activities(
                     )
         state: ActivityEstimateState
         reason: NotEstimatedReason | None = None
+        # which label the row gets: estimated by AI, from the table, still waiting on the AI, or not
+        # estimated
         if ai is not None:
             state = "ai_estimated"
         elif factors is not None:
@@ -88,6 +93,7 @@ def explain_activities(
         else:
             state = "not_estimated"
             if unmapped is not None:
+                # the AI's reason if there is one, else the engine's
                 reason = unmapped.ai_reason_code or unmapped.reason_code
         rows.append(
             ActivityExplanation(

@@ -3,6 +3,7 @@
 Formulas and their sources are documented in docs/LOAD_MODEL.md.
 """
 
+# bump this every time I change a formula or a table, otherwise old results never get recalculated
 ENGINE_VERSION = "0.8.0"
 """Version of the deterministic engine, stored with every estimate next to `kb_version`.
 

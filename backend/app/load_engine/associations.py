@@ -242,6 +242,7 @@ def average_ranks(values: Sequence[float]) -> list[float]:
     order = sorted(range(len(values)), key=lambda i: values[i])
     ranks = [0.0] * len(values)
     i = 0
+    # find the run of tied values
     while i < len(order):
         j = i
         while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
@@ -259,9 +260,11 @@ def spearman_rho(xs: Sequence[float], ys: Sequence[float]) -> float | None:
     so the result does not depend on pair order."""
     if len(xs) != len(ys):
         raise ValueError("series must have the same length")
+    # NaN or inf would wreck the ranks
     if any(not math.isfinite(v) for v in (*xs, *ys)):
         raise ValueError("series values must be finite")
     n = len(xs)
+    # one pair can't have a correlation
     if n < 2:
         return None
     rx = average_ranks(xs)
@@ -270,9 +273,11 @@ def spearman_rho(xs: Sequence[float], ys: Sequence[float]) -> float | None:
     sxy = math.fsum((a - mean) * (b - mean) for a, b in zip(rx, ry, strict=True))
     sxx = math.fsum((a - mean) ** 2 for a in rx)
     syy = math.fsum((b - mean) ** 2 for b in ry)
+    # a flat series has no ranking, so no correlation
     if sxx == 0 or syy == 0:
         return None
     rho = sxy / math.sqrt(sxx * syy)
+    # clip float noise so it stays between -1 and 1
     return max(-1.0, min(1.0, rho))
 
 
@@ -301,10 +306,13 @@ def critical_rho(n: int) -> float:
     n 60: 0.254, n 100: 0.197. An approximation: its false-positive rate under no association is
     about 5%, not exactly 5% (Monte Carlo: 0.0506 at n = 31 .. 35, 0.0503 at n = 60).
     Deterministic, no dependency."""
+    # with fewer than 5 pairs the 5% level can't be reached at all
     if n < 5:
         return math.inf
+    # up to 30 pairs I use the published table
     if n <= 30:
         return SPEARMAN_CRITICAL_05[n]
+    # above that, the t approximation
     t = t_quantile_975(n - 2)
     return t / math.sqrt(n - 2 + t * t)
 
@@ -330,6 +338,7 @@ def lagged_pairs(
     pairs: list[tuple[dt.date, float, float]] = []
     for key in sorted(x):
         partner = key + dt.timedelta(days=lag_days)
+        # only keep days where both sides have a value. nothing gets filled in
         if partner in y:
             pairs.append((key, float(x[key]), float(y[partner])))
     return pairs
@@ -376,6 +385,7 @@ def association(
     n = len(pairs)
     min_n = MIN_PAIRS[spec.period]
     periods = PERIOD_WORDS[spec.period]
+    # least certain source of the two
     source = max((x_source, y_source), key=SOURCE_CERTAINTY_ORDER.index)
     base_confidence = min(
         series_confidence(x_source, x_confidence), series_confidence(y_source, y_confidence)
@@ -406,13 +416,16 @@ def association(
             confidence=(base_confidence * min(1.0, n / (2 * min_n)) if status == "shown" else None),
         )
 
+    # too few pairs to say anything
     if n < min_n:
         return result(
             "not_enough_data", NOT_ENOUGH_TEMPLATE.format(n=n, periods=periods, min_n=min_n)
         )
     rho = spearman_rho([p[1] for p in pairs], [p[2] for p in pairs])
+    # one of the series never changes
     if rho is None:
         return result("constant_series", CONSTANT_TEMPLATE.format(n=n, periods=periods))
+    # could easily be chance, so it says no clear pattern
     if not clears_chance(rho, n):
         return result("shown", spec.no_pattern.format(n=n), rho, "no_clear_pattern")
     band = strength_of(rho)
