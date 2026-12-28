@@ -3,7 +3,7 @@ the documents are read once at startup (`app.core.legal`)."""
 
 from fastapi import APIRouter, Response
 
-from app.api.deps import LegalDep
+from app.api.deps import LegalDep, SettingsDep
 from app.core.legal import LegalDocumentKind
 from app.schemas.legal import LegalDocumentOut, LegalVersionsOut
 
@@ -11,13 +11,15 @@ router = APIRouter(prefix="/api/v1/legal", tags=["legal"])
 
 
 @router.get("", response_model=LegalVersionsOut)
-def legal_versions(legal: LegalDep, response: Response) -> LegalVersionsOut:
-    """The current versions, for the signup form's acceptance fields."""
+def legal_versions(legal: LegalDep, settings: SettingsDep, response: Response) -> LegalVersionsOut:
+    """The current versions, for the signup form's acceptance fields, and whether new accounts
+    are open."""
     response.headers["Cache-Control"] = "no-cache"
     return LegalVersionsOut(
         terms_version=legal.terms.version,
         privacy_version=legal.privacy.version,
         is_template=legal.terms.is_template or legal.privacy.is_template,
+        signups_open=settings.signups_open,
     )
 
 

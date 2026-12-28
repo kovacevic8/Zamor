@@ -16,7 +16,7 @@ from app.api.deps import (
     RateLimitersDep,
     SettingsDep,
 )
-from app.api.errors import error_responses
+from app.api.errors import error_responses, signups_closed
 from app.core.config import Settings
 from app.core.email import EmailSender, OutgoingEmail, deliver
 from app.core.security import clear_auth_cookie, create_access_token, set_auth_cookie
@@ -112,7 +112,10 @@ def signup(
     """Rate limited per email and per client IP, any outcome (`429 rate_limited`). Needs the
     current legal versions (`422 legal_not_accepted`) and a display name without contact details
     (`422 display_name_not_allowed`). Sends a verification email; the account starts
-    unverified."""
+    unverified. While `SIGNUPS_OPEN` is false every request answers `403 signups_closed` first:
+    nothing is stored and no rate-limit bucket is touched."""
+    if not settings.signups_open:
+        raise signups_closed()
     # The age check keeps the service's own clock (`app.services.auth.utcnow`).
     user, athlete = auth_service.signup(
         db, payload, settings, legal, limiters=limiters, client_ip=client_ip

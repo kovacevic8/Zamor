@@ -38,6 +38,7 @@ ERROR_FACTORIES: list[tuple[str, Any]] = [
     ("rate_limited", lambda: errors.rate_limited(30)),
     ("email_taken", errors.email_taken),
     ("signup_under_13", errors.signup_under_13),
+    ("signups_closed", errors.signups_closed),
     ("not_found", errors.not_found),
     ("parser_unavailable", errors.parser_unavailable),
     ("parse_run_not_found", errors.parse_run_not_found),
@@ -158,7 +159,8 @@ def test_business_error_messages_pass_the_safety_checker(code: str, factory: Any
 def test_every_documented_error_code_has_a_factory() -> None:
     documented = {
         "not_authenticated", "invalid_credentials", "rate_limited", "email_taken",
-        "signup_under_13", "not_found", "parser_unavailable", "parse_run_not_found",
+        "signup_under_13", "signups_closed", "not_found", "parser_unavailable",
+        "parse_run_not_found",
         "invalid_activity", "wrong_password", "age_confirmation_required",
         "unknown_activity", "unknown_region", "invalid_phrase", "date_in_future", "invalid_range",
         # Health log, migration 0028 (docs/API.md "Soreness and pain", "Health problems").

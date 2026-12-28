@@ -5,7 +5,14 @@ import { runAxe } from "@/test/axe";
 import { SIGNUP_RATE_LIMITED_MESSAGE, signupRateLimited } from "@/test/rateLimitFixtures";
 import { BANNED_WORDING } from "@/test/wording";
 import { toApiError } from "@/lib/api/client";
-import { LEGAL_CHANGED_ERROR, LEGAL_UNAVAILABLE_ERROR } from "@/lib/auth/copy";
+import {
+  LEGAL_CHANGED_ERROR,
+  LEGAL_UNAVAILABLE_ERROR,
+  SIGNUPS_CLOSED_BODY,
+  SIGNUPS_CLOSED_HREF,
+  SIGNUPS_CLOSED_LINK_LABEL,
+  SIGNUPS_CLOSED_TITLE,
+} from "@/lib/auth/copy";
 
 const signup = vi.fn();
 /** A successful `POST /auth/signup` (only the field the screen reads matters here). */
@@ -18,8 +25,8 @@ vi.mock("@/lib/api/endpoints", () => ({
   getLegalVersions: () => getLegalVersions() as unknown,
 }));
 
-const LEGAL_V1 = { terms_version: "3f9c1a0b7d2e", privacy_version: "8b41c0de92aa", is_template: false };
-const LEGAL_V2 = { terms_version: "aaaaaaaaaaaa", privacy_version: "8b41c0de92aa", is_template: false };
+const LEGAL_V1 = { terms_version: "3f9c1a0b7d2e", privacy_version: "8b41c0de92aa", is_template: false, signups_open: true };
+const LEGAL_V2 = { terms_version: "aaaaaaaaaaaa", privacy_version: "8b41c0de92aa", is_template: false, signups_open: true };
 
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
@@ -129,5 +136,39 @@ describe("SignupScreen, legal acceptance", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(LEGAL_UNAVAILABLE_ERROR);
     expect(signup).not.toHaveBeenCalled();
+  });
+});
+
+describe("SignupScreen, new accounts closed", () => {
+  beforeEach(() => {
+    signup.mockReset();
+    router.replace.mockReset();
+    getLegalVersions.mockReset();
+  });
+
+  it("shows the notice with the early-access link instead of the form", async () => {
+    getLegalVersions.mockResolvedValue({ ...LEGAL_V1, signups_open: false });
+    const { container } = render(<SignupScreen />);
+
+    const notice = await screen.findByTestId("signups-closed");
+    expect(notice).toHaveTextContent(SIGNUPS_CLOSED_TITLE);
+    expect(notice).toHaveTextContent(SIGNUPS_CLOSED_BODY);
+    expect(screen.getByRole("link", { name: SIGNUPS_CLOSED_LINK_LABEL })).toHaveAttribute("href", SIGNUPS_CLOSED_HREF);
+    expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
+    expect(signup).not.toHaveBeenCalled();
+    expect(notice.textContent).not.toMatch(BANNED_WORDING);
+    expect(await runAxe(container)).toHaveNoViolations();
+  });
+
+  it("switches to the notice when the request itself answers 403 signups_closed", async () => {
+    getLegalVersions.mockResolvedValue(LEGAL_V1);
+    signup.mockRejectedValueOnce(
+      toApiError(403, { detail: { code: "signups_closed", message: "Zamor isn't open for new accounts yet. You can join the waitlist on the home page." } }),
+    );
+    render(<SignupScreen />);
+    await fillAndSubmit();
+
+    expect(await screen.findByTestId("signups-closed")).toHaveTextContent(SIGNUPS_CLOSED_TITLE);
+    expect(router.replace).not.toHaveBeenCalled();
   });
 });

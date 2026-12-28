@@ -5444,6 +5444,11 @@ export interface components {
              * @description True while either document is still a template.
              */
             is_template: boolean;
+            /**
+             * Signups Open
+             * @description False while new accounts are closed (`SIGNUPS_OPEN`): show a notice with the waitlist instead of the signup form; `POST /auth/signup` answers `403 signups_closed`.
+             */
+            signups_open: boolean;
         };
         /** LinkRequest */
         LinkRequest: {

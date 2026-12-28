@@ -49,6 +49,7 @@ INVALID_CREDENTIALS = "invalid_credentials"
 RATE_LIMITED = "rate_limited"
 EMAIL_TAKEN = "email_taken"
 SIGNUP_UNDER_13 = "signup_under_13"
+SIGNUPS_CLOSED = "signups_closed"
 NOT_FOUND = "not_found"
 PARSER_UNAVAILABLE = "parser_unavailable"
 PARSE_RUN_NOT_FOUND = "parse_run_not_found"
@@ -203,6 +204,15 @@ async def rate_limit_unavailable_handler(_request: Request, exc: Exception) -> J
 
 def email_taken() -> ApiError:
     return ApiError(409, EMAIL_TAKEN, "An account with this email already exists.")
+
+
+def signups_closed() -> ApiError:
+    """`POST /auth/signup` while `SIGNUPS_OPEN` is false. The same answer for every request."""
+    return ApiError(
+        403,
+        SIGNUPS_CLOSED,
+        "Zamor isn't open for new accounts yet. You can join the waitlist on the home page.",
+    )
 
 
 def signup_under_13() -> ApiError:

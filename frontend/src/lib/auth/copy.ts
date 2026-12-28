@@ -27,6 +27,15 @@ export const LEGAL_CHANGED_ERROR =
 /** `GET /legal` failed: signup can't be sent without the current versions. */
 export const LEGAL_UNAVAILABLE_ERROR = `Couldn't reach ${APP_NAME} to check the current Terms. Check your connection and try again.`;
 
+// --- Signup closed (`SIGNUPS_OPEN=false`, docs/API.md "`POST /auth/signup`") --------------------
+
+/** Shown instead of the signup form while new accounts are closed. */
+export const SIGNUPS_CLOSED_TITLE = `${APP_NAME} isn't open for new accounts yet`;
+export const SIGNUPS_CLOSED_BODY =
+  "Leave your email on the early-access list and you'll hear when accounts open. If you already have an account, you can log in as usual.";
+export const SIGNUPS_CLOSED_LINK_LABEL = "Join the early-access list";
+export const SIGNUPS_CLOSED_HREF = "/#early-access";
+
 // --- Display names (signup and settings) --------------------------------------------------------
 
 /** `422 display_name_not_allowed` (docs/API.md "Display names"). */

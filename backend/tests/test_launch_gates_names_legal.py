@@ -269,10 +269,11 @@ def test_repository_legal_files_are_marked_templates() -> None:
         text = (root / name).read_text(encoding="utf-8")
         assert text.splitlines()[0] == TEMPLATE_MARKER
     privacy = (root / "privacy.md").read_text(encoding="utf-8")
+    # The drafts of 2026-12-27 are written in the first person: the operator is one person.
     for heading in (
-        "## Data we collect",
+        "## Data I collect",
         "## Ask Zamor",
-        "## How long we keep data",
+        "## How long I keep data",
         "## People under 18",
         "## Contact",
     ):

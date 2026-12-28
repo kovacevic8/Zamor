@@ -27,3 +27,8 @@ class LegalVersionsOut(BaseModel):
     terms_version: str
     privacy_version: str
     is_template: bool = Field(description="True while either document is still a template.")
+    signups_open: bool = Field(
+        description="False while new accounts are closed (`SIGNUPS_OPEN`): show a notice with "
+        "the waitlist instead of the signup form; `POST /auth/signup` answers "
+        "`403 signups_closed`."
+    )

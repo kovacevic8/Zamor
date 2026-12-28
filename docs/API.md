@@ -79,6 +79,7 @@ Two shapes, and only two:
 | `rate_limited` | 429 | More than `SIGNUP_EMAIL_RATE_LIMIT_ATTEMPTS` (3) `POST /auth/signup` requests for the same email, or `SIGNUP_IP_RATE_LIMIT_ATTEMPTS` (10) from the same client IP when it is known, per hour, any outcome | "Too many sign-up attempts. Please try again later." |
 | `rate_limited` | 429 | More than `PARSE_RATE_LIMIT_PER_HOUR` (60) `POST /sessions/parse` requests by the same athlete in any rolling hour, or `PARSE_RATE_LIMIT_PER_DAY` (300) in any rolling 24 hours, any outcome | "You've reached the limit for reading sessions for now. Try again in {wait}." (one neutral wording for both windows; the client shows it verbatim; {wait} from `Retry-After`, rounded: "about a minute", "about N minutes" under 90 minutes, else "about N hours") |
 | `email_taken` | 409 | Signup with an email that already exists (compared lowercased) | "An account with this email already exists." |
+| `signups_closed` | 403 | `POST /auth/signup` while `SIGNUPS_OPEN` is false; checked before everything else, the same answer for every request, nothing stored or counted | "Zamor isn't open for new accounts yet. You can join the waitlist on the home page." |
 | `signup_under_13` | 403 | Age < 13 at signup | "AthleteOS isn't available for athletes under 13 yet. We're building a guardian-approved way to join." |
 | `not_found` | 404 | Resource does not exist **or belongs to another athlete** (never 403) | "Not found." |
 | `parser_unavailable` | 503 | Text that takes the `llm` parse path while `LLM_PROVIDER=anthropic` has no `ANTHROPIC_API_KEY`, or the provider call failed before producing any output (the `repeat` and `vocabulary` paths never need a key) | "The session parser is temporarily unavailable. Your text was not saved; please try again shortly." |
@@ -283,6 +284,9 @@ Body: `SignupRequest`.
 ```
 
 Rules:
+- While the `SIGNUPS_OPEN` setting is false, every request answers `403 signups_closed` before
+  any other rule: nothing is stored and no rate-limit bucket is touched. `GET /legal` reports the
+  same switch as `signups_open`. Existing accounts, login and the waitlist are not affected.
 - `email` is normalised before storage and every comparison, the same way in every request
   that accepts an email (signup, login, password reset, email change, grants, waitlist) and in
   the operator CLI (`NormalisedEmail`, L6 decision e): trimmed, NFKC (a full-width local part
@@ -578,8 +582,9 @@ empty or still a template
 (docs/DEPLOYMENT.md "Legal documents"). Responses carry `Cache-Control: no-cache`.
 
 ### `GET /legal` -> `200 LegalVersionsOut`
-`{"terms_version": "3f9c1a0b7d2e", "privacy_version": "8b41c0de92aa", "is_template": true}`: the
-values signup must send.
+`{"terms_version": "3f9c1a0b7d2e", "privacy_version": "8b41c0de92aa", "is_template": true,
+"signups_open": true}`: the values signup must send, and whether new accounts are open
+(`SIGNUPS_OPEN`; when false the signup page shows a notice instead of the form).
 
 ### `GET /legal/{kind}` -> `200 LegalDocumentOut`
 `kind` is `privacy` or `terms` (anything else: `422`).

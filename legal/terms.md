@@ -2,74 +2,80 @@
 
 # Terms of use
 
-> **Template.** This file is a structure for the owner and counsel to fill in. It is not legal
-> advice and not finished terms. Every paragraph in *italics* below is guidance for the person
-> writing the terms; replace it with the final text. Delete the marker line at the top of this
-> file only when the terms are final: production refuses to start while it is present.
-
-Last updated: *date*
+Last updated: [DATE]
 
 ## About these terms
 
-*Who provides Zamor, how to contact them, and that using Zamor means agreeing to these terms and
-the privacy notice.*
+Zamor is provided by me, [YOUR FULL NAME], a private person based in Belgium. You can reach me at
+hello@zamor.ai. By creating an account you agree to these terms. How your data is handled is
+described in the privacy notice.
 
 ## Who can use Zamor
 
-*Minimum age 13. People aged 13 to 17: what a parent or guardian needs to know and agree to, and
-the extra protections (sharing with coaches needs a guardian's approval). One account per person;
-accurate date of birth required.*
+- You must be at least 13.
+- If you are 13 to 17, show these terms to a parent or guardian before you sign up. Sharing with
+  a coach or other staff only starts after a parent or guardian you have linked approves it.
+- Team features and staff-written notes are for adults only.
+- One account per person, with your real date of birth.
 
 ## Your account
 
-*Keeping the password safe, confirming the email address, what happens if someone else uses the
-account, and that some features (sharing, guardian links, connecting apps) need a confirmed email
-address.*
+- Keep your password to yourself. Tell me at hello@zamor.ai if you think someone else has used
+  your account.
+- Some features (sharing, guardian links, creating or changing teams, writing notes) need a
+  confirmed email address.
 
 ## Not medical advice
 
-*Plain statement that Zamor shows estimates from what you log; it does not diagnose, treat or
-predict injuries or illness, and does not replace a doctor, physio or coach. Advise seeing a
-professional for pain or health concerns.*
+Zamor shows estimates calculated from what you log. It does not diagnose, treat or predict any
+injury or illness, and it does not replace a doctor, a physiotherapist or a coach. If you have
+pain or a health concern, see a qualified professional. In an emergency, call your local
+emergency number.
 
-## Your content
+## What you log
 
-*You own what you log. The licence you give Zamor to store and process it only to run the
-service. Rules for display names (no contact details, nothing offensive) and for anything you
-write.*
+What you log is yours. You give me permission to store and process it only so that Zamor can
+work for you. Display names must not contain contact details or anything offensive.
 
 ## Sharing and coaches
 
-*Sharing is always optional and can be stopped at any time; coaches must not pressure athletes,
-especially minors, to share; misuse can lead to removal.*
-
-## Connected apps
-
-*WHOOP, Garmin and Apple Health are separate services with their own terms; Zamor is not
-responsible for their availability or the accuracy of what they send.*
+Sharing is always your choice and you can stop it at any time. Coaches and staff must not
+pressure anyone, and especially not anyone under 18, to share. Accounts that do can be removed.
 
 ## Acceptable use
 
-*No misuse, scraping, attempts to access other people's data, or harassment.*
+Don't misuse Zamor: no attempts to get at other people's data, no scraping, no harassment, and
+no attempts to break or overload the service.
+
+## Price
+
+Zamor is free to use at the moment. If that changes, I'll tell you before anything is charged,
+and nothing will be charged without your agreement.
 
 ## Availability and changes
 
-*The service may change or be interrupted; how you will tell people about changes to these terms.*
+Zamor is new and run by one person. It can change, have errors, or be unavailable for a while. If
+I change these terms in a way that matters, I'll tell you in the app or by email before the
+change applies. If you don't agree, you can delete your account.
 
 ## Ending your account
 
-*You can export your data and delete your account at any time from Settings. When the provider may
-suspend or close an account.*
+You can export your data and delete your account from Settings at any time. I can suspend or
+close an account that breaks these terms. Where I reasonably can, I'll tell you first and give
+you the chance to export your data.
 
 ## Liability
 
-*Limitations and exclusions as permitted by the applicable law (counsel to draft; consumer law may
-limit what can be excluded).*
+I run Zamor with reasonable care. To the extent the law allows, I'm not liable for decisions you
+make based on the estimates, or for loss caused by the service being unavailable. Nothing in
+these terms limits liability that can't be limited by law, or the rights you have as a consumer.
 
 ## Law and disputes
 
-*Governing law, courts or dispute resolution, and consumer rights that are not affected.*
+Belgian law applies. If you are a consumer living in another EU country, you keep the protection
+of the mandatory rules of your own country, and you can bring a dispute before the courts where
+you live.
 
 ## Contact
 
-*An email address for questions about these terms.*
+hello@zamor.ai

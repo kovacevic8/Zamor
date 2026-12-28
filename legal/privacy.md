@@ -2,115 +2,194 @@
 
 # Privacy notice
 
-> **Template.** This file is a structure for the owner and counsel to fill in. It is not legal
-> advice and not a finished notice. Every paragraph in *italics* below is guidance for the person
-> writing the notice; replace it with the final text. Delete the marker line at the top of this
-> file only when the whole notice is final: production refuses to start while it is present.
-> The facts listed under each heading describe what the software does today
-> (docs/DATA_MODEL.md, docs/INTEGRATIONS.md); check them against the deployed version.
+Last updated: [DATE]
 
-Last updated: *date*
+## Who runs Zamor
 
-## Who we are
+Zamor is run by me, [YOUR FULL NAME], a private person based in Belgium ([POSTAL ADDRESS]). I'm
+the "controller" of your data, which means I decide how it is used and I'm responsible for it.
+Belgian and EU data protection law (the GDPR) apply.
 
-*Name and contact details of the controller (the company or person running Zamor), and of the
-data protection officer or representative if one is required. Say which country's law applies.*
+For anything about your data, write to privacy@zamor.ai.
 
 ## What Zamor is (and is not)
 
-*One short paragraph: Zamor turns training notes into structured sessions and estimated load
-figures. The estimates are not medical advice and do not diagnose or predict injuries.*
+You describe your training in your own words, and Zamor turns it into structured sessions and
+estimated load figures for the week and for parts of the body. These are estimates made from what
+you log. They are not medical advice, and Zamor does not diagnose anything or predict injuries.
 
-## Data we collect
+## Data I collect
 
-*List each kind of data, why it is collected, and the legal basis for each use. Facts to cover:*
+### Your account
 
-- *Account: email address, password (stored only as a one-way hash), display name, date of
-  birth (used to apply the rules for people under 18), timezone, units, handedness, and when the
-  email address was confirmed and the terms and this notice were accepted (with their versions).*
-- *Training you log: the text you type, the sessions, activities and corrections made from it,
-  matches, tournaments, equipment, wellness check-ins, soreness and pain entries, and the load
-  estimates Zamor calculates from them.*
-- *Wearable imports: Apple Health files you upload. The file is deleted as soon as it has been
-  read; if reading is interrupted (for example a server restart) it is removed by the daily
-  cleanup once it is more than an hour old, so at most about a day later. Only workouts and
-  resting heart rate, heart-rate variability and sleep duration from the last 180 days are kept.
-  A record of each import (its status, error code and counts only, no file name and no content)
-  is kept for 30 days.*
-- *Connected apps (WHOOP, Garmin), only if you connect them: workouts (type, times, heart rate,
-  distance), resting heart rate, heart-rate variability and sleep duration from the last 30 days
-  and then ongoing. Access tokens are stored encrypted. Explain what the provider sends that Zamor
-  discards (for example recovery and strain scores, calories, stress, Body Battery).*
-- *Sharing records: who you share with, what, until when, guardian links, and a log of each
-  time a person you share with viewed your data (kept as long as your account exists).*
-- *Sharing invitations: when you invite someone by email, Zamor does not store the address. It
-  keeps a keyed hash of it (to recognise the person when they sign up and confirm that address)
-  and a masked form for your own list (first letter and domain, for example `b***@example.com`).
-  An invitation that was never accepted is deleted 30 days after it ended (withdrawn, declined
-  or past its end date). Only an address that already belongs to a confirmed adult account
-  receives an invitation email.*
-- *Pending email change: when you ask to change your email address, the new address is stored
-  with the single-use confirmation link record until the change is confirmed or the record is
-  deleted, at most about 48 hours.*
-- *Waitlist (before launch): an email address, an "I'm 13 or older" confirmation and where the
-  sign-up came from (for example a campaign tag). Deleted after 180 days, or with the account of
-  the same email.*
-- *Dictation: if you use the microphone button to dictate a session, your browser's speech
-  recognition service turns speech into text (on some browsers this sends audio to the browser
-  maker, for example Google or Apple). Zamor receives only the resulting text.*
-- *Security records: rate-limit counters (keyed hashes of an email address or IP address, never
-  the address itself, kept up to about two days), and single-use email link records (stored as
-  hashes, expire within 24 hours).*
+- Email address, a password (stored only as a one-way hash, so I can't read it), and a display
+  name.
+- Date of birth. I use it to refuse accounts for people under 13 and to apply the extra rules
+  for people under 18.
+- Your sports, how you'll use Zamor (athlete, staff or parent), timezone, units, handedness,
+  backhand type and, if you enter it, your maximum heart rate.
+- When you confirmed your email address, and which version of the terms and of this notice you
+  accepted.
 
-## Ask Zamor and other processing by service providers
+Why: to give you an account and run the service you signed up for (performance of a contract).
 
-*Name each processor and what it receives. Facts to cover: when you parse a session, the text you
-typed is sent to the AI model provider to turn it into a structured session. The weekly summary
-sends structured summaries of your logged training and the averages of your wellness check-ins
-(sleep quality, fatigue, stress and soreness: health data) to the same provider. Ask Zamor (only if you
-turn it on) sends the text of your question and structured summaries of your training, wellness
-and recovery data. Say who the provider is, where it processes data, whether it may retain or train on
-it under your contract, and the transfer safeguards. Also list hosting, email delivery and backup
-storage providers.*
+### What you log
 
-## How long we keep data
+- The text you type or dictate, and the sessions, activities, corrections, matches, tournaments,
+  equipment and plans made from it.
+- The load estimates Zamor calculates from those.
+- Wellness check-ins (sleep, fatigue, stress, soreness), soreness and pain entries, illness
+  notes, and health problems or measurements you write down yourself.
 
-*Facts to cover: your entries are kept until you delete them or your account. The text of a
-session draft that was never saved is erased after 30 days. Database backups are kept for 14 days,
-so deleted data can remain in a backup for up to 14 days. When an account is deleted, its random
-id is kept for 35 days in a deletion ledger so that a restored backup cannot bring it back; the
-ledger holds no other information.*
+Why: to show you your own training history and load (performance of a contract). The wellness,
+soreness, pain and illness entries are health data. Zamor only has them because you chose to
+enter them, and that choice is the consent I rely on. You can delete any entry, or stop entering
+them, at any time.
+
+### Apple Health imports
+
+If you upload an Apple Health export file:
+
+- The file is deleted as soon as it has been read. If reading is interrupted, the daily cleanup
+  removes it once it is more than an hour old, so at most about a day later.
+- Zamor keeps only workouts, resting heart rate, heart-rate variability and sleep duration from
+  the last 180 days. These are health data too, and uploading the file is your choice.
+- A record of each import (status, error code and counts, no file name and no content) is kept
+  for 30 days.
+
+WHOOP and Garmin connections are not available yet. If they open, this notice will be updated
+first.
+
+### Sharing and teams
+
+- Who you share with, which categories, and until when.
+- Guardian links, for athletes under 18.
+- Teams and organisations you belong to, and your role in them.
+- Notes and summaries that staff write about you, if you gave them access.
+- A log of each time someone you share with looked at your data. You can see this log. It is kept
+  as long as your account exists.
+- A log of who wrote, read, approved or deleted a staff note about you, and of team membership
+  changes. It holds ids, the action and the time, never the content of a note.
+
+Why: to make sharing work the way you set it up, and so you can check who saw what.
+
+### Invitations
+
+When you invite someone by email, Zamor does not store the address. It keeps a keyed hash of it,
+so it can recognise the person when they sign up, and a masked form for your own list (for
+example `b***@example.com`). An invitation that was never accepted is deleted 30 days after it
+ended. Only an address that already belongs to a confirmed adult account gets an invitation
+email.
+
+### Waitlist
+
+If you join the waitlist: your email address, your confirmation that you are 13 or older, and
+which link you came from. This is based on your consent. It is deleted after 180 days, or
+earlier if you ask.
+
+### Dictation
+
+If you use the microphone, your browser's speech service turns your speech into text. On some
+browsers this sends the audio to the browser maker (for example Google or Apple). Zamor only
+receives the text.
+
+### Security records
+
+- Counters for the rate-limit that stops too many attempts: keyed hashes of an email address or IP address, never the address itself,
+  kept for up to about two days.
+- Records of single-use email links (confirm address, reset password), stored as hashes, which
+  expire within 24 hours. If you ask to change your email address, the new address is kept with
+  that record for at most about 48 hours.
+
+Why: to keep accounts safe and stop abuse (my legitimate interest in running a secure service).
+
+Zamor does not use advertising or tracking cookies. The only cookie is the one that keeps you
+signed in.
+
+## Ask Zamor and other service providers
+
+I use these companies to run Zamor. They only act on my instructions.
+
+- **Anthropic** (United States), the AI model provider.
+  - When you log a session, the text you typed is sent to Anthropic so it can be turned into a
+    structured session.
+  - The weekly summary sends structured summaries of your logged training and the averages of
+    your wellness check-ins. No notes and no name are sent.
+  - Ask Zamor is off until you turn it on. If you do, it sends your question and structured
+    summaries of your training, wellness and recovery data.
+  - Under its commercial terms, Anthropic does not use this data to train its models.
+- **Hetzner** (Germany), which hosts the server and the encrypted backups, in the EU.
+- **Resend** (United States), which delivers emails such as address confirmation and password
+  reset. It receives your email address and the content of those emails. They never contain your
+  training or health data.
+
+Anthropic and Resend are in the United States. Transfers there are covered by the EU-US Data
+Privacy Framework or by the European Commission's standard contractual clauses.
+
+I don't sell your data, and I don't give it to anyone else unless the law requires it.
+
+## How long I keep data
+
+- Your entries stay until you delete them or delete your account.
+- The text of a session you started but never saved is erased after 30 days.
+- Waitlist entries are deleted after 180 days.
+- Backups are kept for 14 days, so something you deleted can remain in a backup for up to 14
+  days.
+- When you delete your account, its random id is kept for 35 days so that restoring a backup
+  can't bring the account back. Nothing else about you is kept in that list.
 
 ## Sharing your data
 
-*Explain that nothing is shared unless you choose to, with whom you can share (coach, strength and
-conditioning coach, physio, family, guardian), that you can stop sharing at any time, and that
-coaches can never require it.*
+Nothing is shared unless you choose to share it. You pick the person, the categories, and an end
+date, and you can stop at any time. Joining a team shows your name, role and membership status
+to the team, and nothing else. A coach can never require you to share.
 
 ## People under 18
 
-*Explain the minimum age (13), what is different for 13 to 17 year olds (sharing with coaches
-needs a guardian's approval; guardian links), how a parent or guardian can contact you, and any
-local rules on the age of digital consent. Write this section in plain language a 13 year old can
-follow.*
+- You have to be at least 13 to use Zamor.
+- If you are 13 to 17, sharing with a coach or other staff only starts after a parent or guardian
+  you have linked approves it. They can also stop it.
+- A linked parent or guardian sees your display name, which coaches or staff you share with and
+  which categories, and every session plan a coach proposes to you. They do not see your
+  training, wellness or health entries unless you choose to share those with them.
+- Team features and staff-written notes are for adults only.
+- Parents and guardians can write to privacy@zamor.ai with questions or requests about their
+  child's account.
+
+In Belgium you can agree to an online service's use of your data yourself from age 13. If you
+live in a country where that age is higher, ask a parent or guardian before you sign up.
 
 ## Your rights
 
-*List the rights that apply (access, correction, deletion, portability, objection, withdrawal of
-consent, complaint to a supervisory authority) and how to use them. Facts to cover: you can export
-all your data (JSON, CSV or PDF) and delete your account from Settings at any time; deletion is
-immediate.*
+You can:
+
+- see and download everything Zamor holds about you (Settings, export as JSON, CSV or PDF),
+- correct it,
+- delete single entries or your whole account (Settings; deletion is immediate),
+- withdraw your consent for health entries or Ask Zamor at any time,
+- object to, or ask me to restrict, a use of your data,
+- complain to a data protection authority. In Belgium that is the Data Protection Authority
+  (Gegevensbeschermingsautoriteit / Autorité de protection des données), Rue de la Presse 35,
+  1000 Brussels, contact@apd-gba.be.
+
+For anything you can't do in the app, write to privacy@zamor.ai. I answer within one month.
 
 ## Security
 
-*Summarise the safeguards in plain terms (encryption in transit, hashed passwords, encrypted
-provider tokens, access controls, encrypted off-site backups).*
+- Connections to Zamor are encrypted (HTTPS).
+- Passwords are stored as one-way hashes.
+- The database is not reachable from the internet.
+- Backups are encrypted before they leave the server.
+- Only I have access to the server.
+
+No system is perfectly secure. If your data is ever exposed, I will tell you
+and the authority as the law requires.
 
 ## Changes to this notice
 
-*How you will tell people about changes. Note that a new version is shown at signup and its
-version is recorded with the account.*
+If I change this notice in a way that matters, I'll tell you in the app or by email before it
+applies. The version you accepted is recorded with your account.
 
 ## Contact
 
-*An email address (and postal address if required) for privacy questions and requests.*
+privacy@zamor.ai

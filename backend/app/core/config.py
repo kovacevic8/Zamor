@@ -284,6 +284,15 @@ class Settings(BaseSettings):
     (limits invitation spam and probing, like grant invitations). Every created invitation is
     also held to `grant_create_min_response_seconds`."""
 
+    # --- signup switch (docs/API.md "`POST /auth/signup`", docs/DEPLOYMENT.md) ------------------
+    signups_open: bool = True
+    """`SIGNUPS_OPEN`. When false, `POST /api/v1/auth/signup` answers `403 signups_closed`
+    before anything else (nothing stored, nothing counted) and `GET /api/v1/legal` says
+    `signups_open: false`, so the signup page shows a notice with the waitlist instead of the
+    form. Existing accounts, login and the waitlist are not affected. Production sets it to
+    false until the owner has the counsel and safeguarding reviews on record
+    (docs/LAUNCH_CHECKLIST.md)."""
+
     # --- records (Phase 7b, docs/API.md "Records (Phase 7b)") -----------------------------------
     clinical_notes_enabled: bool = False
     """`CLINICAL_NOTES_ENABLED`. When false (the default), creating, revising or approving a

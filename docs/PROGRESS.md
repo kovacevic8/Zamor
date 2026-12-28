@@ -25,6 +25,29 @@ The orchestrator updates this file at the end of every task and phase.
 | 7f — Calendar | ⏳ planned | - | |
 
 ## Decisions
+- **Owner decisions 2026-12-27 (going public).** Launch is open signup from age 13, as built.
+  Domain zamor.ai (to buy), hosting Hetzner, email Resend. The operator is the owner as a private
+  person in Belgium (Belgian law; age of digital consent 13). The owner chose "draft now, review
+  later": everything is deployed, the website and waitlist go live, and **signup stays closed
+  until the owner says the counsel and safeguarding reviews are done**. Built for that: the
+  `SIGNUPS_OPEN` setting (default true; the production template sets false). When false,
+  `POST /auth/signup` answers `403 signups_closed` before any other rule (nothing stored or
+  counted, same answer for everyone) and `GET /legal` returns `signups_open: false`, so the
+  signup page shows a notice with the early-access link. Contracts: docs/API.md ("Error codes",
+  "`POST /auth/signup`", "`GET /legal`"), docs/DEPLOYMENT.md, docs/LAUNCH_CHECKLIST.md. Tests:
+  `backend/tests/test_signups_closed.py`, `SignupScreen.test.tsx`. Legal drafts written to
+  `legal/` (marker kept until the owner has read them and filled in name, address and date;
+  production refuses to start until the marker line is deleted, so that is a step before the
+  first deploy). The drafts say the health entries rest on the athlete's choice to enter them;
+  there is no separate consent screen, which counsel must look at.
+  Not reviewed by code-reviewer or safety-reviewer (the project's agents were not loaded in this
+  session).
+- 2026-12-27 (tests, no product change): `make test-db` ran on Postgres for the first time since
+  migration 0020: 73 passed after three stale tests in `tests/test_migrations.py` were corrected
+  (0003 and 0008 compared head columns with lists that predate 0027 and 0030; 0015 inserted
+  sessions through the head ORM at revision 0014). Migrations 0021-0030 apply and reverse
+  cleanly. Frontend unit tests now run with `TZ=UTC` (`vitest.config.mts`): a sharing test
+  expected a UTC date and failed on a machine in Europe.
 - **2026-12-04, session and profile fields (medical and biomechanics review, package S;
   backend; migration 0030).** Built: `sessions.start_time` (local time of day),
   `sessions.rpe_rated_at` (set by the server when the effort rating is given or changed),

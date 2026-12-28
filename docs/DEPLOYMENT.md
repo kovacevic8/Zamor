@@ -75,6 +75,7 @@ alias zc='docker compose --env-file .env.production -f docker-compose.prod.yml'
 | `ANTHROPIC_API_KEY` | backend | Parser, weekly narrative and Ask Zamor calls. |
 | `ANTHROPIC_WORKSPACE_ID` | backend | Only for an organisation-level key: the workspace it works in (`wrkspc_...`), sent as the `anthropic-workspace-id` header. Empty for a workspace-scoped key. |
 | `PARSER_MODEL`, `PARSER_FALLBACK_MODEL`, `PARSER_TIMEOUT_SECONDS` | backend | Optional model overrides. |
+| `SIGNUPS_OPEN` | backend | `true` (default) or `false`. While false, `POST /auth/signup` answers `403 signups_closed` and the signup page shows a notice with the waitlist; the website, waitlist, login and existing accounts are unaffected. The production template sets `false`; change it to `true` and restart `backend` only when the counsel and safeguarding reviews are on record (docs/LAUNCH_CHECKLIST.md). |
 | `AI_ESTIMATE_POLICY` | backend | `off` (default), `unmatched` or `always`. See "AI load estimator" below before changing it. |
 | `ESTIMATOR_MODEL`, `ESTIMATOR_EFFORT`, `ESTIMATOR_SAMPLES`, `ESTIMATOR_EXTRA_SAMPLES`, `ESTIMATOR_TIMEOUT_SECONDS`, `ESTIMATOR_MAX_OUTPUT_TOKENS`, `ESTIMATOR_DAILY_CALL_CAP`, `ESTIMATOR_PENDING_TIMEOUT_SECONDS`, `ESTIMATOR_RETRY_AFTER_SECONDS`, `ESTIMATOR_STUB_PROFILE` | backend | Optional; only read when the policy is `unmatched` or `always`. Defaults and meaning in "AI load estimator" below. |
 | `UVICORN_WORKERS` | backend | API processes (default 2). Mind the Postgres connection budget: "Database connections". |

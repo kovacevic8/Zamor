@@ -48,6 +48,10 @@ Tick items as you go. When a step says "record", add a dated line to `docs/PROGR
       Also decide retention of `ai_activity_profiles.request` (the activity name as written
       outlives its session until account deletion). Details: `docs/DEPLOYMENT.md` "AI load
       estimator" and `docs/decisions/0003-ai-load-estimator.md`.
+- [ ] Keep `SIGNUPS_OPEN=false` in `.env.production` (owner decision 2026-12-27) until the
+      counsel items of group 3 and the safeguarding review of group 4 are recorded in
+      `docs/PROGRESS.md`. While false the website, the waitlist and login work; the signup page
+      shows a notice with the early-access link. To open: set it to `true` and restart `backend`.
 - [ ] Set `PUBLIC_BASE_URL=https://<your domain>` and the Caddy site address to your domain with
       `HSTS=on`.
 - [ ] Set `NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL` (shown on the landing page and legal pages) and,
@@ -71,8 +75,11 @@ Tick items as you go. When a step says "record", add a dated line to `docs/PROGR
 
 ## 3. Legal and counsel (before any real user signs up)
 
-Templates with guidance per section are in `legal/privacy.md` and `legal/terms.md`; they are not
-legal advice. Counsel should cover:
+Full drafts are in `legal/privacy.md` and `legal/terms.md` (written 2026-12-27 for: the owner as
+a private person in Belgium, domain zamor.ai, Hetzner, Resend, Anthropic; WHOOP, Garmin,
+clinical notes and the AI estimator off; Apple Health file imports on). They are drafts, not legal advice, and still carry the
+template marker: fill in `[YOUR FULL NAME]`, `[POSTAL ADDRESS]` and `[DATE]`, read them, then
+delete the marker line. Counsel should cover:
 
 - [ ] **Privacy notice**: what is collected; that structured summaries (no notes, no names) are
       sent to the AI provider for the weekly narrative and, with opt-in, Ask Zamor; Apple Health

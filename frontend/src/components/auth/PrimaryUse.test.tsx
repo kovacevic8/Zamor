@@ -48,7 +48,7 @@ describe("How will you use Zamor?", () => {
     signup.mockReset();
     login.mockReset();
     router.replace.mockReset();
-    getLegalVersions.mockResolvedValue({ terms_version: "3f9c1a0b7d2e", privacy_version: "8b41c0de92aa", is_template: false });
+    getLegalVersions.mockResolvedValue({ terms_version: "3f9c1a0b7d2e", privacy_version: "8b41c0de92aa", is_template: false, signups_open: true });
     window.history.replaceState(null, "", "/signup");
   });
 

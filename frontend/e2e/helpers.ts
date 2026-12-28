@@ -13,7 +13,7 @@ export function uniqueEmail(prefix = "e2e"): string {
 export const E2E_PASSWORD = "correct horse battery";
 
 /** `GET /legal`: the versions every signup must accept (launch final L1). */
-export type LegalVersions = { terms_version: string; privacy_version: string; is_template: boolean };
+export type LegalVersions = { terms_version: string; privacy_version: string; is_template: boolean; signups_open: boolean };
 
 /** The current legal versions, read from the backend (cached per worker; the files never change mid-run). */
 let legalVersions: LegalVersions | null = null;
