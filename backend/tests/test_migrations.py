@@ -329,6 +329,9 @@ LOAD_ESTIMATE_COLUMNS = {
     "computed_at",
     "created_at",
     "updated_at",
+    # 0027 (AI load estimator): which estimator version and model an estimate's AI parts used.
+    "estimator_model",
+    "estimator_version",
 }
 
 
@@ -385,7 +388,8 @@ def test_migration_0003_creates_load_estimates_and_is_reversible(postgres_url: s
         command.upgrade(cfg, "head")
         assert _tables(postgres_url) >= PHASE1_TABLES | PHASE2_TABLES
         columns = _columns(postgres_url, "load_estimates")
-        assert set(columns) == LOAD_ESTIMATE_COLUMNS  # head: 0003 + 0004's `source`
+        # head: 0003 + 0004's `source` + 0027's estimator columns
+        assert set(columns) == LOAD_ESTIMATE_COLUMNS
         assert columns["session_id"]["nullable"] is False
         assert columns["athlete_id"]["nullable"] is False
         assert columns["regional"]["nullable"] is False
@@ -1170,8 +1174,9 @@ def test_migration_0008_makes_score_nullable_adds_retired_by_and_is_reversible(
         with pytest.raises(IntegrityError):
             _insert_match(engine, ids, stamp, position=1, score=None, result="lost")
 
-        # To head (0008 plus later revisions that do not touch `matches`), so the drift check
-        # compares against today's models, as the earlier revisions' tests do.
+        # To head (0008 plus later revisions; of those only 0030 touches `matches`, adding
+        # `format`, `games_played` and `doubles`), so the drift check compares against today's
+        # models, as the earlier revisions' tests do.
         command.upgrade(cfg, "head")
         columns = _columns(postgres_url, "matches")
         assert columns["score"]["nullable"] is True
@@ -1179,7 +1184,12 @@ def test_migration_0008_makes_score_nullable_adds_retired_by_and_is_reversible(
         assert columns["retired_by"]["nullable"] is True
         assert isinstance(columns["retired_by"]["type"], String)
         assert columns["retired_by"]["type"].length == 16
-        assert set(columns) == PHASE4_COLUMNS["matches"] | {"retired_by"}
+        assert set(columns) == PHASE4_COLUMNS["matches"] | {
+            "retired_by",
+            "format",
+            "games_played",
+            "doubles",
+        }
         assert _schema_drift(postgres_url) == []  # 0008 (at head) matches the ORM models
         assert _count(engine, "matches", "WHERE score = '6-4 6-3' AND retired_by IS NULL") == 1
 
@@ -1822,24 +1832,37 @@ def test_migration_0015_detaches_duplicates_adds_the_unique_index_and_is_reversi
             db.add_all(runs)
             db.flush()
 
-            def session(run: ParseRun | None, created: datetime) -> TrainingSession:
-                return TrainingSession(
-                    athlete_id=athlete_id, session_date=date(2026, 10, 1), sport="tennis",
-                    original_text="t", parse_run_id=None if run is None else run.id,
-                    overall_confidence=0.8, source="reported", created_at=created,
-                    updated_at=created,
-                )  # fmt: skip
+            def session(run: ParseRun | None, created: datetime) -> uuid.UUID:
+                # By SQL: the head ORM `TrainingSession` has columns 0014 lacks (0030
+                # `start_time` and the effort ratings).
+                session_id = uuid.uuid4()
+                db.execute(
+                    text(
+                        "INSERT INTO sessions (id, athlete_id, session_date, sport, "
+                        "original_text, parse_run_id, overall_confidence, source, created_at, "
+                        "updated_at) VALUES (:id, :a, '2026-10-01', 'tennis', 't', :run, 0.8, "
+                        "'reported', :t, :t)"
+                    ),
+                    {
+                        "id": session_id,
+                        "a": athlete_id,
+                        "run": None if run is None else run.id,
+                        "t": created,
+                    },
+                )
+                return session_id
 
-            kept = session(runs[0], early)
+            # Inserted in this order so the kept (earliest) session is not the first row.
             duplicate_a = session(runs[0], later)
+            kept = session(runs[0], early)
             duplicate_b = session(runs[0], later)
             single = session(runs[1], later)
-            no_run = [session(None, early), session(None, early)]
-            db.add_all([duplicate_a, kept, duplicate_b, single, *no_run])
+            session(None, early)
+            session(None, early)
             db.commit()
             ids = {
-                "kept": kept.id, "a": duplicate_a.id, "b": duplicate_b.id,
-                "single": single.id, "run0": runs[0].id, "run1": runs[1].id,
+                "kept": kept, "a": duplicate_a, "b": duplicate_b,
+                "single": single, "run0": runs[0].id, "run1": runs[1].id,
             }  # fmt: skip
 
         command.upgrade(cfg, "0015")
